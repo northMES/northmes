@@ -7,7 +7,7 @@ import { ReadOnlyField } from '../../../src/ui/components/read-only-field/index.
 afterEach(cleanup);
 
 describe('ReadOnlyField (design #686 PO5, #688 MA4)', () => {
-  it('names a read-only input by its label, describes it by its hint and shows the owner tag', () => {
+  it('names a read-only input by its label, describes it by its hint and marks why with the lock', () => {
     render(
       <ReadOnlyField
         label="Code"
@@ -25,6 +25,6 @@ describe('ReadOnlyField (design #686 PO5, #688 MA4)', () => {
     expect(document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
       "The ERP's machine code identifies the machine.",
     );
-    expect(screen.getByText('From the ERP')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'From the ERP' })).toBeTruthy();
   });
 });

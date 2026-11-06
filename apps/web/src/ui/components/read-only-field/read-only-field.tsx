@@ -3,7 +3,7 @@
 import { type ReactNode, useId } from 'react';
 import { Field, FieldDescription, FieldLabel } from '../../primitives/field.tsx';
 import { Input } from '../../primitives/input.tsx';
-import { OwnerTag } from '../owner-tag/index.ts';
+import { ReadOnlyMark } from '../read-only-mark/index.ts';
 
 export interface ReadOnlyFieldProps {
   /** The visible label, which is also the accessible name. */
@@ -11,14 +11,14 @@ export interface ReadOnlyFieldProps {
   readonly value: string;
   /** The description under the field: where the value comes from and what changes it. */
   readonly hint: ReactNode;
-  /** The tag beside the label that names the owner of the value, such as "From the ERP". */
+  /** Why the value is read-only, such as "From the ERP": the lock beside the label opens it. */
   readonly tag: string;
 }
 
 /**
- * A field another system owns on a form (design #686 PO5 and #688 MA4, the From the ERP tag):
- * read-only on the muted surface, with the owner's tag beside its label, so the person sees what
- * the next import changes and what stays theirs.
+ * A read-only field on a form (design #686 PO5 and #688 MA4): the muted surface, with the lock
+ * beside its label that names why, such as From the ERP, and the hint under it that says what
+ * sets the value, so the person sees what the next import changes and what stays theirs.
  */
 export function ReadOnlyField({ label, value, hint, tag }: ReadOnlyFieldProps) {
   const id = useId();
@@ -29,7 +29,7 @@ export function ReadOnlyField({ label, value, hint, tag }: ReadOnlyFieldProps) {
         <FieldLabel htmlFor={id} className="block text-xs font-semibold text-foreground">
           {label}
         </FieldLabel>
-        <OwnerTag>{tag}</OwnerTag>
+        <ReadOnlyMark label={tag} />
       </div>
       <Input
         id={id}

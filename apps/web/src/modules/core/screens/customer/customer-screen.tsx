@@ -12,9 +12,9 @@ import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Temporal } from 'temporal-polyfill';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
-import { OwnerTag } from '../../../../ui/components/owner-tag/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
+import { fromTheErp, ReadOnlyMark } from '../../../../ui/components/read-only-mark/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -90,11 +90,11 @@ function CustomerSection({
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Definition term="Customer number" mono>
           {customer.code}
-          {imported && <OwnerTag>From the ERP</OwnerTag>}
+          {imported && <ReadOnlyMark {...fromTheErp} />}
         </Definition>
         <Definition term="Name">
           {customer.name}
-          {imported && <OwnerTag>From the ERP</OwnerTag>}
+          {imported && <ReadOnlyMark {...fromTheErp} />}
         </Definition>
         <Definition
           term="Source"
@@ -479,7 +479,7 @@ export function CustomerScreen() {
       meta={
         customer === undefined ? undefined : (
           <span className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-            {customer.owner === 'erp' && <OwnerTag>From the ERP</OwnerTag>}
+            {customer.owner === 'erp' && <ReadOnlyMark {...fromTheErp} />}
             <span className="font-mono">Customer {customer.code}</span>
           </span>
         )

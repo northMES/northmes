@@ -11,8 +11,8 @@ import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { FilterChip } from '../../../../ui/components/filter-chip/index.ts';
 import { FilterMenu } from '../../../../ui/components/filter-menu/index.ts';
-import { OwnerTag } from '../../../../ui/components/owner-tag/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { fromTheErp, ReadOnlyMark } from '../../../../ui/components/read-only-mark/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -55,7 +55,7 @@ function columnsOf(plant: string): readonly DataTableColumn<CustomerSummary>[] {
           <Link to={pageOf(row)} className={link} data-customer={row.customer.code}>
             {row.customer.name}
           </Link>
-          {row.customer.owner === 'erp' && <OwnerTag>From the ERP</OwnerTag>}
+          {row.customer.owner === 'erp' && <ReadOnlyMark {...fromTheErp} />}
         </span>
       ),
     },
