@@ -71,7 +71,7 @@ Under the scope rule, "An item enters release 1 only by the maintainer's decisio
 
 ### Content security policy
 
-* UI SDK adds its base CSS when a component mounts. The app sets no nonce, so UI SDK adds it as a constructed style sheet, which `style-src 'self'` does not govern; the app sends no server-rendered HTML with `style` attributes, so `style-src-attr` stays unset. The policy header does not change.
+* UI SDK adds its base CSS when a component mounts. The page carries an empty csp-nonce meta tag (`<meta property="csp-nonce" />` in `apps/web/index.html`), so UI SDK adds it as a constructed style sheet, which `style-src 'self'` does not govern; without the tag UI SDK would append a `<style>` element, which the policy blocks; the app sends no server-rendered HTML with `style` attributes, so `style-src-attr` stays unset. The policy header does not change.
 * If a UI SDK release injects a `<style>` element or needs `'unsafe-inline'`, that release is not taken, and the maintainer decides between a pinned version and a patch, as ADR 0020 does for sonner. The CSP spec of Confirmation catches that fallback; it cannot see the constructed sheets, which no policy reports.
 
 ### Plugins
