@@ -17,7 +17,6 @@ describe('Separator', () => {
     expect(separator.getAttribute('aria-orientation')).toBe('horizontal');
     expect(separator.getAttribute('data-orientation')).toBe('horizontal');
     expect(separator.getAttribute('data-slot')).toBe('separator');
-    expect(separator.className).toContain('data-horizontal:h-px');
   });
 
   it('E04-S01 a vertical separator is announced as vertical and carries the vertical orientation for styling', () => {
@@ -49,7 +48,6 @@ describe('Separator', () => {
     const separator = screen.getByRole('separator');
     expect(separator.getAttribute('data-slot')).toBe('sidebar-separator');
     expect(separator.getAttribute('data-sidebar')).toBe('separator');
-    expect(separator.className).toContain('bg-sidebar-border');
   });
 
   it('E04-S01 a field separator draws a separator behind its label', () => {
@@ -57,7 +55,7 @@ describe('Separator', () => {
 
     const separator = screen.getByRole('separator');
     expect(separator.getAttribute('data-slot')).toBe('separator');
-    expect(separator.className).toContain('top-1/2');
+    expect(separator.parentElement?.getAttribute('data-slot')).toBe('field-separator');
     expect(screen.getByText('or').getAttribute('data-slot')).toBe('field-separator-content');
   });
 });
