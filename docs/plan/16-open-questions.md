@@ -134,7 +134,7 @@ The remaining administrator questions (installation, polling rate, response size
 | Id | Question | Working default until answered | Affects | Needed by |
 |---|---|---|---|---|
 | IT-20 | Which PC model and browser do planners use? One PC of that class is needed for the board spike and the NVDA passes | None; the board spike verdict depends on it | [0030][adr-0030], [0021][adr-0021], 07 | week 1, by 2026-10-23 |
-| IT-21 | Which OS and browser versions run on station and planner PCs? | Browser floor Chrome and Edge 111, Firefox 128, Safari 16.4; Windows 7 and 8.1 cannot run NorthMES | [0019][adr-0019], 06 | before go-live |
+| IT-21 | Which OS and browser versions run on station and planner PCs? | Browser floor Chrome and Edge 111, Firefox 128, Safari 16.4; Windows 7 and 8.1 cannot run NorthMES; ADR 0094 raises the floor to Chrome and Edge 114 and Safari 17 | [0019][adr-0019], [0094][adr-0094], 06 | before go-live |
 | IT-22 | Do operators wear gloves, what screen size do stations have, and which badge reader model is used? | `--nm-target-min` is 44 px at stations; burst rejection in number fields waits for the reader test | [0033][adr-0033], 09 | before the station design |
 | IT-23 | Which network ranges do stations use? | `allowedCidrs` per station is optional and unset; a security event is written when a station key is used from a new source IP | [0033][adr-0033], 09 | before go-live |
 | IT-24 | Which plant network ranges, which bind address, and which TLS option? | The customer's own CA is preferred, Caddy's internal CA is the fallback; plain HTTP is never served; Caddy publishes on `NORTHMES_BIND_IP` | [0044][adr-0044], 12 | before go-live |
@@ -160,7 +160,7 @@ The remaining administrator questions (installation, polling rate, response size
 |---|---|---|---|---|
 | M-01 | The TypeScript 6.0.x pin. The Node pin is settled: the Node 26 test of 2026-10-07 passed every gated test, so ADR 0004 pins Node 26 | TypeScript 6.0.x | [0004][adr-0004], 02 | week 1, by 2026-10-23 |
 | M-02 | Does the scheduling domain live as `@northmes/planning-domain` in `modules/planning/domain`? | Yes | [0057][adr-0057], 07 | before E03 is shaped |
-| M-03 | Base UI as the primitive library; shadcn neutral tokens with the contrast fixes as the token base | Yes to both | [0020][adr-0020], 06 | before design task D1 |
+| M-03 | Base UI as the primitive library; shadcn neutral tokens with the contrast fixes as the token base. ADR 0094 replaces Base UI with UI SDK (M-108) | Yes to both | [0020][adr-0020], [0094][adr-0094], 06 | before design task D1 |
 | M-04 | The ledger additions, the epic order and first weeks, and gate batching | As in [14-roadmap.md](14-roadmap.md) and [13-delivery-and-github.md](13-delivery-and-github.md); gates answered twice a day | [0055][adr-0055], [0049][adr-0049] | 2026-10-30 |
 | M-05 | Spike sources in `docs/sources/` and the list of ADRs E02 needs (the private companion repository exists since 2026-10-05) | As stated in [13-delivery-and-github.md](13-delivery-and-github.md#before-the-first-handoff-run) | [0049][adr-0049] | 2026-10-15 |
 | M-06 | The lifecycle class of each table, and job orders as record class whether or not they carry reports | As in the lifecycle table in 04; job orders are record class, so `DELETE` and `TRUNCATE` on them are revoked and autoplan never recreates them | [0013][adr-0013], 04 | 2026-10-30 |
@@ -267,6 +267,9 @@ The remaining administrator questions (installation, polling rate, response size
 | M-105 | Which navigation group holds Users for a reader who holds `core.user:read` only at a plant: the company's group, or the plant's group? | Answered 2026-10-31 by Krister: the company's group for every reader, because the accounts belong to the company; a Plant admin ties a user to its plant only by a role there, and creating, blocking and resetting stay at the company | [0092][adr-0092], 06 |
 | M-106 | Do Users' Place filter and its values stand: Anywhere, the company and the plants the read covers, as `place=anywhere`, `place=company`, `place=plant` or a plant's slug in the URL, an exact match on the assignment's scope, and the URL's plant as the default for a plant reader? | Answered 2026-10-31 by Krister: yes, with one change: Place set to a plant also keeps the holders of a company role, because a company role applies at every plant | [0092][adr-0092], 06 |
 | M-107 | Does `coreViewer` answer the reader's permissions at each plant of the company when a page reads in company mode, so Users offers Add role and Remove at a plant by the reader's rights there? | Answered 2026-10-31 by Krister: yes, with the field name proposed in ADR 0092 | [0092][adr-0092], 05 |
+| M-108 | Does UI SDK, a beta announced on 2026-11-12, replace shadcn on Base UI as the component base of every page, taken at a version published at least 14 days earlier? | Answered 2026-12-02 by Krister: yes | [0094][adr-0094], [0020][adr-0020], 06 |
+| M-109 | Does the move to UI SDK enter release 1, with a row in the ledger of ADR 0055? | Answered 2026-12-02 by Krister: yes | [0094][adr-0094], [0055][adr-0055], 14 |
+| M-110 | Do UI SDK's constructed style sheets under an unchanged `style-src 'self'`, and the migration order of ADR 0094 (one primitive per pull request, overlays from the inside out, each one high tier for the Argos review), stand? | Answered 2026-12-02 by Krister: yes | [0094][adr-0094], [0077][adr-0077], 06 |
 
 ### Later modules
 
@@ -336,3 +339,4 @@ The remaining administrator questions (installation, polling rate, response size
 [adr-0089]: ../adr/0089-zoom-levels-and-an-endless-time-axis-that-loads-by-time-chunk-on-the-planning-board-and-the-order-gantt.md
 [adr-0091]: ../adr/0091-the-job-order-table-lists-open-job-orders-without-a-time-range.md
 [adr-0092]: ../adr/0092-one-users-page-for-the-company-and-its-plants-read-at-the-plant-by-a-plant-reader.md
+[adr-0094]: ../adr/0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md

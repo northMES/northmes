@@ -13,7 +13,7 @@ Every ADR is public and self-contained. It states the names, versions, measured 
 | Architecture, modules and plugins | 0002, 0003, 0022, 0037, 0057, 0064, 0068, 0070, 0075 |
 | Data and platform | 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012, 0013, 0014, 0017, 0023, 0024, 0054, 0059, 0060, 0066, 0071 |
 | GraphQL, realtime and MCP | 0015, 0016, 0018, 0034, 0070 |
-| Web | 0019, 0020, 0021, 0053, 0061, 0062, 0067, 0070, 0075, 0092 |
+| Web | 0019, 0020, 0021, 0053, 0061, 0062, 0067, 0070, 0075, 0092, 0094 |
 | Production planning | 0025, 0026, 0027, 0028, 0029, 0030, 0083, 0089, 0090, 0091 |
 | ERP integration and the Pyramid connector | 0031, 0032 |
 | Operator station | 0033 |
@@ -93,7 +93,7 @@ Epic E00 adds the checks that keep this folder in step ([14-roadmap.md](../plan/
 
 ## Index
 
-On 2026-11-01 the index holds 92 ADRs: 51 accepted and 41 proposed, 88 for release 1 and 4 for a later release. 28 of the accepted ADRs have an empty needs-confirmation: 0001, 0002, 0003, 0006, 0008, 0012, 0014, 0015, 0016, 0017, 0018, 0022, 0036, 0041, 0042, 0043, 0050, 0052, 0053, 0058, 0060, 0061, 0062, 0063, 0064, 0069, 0088 and 0089.
+On 2026-12-02 the index holds 94 ADRs: 52 accepted and 42 proposed, 90 for release 1 and 4 for a later release. 28 of the accepted ADRs have an empty needs-confirmation: 0001, 0002, 0003, 0006, 0008, 0012, 0014, 0015, 0016, 0017, 0018, 0022, 0036, 0041, 0042, 0043, 0050, 0052, 0053, 0058, 0060, 0061, 0062, 0063, 0064, 0069, 0088 and 0089.
 
 | ADR | Title | Status | Release | Needs confirmation |
 |---|---|---|---|---|
@@ -190,5 +190,6 @@ On 2026-11-01 the index holds 92 ADRs: 51 accepted and 41 proposed, 88 for relea
 | 0091 | [The job order table lists open job orders without a time range](0091-the-job-order-table-lists-open-job-orders-without-a-time-range.md) | proposed | 1 | maintainer (the ADR as a whole) |
 | 0092 | [One Users page for the company and its plants, read at the plant by a plant reader](0092-one-users-page-for-the-company-and-its-plants-read-at-the-plant-by-a-plant-reader.md) | proposed | 1 | |
 | 0093 | [Merge through GitHub's merge queue, with the pull request checks, the risk gate and CodeQL reporting on the queue's commits](0093-merge-through-githubs-merge-queue-with-the-pull-request-checks-the-risk-gate-and-codeql-reporting-on-the-queues-commits.md) | proposed | 1 | maintainer (the merge queue in place of the strict policy, decided 2026-11-01; the queue settings in rule 1; CodeQL as a workflow in place of default setup; the cutover in rule 5) |
+| 0094 | [UI SDK as the component base of the web app, in place of shadcn on Base UI](0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) | accepted | 1 | pilot IT (the raised browser floor: Chrome and Edge 114, Safari 17) |
 
-Next free number: 0094. Only Krister Johansson sets a status to accepted.
+Next free number: 0095. Only Krister Johansson sets a status to accepted.
