@@ -350,7 +350,7 @@ describe('risk gate', () => {
   // meta tests or the agents' settings and instructions is high, and the default branch's copy judges
   // it (ADR 0086 rule 1). test/meta/agent-sandbox.test.ts holds the list against CODEOWNERS; this
   // test holds that the gate reads the repository's own list the way it reads the fixture above.
-  it("ADR0086 the repository's risk paths make a change to the gate, the workflows, the guarding meta tests and the agent files high, and a module change, a naming-rule meta test and a docs change low", () => {
+  it("ADR0086 the repository's risk paths make a change to the gate, the workflows, the guarding meta tests, the agent files and the web primitives high, and a module change, a naming-rule meta test and a docs change low", () => {
     const repositoryRiskPaths = readFileSync(
       new URL('../../.github/risk-paths', import.meta.url),
       'utf8',
@@ -377,6 +377,7 @@ describe('risk gate', () => {
       'CLAUDE.md',
       'AGENTS.md',
       'skills-lock.json',
+      'apps/web/src/ui/primitives/dialog.tsx',
     ]) {
       expect(tierOf(file), file).toBe('high');
     }
@@ -391,6 +392,8 @@ describe('risk gate', () => {
       'test/meta/doc-links.test.ts',
       'test/meta/docs.test.ts',
       'test/meta/docs-paths/x.ts',
+      'apps/web/src/ui/components/data-table/data-table.tsx',
+      'apps/web/test/ui/dialog.test.tsx',
     ]) {
       expect(tierOf(file), file).toBe('low');
     }
@@ -398,7 +401,7 @@ describe('risk gate', () => {
 
   // The path list is a reviewed security boundary (ADR 0086 rule 1), so its whole content is pinned
   // on purpose: every edit to it is a two-place edit that a reviewer sees.
-  it("ADR0086 the repository's risk paths are pinned as the reviewed boundary: exactly .github, scripts/ci, scripts/agents, the guarding meta tests the body lists, .claude, CLAUDE.md, AGENTS.md and skills-lock.json", () => {
+  it("ADR0086 the repository's risk paths are pinned as the reviewed boundary: exactly .github, scripts/ci, scripts/agents, the guarding meta tests the body lists, .claude, CLAUDE.md, AGENTS.md, skills-lock.json and the web primitives", () => {
     const patterns = readFileSync(new URL('../../.github/risk-paths', import.meta.url), 'utf8')
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -434,6 +437,7 @@ describe('risk gate', () => {
       '/CLAUDE.md',
       '/AGENTS.md',
       '/skills-lock.json',
+      '/apps/web/src/ui/primitives/',
     ]);
   });
 
