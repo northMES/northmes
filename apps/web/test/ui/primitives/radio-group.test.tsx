@@ -2,9 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Label } from '../../../src/ui/primitives/label.tsx';
 import { RadioGroup, RadioGroupItem } from '../../../src/ui/primitives/radio-group.tsx';
+import { dimmed } from '../../dimmed.ts';
 
 afterEach(cleanup);
 
@@ -56,9 +58,8 @@ describe('RadioGroup', () => {
     const group = screen.getByRole('radiogroup', { name: 'Scope' });
     expect(group.getAttribute('aria-describedby')).toBe('scope-hint');
     expect(group.getAttribute('data-slot')).toBe('radio-group');
-    const classes = group.className.split(' ');
-    expect(classes).toContain('w-full');
-    expect(classes.at(-1)).toBe('flex-col');
+    // The caller's classes come after the group's own.
+    expect(group.className.split(' ').at(-1)).toBe('flex-col');
     expect(screen.getByRole('radio', { name: 'This plant' }).getAttribute('aria-checked')).toBe(
       'true',
     );
@@ -98,7 +99,7 @@ describe('RadioGroup', () => {
     );
   });
 
-  it('E04-S01 Tab stops once on the checked radio, and the arrow keys move the check', async () => {
+  it('E04-S01 Tab stops once on the checked radio and leaves the group past the radio after it', async () => {
     const user = userEvent.setup();
     render(
       <>
@@ -110,13 +111,66 @@ describe('RadioGroup', () => {
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'This plant' }));
 
+    // Every plant follows the checked radio; it is no tab stop of its own.
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
+  });
+
+  it('E04-S01 the arrow keys move focus and the check to the next radio', async () => {
+    const user = userEvent.setup();
+    render(<Scope />);
+
+    await user.tab();
     await user.keyboard('{ArrowDown}');
+
     const every = screen.getByRole('radio', { name: 'Every plant' });
     expect(document.activeElement).toBe(every);
     expect(every.getAttribute('aria-checked')).toBe('true');
+  });
+
+  // Base UI cancelled Enter on a radio; UI SDK submits the form unless the event is cancelled.
+  it('E04-S01 Enter on a radio in a form does not submit the form, and the caller still gets the key', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((event: FormEvent) => event.preventDefault());
+    const onKeyDown = vi.fn();
+    render(
+      <form aria-label="Rule" onSubmit={onSubmit}>
+        <RadioGroup defaultValue="plant" aria-label="Scope">
+          <RadioGroupItem value="plant" aria-label="This plant" onKeyDown={onKeyDown} />
+          <RadioGroupItem value="company" aria-label="Every plant" />
+        </RadioGroup>
+        <button type="submit">Save</button>
+      </form>,
+    );
 
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'This plant' }));
+    await user.keyboard('{Enter}');
+
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  // Base UI's radio was a span, which never matched :disabled, so neither a disabled radio nor
+  // the label after it dimmed. UI SDK's radio is a button, disabled on its own; the look stays.
+  it('E04-S01 a radio disabled on its own, and the label after it, do not dim, as on Base UI', () => {
+    render(
+      <RadioGroup defaultValue="own" aria-label="Rule">
+        <div>
+          <RadioGroupItem id="own" value="own" />
+          <Label htmlFor="own">Own rule</Label>
+        </div>
+        <div>
+          <RadioGroupItem id="inherit" value="inherit" disabled />
+          <Label htmlFor="inherit">Inherit</Label>
+        </div>
+      </RadioGroup>,
+    );
+
+    const inherit = screen.getByRole('radio', { name: 'Inherit' });
+    expect(inherit.hasAttribute('data-disabled')).toBe(true);
+    expect(dimmed(inherit)).toBe(false);
+    expect(dimmed(screen.getByText('Inherit'))).toBe(false);
   });
 
   it('E04-S01 a disabled group marks its radios disabled and ignores a click', async () => {
@@ -154,8 +208,6 @@ describe('RadioGroup', () => {
     // The error summary links to the field's id, so the link lands on the radio itself.
     expect(radio.id).toBe('field-plants');
     expect(radio.getAttribute('aria-describedby')).toBe('m1-ends');
-    const classes = radio.className.split(' ');
-    expect(classes).toContain('data-checked:bg-primary');
-    expect(classes.at(-1)).toBe('mt-0.5');
+    expect(radio.className.split(' ').at(-1)).toBe('mt-0.5');
   });
 });
