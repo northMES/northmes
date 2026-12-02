@@ -22,7 +22,7 @@ interface Violation {
 
 declare global {
   interface Window {
-    reportCspViolation?: (violation: Violation) => void;
+    cspViolations?: Violation[];
   }
 }
 
@@ -41,27 +41,48 @@ async function open(page: Page, href: string): Promise<void> {
   expect(response?.headers()['content-security-policy']).toMatch(/(^|; )style-src 'self'(;|$)/);
 }
 
+/**
+ * The violations the open document has recorded, read after a frame and a task, so an event
+ * that a violation just queued has been dispatched.
+ */
+function violationsOf(page: Page): Promise<Violation[]> {
+  return page.evaluate(
+    () =>
+      new Promise<Violation[]>((resolve) => {
+        requestAnimationFrame(() => setTimeout(() => resolve(window.cspViolations ?? []), 0));
+      }),
+  );
+}
+
+/** Fails the step when the open document recorded a violation. */
+async function expectNoViolations(page: Page, overlay: string): Promise<void> {
+  expect(await violationsOf(page), overlay).toEqual([]);
+}
+
 test("ADR0094 opening each overlay records no securitypolicyviolation under the backend's header", async ({
   browser,
   baseURL,
-}) => {
+}, testInfo) => {
+  // Eight screens and a sign-in in one test.
+  test.slow();
   const context = await browser.newContext({
     baseURL,
     viewport: { width: 1280, height: 720 },
     locale: 'en-US',
     timezoneId: 'UTC',
-    // A client address of its own, apart from the page fixture's, so the server's sign-in
-    // throttle does not count this sign-in with theirs (#476).
-    extraHTTPHeaders: { 'x-forwarded-for': '10.1.0.1' },
+    // A client address of its own for each repeat and retry, apart from the page fixture's
+    // 10.0.x.y and landing.spec.ts's 10.n.x.y, so the server's sign-in throttle of 3 in 10
+    // seconds per client does not count this sign-in with theirs (#476).
+    extraHTTPHeaders: {
+      'x-forwarded-for': `10.200.${testInfo.repeatEachIndex % 256}.${testInfo.retry + 1}`,
+    },
   });
-  const violations: Violation[] = [];
-  await context.exposeFunction('reportCspViolation', (violation: Violation) => {
-    violations.push(violation);
-  });
-  // Every document the context loads reports its violations, before any of its own scripts run.
+  // Every document the context loads records its violations, before any of its own scripts run.
   await context.addInitScript(() => {
+    const recorded: Violation[] = [];
+    window.cspViolations = recorded;
     document.addEventListener('securitypolicyviolation', (event) => {
-      window.reportCspViolation?.({
+      recorded.push({
         directive: event.effectiveDirective,
         blocked: event.blockedURI,
         source: `${event.sourceFile}:${event.lineNumber}`,
@@ -73,11 +94,26 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
   try {
     await signIn(page, coreLinks.articles({ plant }).href);
 
-    await test.step('tooltip: the Settings button in the top bar', async () => {
+    await test.step('the listener records an inline style element that the policy refuses', async () => {
       await open(page, coreLinks.articles({ plant }).href);
+      await page.evaluate(() => {
+        const style = document.createElement('style');
+        style.textContent = 'body { outline: 0; }';
+        document.head.append(style);
+      });
+      await expect
+        .poll(async () => (await violationsOf(page)).map(({ directive }) => directive))
+        .toEqual(['style-src-elem']);
+      await page.evaluate(() => {
+        window.cspViolations?.splice(0);
+      });
+    });
+
+    await test.step('tooltip: the Settings button in the top bar', async () => {
       await page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true }).hover();
       await expect(page.getByRole('tooltip').filter({ hasText: 'Settings' })).toBeVisible();
       await page.mouse.move(0, 0);
+      await expectNoViolations(page, 'tooltip');
     });
 
     await test.step('dropdown menu: the user menu', async () => {
@@ -85,6 +121,7 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await expect(page.getByRole('menu')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
+      await expectNoViolations(page, 'dropdown menu');
     });
 
     await test.step('sheet: the navigation sheet at 320 px', async () => {
@@ -95,6 +132,7 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await page.keyboard.press('Escape');
       await expect(sheet).toHaveCount(0);
       await page.setViewportSize({ width: 1280, height: 720 });
+      await expectNoViolations(page, 'sheet');
     });
 
     await test.step("dialog: the field picker of the board fields' hover list", async () => {
@@ -109,6 +147,7 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       // Cancel leaves the form clean, so the next page opens without the unsaved changes guard.
       await page.getByRole('button', { name: 'Cancel' }).click();
       await expect(page.getByText('Changes not saved')).toHaveCount(0);
+      await expectNoViolations(page, 'dialog');
     });
 
     await test.step('select: Start from on the new role page', async () => {
@@ -117,6 +156,7 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await expect(page.getByRole('option', { name: 'No role' })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expectNoViolations(page, 'select');
     });
 
     await test.step("combobox: Role on the viewer's Add role page", async () => {
@@ -128,6 +168,7 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await expect(page.getByRole('option').first()).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expectNoViolations(page, 'combobox');
     });
 
     await test.step("alert dialog: Remove on the viewer's Access tab, cancelled", async () => {
@@ -144,6 +185,7 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await expect(dialog).toHaveCSS('opacity', '1');
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect(dialog).toHaveCount(0);
+      await expectNoViolations(page, 'alert dialog');
     });
 
     await test.step('popover: a cluster on the planning board at the widest zoom', async () => {
@@ -160,9 +202,8 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await expect(popover).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(popover).toHaveCount(0);
+      await expectNoViolations(page, 'popover');
     });
-
-    expect(violations).toEqual([]);
   } finally {
     await context.close();
   }
