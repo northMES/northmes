@@ -574,6 +574,43 @@ describe('tooling', () => {
     );
   });
 
+  // This file is a risk path, so widening the exemption waits for the maintainer (ADR 0086).
+  it('ADR0094 style/noRestrictedImports is off for exactly the web primitives and use-render.ts', () => {
+    const overrides = readJson<{
+      overrides?: {
+        includes?: string[];
+        linter?: { rules?: { style?: { noRestrictedImports?: unknown } } };
+      }[];
+    }>('biome.json').overrides;
+    const off = (overrides ?? [])
+      .filter((override) => override.linter?.rules?.style?.noRestrictedImports === 'off')
+      .map((override) => override.includes);
+
+    expect(off).toEqual([['apps/web/src/ui/primitives/**', 'apps/web/src/ui/lib/use-render.ts']]);
+  });
+
+  it("ADR0094 style/noRestrictedImports lets the web tests import UI SDK's testing kit, @ui-sdk/core/testing, and nothing else of UI SDK", () => {
+    const source = [
+      "import { checkPattern } from '@ui-sdk/core/testing';",
+      "import { mount } from '@ui-sdk/core/testing/mount';",
+      "import { Separator } from '@ui-sdk/react/separator';",
+      "import { defineStyles } from '@ui-sdk/core';",
+      'export { checkPattern, defineStyles, mount, Separator };',
+      '',
+    ].join('\n');
+    const test = 'apps/web/test/ui/separator.test.tsx';
+    const screen = 'apps/web/src/modules/planning/screens/orders/orders.tsx';
+
+    expect(
+      lintErrors({ [test]: source, [screen]: source }, 'lint/style/noRestrictedImports'),
+    ).toEqual(
+      [
+        ...[2, 3, 4].map((line) => ({ path: test, line })),
+        ...[1, 2, 3, 4].map((line) => ({ path: screen, line })),
+      ].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line),
+    );
+  });
+
   it('E02-S01 pnpm-lock.yaml holds one @nestjs/core and one @nestjs/graphql resolution', () => {
     // A snapshot key is a version plus the peers it resolved with, and each key installs its own
     // copy. Two keys for one package mean two copies, and Nest's module and GraphQL type registries
