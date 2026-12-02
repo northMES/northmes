@@ -32,6 +32,11 @@
       "matchPackageNames": ["postgres"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "@ui-sdk/react peers on the same @ui-sdk/core version, so both move in one pull request (ADR 0094)",
+      "matchPackageNames": ["@ui-sdk/core", "@ui-sdk/react"],
+      "groupName": "UI SDK"
     }
   ]
 }
