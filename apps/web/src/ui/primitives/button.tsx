@@ -1,7 +1,8 @@
-import { Button as ButtonPrimitive } from '@base-ui/react/button';
+import { Button as ButtonPart } from '@ui-sdk/react/button';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import { LoaderCircle } from 'lucide-react';
+import type * as React from 'react';
 
 // NorthMES edit: the D1 variants and sizes (docs/design/ui/ui-189-tokens.md, Components), the D1
 // two-tone focus ring from app.css instead of shadcn's ring, and the loading state (D1 Q8).
@@ -37,35 +38,49 @@ const buttonVariants = cva(
   },
 );
 
-function Button({
-  className,
-  variant = 'default',
-  size = 'default',
-  loading = false,
-  disabled = false,
-  children,
-  ...props
-}: ButtonPrimitive.Props &
+type ButtonProps = React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     /**
      * The action is running: the button keeps focus and its name, reports aria-busy and
      * aria-disabled, shows a spinner and ignores activation until the action ends (D1 Q8).
      */
     loading?: boolean;
-  }) {
+    /** An element to render in place of the button, such as a link, with the button's props merged in. */
+    render?: React.ReactElement;
+  };
+
+function Button({
+  className,
+  variant = 'default',
+  size = 'default',
+  loading = false,
+  disabled = false,
+  onClick,
+  children,
+  ...props
+}: ButtonProps) {
   return (
-    <ButtonPrimitive
+    <ButtonPart
       data-slot="button"
       data-variant={variant}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
+      // UI SDK keeps a button pending while the promise its click handler returns runs; the
+      // NorthMES button shows a running action only through loading, so the promise stays out.
+      onClick={
+        onClick &&
+        ((event: React.MouseEvent<HTMLElement>) => {
+          // The element is the button, or the link it renders as.
+          onClick(event as React.MouseEvent<HTMLButtonElement>);
+        })
+      }
       disabled={disabled || loading}
       focusableWhenDisabled={loading}
       aria-busy={loading || undefined}
     >
       {loading && <LoaderCircle aria-hidden className="animate-spin motion-reduce:animate-none" />}
       {children}
-    </ButtonPrimitive>
+    </ButtonPart>
   );
 }
 
