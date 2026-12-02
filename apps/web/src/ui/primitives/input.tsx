@@ -1,12 +1,29 @@
-import { Input as InputPrimitive } from '@base-ui/react/input';
+import { Input as InputPart } from '@ui-sdk/react/input';
 import { cn } from 'cn';
 import type * as React from 'react';
 
-function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+type InputProps = React.ComponentProps<'input'> & {
+  /** The slot name, which the input group's control and the sidebar input replace. */
+  'data-slot'?: string;
+};
+
+function Input({
+  className,
+  type,
+  value,
+  defaultValue,
+  'data-slot': slot = 'input',
+  ...props
+}: InputProps) {
   return (
-    <InputPrimitive
+    <InputPart
+      // UI SDK keeps its own data-slot over a prop; the render element's attribute overrides it,
+      // so the input group's focus ring still finds its input-group-control.
+      render={<input data-slot={slot} />}
       type={type}
-      data-slot="input"
+      // UI SDK takes a string; React writes a number or an array to the element the same way.
+      value={value === undefined ? undefined : String(value)}
+      defaultValue={defaultValue === undefined ? undefined : String(defaultValue)}
       className={cn(
         // NorthMES edit: the D1 Input (docs/design/ui/ui-189-tokens.md, Components) with the D1
         // two-tone focus ring from app.css; invalid adds a 1 px inset beside the ring's inner band.
