@@ -40,7 +40,24 @@
         "preset": "recommended"
       },
       "style": {
-        "noProcessEnv": "error"
+        "noProcessEnv": "error",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": [
+                  "@ui-sdk/**",
+                  "@base-ui/**",
+                  "radix-ui",
+                  "radix-ui/**",
+                  "@radix-ui/**"
+                ],
+                "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094)."
+              }
+            ]
+          }
+        }
       },
       "suspicious": {
         "noFocusedTests": "error",
@@ -62,6 +79,19 @@
           },
           "suspicious": {
             "noDoubleEquals": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/web/src/ui/primitives/**",
+        "apps/web/src/ui/lib/use-render.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
           }
         }
       }
@@ -142,6 +172,16 @@
                       "@northmes/sdk/**"
                     ],
                     "message": "The planning domain is pure: no database, no Nest, no React (ADR 0057)."
+                  },
+                  {
+                    "group": [
+                      "@ui-sdk/**",
+                      "@base-ui/**",
+                      "radix-ui",
+                      "radix-ui/**",
+                      "@radix-ui/**"
+                    ],
+                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094)."
                   }
                 ]
               }
@@ -169,6 +209,16 @@
                       "@nestjs/graphql/**"
                     ],
                     "message": "A module's core/ holds domain services and command handlers and does not depend on GraphQL; put GraphQL types and resolvers in its api/ (ADR 0070)."
+                  },
+                  {
+                    "group": [
+                      "@ui-sdk/**",
+                      "@base-ui/**",
+                      "radix-ui",
+                      "radix-ui/**",
+                      "@radix-ui/**"
+                    ],
+                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094)."
                   }
                 ]
               }
@@ -202,6 +252,16 @@
                       "pg/**"
                     ],
                     "message": "A module's api/ never touches the database; call a service in its core/ (ADR 0070)."
+                  },
+                  {
+                    "group": [
+                      "@ui-sdk/**",
+                      "@base-ui/**",
+                      "radix-ui",
+                      "radix-ui/**",
+                      "@radix-ui/**"
+                    ],
+                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094)."
                   }
                 ]
               }
