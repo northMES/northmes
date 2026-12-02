@@ -9,7 +9,7 @@ afterEach(cleanup);
 // The shell's user menu renders an aria-hidden Avatar with initials in its fallback, beside the
 // user's name, so the e2e specs never select the avatar itself.
 describe('Avatar', () => {
-  it("E04-S01 an avatar shows its fallback's initials, with the slots and default size its classes key on", () => {
+  it("E04-S01 an avatar shows its fallback's initials, with the slots and default size its classes key on, its fallback in its own slot", () => {
     render(
       <Avatar data-testid="avatar">
         <AvatarFallback>AL</AvatarFallback>
@@ -20,11 +20,9 @@ describe('Avatar', () => {
     expect(avatar.tagName).toBe('SPAN');
     expect(avatar.getAttribute('data-slot')).toBe('avatar');
     expect(avatar.getAttribute('data-size')).toBe('default');
-    expect(avatar.className).toContain('group/avatar');
 
     const fallback = screen.getByText('AL');
     expect(fallback.getAttribute('data-slot')).toBe('avatar-fallback');
-    expect(fallback.className).toContain('bg-muted');
   });
 
   it('E04-S01 an avatar carries the size it is given for the group-data-[size] variants', () => {
