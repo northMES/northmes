@@ -115,6 +115,15 @@ describe('the boot page', () => {
     expect(app?.getAttribute('type')).toBe('module');
   });
 
+  it("E04-S02 index.html's head carries the csp-nonce meta tag with no nonce, so UI SDK adds its CSS as constructed style sheets, which style-src 'self' does not block (ADR 0094)", () => {
+    const head = indexHtmlPart('head');
+
+    const tags = head.querySelectorAll('meta[property="csp-nonce"]');
+    expect(tags).toHaveLength(1);
+    // UI SDK appends a <style> element unless the tag is there with an empty nonce.
+    expect(tags[0]?.hasAttribute('nonce')).toBe(false);
+  });
+
   it.each(['dark', 'light'] as const)(
     'E04-S02 the theme script sets the stored %s theme on the html element (BO2)',
     (theme) => {

@@ -139,6 +139,18 @@ describe('the web build', () => {
     expect(css).toMatch(/body\{background-color:var\(--background\);color:var\(--foreground\)\}/);
   });
 
+  it("E04-S02 the built index.html keeps the csp-nonce meta tag with no nonce in its head, so UI SDK adds no <style> element that style-src 'self' would block (ADR 0094)", async () => {
+    const outDir = await buildWeb();
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const head = html.slice(0, html.search(/<\/head\s*>/i));
+
+    const tags = [...head.matchAll(/<meta\b[^>]*\bproperty="csp-nonce"[^>]*>/gi)].map(
+      ([tag]) => tag,
+    );
+    expect(tags).toHaveLength(1);
+    expect(tags[0]).not.toMatch(/\snonce=/i);
+  });
+
   it('E04-S02 the built index.html names the dark NorthMES icon as the favicon and shows the logo on the boot page, from files the server serves (BO1)', async () => {
     const outDir = await buildWeb();
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
