@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { type FormEvent, useState } from 'react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Label } from '../../../src/ui/primitives/label.tsx';
 import { RadioGroup, RadioGroupItem } from '../../../src/ui/primitives/radio-group.tsx';
@@ -131,7 +131,7 @@ describe('RadioGroup', () => {
   // Base UI cancelled Enter on a radio; UI SDK submits the form unless the event is cancelled.
   it('E04-S01 Enter on a radio in a form does not submit the form, and the caller still gets the key', async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn((event: FormEvent) => event.preventDefault());
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
     const onKeyDown = vi.fn();
     render(
       <form aria-label="Rule" onSubmit={onSubmit}>
