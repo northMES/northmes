@@ -20,6 +20,7 @@ interface RenovateConfig {
     readonly matchPackageNames?: readonly string[];
     readonly matchUpdateTypes?: readonly string[];
     readonly enabled?: boolean;
+    readonly groupName?: string;
   }[];
 }
 
@@ -89,6 +90,15 @@ describe('renovate.json', () => {
         matchPackageNames: ['postgres'],
         matchUpdateTypes: ['major'],
         enabled: false,
+      }),
+    );
+  });
+
+  it('UI SDK moves in one pull request, since @ui-sdk/react peers on the same @ui-sdk/core version (ADR 0094)', () => {
+    expect(renovate.packageRules).toContainEqual(
+      expect.objectContaining({
+        matchPackageNames: ['@ui-sdk/core', '@ui-sdk/react'],
+        groupName: expect.any(String),
       }),
     );
   });

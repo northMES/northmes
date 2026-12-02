@@ -62,8 +62,9 @@ interface Lockfile {
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
-// An exact pin, with no range operator, so Renovate moves it and nothing else does.
-const exactVersion = /^\d+\.\d+\.\d+$/;
+// An exact pin, a prerelease included, with no range operator, so Renovate moves it and nothing
+// else does.
+const exactVersion = /^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 
 function readText(path: string): string {
   return readFileSync(`${root}${path}`, 'utf8');
@@ -280,6 +281,8 @@ describe('tooling', () => {
       '@hookform/resolvers',
       '@tailwindcss/vite',
       '@tanstack/react-table',
+      '@ui-sdk/core',
+      '@ui-sdk/react',
       'class-variance-authority',
       'cn',
       'lucide-react',
