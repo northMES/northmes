@@ -1,10 +1,25 @@
-import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
+import { CheckboxIndicator, Checkbox as CheckboxPart } from '@ui-sdk/react/checkbox';
 import { cn } from 'cn';
 import { CheckIcon } from 'lucide-react';
+import type * as React from 'react';
 
-function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
+type CheckboxProps = Omit<
+  React.ComponentProps<'button'>,
+  'children' | 'value' | 'defaultChecked' | 'onChange' | 'type'
+> & {
+  checked?: boolean;
+  defaultChecked?: boolean;
+  /** Called with the next checked state; the checkbox has no indeterminate state. */
+  onCheckedChange?: (checked: boolean) => void;
+  readOnly?: boolean;
+  required?: boolean;
+  name?: string;
+  value?: string;
+};
+
+function Checkbox({ className, onCheckedChange, ...props }: CheckboxProps) {
   return (
-    <CheckboxPrimitive.Root
+    <CheckboxPart
       data-slot="checkbox"
       className={cn(
         // NorthMES edit: the D1 Checkbox (docs/design/ui/ui-189-tokens.md, Components) on --card
@@ -15,14 +30,15 @@ function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
         className,
       )}
       {...props}
+      onCheckedChange={onCheckedChange && ((checked) => onCheckedChange(checked === true))}
     >
-      <CheckboxPrimitive.Indicator
+      <CheckboxIndicator
         data-slot="checkbox-indicator"
         className="grid place-content-center text-current transition-none [&>svg]:size-3.5"
       >
         <CheckIcon />
-      </CheckboxPrimitive.Indicator>
-    </CheckboxPrimitive.Root>
+      </CheckboxIndicator>
+    </CheckboxPart>
   );
 }
 
