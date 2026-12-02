@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { cleanup, render, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '../../../src/ui/primitives/collapsible.tsx';
+import {
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+} from '../../../src/ui/primitives/sidebar.tsx';
+
+afterEach(cleanup);
+
+/** A module of the permission checklist: a section named by its heading, opened by a button in it. */
+function Module({ onChange }: { onChange?: (open: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={(next) => {
+        onChange?.(next);
+        setOpen(next);
+      }}
+      render={<section aria-labelledby="orders-heading" />}
+      className="border-t border-border pt-2"
+    >
+      <h3 id="orders-heading">
+        <CollapsibleTrigger className="group flex min-h-11 w-full">Orders</CollapsibleTrigger>
+      </h3>
+      <CollapsibleContent>
+        <ul>
+          <li>Read orders</li>
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+// Callers key their chevrons on the trigger's data-panel-open (group-data-[panel-open]).
+describe('Collapsible', () => {
+  it('E04-S01 a closed collapsible reports aria-expanded false and leaves its panel out of the page', () => {
+    render(<Module />);
+
+    const trigger = screen.getByRole('button', { name: 'Orders' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('data-slot')).toBe('collapsible-trigger');
+    expect(trigger.hasAttribute('data-panel-open')).toBe(false);
+    expect(trigger.getAttribute('type')).toBe('button');
+    expect(screen.queryByText('Read orders')).toBeNull();
+  });
+
+  it('E04-S01 a click opens the panel the trigger controls, and marks the trigger and the root open', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Module onChange={onChange} />);
+
+    const trigger = screen.getByRole('button', { name: 'Orders' });
+    await user.click(trigger);
+
+    expect(onChange.mock.calls).toEqual([[true]]);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.hasAttribute('data-panel-open')).toBe(true);
+    const panel = screen.getByText('Read orders').closest('[data-slot="collapsible-content"]');
+    expect(panel).not.toBeNull();
+    expect(trigger.getAttribute('aria-controls')).toBe(panel?.id);
+    const root = screen.getByRole('region', { name: 'Orders' });
+    expect(root.tagName).toBe('SECTION');
+    expect(root.getAttribute('data-slot')).toBe('collapsible');
+    expect(root.hasAttribute('data-open')).toBe(true);
+    expect(root.className).toBe('border-t border-border pt-2');
+
+    await user.click(trigger);
+
+    expect(onChange.mock.calls).toEqual([[true], [false]]);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.hasAttribute('data-panel-open')).toBe(false);
+    expect(screen.queryByText('Read orders')).toBeNull();
+  });
+
+  it('E04-S01 Enter and Space toggle the panel and focus stays on the trigger', async () => {
+    const user = userEvent.setup();
+    render(<Module />);
+
+    await user.tab();
+    const trigger = screen.getByRole('button', { name: 'Orders' });
+    expect(document.activeElement).toBe(trigger);
+
+    await user.keyboard('{Enter}');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    await user.keyboard(' ');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("E04-S01 an uncontrolled collapsible starts open from defaultOpen and keeps the trigger's own attributes and the panel's classes, as the Gantt details fold them", async () => {
+    const user = userEvent.setup();
+    render(
+      <Collapsible defaultOpen className="grid gap-1.5">
+        <h3>
+          <CollapsibleTrigger
+            data-section-toggle
+            aria-label="Run, 3 operations"
+            className="group/fold"
+          >
+            Run
+          </CollapsibleTrigger>
+        </h3>
+        <CollapsibleContent className="ps-5">Operation 10</CollapsibleContent>
+      </Collapsible>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Run, 3 operations' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.hasAttribute('data-section-toggle')).toBe(true);
+    expect(trigger.hasAttribute('data-panel-open')).toBe(true);
+    expect(trigger.className.split(' ')).toContain('group/fold');
+    const panel = screen.getByText('Operation 10');
+    expect(panel.getAttribute('data-slot')).toBe('collapsible-content');
+    expect(panel.className).toBe('ps-5');
+    expect(trigger.closest('[data-slot="collapsible"]')?.className).toBe('grid gap-1.5');
+
+    await user.click(trigger);
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.hasAttribute('data-panel-open')).toBe(false);
+    expect(screen.queryByText('Operation 10')).toBeNull();
+  });
+
+  it('E04-S01 a collapsible rendered as a sidebar menu item, with a sidebar menu button as its trigger, keeps both elements and their attributes', async () => {
+    const user = userEvent.setup();
+    function Group() {
+      const [open, setOpen] = useState(false);
+      return (
+        <SidebarProvider>
+          <ul>
+            <Collapsible open={open} onOpenChange={setOpen} render={<SidebarMenuItem />}>
+              <CollapsibleTrigger
+                aria-current="true"
+                render={<SidebarMenuButton />}
+                className="bg-sidebar-accent"
+              >
+                Planning
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <ul>
+                  <li>Orders</li>
+                </ul>
+              </CollapsibleContent>
+            </Collapsible>
+          </ul>
+        </SidebarProvider>
+      );
+    }
+    render(<Group />);
+
+    const trigger = screen.getByRole('button', { name: 'Planning' });
+    expect(trigger.getAttribute('data-sidebar')).toBe('menu-button');
+    expect(trigger.getAttribute('aria-current')).toBe('true');
+    expect(trigger.className.split(' ')).toContain('bg-sidebar-accent');
+    const item = trigger.parentElement;
+    expect(item?.tagName).toBe('LI');
+    expect(item?.getAttribute('data-sidebar')).toBe('menu-item');
+
+    await user.click(trigger);
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.hasAttribute('data-panel-open')).toBe(true);
+    expect(item?.hasAttribute('data-open')).toBe(true);
+    expect(screen.getByText('Orders')).toBeDefined();
+  });
+});
