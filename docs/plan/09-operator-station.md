@@ -254,7 +254,7 @@ The customer's IT sets up each station PC. The install guide holds this list.
 
 - A persistent browser profile. Never Edge kiosk mode or Assigned Access with Edge: both run an InPrivate session, which drops the station cookie.
 - A local Windows station account with auto-logon that starts the browser full screen in a normal, persistent profile, for example Chrome `--kiosk` with a fixed `--user-data-dir`. The pilot tests on its own hardware that the profile survives a restart.
-- Browser floor: Chrome and Edge 111, Firefox 128, Safari 16.4 ([ADR 0019](../adr/0019-web-shell-with-react-module-federation-remotes.md)). Chrome and Edge 109 are the last versions on Windows 7 and 8.1, so such PCs cannot run a station. Pilot IT reports the OS and browser versions of stations and planner PCs before go-live. An older browser gets a plain page that names the browser and the minimum version.
+- Browser floor: Chrome and Edge 114, Firefox 128, Safari 17 ([ADR 0019](../adr/0019-web-shell-with-react-module-federation-remotes.md), raised by ADR 0094 for the Popover API that UI SDK opens its popups with). Chrome and Edge 109 are the last versions on Windows 7 and 8.1, so such PCs cannot run a station. Pilot IT reports the OS and browser versions of stations and planner PCs before go-live. An older browser gets a plain page that names the browser and the minimum version.
 - The plant's CA root (or Caddy's root) in the Windows trust store.
 - Sleep off, and the Windows Update restart window outside shifts.
 - Time synchronized to the plant's NTP source.
