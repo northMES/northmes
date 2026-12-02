@@ -1,11 +1,11 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-02
-decision-makers: proposed by the planning session, to be confirmed by Krister Johansson
+decision-makers: Krister Johansson
 consulted: Krister Johansson (tried UI SDK and chose it for every page, 2026-12-02)
 informed: NorthMES contributors and coding agents
 release: "1"
-needs-confirmation: "maintainer (UI SDK while it is in beta, at a version older than 14 days; the migration in release 1, recorded in the ledger of ADR 0055; how UI SDK's CSS meets the content security policy; the order of the migration); pilot IT (the raised browser floor: Chrome and Edge 114, Safari 17)"
+needs-confirmation: "pilot IT (the raised browser floor: Chrome and Edge 114, Safari 17)"
 ---
 
 # UI SDK as the component base of the web app, in place of shadcn on Base UI
@@ -56,7 +56,7 @@ UI SDK opens popups through the Popover API (`showPopover`, `hidePopover`), whic
 
 ### Changes to ADR 0055
 
-Under the scope rule, "An item enters release 1 only by the maintainer's decision, recorded in this ADR's ledger table". Krister Johansson asked for the move to UI SDK on 2026-12-02, and this ADR proposes it for release 1. A ledger row for it enters ADR 0055 when he confirms it; no source gives a figure for it, so it is not estimated until its issues exist.
+Under the scope rule, "An item enters release 1 only by the maintainer's decision, recorded in this ADR's ledger table". Krister Johansson asked for the move to UI SDK on 2026-12-02 and confirmed it for release 1 the same day, so it joins the ledger of ADR 0055 as the row "The move to UI SDK (ADR 0094)". No source gives a figure for it, so it is not estimated until its issues exist.
 
 ### The component base
 
@@ -136,7 +136,7 @@ Under the scope rule, "An item enters release 1 only by the maintainer's decisio
 
 * UI SDK: [ui-sdk.dev](https://ui-sdk.dev/), [installation](https://ui-sdk.dev/docs/react/installation), [styling and animation](https://ui-sdk.dev/docs/react/styling-and-animation), [popups](https://ui-sdk.dev/docs/react/popups), [forms](https://ui-sdk.dev/docs/react/forms), [testing](https://ui-sdk.dev/docs/core/testing), [repository and license](https://github.com/vercel-labs/ui). No version is tagged on 2026-12-02; step 1 names the version it takes.
 * Related: [ADR 0019][adr-0019], [ADR 0020][adr-0020], [ADR 0021][adr-0021], [ADR 0038][adr-0038], [ADR 0055][adr-0055], [ADR 0063][adr-0063], [ADR 0073][adr-0073], [ADR 0075][adr-0075], [ADR 0077](0077-visual-regression-snapshots-with-argos-from-the-playwright-specs.md), [ADR 0079][adr-0079], [ADR 0086][adr-0086], and [06 web and UX](../plan/06-web-and-ux.md).
-* Open questions M-108 to M-110 and IT-21 in [16 open questions](../plan/16-open-questions.md) hold the confirmations.
+* Krister Johansson answered M-108 to M-110 in [16 open questions](../plan/16-open-questions.md) on 2026-12-02; IT-21 waits for pilot IT.
 * Revisit when UI SDK leaves beta, or if a UI SDK release cannot run under `style-src 'self'`.
 
 [adr-0019]: 0019-web-shell-with-react-module-federation-remotes.md
