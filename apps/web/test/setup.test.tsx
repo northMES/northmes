@@ -66,13 +66,88 @@ describe('web test setup', () => {
     expect(events).toEqual(['beforetoggle:closed>open', 'beforetoggle:closed>open']);
   });
 
-  it('ADR0094 showPopover throws a NotSupportedError on an element without the popover attribute', () => {
+  it('ADR0094 togglePopover takes the force argument as an object too, and null as no force', () => {
+    const element = popover();
+
+    expect(element.togglePopover({ force: true })).toBe(true);
+    expect(element.togglePopover({ force: true })).toBe(true);
+    expect(element.togglePopover(null as unknown as boolean)).toBe(false);
+    expect(element.togglePopover({})).toBe(true);
+    expect(element.togglePopover({ force: false })).toBe(false);
+  });
+
+  it('ADR0094 the beforetoggle of a closing popover cannot be cancelled', () => {
+    const element = popover();
+    element.showPopover();
+    const cancelable: boolean[] = [];
+    element.addEventListener('beforetoggle', (event) => {
+      cancelable.push(event.cancelable);
+      event.preventDefault();
+    });
+
+    element.hidePopover();
+
+    expect(cancelable).toEqual([false]);
+    expect(element.matches(':popover-open')).toBe(false);
+  });
+
+  it('ADR0094 showPopover, hidePopover and togglePopover throw a NotSupportedError on an element without the popover attribute', () => {
     const element = document.createElement('div');
     document.body.append(element);
 
+    for (const call of [
+      () => element.showPopover(),
+      () => element.hidePopover(),
+      () => element.togglePopover(),
+    ]) {
+      expect(call).toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
+    }
+  });
+
+  it('ADR0094 showPopover throws an InvalidStateError on a popover outside the document', () => {
+    const element = document.createElement('div');
+    element.popover = 'auto';
+
     expect(() => element.showPopover()).toThrow(
-      expect.objectContaining({ name: 'NotSupportedError' }),
+      expect.objectContaining({ name: 'InvalidStateError' }),
     );
+  });
+
+  it('ADR0094 :popover-open matches an open popover in matches and closest, alone and under :not', () => {
+    const element = popover();
+    const child = document.createElement('span');
+    element.append(child);
+
+    expect(element.matches(':popover-open')).toBe(false);
+    expect(element.matches(':not(:popover-open)')).toBe(true);
+    expect(child.closest(':popover-open')).toBeNull();
+
+    element.showPopover();
+
+    expect(element.matches(':popover-open')).toBe(true);
+    expect(element.matches(':not(:popover-open)')).toBe(false);
+    expect(child.closest(':popover-open')).toBe(element);
+    expect(element.matches('div')).toBe(true);
+  });
+
+  it('ADR0094 the popover property reflects the popover attribute', () => {
+    const element = document.createElement('div');
+
+    element.popover = 'manual';
+
+    expect(element.getAttribute('popover')).toBe('manual');
+  });
+
+  it('ADR0094 a popover that leaves the document or loses its popover attribute is no longer open', () => {
+    const removed = popover();
+    removed.showPopover();
+    removed.remove();
+    expect(removed.matches(':popover-open')).toBe(false);
+
+    const plain = popover();
+    plain.showPopover();
+    plain.removeAttribute('popover');
+    expect(plain.matches(':popover-open')).toBe(false);
   });
 
   it("ADR0094 happy-dom's own getAnimations returns an empty list, so the setup adds none", () => {
