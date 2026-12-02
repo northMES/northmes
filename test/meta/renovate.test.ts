@@ -102,7 +102,9 @@ describe('renovate.json', () => {
     const workspace = parse(readFileSync(`${root}pnpm-workspace.yaml`, 'utf8')) as {
       catalog?: Record<string, string>;
     };
-    const names = Object.keys(workspace.catalog ?? {}).filter((name) => name.startsWith('@ui-sdk/'));
+    const names = Object.keys(workspace.catalog ?? {}).filter((name) =>
+      name.startsWith('@ui-sdk/'),
+    );
     const rule = renovate.packageRules?.find((candidate) =>
       names.some((name) => candidate.matchPackageNames?.includes(name)),
     );
