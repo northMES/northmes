@@ -541,6 +541,39 @@ describe('tooling', () => {
     );
   });
 
+  it('ADR0094 style/noRestrictedImports fails on UI SDK, Base UI and Radix imports everywhere outside the web primitives and use-render.ts', () => {
+    const kits = [
+      "import { Separator } from '@ui-sdk/react/separator';",
+      "import { defineStyles } from '@ui-sdk/core';",
+      "import { Dialog } from '@base-ui/react/dialog';",
+      "import { useRender } from '@base-ui/react';",
+      "import { Dialog as RadixDialog } from 'radix-ui';",
+      "import * as Popover from '@radix-ui/react-popover';",
+      'export { Dialog, defineStyles, Popover, RadixDialog, Separator, useRender };',
+      '',
+    ].join('\n');
+    // The folders with an override of their own sit in the list too, so an override that sets
+    // noRestrictedImports for its own imports cannot drop this rule there.
+    const failing = [
+      'apps/web/src/modules/planning/screens/release-orders/release-orders.tsx',
+      'apps/web/src/modules/planning/screens/gantt/gantt-block.tsx',
+      'apps/web/src/ui/components/data-table/data-table.tsx',
+      'apps/web/src/ui/lib/utils.ts',
+      'apps/web/src/shell/app-shell.tsx',
+      'apps/web/test/ui/dialog.test.tsx',
+      'packages/web-sdk/src/index.ts',
+      'modules/planning/domain/src/index.ts',
+      'apps/backend/src/modules/quality/core/inspection.service.ts',
+      'apps/backend/src/modules/quality/api/inspection/inspection.resolver.ts',
+    ];
+    const passing = ['apps/web/src/ui/primitives/dialog.tsx', 'apps/web/src/ui/lib/use-render.ts'];
+    const sources = Object.fromEntries([...failing, ...passing].map((path) => [path, kits]));
+
+    expect(lintErrors(sources, 'lint/style/noRestrictedImports')).toEqual(
+      failing.sort().flatMap((path) => [1, 2, 3, 4, 5, 6].map((line) => ({ path, line }))),
+    );
+  });
+
   it('E02-S01 pnpm-lock.yaml holds one @nestjs/core and one @nestjs/graphql resolution', () => {
     // A snapshot key is a version plus the peers it resolved with, and each key installs its own
     // copy. Two keys for one package mean two copies, and Nest's module and GraphQL type registries
