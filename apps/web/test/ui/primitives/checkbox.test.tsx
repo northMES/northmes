@@ -5,6 +5,9 @@ import { userEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Checkbox } from '../../../src/ui/primitives/checkbox.tsx';
+import { Field } from '../../../src/ui/primitives/field.tsx';
+import { Label } from '../../../src/ui/primitives/label.tsx';
+import { dimmed } from '../../dimmed.ts';
 
 afterEach(cleanup);
 
@@ -85,20 +88,52 @@ describe('Checkbox', () => {
     expect(checkbox.querySelector('[data-slot="checkbox-indicator"] svg')).not.toBeNull();
   });
 
-  it('E04-S01 a disabled checkbox carries data-disabled, is left out of the tab order and ignores a click', async () => {
+  it('E04-S01 a disabled checkbox carries data-disabled, is skipped by Tab and ignores a click', async () => {
     const user = userEvent.setup();
     const onCheckedChange = vi.fn();
-    render(<Checkbox aria-label="Plant" disabled onCheckedChange={onCheckedChange} />);
+    render(
+      <>
+        <button type="button">Before</button>
+        <Checkbox aria-label="Plant" disabled onCheckedChange={onCheckedChange} />
+        <button type="button">After</button>
+      </>,
+    );
 
     const checkbox = screen.getByRole('checkbox', { name: 'Plant' });
     expect(checkbox.hasAttribute('data-disabled')).toBe(true);
 
     await user.click(checkbox);
-    await user.tab();
 
     expect(onCheckedChange).not.toHaveBeenCalled();
     expect(checkbox.getAttribute('aria-checked')).toBe('false');
-    expect(document.activeElement).not.toBe(checkbox);
+
+    screen.getByRole('button', { name: 'Before' }).focus();
+    await user.tab();
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
+  });
+
+  // Base UI's checkbox was a span, which never matched :disabled, so a disabled checkbox dimmed
+  // only inside a Field, through the disabled input there, and the label after it never dimmed.
+  // UI SDK's checkbox is a disabled button; the look stays the same.
+  it('E04-S01 a disabled checkbox dims only inside a Field, and the label after it does not dim, as on Base UI', () => {
+    render(
+      <>
+        <div>
+          <Checkbox id="alone" disabled />
+          <Label htmlFor="alone">Alone</Label>
+        </div>
+        <Field orientation="horizontal">
+          <Checkbox id="in-field" disabled />
+          <Label htmlFor="in-field">In a field</Label>
+        </Field>
+      </>,
+    );
+
+    expect(dimmed(screen.getByRole('checkbox', { name: 'Alone' }))).toBe(false);
+    expect(dimmed(screen.getByText('Alone'))).toBe(false);
+    expect(dimmed(screen.getByRole('checkbox', { name: 'In a field' }))).toBe(true);
+    expect(dimmed(screen.getByText('In a field'))).toBe(false);
   });
 
   it("E04-S01 a checkbox takes the caller's labelledby, describedby and invalid state, as the permission checklist passes them", () => {
