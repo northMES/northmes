@@ -85,6 +85,35 @@
     },
     {
       "includes": [
+        "apps/web/test/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@ui-sdk/**",
+                      "!@ui-sdk/core/testing",
+                      "@base-ui/**",
+                      "radix-ui",
+                      "radix-ui/**",
+                      "@radix-ui/**"
+                    ],
+                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094). The web tests may import UI SDK's testing kit, @ui-sdk/core/testing."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
         "apps/web/src/ui/primitives/**",
         "apps/web/src/ui/lib/use-render.ts"
       ],
