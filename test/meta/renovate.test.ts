@@ -21,6 +21,7 @@ interface RenovateConfig {
     readonly matchUpdateTypes?: readonly string[];
     readonly enabled?: boolean;
     readonly groupName?: string;
+    readonly ignoreUnstable?: boolean;
   }[];
 }
 
@@ -94,12 +95,21 @@ describe('renovate.json', () => {
     );
   });
 
-  it('UI SDK moves in one pull request, since @ui-sdk/react peers on the same @ui-sdk/core version (ADR 0094)', () => {
-    expect(renovate.packageRules).toContainEqual(
-      expect.objectContaining({
-        matchPackageNames: ['@ui-sdk/core', '@ui-sdk/react'],
-        groupName: expect.any(String),
-      }),
+  it('ADR0094 every @ui-sdk package in the catalog moves in one pull request, prereleases included', () => {
+    // The packages are released together and @ui-sdk/react peers on @ui-sdk/core. UI SDK is in
+    // beta, and Renovate's default ignoreUnstable would never move the pin to the next prerelease
+    // line, such as 0.2.0-beta.0.
+    const workspace = parse(readFileSync(`${root}pnpm-workspace.yaml`, 'utf8')) as {
+      catalog?: Record<string, string>;
+    };
+    const names = Object.keys(workspace.catalog ?? {}).filter((name) => name.startsWith('@ui-sdk/'));
+    const rule = renovate.packageRules?.find((candidate) =>
+      names.some((name) => candidate.matchPackageNames?.includes(name)),
     );
+
+    expect(names.length).toBeGreaterThan(0);
+    expect([...(rule?.matchPackageNames ?? [])].sort()).toEqual([...names].sort());
+    expect(rule?.groupName).toMatch(/\S/);
+    expect(rule?.ignoreUnstable).toBe(false);
   });
 });
