@@ -14,3 +14,52 @@ configure({ asyncUtilTimeout: 5000 });
 afterEach(() => {
   resetAnnouncements();
 });
+
+// happy-dom has no Popover API, which UI SDK opens its popups with (ADR 0094). This adds the part
+// a popup's code can see: the open state, the NotSupportedError on an element without the popover
+// attribute, and beforetoggle (cancelable when opening) and toggle with oldState and newState.
+// Browsers queue toggle as a task; here it fires at once. Light dismiss, the top layer and
+// :popover-open are left out, so a test of those runs in a browser. happy-dom shows [popover]
+// elements and has getAnimations, so neither needs a stub.
+if (!('showPopover' in HTMLElement.prototype)) {
+  const open = new WeakSet<HTMLElement>();
+
+  function toggleEvent(type: string, opening: boolean): Event {
+    return Object.assign(new Event(type, { cancelable: type === 'beforetoggle' && opening }), {
+      oldState: opening ? 'closed' : 'open',
+      newState: opening ? 'open' : 'closed',
+    });
+  }
+
+  function setOpen(element: HTMLElement, opening: boolean): void {
+    if (!element.hasAttribute('popover')) {
+      throw new DOMException('The element has no popover attribute.', 'NotSupportedError');
+    }
+    if (open.has(element) === opening) {
+      return;
+    }
+    if (!element.dispatchEvent(toggleEvent('beforetoggle', opening))) {
+      return;
+    }
+    if (opening) {
+      open.add(element);
+    } else {
+      open.delete(element);
+    }
+    element.dispatchEvent(toggleEvent('toggle', opening));
+  }
+
+  Object.assign(HTMLElement.prototype, {
+    showPopover(this: HTMLElement) {
+      setOpen(this, true);
+    },
+    hidePopover(this: HTMLElement) {
+      setOpen(this, false);
+    },
+    togglePopover(this: HTMLElement, force?: boolean | { force?: boolean }) {
+      const wanted = typeof force === 'object' ? force.force : force;
+      setOpen(this, wanted ?? !open.has(this));
+      return open.has(this);
+    },
+  });
+}
