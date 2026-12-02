@@ -49,3 +49,7 @@
 /CLAUDE.md
 /AGENTS.md
 /skills-lock.json
+
+# The web primitives (ADR 0094): the Argos check is not required (ADR 0077), so a change to a
+# primitive, each swap onto UI SDK among them, waits for the maintainer to approve its visual diff.
+/apps/web/src/ui/primitives/
