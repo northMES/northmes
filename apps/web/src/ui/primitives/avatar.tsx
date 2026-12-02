@@ -1,6 +1,10 @@
 'use client';
 
-import { Avatar as AvatarPrimitive } from '@base-ui/react/avatar';
+import {
+  AvatarFallback as AvatarFallbackPart,
+  AvatarImage as AvatarImagePart,
+  Avatar as AvatarPart,
+} from '@ui-sdk/react/avatar';
 import { cn } from 'cn';
 import type * as React from 'react';
 
@@ -8,11 +12,11 @@ function Avatar({
   className,
   size = 'default',
   ...props
-}: AvatarPrimitive.Root.Props & {
+}: React.ComponentProps<'span'> & {
   size?: 'default' | 'sm' | 'lg';
 }) {
   return (
-    <AvatarPrimitive.Root
+    <AvatarPart
       data-slot="avatar"
       data-size={size}
       className={cn(
@@ -24,9 +28,9 @@ function Avatar({
   );
 }
 
-function AvatarImage({ className, ...props }: AvatarPrimitive.Image.Props) {
+function AvatarImage({ className, ...props }: React.ComponentProps<'img'>) {
   return (
-    <AvatarPrimitive.Image
+    <AvatarImagePart
       data-slot="avatar-image"
       className={cn('aspect-square size-full rounded-full object-cover', className)}
       {...props}
@@ -34,9 +38,12 @@ function AvatarImage({ className, ...props }: AvatarPrimitive.Image.Props) {
   );
 }
 
-function AvatarFallback({ className, ...props }: AvatarPrimitive.Fallback.Props) {
+function AvatarFallback({
+  className,
+  ...props
+}: React.ComponentProps<'span'> & { delay?: number }) {
   return (
-    <AvatarPrimitive.Fallback
+    <AvatarFallbackPart
       data-slot="avatar-fallback"
       className={cn(
         'flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs',
