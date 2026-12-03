@@ -177,4 +177,33 @@ describe('Button', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(await screen.findByRole('menuitem', { name: 'Due date' })).toBeDefined();
   });
+
+  it('E04-S01 an error a click handler throws reaches the window error event, as it did when the button left the handler alone', async () => {
+    const user = userEvent.setup();
+    const failure = new Error('Order 4711 could not be released');
+    const seen: unknown[] = [];
+    const onError = (event: ErrorEvent) => {
+      seen.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener('error', onError);
+    try {
+      render(
+        <Button
+          onClick={() => {
+            throw failure;
+          }}
+        >
+          Release
+        </Button>,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Release' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(seen).toContain(failure);
+    } finally {
+      window.removeEventListener('error', onError);
+    }
+  });
 });
