@@ -15,6 +15,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '../../../src/ui/primitives/sheet.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../../src/ui/primitives/tooltip.tsx';
 
 afterEach(cleanup);
 
@@ -59,15 +60,22 @@ function Filters({
 function Details({
   open = true,
   onOpenChange = () => {},
+  initialFocus,
   finalFocus,
 }: {
   open?: boolean;
   onOpenChange?: OpenChange;
-  finalFocus?: () => HTMLElement | null | undefined;
+  initialFocus?: () => HTMLElement | true | null | undefined;
+  finalFocus?: () => HTMLElement | true | null | undefined;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" data-details-drawer finalFocus={finalFocus}>
+      <SheetContent
+        side="right"
+        data-details-drawer
+        initialFocus={initialFocus}
+        finalFocus={finalFocus}
+      >
         <SheetHeader>
           <SheetTitle>1003.10</SheetTitle>
         </SheetHeader>
@@ -115,6 +123,23 @@ function tapAsABrowserDoes(target: HTMLElement) {
     fireEvent.pointerUp(target, pointer);
     fireEvent.click(target, { button: 0, detail: 1 });
   });
+}
+
+// The Gantt with a row that opens the Details drawer, whose finalFocus is the given function.
+function GanttWithDetails({
+  finalFocus,
+}: {
+  finalFocus: () => HTMLElement | true | null | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Row 1003.10
+      </button>
+      <Details open={open} onOpenChange={setOpen} finalFocus={finalFocus} />
+    </>
+  );
 }
 
 describe('Sheet', () => {
@@ -348,5 +373,115 @@ describe('Sheet', () => {
         expect.objectContaining({ reason: 'outside-press' }),
       ),
     );
+  });
+
+  it("E04-S02 the content keeps UI SDK's dialog slot and carries a caller's data-slot as its sheet slot, as the sidebar's on a phone", async () => {
+    render(
+      <Sheet open>
+        <SheetContent data-slot="sidebar">
+          <SheetTitle>Navigation</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    );
+
+    const content = await sheet('Navigation');
+    expect(content.dataset.slot).toBe('dialog-content');
+    expect(content.dataset.sheetSlot).toBe('sidebar');
+  });
+
+  it('E04-S02 Escape that closes the sheet goes no further, so the screen around it hears none', async () => {
+    const user = userEvent.setup();
+    const screenEscapes = vi.fn();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(
+      // biome-ignore lint/a11y/noStaticElementInteractions: the screen's key handler around the sheet.
+      <div onKeyDown={(event) => event.key === 'Escape' && screenEscapes()}>
+        <Details onOpenChange={onOpenChange} />
+      </div>,
+    );
+    await sheet('1003.10');
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Actions for 1003.10'));
+
+    await user.keyboard('{Escape}');
+
+    expect(onOpenChange).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ reason: 'escape-key' }),
+    );
+    expect(screenEscapes).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 Escape while a tooltip the pointer opened in the sheet shows closes the tooltip and leaves the sheet open', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(
+      <Sheet open onOpenChange={onOpenChange}>
+        <SheetContent>
+          <SheetTitle>1003.10</SheetTitle>
+          <button type="button">Actions for 1003.10</button>
+          <Tooltip>
+            <TooltipTrigger>Late</TooltipTrigger>
+            <TooltipContent>Late by 2 h</TooltipContent>
+          </Tooltip>
+        </SheetContent>
+      </Sheet>,
+    );
+    const content = await sheet('1003.10');
+    await user.hover(within(content).getByRole('button', { name: 'Late' }));
+    await screen.findByRole('tooltip');
+    act(() => within(content).getByRole('button', { name: 'Actions for 1003.10' }).focus());
+    expect(screen.getByRole('tooltip')).toBeDefined();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['null', () => null],
+    ['true', () => true as const],
+    ['nothing', () => undefined],
+  ])(
+    'E04-S02 initialFocus as a function that answers %s puts focus on the first control in the sheet',
+    async (_answer, initialFocus) => {
+      render(<Details initialFocus={initialFocus} />);
+
+      await sheet('1003.10');
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole('button', { name: 'Actions for 1003.10' }),
+        ),
+      );
+    },
+  );
+
+  it('E04-S02 finalFocus as a function that answers null returns focus to the element focused before the sheet opened', async () => {
+    const user = userEvent.setup();
+    render(<GanttWithDetails finalFocus={() => null} />);
+    const row = screen.getByRole('button', { name: 'Row 1003.10' });
+    await user.click(row);
+    await sheet('1003.10');
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Actions for 1003.10'));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+
+  it("E04-S02 finalFocus as a function that answers nothing moves focus nowhere after closing, as the Gantt's drawer asks when its row is gone", async () => {
+    const user = userEvent.setup();
+    render(<GanttWithDetails finalFocus={() => undefined} />);
+    const row = screen.getByRole('button', { name: 'Row 1003.10' });
+    await user.click(row);
+    await sheet('1003.10');
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Actions for 1003.10'));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).not.toBe(row);
+    expect(document.activeElement).toBe(document.body);
   });
 });
