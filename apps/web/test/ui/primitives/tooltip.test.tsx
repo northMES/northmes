@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Tooltip,
@@ -105,6 +106,22 @@ describe('Tooltip', () => {
     expect(cell.hasAttribute('aria-labelledby')).toBe(false);
     expect(cell.hasAttribute('type')).toBe(false);
     expect(cell.getAttribute('data-job-order')).toBe('1003.20');
+  });
+
+  it("E04-S01 the trigger element's own ref gets the node, and the tooltip still opens and places itself from it", async () => {
+    const ref = createRef<HTMLAnchorElement>();
+    render(
+      <Tooltip>
+        <TooltipTrigger render={<a href="#order-1004" ref={ref} aria-label="1004.20" />} />
+        <TooltipContent side="right">Late by 1 h</TooltipContent>
+      </Tooltip>,
+    );
+
+    const link = screen.getByRole('link', { name: '1004.20' });
+    expect(ref.current).toBe(link);
+    act(() => link.focus());
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.getAttribute('data-side')).toBe('right');
   });
 
   it("E04-S01 an icon button's tooltip neither names nor describes it", async () => {
