@@ -153,6 +153,21 @@
           }
         }
       ]
+    },
+    {
+      "type": "library",
+      "name": "utils",
+      "version": "0.2.0",
+      "purl": "pkg:npm/%40base-ui/utils@0.2.0",
+      "bom-ref": "pkg:npm/%40base-ui/utils@0.2.0",
+      "group": "@base-ui",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
     }
   ],
   "dependencies": [
@@ -167,7 +182,8 @@
         "pkg:npm/%40mastra/core@0.10.0",
         "pkg:npm/%40better-auth/cli@1.4.0",
         "pkg:npm/%40base-ui-components/react@1.0.0",
-        "pkg:npm/%40base-ui/react@1.8.0"
+        "pkg:npm/%40base-ui/react@1.8.0",
+        "pkg:npm/%40base-ui/utils@0.2.0"
       ]
     }
   ]
