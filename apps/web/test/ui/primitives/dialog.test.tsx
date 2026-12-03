@@ -185,6 +185,44 @@ function WithPopups({ onOpenChange }: { onOpenChange?: OpenChange }) {
   );
 }
 
+type FocusTarget = React.ComponentProps<typeof DialogContent>['finalFocus'];
+
+// A page whose Supply line 2 button opens the run dialog; finalFocus 'heading' sends focus to the
+// Ada Lovelace heading through a ref.
+function OpenedFromAButton({
+  initialFocus,
+  finalFocus,
+}: {
+  initialFocus?: FocusTarget;
+  finalFocus?: FocusTarget | 'heading';
+}) {
+  const [open, setOpen] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  return (
+    <>
+      <h1 ref={heading} tabIndex={-1}>
+        Ada Lovelace
+      </h1>
+      <button type="button" onClick={() => setOpen(true)}>
+        Supply line 2
+      </button>
+      <RunDialog
+        open={open}
+        onOpenChange={setOpen}
+        initialFocus={initialFocus}
+        finalFocus={finalFocus === 'heading' ? heading : finalFocus}
+      />
+    </>
+  );
+}
+
+async function openFromTheButton(user: ReturnType<typeof userEvent.setup>) {
+  const line = screen.getByRole('button', { name: 'Supply line 2' });
+  await user.click(line);
+  await dialog();
+  return line;
+}
+
 describe('Dialog', () => {
   it('E04-S02 an open dialog is a modal dialog named by its title and described by its description, in the body', async () => {
     render(
@@ -753,5 +791,103 @@ describe('Dialog', () => {
         expect.objectContaining({ reason: 'outside-press' }),
       ),
     );
+  });
+
+  it('E04-S02 initialFocus true puts focus on the first control in the dialog', async () => {
+    render(<RunDialog initialFocus={true} />);
+
+    await dialog();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Run name' })),
+    );
+  });
+
+  it.each([
+    ['null', () => null],
+    ['true', () => true as const],
+    ['nothing', () => undefined],
+  ])(
+    'E04-S02 initialFocus as a function that answers %s puts focus on the first control in the dialog',
+    async (_answer, initialFocus) => {
+      render(<RunDialog initialFocus={initialFocus} />);
+
+      await dialog();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Run name' })),
+      );
+    },
+  );
+
+  it('E04-S02 initialFocus false leaves focus where it was as the dialog opens', async () => {
+    const user = userEvent.setup();
+    render(<OpenedFromAButton initialFocus={false} />);
+
+    const line = await openFromTheButton(user);
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(line);
+  });
+
+  it('E04-S02 finalFocus true returns focus to the element focused before the dialog opened', async () => {
+    const user = userEvent.setup();
+    render(<OpenedFromAButton finalFocus={true} />);
+    const line = await openFromTheButton(user);
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(document.activeElement).toBe(line));
+  });
+
+  it('E04-S02 finalFocus as a ref sends focus to its element after closing', async () => {
+    const user = userEvent.setup();
+    render(<OpenedFromAButton finalFocus="heading" />);
+    await openFromTheButton(user);
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Ada Lovelace' })),
+    );
+  });
+
+  it('E04-S02 finalFocus as a function that answers null returns focus to the element focused before the dialog opened', async () => {
+    const user = userEvent.setup();
+    render(<OpenedFromAButton finalFocus={() => null} />);
+    const line = await openFromTheButton(user);
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(document.activeElement).toBe(line));
+  });
+
+  it('E04-S02 finalFocus false moves focus nowhere after closing', async () => {
+    const user = userEvent.setup();
+    render(<OpenedFromAButton finalFocus={false} />);
+    const line = await openFromTheButton(user);
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).not.toBe(line);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('E04-S02 finalFocus as a function that answers nothing moves focus nowhere after closing, as Base UI did', async () => {
+    const user = userEvent.setup();
+    render(<OpenedFromAButton finalFocus={() => undefined} />);
+    const line = await openFromTheButton(user);
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).not.toBe(line);
+    expect(document.activeElement).toBe(document.body);
   });
 });
