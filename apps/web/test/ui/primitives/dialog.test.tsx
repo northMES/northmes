@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { useRef, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Button } from '../../../src/ui/primitives/button.tsx';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '../../../src/ui/primitives/dialog.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../../src/ui/primitives/dropdown-menu.tsx';
+
+afterEach(cleanup);
+
+type OpenChange = (open: boolean, details: { reason: string }) => void;
+
+// Combine into a run, as the Gantt opens it: a controlled dialog without a trigger, with a caller's
+// data attribute and class, a form field and the footer's buttons.
+function RunDialog({
+  open = true,
+  onOpenChange = () => {},
+  initialFocus,
+  finalFocus,
+  showCloseButton,
+}: {
+  open?: boolean;
+  onOpenChange?: OpenChange;
+  initialFocus?: React.ComponentProps<typeof DialogContent>['initialFocus'];
+  finalFocus?: React.ComponentProps<typeof DialogContent>['finalFocus'];
+  showCloseButton?: boolean;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        data-run-dialog
+        className="caller"
+        initialFocus={initialFocus}
+        finalFocus={finalFocus}
+        showCloseButton={showCloseButton}
+      >
+        <DialogHeader>
+          <DialogTitle>Combine into a run</DialogTitle>
+          <DialogDescription>Three job orders on CNC 1.</DialogDescription>
+        </DialogHeader>
+        <label>
+          Run name
+          <input />
+        </label>
+        <DialogFooter showCloseButton>
+          <Button>Combine</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// A dialog its trigger opens, between two page buttons.
+function WithTrigger({ onOpenChange }: { onOpenChange?: OpenChange }) {
+  return (
+    <>
+      <button type="button">Before</button>
+      <Dialog onOpenChange={onOpenChange}>
+        <DialogTrigger render={<Button variant="outline" />}>Reset password</DialogTrigger>
+        <DialogContent>
+          <DialogTitle>Temporary password</DialogTitle>
+          <button type="button">Copy</button>
+          <DialogClose render={<Button />}>Done</DialogClose>
+        </DialogContent>
+      </Dialog>
+      <button type="button">After</button>
+    </>
+  );
+}
+
+const dialog = (name = 'Combine into a run') => screen.findByRole('dialog', { name });
+// The footer's Close comes first in the page, then the corner's.
+const closeButtons = (content: HTMLElement) =>
+  within(content).getAllByRole('button', { name: 'Close' });
+const scrollLocked = () =>
+  [document.documentElement, document.body].some(
+    (element) => element.style.overflow === 'hidden' || element.style.overflowY === 'hidden',
+  );
+const overlay = () => document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]');
+
+// A mouse press as a browser dispatches it: a pointerdown whose default is prevented skips the mouse
+// events, and the click still follows. user-event leaves that click out.
+function pressAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0 };
+  act(() => {
+    const unprevented = fireEvent.pointerDown(target, pointer);
+    if (unprevented) fireEvent.mouseDown(target, { button: 0 });
+    fireEvent.pointerUp(target, pointer);
+    if (unprevented) fireEvent.mouseUp(target, { button: 0 });
+    fireEvent.click(target, { button: 0 });
+  });
+}
+
+describe('Dialog', () => {
+  it('E04-S02 an open dialog is a modal dialog named by its title and described by its description, in the body', async () => {
+    render(
+      <section data-testid="screen">
+        <RunDialog />
+      </section>,
+    );
+
+    const content = await dialog();
+    expect(content.getAttribute('aria-modal')).toBe('true');
+    const description = screen.getByText('Three job orders on CNC 1.');
+    expect(content.getAttribute('aria-describedby')).toBe(description.id);
+    expect(screen.getByTestId('screen').contains(content)).toBe(false);
+    expect(document.body.contains(content)).toBe(true);
+  });
+
+  it("E04-S02 the content keeps its data-slot, the caller's class and the caller's data attribute", async () => {
+    render(<RunDialog />);
+
+    const content = await dialog();
+    expect(content.getAttribute('data-slot')).toBe('dialog-content');
+    expect(content.classList.contains('caller')).toBe(true);
+    expect(content.hasAttribute('data-run-dialog')).toBe(true);
+    expect(document.querySelector('[data-run-dialog]')).toBe(content);
+  });
+
+  it('E04-S02 the title, description, header, footer and overlay keep their data-slot', async () => {
+    render(<RunDialog />);
+
+    await dialog();
+    expect(screen.getByRole('heading', { name: 'Combine into a run' }).dataset.slot).toBe(
+      'dialog-title',
+    );
+    expect(screen.getByText('Three job orders on CNC 1.').dataset.slot).toBe('dialog-description');
+    expect(document.querySelector('[data-slot="dialog-header"]')).not.toBeNull();
+    expect(document.querySelector('[data-slot="dialog-footer"]')).not.toBeNull();
+    expect(overlay()).not.toBeNull();
+  });
+
+  it('E04-S02 opening moves focus to the first control in the dialog', async () => {
+    render(<RunDialog />);
+
+    await dialog();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Run name' })),
+    );
+  });
+
+  it('E04-S02 initialFocus as a ref puts focus on its element', async () => {
+    function WithRef() {
+      const combine = useRef<HTMLButtonElement>(null);
+      return (
+        <Dialog open>
+          <DialogContent initialFocus={combine}>
+            <DialogTitle>Combine into a run</DialogTitle>
+            <input aria-label="Run name" />
+            <button ref={combine} type="button">
+              Combine
+            </button>
+          </DialogContent>
+        </Dialog>
+      );
+    }
+    render(<WithRef />);
+
+    await dialog();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Combine' })),
+    );
+  });
+
+  it('E04-S02 initialFocus as a function puts focus on the element it returns', async () => {
+    render(
+      <RunDialog
+        initialFocus={() => document.querySelector<HTMLElement>('[data-run-dialog] button')}
+      />,
+    );
+
+    const content = await dialog();
+    await waitFor(() => expect(document.activeElement).toBe(content.querySelector('button')));
+  });
+
+  it('E04-S02 the close button in the corner is named Close and closes the dialog', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<RunDialog onOpenChange={onOpenChange} />);
+    const content = await dialog();
+    const corner = closeButtons(content).at(-1) as HTMLElement;
+    expect(closeButtons(content)).toHaveLength(2);
+
+    await user.click(corner);
+
+    expect(onOpenChange).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ reason: 'close-press' }),
+    );
+  });
+
+  it('E04-S02 showCloseButton false leaves the corner button out', async () => {
+    render(<RunDialog showCloseButton={false} />);
+
+    const content = await dialog();
+    expect(closeButtons(content)).toHaveLength(1);
+  });
+
+  it("E04-S02 the footer's Close button closes the dialog", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<RunDialog showCloseButton={false} onOpenChange={onOpenChange} />);
+    const content = await dialog();
+
+    await user.click(within(content).getByRole('button', { name: 'Close' }));
+
+    expect(onOpenChange).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ reason: 'close-press' }),
+    );
+  });
+
+  it('E04-S02 Escape closes the dialog with the escape-key reason', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<RunDialog onOpenChange={onOpenChange} />);
+    await dialog();
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    expect(onOpenChange).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ reason: 'escape-key' }),
+    );
+  });
+
+  it('E04-S02 a press on the overlay closes the dialog with the outside-press reason', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<RunDialog onOpenChange={onOpenChange} />);
+    await dialog();
+
+    pressAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() =>
+      expect(onOpenChange).toHaveBeenCalledWith(
+        false,
+        expect.objectContaining({ reason: 'outside-press' }),
+      ),
+    );
+  });
+
+  it('E04-S02 a press inside the dialog keeps it open', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<RunDialog onOpenChange={onOpenChange} />);
+    const content = await dialog();
+
+    await user.click(screen.getByText('Three job orders on CNC 1.'));
+    await user.click(within(content).getByRole('button', { name: 'Combine' }));
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 Tab from the last control wraps to the first, and Shift+Tab back to the last', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Page</button>
+        <RunDialog />
+      </>,
+    );
+    const content = await dialog();
+    const input = within(content).getByRole('textbox', { name: 'Run name' });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    const corner = closeButtons(content).at(-1);
+
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement).toBe(corner);
+    await user.tab();
+    expect(document.activeElement).toBe(input);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(corner);
+  });
+
+  it('E04-S02 the page outside an open dialog is inert or hidden, and comes back when it closes', async () => {
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button">Page</button>
+          <RunDialog open={open} onOpenChange={setOpen} />
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Page />);
+    await dialog();
+    const page = screen.getByText('Page');
+
+    expect(page.closest('[inert], [aria-hidden="true"]')).not.toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(page.closest('[inert], [aria-hidden="true"]')).toBeNull();
+  });
+
+  it("E04-S02 an open dialog locks the page's scroll, and closing it unlocks it", async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return <RunDialog open={open} onOpenChange={setOpen} />;
+    }
+    render(<Page />);
+    await dialog();
+
+    await waitFor(() => expect(scrollLocked()).toBe(true));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(scrollLocked()).toBe(false));
+  });
+
+  it('E04-S02 the trigger opens the dialog, rendered as its render element, and Escape returns focus to it', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<WithTrigger onOpenChange={onOpenChange} />);
+    const trigger = screen.getByRole('button', { name: 'Reset password' });
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+
+    await user.click(trigger);
+    await dialog('Temporary password');
+    expect(onOpenChange).toHaveBeenLastCalledWith(
+      true,
+      expect.objectContaining({ reason: 'trigger-press' }),
+    );
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("E04-S02 a Close part rendered as the caller's button closes the dialog and returns focus to the trigger", async () => {
+    const user = userEvent.setup();
+    render(<WithTrigger />);
+    const trigger = screen.getByRole('button', { name: 'Reset password' });
+    await user.click(trigger);
+    const content = await dialog('Temporary password');
+
+    await user.click(within(content).getByRole('button', { name: 'Done' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("E04-S02 a description rendered as the caller's element still describes the dialog", async () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Temporary password for Ada</DialogTitle>
+          <DialogDescription render={<div />} className="flex flex-col gap-1">
+            <p>Give it to Ada.</p>
+          </DialogDescription>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const content = await dialog('Temporary password for Ada');
+    const description = screen.getByText('Give it to Ada.').parentElement as HTMLElement;
+    expect(description.tagName).toBe('DIV');
+    expect(description.dataset.slot).toBe('dialog-description');
+    expect(content.getAttribute('aria-describedby')).toBe(description.id);
+  });
+
+  it('E04-S02 finalFocus as a function sends focus to the element it returns after closing', async () => {
+    function Page() {
+      const [open, setOpen] = useState(true);
+      const heading = useRef<HTMLHeadingElement>(null);
+      return (
+        <>
+          <h1 ref={heading} tabIndex={-1}>
+            Ada Lovelace
+          </h1>
+          <RunDialog open={open} onOpenChange={setOpen} finalFocus={() => heading.current} />
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Page />);
+    await dialog();
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Ada Lovelace' })),
+    );
+  });
+
+  it('E04-S02 finalFocus as a function that answers true returns focus to the element focused before the dialog opened', async () => {
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Supply line 2
+          </button>
+          <RunDialog open={open} onOpenChange={setOpen} finalFocus={() => true} />
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Page />);
+    const line = screen.getByRole('button', { name: 'Supply line 2' });
+    await user.click(line);
+    await dialog();
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(document.activeElement).toBe(line));
+  });
+
+  it('E04-S02 a menu inside the dialog closes alone on Escape and on a press on the overlay', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogTitle>Combine into a run</DialogTitle>
+          <DropdownMenu>
+            <DropdownMenuTrigger>Order</DropdownMenuTrigger>
+            <DropdownMenuContent aria-label="Order">
+              <DropdownMenuItem>Earliest first</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </DialogContent>
+      </Dialog>,
+    );
+    const content = await dialog();
+    const trigger = within(content).getByRole('button', { name: 'Order' });
+
+    act(() => trigger.focus());
+    await user.keyboard('{Enter}');
+    await screen.findByRole('menu', { name: 'Order' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    await user.click(trigger);
+    await screen.findByRole('menu', { name: 'Order' });
+    pressAsABrowserDoes(overlay() as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Combine into a run' })).toBe(content);
+  });
+});
