@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { spawnSync } from 'node:child_process';
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -271,13 +279,12 @@ describe('tooling', () => {
   });
 
   it('E04-S01 the UI, form and table libraries are exact catalog entries that apps/web takes from the catalog, the build-time ones as dev dependencies', () => {
-    // ADR 0020 and the articles slice name these packages, and ADR 0094 adds UI SDK, which is in
-    // beta and so pinned at an exact prerelease. The shadcn primitives and the rest of the web
-    // import cn, which replaces clsx and tailwind-merge, and the stylesheet imports tw-animate-css
-    // for their animations. culori and its types run the token contrast test, and shadcn is the CLI
-    // that writes the primitives, so they are dev dependencies.
+    // ADR 0020 and the articles slice name these packages, and ADR 0094 makes UI SDK, which is in
+    // beta and so pinned at an exact prerelease, the component base. The primitives and the rest of
+    // the web import cn, which replaces clsx and tailwind-merge, and the stylesheet imports
+    // tw-animate-css for the primitives' animations. culori and its types run the token contrast
+    // test, so they are dev dependencies.
     const dependencies = [
-      '@base-ui/react',
       '@fontsource/ibm-plex-mono',
       '@fontsource/ibm-plex-sans',
       '@hookform/resolvers',
@@ -293,7 +300,7 @@ describe('tooling', () => {
       'tw-animate-css',
       'uuid',
     ];
-    const devDependencies = ['@types/culori', 'culori', 'shadcn'];
+    const devDependencies = ['@types/culori', 'culori'];
     const catalog = readWorkspace().catalog ?? {};
     const web = readJson<PackageJson>('apps/web/package.json');
 
@@ -316,6 +323,31 @@ describe('tooling', () => {
     }
     // TanStack Table v9 is the version the project skill and ADR 0020 describe.
     expect(catalog['@tanstack/react-table']).toMatch(/^9\.\d+\.\d+$/);
+  });
+
+  it('ADR0094 no package.json and no catalog entry names Base UI, Radix or the shadcn CLI, and apps/web has no components.json', () => {
+    // UI SDK replaced shadcn on Base UI (ADR 0094, migration step 4), so neither returns unseen.
+    const removed = (name: string) =>
+      name === 'shadcn' ||
+      name === 'radix-ui' ||
+      name.startsWith('@base-ui/') ||
+      name.startsWith('@base-ui-components/') ||
+      name.startsWith('@radix-ui/');
+    const manifests = [
+      'package.json',
+      ...['apps', 'packages', 'modules', 'examples']
+        .flatMap((dir) => globSync(`${dir}/**/package.json`, { cwd: root }))
+        .filter((path) => !path.split('/').includes('node_modules')),
+    ];
+
+    for (const path of manifests) {
+      const manifest = readJson<PackageJson>(path);
+      const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
+
+      expect(names.filter(removed), path).toEqual([]);
+    }
+    expect(Object.keys(readWorkspace().catalog ?? {}).filter(removed), 'catalog').toEqual([]);
+    expect(existsSync(`${root}apps/web/components.json`), 'apps/web/components.json').toBe(false);
   });
 
   it('GraphQL Code Generator and the typed document plugins are exact catalog entries that apps/web takes as dev dependencies', () => {
@@ -442,7 +474,7 @@ describe('tooling', () => {
 
   it('E12-S04 pnpm-lock.yaml holds one copy each of the MCP SDK v2 packages, on the catalog zod, and no workspace package takes the v1 @modelcontextprotocol/sdk', () => {
     // The v2 packages validate tool schemas with zod 4, so they must share the copy that the
-    // contracts define schemas with. The v1 SDK arrives only through the shadcn CLI in apps/web.
+    // contracts define schemas with.
     const lockfile = parse(readText('pnpm-lock.yaml')) as {
       importers?: Record<string, PackageJson>;
       snapshots?: Record<string, { dependencies?: Record<string, string> } | undefined>;
@@ -548,7 +580,7 @@ describe('tooling', () => {
     );
   });
 
-  it('ADR0094 style/noRestrictedImports fails on UI SDK, Base UI and Radix imports everywhere outside the web primitives and use-render.ts', () => {
+  it('ADR0094 style/noRestrictedImports fails on UI SDK imports everywhere outside the web primitives and use-render.ts, and on Base UI and Radix imports everywhere', () => {
     const kits = [
       "import { Separator } from '@ui-sdk/react/separator';",
       "import { defineStyles } from '@ui-sdk/core';",
@@ -577,12 +609,15 @@ describe('tooling', () => {
     const sources = Object.fromEntries([...failing, ...passing].map((path) => [path, kits]));
 
     expect(lintErrors(sources, 'lint/style/noRestrictedImports')).toEqual(
-      failing.sort().flatMap((path) => [1, 2, 3, 4, 5, 6].map((line) => ({ path, line }))),
+      [
+        ...failing.flatMap((path) => [1, 2, 3, 4, 5, 6].map((line) => ({ path, line }))),
+        ...passing.flatMap((path) => [3, 4, 5, 6].map((line) => ({ path, line }))),
+      ].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line),
     );
   });
 
   // This file is a risk path, so widening the exemption waits for the maintainer (ADR 0086).
-  it('ADR0094 style/noRestrictedImports is off for exactly the web primitives and use-render.ts', () => {
+  it('ADR0094 style/noRestrictedImports is off nowhere, so Base UI and Radix stay refused in the web primitives and use-render.ts too', () => {
     const overrides = readJson<{
       overrides?: {
         includes?: string[];
@@ -593,7 +628,7 @@ describe('tooling', () => {
       .filter((override) => override.linter?.rules?.style?.noRestrictedImports === 'off')
       .map((override) => override.includes);
 
-    expect(off).toEqual([['apps/web/src/ui/primitives/**', 'apps/web/src/ui/lib/use-render.ts']]);
+    expect(off).toEqual([]);
   });
 
   it("ADR0094 style/noRestrictedImports lets the web tests import UI SDK's testing kit, @ui-sdk/core/testing, and nothing else of UI SDK", () => {
