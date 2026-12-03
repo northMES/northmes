@@ -823,6 +823,7 @@ describe('DropdownMenu', () => {
             <SheetTitle>Job order 4711</SheetTitle>
             <button type="button">Save</button>
             <Actions />
+            <button type="button">Done</button>
           </SheetContent>
         </Sheet>
       </>,
@@ -835,6 +836,10 @@ describe('DropdownMenu', () => {
     await user.tab();
 
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }));
+
+    await user.tab();
+
     expect(sheet.contains(document.activeElement)).toBe(true);
     expect(onSheetOpenChange).not.toHaveBeenCalled();
   });
