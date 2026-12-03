@@ -928,4 +928,52 @@ describe('Dialog', () => {
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     expect(onOpenChange).not.toHaveBeenCalled();
   });
+
+  it('E04-S02 a new ref the caller passes to the content gets the node, and the old one lets go of it', async () => {
+    const first = vi.fn<(node: HTMLDivElement | null) => void>();
+    const second = vi.fn<(node: HTMLDivElement | null) => void>();
+    const view = render(
+      <Dialog open>
+        <DialogContent ref={first}>
+          <DialogTitle>Combine into a run</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+    const content = await dialog();
+    expect(first).toHaveBeenLastCalledWith(content);
+
+    view.rerender(
+      <Dialog open>
+        <DialogContent ref={second}>
+          <DialogTitle>Combine into a run</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    expect(second).toHaveBeenLastCalledWith(content);
+    expect(first).toHaveBeenLastCalledWith(null);
+  });
+
+  it("E04-S02 the cleanup a caller's ref returns runs as the content unmounts, as React 19 calls it", async () => {
+    const seen = vi.fn<(node: HTMLDivElement | null) => void>();
+    const cleaned = vi.fn();
+    const view = render(
+      <Dialog open>
+        <DialogContent
+          ref={(node) => {
+            seen(node);
+            return cleaned;
+          }}
+        >
+          <DialogTitle>Combine into a run</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+    await dialog();
+
+    view.unmount();
+
+    expect(cleaned).toHaveBeenCalledTimes(1);
+    expect(seen).not.toHaveBeenCalledWith(null);
+  });
 });
