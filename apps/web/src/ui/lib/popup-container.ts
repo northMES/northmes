@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import * as React from 'react';
+import { useMergedRef } from '#ui/lib/use-render.ts';
 
 /**
  * The element a menu, select, combobox or popover renders its content into: the content of the
@@ -17,23 +18,18 @@ export function usePopupContainer(): HTMLElement {
 
 /**
  * The dialog content's element for `PopupContainer`, set once it mounts, a ref that also hands the
- * node to the caller's ref, and the node as a ref object for the content's focus targets.
+ * node to the caller's ref, as `useRender` merges refs, and the node as a ref object for the
+ * content's focus targets.
  */
 export function useContainerRef<T extends HTMLElement>(
   ref: React.Ref<T> | undefined,
 ): [T | null, React.RefCallback<T>, React.RefObject<T | null>] {
   const [node, setNode] = React.useState<T | null>(null);
   const current = React.useRef<T | null>(null);
-  const latest = React.useRef(ref);
-  React.useLayoutEffect(() => {
-    latest.current = ref;
-  });
-  const callback = React.useCallback((element: T | null) => {
+  const own = React.useCallback((element: T | null) => {
     current.current = element;
     setNode(element);
-    const own = latest.current;
-    if (typeof own === 'function') own(element);
-    else if (own) (own as React.RefObject<T | null>).current = element;
   }, []);
-  return [node, callback, current];
+  const merged = useMergedRef<T>(own, ref) as React.RefCallback<T>;
+  return [node, merged, current];
 }
