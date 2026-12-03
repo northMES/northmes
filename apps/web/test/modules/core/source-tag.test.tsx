@@ -9,17 +9,19 @@ import {
 
 afterEach(cleanup);
 
-describe('SourceTag (design #729): who set a master data value, as an icon mark', () => {
-  it.each<[SourceTagKind, string, string]>([
-    ['erp', 'From the ERP', 'neutral'],
-    ['northmes', 'Set in NorthMES', 'info'],
-    ['kept', 'Kept in NorthMES', 'warning'],
-    ['import', 'Created by the import', 'warning'],
-  ])('%s is an icon named %s in the %s tone', (kind, name, tone) => {
+describe('SourceTag (#729): who set a master data value, as an icon mark', () => {
+  it.each<[SourceTagKind, string, string, string]>([
+    ['erp', 'From the ERP', 'neutral', 'lucide-lock'],
+    ['northmes', 'Set in NorthMES', 'info', 'lucide-pencil'],
+    ['kept', 'Kept in NorthMES', 'warning', 'lucide-shield-check'],
+    ['import', 'Created by the import', 'warning', 'lucide-triangle-alert'],
+  ])('#729 %s is a mark named %s in the %s tone with the %s icon', (kind, name, tone, icon) => {
     render(<SourceTag kind={kind} />);
 
     const mark = screen.getByRole('button', { name });
-    expect(mark.getAttribute('data-tone')).toBe(tone);
-    expect(mark.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(mark.getAttribute('data-mark-tone')).toBe(tone);
+    const svg = mark.querySelector('svg');
+    expect(svg?.getAttribute('aria-hidden')).toBe('true');
+    expect(svg?.classList.contains(icon)).toBe(true);
   });
 });

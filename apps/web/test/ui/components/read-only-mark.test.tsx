@@ -7,22 +7,22 @@ import { fromTheErp, ReadOnlyMark } from '../../../src/ui/components/read-only-m
 
 afterEach(cleanup);
 
-describe('ReadOnlyMark (the lock on a value the person cannot change here)', () => {
-  it('names why the value is read-only, with the lock as its only visible part', () => {
+describe('ReadOnlyMark (#728, the lock icon on a value the person cannot change here)', () => {
+  it('#728 names the read-only mark by why the value is read-only and draws the lock icon in the neutral tone', () => {
     render(<ReadOnlyMark label="Fixed" />);
 
     const mark = screen.getByRole('button', { name: 'Fixed' });
-    expect(mark.getAttribute('data-tone')).toBe('neutral');
-    expect(mark.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(mark.getAttribute('data-mark-tone')).toBe('neutral');
+    expect(mark.querySelector('svg')?.classList.contains('lucide-lock')).toBe(true);
   });
 
-  it('says for a value from the ERP that the import sets it and where to change it', async () => {
+  it('#728 says for a value from the ERP where to change it', async () => {
     const user = userEvent.setup();
     render(<ReadOnlyMark {...fromTheErp} />);
 
     await user.click(screen.getByRole('button', { name: 'From the ERP' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'From the ERP' });
-    expect(dialog.textContent).toContain('The next import sets this value. Change it in the ERP.');
+    expect(dialog.textContent).toContain('The ERP sent this value. Change it in the ERP.');
   });
 });
