@@ -90,7 +90,8 @@ describe('Sidebar', () => {
     expect(other.hasAttribute('data-active')).toBe(false);
   });
 
-  it('E04-S02 a menu button, a group action and a menu action are plain buttons in a form', () => {
+  it('E04-S02 a menu button, a group action and a menu action are plain buttons in a form, and pressing them submits nothing', async () => {
+    const user = userEvent.setup();
     const onSubmit = vi.fn((event: React.SyntheticEvent) => event.preventDefault());
     render(
       <form onSubmit={onSubmit}>
@@ -108,7 +109,9 @@ describe('Sidebar', () => {
 
     for (const name of ['Add group', 'Planning', 'More']) {
       expect(screen.getByRole('button', { name }).getAttribute('type'), name).toBe('button');
+      await user.click(screen.getByRole('button', { name }));
     }
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("E04-S02 a menu button renders as the caller's link, with its own props and handlers kept and the button's merged in", async () => {
