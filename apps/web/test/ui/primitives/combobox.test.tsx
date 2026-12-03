@@ -116,6 +116,18 @@ describe('Combobox', () => {
     expect(input().getAttribute('aria-autocomplete')).toBe('list');
   });
 
+  it("AS3 the button beside the input that opens the list stays out of the tab order and keeps the button's slot", async () => {
+    const user = userEvent.setup();
+    render(<RolePicker />);
+    const button = input().parentElement?.querySelector('button') as HTMLButtonElement;
+
+    expect(button.tabIndex).toBe(-1);
+    expect(button.getAttribute('data-slot')).toBe('button');
+    await user.click(button);
+
+    expect(await screen.findByRole('listbox')).toBeDefined();
+  });
+
   it('AS3 a click opens a listbox with the groups named by their labels, each with its roles, and a locked role disabled', async () => {
     const user = userEvent.setup();
     render(<RolePicker />);
