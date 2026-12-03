@@ -75,7 +75,8 @@ function StartFrom({
 const trigger = () => screen.getByRole('combobox', { name: 'Start from' });
 const option = (name: string) => screen.getByRole('option', { name });
 // A mouse press as a browser dispatches it: a pointerdown whose default is prevented skips the mouse
-// events, and the click still follows. user-event leaves that click out.
+// events, and the click still follows, with detail 1 as a pointer's click has. user-event leaves
+// that click out.
 function pressAsABrowserDoes(target: HTMLElement) {
   const pointer = { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0 };
   act(() => {
@@ -83,7 +84,7 @@ function pressAsABrowserDoes(target: HTMLElement) {
     if (unprevented) fireEvent.mouseDown(target, { button: 0 });
     fireEvent.pointerUp(target, pointer);
     if (unprevented) fireEvent.mouseUp(target, { button: 0 });
-    fireEvent.click(target, { button: 0 });
+    fireEvent.click(target, { button: 0, detail: 1 });
   });
 }
 
@@ -308,6 +309,34 @@ describe('Select', () => {
 
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('RO11 a right press outside that closes the list with no click after it leaves the next keyboard click to the button it reaches', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <>
+        <StartFrom />
+        <button type="button" onClick={onSave}>
+          Save role
+        </button>
+      </>,
+    );
+    await user.click(trigger());
+    await screen.findByRole('listbox');
+    const save = screen.getByRole('button', { name: 'Save role' });
+
+    act(() => {
+      fireEvent.pointerDown(save, { pointerType: 'mouse', pointerId: 1, button: 2 });
+      fireEvent.pointerUp(save, { pointerType: 'mouse', pointerId: 1, button: 2 });
+    });
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+
+    // Enter or Space on a focused button: a click with detail 0 and no pointerdown before it.
+    act(() => {
+      fireEvent.click(save, { detail: 0 });
+    });
+    expect(onSave).toHaveBeenCalledOnce();
   });
 
   it("RO11 inside a sheet, Escape and a press on the sheet's backdrop close only the list, and Tab stays in the sheet", async () => {
