@@ -890,4 +890,42 @@ describe('Dialog', () => {
     expect(document.activeElement).not.toBe(line);
     expect(document.activeElement).toBe(document.body);
   });
+
+  it('E04-S02 Escape that closes the dialog goes no further, so the screen around it hears none', async () => {
+    const user = userEvent.setup();
+    const screenEscapes = vi.fn();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(
+      // biome-ignore lint/a11y/noStaticElementInteractions: the screen's key handler around the dialog.
+      <div onKeyDown={(event) => event.key === 'Escape' && screenEscapes()}>
+        <RunDialog onOpenChange={onOpenChange} />
+      </div>,
+    );
+    await dialog();
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    expect(onOpenChange).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ reason: 'escape-key' }),
+    );
+    expect(screenEscapes).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 Escape while a tooltip the pointer opened in the dialog shows closes the tooltip and leaves the dialog open', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<WithPopups onOpenChange={onOpenChange} />);
+    const content = await dialog();
+    await user.hover(within(content).getByRole('button', { name: 'Due date' }));
+    await screen.findByRole('tooltip');
+    act(() => within(content).getByRole('combobox', { name: 'Machine' }).focus());
+    expect(screen.getByRole('tooltip')).toBeDefined();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
 });
