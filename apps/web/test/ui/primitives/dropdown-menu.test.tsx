@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { createRef, useState } from 'react';
+import { createRef, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DropdownMenu,
@@ -29,12 +29,14 @@ afterEach(cleanup);
 function Actions({
   onToolbarKey,
   onEdit = () => {},
+  onDuplicate,
   onOpenChangeComplete,
   triggerRef,
   firstRef,
 }: {
   onToolbarKey?: (event: React.KeyboardEvent) => void;
   onEdit?: () => void;
+  onDuplicate?: () => void;
   onOpenChangeComplete?: (open: boolean) => void;
   triggerRef?: React.Ref<HTMLButtonElement>;
   firstRef?: React.Ref<HTMLDivElement>;
@@ -58,8 +60,10 @@ function Actions({
           <DropdownMenuItem ref={firstRef} onClick={onEdit}>
             Edit order
           </DropdownMenuItem>
-          <DropdownMenuItem disabled>Duplicate order</DropdownMenuItem>
-          <DropdownMenuItem variant="destructive">
+          <DropdownMenuItem disabled onClick={onDuplicate}>
+            Duplicate order
+          </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" inset>
             Remove order
             <DropdownMenuShortcut>Del</DropdownMenuShortcut>
           </DropdownMenuItem>
@@ -81,6 +85,19 @@ async function openWith(key: string) {
 }
 
 const item = (name: string | RegExp) => screen.getByRole('menuitem', { name });
+
+// A mouse press as a browser dispatches it: a pointerdown whose default is prevented skips the mouse
+// events, and the click still follows. user-event leaves that click out.
+function pressAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0 };
+  act(() => {
+    const unprevented = fireEvent.pointerDown(target, pointer);
+    if (unprevented) fireEvent.mouseDown(target, { button: 0 });
+    fireEvent.pointerUp(target, pointer);
+    if (unprevented) fireEvent.mouseUp(target, { button: 0 });
+    fireEvent.click(target, { button: 0 });
+  });
+}
 
 describe('DropdownMenu', () => {
   it('E04-S02 Enter on the trigger opens the menu with focus on its first item, and each kind of item has its role and state', async () => {
@@ -143,7 +160,7 @@ describe('DropdownMenu', () => {
   });
 
   it('E04-S02 Space and ArrowDown open the menu on its first item, ArrowUp on its last', async () => {
-    const space = await openWith(' ');
+    await openWith(' ');
     await waitFor(() => expect(document.activeElement).toBe(item('Edit order')));
     cleanup();
 
@@ -153,7 +170,6 @@ describe('DropdownMenu', () => {
 
     await openWith('{ArrowUp}');
     await waitFor(() => expect(document.activeElement).toBe(item(/^Remove order/)));
-    expect(space.menu).toBeDefined();
   });
 
   it('E04-S02 the arrow keys move through every item, a disabled one included, and wrap; Home and End go to the ends', async () => {
@@ -183,14 +199,22 @@ describe('DropdownMenu', () => {
     expect(document.activeElement).toBe(item(/^Remove order/));
   });
 
-  it('E04-S02 a disabled item says so and does not run', async () => {
-    const { user } = await openWith('{Enter}');
+  it('E04-S02 a disabled item says so and does not run, by a click or by Enter', async () => {
+    const user = userEvent.setup();
+    const onDuplicate = vi.fn();
+    render(<Actions onDuplicate={onDuplicate} />);
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await screen.findByRole('menu');
     const duplicate = item('Duplicate order');
 
     expect(duplicate.getAttribute('aria-disabled')).toBe('true');
     expect(duplicate.hasAttribute('data-disabled')).toBe(true);
     await user.click(duplicate);
+    act(() => duplicate.focus());
+    await user.keyboard('{Enter}');
 
+    expect(onDuplicate).not.toHaveBeenCalled();
     expect(screen.getByRole('menu')).toBeDefined();
   });
 
@@ -200,6 +224,8 @@ describe('DropdownMenu', () => {
     const remove = item(/^Remove order/);
     expect(remove.getAttribute('data-slot')).toBe('dropdown-menu-item');
     expect(remove.getAttribute('data-variant')).toBe('destructive');
+    expect(remove.hasAttribute('data-inset')).toBe(true);
+    expect(item('Edit order').hasAttribute('data-inset')).toBe(false);
     expect(within(remove).getByText('Del').getAttribute('data-slot')).toBe(
       'dropdown-menu-shortcut',
     );
@@ -267,13 +293,32 @@ describe('DropdownMenu', () => {
     expect(toolbarEscapes).not.toHaveBeenCalled();
   });
 
-  it('E04-S02 Tab closes the menu', async () => {
-    const { user } = await openWith('{Enter}');
+  it('E04-S02 Tab closes the menu and moves focus to the control after the trigger, Shift+Tab to the control before it', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Before</button>
+        <Actions />
+        <button type="button">After</button>
+      </>,
+    );
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(document.activeElement).toBe(item('Edit order')));
 
     await user.tab();
 
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
+
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(item('Edit order')));
+
+    await user.tab({ shift: true });
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Before' }));
   });
 
   it('E04-S02 a press outside closes the menu, and a second press on the trigger closes it too', async () => {
@@ -494,6 +539,7 @@ describe('DropdownMenu', () => {
 
   it('E04-S02 a controlled menu without a trigger opens at its anchor with focus on the menu, and its finalFocus decides where focus goes after', async () => {
     const user = userEvent.setup();
+    const onOpenChangeComplete = vi.fn();
     function Block({ toAnchor }: { toAnchor: boolean }) {
       const [anchor, setAnchor] = useState<HTMLElement | null>(null);
       const [open, setOpen] = useState(false);
@@ -502,7 +548,11 @@ describe('DropdownMenu', () => {
           <button type="button" ref={setAnchor} onClick={() => setOpen(true)}>
             Block 4711
           </button>
-          <DropdownMenu open={open} onOpenChange={(next) => setOpen(next)}>
+          <DropdownMenu
+            open={open}
+            onOpenChange={(next) => setOpen(next)}
+            onOpenChangeComplete={onOpenChangeComplete}
+          >
             <DropdownMenuContent
               anchor={anchor}
               aria-label="Actions for 4711"
@@ -529,17 +579,18 @@ describe('DropdownMenu', () => {
     await waitFor(() => expect(document.activeElement).toBe(block));
     cleanup();
 
+    onOpenChangeComplete.mockClear();
     render(<Block toAnchor={false} />);
     act(() => screen.getByRole('button', { name: 'Block 4711' }).focus());
     await user.keyboard('{Enter}');
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menu')));
     await user.keyboard('{ArrowDown}{Enter}');
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => expect(onOpenChangeComplete).toHaveBeenLastCalledWith(false));
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Block 4711' }));
   });
 
-  it("E04-S02 an error an item's onClick throws reaches the window error event", async () => {
+  it("E04-S02 an error an item's onClick throws reaches the window error event, and the menu stays open", async () => {
     const user = userEvent.setup();
     const failure = new Error('Order 4711 could not be removed');
     const seen: unknown[] = [];
@@ -563,16 +614,19 @@ describe('DropdownMenu', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(seen).toContain(failure);
+      expect(screen.getByRole('menu')).toBeDefined();
+      expect(trigger().getAttribute('aria-expanded')).toBe('true');
     } finally {
       window.removeEventListener('error', onError);
     }
   });
 
-  it('E04-S02 a menu inside a sheet opens, runs its item, and Escape closes the menu and leaves the sheet open', async () => {
+  it('E04-S02 a menu inside a sheet opens and runs its item; Escape and a press elsewhere in the sheet close the menu and leave the sheet open', async () => {
     const user = userEvent.setup();
     const onEdit = vi.fn();
+    const onSheetOpenChange = vi.fn();
     render(
-      <Sheet open>
+      <Sheet open onOpenChange={onSheetOpenChange}>
         <SheetContent>
           <SheetTitle>Job order 4711</SheetTitle>
           <Actions onEdit={onEdit} />
@@ -590,13 +644,236 @@ describe('DropdownMenu', () => {
 
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger()));
-    expect(screen.getByRole('dialog', { name: 'Job order 4711' })).toBe(sheet);
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
+
+    await user.click(trigger());
+    await screen.findByRole('menu');
+    await user.click(screen.getByText('Job order 4711'));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
 
     await user.click(trigger());
     await screen.findByRole('menu');
     await user.click(item('Edit order'));
     expect(onEdit).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Job order 4711' })).toBe(sheet);
+  });
+
+  it('E04-S02 a press on a button outside the open menu closes the menu and does not press the button, as the modal menu kept it', async () => {
+    const user = userEvent.setup();
+    const onRemove = vi.fn();
+    render(
+      <>
+        <Actions />
+        <button type="button" onClick={onRemove}>
+          Remove all
+        </button>
+      </>,
+    );
+    await user.click(trigger());
+    await screen.findByRole('menu');
+
+    pressAsABrowserDoes(screen.getByRole('button', { name: 'Remove all' }));
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onRemove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Remove all' }));
+    expect(onRemove).toHaveBeenCalledOnce();
+  });
+
+  it("E04-S02 a press on a sheet's backdrop while a menu in it is open closes only the menu", async () => {
+    const user = userEvent.setup();
+    const onSheetOpenChange = vi.fn();
+    render(
+      <Sheet open onOpenChange={onSheetOpenChange}>
+        <SheetContent>
+          <SheetTitle>Job order 4711</SheetTitle>
+          <Actions />
+        </SheetContent>
+      </Sheet>,
+    );
+    await screen.findByRole('dialog', { name: 'Job order 4711' });
+    await user.click(trigger());
+    await screen.findByRole('menu');
+
+    const backdrop = document.querySelector<HTMLElement>('[data-slot="sheet-overlay"]');
+    expect(backdrop).not.toBeNull();
+    pressAsABrowserDoes(backdrop as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Job order 4711' })).toBeDefined();
+  });
+
+  it('E04-S02 Tab from a menu inside a sheet moves focus to the control after the trigger in the sheet, and Tab after the last one stays in the sheet', async () => {
+    const user = userEvent.setup();
+    const onSheetOpenChange = vi.fn();
+    render(
+      <>
+        <button type="button">Page</button>
+        <Sheet open onOpenChange={onSheetOpenChange}>
+          <SheetContent showCloseButton={false}>
+            <SheetTitle>Job order 4711</SheetTitle>
+            <button type="button">Save</button>
+            <Actions />
+          </SheetContent>
+        </Sheet>
+      </>,
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'Job order 4711' });
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(item('Edit order')));
+
+    await user.tab();
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("E04-S02 a function finalFocus that answers false leaves focus where the item's action put it, or off the trigger when the action moved none", async () => {
+    const user = userEvent.setup();
+    const onOpenChangeComplete = vi.fn();
+    // In a browser body.focus() moves no focus; the test DOM's would.
+    const bodyFocus = vi.spyOn(document.body, 'focus').mockImplementation(() => {});
+    try {
+      function Filters({ toInput }: { toInput: boolean }) {
+        const input = useRef<HTMLInputElement>(null);
+        return (
+          <>
+            <input aria-label="Note" ref={input} />
+            <DropdownMenu onOpenChangeComplete={onOpenChangeComplete}>
+              <DropdownMenuTrigger>Filters</DropdownMenuTrigger>
+              <DropdownMenuContent finalFocus={() => false}>
+                <DropdownMenuItem
+                  onClick={() => {
+                    if (toInput) input.current?.focus();
+                  }}
+                >
+                  Add note
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        );
+      }
+      render(<Filters toInput />);
+      const filters = screen.getByRole('button', { name: 'Filters' });
+      act(() => filters.focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Add note' })),
+      );
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(onOpenChangeComplete).toHaveBeenLastCalledWith(false));
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Note' }));
+      cleanup();
+
+      onOpenChangeComplete.mockClear();
+      render(<Filters toInput={false} />);
+      const again = screen.getByRole('button', { name: 'Filters' });
+      act(() => again.focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Add note' })),
+      );
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(onOpenChangeComplete).toHaveBeenLastCalledWith(false));
+      expect(document.activeElement).not.toBe(again);
+    } finally {
+      bodyFocus.mockRestore();
+    }
+  });
+
+  it('E04-S02 a trigger rendered with its own id names the menu, when the menu has no name of its own', async () => {
+    const user = userEvent.setup();
+    render(
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<button type="button" id="order-7-actions" />}>
+          Order 7 actions
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Edit order</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Order 7 actions' }));
+
+    const menu = await screen.findByRole('menu', { name: 'Order 7 actions' });
+    expect(menu.getAttribute('aria-labelledby')).toBe('order-7-actions');
+  });
+
+  it('E04-S02 a trigger rendered as a native button is a plain button in a form unless it sets its own type', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <DropdownMenu>
+          {/* biome-ignore lint/a11y/useButtonType: the trigger gives the button its type. */}
+          <DropdownMenuTrigger render={<button />}>Sort</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Newest first</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<button type="submit" />}>Save as</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Draft</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger nativeButton={false} render={<span />}>
+            More
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Print</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </form>,
+    );
+    const sort = screen.getByRole('button', { name: 'Sort' });
+
+    expect(sort.getAttribute('type')).toBe('button');
+    expect(screen.getByRole('button', { name: 'Save as' }).getAttribute('type')).toBe('submit');
+    expect(screen.getByRole('button', { name: 'More' }).hasAttribute('type')).toBe(false);
+    await user.click(sort);
+    await screen.findByRole('menu');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 a menu with a trigger that its caller opens takes focus on itself', async () => {
+    const user = userEvent.setup();
+    function Toolbar() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open actions
+          </button>
+          <DropdownMenu open={open} onOpenChange={setOpen}>
+            <DropdownMenuTrigger>Actions</DropdownMenuTrigger>
+            <DropdownMenuContent aria-label="Actions">
+              <DropdownMenuItem>Edit order</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      );
+    }
+    render(<Toolbar />);
+
+    await user.click(screen.getByRole('button', { name: 'Open actions' }));
+
+    const menu = await screen.findByRole('menu', { name: 'Actions' });
+    await waitFor(() => expect(document.activeElement).toBe(menu));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Open actions' }));
+    const again = await screen.findByRole('menu', { name: 'Actions' });
+    await waitFor(() => expect(document.activeElement).toBe(again));
   });
 });
