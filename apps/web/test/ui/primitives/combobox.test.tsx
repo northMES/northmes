@@ -330,6 +330,44 @@ describe('Combobox', () => {
     await waitFor(() => expect(names(listbox)).toEqual(['Bediener']));
   });
 
+  it('AS3 a list opened from an anchor is marked anchored, which keeps it at least as wide as the anchor, and carries no chips mark', async () => {
+    const user = userEvent.setup();
+    function Anchored({ anchored }: { anchored: boolean }) {
+      const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+      return (
+        <div ref={setAnchor}>
+          <Combobox items={['role-operator']}>
+            <ComboboxInput id="role" aria-label="Role" />
+            <ComboboxContent anchor={anchored ? anchor : undefined}>
+              <ComboboxList>
+                {(id: string) => (
+                  <ComboboxItem key={id} value={id}>
+                    {id}
+                  </ComboboxItem>
+                )}
+              </ComboboxList>
+            </ComboboxContent>
+          </Combobox>
+        </div>
+      );
+    }
+    render(<Anchored anchored />);
+    await user.click(input());
+    await screen.findByRole('listbox');
+    const content = document.querySelector('[data-slot="combobox-content"]') as HTMLElement;
+    expect(content.hasAttribute('data-anchored')).toBe(true);
+    expect(content.hasAttribute('data-chips')).toBe(false);
+    expect(content.className).toContain('data-anchored:min-w-(--anchor-width)');
+    cleanup();
+
+    render(<Anchored anchored={false} />);
+    await user.click(input());
+    await screen.findByRole('listbox');
+    const plain = document.querySelector('[data-slot="combobox-content"]') as HTMLElement;
+    expect(plain.hasAttribute('data-anchored')).toBe(false);
+    expect(plain.hasAttribute('data-chips')).toBe(false);
+  });
+
   it("AS3 Escape on a closed combobox reaches the screen around it, such as a dialog's Escape", async () => {
     const user = userEvent.setup();
     const formEscapes = vi.fn();
