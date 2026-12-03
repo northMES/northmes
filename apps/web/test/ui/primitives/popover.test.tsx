@@ -46,7 +46,7 @@ function Cluster({
         >
           <span aria-hidden>2</span>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-80">
+        <PopoverContent align="start" className="caller">
           <PopoverHeader>
             <PopoverTitle>2 jobs on CNC 1</PopoverTitle>
             <PopoverDescription>Wed 4 Nov</PopoverDescription>
@@ -155,7 +155,7 @@ describe('Popover', () => {
     await waitFor(() => expect(document.activeElement).toBe(cell()));
   });
 
-  it("IN27 the closed popover renders none of its content, and the open one sits in the body, outside the trigger's row", async () => {
+  it("IN27 the closed popover renders none of its content, and the open one sits in the body, outside the trigger's row, with the caller's class", async () => {
     const user = userEvent.setup();
     render(<Cluster />);
     expect(screen.queryByText('1002.10 Housing P')).toBeNull();
@@ -167,7 +167,7 @@ describe('Popover', () => {
     expect(document.body.contains(dialog)).toBe(true);
     expect(dialog.getAttribute('data-side')).toBe('bottom');
     expect(dialog.getAttribute('data-align')).toBe('start');
-    expect(dialog.className.split(' ').at(-1)).toBe('w-80');
+    expect(dialog.className.split(' ').at(-1)).toBe('caller');
   });
 
   it("IN27 the trigger keeps its caller's element, role, name, data attributes and ref, with no button type on a div", () => {
@@ -180,5 +180,60 @@ describe('Popover', () => {
     expect(trigger.hasAttribute('type')).toBe(false);
     expect(trigger.getAttribute('tabindex')).toBe('0');
     expect(ref.current).toBe(trigger);
+  });
+
+  it('IN27 a trigger element that is no native button gets the button role and a tab stop under its own, as with Base UI, and Enter and Space on keydown open it', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Popover>
+          <PopoverTrigger nativeButton={false} render={<div />}>
+            Plain cell
+          </PopoverTrigger>
+          <PopoverContent>
+            <PopoverTitle>Plain</PopoverTitle>
+          </PopoverContent>
+        </Popover>
+        <Popover>
+          <PopoverTrigger
+            nativeButton={false}
+            // biome-ignore lint/a11y/useSemanticElements: the board's cell is a div, as in board-cluster.tsx.
+            render={<div role="gridcell" tabIndex={-1} aria-label="Grid cell" />}
+          />
+          <PopoverContent>
+            <PopoverTitle>Grid</PopoverTitle>
+          </PopoverContent>
+        </Popover>
+      </>,
+    );
+
+    const plain = screen.getByRole('button', { name: 'Plain cell' });
+    expect(plain.getAttribute('tabindex')).toBe('0');
+    const grid = screen.getByRole('gridcell', { name: 'Grid cell' });
+    expect(grid.getAttribute('tabindex')).toBe('-1');
+
+    act(() => plain.focus());
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Plain' })).toBeDefined();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    act(() => grid.focus());
+    await user.keyboard('[Space>]');
+    expect(await screen.findByRole('dialog', { name: 'Grid' })).toBeDefined();
+    await user.keyboard('[/Space]');
+  });
+
+  it('IN27 a native button trigger gets no extra role or tab stop', () => {
+    render(
+      <Popover>
+        <PopoverTrigger>Filters</PopoverTrigger>
+        <PopoverContent>Filters</PopoverContent>
+      </Popover>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Filters' });
+    expect(trigger.hasAttribute('role')).toBe(false);
+    expect(trigger.hasAttribute('tabindex')).toBe(false);
   });
 });
