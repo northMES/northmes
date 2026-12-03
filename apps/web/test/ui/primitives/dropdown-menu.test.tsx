@@ -380,6 +380,32 @@ describe('DropdownMenu', () => {
     expect(link.getAttribute('data-slot')).toBe('dropdown-menu-item');
   });
 
+  it("E04-S02 a second label in a group, as the Gantt row menu's reasons, keeps the label's look and takes no id of the first, which names the group", async () => {
+    const user = userEvent.setup();
+    render(
+      <DropdownMenu>
+        <DropdownMenuTrigger>Order 4711</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Order actions</DropdownMenuLabel>
+            <DropdownMenuItem disabled>Move all later by</DropdownMenuItem>
+            <DropdownMenuLabel className="pt-0">Waits for the plan server</DropdownMenuLabel>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Order 4711' }));
+
+    const group = await screen.findByRole('group', { name: 'Order actions' });
+    const ids = [...document.querySelectorAll('[id]')].map((node) => node.id);
+    expect(ids.length).toBe(new Set(ids).size);
+    const reason = within(group).getByText('Waits for the plan server');
+    expect(reason.getAttribute('data-slot')).toBe('dropdown-menu-label');
+    expect(reason.className).toContain('text-muted-foreground');
+    expect(reason.className).toContain('pt-0');
+  });
+
   it('E04-S02 a group is named by its label, and a separator is a separator', async () => {
     const user = userEvent.setup();
     render(
