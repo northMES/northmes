@@ -12,12 +12,13 @@ import {
 import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon } from 'lucide-react';
 import type * as React from 'react';
+import { consumeNextClick } from '#ui/lib/consume-next-click.ts';
 import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 
 /** Base UI's items: the labels of the values, as a list or by value. */
 type SelectItems<Value extends string> =
-  | readonly { value: Value; label: React.ReactNode }[]
-  | Readonly<Record<string, React.ReactNode>>;
+  | readonly { value: Value; label: string }[]
+  | Readonly<Record<string, string>>;
 
 type SelectProps<Value extends string> = {
   value?: Value | null;
@@ -38,15 +39,16 @@ type SelectProps<Value extends string> = {
 
 function labelOf<Value extends string>(items: SelectItems<Value> | undefined, value: Value) {
   if (items === undefined) return undefined;
-  const label = Array.isArray(items)
-    ? (items as readonly { value: Value; label: React.ReactNode }[]).find(
-        (item) => item.value === value,
-      )?.label
-    : (items as Readonly<Record<string, React.ReactNode>>)[value];
-  return typeof label === 'string' || typeof label === 'number' ? String(label) : undefined;
+  return Array.isArray(items)
+    ? (items as readonly { value: Value; label: string }[]).find((item) => item.value === value)
+        ?.label
+    : (items as Readonly<Record<string, string>>)[value];
 }
 
-// The items stay a lookup of labels: UI SDK's own items would render the list for it.
+// The items stay a lookup of labels: UI SDK's own items would render the list for it. The press
+// outside that closes the list reaches nothing, the click after it included, as with Base UI's modal
+// select. Base UI also locked the page's scroll while the list was open; UI SDK's modal true would
+// lock it but also make the page inert, so the select stays modal for the pointer only.
 function Select<Value extends string = string>({
   onValueChange,
   onOpenChange,
@@ -58,7 +60,10 @@ function Select<Value extends string = string>({
       {...props}
       itemToLabel={items === undefined ? undefined : (value) => labelOf(items, value) ?? value}
       onValueChange={onValueChange && ((value) => onValueChange(value))}
-      onOpenChange={onOpenChange && ((open) => onOpenChange(open))}
+      onOpenChange={(open, details) => {
+        if (!open && details.reason === 'outside-press') consumeNextClick();
+        onOpenChange?.(open);
+      }}
     />
   );
 }
