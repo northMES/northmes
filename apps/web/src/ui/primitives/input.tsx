@@ -21,9 +21,10 @@ function Input({
       // so the input group's focus ring still finds its input-group-control.
       render={<input data-slot={slot} />}
       type={type}
-      // UI SDK takes a string; React writes a number or an array to the element the same way.
-      value={value === undefined ? undefined : String(value)}
-      defaultValue={defaultValue === undefined ? undefined : String(defaultValue)}
+      // UI SDK takes a string; React writes a number or an array to the element the same way, and
+      // null, which untyped data can hand over, as no value.
+      value={value == null ? undefined : String(value)}
+      defaultValue={defaultValue == null ? undefined : String(defaultValue)}
       className={cn(
         // NorthMES edit: the D1 Input (docs/design/ui/ui-189-tokens.md, Components) with the D1
         // two-tone focus ring from app.css; invalid adds a 1 px inset beside the ring's inner band.
