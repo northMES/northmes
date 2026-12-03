@@ -105,3 +105,17 @@ export function isConsumedOutsidePress(details: { reason: string; event?: Event 
     details.reason === 'outside-press' && details.event !== undefined && consumed.has(details.event)
   );
 }
+
+/**
+ * The content's key handler, UI SDK's and the caller's, followed by a stop for Escape that the
+ * dialog handled as the top layer: UI SDK prevents the default of an Escape it handles. Escape
+ * meant for a layer above the dialog, such as a tooltip the pointer opened, goes on to UI SDK's
+ * listener on the document.
+ */
+export function stopHandledEscape(partProps: Record<string, unknown>) {
+  const handler = partProps.onKeyDown as ((event: React.KeyboardEvent) => void) | undefined;
+  return (event: React.KeyboardEvent) => {
+    handler?.(event);
+    if (event.key === 'Escape' && event.nativeEvent.defaultPrevented) event.stopPropagation();
+  };
+}

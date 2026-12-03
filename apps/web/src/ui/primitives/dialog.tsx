@@ -15,6 +15,7 @@ import {
   finalFocusOf,
   initialFocusOf,
   isConsumedOutsidePress,
+  stopHandledEscape,
 } from '#ui/lib/dialog.ts';
 import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
 import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
@@ -135,6 +136,9 @@ type DialogContentProps = React.ComponentProps<'div'> & {
   finalFocus?: FocusTarget;
 };
 
+// Escape that the dialog handled as the top layer goes no further, as with Base UI, so a screen's
+// Escape stack around it waits; Escape meant for a layer above it, such as a tooltip the pointer
+// opened, reaches UI SDK's listener on the document.
 function DialogContent({
   className,
   children,
@@ -159,6 +163,12 @@ function DialogContent({
           className,
         )}
         {...props}
+        render={(partProps: Record<string, unknown>) => (
+          <PartElement
+            tag="div"
+            props={{ ...partProps, onKeyDown: stopHandledEscape(partProps) }}
+          />
+        )}
       >
         <PopupContainer.Provider value={node}>{children}</PopupContainer.Provider>
         {showCloseButton && (
