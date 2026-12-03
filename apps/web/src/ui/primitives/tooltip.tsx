@@ -183,11 +183,12 @@ type TooltipTriggerProps = React.ComponentProps<'button'> & {
 // UI SDK names or describes the trigger by its content; Base UI did neither, and the callers name
 // and describe their triggers themselves (the icon button by its label, the planning blocks by
 // their own descriptions), so the trigger drops the ids UI SDK points at its content and keeps the
-// ARIA its caller gives. A caller's element sets its own type: a div or a link gets none. UI SDK
-// opens the tooltip when focus follows a key; Base UI opened it whenever the focused trigger
-// matched :focus-visible, a focus() from a script included, and so does this trigger. Escape on
-// the trigger closes an open tooltip and goes no further, as with Base UI, so the Escape stacks of
-// the board and the Gantt see it only once the tooltip is closed.
+// ARIA its caller gives. The caller's data-slot wins over UI SDK's, so the sidebar's menu button
+// keeps sidebar-menu-button behind its tooltip. A caller's element sets its own type: a div or a
+// link gets none. UI SDK opens the tooltip when focus follows a key; Base UI opened it whenever
+// the focused trigger matched :focus-visible, a focus() from a script included, and so does this
+// trigger. Escape on the trigger closes an open tooltip and goes no further, as with Base UI, so
+// the Escape stacks of the board and the Gantt see it only once the tooltip is closed.
 function TooltipTrigger({
   render,
   onFocus,
@@ -199,6 +200,7 @@ function TooltipTrigger({
   const tooltip = React.useContext(Presence);
   const describedBy = props['aria-describedby'];
   const labelledBy = props['aria-labelledby'];
+  const slot = (props as Record<string, unknown>)['data-slot'] ?? 'tooltip-trigger';
   return (
     <TooltipTriggerPart
       data-slot="tooltip-trigger"
@@ -231,6 +233,7 @@ function TooltipTrigger({
         } = partProps;
         if (describedBy !== undefined) own['aria-describedby'] = describedBy;
         if (labelledBy !== undefined) own['aria-labelledby'] = labelledBy;
+        own['data-slot'] = slot;
         return (
           <TriggerElement props={render === undefined ? { ...own, type } : own} render={render} />
         );
