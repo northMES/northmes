@@ -22,6 +22,7 @@ interface RenovateConfig {
     readonly enabled?: boolean;
     readonly groupName?: string;
     readonly ignoreUnstable?: boolean;
+    readonly respectLatest?: boolean;
   }[];
 }
 
@@ -98,7 +99,8 @@ describe('renovate.json', () => {
   it('ADR0094 every @ui-sdk package in the catalog moves in one pull request, prereleases included', () => {
     // The packages are released together and @ui-sdk/react peers on @ui-sdk/core. UI SDK is in
     // beta, and Renovate's default ignoreUnstable would never move the pin to the next prerelease
-    // line, such as 0.2.0-beta.0.
+    // line, such as 0.2.0-beta.0. Its default respectLatest would also hide any prerelease newer
+    // than the version npm's latest tag points at.
     const workspace = parse(readFileSync(`${root}pnpm-workspace.yaml`, 'utf8')) as {
       catalog?: Record<string, string>;
     };
@@ -113,5 +115,6 @@ describe('renovate.json', () => {
     expect([...(rule?.matchPackageNames ?? [])].sort()).toEqual([...names].sort());
     expect(rule?.groupName).toMatch(/\S/);
     expect(rule?.ignoreUnstable).toBe(false);
+    expect(rule?.respectLatest).toBe(false);
   });
 });
