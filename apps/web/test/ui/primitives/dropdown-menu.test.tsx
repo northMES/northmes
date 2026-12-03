@@ -87,7 +87,8 @@ async function openWith(key: string) {
 const item = (name: string | RegExp) => screen.getByRole('menuitem', { name });
 
 // A mouse press as a browser dispatches it: a pointerdown whose default is prevented skips the mouse
-// events, and the click still follows. user-event leaves that click out.
+// events, and the click still follows, with detail 1 as a pointer's click has. user-event leaves
+// that click out.
 function pressAsABrowserDoes(target: HTMLElement) {
   const pointer = { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0 };
   act(() => {
@@ -95,7 +96,7 @@ function pressAsABrowserDoes(target: HTMLElement) {
     if (unprevented) fireEvent.mouseDown(target, { button: 0 });
     fireEvent.pointerUp(target, pointer);
     if (unprevented) fireEvent.mouseUp(target, { button: 0 });
-    fireEvent.click(target, { button: 0 });
+    fireEvent.click(target, { button: 0, detail: 1 });
   });
 }
 
@@ -680,6 +681,34 @@ describe('DropdownMenu', () => {
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     expect(onRemove).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Remove all' }));
+    expect(onRemove).toHaveBeenCalledOnce();
+  });
+
+  it('E04-S02 a right press outside that closes the menu with no click after it leaves the next keyboard click to the button it reaches', async () => {
+    const user = userEvent.setup();
+    const onRemove = vi.fn();
+    render(
+      <>
+        <Actions />
+        <button type="button" onClick={onRemove}>
+          Remove all
+        </button>
+      </>,
+    );
+    await user.click(trigger());
+    await screen.findByRole('menu');
+    const remove = screen.getByRole('button', { name: 'Remove all' });
+
+    act(() => {
+      fireEvent.pointerDown(remove, { pointerType: 'mouse', pointerId: 1, button: 2 });
+      fireEvent.pointerUp(remove, { pointerType: 'mouse', pointerId: 1, button: 2 });
+    });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    // Enter or Space on a focused button: a click with detail 0 and no pointerdown before it.
+    act(() => {
+      fireEvent.click(remove, { detail: 0 });
+    });
     expect(onRemove).toHaveBeenCalledOnce();
   });
 
