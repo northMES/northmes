@@ -24,11 +24,17 @@ import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 type Side = 'top' | 'right' | 'bottom' | 'left';
 type Align = 'start' | 'center' | 'end';
 
-// Whether the menu is open, and whether UI SDK opened it (a trigger's press or key), in which case
-// UI SDK moves focus itself; a menu its caller opens through `open` takes focus on its content.
-const MenuState = React.createContext<{ open: boolean; openedByMenu: React.RefObject<boolean> }>({
+// Whether the menu is open, whether UI SDK opened it (a trigger's press or key), in which case
+// UI SDK moves focus itself, and how many triggers it has; a menu its caller opens through `open`
+// takes focus on its content.
+const MenuState = React.createContext<{
+  open: boolean;
+  openedByMenu: React.RefObject<boolean>;
+  triggers: React.RefObject<number>;
+}>({
   open: false,
   openedByMenu: { current: false },
+  triggers: { current: 0 },
 });
 
 type DropdownMenuProps = {
@@ -60,10 +66,11 @@ function DropdownMenu({
   const [ownOpen, setOwnOpen] = React.useState(defaultOpen ?? false);
   const open = openProp ?? ownOpen;
   const openedByMenu = React.useRef(false);
+  const triggers = React.useRef(0);
   React.useEffect(() => {
     if (!open) openedByMenu.current = false;
   }, [open]);
-  const state = React.useMemo(() => ({ open, openedByMenu }), [open]);
+  const state = React.useMemo(() => ({ open, openedByMenu, triggers }), [open]);
   return (
     <MenuPart
       modal={modal ? 'pointer' : false}
@@ -112,6 +119,13 @@ type DropdownMenuTriggerProps = React.ComponentProps<'button'> & {
 // style. A native button gets type="button", as with Base UI, unless the caller's element sets its
 // own type; its own ref and UI SDK's both get the node.
 function DropdownMenuTrigger({ render, nativeButton = true, ...props }: DropdownMenuTriggerProps) {
+  const { triggers } = React.useContext(MenuState);
+  React.useEffect(() => {
+    triggers.current += 1;
+    return () => {
+      triggers.current -= 1;
+    };
+  }, [triggers]);
   return (
     <MenuTrigger
       {...props}
@@ -187,9 +201,17 @@ function mergeRefs<T>(...refs: (React.Ref<T> | undefined)[]): React.RefCallback<
   };
 }
 
+// The element a function or ref final focus answers with, or none.
+function finalFocusElement(finalFocus: FinalFocus | undefined) {
+  if (finalFocus === undefined || typeof finalFocus === 'boolean') return undefined;
+  const target = typeof finalFocus === 'function' ? finalFocus() : finalFocus.current;
+  return target instanceof HTMLElement ? target : undefined;
+}
+
 // Where focus goes after the menu closes, in UI SDK's terms. The caller's function or ref is read as
-// the menu closes, and a function that answers false leaves focus where it is, as Base UI's did:
-// UI SDK takes "none" only as the prop, not from a function.
+// the menu closes, during the closing render, and a function that answers false leaves focus where
+// it is, as Base UI's did: UI SDK takes "none" only as the prop, not from a function. A function
+// final focus therefore runs while the menu renders closed, and reads what its caller set before.
 function finalFocusOf(finalFocus: FinalFocus | undefined, open: boolean) {
   if (finalFocus === undefined || finalFocus === true) return 'trigger' as const;
   if (finalFocus === false) return 'none' as const;
@@ -216,7 +238,7 @@ function DropdownMenuContent({
   ref,
   ...props
 }: DropdownMenuContentProps) {
-  const { open, openedByMenu } = React.useContext(MenuState);
+  const { open, openedByMenu, triggers } = React.useContext(MenuState);
   const own = React.useRef<HTMLDivElement>(null);
   // A menu its caller opens through `open`, with a trigger or without one, takes focus on itself,
   // as Base UI's did; UI SDK moves focus only for a menu it opened.
@@ -241,6 +263,22 @@ function DropdownMenuContent({
       onKeyDown={(event: React.KeyboardEvent<HTMLDivElement>) => {
         onKeyDown?.(event);
         if (event.key === 'Escape') event.stopPropagation();
+        // UI SDK closes the menu on Tab and moves focus on from the trigger; a menu without one would
+        // leave focus in its closing content in the body, so once UI SDK has closed it, Tab goes to
+        // the menu's final focus, or to its anchor, in place of the browser's next tab stop.
+        if (event.key === 'Tab' && triggers.current === 0 && !event.defaultPrevented) {
+          const target =
+            finalFocusElement(finalFocus) ?? (anchor instanceof HTMLElement ? anchor : undefined);
+          if (target === undefined) return;
+          const native = event.nativeEvent;
+          const after = (seen: Event) => {
+            window.removeEventListener('keydown', after);
+            if (seen !== native) return;
+            seen.preventDefault();
+            target.focus();
+          };
+          window.addEventListener('keydown', after);
+        }
       }}
     />
   );
