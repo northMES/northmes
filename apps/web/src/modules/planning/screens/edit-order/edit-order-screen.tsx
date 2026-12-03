@@ -10,6 +10,7 @@ import {
   ReadOnlyField,
   type ReadOnlyFieldProps,
 } from '../../../../ui/components/read-only-field/index.ts';
+import { fromTheErp } from '../../../../ui/components/read-only-mark/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
@@ -26,11 +27,11 @@ import { deadlineRuleText } from '../job-orders/job-orders-late-facts.tsx';
 const colors = Array.from({ length: 8 }, (_, index) => `palette-${index + 1}`);
 
 /**
- * A field the ERP owns on an imported order (PO5): read-only, with the From the ERP tag beside its
- * label, so the planner sees what the next import changes and what stays.
+ * A field the ERP owns on an imported order (PO5): read-only, with the From the ERP lock icon
+ * beside its label, so the planner sees what the next import changes and what stays.
  */
-function ErpField(props: Omit<ReadOnlyFieldProps, 'tag'>) {
-  return <ReadOnlyField {...props} tag="From the ERP" />;
+function ErpField(props: Omit<ReadOnlyFieldProps, 'tag' | 'reason'>) {
+  return <ReadOnlyField {...props} tag={fromTheErp.label} reason={fromTheErp.reason} />;
 }
 
 /** The form of an order (PO4, PO5): the master fields, the planning fields and the reason. */
@@ -186,7 +187,7 @@ function OrderForm({
 /**
  * The edit form of a production order (design #686, PO4 and PO5; ui-222 DE7): on an order created
  * in NorthMES every field is the planner's; on an imported order the ERP's fields are read-only
- * with the From the ERP tag and the planning fields stay editable (plan 07, field ownership, the
+ * with the From the ERP lock icon and the planning fields stay editable (plan 07, field ownership, the
  * working default). The form is drawn on the fixture; Save waits for the planning server.
  */
 export function EditOrderScreen() {

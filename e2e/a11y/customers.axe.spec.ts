@@ -27,6 +27,15 @@ test.describe('the customer pages', () => {
     await expect(page.getByText('Showing fixture G1.')).toBeVisible();
     await checkA11y('the customers list');
 
+    // A From the ERP mark opens its label and reason on hover, and Escape closes it.
+    await page.getByRole('button', { name: 'From the ERP' }).first().hover();
+    const reason = page.getByRole('dialog', { name: 'From the ERP' });
+    await expect(reason).toBeVisible();
+    await expect(reason).toHaveCSS('opacity', '1');
+    await checkA11y('a From the ERP mark open');
+    await page.keyboard.press('Escape');
+    await expect(reason).toHaveCount(0);
+
     await page.locator('button[aria-haspopup="menu"]', { hasText: /^Source$/ }).click();
     await expect(page.getByRole('menuitemcheckbox', { name: /^From the ERP/ })).toBeVisible();
     await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
