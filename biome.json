@@ -53,7 +53,7 @@
                   "radix-ui/**",
                   "@radix-ui/**"
                 ],
-                "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094)."
+                "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import UI SDK, and nothing imports Base UI or Radix; import the NorthMES primitive or component instead (ADR 0094)."
               }
             ]
           }
@@ -103,7 +103,7 @@
                       "radix-ui/**",
                       "@radix-ui/**"
                     ],
-                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094). The web tests may import UI SDK's testing kit, @ui-sdk/core/testing."
+                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import UI SDK, and nothing imports Base UI or Radix; import the NorthMES primitive or component instead (ADR 0094). The web tests may import UI SDK's testing kit, @ui-sdk/core/testing."
                   }
                 ]
               }
@@ -120,7 +120,22 @@
       "linter": {
         "rules": {
           "style": {
-            "noRestrictedImports": "off"
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@base-ui/**",
+                      "radix-ui",
+                      "radix-ui/**",
+                      "@radix-ui/**"
+                    ],
+                    "message": "The primitives are built on UI SDK; Base UI and Radix were removed (ADR 0094)."
+                  }
+                ]
+              }
+            }
           }
         }
       }
@@ -210,7 +225,7 @@
                       "radix-ui/**",
                       "@radix-ui/**"
                     ],
-                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094)."
+                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import UI SDK, and nothing imports Base UI or Radix; import the NorthMES primitive or component instead (ADR 0094)."
                   }
                 ]
               }
@@ -247,7 +262,7 @@
                       "radix-ui/**",
                       "@radix-ui/**"
                     ],
-                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094)."
+                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import UI SDK, and nothing imports Base UI or Radix; import the NorthMES primitive or component instead (ADR 0094)."
                   }
                 ]
               }
@@ -290,7 +305,7 @@
                       "radix-ui/**",
                       "@radix-ui/**"
                     ],
-                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import a component kit; import the NorthMES primitive or component instead (ADR 0094)."
+                    "message": "Only the primitives in apps/web/src/ui/primitives/ and apps/web/src/ui/lib/use-render.ts import UI SDK, and nothing imports Base UI or Radix; import the NorthMES primitive or component instead (ADR 0094)."
                   }
                 ]
               }

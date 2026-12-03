@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@apollo/client": "catalog:",
-    "@base-ui/react": "catalog:",
     "@fontsource/ibm-plex-mono": "catalog:",
     "@fontsource/ibm-plex-sans": "catalog:",
     "@hookform/resolvers": "catalog:",
@@ -61,7 +60,6 @@
     "@vitejs/plugin-react": "catalog:",
     "culori": "catalog:",
     "fast-check": "catalog:",
-    "shadcn": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
