@@ -17,6 +17,13 @@ import {
   AlertDialogTrigger,
 } from '../../../src/ui/primitives/alert-dialog.tsx';
 import { Button } from '../../../src/ui/primitives/button.tsx';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../../src/ui/primitives/select.tsx';
 import { Sheet, SheetContent, SheetTitle } from '../../../src/ui/primitives/sheet.tsx';
 
 afterEach(cleanup);
@@ -360,5 +367,33 @@ describe('AlertDialog', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(discard));
     expect(onSheetOpenChange).not.toHaveBeenCalled();
+  });
+  it('E04-S02 Tab from a select, the last control in the alert dialog, closes the list and keeps focus in the dialog', async () => {
+    const user = userEvent.setup();
+    render(
+      <AlertDialog open>
+        <AlertDialogContent>
+          <AlertDialogTitle>Block Anna Berg?</AlertDialogTitle>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <Select items={[{ value: 'left', label: 'Left the company' }]} defaultValue="left">
+            <SelectTrigger aria-label="Reason">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="left">Left the company</SelectItem>
+            </SelectContent>
+          </Select>
+        </AlertDialogContent>
+      </AlertDialog>,
+    );
+    const content = await alertDialog('Block Anna Berg?');
+    act(() => within(content).getByRole('combobox', { name: 'Reason' }).focus());
+    await user.keyboard('{Enter}');
+    await screen.findByRole('listbox');
+
+    await user.tab();
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(content.contains(document.activeElement)).toBe(true);
   });
 });
