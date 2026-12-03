@@ -9,7 +9,12 @@ import {
 } from '@ui-sdk/react/alert-dialog';
 import { cn } from 'cn';
 import type * as React from 'react';
-import { type FocusTarget, focusTargetOf } from '#ui/lib/dialog.ts';
+import {
+  type FocusTarget,
+  finalFocusOf,
+  initialFocusOf,
+  stopHandledEscape,
+} from '#ui/lib/dialog.ts';
 import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
 import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
@@ -118,21 +123,21 @@ type AlertDialogContentProps = React.ComponentProps<'div'> & {
 };
 
 // A caller's aria-describedby wins over the description's id, as with Base UI: ConfirmDialog adds
-// its details to the description that way. Escape that closes the alert dialog goes no further, so
-// the sheet it opened from stays open, as with Base UI's stack of dialogs.
+// its details to the description that way. Escape that the alert dialog handled as the top layer
+// goes no further, so the sheet it opened from stays open, as with Base UI's stack of dialogs;
+// Escape meant for a tooltip above it reaches UI SDK's listener on the document.
 function AlertDialogContent({
   className,
   size = 'default',
   initialFocus,
   finalFocus,
   'aria-describedby': describedBy,
-  onKeyDown,
   ref,
   children,
   ...props
 }: AlertDialogContentProps) {
   // Menus, selects and popovers inside render into the dialog, so its Tab trap hears their keys.
-  const [node, contentRef] = useContainerRef(ref);
+  const [node, contentRef, content] = useContainerRef(ref);
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
@@ -140,27 +145,21 @@ function AlertDialogContent({
         data-slot="alert-dialog-content"
         data-size={size}
         ref={contentRef}
-        initialFocus={focusTargetOf(initialFocus)}
-        finalFocus={focusTargetOf(finalFocus)}
+        initialFocus={initialFocusOf(initialFocus, content)}
+        finalFocus={finalFocusOf(finalFocus, content)}
         className={cn(
           'group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
           className,
         )}
         {...props}
-        onKeyDown={(event: React.KeyboardEvent<HTMLDivElement>) => {
-          onKeyDown?.(event);
-          if (event.key === 'Escape') event.stopPropagation();
+        render={(partProps: Record<string, unknown>) => {
+          const own: Record<string, unknown> = {
+            ...partProps,
+            onKeyDown: stopHandledEscape(partProps),
+          };
+          if (describedBy !== undefined) own['aria-describedby'] = describedBy;
+          return <PartElement tag="div" props={own} />;
         }}
-        render={(partProps: Record<string, unknown>) => (
-          <PartElement
-            tag="div"
-            props={
-              describedBy === undefined
-                ? partProps
-                : { ...partProps, 'aria-describedby': describedBy }
-            }
-          />
-        )}
       >
         <PopupContainer.Provider value={node}>{children}</PopupContainer.Provider>
       </AlertDialogContentPart>
