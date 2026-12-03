@@ -10,6 +10,7 @@ import {
 import { cn } from 'cn';
 import type * as React from 'react';
 import { type FocusTarget, focusTargetOf } from '#ui/lib/dialog.ts';
+import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
 import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
 
@@ -126,14 +127,19 @@ function AlertDialogContent({
   finalFocus,
   'aria-describedby': describedBy,
   onKeyDown,
+  ref,
+  children,
   ...props
 }: AlertDialogContentProps) {
+  // Menus, selects and popovers inside render into the dialog, so its Tab trap hears their keys.
+  const [node, contentRef] = useContainerRef(ref);
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
       <AlertDialogContentPart
         data-slot="alert-dialog-content"
         data-size={size}
+        ref={contentRef}
         initialFocus={focusTargetOf(initialFocus)}
         finalFocus={focusTargetOf(finalFocus)}
         className={cn(
@@ -155,7 +161,9 @@ function AlertDialogContent({
             }
           />
         )}
-      />
+      >
+        <PopupContainer.Provider value={node}>{children}</PopupContainer.Provider>
+      </AlertDialogContentPart>
     </AlertDialogPortal>
   );
 }
