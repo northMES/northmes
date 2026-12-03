@@ -67,6 +67,7 @@ function TabsList({
   const setActivateOnFocus = React.useContext(ActivationContext);
   React.useLayoutEffect(() => {
     setActivateOnFocus(activateOnFocus);
+    return () => setActivateOnFocus(false);
   }, [activateOnFocus, setActivateOnFocus]);
   return (
     <TabsListPart
