@@ -11,6 +11,7 @@ import { cn } from 'cn';
 import { XIcon } from 'lucide-react';
 import type * as React from 'react';
 import { type FocusTarget, focusTargetOf, isConsumedOutsidePress } from '#ui/lib/dialog.ts';
+import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
 import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
 
@@ -135,13 +136,17 @@ function DialogContent({
   showCloseButton = true,
   initialFocus,
   finalFocus,
+  ref,
   ...props
 }: DialogContentProps) {
+  // Menus, selects and popovers inside render into the dialog, so its Tab trap hears their keys.
+  const [node, contentRef] = useContainerRef(ref);
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogContentPart
         data-slot="dialog-content"
+        ref={contentRef}
         initialFocus={focusTargetOf(initialFocus)}
         finalFocus={focusTargetOf(finalFocus)}
         className={cn(
@@ -150,7 +155,7 @@ function DialogContent({
         )}
         {...props}
       >
-        {children}
+        <PopupContainer.Provider value={node}>{children}</PopupContainer.Provider>
         {showCloseButton && (
           <DialogClose
             render={<Button variant="ghost" className="absolute top-2 right-2" size="icon-sm" />}

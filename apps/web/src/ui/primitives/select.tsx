@@ -13,6 +13,7 @@ import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import * as React from 'react';
 import { slotted } from '#ui/lib/part-element.tsx';
+import { usePopupContainer } from '#ui/lib/popup-container.ts';
 
 /** Base UI's items: the labels of the values, as a list or by value. */
 type SelectItems<Value extends string> =
@@ -124,7 +125,8 @@ type SelectContentProps = React.ComponentProps<'div'> & {
   alignItemWithTrigger?: boolean;
 };
 
-// In the body, as Base UI's portal put it. Escape that closes the list goes no further, as with Base
+// In the body, as Base UI's portal put it, or in the dialog or sheet around it, so Tab stays
+// there (usePopupContainer). Escape that closes the list goes no further, as with Base
 // UI: UI SDK lets an ancestor hear the handled key, and React passes a portal's keys on to the
 // components around it.
 function SelectContent({
@@ -138,6 +140,7 @@ function SelectContent({
   onKeyDown,
   ...props
 }: SelectContentProps) {
+  const container = usePopupContainer();
   return (
     <SelectContentPart
       side={side}
@@ -145,7 +148,7 @@ function SelectContent({
       align={align}
       alignOffset={alignOffset}
       alignItemWithTrigger={alignItemWithTrigger}
-      container={document.body}
+      container={container}
       data-align-trigger={alignItemWithTrigger}
       className={cn(
         'scroll-py-6',

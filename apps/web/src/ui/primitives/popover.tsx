@@ -8,6 +8,7 @@ import {
 import { cn } from 'cn';
 import type * as React from 'react';
 import { PartElement } from '#ui/lib/part-element.tsx';
+import { usePopupContainer } from '#ui/lib/popup-container.ts';
 import type { RenderProp } from '#ui/lib/use-render.ts';
 
 type PopoverProps = {
@@ -73,7 +74,8 @@ type PopoverContentProps = React.ComponentProps<'div'> & {
   alignOffset?: number;
 };
 
-// In the body, as Base UI's portal put it. React passes a portal's events up the component tree
+// In the body, as Base UI's portal put it, or in the dialog or sheet around it, so Tab stays
+// there (usePopupContainer). React passes a portal's events up the component tree
 // either way; in place, a popover inside a grid row would be a DOM child of the row, so the row's
 // native listeners, its CSS and its :focus-within would reach it. Escape that closes it goes no
 // further, as with Base UI: React passes a portal's keys on to the components around it, and the
@@ -87,13 +89,14 @@ function PopoverContent({
   sideOffset = 4,
   ...props
 }: PopoverContentProps) {
+  const container = usePopupContainer();
   return (
     <PopoverContentPart
       align={align}
       alignOffset={alignOffset}
       side={side}
       sideOffset={sideOffset}
-      container={document.body}
+      container={container}
       data-slot="popover-content"
       // overflow-visible undoes the browser's overflow: auto on a popover, which Base UI's had not.
       className={cn(

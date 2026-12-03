@@ -19,6 +19,7 @@ import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { PartElement, slotted } from '#ui/lib/part-element.tsx';
+import { usePopupContainer } from '#ui/lib/popup-container.ts';
 import { reportUncaught } from '#ui/lib/report-uncaught.ts';
 import { type RenderProp, useMergedRef } from '#ui/lib/use-render.ts';
 
@@ -207,7 +208,8 @@ function finalFocusOf(finalFocus: FinalFocus | undefined, open: boolean) {
   return target instanceof HTMLElement ? target : ('trigger' as const);
 }
 
-// In the body, as Base UI's portal put it: in place, a menu inside a grid row or a tree row would be
+// In the body, as Base UI's portal put it, or in the dialog or sheet around it, so Tab stays
+// there (usePopupContainer): in place, a menu inside a grid row or a tree row would be
 // the row's child in the page, under the row's styles and selectors. React passes the menu's events
 // on to the components around its trigger either way, so a row that must not hear the menu's
 // presses stops them itself. Escape that closes the menu goes no further, as with Base UI: the
@@ -224,6 +226,7 @@ function DropdownMenuContent({
   ref,
   ...props
 }: DropdownMenuContentProps) {
+  const container = usePopupContainer();
   const { open, openedByMenu, triggers } = React.useContext(MenuState);
   const own = React.useRef<HTMLDivElement>(null);
   // A menu its caller opens through `open`, with a trigger or without one, takes focus on itself,
@@ -242,7 +245,7 @@ function DropdownMenuContent({
       alignOffset={alignOffset}
       anchor={anchor ?? undefined}
       finalFocus={finalFocusOf(finalFocus, open)}
-      container={document.body}
+      container={container}
       render={slotted('dropdown-menu-content', 'div')}
       className={cn(contentClasses, className)}
       {...props}
