@@ -6,6 +6,13 @@ import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Button } from '../../../src/ui/primitives/button.tsx';
 import {
+  Combobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from '../../../src/ui/primitives/combobox.tsx';
+import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -28,6 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../src/ui/primitives/select.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../../src/ui/primitives/tooltip.tsx';
 
 afterEach(cleanup);
 
@@ -129,6 +137,52 @@ function pressAsABrowserDoes(target: HTMLElement) {
     if (unprevented) fireEvent.mouseUp(target, { button: 0 });
     fireEvent.click(target, { button: 0, detail: 1 });
   });
+}
+
+// A tap as a browser dispatches it: pointerdown and pointerup with the touch pointer type, then the
+// click, which is where UI SDK handles a touch's outside press.
+function tapAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'touch', pointerId: 2, isPrimary: true, button: 0 };
+  act(() => {
+    fireEvent.pointerDown(target, pointer);
+    fireEvent.pointerUp(target, pointer);
+    fireEvent.click(target, { button: 0, detail: 1 });
+  });
+}
+
+// A dialog with a select, a combobox and a tooltip's trigger inside it.
+function WithPopups({ onOpenChange }: { onOpenChange?: OpenChange }) {
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogTitle>Combine into a run</DialogTitle>
+        <Select items={[{ value: 'cnc-1', label: 'CNC 1' }]} defaultValue="cnc-1">
+          <SelectTrigger aria-label="Machine">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="cnc-1">CNC 1</SelectItem>
+          </SelectContent>
+        </Select>
+        <Combobox items={['Ada', 'Grace']}>
+          <ComboboxInput aria-label="Planner" />
+          <ComboboxContent>
+            <ComboboxList>
+              {(name: string) => (
+                <ComboboxItem key={name} value={name}>
+                  {name}
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+        <Tooltip>
+          <TooltipTrigger>Due date</TooltipTrigger>
+          <TooltipContent>Due on Friday</TooltipContent>
+        </Tooltip>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 describe('Dialog', () => {
@@ -611,5 +665,93 @@ describe('Dialog', () => {
 
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
     expect(content.contains(document.activeElement)).toBe(true);
+  });
+
+  it('E04-S02 a tap on the overlay closes the dialog with the outside-press reason', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<RunDialog onOpenChange={onOpenChange} />);
+    await dialog();
+
+    tapAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() =>
+      expect(onOpenChange).toHaveBeenCalledWith(
+        false,
+        expect.objectContaining({ reason: 'outside-press' }),
+      ),
+    );
+  });
+
+  it('E04-S02 a tap on the overlay while a menu inside the dialog is open closes only the menu', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<WithMenu onOpenChange={onOpenChange} />);
+    const content = await dialog();
+    await user.click(within(content).getByRole('button', { name: 'Order' }));
+    await screen.findByRole('menu', { name: 'Order' });
+
+    tapAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 a tap on the overlay while a select inside the dialog is open closes only the list', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<WithPopups onOpenChange={onOpenChange} />);
+    const content = await dialog();
+    await user.click(within(content).getByRole('combobox', { name: 'Machine' }));
+    await screen.findByRole('listbox');
+
+    tapAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 a tap on the overlay while a combobox inside the dialog is open closes only the list', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<WithPopups onOpenChange={onOpenChange} />);
+    const content = await dialog();
+    await user.click(within(content).getByRole('combobox', { name: 'Planner' }));
+    await screen.findByRole('listbox');
+
+    tapAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 a press on the overlay while a combobox inside the dialog is open closes only the list', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<WithPopups onOpenChange={onOpenChange} />);
+    const content = await dialog();
+    await user.click(within(content).getByRole('combobox', { name: 'Planner' }));
+    await screen.findByRole('listbox');
+
+    pressAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 a press on the overlay while a tooltip in the dialog is open closes the dialog', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<WithPopups onOpenChange={onOpenChange} />);
+    const content = await dialog();
+    act(() => within(content).getByRole('button', { name: 'Due date' }).focus());
+    await screen.findByRole('tooltip');
+
+    pressAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() =>
+      expect(onOpenChange).toHaveBeenCalledWith(
+        false,
+        expect.objectContaining({ reason: 'outside-press' }),
+      ),
+    );
   });
 });
