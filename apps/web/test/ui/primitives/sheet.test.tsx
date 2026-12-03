@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { useRef, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Button } from '../../../src/ui/primitives/button.tsx';
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '../../../src/ui/primitives/sheet.tsx';
+
+afterEach(cleanup);
+
+type OpenChange = (open: boolean, details: { reason: string }) => void;
+
+// Filters on Roles, as the roles screen builds it: a trigger rendered as the caller's button, a
+// bottom sheet with a header, a field and a footer whose Close is the caller's button.
+function Filters({
+  onOpenChange,
+  side = 'bottom',
+  showCloseButton,
+}: {
+  onOpenChange?: OpenChange;
+  side?: 'top' | 'right' | 'bottom' | 'left';
+  showCloseButton?: boolean;
+}) {
+  return (
+    <>
+      <button type="button">Before</button>
+      <Sheet onOpenChange={onOpenChange}>
+        <SheetTrigger render={<Button variant="outline" />}>Filters</SheetTrigger>
+        <SheetContent side={side} className="caller" showCloseButton={showCloseButton}>
+          <SheetHeader>
+            <SheetTitle>Filters</SheetTitle>
+            <SheetDescription>Narrow the roles list.</SheetDescription>
+          </SheetHeader>
+          <label>
+            Name
+            <input />
+          </label>
+          <SheetFooter>
+            <SheetClose render={<Button variant="outline" />}>Done</SheetClose>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+      <button type="button">After</button>
+    </>
+  );
+}
+
+// The Gantt's details drawer: a controlled sheet without a trigger, with a caller's data attribute.
+function Details({
+  open = true,
+  onOpenChange = () => {},
+  finalFocus,
+}: {
+  open?: boolean;
+  onOpenChange?: OpenChange;
+  finalFocus?: () => HTMLElement | null | undefined;
+}) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" data-details-drawer finalFocus={finalFocus}>
+        <SheetHeader>
+          <SheetTitle>1003.10</SheetTitle>
+        </SheetHeader>
+        <button type="button">Actions for 1003.10</button>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+const trigger = () => screen.getByRole('button', { name: 'Filters' });
+const sheet = (name = 'Filters') => screen.findByRole('dialog', { name });
+const overlay = () => document.querySelector<HTMLElement>('[data-slot="sheet-overlay"]');
+const scrollLocked = () =>
+  [document.documentElement, document.body].some(
+    (element) => element.style.overflow === 'hidden' || element.style.overflowY === 'hidden',
+  );
+
+async function openFilters(props: React.ComponentProps<typeof Filters> = {}) {
+  const user = userEvent.setup();
+  const { container } = render(<Filters {...props} />);
+  await user.click(trigger());
+  const content = await sheet();
+  return { user, content, container };
+}
+
+// A mouse press as a browser dispatches it: a pointerdown whose default is prevented skips the mouse
+// events, and the click still follows. user-event leaves that click out.
+function pressAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0 };
+  act(() => {
+    const unprevented = fireEvent.pointerDown(target, pointer);
+    if (unprevented) fireEvent.mouseDown(target, { button: 0 });
+    fireEvent.pointerUp(target, pointer);
+    if (unprevented) fireEvent.mouseUp(target, { button: 0 });
+    fireEvent.click(target, { button: 0, detail: 1 });
+  });
+}
+
+describe('Sheet', () => {
+  it('E04-S02 the trigger opens a modal dialog named by its title and described by its description, in the body', async () => {
+    const { content, container } = await openFilters();
+
+    expect(content.getAttribute('aria-modal')).toBe('true');
+    const description = screen.getByText('Narrow the roles list.');
+    expect(content.getAttribute('aria-describedby')).toBe(description.id);
+    expect(container.contains(content)).toBe(false);
+    expect(document.body.contains(content)).toBe(true);
+  });
+
+  it("E04-S02 the trigger renders as the caller's button and says it opens a dialog", () => {
+    render(<Filters />);
+
+    expect(trigger().dataset.variant).toBe('outline');
+    expect(trigger().getAttribute('aria-haspopup')).toBe('dialog');
+  });
+
+  it("E04-S02 the content keeps its data-slot, its side and the caller's class, and its parts keep theirs", async () => {
+    const { content } = await openFilters();
+
+    expect(content.dataset.slot).toBe('sheet-content');
+    expect(content.dataset.side).toBe('bottom');
+    expect(content.classList.contains('caller')).toBe(true);
+    for (const slot of ['sheet-header', 'sheet-title', 'sheet-description', 'sheet-footer']) {
+      expect(content.querySelector(`[data-slot="${slot}"]`), slot).not.toBeNull();
+    }
+    expect(overlay()).not.toBeNull();
+  });
+
+  it('E04-S02 the content comes from the right unless the caller names a side', async () => {
+    render(
+      <Sheet open>
+        <SheetContent>
+          <SheetTitle>Navigation</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    );
+
+    expect((await sheet('Navigation')).dataset.side).toBe('right');
+  });
+
+  it("E04-S02 the content keeps the caller's data attribute, dir and style", async () => {
+    render(
+      <Sheet open>
+        <SheetContent
+          data-sidebar="sidebar"
+          dir="rtl"
+          style={{ '--sidebar-width': '18rem' } as React.CSSProperties}
+        >
+          <SheetTitle>Navigation</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    );
+
+    const content = await sheet('Navigation');
+    expect(content.dataset.sidebar).toBe('sidebar');
+    expect(content.getAttribute('dir')).toBe('rtl');
+    expect(content.style.getPropertyValue('--sidebar-width')).toBe('18rem');
+  });
+
+  it('E04-S02 opening moves focus to the first control in the sheet', async () => {
+    await openFilters();
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Name' })),
+    );
+  });
+
+  it('E04-S02 the close button in the corner is named Close, closes the sheet and returns focus to the trigger', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    const { user, content } = await openFilters({ onOpenChange });
+
+    await user.click(within(content).getByRole('button', { name: 'Close' }));
+
+    expect(onOpenChange).toHaveBeenLastCalledWith(
+      false,
+      expect.objectContaining({ reason: 'close-press' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger()));
+  });
+
+  it('E04-S02 showCloseButton false leaves the corner button out', async () => {
+    const { content } = await openFilters({ showCloseButton: false });
+
+    expect(within(content).queryByRole('button', { name: 'Close' })).toBeNull();
+  });
+
+  it("E04-S02 a Close part rendered as the caller's button closes the sheet", async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    const { user, content } = await openFilters({ onOpenChange });
+    const done = within(content).getByRole('button', { name: 'Done' });
+    expect(done.dataset.variant).toBe('outline');
+
+    await user.click(done);
+
+    expect(onOpenChange).toHaveBeenLastCalledWith(
+      false,
+      expect.objectContaining({ reason: 'close-press' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('E04-S02 Escape closes the sheet and returns focus to the trigger', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    const { user } = await openFilters({ onOpenChange });
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+
+    await user.keyboard('{Escape}');
+
+    expect(onOpenChange).toHaveBeenLastCalledWith(
+      false,
+      expect.objectContaining({ reason: 'escape-key' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger()));
+  });
+
+  it('E04-S02 a press on the overlay closes the sheet with the outside-press reason', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<Details onOpenChange={onOpenChange} />);
+    await sheet('1003.10');
+
+    pressAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() =>
+      expect(onOpenChange).toHaveBeenCalledWith(
+        false,
+        expect.objectContaining({ reason: 'outside-press' }),
+      ),
+    );
+  });
+
+  it('E04-S02 a press inside the sheet keeps it open', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    const user = userEvent.setup();
+    render(<Details onOpenChange={onOpenChange} />);
+    const content = await sheet('1003.10');
+
+    await user.click(within(content).getByRole('heading', { name: '1003.10' }));
+    await user.click(within(content).getByRole('button', { name: 'Actions for 1003.10' }));
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 Tab from the last control wraps to the first, and Shift+Tab back to the last', async () => {
+    const { user, content } = await openFilters();
+    const input = within(content).getByRole('textbox', { name: 'Name' });
+    const close = within(content).getByRole('button', { name: 'Close' });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+    await user.tab();
+    expect(document.activeElement).toBe(input);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(close);
+  });
+
+  it('E04-S02 the page outside is inert or hidden and its scroll locked while the sheet is open', async () => {
+    const { user } = await openFilters();
+    const before = screen.getByText('Before');
+
+    await waitFor(() => expect(before.closest('[inert], [aria-hidden="true"]')).not.toBeNull());
+    await waitFor(() => expect(scrollLocked()).toBe(true));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(before.closest('[inert], [aria-hidden="true"]')).toBeNull());
+    await waitFor(() => expect(scrollLocked()).toBe(false));
+  });
+
+  it('E04-S02 a controlled sheet opens from its open prop without calling onOpenChange, and finalFocus sends focus to its element after closing', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    function Gantt() {
+      const [open, setOpen] = useState(true);
+      const row = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button ref={row} type="button">
+            Row 1003.10
+          </button>
+          <Details
+            open={open}
+            onOpenChange={(next, details) => {
+              onOpenChange(next, details);
+              setOpen(next);
+            }}
+            finalFocus={() => row.current}
+          />
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Gantt />);
+    await sheet('1003.10');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Actions for 1003.10' }),
+      ),
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Row 1003.10' })),
+    );
+  });
+});
