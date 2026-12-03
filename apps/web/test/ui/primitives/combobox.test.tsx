@@ -164,12 +164,18 @@ describe('Combobox', () => {
       }),
     ).toBeNull();
     expect(screen.queryByText('No role has that name.')).toBeNull();
+    expect(document.querySelector('[data-slot="combobox-list"]')?.hasAttribute('data-empty')).toBe(
+      false,
+    );
 
     await user.clear(input());
     await user.keyboard('zz');
 
     await waitFor(() => expect(screen.getByText('No role has that name.')).toBeDefined());
     expect(screen.queryAllByRole('option')).toHaveLength(0);
+    expect(document.querySelector('[data-slot="combobox-list"]')?.hasAttribute('data-empty')).toBe(
+      true,
+    );
   });
 
   it("AS3 the arrow keys move the highlight through every role, a disabled one included, as the input's active descendant while focus stays in the input, and report the highlighted id", async () => {
@@ -226,7 +232,7 @@ describe('Combobox', () => {
     expect(option('Viewer').getAttribute('aria-selected')).toBe('true');
   });
 
-  it('AS3 a click on a disabled role chooses nothing', async () => {
+  it('AS3 a click on a disabled role chooses nothing: the list stays open and the input keeps its text', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<RolePicker onChange={onChange} />);
@@ -235,6 +241,37 @@ describe('Combobox', () => {
     await user.click(await screen.findByRole('option', { name: /^Shift lead/ }));
 
     expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('listbox')).toBeDefined();
+    expect(input().value).toBe('');
+  });
+
+  it('AS3 Enter on a highlighted disabled role chooses nothing: the list stays open and the input keeps its text', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<RolePicker onChange={onChange} />);
+    act(() => input().focus());
+    await user.keyboard('{ArrowDown}');
+    await screen.findByRole('listbox');
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(input().getAttribute('aria-activedescendant')).toBe(option('Shift lead').id);
+
+    await user.keyboard('{Enter}');
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('listbox')).toBeDefined();
+    expect(input().value).toBe('');
+  });
+
+  it("AS3 Escape on a closed combobox reaches the screen around it, such as a dialog's Escape", async () => {
+    const user = userEvent.setup();
+    const formEscapes = vi.fn();
+    render(<RolePicker onFormKey={(event) => event.key === 'Escape' && formEscapes()} />);
+    act(() => input().focus());
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(formEscapes).toHaveBeenCalledOnce();
   });
 
   it("AS3 Escape closes the list without choosing and goes no further, so a screen's Escape stack waits", async () => {
