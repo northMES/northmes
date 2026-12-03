@@ -17,8 +17,9 @@ import {
   isConsumedOutsidePress,
   stopHandledEscape,
 } from '#ui/lib/dialog.ts';
+import { PartElement } from '#ui/lib/part-element.tsx';
 import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
-import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
+import type { RenderProp } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
 
 /** Why the dialog opens or closes, such as trigger-press, close-press, escape-key or outside-press. */
@@ -55,20 +56,6 @@ function Dialog({ onOpenChange, ...props }: DialogProps) {
       {...props}
     />
   );
-}
-
-// A part's element with Base UI's render meaning: the caller's element wins its own props, and UI
-// SDK's ref and the element's ref both get the node.
-function PartElement({
-  tag,
-  props,
-  render,
-}: {
-  tag: keyof React.JSX.IntrinsicElements;
-  props: Record<string, unknown>;
-  render?: RenderProp;
-}) {
-  return useRender({ defaultTagName: tag, props, render });
 }
 
 type ButtonPartProps = Omit<React.ComponentProps<'button'>, 'value'> & {
@@ -111,8 +98,8 @@ function DialogClose({ render, nativeButton = true, ...props }: ButtonPartProps)
   return <DialogClosePart {...props} render={buttonPart('dialog-close', render, nativeButton)} />;
 }
 
-// w-auto and h-auto undo the browser's fit-content size of a popover, which UI SDK's own reset
-// keys on its dialog-backdrop slot, not on this one.
+// w-auto and h-auto undo the browser's fit-content size of a popover, as UI SDK's own reset also
+// does for the backdrop's slot, whatever its name.
 function DialogOverlay({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <DialogBackdropPart
@@ -149,6 +136,8 @@ function DialogContent({
   ...props
 }: DialogContentProps) {
   // Menus, selects and popovers inside render into the dialog, so its Tab trap hears their keys.
+  // UI SDK's content hears keys (Tab, Escape) only from inside the element with its own data-slot,
+  // dialog-content.
   const [node, contentRef, content] = useContainerRef(ref);
   return (
     <DialogPortal>
