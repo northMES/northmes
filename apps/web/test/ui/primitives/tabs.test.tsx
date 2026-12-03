@@ -213,6 +213,53 @@ describe('Tabs', () => {
     expect(screen.getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('E04-S01 the open panel is a tab stop of its own even when it holds a button, as with Base UI', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tabs defaultValue="general">
+        <TabsList aria-label="Sara Nyberg">
+          <TabsTrigger value="general">General</TabsTrigger>
+          <TabsTrigger value="access">Access</TabsTrigger>
+        </TabsList>
+        <TabsContent value="general">
+          <button type="button">Reset password</button>
+        </TabsContent>
+        <TabsContent value="access">Shift lead at Plant A</TabsContent>
+      </Tabs>,
+    );
+
+    await user.tab();
+    await user.tab();
+
+    expect(document.activeElement).toBe(screen.getByRole('tabpanel', { name: 'General' }));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reset password' }));
+  });
+
+  it('E04-S01 the panel of the tab that closed leaves the page at once, also while something in it runs an endless animation', async () => {
+    const user = userEvent.setup();
+    // A skeleton's animate-pulse runs for ever; the panel must not wait for it to end.
+    const endless = {
+      playState: 'running',
+      finished: new Promise<never>(() => undefined),
+      effect: { getComputedTiming: () => ({ iterations: Number.POSITIVE_INFINITY }) },
+      cancel: () => undefined,
+    } as unknown as Animation;
+    const getAnimations = vi
+      .spyOn(Element.prototype, 'getAnimations')
+      .mockImplementation(() => [endless]);
+    try {
+      render(<Record />);
+
+      await user.click(screen.getByRole('tab', { name: 'Access' }));
+
+      expect(screen.getByRole('tabpanel', { name: 'Access' })).toBeDefined();
+      expect(screen.queryByRole('tabpanel', { name: 'General' })).toBeNull();
+    } finally {
+      getAnimations.mockRestore();
+    }
+  });
+
   it('E04-S01 tabs without panels, as the dashboard picker draws them, still report the chosen tab', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
