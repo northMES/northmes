@@ -35,19 +35,26 @@ type PopoverTriggerProps = React.ComponentProps<'button'> & {
    * of those props that returns the element.
    */
   render?: RenderProp;
-  /** Base UI's hint that the render element is no native button; UI SDK needs none. */
+  /**
+   * False when the render element is no native button: it then gets role="button" and a tab stop
+   * unless it sets its own, as Base UI gave it. Default true.
+   */
   nativeButton?: boolean;
 };
 
-// A caller's element sets its own type: a div gets none.
-function PopoverTrigger({ render, nativeButton: _nativeButton, ...props }: PopoverTriggerProps) {
+// A caller's element sets its own type: a div gets none. UI SDK opens the popover on Enter and on
+// Space at keydown for any trigger element; Base UI opened a non-button trigger on Space at keyup.
+function PopoverTrigger({ render, nativeButton = true, ...props }: PopoverTriggerProps) {
   return (
     <PopoverTriggerPart
       data-slot="popover-trigger"
       {...props}
       render={(partProps: Record<string, unknown>) => {
         const { type: _type, ...own } = partProps;
-        return <TriggerElement props={render === undefined ? partProps : own} render={render} />;
+        const elementProps = nativeButton ? own : { role: 'button', tabIndex: 0, ...own };
+        return (
+          <TriggerElement props={render === undefined ? partProps : elementProps} render={render} />
+        );
       }}
     />
   );
@@ -72,10 +79,11 @@ type PopoverContentProps = React.ComponentProps<'div'> & {
   alignOffset?: number;
 };
 
-// In the body, as Base UI's portal put it: in place, a popover inside a grid row would be a child of
-// the row, and its presses would reach the row's handlers in the page too. Escape that closes it
-// goes no further, as with Base UI: React passes a portal's keys on to the components around it, and
-// the board's Escape stack would clear the selection with the same key.
+// In the body, as Base UI's portal put it. React passes a portal's events up the component tree
+// either way; in place, a popover inside a grid row would be a DOM child of the row, so the row's
+// native listeners, its CSS and its :focus-within would reach it. Escape that closes it goes no
+// further, as with Base UI: React passes a portal's keys on to the components around it, and the
+// board's Escape stack would clear the selection with the same key.
 function PopoverContent({
   className,
   onKeyDown,
