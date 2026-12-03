@@ -434,8 +434,8 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<'li'>) {
   );
 }
 
-// NorthMES edit: the D1 focus ring of app.css in place of shadcn's ring, and the current entry in
-// --sidebar-primary (D2 build notes, Tokens).
+// The button takes the D1 focus ring from app.css and has no ring class of its own; the current
+// entry is in --sidebar-primary (D2 build notes, Tokens).
 const sidebarMenuButtonVariants = cva(
   'peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-primary data-active:font-medium data-active:text-sidebar-primary-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate',
   {
@@ -616,8 +616,8 @@ function SidebarMenuSubItem({ className, ...props }: React.ComponentProps<'li'>)
   );
 }
 
-// NorthMES edit: the D1 focus ring of app.css in place of shadcn's ring, and the current entry in
-// --sidebar-primary, as on SidebarMenuButton (D2 build notes, Tokens; KE17, KE18).
+// The button takes the D1 focus ring from app.css and has no ring class of its own; the current
+// entry is in --sidebar-primary, as on SidebarMenuButton (D2 build notes, Tokens; KE17, KE18).
 function SidebarMenuSubButton({
   render,
   size = 'md',

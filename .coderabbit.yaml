@@ -160,7 +160,7 @@ reviews:
 
     - path: 'packages/ui/**'
       instructions: |
-        @northmes/ui: shared primitives on UI SDK, tokens and presentational patterns. Every interactive primitive meets WCAG 2.2 AA by default: keyboard operation, a single-pointer alternative for any drag, targets of at least 24 by 24 CSS px through --nm-target-min, no state by color alone, an accessible name and label, visible focus. Flag imports of Apollo, TanStack Router or GraphQL.
+        @northmes/ui: NorthMES components on the web primitives, tokens and presentational patterns. Every interactive primitive meets WCAG 2.2 AA by default: keyboard operation, a single-pointer alternative for any drag, targets of at least 24 by 24 CSS px through --nm-target-min, no state by color alone, an accessible name and label, visible focus. Flag imports of Apollo, TanStack Router or GraphQL.
 
     - path: 'packages/{contracts,sdk,web-sdk,ui,testing}/**'
       instructions: |

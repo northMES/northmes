@@ -40,9 +40,9 @@ function RadioGroupItem({ className, onKeyDown, ...props }: RadioGroupItemProps)
       // overrides it, so the item keeps the slot name it had.
       render={<button type="button" data-slot="radio-group-item" />}
       className={cn(
-        // NorthMES edit: no peer and no disabled: variants. Base UI's radio was a span, which never
-        // matched :disabled, so neither a disabled radio nor the label after it dimmed; UI SDK's
-        // disabled button would match both (ADR 0094).
+        // No peer and no disabled: variants: neither a disabled radio nor the label after it dims,
+        // as when the radio was a span that never matched :disabled. UI SDK's radio is a button,
+        // which :disabled would match (ADR 0094).
         'group/radio-group-item relative flex aspect-square size-4 shrink-0 rounded-full border border-input outline-none group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-input after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 aria-invalid:aria-checked:border-primary dark:bg-input/30 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground group-has-[:focus-visible]/field-label:data-checked:border-primary dark:data-checked:bg-primary',
         className,
       )}
