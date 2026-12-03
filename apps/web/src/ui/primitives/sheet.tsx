@@ -17,8 +17,9 @@ import {
   isConsumedOutsidePress,
   stopHandledEscape,
 } from '#ui/lib/dialog.ts';
+import { PartElement } from '#ui/lib/part-element.tsx';
 import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
-import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
+import type { RenderProp } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
 
 // The sheet is UI SDK's dialog with the sheet's classes, as it was Base UI's dialog: UI SDK's drawer
@@ -40,8 +41,9 @@ type SheetProps = {
   children?: React.ReactNode;
 };
 
-// In the body, as Base UI's portal put the backdrop and the popup. A press on the backdrop that a
-// menu or a select in the sheet consumed closes only that popup, as with Base UI.
+// In the body, as Base UI's portal put the backdrop and the popup. A press or a tap on the backdrop
+// that a menu, a select or a combobox in the sheet consumed closes only that popup, as with Base
+// UI.
 function Sheet({ onOpenChange, ...props }: SheetProps) {
   return (
     <SheetPart
@@ -56,20 +58,6 @@ function Sheet({ onOpenChange, ...props }: SheetProps) {
       {...props}
     />
   );
-}
-
-// A part's element with Base UI's render meaning: the caller's element wins its own props, and UI
-// SDK's ref and the element's ref both get the node.
-function PartElement({
-  tag,
-  props,
-  render,
-}: {
-  tag: keyof React.JSX.IntrinsicElements;
-  props: Record<string, unknown>;
-  render?: RenderProp;
-}) {
-  return useRender({ defaultTagName: tag, props, render });
 }
 
 type ButtonPartProps = Omit<React.ComponentProps<'button'>, 'value'> & {
@@ -110,8 +98,8 @@ function SheetPortal({ children }: { children?: React.ReactNode }) {
   return children;
 }
 
-// h-auto and w-auto undo the browser's fit-content size of a popover, which UI SDK's own reset
-// keys on its dialog-backdrop slot, not on this one.
+// h-auto and w-auto undo the browser's fit-content size of a popover, as UI SDK's own reset also
+// does for the backdrop's slot, whatever its name.
 function SheetOverlay({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <SheetBackdropPart
