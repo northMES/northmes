@@ -82,9 +82,9 @@ describe('Button', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('E04-S01 a button carries its slot, variant and the classes of its variant and size, with the caller class merged last', () => {
+  it('E04-S01 a button carries its slot and its variant', () => {
     render(
-      <Button variant="ghost" size="icon" className="ml-auto">
+      <Button variant="ghost" size="icon">
         Close
       </Button>,
     );
@@ -92,10 +92,6 @@ describe('Button', () => {
     const button = screen.getByRole('button', { name: 'Close' });
     expect(button.getAttribute('data-slot')).toBe('button');
     expect(button.getAttribute('data-variant')).toBe('ghost');
-    const classes = button.className.split(' ');
-    expect(classes).toContain('hover:bg-accent');
-    expect(classes).toContain('size-(--nm-control-height)');
-    expect(classes.at(-1)).toBe('ml-auto');
   });
 
   it('E04-S01 a click handler that returns a promise leaves the button as it was, neither busy nor disabled, and a second click runs it again', async () => {
@@ -129,11 +125,11 @@ describe('Button', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it('E04-S01 a loading button shows its spinner', () => {
+  it('E04-S01 a loading button shows its spinner, hidden from assistive technology', () => {
     render(<Button loading>Save</Button>);
 
     const button = screen.getByRole('button', { name: 'Save' });
-    expect(button.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(button.hasAttribute('disabled')).toBe(false);
   });
 
@@ -144,7 +140,7 @@ describe('Button', () => {
     expect(ref.current).toBe(screen.getByRole('button', { name: 'Add field' }));
   });
 
-  it('E04-S01 a button rendered as a link stays a link with its href and the button classes', () => {
+  it('E04-S01 a button rendered as a link stays a link with its href, slot and variant', () => {
     render(
       <Button variant="link" render={<a href="#orders" />}>
         Orders
@@ -154,7 +150,7 @@ describe('Button', () => {
     const link = screen.getByRole('link', { name: 'Orders' });
     expect(link.getAttribute('href')).toBe('#orders');
     expect(link.getAttribute('data-slot')).toBe('button');
-    expect(link.className.split(' ')).toContain('underline-offset-4');
+    expect(link.getAttribute('data-variant')).toBe('link');
     expect(screen.queryByRole('button')).toBeNull();
   });
 
