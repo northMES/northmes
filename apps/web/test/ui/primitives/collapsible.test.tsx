@@ -170,4 +170,51 @@ describe('Collapsible', () => {
     expect(item?.hasAttribute('data-open')).toBe(true);
     expect(screen.getByText('Orders')).toBeDefined();
   });
+
+  it('E04-S01 a disabled trigger says so with aria-disabled, stays in the tab order, and neither a click nor Enter opens the panel, as with Base UI', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <Collapsible onOpenChange={onOpenChange}>
+        <CollapsibleTrigger disabled>Orders</CollapsibleTrigger>
+        <CollapsibleContent>Read orders</CollapsibleContent>
+      </Collapsible>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Orders' });
+    expect(trigger.getAttribute('aria-disabled')).toBe('true');
+    expect(trigger.hasAttribute('disabled')).toBe(false);
+
+    await user.tab();
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{Enter}');
+    await user.click(trigger);
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Read orders')).toBeNull();
+  });
+
+  it('E04-S01 closing the panel while focus is inside it moves focus to the trigger', async () => {
+    const user = userEvent.setup();
+    function Codes() {
+      const [open, setOpen] = useState(true);
+      return (
+        <Collapsible open={open} onOpenChange={setOpen}>
+          <CollapsibleTrigger>Recovery codes</CollapsibleTrigger>
+          <CollapsibleContent>
+            <button type="button" onClick={() => setOpen(false)}>
+              Done
+            </button>
+          </CollapsibleContent>
+        </Collapsible>
+      );
+    }
+    render(<Codes />);
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Recovery codes' }));
+  });
 });
