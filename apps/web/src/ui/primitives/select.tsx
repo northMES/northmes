@@ -12,7 +12,7 @@ import {
 import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon } from 'lucide-react';
 import type * as React from 'react';
-import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
+import { slotted } from '#ui/lib/part-element.tsx';
 
 /** Base UI's items: the labels of the values, as a list or by value. */
 type SelectItems<Value extends string> =
@@ -62,27 +62,6 @@ function Select<Value extends string = string>({
       onValueChange={onValueChange && ((value) => onValueChange(value))}
       onOpenChange={(open) => onOpenChange?.(open)}
     />
-  );
-}
-
-// A part's element with Base UI's render meaning: the caller's element wins its own props, and UI
-// SDK's ref and the element's ref both get the node.
-function PartElement({
-  tag,
-  props,
-  render,
-}: {
-  tag: keyof React.JSX.IntrinsicElements;
-  props: Record<string, unknown>;
-  render?: RenderProp;
-}) {
-  return useRender({ defaultTagName: tag, props, render });
-}
-
-// UI SDK sets its own data-slot on each part; the element keeps the NorthMES one.
-function slotted(slot: string, tag: keyof React.JSX.IntrinsicElements) {
-  return (partProps: Record<string, unknown>) => (
-    <PartElement tag={tag} props={{ ...partProps, 'data-slot': slot }} />
   );
 }
 
