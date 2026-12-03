@@ -38,6 +38,19 @@ const buttonVariants = cva(
   },
 );
 
+/**
+ * Hands an error to the window's error event, as an uncaught error. Every browser NorthMES supports
+ * has reportError; a runtime without it, such as the test DOM, gets the error event itself.
+ */
+function reportUncaught(error: unknown) {
+  if (typeof globalThis.reportError === 'function') {
+    globalThis.reportError(error);
+    return;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  window.dispatchEvent(new ErrorEvent('error', { error, message }));
+}
+
 type ButtonProps = React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     /**
@@ -67,11 +80,17 @@ function Button({
       {...props}
       // UI SDK keeps a button pending while the promise its click handler returns runs; the
       // NorthMES button shows a running action only through loading, so the promise stays out.
+      // UI SDK also catches what the handler throws and keeps it in the part's state, so the
+      // button reports it to the window as an uncaught error, as it was before UI SDK.
       onClick={
         onClick &&
         ((event: React.MouseEvent<HTMLElement>) => {
-          // The element is the button, or the link it renders as.
-          onClick(event as React.MouseEvent<HTMLButtonElement>);
+          try {
+            // The element is the button, or the link it renders as.
+            onClick(event as React.MouseEvent<HTMLButtonElement>);
+          } catch (error) {
+            reportUncaught(error);
+          }
         })
       }
       disabled={disabled || loading}

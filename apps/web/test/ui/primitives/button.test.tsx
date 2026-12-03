@@ -206,4 +206,28 @@ describe('Button', () => {
       window.removeEventListener('error', onError);
     }
   });
+
+  it("E04-S01 an error a click handler throws goes to the browser's reportError where the browser has one", async () => {
+    const user = userEvent.setup();
+    const failure = new Error('Order 4711 could not be released');
+    const reportError = vi.fn();
+    vi.stubGlobal('reportError', reportError);
+    try {
+      render(
+        <Button
+          onClick={() => {
+            throw failure;
+          }}
+        >
+          Release
+        </Button>,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Release' }));
+
+      expect(reportError).toHaveBeenCalledWith(failure);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
