@@ -273,15 +273,22 @@ describe('AlertDialog', () => {
     expect(document.activeElement).toBe(action);
   });
 
-  it('E04-S02 the page outside is inert or hidden and its scroll locked while the dialog is open', async () => {
+  it('E04-S02 the page outside is inert or hidden while the dialog is open, and comes back when it closes', async () => {
     const { user } = await openArchive();
     const before = screen.getByText('Before');
 
     await waitFor(() => expect(before.closest('[inert], [aria-hidden="true"]')).not.toBeNull());
-    await waitFor(() => expect(scrollLocked()).toBe(true));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await waitFor(() => expect(before.closest('[inert], [aria-hidden="true"]')).toBeNull());
+  });
+
+  it("E04-S02 an open dialog locks the page's scroll, and closing it unlocks it", async () => {
+    const { user } = await openArchive();
+
+    await waitFor(() => expect(scrollLocked()).toBe(true));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await waitFor(() => expect(scrollLocked()).toBe(false));
   });
 
