@@ -104,17 +104,20 @@ function Combobox<Value extends string = string>({
   // A disabled item's choice is refused, and the list stays open, as with Base UI.
   const refused = React.useRef(false);
   const [empty, setEmpty] = React.useState(false);
+  // The caller's latest label function, read while the items render: the caller passes a new one
+  // on each render, and the parts' context keeps one labelOf.
+  const labelRef = React.useRef(itemToStringLabel);
+  labelRef.current = itemToStringLabel;
+  const hasLabels = itemToStringLabel !== undefined;
+  const labelOf = React.useMemo(
+    () => (hasLabels ? (value: string) => labelRef.current?.(value as Value) ?? value : undefined),
+    [hasLabels],
+  );
+  // The context changes with the open state, the empty state and the items, which keep their
+  // identity only if the caller's do.
   const data = React.useMemo<ComboboxData>(
-    () => ({
-      items,
-      labelOf: itemToStringLabel as ((value: string) => string) | undefined,
-      disabled,
-      open,
-      close,
-      empty,
-      setEmpty,
-    }),
-    [items, itemToStringLabel, open, close, empty],
+    () => ({ items, labelOf, disabled, open, close, empty, setEmpty }),
+    [items, labelOf, open, close, empty],
   );
   return (
     <ComboboxPart<Value>
