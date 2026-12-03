@@ -16,7 +16,7 @@ import {
 import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon, XIcon } from 'lucide-react';
 import * as React from 'react';
-import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
+import { PartElement, slotted } from '#ui/lib/part-element.tsx';
 import {
   InputGroup,
   InputGroupAddon,
@@ -149,32 +149,6 @@ function Combobox<Value extends string = string>({
   );
 }
 
-// A part's element with Base UI's render meaning: the caller's element wins its own props, and UI
-// SDK's ref and the element's ref both get the node.
-function PartElement({
-  tag,
-  props,
-  render,
-}: {
-  tag: keyof React.JSX.IntrinsicElements;
-  props: Record<string, unknown>;
-  render?: RenderProp;
-}) {
-  return useRender({ defaultTagName: tag, props, render });
-}
-
-// UI SDK sets its own data-slot on each part; the element keeps the NorthMES one.
-function slotted(
-  slot: string,
-  tag: keyof React.JSX.IntrinsicElements,
-  extra?: Record<string, unknown>,
-  render?: RenderProp,
-) {
-  return (partProps: Record<string, unknown>) => (
-    <PartElement tag={tag} props={{ ...partProps, ...extra, 'data-slot': slot }} render={render} />
-  );
-}
-
 function ComboboxValue({ children }: { children?: React.ReactNode }) {
   return <ComboboxValuePart>{children}</ComboboxValuePart>;
 }
@@ -209,7 +183,6 @@ function ComboboxClear({ className, ...props }: React.ComponentProps<'button'>) 
       render={slotted(
         'combobox-clear',
         'button',
-        undefined,
         <InputGroupButton variant="ghost" size="icon-xs" />,
       )}
     >
@@ -409,6 +382,7 @@ function ComboboxItem({ className, children, value, disabled = false, ...props }
       render={slotted(
         'combobox-item',
         'div',
+        undefined,
         disabled ? { 'aria-disabled': true, 'data-disabled': '' } : undefined,
       )}
     >
