@@ -284,9 +284,27 @@ function DropdownMenuContent({
   );
 }
 
-function DropdownMenuGroup(props: React.ComponentProps<'div'>) {
-  return <MenuGroup {...props} render={slotted('dropdown-menu-group', 'div')} />;
+// True for a label after the first in its group.
+const LaterLabel = React.createContext(false);
+
+// UI SDK gives every label of a group the same id, the one the group is labelled by, while Base UI
+// let a group hold more labels (the Gantt row menu's reasons). The first label names the group; a
+// later one renders as a plain element with the label's look.
+function DropdownMenuGroup({ children, ...props }: React.ComponentProps<'div'>) {
+  let labels = 0;
+  const marked = React.Children.map(children, (child) => {
+    if (!React.isValidElement(child) || child.type !== DropdownMenuLabel) return child;
+    labels += 1;
+    return labels === 1 ? child : <LaterLabel.Provider value>{child}</LaterLabel.Provider>;
+  });
+  return (
+    <MenuGroup {...props} render={slotted('dropdown-menu-group', 'div')}>
+      {marked}
+    </MenuGroup>
+  );
 }
+
+const labelClasses = 'px-1.5 py-1 text-xs font-medium text-muted-foreground data-inset:pl-7';
 
 function DropdownMenuLabel({
   className,
@@ -295,14 +313,22 @@ function DropdownMenuLabel({
 }: React.ComponentProps<'div'> & {
   inset?: boolean;
 }) {
+  const later = React.useContext(LaterLabel);
+  if (later) {
+    return (
+      <div
+        data-slot="dropdown-menu-label"
+        data-inset={inset}
+        className={cn(labelClasses, className)}
+        {...props}
+      />
+    );
+  }
   return (
     <MenuGroupLabel
       render={slotted('dropdown-menu-label', 'div')}
       data-inset={inset}
-      className={cn(
-        'px-1.5 py-1 text-xs font-medium text-muted-foreground data-inset:pl-7',
-        className,
-      )}
+      className={cn(labelClasses, className)}
       {...props}
     />
   );
