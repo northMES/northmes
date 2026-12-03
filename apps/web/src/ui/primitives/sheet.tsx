@@ -10,7 +10,13 @@ import {
 import { cn } from 'cn';
 import { XIcon } from 'lucide-react';
 import type * as React from 'react';
-import { type FocusTarget, focusTargetOf, isConsumedOutsidePress } from '#ui/lib/dialog.ts';
+import {
+  type FocusTarget,
+  finalFocusOf,
+  initialFocusOf,
+  isConsumedOutsidePress,
+  stopHandledEscape,
+} from '#ui/lib/dialog.ts';
 import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
 import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
@@ -128,11 +134,16 @@ type SheetContentProps = React.ComponentProps<'div'> & {
   initialFocus?: FocusTarget;
   /** Where focus goes as the sheet closes. Default: the trigger, or the element focused before. */
   finalFocus?: FocusTarget;
+  /** The caller's name for the sheet, set as data-sheet-slot: the slot is UI SDK's dialog-content. */
+  'data-slot'?: string;
 };
 
-// The content keeps UI SDK's data-slot, dialog-content, in place of Base UI's sheet-content, and
-// a caller's data-slot gives way to it too: UI SDK finds the dialog it keeps focus in, and the
-// popover box it resets, by that slot.
+// The content keeps UI SDK's data-slot, dialog-content, in place of Base UI's sheet-content: UI
+// SDK's content hears keys (Tab, Escape) only from inside the element with that slot. A caller's
+// data-slot, such as the sidebar's on a phone, goes to data-sheet-slot. Escape that the sheet
+// handled as the top layer goes no further, as with Base UI, so a screen's Escape stack around it
+// waits; Escape meant for a layer above it, such as a tooltip the pointer opened, reaches UI SDK's
+// listener on the document.
 function SheetContent({
   className,
   children,
@@ -140,24 +151,32 @@ function SheetContent({
   showCloseButton = true,
   initialFocus,
   finalFocus,
+  'data-slot': slot,
   ref,
   ...props
 }: SheetContentProps) {
   // Menus, selects and popovers inside render into the sheet, so its Tab trap hears their keys.
-  const [node, contentRef] = useContainerRef(ref);
+  const [node, contentRef, content] = useContainerRef(ref);
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetContentPart
         data-side={side}
+        data-sheet-slot={slot}
         ref={contentRef}
-        initialFocus={focusTargetOf(initialFocus)}
-        finalFocus={focusTargetOf(finalFocus)}
+        initialFocus={initialFocusOf(initialFocus, content)}
+        finalFocus={finalFocusOf(finalFocus, content)}
         className={cn(
           'fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration-200 ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm',
           className,
         )}
         {...props}
+        render={(partProps: Record<string, unknown>) => (
+          <PartElement
+            tag="div"
+            props={{ ...partProps, onKeyDown: stopHandledEscape(partProps) }}
+          />
+        )}
       >
         <PopupContainer.Provider value={node}>{children}</PopupContainer.Provider>
         {showCloseButton && (

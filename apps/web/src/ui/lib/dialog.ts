@@ -79,21 +79,6 @@ export function finalFocusOf(
   };
 }
 
-type LegacyTarget = 'none' | (() => HTMLElement | undefined) | undefined;
-
-/**
- * The focus target in UI SDK's terms as the sheet was built with it: undefined keeps the part's
- * default, 'none' leaves focus alone, and a function is read when focus moves.
- */
-export function focusTargetOf(target: FocusTarget | undefined): LegacyTarget {
-  if (target === undefined || target === true) return undefined;
-  if (target === false) return 'none';
-  return () => {
-    const element = typeof target === 'function' ? target() : target.current;
-    return element instanceof HTMLElement ? element : undefined;
-  };
-}
-
 // The outside presses that a menu, a select, a combobox or a modal popover closed on. UI SDK hands
 // one press to every layer it dismisses, the top one first, and on touch it does so before it
 // prevents the press's default, so the mark is the press itself.
