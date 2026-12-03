@@ -228,6 +228,25 @@ function useStopEscapeWhileOpen(onKeyDown?: React.KeyboardEventHandler<HTMLInput
   };
 }
 
+// Whether Enter in the input would choose a disabled item: the highlighted one, or with none
+// highlighted the item whose label the text is. UI SDK resets the input's text and filter as it
+// chooses, before the combobox can refuse the value, so the input keeps such an Enter from UI SDK.
+function useEntersDisabled() {
+  const { labelOf, disabled } = React.useContext(Data);
+  return (input: HTMLInputElement) => {
+    const highlighted = input.getAttribute('aria-activedescendant');
+    if (highlighted) {
+      return document.getElementById(highlighted)?.getAttribute('aria-disabled') === 'true';
+    }
+    const text = input.value.trim().toLocaleLowerCase();
+    if (text === '') return false;
+    for (const value of disabled.current) {
+      if ((labelOf?.(value) ?? value).trim().toLocaleLowerCase() === text) return true;
+    }
+    return false;
+  };
+}
+
 function ComboboxInput({
   className,
   children,
@@ -241,18 +260,30 @@ function ComboboxInput({
   showClear?: boolean;
 }) {
   const keyDown = useStopEscapeWhileOpen(onKeyDown);
+  const entersDisabled = useEntersDisabled();
   return (
     <InputGroup className={cn('w-auto', className)}>
       <ComboboxInputPart
         {...props}
-        onKeyDown={keyDown}
-        render={(partProps: Record<string, unknown>) => (
-          <InputGroupInput
-            {...(partProps as React.ComponentProps<'input'>)}
-            data-slot="input-group-control"
-            disabled={disabled}
-          />
-        )}
+        render={(partProps: Record<string, unknown>) => {
+          const { onKeyDown: partKeyDown, ...own } = partProps as React.ComponentProps<'input'>;
+          return (
+            <InputGroupInput
+              {...own}
+              onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
+                keyDown(event);
+                if (event.defaultPrevented) return;
+                if (event.key === 'Enter' && entersDisabled(event.currentTarget)) {
+                  event.preventDefault();
+                  return;
+                }
+                partKeyDown?.(event);
+              }}
+              data-slot="input-group-control"
+              disabled={disabled}
+            />
+          );
+        }}
       />
       <InputGroupAddon align="inline-end">
         {showTrigger && (
