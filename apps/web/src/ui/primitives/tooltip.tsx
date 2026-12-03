@@ -287,9 +287,9 @@ function TooltipContent({
       sideOffset={sideOffset}
       align={align}
       alignOffset={alignOffset}
-      // In the body, as Base UI's portal put it. React passes a portal's events up the component tree
-      // either way; in place, a card inside a grid row would be a DOM child of the row, so the row's
-      // native listeners, its CSS and its :focus-within would reach the card.
+      // In the body, as Base UI's portal put it. React passes a portal's events up the component
+      // tree either way; in place, a card inside a grid row would be a DOM child of the row, so the
+      // row's native listeners, its CSS and its :focus-within would reach the card.
       container={document.body}
       // NorthMES edit: the D1 Tooltip colors, --primary and --primary-foreground. overflow-visible
       // keeps the arrow, which sits outside the card, unclipped: the browser's own styles give a
