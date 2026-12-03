@@ -7,7 +7,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { cn } from 'cn';
-import { Lock, Pencil, Route } from 'lucide-react';
+import { Lock, Pencil, Route, ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
@@ -209,7 +209,7 @@ function OperationSection({
       ) : (
         <div className="grid gap-1 rounded-md border border-warning bg-warning-subtle p-3 text-sm">
           <p className="flex items-start gap-2">
-            <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+            <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
             <span>
               {`Kept in NorthMES since ${formatPlantDateTime(kept.sinceMs, snapshot.plant.timeZone)}, by ${kept.by}. The import leaves this operation unchanged.`}
             </span>

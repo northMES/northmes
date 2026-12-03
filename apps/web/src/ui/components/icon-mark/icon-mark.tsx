@@ -14,9 +14,12 @@ import {
 /** The colour of the icon: muted for a plain fact, info for a planner's value, warning for a call to act. */
 export type IconMarkTone = 'neutral' | 'info' | 'warning';
 
-/** The icon colour of each tone, read from data-tone, so the attribute a test reads is what draws it. */
+/**
+ * The icon colour of each tone, read from data-mark-tone, so the attribute a test reads is what
+ * draws it (the design-rules spec ties each to its token).
+ */
 const tones =
-  'data-[tone=neutral]:text-muted-foreground data-[tone=info]:text-info data-[tone=warning]:text-warning';
+  'data-[mark-tone=neutral]:text-muted-foreground data-[mark-tone=info]:text-info data-[mark-tone=warning]:text-warning';
 
 export interface IconMarkProps {
   readonly icon: LucideIcon;
@@ -28,20 +31,23 @@ export interface IconMarkProps {
 }
 
 /**
- * A mark beside a value that says something about it with an icon alone, such as the lock on a
- * value the ERP owns. Hovering, clicking or tapping it opens its label and reason, and a screen
- * reader names it by its label. It is a popover rather than a tooltip, so touch and keyboard users
- * reach the reason too (WCAG 1.4.13); the button is 24 pixels square (WCAG 2.5.8).
+ * A mark beside a value that says something about it with an icon alone, such as the lock icon on
+ * a value the ERP owns. Hovering, clicking, tapping or pressing Enter on it opens its label and
+ * reason, and a screen reader names it by its label. It is a popover rather than a tooltip, so
+ * touch and keyboard users reach the reason too (WCAG 1.4.13). The button is --nm-target-min
+ * square (WCAG 2.5.8), with negative margins that keep the line height of the text beside it, and
+ * it takes the D1 two-tone focus ring from app.css.
  */
 export function IconMark({ icon: Icon, label, reason, tone = 'neutral' }: IconMarkProps) {
+  const hasReason = reason !== undefined && reason !== null && reason !== '';
   return (
     <Popover>
       <PopoverTrigger
         openOnHover
         delay={150}
-        data-tone={tone}
+        data-mark-tone={tone}
         className={cn(
-          '-my-1 inline-flex size-6 shrink-0 cursor-help items-center justify-center rounded-sm align-middle outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
+          'my-[calc((1em_-_var(--nm-target-min))/2)] inline-flex size-(--nm-target-min) shrink-0 cursor-help items-center justify-center rounded-sm align-middle hover:bg-muted',
           tones,
         )}
       >
@@ -50,9 +56,7 @@ export function IconMark({ icon: Icon, label, reason, tone = 'neutral' }: IconMa
       </PopoverTrigger>
       <PopoverContent side="top" className="w-auto max-w-xs gap-1">
         <PopoverTitle className="text-sm">{label}</PopoverTitle>
-        {reason !== undefined && (
-          <PopoverDescription className="text-xs">{reason}</PopoverDescription>
-        )}
+        {hasReason && <PopoverDescription className="text-xs">{reason}</PopoverDescription>}
       </PopoverContent>
     </Popover>
   );

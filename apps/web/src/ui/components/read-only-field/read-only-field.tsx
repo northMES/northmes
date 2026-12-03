@@ -11,25 +11,27 @@ export interface ReadOnlyFieldProps {
   readonly value: string;
   /** The description under the field: where the value comes from and what changes it. */
   readonly hint: ReactNode;
-  /** Why the value is read-only, such as "From the ERP": the lock beside the label opens it. */
+  /** Why the value is read-only, such as "From the ERP": the name of the read-only mark beside the label. */
   readonly tag: string;
+  /** What sets the value and where to change it, which the read-only mark opens under its name. */
+  readonly reason?: ReactNode;
 }
 
 /**
  * A read-only field on a form (design #686 PO5 and #688 MA4): the muted surface, with the lock
- * beside its label that names why, such as From the ERP, and the hint under it that says what
+ * icon of the read-only mark beside its label that names why, such as From the ERP, and the hint under it that says what
  * sets the value, so the person sees what the next import changes and what stays theirs.
  */
-export function ReadOnlyField({ label, value, hint, tag }: ReadOnlyFieldProps) {
+export function ReadOnlyField({ label, value, hint, tag, reason }: ReadOnlyFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   return (
     <Field>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-1">
         <FieldLabel htmlFor={id} className="block text-xs font-semibold text-foreground">
           {label}
         </FieldLabel>
-        <ReadOnlyMark label={tag} />
+        <ReadOnlyMark label={tag} reason={reason} />
       </div>
       <Input
         id={id}

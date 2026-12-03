@@ -378,7 +378,7 @@ function WhoChangesWhat() {
 
 /**
  * A customer order's page under Planning (plan 07, customer orders and demand; design #728, KO1
- * to KO3): its number in the h1 with the From the ERP tag, its customer and the customer's
+ * to KO3): its number in the h1 with the From the ERP lock icon, its customer and the customer's
  * reference beside it, and the tabs General and History with the open one in the URL's tab.
  * General says what the ERP owns, holds the order's facts with its delivering plant, which only a
  * company admin changes, each line with the production order that supplies it, its demand and

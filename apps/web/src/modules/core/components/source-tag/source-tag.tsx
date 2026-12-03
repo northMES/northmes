@@ -23,7 +23,7 @@ export function SourceTag({ kind }: { readonly kind: SourceTagKind }) {
           icon={Pencil}
           tone="info"
           label="Set in NorthMES"
-          reason="A planner set this value in NorthMES."
+          reason="Set in NorthMES, not by the import."
         />
       );
     case 'kept':
@@ -41,7 +41,7 @@ export function SourceTag({ kind }: { readonly kind: SourceTagKind }) {
           icon={TriangleAlert}
           tone="warning"
           label="Created by the import"
-          reason="The import created it from a code alone. Give it a name."
+          reason="An operation from the ERP named this code, so the import created it with the code as its name."
         />
       );
   }

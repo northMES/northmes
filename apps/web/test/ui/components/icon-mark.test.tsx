@@ -77,9 +77,7 @@ describe('IconMark (#728, #729)', () => {
     render(<IconMark icon={Lock} tone="warning" label="Created by the import" />);
 
     expect(
-      screen
-        .getByRole('button', { name: 'Created by the import' })
-        .getAttribute('data-mark-tone'),
+      screen.getByRole('button', { name: 'Created by the import' }).getAttribute('data-mark-tone'),
     ).toBe('warning');
   });
 });

@@ -14,7 +14,7 @@ export interface ReadOnlyMarkProps {
 /** The label and reason of a value the ERP owns, for the screens that show one. */
 export const fromTheErp = {
   label: 'From the ERP',
-  reason: 'The next import sets this value. Change it in the ERP.',
+  reason: 'The ERP sent this value. Change it in the ERP.',
 } as const satisfies ReadOnlyMarkProps;
 
 /**
