@@ -117,8 +117,18 @@ type TabsContentProps = Omit<React.ComponentProps<'div'>, 'hidden'> & {
 function TabsContent({ className, ...props }: TabsContentProps) {
   return (
     <TabsPanel
-      // UI SDK names the part tabs-panel; the render element keeps the tabs-content slot.
-      render={<div data-slot="tabs-content" />}
+      // UI SDK names the part tabs-panel; the render element keeps the tabs-content slot. It also
+      // keeps two things Base UI did: the open panel is always a tab stop (UI SDK makes it one only
+      // when it holds nothing focusable), and the panel of a tab that closed is hidden at once
+      // (UI SDK keeps it shown until every animation in it ends, which a skeleton's pulse never does).
+      render={(partProps, state) => (
+        <div
+          {...partProps}
+          data-slot="tabs-content"
+          tabIndex={state.selected ? 0 : -1}
+          hidden={state.selected ? partProps.hidden : (partProps.hidden ?? true)}
+        />
+      )}
       className={cn('flex-1 text-sm outline-none', className)}
       {...props}
     />
