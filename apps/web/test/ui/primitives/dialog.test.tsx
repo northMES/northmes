@@ -306,7 +306,7 @@ describe('Dialog', () => {
     await dialog();
     const page = screen.getByText('Page');
 
-    expect(page.closest('[inert], [aria-hidden="true"]')).not.toBeNull();
+    await waitFor(() => expect(page.closest('[inert], [aria-hidden="true"]')).not.toBeNull());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(page.closest('[inert], [aria-hidden="true"]')).toBeNull();
