@@ -1,12 +1,11 @@
 'use client';
 
-import { mergeProps } from '@base-ui/react/merge-props';
-import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import { PanelLeftIcon } from 'lucide-react';
 import * as React from 'react';
 import { useIsMobile } from '#ui/lib/use-mobile.ts';
+import { mergeProps, type UseRenderComponentProps, useRender } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
 import { Input } from '#ui/primitives/input.tsx';
 import { Separator } from '#ui/primitives/separator.tsx';
@@ -358,7 +357,7 @@ function SidebarGroupLabel({
   className,
   render,
   ...props
-}: useRender.ComponentProps<'div'> & React.ComponentProps<'div'>) {
+}: UseRenderComponentProps<'div'> & React.ComponentProps<'div'>) {
   return useRender({
     defaultTagName: 'div',
     props: mergeProps<'div'>(
@@ -382,7 +381,7 @@ function SidebarGroupAction({
   className,
   render,
   ...props
-}: useRender.ComponentProps<'button'> & React.ComponentProps<'button'>) {
+}: UseRenderComponentProps<'button'> & React.ComponentProps<'button'>) {
   return useRender({
     defaultTagName: 'button',
     props: mergeProps<'button'>(
@@ -467,7 +466,7 @@ function SidebarMenuButton({
   tooltip,
   className,
   ...props
-}: useRender.ComponentProps<'button'> &
+}: UseRenderComponentProps<'button'> &
   React.ComponentProps<'button'> & {
     isActive?: boolean;
     tooltip?: string | React.ComponentProps<typeof TooltipContent>;
@@ -518,7 +517,7 @@ function SidebarMenuAction({
   render,
   showOnHover = false,
   ...props
-}: useRender.ComponentProps<'button'> &
+}: UseRenderComponentProps<'button'> &
   React.ComponentProps<'button'> & {
     showOnHover?: boolean;
   }) {
@@ -625,7 +624,7 @@ function SidebarMenuSubButton({
   isActive = false,
   className,
   ...props
-}: useRender.ComponentProps<'a'> &
+}: UseRenderComponentProps<'a'> &
   React.ComponentProps<'a'> & {
     size?: 'sm' | 'md';
     isActive?: boolean;
