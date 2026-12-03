@@ -262,6 +262,41 @@ describe('Combobox', () => {
     expect(input().value).toBe('');
   });
 
+  it('AS3 Enter on a disabled role after typing chooses nothing: the input keeps the typed text and the list stays filtered', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<RolePicker onChange={onChange} />);
+    await user.click(input());
+    await user.keyboard('shi');
+    const listbox = await screen.findByRole('listbox');
+    await waitFor(() => expect(names(listbox)).toEqual(['Shift lead']));
+    await user.keyboard('{ArrowDown}');
+    expect(input().getAttribute('aria-activedescendant')).toBe(option('Shift lead').id);
+
+    await user.keyboard('{Enter}');
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input().value).toBe('shi');
+    expect(names(screen.getByRole('listbox'))).toEqual(['Shift lead']);
+  });
+
+  it("AS3 Enter with no highlight on text that is a disabled role's name chooses nothing and keeps the text", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<RolePicker onChange={onChange} />);
+    await user.click(input());
+    await user.keyboard('Shift lead');
+    const listbox = await screen.findByRole('listbox');
+    await waitFor(() => expect(names(listbox)).toEqual(['Shift lead']));
+    expect(input().hasAttribute('aria-activedescendant')).toBe(false);
+
+    await user.keyboard('{Enter}');
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input().value).toBe('Shift lead');
+    expect(names(screen.getByRole('listbox'))).toEqual(['Shift lead']);
+  });
+
   it("AS3 Escape on a closed combobox reaches the screen around it, such as a dialog's Escape", async () => {
     const user = userEvent.setup();
     const formEscapes = vi.fn();
