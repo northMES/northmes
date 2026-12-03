@@ -32,18 +32,19 @@ describe('Badge', () => {
     expect(badge.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it("E04-S01 a badge merges the caller's class names after its own", () => {
-    render(<Badge className="font-mono px-1.5">R-1</Badge>);
+  // The merge order itself is pinned with neutral names in use-render.test.tsx.
+  it("E04-S01 a badge keeps its own class names and adds the caller's after them", () => {
+    render(<Badge className="caller-a caller-b">R-1</Badge>);
 
     const classes = screen.getByText('R-1').className.split(' ');
-    expect(classes).toContain('inline-flex');
-    expect(classes.slice(-2)).toEqual(['font-mono', 'px-1.5']);
+    expect(classes.length).toBeGreaterThan(2);
+    expect(classes.slice(-2)).toEqual(['caller-a', 'caller-b']);
   });
 
-  it("E04-S01 a badge renders as the caller's element with its slot and classes, and forwards its ref", () => {
+  it("E04-S01 a badge renders as the caller's element with its slot, variant and class, and forwards its ref", () => {
     const ref = createRef<HTMLElement>();
     render(
-      <Badge ref={ref} render={<a href="#orders" />}>
+      <Badge ref={ref} variant="secondary" className="caller" render={<a href="#orders" />}>
         Orders
       </Badge>,
     );
@@ -51,7 +52,8 @@ describe('Badge', () => {
     const link = screen.getByRole('link', { name: 'Orders' });
     expect(link.getAttribute('href')).toBe('#orders');
     expect(link.getAttribute('data-slot')).toBe('badge');
-    expect(link.className.split(' ')).toContain('inline-flex');
+    expect(link.getAttribute('data-variant')).toBe('secondary');
+    expect(link.className.split(' ')).toContain('caller');
     expect(ref.current).toBe(link);
   });
 });

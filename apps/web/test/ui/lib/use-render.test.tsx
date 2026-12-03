@@ -11,7 +11,7 @@ import {
 
 afterEach(cleanup);
 
-// A part built the way badge, breadcrumb and sidebar build theirs: own classes merged with the
+// A part built the way the badge builds its own, and breadcrumb and sidebar as they move: own classes merged with the
 // caller's props, the state as data attributes, and the caller's render element or function.
 function Part({
   className,
@@ -42,6 +42,16 @@ describe('mergeProps', () => {
     expect(mergeProps<'span'>({ className: 'own' }, {}).className).toBe('own');
   });
 
+  it('ADR0094 an empty or undefined later class name or style keeps the earlier one, as Base UI does', () => {
+    expect(mergeProps<'span'>({ className: 'own' }, { className: '' }).className).toBe('own');
+    expect(mergeProps<'span'>({ className: 'own' }, { className: undefined }).className).toBe(
+      'own',
+    );
+    expect(mergeProps<'span'>({ style: { margin: 1 } }, { style: undefined }).style).toEqual({
+      margin: 1,
+    });
+  });
+
   it("ADR0094 styles merge with the rightmost set's values winning", () => {
     expect(
       mergeProps<'span'>({ style: { color: 'red', margin: 1 } }, { style: { color: 'blue' } })
@@ -60,6 +70,16 @@ describe('mergeProps', () => {
     merged.onClick?.({} as never);
 
     expect(calls).toEqual(['caller', 'own']);
+  });
+
+  it('ADR0094 a null handler is no handler: a later handler runs alone and nothing calls null', () => {
+    const calls: string[] = [];
+    const merged = mergeProps<'button'>({ onClick: null } as never, {
+      onClick: () => calls.push('caller'),
+    });
+
+    expect(() => merged.onClick?.({} as never)).not.toThrow();
+    expect(calls).toEqual(['caller']);
   });
 });
 
