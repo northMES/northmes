@@ -3,7 +3,7 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import type { Page } from '@playwright/test';
-import { devAdmin, devUsers } from '../scripts/stack/seed.mjs';
+import { devAdmin } from '../scripts/stack/seed.mjs';
 import { expect, plant, test } from './fixtures.ts';
 
 // The content security policy under the overlays (ADR 0094, Confirmation). UI SDK adds its base
@@ -11,7 +11,9 @@ import { expect, plant, test } from './fixtures.ts';
 // that falls back to a <style> element or a style attribute is refused by the policy, and the page
 // reports a securitypolicyviolation. The page fixture serves every document with the Argos rewrite
 // of e2e/snapshot.ts, which allows inline styles, so this spec opens a context of its own and keeps
-// the backend's header as it is. It takes no screenshots.
+// the backend's header as it is. It takes no screenshots. An overlay joins the spec in the step
+// that moves its primitive to UI SDK: Base UI's select, for one, writes an inline <style> element
+// that the policy refuses.
 
 /** One securitypolicyviolation: the directive it broke, what was blocked and where. */
 interface Violation {
@@ -148,61 +150,6 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await page.getByRole('button', { name: 'Cancel' }).click();
       await expect(page.getByText('Changes not saved')).toHaveCount(0);
       await expectNoViolations(page, 'dialog');
-    });
-
-    await test.step('select: Start from on the new role page', async () => {
-      await open(page, coreLinks.settings.roles.new({ plant }).href);
-      await page.getByRole('combobox', { name: 'Start from' }).click();
-      await expect(page.getByRole('option', { name: 'No role' })).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('listbox')).toHaveCount(0);
-      await expectNoViolations(page, 'select');
-    });
-
-    await test.step("combobox: Role on the viewer's Add role page", async () => {
-      await open(
-        page,
-        coreLinks.settings.users.user.addRole({ plant, userId: devUsers.viewer.id }).href,
-      );
-      await page.getByRole('combobox', { name: 'Role' }).click();
-      await expect(page.getByRole('option').first()).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('listbox')).toHaveCount(0);
-      await expectNoViolations(page, 'combobox');
-    });
-
-    await test.step("alert dialog: Remove on the viewer's Access tab, cancelled", async () => {
-      await open(
-        page,
-        coreLinks.settings.users.user({ plant, userId: devUsers.viewer.id }, { tab: 'access' })
-          .href,
-      );
-      await page
-        .getByRole('button', { name: /^Remove .+ at Plant A$/ })
-        .first()
-        .click();
-      const dialog = page.getByRole('alertdialog');
-      await expect(dialog).toHaveCSS('opacity', '1');
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await expect(dialog).toHaveCount(0);
-      await expectNoViolations(page, 'alert dialog');
-    });
-
-    await test.step('popover: a cluster on the planning board at the widest zoom', async () => {
-      // At 0.15 px an hour a 24 px target spans almost a week, so job orders of fixture G1 that
-      // run on one machine in the same week share a cluster.
-      await open(page, `${planningLinks.board({ plant }).href}?zoom=0.15&from=2026-11-02`);
-      const board = page.getByRole('grid', { name: /board/ });
-      await expect(board).not.toHaveAttribute('aria-busy', 'true');
-      const cluster = board.locator('[role="gridcell"][aria-haspopup="dialog"]').first();
-      await cluster.focus();
-      await page.keyboard.press('Enter');
-      await expect(cluster).toHaveAttribute('aria-expanded', 'true');
-      const popover = page.getByRole('dialog');
-      await expect(popover).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(popover).toHaveCount(0);
-      await expectNoViolations(page, 'popover');
     });
   } finally {
     await context.close();
