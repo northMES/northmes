@@ -257,6 +257,27 @@ describe('Tooltip', () => {
     expect(plants.getAttribute('aria-describedby')).toBe('plants-hint');
   });
 
+  it("E04-S01 the trigger keeps the data-slot its caller gives, so the sidebar's menu button behind a tooltip stays sidebar-menu-button, and has tooltip-trigger otherwise", () => {
+    render(
+      <>
+        <Tooltip>
+          <TooltipTrigger>Orders</TooltipTrigger>
+          <TooltipContent>Open the orders</TooltipContent>
+        </Tooltip>
+        <SidebarProvider defaultOpen={false}>
+          <SidebarMenuButton tooltip="Plants">Plants</SidebarMenuButton>
+        </SidebarProvider>
+      </>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Orders' }).getAttribute('data-slot')).toBe(
+      'tooltip-trigger',
+    );
+    expect(screen.getByRole('button', { name: 'Plants' }).getAttribute('data-slot')).toBe(
+      'sidebar-menu-button',
+    );
+  });
+
   it("E04-S01 a controlled tooltip that its caller closes keeps its content until the close's exit ends", async () => {
     const contentAtComplete: boolean[] = [];
     const onOpenChangeComplete = vi.fn((open: boolean) => {
