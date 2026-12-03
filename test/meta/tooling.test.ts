@@ -62,6 +62,8 @@ interface WorkspaceConfig {
 interface PackageJson {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
 }
 
 interface Lockfile {
@@ -342,7 +344,12 @@ describe('tooling', () => {
 
     for (const path of manifests) {
       const manifest = readJson<PackageJson>(path);
-      const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
+      const names = Object.keys({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+        ...manifest.peerDependencies,
+        ...manifest.optionalDependencies,
+      });
 
       expect(names.filter(removed), path).toEqual([]);
     }
@@ -580,15 +587,16 @@ describe('tooling', () => {
     );
   });
 
-  it('ADR0094 style/noRestrictedImports fails on UI SDK imports everywhere outside the web primitives and use-render.ts, and on Base UI and Radix imports everywhere', () => {
+  it('ADR0094 style/noRestrictedImports fails on UI SDK imports everywhere outside the web primitives and use-render.ts, and on Base UI, its old @base-ui-components scope and Radix imports everywhere', () => {
     const kits = [
       "import { Separator } from '@ui-sdk/react/separator';",
       "import { defineStyles } from '@ui-sdk/core';",
       "import { Dialog } from '@base-ui/react/dialog';",
       "import { useRender } from '@base-ui/react';",
+      "import { Menu } from '@base-ui-components/react/menu';",
       "import { Dialog as RadixDialog } from 'radix-ui';",
       "import * as Popover from '@radix-ui/react-popover';",
-      'export { Dialog, defineStyles, Popover, RadixDialog, Separator, useRender };',
+      'export { Dialog, defineStyles, Menu, Popover, RadixDialog, Separator, useRender };',
       '',
     ].join('\n');
     // The folders with an override of their own sit in the list too, so an override that sets
@@ -597,7 +605,7 @@ describe('tooling', () => {
       'apps/web/src/modules/planning/screens/release-orders/release-orders.tsx',
       'apps/web/src/modules/planning/screens/gantt/gantt-block.tsx',
       'apps/web/src/ui/components/data-table/data-table.tsx',
-      'apps/web/src/ui/lib/utils.ts',
+      'apps/web/src/ui/lib/part-element.tsx',
       'apps/web/src/shell/app-shell.tsx',
       'apps/web/test/ui/dialog.test.tsx',
       'packages/web-sdk/src/index.ts',
@@ -610,25 +618,50 @@ describe('tooling', () => {
 
     expect(lintErrors(sources, 'lint/style/noRestrictedImports')).toEqual(
       [
-        ...failing.flatMap((path) => [1, 2, 3, 4, 5, 6].map((line) => ({ path, line }))),
-        ...passing.flatMap((path) => [3, 4, 5, 6].map((line) => ({ path, line }))),
+        ...failing.flatMap((path) => [1, 2, 3, 4, 5, 6, 7].map((line) => ({ path, line }))),
+        ...passing.flatMap((path) => [3, 4, 5, 6, 7].map((line) => ({ path, line }))),
       ].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line),
     );
   });
 
   // This file is a risk path, so widening the exemption waits for the maintainer (ADR 0086).
-  it('ADR0094 style/noRestrictedImports is off nowhere, so Base UI and Radix stay refused in the web primitives and use-render.ts too', () => {
-    const overrides = readJson<{
-      overrides?: {
-        includes?: string[];
-        linter?: { rules?: { style?: { noRestrictedImports?: unknown } } };
-      }[];
-    }>('biome.json').overrides;
-    const off = (overrides ?? [])
-      .filter((override) => override.linter?.rules?.style?.noRestrictedImports === 'off')
-      .map((override) => override.includes);
+  it('ADR0094 style/noRestrictedImports is an error with the Base UI and Radix group in the root config and in every override that sets it, so no override drops them', () => {
+    interface Rule {
+      level?: string;
+      options?: { patterns?: { group?: string[] }[] };
+    }
+    interface Linter {
+      linter?: { rules?: { style?: { noRestrictedImports?: Rule | string } } };
+    }
+    const biome = readJson<Linter & { overrides?: (Linter & { includes?: string[] })[] }>(
+      'biome.json',
+    );
+    const banned = [
+      '@base-ui/**',
+      '@base-ui-components/**',
+      'radix-ui',
+      'radix-ui/**',
+      '@radix-ui/**',
+    ];
+    const configs = [
+      { includes: ['(root)'], rule: biome.linter?.rules?.style?.noRestrictedImports },
+      ...(biome.overrides ?? []).map((override) => ({
+        includes: override.includes,
+        rule: override.linter?.rules?.style?.noRestrictedImports,
+      })),
+    ].filter(({ rule }) => rule !== undefined);
+    const weak = configs
+      .filter(({ rule }) => {
+        if (typeof rule === 'string' || rule?.level !== 'error') {
+          return true;
+        }
+        const groups = (rule.options?.patterns ?? []).map(({ group }) => group ?? []);
+        return !groups.some((group) => banned.every((name) => group.includes(name)));
+      })
+      .map(({ includes }) => includes);
 
-    expect(off).toEqual([]);
+    expect(configs.length).toBeGreaterThan(1);
+    expect(weak).toEqual([]);
   });
 
   it("ADR0094 style/noRestrictedImports lets the web tests import UI SDK's testing kit, @ui-sdk/core/testing, and nothing else of UI SDK", () => {
