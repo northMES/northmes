@@ -777,6 +777,8 @@ describe('users', () => {
 
     await events.click(await screen.findByRole('button', { name: 'Role' }));
     await events.click(await screen.findByRole('menuitemradio', { name: 'Shift lead' }));
+    // The menu stays open after a choice, and a press outside it only closes it, as in a browser.
+    await events.keyboard('{Escape}');
     await waitFor(() => expect(bodyRows(table).map(([name]) => name)).toEqual(['Sara Nyberg']));
     expect(router.state.location.search).toEqual({ role: shiftLead.id });
     expect(screen.getByRole('button', { name: 'Role: Shift lead' })).toBeDefined();
