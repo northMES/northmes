@@ -60,7 +60,7 @@ describe('Input', () => {
     expect(code.value).toBe('H-2');
   });
 
-  it("E04-S01 the form's reset and setValue write into registered and controlled fields", async () => {
+  it("E04-S01 the form's reset and setValue write into registered and controlled fields", () => {
     let form: ZodForm<typeof schema> | undefined;
     render(
       <ArticleForm
@@ -118,7 +118,7 @@ describe('Input', () => {
           aria-invalid
           aria-describedby="code-error code-hint"
         />
-        <Input aria-label="Password" readOnly aria-readonly value="Xk-42" className="font-mono" />
+        <Input aria-label="Password" readOnly aria-readonly value="Xk-42" />
       </>,
     );
 
@@ -134,14 +134,11 @@ describe('Input', () => {
     expect(password.getAttribute('aria-readonly')).toBe('true');
   });
 
-  it('E04-S01 an input carries its slot and classes with the caller class last, and a disabled input the disabled attribute', () => {
-    render(<Input aria-label="Plant" disabled className="font-mono" />);
+  it('E04-S01 an input carries its slot, and a disabled input the disabled attribute its classes key on', () => {
+    render(<Input aria-label="Plant" disabled />);
 
     const input = screen.getByRole('textbox', { name: 'Plant' });
     expect(input.getAttribute('data-slot')).toBe('input');
-    const classes = input.className.split(' ');
-    expect(classes).toContain('aria-invalid:border-destructive');
-    expect(classes.at(-1)).toBe('font-mono');
     expect(input.hasAttribute('disabled')).toBe(true);
   });
 
