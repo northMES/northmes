@@ -104,7 +104,7 @@ describe('spdx-headers', () => {
     ]);
   });
 
-  it('generated files, migrations, shadcn primitives, fixture builds and third-party skills are skipped', () => {
+  it('generated files, migrations, web primitives, fixture builds and third-party skills are skipped', () => {
     const findings = scan(
       packages,
       [

@@ -156,11 +156,11 @@ reviews:
         - State is never shown by color alone (1.4.1); pair color with text, an icon or a pattern.
         - Every control has an accessible name and a visible label. Focus stays visible and is not hidden by sticky regions (2.4.11).
         - Status changes are announced through the app's announce() helper, not ad hoc aria-live regions.
-        Build screens from the app's shared UI components. Flag direct imports of @base-ui/* or Radix outside those components, raw colors or sizes that are not tokens, and dynamic class names.
+        Build screens from the app's shared UI components. Flag direct imports of @ui-sdk/* outside apps/web/src/ui/primitives and apps/web/src/ui/lib/use-render.ts, any import of @base-ui/* or Radix, raw colors or sizes that are not tokens, and dynamic class names.
 
     - path: 'packages/ui/**'
       instructions: |
-        @northmes/ui: shared primitives on Base UI, tokens and presentational patterns. Every interactive primitive meets WCAG 2.2 AA by default: keyboard operation, a single-pointer alternative for any drag, targets of at least 24 by 24 CSS px through --nm-target-min, no state by color alone, an accessible name and label, visible focus. Flag imports of Apollo, TanStack Router or GraphQL.
+        @northmes/ui: shared primitives on UI SDK, tokens and presentational patterns. Every interactive primitive meets WCAG 2.2 AA by default: keyboard operation, a single-pointer alternative for any drag, targets of at least 24 by 24 CSS px through --nm-target-min, no state by color alone, an accessible name and label, visible focus. Flag imports of Apollo, TanStack Router or GraphQL.
 
     - path: 'packages/{contracts,sdk,web-sdk,ui,testing}/**'
       instructions: |

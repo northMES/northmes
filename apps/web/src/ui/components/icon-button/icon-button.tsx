@@ -30,7 +30,7 @@ export function IconButton({ label, size = 'icon', children, ...props }: IconBut
           </Button>
         }
       />
-      {/* Base UI's popup has no role; the design gives it the tooltip role (ui-222). */}
+      {/* The design gives the label the tooltip role (ui-222); it is set here. */}
       <TooltipContent role="tooltip">{label}</TooltipContent>
     </Tooltip>
   );

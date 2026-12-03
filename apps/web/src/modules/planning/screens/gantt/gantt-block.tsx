@@ -462,7 +462,7 @@ export function GanttBlock({
             </span>
           )}
         </TooltipTrigger>
-        {/* Base UI's popup has no role; the board's hover card is a tooltip (design IN1). */}
+        {/* The hover card is a tooltip (design IN1); the role is set here. */}
         <TooltipContent
           role="tooltip"
           side="bottom"

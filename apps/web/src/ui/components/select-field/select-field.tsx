@@ -29,7 +29,7 @@ export interface SelectFieldProps
 }
 
 /**
- * A choice from a short fixed list with its label, hint and error on shadcn's Field, as TextField
+ * A choice from a short fixed list with its label, hint and error on Field, as TextField
  * is for text: the stock unit of an article (design ui-222, DE7). It is the browser's own select,
  * so it opens as the platform's list and takes the props of react-hook-form's register, ref
  * included; with a name and no id, its id is fieldId(name).

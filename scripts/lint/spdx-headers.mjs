@@ -15,8 +15,8 @@
 // - generated files: *.gen.* and every file a stage of scripts/gen.mjs owns;
 // - SQL migrations and the migration template: a migration's first line is its expand or contract
 //   marker, and an applied migration must not change, because the runner records its checksum;
-// - the shadcn primitives in apps/web/src/ui/primitives and the hook it writes to ui/lib, which
-//   the shadcn CLI generates (ADR 0020);
+// - the primitives in apps/web/src/ui/primitives and the use-mobile hook in ui/lib, which began as
+//   shadcn CLI output (ADR 0020) and are NorthMES files on UI SDK since ADR 0094;
 // - test fixtures that stand in for built web output, served and compared byte for byte;
 // - the third-party agent skills that skills-lock.json pins, which keep their source's license;
 // - docs/sources (copied third-party sources) and docs/design (exports of the design project).

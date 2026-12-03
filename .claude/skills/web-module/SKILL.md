@@ -18,7 +18,7 @@ The web is one Vite React app in `apps/web`, built once to static files. Each mo
 - `apps/web/src/auth/`: sign-in (#391). `auth-session.ts` keeps Better Auth's session token in the tab's sessionStorage and mints the API's short-lived JWT from `/api/auth/token`; `createShellRouter` takes the session, signs every Apollo request in with the JWT, sends a viewer without a session to `/sign-in` with the page in `redirect`, and does the same on a 401. `sign-in-link.ts` holds `signInPath`; `sign-in-screen/` is the page (D2, SI1 to SI9 and SI19). A test renders the shell with `fakeSession()` from `apps/web/test/auth/fake-session.ts`.
 - `apps/web/src/boot/`: `bootWeb` replaces the Loading NorthMES page of `index.html` with the router, or with NorthMES could not start (shell-306, BO1 to BO7), and tries again every 10 seconds when nothing answered.
 - `apps/web/src/config.ts`: `loadWebConfig` reads `/config.json` at boot. `{ "apiUrl": "https://mes.example.com" }` sends the client's requests to `<apiUrl>/graphql`; without the file the API is on the page's origin.
-- `apps/web/components.json`: the shadcn CLI's config (Base UI, Tailwind 4, the `#ui/*` alias of `apps/web/package.json`). A primitive in `apps/web/src/ui/primitives` comes from `pnpm -C apps/web exec shadcn add <component>`, never written by hand; its helpers and hooks land in `apps/web/src/ui/lib`. A generated file is edited only for the D1 tokens or a NorthMES rule, with a `NorthMES edit:` comment, and `pnpm exec biome check --write apps/web` formats it. Every file imports `cn` from the `cn` package. A NorthMES rule that shadcn lacks, such as IconButton's required label, is a component in `ui/components` built on the primitives.
+- `apps/web/src/ui/primitives`: NorthMES's primitives, built on UI SDK parts (`@ui-sdk/react/<part>`, never a package root) and styled with Tailwind 4 and the D1 tokens (ADR 0094). A primitive takes NorthMES prop types, and its `render` prop goes through `useRender` and `mergeProps` in `apps/web/src/ui/lib/use-render.ts`. Only the primitives and `use-render.ts` import UI SDK, and nothing imports Base UI or Radix; Biome's `noRestrictedImports` fails the rest. The state variants the primitives style by (`data-open:`, `data-checked:` and the rest) live in `apps/web/src/styles/variants.css`. Every file imports `cn` from the `cn` package. A NorthMES rule that the primitives lack, such as IconButton's required label, is a component in `ui/components` built on the primitives.
 - `apps/web/codegen.ts`: the GraphQL Code Generator config that `pnpm gen` runs, with the `typescript-operations` and `typed-document-node` plugins and the options Apollo Client's codegen guide recommends.
 - `apps/web/vite.config.ts`: in dev, proxies `/graphql` and `/api` to `NORTHMES_API_ORIGIN`, WebSockets included, and resolves workspace packages to their source (ADR 0058).
 
@@ -52,7 +52,7 @@ apps/web/src/
   ui/
     primitives/  button.tsx, input.tsx, field.tsx, input-group.tsx, table.tsx, tooltip.tsx,
                  checkbox.tsx, badge.tsx, alert-dialog.tsx, dialog.tsx, tabs.tsx, radio-group.tsx,
-                 native-select.tsx, collapsible.tsx, ... (shadcn)
+                 native-select.tsx, collapsible.tsx, ... (on UI SDK)
     components/  icon-button/, text-field/, textarea-field/, search-field/, data-table/, page-frame/,
                  error-summary/, conflict-summary/, confirm-dialog/, form-section/, form-actions/,
                  unsaved-changes-guard/, status-badge/, detail-tabs/
@@ -62,7 +62,7 @@ apps/web/src/
 Names and places:
 
 - Directory and file names are kebab-case. A component file is named after the component it exports: `article-form.tsx` exports `ArticleForm`.
-- A component carries a domain name and lives in its module's folder. `apps/web/src/ui` holds the domain-free pieces: `ui/primitives` shadcn's single-concern ones, one file each; `ui/components` the composites, one folder each; `ui/lib` the helpers and hooks that render nothing. A module's composite moves to `ui/components` once two modules render it identically.
+- A component carries a domain name and lives in its module's folder. `apps/web/src/ui` holds the domain-free pieces: `ui/primitives` the single-concern ones on UI SDK, one file each; `ui/components` the composites, one folder each; `ui/lib` the helpers and hooks that render nothing. A module's composite moves to `ui/components` once two modules render it identically.
 - Each screen has its folder `screens/<screen>/`: `<screen>-screen.tsx`, the documents only that screen runs (`<operation>.graphql.ts`, one named operation per file, each with its generated `<operation>.graphql.gen.ts`, which the tree above leaves out), its helpers and parts, and `index.ts`, which exports the screen.
 - A composite component has its folder `components/<component>/`: `index.ts`, `<component>.tsx`, its parts as `<component>-<part>.tsx` (`article-form-summary-button.tsx`, a `<component>-row.tsx`), and `<operation>.graphql.ts` for the documents only that component runs.
 - Code in `src` imports a screen or component folder through its `index.ts`, and a `ui/primitives` or `ui/lib` file by its own path. Tests under `apps/web/test` import a document they mock from the file that holds it.

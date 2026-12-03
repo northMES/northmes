@@ -60,7 +60,7 @@ export interface ConfirmDialogProps {
 }
 
 /**
- * ConfirmDialog (design ui-222, DE23 and DE27; WCAG 3.3.4): shadcn's Alert Dialog that asks before
+ * ConfirmDialog (design ui-222, DE23 and DE27; WCAG 3.3.4): an AlertDialog that asks before
  * an action, named by its title and described by its text and the details under it, with Cancel
  * and the confirm button. Tab stays in the dialog and Escape cancels. A body, such as a reason field, goes between the text
  * and the buttons, and initialFocus puts focus in it on open.
@@ -100,9 +100,9 @@ export function ConfirmDialog({
   useEffect(() => {
     openChange.current = onOpenChange;
   }, [onOpenChange]);
-  // Base UI calls onOpenChange for a trigger or a dismiss only. A dialog that the open prop opens,
-  // as from a row menu's item, starts without the error of its last opening too, and onOpenChange
-  // hears the opening, so the body can clear its reason.
+  // AlertDialog calls onOpenChange for a trigger or a dismiss only. A dialog that the open prop
+  // opens, as from a row menu's item, starts without the error of its last opening too, and
+  // onOpenChange hears the opening, so the body can clear its reason.
   useEffect(() => {
     if (!controlledOpen) return;
     confirmed.current = false;
@@ -149,7 +149,7 @@ export function ConfirmDialog({
       {trigger !== undefined && <AlertDialogTrigger render={trigger} />}
       <AlertDialogContent
         initialFocus={initialFocus}
-        // Base UI describes the dialog by its description; details join it when there are any.
+        // The content is described by its description; details join it when there are any.
         {...(details !== undefined && { 'aria-describedby': `${descriptionId} ${detailsId}` })}
         finalFocus={() => {
           // The dialog closed, so the unmount has no focus left to move.
