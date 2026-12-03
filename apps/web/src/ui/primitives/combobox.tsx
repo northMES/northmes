@@ -19,6 +19,7 @@ import {
 import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon, XIcon } from 'lucide-react';
 import * as React from 'react';
+import { consumeOutsidePress } from '#ui/lib/dialog.ts';
 import { PartElement, slotted } from '#ui/lib/part-element.tsx';
 import { usePopupContainer } from '#ui/lib/popup-container.ts';
 import { Button } from '#ui/primitives/button.tsx';
@@ -174,6 +175,8 @@ function Combobox<Value extends string = string>({
           details.cancel();
           return;
         }
+        // A press outside that closes the list leaves a dialog or sheet around it open.
+        consumeOutsidePress(details);
         change(next);
       }}
     >

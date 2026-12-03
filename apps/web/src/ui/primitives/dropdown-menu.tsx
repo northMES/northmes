@@ -18,6 +18,7 @@ import { cn } from 'cn';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
+import { consumeOutsidePress } from '#ui/lib/dialog.ts';
 import { PartElement, slotted } from '#ui/lib/part-element.tsx';
 import { usePopupContainer } from '#ui/lib/popup-container.ts';
 import { reportUncaught } from '#ui/lib/report-uncaught.ts';
@@ -58,7 +59,8 @@ let previousOverflow = '';
 // Tab closes the menu, as with Base UI: UI SDK's modal true would keep Tab inside, so the menu is
 // modal for the pointer only. The press outside that closes it reaches nothing, as with Base UI's
 // modal menu: UI SDK prevents the pointerdown and swallows the pointer's click after it, and leaves
-// a keyboard's click (detail 0) alone. Base UI also locked the page's scroll while its menu was
+// a keyboard's click (detail 0) alone. A dialog or sheet under the menu stays open on that press,
+// a tap included (consumeOutsidePress). Base UI also locked the page's scroll while its menu was
 // open.
 function DropdownMenu({
   open: openProp,
@@ -92,7 +94,8 @@ function DropdownMenu({
       modal={modal ? 'pointer' : false}
       open={openProp}
       defaultOpen={defaultOpen}
-      onOpenChange={(next) => {
+      onOpenChange={(next, details) => {
+        if (modal) consumeOutsidePress(details);
         openedByMenu.current = next;
         if (next) {
           setOwnOpen(true);

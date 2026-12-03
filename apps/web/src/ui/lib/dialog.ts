@@ -29,11 +29,29 @@ export function focusTargetOf(target: FocusTarget | undefined): UiSdkTarget {
   };
 }
 
+// The outside presses that a menu, a select, a combobox or a modal popover closed on. UI SDK hands
+// one press to every layer it dismisses, the top one first, and on touch it does so before it
+// prevents the press's default, so the mark is the press itself.
+const consumed = new WeakSet<Event>();
+
+/**
+ * Marks an outside press that closed a popup which keeps the press from the page, as Base UI's
+ * modal menu, select and combobox did, so a dialog under it stays open. A tooltip marks none.
+ */
+export function consumeOutsidePress(details: { reason: string; event?: Event }): void {
+  if (details.reason === 'outside-press' && details.event !== undefined) {
+    consumed.add(details.event);
+  }
+}
+
 /**
  * Whether a dialog's close is an outside press that a popup above it already consumed, such as a
- * press on a sheet's backdrop while a menu in the sheet is open. UI SDK closes the dialog along
- * with the menu; Base UI's modal menu kept the press from the dialog, so only the menu closed.
+ * press or a tap on a sheet's backdrop while a menu in the sheet is open. UI SDK closes the dialog
+ * along with the menu; Base UI's modal menu kept the press from the dialog, so only the menu
+ * closed.
  */
 export function isConsumedOutsidePress(details: { reason: string; event?: Event }): boolean {
-  return details.reason === 'outside-press' && details.event?.defaultPrevented === true;
+  return (
+    details.reason === 'outside-press' && details.event !== undefined && consumed.has(details.event)
+  );
 }

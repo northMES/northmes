@@ -7,6 +7,7 @@ import {
 } from '@ui-sdk/react/popover';
 import { cn } from 'cn';
 import type * as React from 'react';
+import { consumeOutsidePress } from '#ui/lib/dialog.ts';
 import { PartElement } from '#ui/lib/part-element.tsx';
 import { usePopupContainer } from '#ui/lib/popup-container.ts';
 import type { RenderProp } from '#ui/lib/use-render.ts';
@@ -25,7 +26,11 @@ function Popover({ onOpenChange, modal = false, ...props }: PopoverProps) {
   return (
     <PopoverPart
       modal={modal}
-      onOpenChange={onOpenChange && ((open) => onOpenChange(open))}
+      onOpenChange={(open, details) => {
+        // A modal popover keeps the press outside that closes it from a dialog or sheet under it.
+        if (modal) consumeOutsidePress(details);
+        onOpenChange?.(open);
+      }}
       {...props}
     />
   );

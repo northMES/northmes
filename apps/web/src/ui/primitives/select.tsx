@@ -12,6 +12,7 @@ import {
 import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import * as React from 'react';
+import { consumeOutsidePress } from '#ui/lib/dialog.ts';
 import { slotted } from '#ui/lib/part-element.tsx';
 import { usePopupContainer } from '#ui/lib/popup-container.ts';
 
@@ -50,8 +51,10 @@ function labelOf<Value extends string>(items: SelectItems<Value> | undefined, va
 // The items stay a lookup of labels: UI SDK's own items would render the list for it. The press
 // outside that closes the list reaches nothing, as with Base UI's modal select: UI SDK prevents the
 // pointerdown and swallows the pointer's click after it, and leaves a keyboard's click (detail 0)
-// alone. Base UI also locked the page's scroll while the list was open; UI SDK's modal true would
-// lock it but also make the page inert, so the select stays modal for the pointer only.
+// alone. A dialog or sheet under the list stays open on that press, a tap included
+// (consumeOutsidePress). Base UI also locked the page's scroll while the list was open; UI SDK's
+// modal true would lock it but also make the page inert, so the select stays modal for the pointer
+// only.
 function Select<Value extends string = string>({
   onValueChange,
   onOpenChange,
@@ -63,7 +66,10 @@ function Select<Value extends string = string>({
       {...props}
       itemToLabel={items === undefined ? undefined : (value) => labelOf(items, value) ?? value}
       onValueChange={onValueChange && ((value) => onValueChange(value))}
-      onOpenChange={(open) => onOpenChange?.(open)}
+      onOpenChange={(open, details) => {
+        consumeOutsidePress(details);
+        onOpenChange?.(open);
+      }}
     />
   );
 }

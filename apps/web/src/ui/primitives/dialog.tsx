@@ -33,8 +33,8 @@ type DialogProps = {
 
 // In the body, as Base UI's portal put the backdrop and the popup: in place, a dialog opened from a
 // grid row or a toolbar would be their child in the page, under their styles and selectors. UI SDK
-// shows both in the top layer either way. A press on the backdrop that a menu or a select in the
-// dialog consumed closes only that popup, as with Base UI.
+// shows both in the top layer either way. A press or a tap on the backdrop that a menu, a select or
+// a combobox in the dialog consumed closes only that popup, as with Base UI.
 function Dialog({ onOpenChange, ...props }: DialogProps) {
   return (
     <DialogPart
