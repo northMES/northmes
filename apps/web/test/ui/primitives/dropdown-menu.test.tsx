@@ -981,4 +981,38 @@ describe('DropdownMenu', () => {
     const again = await screen.findByRole('menu', { name: 'Actions' });
     await waitFor(() => expect(document.activeElement).toBe(again));
   });
+
+  it('E04-S02 a menu whose caller refused to open it from the trigger takes focus when the caller opens it later, on the first item as UI SDK keeps the refused opening', async () => {
+    const user = userEvent.setup();
+    function Toolbar() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open actions
+          </button>
+          <DropdownMenu open={open} onOpenChange={(next) => !next && setOpen(false)}>
+            <DropdownMenuTrigger>Actions</DropdownMenuTrigger>
+            <DropdownMenuContent aria-label="Actions">
+              <DropdownMenuItem>Edit order</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      );
+    }
+    render(<Toolbar />);
+    act(() => screen.getByRole('button', { name: 'Actions' }).focus());
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    act(() => screen.getByRole('button', { name: 'Open actions' }).focus());
+    await user.keyboard('{Enter}');
+
+    const menu = await screen.findByRole('menu', { name: 'Actions' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(menu).getByRole('menuitem', { name: 'Edit order' }),
+      ),
+    );
+  });
 });
