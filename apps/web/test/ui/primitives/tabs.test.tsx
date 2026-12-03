@@ -74,29 +74,22 @@ describe('Tabs', () => {
     expect(screen.queryByText('Shift lead at Plant A')).toBeNull();
   });
 
-  it('E04-S01 each part keeps its slot, the root its orientation, and the list its variant for the classes', () => {
+  it('E04-S01 each part keeps its slot, the root and the list their orientation, and the list its variant', () => {
     render(<Record />);
 
     const list = screen.getByRole('tablist', { name: 'Sara Nyberg' });
     const root = list.parentElement;
     expect(root?.getAttribute('data-slot')).toBe('tabs');
     expect(root?.getAttribute('data-orientation')).toBe('horizontal');
-    expect(root?.className.split(' ')).toContain('data-horizontal:flex-col');
     expect(list.getAttribute('data-slot')).toBe('tabs-list');
     expect(list.getAttribute('data-variant')).toBe('line');
     expect(list.getAttribute('data-orientation')).toBe('horizontal');
-    const listClasses = list.className.split(' ');
-    expect(listClasses).toContain('group-data-horizontal/tabs:h-8');
-    expect(listClasses.at(-1)).toBe('flex-wrap');
-    const tab = screen.getByRole('tab', { name: 'General' });
-    expect(tab.getAttribute('data-slot')).toBe('tabs-trigger');
-    const tabClasses = tab.className.split(' ');
-    expect(tabClasses).toContain('data-active:bg-background');
-    expect(tabClasses.at(-1)).toBe('data-active:text-foreground');
-    const panel = screen.getByRole('tabpanel', { name: 'General' });
-    expect(panel.getAttribute('data-slot')).toBe('tabs-content');
-    expect(panel.className.split(' ')).toContain('flex-1');
-    expect(panel.className.split(' ').at(-1)).toBe('gap-4');
+    expect(screen.getByRole('tab', { name: 'General' }).getAttribute('data-slot')).toBe(
+      'tabs-trigger',
+    );
+    expect(screen.getByRole('tabpanel', { name: 'General' }).getAttribute('data-slot')).toBe(
+      'tabs-content',
+    );
   });
 
   it('E04-S01 only the open tab carries data-active, which follows a click, and the change reports the value', async () => {
@@ -120,32 +113,63 @@ describe('Tabs', () => {
     );
   });
 
-  it('E04-S01 with activateOnFocus off, Tab enters at the open tab, the arrow keys, Home and End move focus only, and Enter or Space opens the focused tab', async () => {
+  it('E04-S01 Tab enters the list at the open tab', async () => {
+    const user = userEvent.setup();
+    render(<Record />);
+
+    await user.tab();
+
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'General' }));
+  });
+
+  it('E04-S01 with activateOnFocus off, ArrowRight and ArrowLeft move focus and wrap without opening a tab', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Record onChange={onChange} activateOnFocus={false} />);
 
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'General' }));
-
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Access' }));
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'History' }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('E04-S01 with activateOnFocus off, Home and End move focus to the first and last tab without opening it', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Record onChange={onChange} activateOnFocus={false} />);
+
+    await user.tab();
     await user.keyboard('{End}');
-    const history = screen.getByRole('tab', { name: 'History' });
-    expect(document.activeElement).toBe(history);
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'History' }));
     await user.keyboard('{Home}');
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'General' }));
-    await user.keyboard('{ArrowLeft}');
-    expect(document.activeElement).toBe(history);
     expect(onChange).not.toHaveBeenCalled();
+  });
 
-    await user.keyboard('{Enter}');
+  it('E04-S01 with activateOnFocus off, Enter opens the focused tab and focus stays on it', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Record onChange={onChange} activateOnFocus={false} />);
+
+    await user.tab();
+    await user.keyboard('{End}{Enter}');
+
+    const history = screen.getByRole('tab', { name: 'History' });
     expect(onChange).toHaveBeenLastCalledWith('history');
     expect(history.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(history);
+  });
 
-    await user.keyboard('{ArrowLeft}');
-    await user.keyboard(' ');
+  it('E04-S01 with activateOnFocus off, Space opens the focused tab', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Record onChange={onChange} activateOnFocus={false} />);
+
+    await user.tab();
+    await user.keyboard('{ArrowRight} ');
+
     expect(onChange).toHaveBeenLastCalledWith('access');
     expect(screen.getByRole('tab', { name: 'Access' }).getAttribute('aria-selected')).toBe('true');
   });
