@@ -3,7 +3,7 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import type { Page } from '@playwright/test';
-import { devAdmin } from '../scripts/stack/seed.mjs';
+import { devAdmin, devUsers } from '../scripts/stack/seed.mjs';
 import { expect, plant, test } from './fixtures.ts';
 
 // The content security policy under the overlays (ADR 0094, Confirmation). UI SDK adds its base
@@ -159,6 +159,18 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await page.keyboard.press('Escape');
       await expect(page.getByRole('listbox')).toHaveCount(0);
       await expectNoViolations(page, 'select');
+    });
+
+    await test.step("combobox: Role on the viewer's Add role page", async () => {
+      await open(
+        page,
+        coreLinks.settings.users.user.addRole({ plant, userId: devUsers.viewer.id }).href,
+      );
+      await page.getByRole('combobox', { name: 'Role' }).click();
+      await expect(page.getByRole('option').first()).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expectNoViolations(page, 'combobox');
     });
 
     await test.step('popover: a cluster on the planning board at the widest zoom', async () => {
