@@ -13,15 +13,42 @@ import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 // The delay of the tooltips inside a TooltipProvider, as Base UI's provider gave them.
 const ProviderDelay = React.createContext<number | undefined>(undefined);
 
-// Whether the open tooltip's content is on the page (from the start of an open to the end of a
-// close, its exit animation included), how the content's hidden reaches the tooltip, and how the
-// trigger opens it on focus and closes it on Escape.
+type OpenChangeDetails = { reason?: string; cancel?: () => void };
+
+// What the tooltip shares with its trigger and content: whether its content is on the page (from
+// the start of an open to the end of a close, its exit animation included), how the content's
+// hidden reaches it, and the trigger's focus, blur, pointer-leave and Escape handling.
 const Presence = React.createContext<{
+  awake: boolean;
   present: boolean;
   open: boolean;
   setHidden: (hidden: boolean) => void;
-  setOpen: (open: boolean) => void;
-}>({ present: false, open: false, setHidden: () => {}, setOpen: () => {} });
+  change: (open: boolean, details?: OpenChangeDetails) => void;
+  focusTrigger: (trigger: HTMLElement) => void;
+  releaseBlock: () => void;
+}>({
+  awake: false,
+  present: false,
+  open: false,
+  setHidden: () => {},
+  change: () => {},
+  focusTrigger: () => {},
+  releaseBlock: () => {},
+});
+
+// The trigger that has focus, so a window blur can block its tooltip's next focus opening, as Base
+// UI's useFocus did: one listener for the page, not one per tooltip.
+let focusedTrigger: { node: HTMLElement; blockIfClosed: () => void } | null = null;
+let windowBlurListening = false;
+function listenForWindowBlur() {
+  if (windowBlurListening || typeof window === 'undefined') return;
+  windowBlurListening = true;
+  window.addEventListener('blur', () => {
+    if (focusedTrigger && focusedTrigger.node === document.activeElement) {
+      focusedTrigger.blockIfClosed();
+    }
+  });
+}
 
 type TooltipProviderProps = {
   /** Milliseconds the pointer rests on a trigger before its tooltip opens. Default 0. */
@@ -47,6 +74,15 @@ type TooltipProps = {
   children?: React.ReactNode;
 };
 
+// UI SDK lets a tooltip sleep, with no live instance until its trigger is hovered or focused, only
+// while its open is not controlled. A tooltip here passes open only once it has opened, or when its
+// caller controls it, and renders no content element until then, so the blocks of a board that
+// nobody hovers put nothing in the body. Once awake it stays controlled, so a close of ours
+// (Escape, hidden content) closes UI SDK's part too.
+//
+// A focus opening is blocked as Base UI's useFocus blocked it: after the trigger's press or Escape
+// closed the tooltip, and after the window lost focus while the trigger had it and the tooltip was
+// closed. The block ends when the pointer leaves the trigger or focus leaves it.
 function Tooltip({
   open,
   defaultOpen = false,
@@ -59,32 +95,73 @@ function Tooltip({
 }: TooltipProps) {
   const providerDelay = React.useContext(ProviderDelay);
   const [openState, setOpenState] = React.useState(defaultOpen);
-  const [present, setPresent] = React.useState(open ?? defaultOpen);
   const [hidden, setHidden] = React.useState(false);
   const off = disabled === true || hidden;
-  const change = React.useEffectEvent((next: boolean) => {
-    if (next && off) return;
-    setOpenState(next);
-    if (next) setPresent(true);
-    onOpenChange?.(next);
+  const wanted = open ?? openState;
+  const isOpen = wanted && !off;
+  const [awake, setAwake] = React.useState(open !== undefined || defaultOpen);
+  if (open !== undefined && !awake) setAwake(true);
+  // The children stay on the page from an open, by the caller or by the tooltip, until the close's
+  // exit ends.
+  const [present, setPresent] = React.useState(isOpen);
+  if (isOpen && !present) setPresent(true);
+
+  const latest = React.useRef({ wanted, off, onOpenChange });
+  React.useLayoutEffect(() => {
+    latest.current = { wanted, off, onOpenChange };
   });
-  const isOpen = open ?? openState;
+  const blocked = React.useRef(false);
+
+  const change = React.useCallback((next: boolean, details?: OpenChangeDetails) => {
+    const current = latest.current;
+    if (!next && (details?.reason === 'trigger-press' || details?.reason === 'escape-key')) {
+      blocked.current = true;
+    }
+    if (next && (current.off || (blocked.current && details?.reason === 'trigger-focus'))) {
+      details?.cancel?.();
+      return;
+    }
+    if (next === current.wanted) return;
+    current.wanted = next;
+    if (next) setAwake(true);
+    setOpenState(next);
+    current.onOpenChange?.(next);
+  }, []);
+
+  // Content that turns hidden closes an open tooltip, and it stays closed when it shows again.
+  React.useEffect(() => {
+    if (off) change(false);
+  }, [off, change]);
+
+  const focusTrigger = React.useCallback(
+    (trigger: HTMLElement) => {
+      listenForWindowBlur();
+      focusedTrigger = {
+        node: trigger,
+        blockIfClosed: () => {
+          if (!latest.current.wanted) blocked.current = true;
+        },
+      };
+      if (blocked.current) return;
+      if (trigger.matches(':focus-visible')) change(true);
+    },
+    [change],
+  );
+  const releaseBlock = React.useCallback(() => {
+    blocked.current = false;
+  }, []);
+
   const presence = React.useMemo(
-    () => ({
-      present: present || open === true,
-      open: isOpen,
-      setHidden,
-      setOpen: (next: boolean) => change(next),
-    }),
-    [present, open, isOpen],
+    () => ({ awake, present, open: isOpen, setHidden, change, focusTrigger, releaseBlock }),
+    [awake, present, isOpen, change, focusTrigger, releaseBlock],
   );
   return (
     <TooltipPart
-      open={isOpen}
+      open={awake ? isOpen : undefined}
       delay={delay ?? providerDelay}
       closeDelay={closeDelay}
       disabled={off}
-      onOpenChange={(next) => change(next)}
+      onOpenChange={(next, details) => change(next, details)}
       onOpenChangeComplete={(next) => {
         if (!next) setPresent(false);
         onOpenChangeComplete?.(next);
@@ -105,41 +182,57 @@ type TooltipTriggerProps = React.ComponentProps<'button'> & {
 
 // UI SDK names or describes the trigger by its content; Base UI did neither, and the callers name
 // and describe their triggers themselves (the icon button by its label, the planning blocks by
-// their own descriptions), so the trigger keeps only the ARIA its caller gives. A caller's element
-// sets its own type: a div or a link gets none. UI SDK opens the tooltip when focus follows a key;
-// Base UI opened it whenever the focused trigger matched :focus-visible, a focus() from a script
-// included, and so does this trigger. Escape on the trigger closes an open tooltip and goes no
-// further, as with Base UI, so the Escape stacks of the board and the Gantt see it only once the
-// tooltip is closed.
-function TooltipTrigger({ render, onFocus, onKeyDown, ...props }: TooltipTriggerProps) {
+// their own descriptions), so the trigger drops the ids UI SDK points at its content and keeps the
+// ARIA its caller gives. A caller's element sets its own type: a div or a link gets none. UI SDK
+// opens the tooltip when focus follows a key; Base UI opened it whenever the focused trigger
+// matched :focus-visible, a focus() from a script included, and so does this trigger. Escape on
+// the trigger closes an open tooltip and goes no further, as with Base UI, so the Escape stacks of
+// the board and the Gantt see it only once the tooltip is closed.
+function TooltipTrigger({
+  render,
+  onFocus,
+  onBlur,
+  onKeyDown,
+  onPointerLeave,
+  ...props
+}: TooltipTriggerProps) {
   const tooltip = React.useContext(Presence);
+  const describedBy = props['aria-describedby'];
+  const labelledBy = props['aria-labelledby'];
   return (
     <TooltipTriggerPart
       data-slot="tooltip-trigger"
       {...props}
       onFocus={(event: React.FocusEvent<HTMLButtonElement>) => {
         onFocus?.(event);
-        if (event.currentTarget.matches(':focus-visible')) tooltip.setOpen(true);
+        tooltip.focusTrigger(event.currentTarget);
+      }}
+      onBlur={(event: React.FocusEvent<HTMLButtonElement>) => {
+        onBlur?.(event);
+        tooltip.releaseBlock();
+      }}
+      onPointerLeave={(event: React.PointerEvent<HTMLButtonElement>) => {
+        onPointerLeave?.(event);
+        tooltip.releaseBlock();
       }}
       onKeyDown={(event: React.KeyboardEvent<HTMLButtonElement>) => {
         onKeyDown?.(event);
         if (event.key === 'Escape' && tooltip.open && !event.defaultPrevented) {
           event.stopPropagation();
-          tooltip.setOpen(false);
+          tooltip.change(false, { reason: 'escape-key' });
         }
       }}
       render={(partProps: Record<string, unknown>) => {
         const {
           'aria-describedby': _describedBy,
           'aria-labelledby': _labelledBy,
-          type: _type,
+          type,
           ...own
         } = partProps;
+        if (describedBy !== undefined) own['aria-describedby'] = describedBy;
+        if (labelledBy !== undefined) own['aria-labelledby'] = labelledBy;
         return (
-          <TriggerElement
-            props={render === undefined ? { ...own, type: _type } : own}
-            render={render}
-          />
+          <TriggerElement props={render === undefined ? { ...own, type } : own} render={render} />
         );
       }}
     />
@@ -165,9 +258,9 @@ type TooltipContentProps = React.ComponentProps<'div'> & {
   alignOffset?: number;
 };
 
-// UI SDK keeps the content on the page while closed, hidden; its children render only while the
-// tooltip is open or closing, as Base UI mounted them, so a closed card costs nothing. A caller's
-// hidden (the sidebar's, while it is expanded) keeps the tooltip from opening, as Base UI's hidden
+// An awake tooltip keeps its content in the body while closed, hidden; its children render only
+// while the tooltip is open or closing, as Base UI mounted them. A caller's hidden (the sidebar's,
+// while it is expanded) keeps the tooltip from opening and closes an open one, as Base UI's hidden
 // popup never showed; UI SDK manages the content's own hidden attribute.
 function TooltipContent({
   className,
@@ -179,19 +272,26 @@ function TooltipContent({
   children,
   ...props
 }: TooltipContentProps) {
-  const { present, setHidden } = React.useContext(Presence);
-  React.useLayoutEffect(() => setHidden(hidden === true), [hidden, setHidden]);
+  const { awake, present, setHidden } = React.useContext(Presence);
+  React.useLayoutEffect(() => {
+    setHidden(hidden === true);
+    return () => setHidden(false);
+  }, [hidden, setHidden]);
+  if (!awake) return null;
   return (
     <TooltipContentPart
       side={side}
       sideOffset={sideOffset}
       align={align}
       alignOffset={alignOffset}
-      // In the body, as Base UI's portal put it: in place, a card inside a grid row would be a child
-      // of the row, and its presses would reach the row's handlers in the page too.
+      // In the body, as Base UI's portal put it. React passes a portal's events up the component tree
+      // either way; in place, a card inside a grid row would be a DOM child of the row, so the row's
+      // native listeners, its CSS and its :focus-within would reach the card.
       container={document.body}
       // NorthMES edit: the D1 Tooltip colors, --primary and --primary-foreground. overflow-visible
-      // undoes the browser's overflow: auto on a popover, which would clip the arrow.
+      // keeps the arrow, which sits outside the card, unclipped: the browser's own styles give a
+      // popover overflow: auto. UI SDK's reset may already undo that; the class stays until a
+      // browser shows it is not needed.
       data-slot="tooltip-content"
       className={cn(
         'z-50 inline-flex overflow-visible w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground has-data-[slot=kbd]:pr-1.5 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
