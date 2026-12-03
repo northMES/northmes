@@ -18,8 +18,9 @@ import { cn } from 'cn';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
+import { PartElement, slotted } from '#ui/lib/part-element.tsx';
 import { reportUncaught } from '#ui/lib/report-uncaught.ts';
-import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
+import type { RenderProp } from '#ui/lib/use-render.ts';
 
 type Side = 'top' | 'right' | 'bottom' | 'left';
 type Align = 'start' | 'center' | 'end';
@@ -146,27 +147,6 @@ function DropdownMenuTrigger({ render, nativeButton = true, ...props }: Dropdown
         );
       }}
     />
-  );
-}
-
-// A part's element with Base UI's render meaning: the caller's element wins its own props, and UI
-// SDK's ref and the element's ref both get the node.
-function PartElement({
-  tag,
-  props,
-  render,
-}: {
-  tag: keyof React.JSX.IntrinsicElements;
-  props: Record<string, unknown>;
-  render?: RenderProp;
-}) {
-  return useRender({ defaultTagName: tag, props, render });
-}
-
-// UI SDK sets its own data-slot on each part; the element keeps the NorthMES one.
-function slotted(slot: string, tag: keyof React.JSX.IntrinsicElements, render?: RenderProp) {
-  return (partProps: Record<string, unknown>) => (
-    <PartElement tag={tag} props={{ ...partProps, 'data-slot': slot }} render={render} />
   );
 }
 
