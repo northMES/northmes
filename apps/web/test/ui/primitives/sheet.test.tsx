@@ -268,20 +268,39 @@ describe('Sheet', () => {
     expect(document.activeElement).toBe(close);
   });
 
-  it('E04-S02 the page outside is inert or hidden and its scroll locked while the sheet is open', async () => {
+  it('E04-S02 the page outside is inert or hidden while the sheet is open, and comes back when it closes', async () => {
     const { user } = await openFilters();
     const before = screen.getByText('Before');
 
     await waitFor(() => expect(before.closest('[inert], [aria-hidden="true"]')).not.toBeNull());
-    await waitFor(() => expect(scrollLocked()).toBe(true));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(before.closest('[inert], [aria-hidden="true"]')).toBeNull());
+  });
+
+  it("E04-S02 an open sheet locks the page's scroll, and closing it unlocks it", async () => {
+    const { user } = await openFilters();
+
+    await waitFor(() => expect(scrollLocked()).toBe(true));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(scrollLocked()).toBe(false));
   });
 
-  it('E04-S02 a controlled sheet opens from its open prop without calling onOpenChange, and finalFocus sends focus to its element after closing', async () => {
+  it('E04-S02 a controlled sheet opens from its open prop with focus on its first control, without calling onOpenChange', async () => {
     const onOpenChange = vi.fn<OpenChange>();
+    render(<Details onOpenChange={onOpenChange} />);
+
+    await sheet('1003.10');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Actions for 1003.10' }),
+      ),
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 finalFocus as a function sends focus to the element it returns after the sheet closes', async () => {
     function Gantt() {
       const [open, setOpen] = useState(true);
       const row = useRef<HTMLButtonElement>(null);
@@ -290,26 +309,14 @@ describe('Sheet', () => {
           <button ref={row} type="button">
             Row 1003.10
           </button>
-          <Details
-            open={open}
-            onOpenChange={(next, details) => {
-              onOpenChange(next, details);
-              setOpen(next);
-            }}
-            finalFocus={() => row.current}
-          />
+          <Details open={open} onOpenChange={setOpen} finalFocus={() => row.current} />
         </>
       );
     }
     const user = userEvent.setup();
     render(<Gantt />);
     await sheet('1003.10');
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole('button', { name: 'Actions for 1003.10' }),
-      ),
-    );
-    expect(onOpenChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Actions for 1003.10'));
 
     await user.keyboard('{Escape}');
 
