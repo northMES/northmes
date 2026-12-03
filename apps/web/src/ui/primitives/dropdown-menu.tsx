@@ -17,17 +17,19 @@ import {
 import { cn } from 'cn';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import * as React from 'react';
+import * as ReactDOM from 'react-dom';
+import { consumeNextClick } from '#ui/lib/consume-next-click.ts';
 import { reportUncaught } from '#ui/lib/report-uncaught.ts';
 import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 
 type Side = 'top' | 'right' | 'bottom' | 'left';
 type Align = 'start' | 'center' | 'end';
 
-// Whether the menu has a trigger, and whether it is open, for a menu a caller opens from a grid cell
-// without one.
-const MenuState = React.createContext<{ open: boolean; triggers: React.RefObject<number> }>({
+// Whether the menu is open, and whether UI SDK opened it (a trigger's press or key), in which case
+// UI SDK moves focus itself; a menu its caller opens through `open` takes focus on its content.
+const MenuState = React.createContext<{ open: boolean; openedByMenu: React.RefObject<boolean> }>({
   open: false,
-  triggers: { current: 0 },
+  openedByMenu: { current: false },
 });
 
 type DropdownMenuProps = {
@@ -44,17 +46,44 @@ type DropdownMenuProps = {
 };
 
 // Tab closes the menu, as with Base UI: UI SDK's modal true would keep Tab inside, so the menu is
-// modal for the pointer only. Base UI also locked the page's scroll while its menu was open.
-function DropdownMenu({ onOpenChange, modal = true, children, ...props }: DropdownMenuProps) {
-  const triggers = React.useRef(0);
-  const state = React.useMemo(
-    () => ({ open: props.open ?? props.defaultOpen ?? false, triggers }),
-    [props.open, props.defaultOpen],
-  );
+// modal for the pointer only. The press outside that closes it reaches nothing, the click after it
+// included, as with Base UI's modal menu. Base UI also locked the page's scroll while its menu was
+// open.
+function DropdownMenu({
+  open: openProp,
+  defaultOpen,
+  onOpenChange,
+  modal = true,
+  children,
+  ...props
+}: DropdownMenuProps) {
+  const [ownOpen, setOwnOpen] = React.useState(defaultOpen ?? false);
+  const open = openProp ?? ownOpen;
+  const openedByMenu = React.useRef(false);
+  React.useEffect(() => {
+    if (!open) openedByMenu.current = false;
+  }, [open]);
+  const state = React.useMemo(() => ({ open, openedByMenu }), [open]);
   return (
     <MenuPart
       modal={modal ? 'pointer' : false}
-      onOpenChange={onOpenChange && ((open) => onOpenChange(open))}
+      open={openProp}
+      defaultOpen={defaultOpen}
+      onOpenChange={(next, details) => {
+        openedByMenu.current = next;
+        if (!next && modal && details.reason === 'outside-press') consumeNextClick();
+        if (next) {
+          setOwnOpen(true);
+          onOpenChange?.(true);
+          return;
+        }
+        // The content reads its final focus as the menu closes: it renders closed before UI SDK
+        // moves focus.
+        ReactDOM.flushSync(() => {
+          setOwnOpen(false);
+          onOpenChange?.(false);
+        });
+      }}
       {...props}
     >
       <MenuState.Provider value={state}>{children}</MenuState.Provider>
@@ -73,24 +102,17 @@ type DropdownMenuTriggerProps = React.ComponentProps<'button'> & {
    * of those props that returns the element.
    */
   render?: RenderProp;
-  /** Base UI's hint that the render element is no native button; UI SDK needs none. */
+  /**
+   * Base UI's hint: false when the render element is no native button, which then gets no
+   * `type="button"`. Default true.
+   */
   nativeButton?: boolean;
 };
 
 // The trigger keeps Base UI's data-popup-open while its menu is open, which the sidebar's buttons
-// style. A caller's element sets its own type, and its own ref and UI SDK's both get the node.
-function DropdownMenuTrigger({
-  render,
-  nativeButton: _nativeButton,
-  ...props
-}: DropdownMenuTriggerProps) {
-  const { triggers } = React.useContext(MenuState);
-  React.useLayoutEffect(() => {
-    triggers.current += 1;
-    return () => {
-      triggers.current -= 1;
-    };
-  }, [triggers]);
+// style. A native button gets type="button", as with Base UI, unless the caller's element sets its
+// own type; its own ref and UI SDK's both get the node.
+function DropdownMenuTrigger({ render, nativeButton = true, ...props }: DropdownMenuTriggerProps) {
   return (
     <MenuTrigger
       {...props}
@@ -105,7 +127,7 @@ function DropdownMenuTrigger({
         return (
           <PartElement
             tag="button"
-            props={render === undefined ? { ...withState, type } : withState}
+            props={nativeButton ? { ...withState, type } : withState}
             render={render}
           />
         );
@@ -166,26 +188,23 @@ function mergeRefs<T>(...refs: (React.Ref<T> | undefined)[]): React.RefCallback<
   };
 }
 
-// Where focus goes after the menu closes, in UI SDK's terms, read when it closes. A function that
-// answers false leaves focus where it is, as Base UI's did: UI SDK takes no "none" from a function,
-// so it gets the body, which takes no focus, and focus stays where the caller's action put it.
-function finalFocusOf(finalFocus: FinalFocus | undefined) {
+// Where focus goes after the menu closes, in UI SDK's terms. The caller's function or ref is read as
+// the menu closes, and a function that answers false leaves focus where it is, as Base UI's did:
+// UI SDK takes "none" only as the prop, not from a function.
+function finalFocusOf(finalFocus: FinalFocus | undefined, open: boolean) {
   if (finalFocus === undefined || finalFocus === true) return 'trigger' as const;
   if (finalFocus === false) return 'none' as const;
-  if (typeof finalFocus === 'function') {
-    return () => {
-      const target = finalFocus();
-      if (target === false) return document.body;
-      return target instanceof HTMLElement ? target : undefined;
-    };
-  }
-  return () => finalFocus.current ?? undefined;
+  if (open) return 'trigger' as const;
+  const target = typeof finalFocus === 'function' ? finalFocus() : finalFocus.current;
+  if (target === false) return 'none' as const;
+  return target instanceof HTMLElement ? target : ('trigger' as const);
 }
 
 // In the body, as Base UI's portal put it: in place, a menu inside a grid row or a tree row would be
-// a child of the row, and its presses would reach the row's handlers in the page too. Escape that
-// closes it goes no further, as with Base UI: React passes a portal's keys on to the components
-// around it, and the Escape stacks of the board and the Gantt would act on the same key.
+// the row's child in the page, under the row's styles and selectors. React passes the menu's events
+// on to the components around its trigger either way, so a row that must not hear the menu's
+// presses stops them itself. Escape that closes the menu goes no further, as with Base UI: the
+// Escape stacks of the board and the Gantt would act on the same key.
 function DropdownMenuContent({
   align = 'start',
   alignOffset = 0,
@@ -198,15 +217,15 @@ function DropdownMenuContent({
   ref,
   ...props
 }: DropdownMenuContentProps) {
-  const { open, triggers } = React.useContext(MenuState);
+  const { open, openedByMenu } = React.useContext(MenuState);
   const own = React.useRef<HTMLDivElement>(null);
-  // A menu without a trigger, opened by its caller, takes focus on itself, as Base UI's did; UI SDK
-  // moves focus only for a menu its trigger opened.
+  // A menu its caller opens through `open`, with a trigger or without one, takes focus on itself,
+  // as Base UI's did; UI SDK moves focus only for a menu it opened.
   React.useEffect(() => {
     const node = own.current;
-    if (!open || triggers.current > 0 || node === null) return;
+    if (!open || openedByMenu.current || node === null) return;
     if (!node.contains(document.activeElement)) node.focus();
-  }, [open, triggers]);
+  }, [open, openedByMenu]);
   return (
     <MenuContent
       ref={mergeRefs(own, ref)}
@@ -215,7 +234,7 @@ function DropdownMenuContent({
       sideOffset={sideOffset}
       alignOffset={alignOffset}
       anchor={anchor ?? undefined}
-      finalFocus={finalFocusOf(finalFocus)}
+      finalFocus={finalFocusOf(finalFocus, open)}
       container={document.body}
       render={slotted('dropdown-menu-content', 'div')}
       className={cn(contentClasses, className)}
@@ -253,8 +272,9 @@ function DropdownMenuLabel({
 }
 
 // Runs a caller's handler from UI SDK's onSelect. UI SDK catches what it throws and keeps it in the
-// item's state, so the error is reported to the window, as it was when Base UI left it alone. The
-// handler's result stays out, so no item turns pending.
+// item's state, so the error is reported to the window, as it was when Base UI left it alone, and
+// the menu stays open, as Base UI's throw stopped its close. The handler's result stays out, so no
+// item turns pending.
 function selected(handler: ((event: Event) => void) | undefined) {
   return (
     handler &&
@@ -262,6 +282,7 @@ function selected(handler: ((event: Event) => void) | undefined) {
       try {
         handler(event);
       } catch (error) {
+        event.preventDefault();
         reportUncaught(error);
       }
     })
@@ -269,7 +290,10 @@ function selected(handler: ((event: Event) => void) | undefined) {
 }
 
 type ItemProps = Omit<React.ComponentProps<'div'>, 'onClick' | 'onSelect'> & {
-  /** Runs when the item is chosen by a click, Enter or Space. */
+  /**
+   * Runs when the item is chosen by a click, Enter or Space, with the DOM event that chose it.
+   * `event.preventDefault()` keeps the menu open.
+   */
   onClick?: (event: Event) => void;
   disabled?: boolean;
   /** Whether choosing the item closes the menu. Default true. */
