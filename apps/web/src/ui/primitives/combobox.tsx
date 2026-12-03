@@ -1,7 +1,4 @@
 import {
-  ComboboxChip as ComboboxChipPart,
-  ComboboxChipRemove as ComboboxChipRemovePart,
-  ComboboxChips as ComboboxChipsPart,
   ComboboxClear as ComboboxClearPart,
   ComboboxContent as ComboboxContentPart,
   ComboboxEmpty as ComboboxEmptyPart,
@@ -20,7 +17,6 @@ import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon, XIcon } from 'lucide-react';
 import * as React from 'react';
 import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
-import { Button } from '#ui/primitives/button.tsx';
 import {
   InputGroup,
   InputGroupAddon,
@@ -37,6 +33,9 @@ type ComboboxData = {
   disabled: React.RefObject<Set<string>>;
   open: boolean;
   close: () => void;
+  /** Whether nothing matches the input, from the Empty part. */
+  empty: boolean;
+  setEmpty: (empty: boolean) => void;
 };
 
 const Data = React.createContext<ComboboxData>({
@@ -44,6 +43,8 @@ const Data = React.createContext<ComboboxData>({
   disabled: { current: new Set() },
   open: false,
   close: () => {},
+  empty: false,
+  setEmpty: () => {},
 });
 
 // The items of the group a collection is in.
@@ -73,8 +74,11 @@ type ComboboxProps<Value extends string> = {
 // A disabled item stays in reach of the arrow keys, as with Base UI, so what keeps it can show
 // beside the list: UI SDK skips a disabled item, so the item stays enabled for UI SDK and the
 // combobox refuses its value instead.
+// One empty list for every combobox without items, so the parts' context stays the same.
+const noItems: readonly unknown[] = [];
+
 function Combobox<Value extends string = string>({
-  items = [],
+  items = noItems,
   onValueChange,
   itemToStringLabel,
   onItemHighlighted,
@@ -87,19 +91,30 @@ function Combobox<Value extends string = string>({
   const disabled = React.useRef(new Set<string>());
   const [openState, setOpenState] = React.useState(defaultOpen);
   const open = openProp ?? openState;
-  const change = React.useEffectEvent((next: boolean) => {
-    setOpenState(next);
-    onOpenChange?.(next);
+  // The caller's latest onOpenChange, so close keeps one identity for the parts' context.
+  const onOpenChangeRef = React.useRef(onOpenChange);
+  React.useLayoutEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
   });
+  const change = React.useCallback((next: boolean) => {
+    setOpenState(next);
+    onOpenChangeRef.current?.(next);
+  }, []);
+  const close = React.useCallback(() => change(false), [change]);
+  // A disabled item's choice is refused, and the list stays open, as with Base UI.
+  const refused = React.useRef(false);
+  const [empty, setEmpty] = React.useState(false);
   const data = React.useMemo<ComboboxData>(
     () => ({
       items,
       labelOf: itemToStringLabel as ((value: string) => string) | undefined,
       disabled,
       open,
-      close: () => change(false),
+      close,
+      empty,
+      setEmpty,
     }),
-    [items, itemToStringLabel, open],
+    [items, itemToStringLabel, open, close, empty],
   );
   return (
     <ComboboxPart<Value>
@@ -109,12 +124,22 @@ function Combobox<Value extends string = string>({
       onValueChange={(value, details) => {
         if (value !== null && disabled.current.has(value)) {
           details.cancel();
+          refused.current = true;
+          queueMicrotask(() => {
+            refused.current = false;
+          });
           return;
         }
         onValueChange?.(value);
       }}
       onHighlight={onItemHighlighted && ((value) => onItemHighlighted(value ?? undefined))}
-      onOpenChange={(next) => change(next)}
+      onOpenChange={(next, details) => {
+        if (!next && refused.current && details.reason === 'item-press') {
+          details.cancel();
+          return;
+        }
+        change(next);
+      }}
     >
       <Data.Provider value={data}>{children}</Data.Provider>
     </ComboboxPart>
@@ -252,8 +277,8 @@ type ComboboxContentProps = React.ComponentProps<'div'> & {
   align?: 'start' | 'center' | 'end';
   sideOffset?: number;
   alignOffset?: number;
-  /** An element to open from, such as the chips, in place of the input. */
-  anchor?: Element | React.RefObject<Element | null> | null;
+  /** An element to open from, in place of the input. */
+  anchor?: Element | null;
 };
 
 // In the body, as Base UI's portal put it. Base UI's popup took data-empty while nothing matched;
@@ -267,15 +292,13 @@ function ComboboxContent({
   anchor,
   ...props
 }: ComboboxContentProps) {
-  const anchorElement =
-    anchor !== null && anchor !== undefined && 'current' in anchor ? anchor.current : anchor;
   return (
     <ComboboxContentPart
       side={side}
       sideOffset={sideOffset}
       align={align}
       alignOffset={alignOffset}
-      anchor={anchorElement ?? undefined}
+      anchor={anchor ?? undefined}
       container={document.body}
       data-chips={!!anchor}
       className={cn(
@@ -293,8 +316,10 @@ type ListProps = Omit<React.ComponentProps<'div'>, 'children'> & {
   children?: React.ReactNode | ((item: never, index: number) => React.ReactNode);
 };
 
+// Base UI's list took data-empty while nothing matched; UI SDK's sets none, so the list takes it
+// from the Empty part's state.
 function ComboboxList({ className, children, ...props }: ListProps) {
-  const { items } = React.useContext(Data);
+  const { items, empty } = React.useContext(Data);
   return (
     <ComboboxListPart
       className={cn(
@@ -302,7 +327,16 @@ function ComboboxList({ className, children, ...props }: ListProps) {
         className,
       )}
       {...props}
-      render={slotted('combobox-list', 'div')}
+      render={(partProps: Record<string, unknown>) => (
+        <PartElement
+          tag="div"
+          props={{
+            ...partProps,
+            'data-slot': 'combobox-list',
+            'data-empty': empty ? '' : undefined,
+          }}
+        />
+      )}
     >
       {typeof children === 'function'
         ? items.map((item, index) =>
@@ -393,6 +427,16 @@ function ComboboxCollection({
   return <>{(groupItems ?? items).map((item, index) => render(item, index))}</>;
 }
 
+// The Empty part's element, which tells the list whether nothing matches.
+function EmptyElement({ props, empty }: { props: Record<string, unknown>; empty: boolean }) {
+  const { setEmpty } = React.useContext(Data);
+  React.useLayoutEffect(() => {
+    setEmpty(empty);
+    return () => setEmpty(false);
+  }, [empty, setEmpty]);
+  return <PartElement tag="div" props={{ ...props, 'data-slot': 'combobox-empty' }} />;
+}
+
 function ComboboxEmpty({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <ComboboxEmptyPart
@@ -401,7 +445,9 @@ function ComboboxEmpty({ className, ...props }: React.ComponentProps<'div'>) {
         className,
       )}
       {...props}
-      render={slotted('combobox-empty', 'div')}
+      render={(partProps: Record<string, unknown>, state: { empty: boolean }) => (
+        <EmptyElement props={partProps} empty={state.empty} />
+      )}
     />
   );
 }
@@ -416,84 +462,8 @@ function ComboboxSeparator({ className, ...props }: React.ComponentProps<'div'>)
   );
 }
 
-function ComboboxChips({ className, ...props }: React.ComponentProps<'div'>) {
-  return (
-    <ComboboxChipsPart
-      className={cn(
-        'flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent bg-clip-padding px-2.5 py-1 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:bg-input/30 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40',
-        className,
-      )}
-      {...props}
-      render={slotted('combobox-chips', 'div')}
-    />
-  );
-}
-
-// NorthMES edit: the remove button takes D1's 24 px icon size, icon-sm, as Button has no icon-xs.
-// UI SDK names a chip by the value it shows.
-function ComboboxChip({
-  className,
-  children,
-  value,
-  showRemove = true,
-  ...props
-}: Omit<React.ComponentProps<'div'>, 'onSelect'> & {
-  value: string;
-  showRemove?: boolean;
-}) {
-  return (
-    <ComboboxChipPart
-      value={value}
-      className={cn(
-        'flex h-[calc(--spacing(5.25))] w-fit items-center justify-center gap-1 rounded-sm bg-muted px-1.5 text-xs font-medium whitespace-nowrap text-foreground has-disabled:pointer-events-none has-disabled:cursor-not-allowed has-disabled:opacity-50 has-data-[slot=combobox-chip-remove]:pr-0',
-        className,
-      )}
-      {...props}
-      render={slotted('combobox-chip', 'div')}
-    >
-      {children}
-      {showRemove && (
-        <ComboboxChipRemovePart
-          className="-ml-1 opacity-50 hover:opacity-100"
-          render={slotted(
-            'combobox-chip-remove',
-            'button',
-            undefined,
-            <Button variant="ghost" size="icon-sm" />,
-          )}
-        >
-          <XIcon className="pointer-events-none" />
-        </ComboboxChipRemovePart>
-      )}
-    </ComboboxChipPart>
-  );
-}
-
-function ComboboxChipsInput({
-  className,
-  onKeyDown,
-  ...props
-}: Omit<React.ComponentProps<'input'>, 'value' | 'defaultValue'>) {
-  const keyDown = useStopEscapeWhileOpen(onKeyDown);
-  return (
-    <ComboboxInputPart
-      className={cn('min-w-16 flex-1 outline-none', className)}
-      {...props}
-      onKeyDown={keyDown}
-      render={slotted('combobox-chip-input', 'input')}
-    />
-  );
-}
-
-function useComboboxAnchor() {
-  return React.useRef<HTMLDivElement | null>(null);
-}
-
 export {
   Combobox,
-  ComboboxChip,
-  ComboboxChips,
-  ComboboxChipsInput,
   ComboboxCollection,
   ComboboxContent,
   ComboboxEmpty,
@@ -505,5 +475,4 @@ export {
   ComboboxSeparator,
   ComboboxTrigger,
   ComboboxValue,
-  useComboboxAnchor,
 };
