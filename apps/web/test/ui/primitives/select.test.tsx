@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from '../../../src/ui/primitives/select.tsx';
+
+afterEach(cleanup);
+
+const noRole = '__none__';
+
+const roles = [
+  { value: noRole, label: 'No role' },
+  { value: 'role-shift', label: 'Shift lead' },
+  { value: 'role-planner', label: 'Planner' },
+  { value: 'role-viewer', label: 'Viewer' },
+];
+
+// Start from on New role (design core-304, RO11): a labelled select whose trigger shows the chosen
+// role through its own value children, inside a form whose key handler hears what the select lets
+// through.
+function StartFrom({
+  onFormKey,
+  onChange = () => {},
+  initial = '',
+}: {
+  onFormKey?: (event: React.KeyboardEvent) => void;
+  onChange?: (value: string) => void;
+  initial?: string;
+}) {
+  const [value, setValue] = useState(initial);
+  const chosen = roles.find((role) => role.value === value);
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the screen's key handler around its form.
+    <div data-testid="form" onKeyDown={onFormKey}>
+      <label htmlFor="start-from">Start from</label>
+      <Select
+        value={value === '' ? noRole : value}
+        onValueChange={(next) => {
+          const picked = next === noRole || next === null ? '' : String(next);
+          onChange(picked);
+          setValue(picked);
+        }}
+        items={roles}
+      >
+        <SelectTrigger id="start-from" className="w-full" aria-describedby="start-from-hint">
+          <SelectValue>{chosen === undefined ? 'No role' : chosen.label}</SelectValue>
+        </SelectTrigger>
+        <SelectContent alignItemWithTrigger={false} align="start">
+          {roles.map((role) => (
+            <SelectItem key={role.value} value={role.value}>
+              {role.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p id="start-from-hint">The new role starts with no permissions.</p>
+    </div>
+  );
+}
+
+const trigger = () => screen.getByRole('combobox', { name: 'Start from' });
+const option = (name: string) => screen.getByRole('option', { name });
+const shown = () => trigger().querySelector('[data-slot="select-value"]')?.textContent;
+
+async function openWith(key: string, initial?: string) {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(<StartFrom onChange={onChange} initial={initial} />);
+  act(() => trigger().focus());
+  await user.keyboard(key);
+  const listbox = await screen.findByRole('listbox');
+  return { user, listbox, onChange };
+}
+
+describe('Select', () => {
+  it('RO11 the trigger is a combobox named by its label, described by its hint, that shows the value through its children', () => {
+    render(<StartFrom initial="role-planner" />);
+
+    expect(trigger().getAttribute('aria-describedby')).toContain('start-from-hint');
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+    expect(trigger().getAttribute('data-slot')).toBe('select-trigger');
+    expect(trigger().getAttribute('data-size')).toBe('default');
+    expect(shown()).toBe('Planner');
+  });
+
+  it('RO11 a click opens a listbox of the items in order, with the chosen one selected and focused', async () => {
+    const user = userEvent.setup();
+    render(<StartFrom initial="role-planner" />);
+
+    await user.click(trigger());
+
+    const listbox = await screen.findByRole('listbox');
+    expect(listbox.closest('[data-slot="select-content"]')).not.toBeNull();
+    expect(
+      within(listbox)
+        .getAllByRole('option')
+        .map((each) => each.textContent),
+    ).toEqual(['No role', 'Shift lead', 'Planner', 'Viewer']);
+    expect(option('Planner').getAttribute('aria-selected')).toBe('true');
+    expect(option('Planner').getAttribute('data-slot')).toBe('select-item');
+    expect(option('Viewer').getAttribute('aria-selected')).not.toBe('true');
+    await waitFor(() => expect(document.activeElement).toBe(option('Planner')));
+    expect(trigger().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('RO11 Enter, Space and ArrowDown on the trigger open the list on the chosen item', async () => {
+    for (const key of ['{Enter}', ' ', '{ArrowDown}']) {
+      await openWith(key);
+      await waitFor(() => expect(document.activeElement).toBe(option('No role')));
+      cleanup();
+    }
+  });
+
+  it('RO11 the arrow keys move through the items, Home and End go to the ends, and typing goes to the item that starts with it', async () => {
+    const { user } = await openWith('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(option('No role')));
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(option('Shift lead'));
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(option('Viewer'));
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(option('No role'));
+    await user.keyboard('p');
+    expect(document.activeElement).toBe(option('Planner'));
+  });
+
+  it('RO11 Enter chooses the focused item, closes the list, returns focus to the trigger and shows the choice', async () => {
+    const { user, onChange } = await openWith('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(option('No role')));
+
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+
+    expect(onChange).toHaveBeenCalledWith('role-planner');
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger()));
+    expect(shown()).toBe('Planner');
+  });
+
+  it('RO11 a click on an item chooses it, and No role chooses nothing', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<StartFrom onChange={onChange} initial="role-viewer" />);
+
+    await user.click(trigger());
+    await user.click(await screen.findByRole('option', { name: 'No role' }));
+
+    expect(onChange).toHaveBeenCalledWith('');
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(shown()).toBe('No role');
+  });
+
+  it("RO11 Escape closes the list without choosing, returns focus to the trigger and goes no further, so a screen's Escape stack waits", async () => {
+    const user = userEvent.setup();
+    const formEscapes = vi.fn();
+    const onChange = vi.fn();
+    render(
+      <StartFrom
+        onChange={onChange}
+        onFormKey={(event) => event.key === 'Escape' && formEscapes()}
+      />,
+    );
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await screen.findByRole('listbox');
+    await waitFor(() => expect(document.activeElement).toBe(option('No role')));
+
+    await user.keyboard('{ArrowDown}{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger()));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(formEscapes).not.toHaveBeenCalled();
+  });
+
+  it('RO11 a press outside closes the list without choosing', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<StartFrom onChange={onChange} />);
+
+    await user.click(trigger());
+    await screen.findByRole('listbox');
+    await user.click(document.body);
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('RO11 the list renders in the body, outside the form that holds its trigger', async () => {
+    const { listbox } = await openWith('{Enter}');
+
+    expect(screen.getByTestId('form').contains(listbox)).toBe(false);
+  });
+
+  it('RO11 a group is named by its label, and a separator is no option', async () => {
+    const user = userEvent.setup();
+    render(
+      <Select defaultValue="cnc-1">
+        <SelectTrigger aria-label="Machine">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            <SelectLabel>Turning</SelectLabel>
+            <SelectItem value="cnc-1">CNC 1</SelectItem>
+          </SelectGroup>
+          <SelectSeparator />
+          <SelectItem value="mill-1">Mill 1</SelectItem>
+        </SelectContent>
+      </Select>,
+    );
+
+    await user.click(screen.getByRole('combobox', { name: 'Machine' }));
+
+    const group = await screen.findByRole('group', { name: 'Turning' });
+    expect(group.getAttribute('data-slot')).toBe('select-group');
+    expect(within(group).getByRole('option', { name: 'CNC 1' })).toBeDefined();
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+  });
+
+  it('RO11 a value without value children shows the chosen item', () => {
+    render(
+      <Select defaultValue="mill-1" items={[{ value: 'mill-1', label: 'Mill 1' }]}>
+        <SelectTrigger aria-label="Machine">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="mill-1">Mill 1</SelectItem>
+        </SelectContent>
+      </Select>,
+    );
+
+    expect(
+      screen.getByRole('combobox', { name: 'Machine' }).querySelector('[data-slot="select-value"]')
+        ?.textContent,
+    ).toBe('Mill 1');
+  });
+});
