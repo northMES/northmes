@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SidebarMenuButton, SidebarProvider } from '../../../src/ui/primitives/sidebar.tsx';
 import {
   Tooltip,
   TooltipContent,
@@ -35,7 +36,7 @@ function Cell({ onKeyDown }: { onKeyDown?: (event: React.KeyboardEvent) => void 
         >
           1003.20
         </TooltipTrigger>
-        <TooltipContent role="tooltip" side="bottom" align="start" className="max-w-none">
+        <TooltipContent role="tooltip" side="bottom" align="start" className="caller">
           <span>Late by 2 h</span>
         </TooltipContent>
       </Tooltip>
@@ -147,7 +148,7 @@ describe('Tooltip', () => {
     expect(screen.queryByText('Late by 2 h')).toBeNull();
   });
 
-  it('#884 the open tooltip sits in the body, outside the row its trigger is in, with its slot, side, alignment and classes', async () => {
+  it("#884 the open tooltip sits in the body, outside the row its trigger is in, with its slot, side, alignment and the caller's class", async () => {
     render(<Cell />);
     act(() => screen.getByRole('link').focus());
 
@@ -157,23 +158,214 @@ describe('Tooltip', () => {
     expect(tooltip.getAttribute('data-slot')).toBe('tooltip-content');
     expect(tooltip.getAttribute('data-side')).toBe('bottom');
     expect(tooltip.getAttribute('data-align')).toBe('start');
-    expect(tooltip.className.split(' ').at(-1)).toBe('max-w-none');
+    expect(tooltip.className.split(' ').at(-1)).toBe('caller');
   });
 
   it("E04-S02 a hidden tooltip never shows, as the sidebar's while it is expanded", async () => {
     const user = userEvent.setup();
+    const hiddenChange = vi.fn();
     render(
-      <Tooltip>
-        <TooltipTrigger>Orders</TooltipTrigger>
-        <TooltipContent hidden>Orders</TooltipContent>
-      </Tooltip>,
+      <>
+        <Tooltip delay={0} onOpenChange={hiddenChange}>
+          <TooltipTrigger>Orders</TooltipTrigger>
+          <TooltipContent hidden>Orders hint</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger>Plants</TooltipTrigger>
+          <TooltipContent>Plants hint</TooltipContent>
+        </Tooltip>
+      </>,
     );
 
     await user.tab();
     await user.hover(screen.getByRole('button', { name: 'Orders' }));
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await user.tab();
 
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Plants hint');
+    expect(screen.queryByText('Orders hint')).toBeNull();
+    expect(hiddenChange).not.toHaveBeenCalledWith(true);
+  });
+
+  it('E04-S02 an open tooltip closes when its content turns hidden, and stays closed when it shows again', async () => {
+    const onOpenChange = vi.fn();
+    function Collapsing() {
+      const [hidden, setHidden] = useState(false);
+      return (
+        <>
+          <Tooltip onOpenChange={onOpenChange}>
+            <TooltipTrigger>Orders</TooltipTrigger>
+            <TooltipContent hidden={hidden}>Orders hint</TooltipContent>
+          </Tooltip>
+          <button type="button" onClick={() => setHidden((value) => !value)}>
+            Toggle
+          </button>
+        </>
+      );
+    }
+    render(<Collapsing />);
+    act(() => screen.getByRole('button', { name: 'Orders' }).focus());
+    await screen.findByRole('tooltip');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle' }));
+
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle' }));
+    await act(async () => {});
     expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('E04-S01 a closed tooltip that never opened puts no tooltip element in the body, so a board of blocks costs nothing until one opens', async () => {
+    render(<Cell />);
+
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+    expect(document.body.querySelector('[popover]')).toBeNull();
+
+    act(() => screen.getByRole('link').focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Late by 2 h');
+  });
+
+  it("E04-S01 the trigger keeps a description its caller gives the trigger itself, as the sidebar's menu button passes it", async () => {
+    render(
+      <>
+        <Tooltip>
+          <TooltipTrigger aria-describedby="hint" aria-labelledby="name">
+            Orders
+          </TooltipTrigger>
+          <TooltipContent>Open the orders</TooltipContent>
+        </Tooltip>
+        <SidebarProvider defaultOpen={false}>
+          <SidebarMenuButton tooltip="Plants" aria-describedby="plants-hint">
+            Plants
+          </SidebarMenuButton>
+        </SidebarProvider>
+        <span id="hint">Hint</span>
+        <span id="name">Orders</span>
+        <span id="plants-hint">Plants hint</span>
+      </>,
+    );
+
+    const orders = screen.getByRole('button', { name: 'Orders' });
+    expect(orders.getAttribute('aria-describedby')).toBe('hint');
+    expect(orders.getAttribute('aria-labelledby')).toBe('name');
+    const plants = screen.getByRole('button', { name: 'Plants' });
+    expect(plants.getAttribute('aria-describedby')).toBe('plants-hint');
+
+    act(() => plants.focus());
+    await screen.findByRole('tooltip');
+    expect(plants.getAttribute('aria-describedby')).toBe('plants-hint');
+  });
+
+  it("E04-S01 a controlled tooltip that its caller closes keeps its content until the close's exit ends", async () => {
+    const contentAtComplete: boolean[] = [];
+    const onOpenChangeComplete = vi.fn((open: boolean) => {
+      if (!open) contentAtComplete.push(screen.queryByText('Open the orders') !== null);
+    });
+    function Controlled({ open }: { open: boolean }) {
+      return (
+        <Tooltip open={open} onOpenChangeComplete={onOpenChangeComplete}>
+          <TooltipTrigger>Orders</TooltipTrigger>
+          <TooltipContent>Open the orders</TooltipContent>
+        </Tooltip>
+      );
+    }
+    const { rerender } = render(<Controlled open={false} />);
+    rerender(<Controlled open />);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Open the orders');
+
+    rerender(<Controlled open={false} />);
+
+    await waitFor(() => expect(onOpenChangeComplete).toHaveBeenLastCalledWith(false));
+    expect(contentAtComplete).toEqual([true]);
+    await waitFor(() => expect(screen.queryByText('Open the orders')).toBeNull());
+  });
+
+  it('E04-S01 one keyboard focus opens the tooltip with one open change', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <Tooltip onOpenChange={onOpenChange}>
+        <TooltipTrigger>Orders</TooltipTrigger>
+        <TooltipContent>Open the orders</TooltipContent>
+      </Tooltip>,
+    );
+
+    await user.tab();
+    await screen.findByRole('tooltip');
+    await act(async () => {});
+
+    expect(onOpenChange.mock.calls).toEqual([[true]]);
+  });
+
+  it('E04-S01 after Escape closes the tooltip, focus that reaches the trigger again opens nothing until the pointer leaves the trigger, as with Base UI', async () => {
+    const user = userEvent.setup();
+    render(<Cell />);
+    const cell = screen.getByRole('link');
+    act(() => cell.focus());
+    await screen.findByRole('tooltip');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+    fireEvent.focus(cell);
+    await act(async () => {});
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    fireEvent.mouseLeave(cell);
+    fireEvent.pointerLeave(cell);
+    fireEvent.focus(cell);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Late by 2 h');
+  });
+
+  it('E04-S01 after a press on the trigger closes the tooltip, focus returned to the trigger (as a menu returns it) opens nothing until the pointer leaves, as with Base UI', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Tooltip delay={0}>
+          <TooltipTrigger>Plan</TooltipTrigger>
+          <TooltipContent>Planning</TooltipContent>
+        </Tooltip>
+        <button type="button">Menu item</button>
+      </>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Plan' });
+    await user.hover(trigger);
+    await screen.findByRole('tooltip');
+    act(() => screen.getByRole('button', { name: 'Menu item' }).focus());
+
+    fireEvent.click(trigger);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    act(() => trigger.focus());
+    await act(async () => {});
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    act(() => screen.getByRole('button', { name: 'Menu item' }).focus());
+    await user.unhover(trigger);
+    act(() => trigger.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Planning');
+  });
+
+  it('E04-S01 a trigger that kept focus while the window lost it opens nothing when the window comes back, as with Base UI', async () => {
+    const user = userEvent.setup();
+    render(<Cell />);
+    const cell = screen.getByRole('link');
+    act(() => cell.focus());
+    await screen.findByRole('tooltip');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    fireEvent.mouseLeave(cell);
+    fireEvent.pointerLeave(cell);
+
+    fireEvent.blur(cell);
+    fireEvent.blur(window);
+    fireEvent.focus(cell);
+    await act(async () => {});
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    fireEvent.mouseLeave(cell);
+    fireEvent.pointerLeave(cell);
+    fireEvent.focus(cell);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Late by 2 h');
   });
 
   it("E04-S01 a provider's delay opens its tooltips on hover without the default wait", async () => {
