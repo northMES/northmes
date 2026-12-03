@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '../../../src/ui/primitives/select.tsx';
 import { Sheet, SheetContent, SheetTitle } from '../../../src/ui/primitives/sheet.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../../src/ui/primitives/tooltip.tsx';
 
 afterEach(cleanup);
 
@@ -97,6 +98,47 @@ function pressAsABrowserDoes(target: HTMLElement) {
     if (unprevented) fireEvent.mouseUp(target, { button: 0 });
     fireEvent.click(target, { button: 0, detail: 1 });
   });
+}
+
+type FocusTarget = React.ComponentProps<typeof AlertDialogContent>['finalFocus'];
+
+// Block Anna Berg, opened from its trigger, with a reason field before Cancel and a tooltip's
+// trigger, and the given focus targets.
+function Block({
+  initialFocus,
+  finalFocus,
+  onOpenChange,
+}: {
+  initialFocus?: FocusTarget;
+  finalFocus?: FocusTarget;
+  onOpenChange?: OpenChange;
+}) {
+  return (
+    <AlertDialog onOpenChange={onOpenChange}>
+      <AlertDialogTrigger render={<Button>Block</Button>} />
+      <AlertDialogContent initialFocus={initialFocus} finalFocus={finalFocus}>
+        <AlertDialogTitle>Block Anna Berg?</AlertDialogTitle>
+        <label>
+          Reason
+          <textarea />
+        </label>
+        <Tooltip>
+          <TooltipTrigger>Blocked users</TooltipTrigger>
+          <TooltipContent>Blocked users cannot sign in</TooltipContent>
+        </Tooltip>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+async function openBlock(props: React.ComponentProps<typeof Block> = {}) {
+  const user = userEvent.setup();
+  render(<Block {...props} />);
+  const block = screen.getByRole('button', { name: 'Block' });
+  await user.click(block);
+  const content = await alertDialog('Block Anna Berg?');
+  return { user, content, block };
 }
 
 describe('AlertDialog', () => {
@@ -395,5 +437,86 @@ describe('AlertDialog', () => {
 
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
     expect(content.contains(document.activeElement)).toBe(true);
+  });
+
+  it.each([
+    ['null', () => null],
+    ['true', () => true as const],
+    ['nothing', () => undefined],
+  ])(
+    'E04-S02 initialFocus as a function that answers %s puts focus on the first control in the dialog, as with Base UI',
+    async (_answer, initialFocus) => {
+      await openBlock({ initialFocus });
+
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Reason' })),
+      );
+    },
+  );
+
+  it.each([
+    ['null', () => null],
+    ['true', () => true as const],
+  ])(
+    'E04-S02 finalFocus as a function that answers %s returns focus to the trigger',
+    async (_answer, finalFocus) => {
+      const { user, content, block } = await openBlock({ finalFocus });
+      await waitFor(() => expect(content.contains(document.activeElement)).toBe(true));
+
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(document.activeElement).toBe(block));
+    },
+  );
+
+  it('E04-S02 finalFocus as a function that answers nothing moves focus nowhere after closing, as Base UI did', async () => {
+    const { user, content, block } = await openBlock({ finalFocus: () => undefined });
+    await waitFor(() => expect(content.contains(document.activeElement)).toBe(true));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).not.toBe(block);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('E04-S02 Escape that closes the alert dialog goes no further, so the screen around it hears none', async () => {
+    const screenEscapes = vi.fn();
+    const onOpenChange = vi.fn<OpenChange>();
+    const user = userEvent.setup();
+    render(
+      // biome-ignore lint/a11y/noStaticElementInteractions: the screen's key handler around the dialog.
+      <div onKeyDown={(event) => event.key === 'Escape' && screenEscapes()}>
+        <Block onOpenChange={onOpenChange} />
+      </div>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Block' }));
+    const content = await alertDialog('Block Anna Berg?');
+    await waitFor(() => expect(content.contains(document.activeElement)).toBe(true));
+
+    await user.keyboard('{Escape}');
+
+    expect(onOpenChange).toHaveBeenLastCalledWith(
+      false,
+      expect.objectContaining({ reason: 'escape-key' }),
+    );
+    expect(screenEscapes).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 Escape while a tooltip the pointer opened in the alert dialog shows closes the tooltip and leaves the dialog open', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    const { user, content } = await openBlock({ onOpenChange });
+    onOpenChange.mockClear();
+    await user.hover(within(content).getByRole('button', { name: 'Blocked users' }));
+    await screen.findByRole('tooltip');
+    act(() => within(content).getByRole('textbox', { name: 'Reason' }).focus());
+    expect(screen.getByRole('tooltip')).toBeDefined();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog', { name: 'Block Anna Berg?' })).toBe(content);
   });
 });
