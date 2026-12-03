@@ -17,6 +17,7 @@ import {
   AlertDialogTrigger,
 } from '../../../src/ui/primitives/alert-dialog.tsx';
 import { Button } from '../../../src/ui/primitives/button.tsx';
+import { Sheet, SheetContent, SheetTitle } from '../../../src/ui/primitives/sheet.tsx';
 
 afterEach(cleanup);
 
@@ -321,5 +322,43 @@ describe('AlertDialog', () => {
     expect((await alertDialog('Archive equipment group?')).getAttribute('aria-describedby')).toBe(
       'lead details',
     );
+  });
+  it('E04-S02 an alert dialog opened from a sheet takes focus, and Escape closes only it, with focus back on its trigger in the sheet', async () => {
+    const user = userEvent.setup();
+    const onSheetOpenChange = vi.fn();
+    render(
+      <Sheet open onOpenChange={onSheetOpenChange}>
+        <SheetContent>
+          <SheetTitle>My draft, 1 change</SheetTitle>
+          <AlertDialog>
+            <AlertDialogTrigger render={<Button variant="outline">Discard draft</Button>} />
+            <AlertDialogContent>
+              <AlertDialogTitle>Discard all 1 change?</AlertDialogTitle>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction>Discard 1 change</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </SheetContent>
+      </Sheet>,
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'My draft, 1 change' });
+    const discard = within(sheet).getByRole('button', { name: 'Discard draft' });
+
+    await user.click(discard);
+    const content = await alertDialog('Discard all 1 change?');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(content).getByRole('button', { name: 'Cancel' })),
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(
+      within(content).getByRole('button', { name: 'Discard 1 change' }),
+    );
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(discard));
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
   });
 });
