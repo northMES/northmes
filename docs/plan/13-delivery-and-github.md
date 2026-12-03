@@ -386,7 +386,7 @@ Page: planning/planning-38-board.dc.html (variations page first: yes)
 - Keyboard and focus frames
 
 ## Build notes needed
-shadcn components by name, tokens, keyboard and focus order, ARIA roles, names and announcements, slot ids, final English copy, WCAG 2.2 criteria by number
+NorthMES primitives and components by name, tokens, keyboard and focus order, ARIA roles, names and announcements, slot ids, final English copy, WCAG 2.2 criteria by number
 
 ## References
 docs/adr/0021-accessibility-target-wcag-2-2-aa.md, docs/adr/0030-a-planning-board-built-in-house.md; earlier pages: shell/shell-12-navigation.dc.html
