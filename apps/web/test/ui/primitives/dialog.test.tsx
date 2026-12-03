@@ -460,4 +460,60 @@ describe('Dialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Combine into a run' })).toBe(content);
   });
+  it('E04-S02 a dialog a menu item opens keeps focus on its initial focus once the menu has closed', async () => {
+    function Board() {
+      const [open, setOpen] = useState(false);
+      const toDialog = useRef(false);
+      return (
+        <>
+          <DropdownMenu>
+            <DropdownMenuTrigger>Actions for 1003.10</DropdownMenuTrigger>
+            <DropdownMenuContent
+              aria-label="Actions for 1003.10"
+              finalFocus={() => (toDialog.current ? false : true)}
+            >
+              <DropdownMenuItem
+                onClick={() => {
+                  toDialog.current = true;
+                  setOpen(true);
+                }}
+              >
+                Move
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent
+              data-move-dialog
+              initialFocus={() =>
+                document.querySelector<HTMLElement>('[data-move-dialog] input:checked')
+              }
+            >
+              <DialogTitle>Move 1003.10</DialogTitle>
+              <label>
+                <input type="radio" name="machine" />
+                CNC 1
+              </label>
+              <label>
+                <input type="radio" name="machine" defaultChecked />
+                CNC 2
+              </label>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Board />);
+    await user.click(screen.getByRole('button', { name: 'Actions for 1003.10' }));
+    await screen.findByRole('menu', { name: 'Actions for 1003.10' });
+
+    await user.click(screen.getByRole('menuitem', { name: 'Move' }));
+
+    const content = await dialog('Move 1003.10');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(content).getByRole('radio', { name: 'CNC 2' })),
+    );
+  });
 });
