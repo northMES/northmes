@@ -21,6 +21,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../../../src/ui/primitives/dropdown-menu.tsx';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../../src/ui/primitives/select.tsx';
 
 afterEach(cleanup);
 
@@ -515,5 +522,67 @@ describe('Dialog', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(within(content).getByRole('radio', { name: 'CNC 2' })),
     );
+  });
+  it('E04-S02 Tab from a menu inside the dialog closes the menu and keeps focus in the dialog', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(
+      <>
+        <button type="button">Page</button>
+        <Dialog open onOpenChange={onOpenChange}>
+          <DialogContent showCloseButton={false}>
+            <DialogTitle>Combine into a run</DialogTitle>
+            <button type="button">Combine</button>
+            <DropdownMenu>
+              <DropdownMenuTrigger>Order</DropdownMenuTrigger>
+              <DropdownMenuContent aria-label="Order">
+                <DropdownMenuItem>Earliest first</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </DialogContent>
+        </Dialog>
+      </>,
+    );
+    const content = await dialog();
+    act(() => within(content).getByRole('button', { name: 'Order' }).focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Earliest first' })),
+    );
+
+    await user.tab();
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(content.contains(document.activeElement)).toBe(true);
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('E04-S02 Tab from a select inside the dialog closes the list and keeps focus in the dialog', async () => {
+    const user = userEvent.setup();
+    render(
+      <Dialog open>
+        <DialogContent showCloseButton={false}>
+          <DialogTitle>Combine into a run</DialogTitle>
+          <button type="button">Combine</button>
+          <Select items={[{ value: 'cnc-1', label: 'CNC 1' }]} defaultValue="cnc-1">
+            <SelectTrigger aria-label="Machine">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="cnc-1">CNC 1</SelectItem>
+            </SelectContent>
+          </Select>
+        </DialogContent>
+      </Dialog>,
+    );
+    const content = await dialog();
+    act(() => within(content).getByRole('combobox', { name: 'Machine' }).focus());
+    await user.keyboard('{Enter}');
+    await screen.findByRole('listbox');
+
+    await user.tab();
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(content.contains(document.activeElement)).toBe(true);
   });
 });
