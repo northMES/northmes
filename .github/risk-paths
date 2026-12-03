@@ -1,8 +1,9 @@
 # The review machinery (ADR 0086): the files that decide how a pull request is judged and merged,
-# and what agent sessions are told and allowed to do. A pull request that changes one of them, or
-# renames a file out of one, is high risk: it merges only after the maintainer approves its head
-# commit. Every other change gets the tier its blast-radius review judges, so this list names only
-# what a session must not be able to loosen by declaring a low tier. Risk / risk gate reads this file from the default branch,
+# and what agent sessions are told and allowed to do; and, since ADR 0094, the web primitives, whose
+# visual change only the maintainer's Argos approval reviews. A pull request that changes one of
+# them, or renames a file out of one, is high risk: it merges only after the maintainer approves its
+# head commit. Every other change gets the tier its blast-radius review judges, so this list names
+# only what a session must not be able to loosen by declaring a low tier. Risk / risk gate reads this file from the default branch,
 # so a pull request cannot change the paths that judge it.
 #
 # The patterns follow CODEOWNERS: a leading slash or a slash inside anchors a pattern at the root, a
@@ -49,3 +50,7 @@
 /CLAUDE.md
 /AGENTS.md
 /skills-lock.json
+
+# The web primitives (ADR 0094): the Argos check is not required (ADR 0077), so a change to a
+# primitive, each swap onto UI SDK among them, waits for the maintainer to approve its visual diff.
+/apps/web/src/ui/primitives/

@@ -12,6 +12,11 @@
       theme-boot plugin in vite.config.ts, because Vite bundles module scripts only.
     -->
     <meta name="color-scheme" content="light dark" />
+    <!--
+      UI SDK adds its CSS as constructed style sheets, which style-src 'self' does not block, only
+      when this tag is here with no nonce; without it UI SDK appends a <style> element (ADR 0094).
+    -->
+    <meta property="csp-nonce" />
     <!-- The dark NorthMES icon, which reads on light and dark browser tabs alike. -->
     <link rel="icon" type="image/svg+xml" href="/src/boot/favicon.svg" />
     <link rel="stylesheet" href="/src/styles/app.css" />

@@ -168,7 +168,7 @@ sequenceDiagram
   participant N as Nest
   participant R as Remotes
   B->>N: GET / (index.html, no-cache, CSP header)
-  B->>B: /assets/browser-check.js (ES2017): CSS.supports checks
+  B->>B: /assets/browser-check.js (ES2017): CSS.supports and showPopover checks
   B->>S: two-step bootstrap: Temporal polyfill if needed, then app
   S->>S: secure context check (crypto.subtle)
   S->>N: GET /api/v1/web/modules?plant={slug} (no-store)
@@ -181,7 +181,7 @@ sequenceDiagram
 ```
 
 1. `index.html` ships a static `main` with an `h1` "Loading NorthMES" and a status line, so a failed boot still leaves a heading and text. A boot error renders as a heading plus text.
-2. `/assets/browser-check.js`, an external ES2017 file, checks `CSS.supports` for `color-mix()` and `@property`. On an unsupported browser it shows a plain page naming the browser and the minimum version, and loads no other script.
+2. `/assets/browser-check.js`, an external ES2017 file, checks `CSS.supports` for `color-mix()` and `@property`, and that `HTMLElement.prototype.showPopover` exists, because UI SDK opens its popups through the Popover API (ADR 0094). On an unsupported browser it shows a plain page naming the browser and the minimum version, and loads no other script.
 3. The shell checks for a secure context. Without one, `crypto.subtle` is missing and the manifest hash check cannot run; the shell says plainly that NorthMES needs HTTPS and reports stage `insecure-context` (see [Failure handling](#failure-handling)).
 4. On a plant route the shell fetches `/api/v1/web/modules?plant=<slug>`; on `/` it fetches the same endpoint without `plant` ([0066](../adr/0066-companies-created-by-the-cli-plant-slugs-unique-per-installation-company-settings-at-settings-and-an-onboarding-wizard-before-a-plant-opens.md)). It registers every listed remote.
 5. It loads all remotes in parallel. The load timeout is 10 s for the planner layout and 30 s for the station layout, with a loading indicator per remote after 2 s.
@@ -461,7 +461,7 @@ stateDiagram-v2
 
 | Failure | What the user sees | Reported as | Test |
 |---|---|---|---|
-| Unsupported browser | Plain page naming the browser and the minimum version | none | `browser-check.js` with `CSS.supports` mocked false renders the message and loads no other script |
+| Unsupported browser | Plain page naming the browser and the minimum version | none | `browser-check.js` with `CSS.supports` mocked false, or with no `HTMLElement.prototype.showPopover`, renders the message and loads no other script |
 | Plain HTTP | Message that NorthMES needs HTTPS | stage `insecure-context` | Playwright on an HTTP origin |
 | Remote files missing, manifest 404, hash mismatch | "(unavailable)" menu entry at its usual position, placeholder route with title "Production start unavailable · Plant A · NorthMES" and one focused `h1` showing stage and code | stage `manifest`; server log `web.asset_missing` | Degraded-path specs: one module's files missing, one wrong manifest hash; sidebar order equals a run with all remotes present |
 | Slow remote | Per-remote loading indicator after 2 s; retry with a new request; placeholder only after the timeout (10 s planner, 30 s station) | stage `manifest` or `entry` on final failure | production-start delayed 12 s: no placeholder at 10 s on the station mount |
@@ -823,11 +823,11 @@ Approved pages live in area folders in `docs/design/project/`. `ui/` holds the s
 
 | Browser | Minimum version |
 |---|---|
-| Chrome and Edge | 111 |
+| Chrome and Edge | 114 |
 | Firefox | 128 |
-| Safari | 16.4 |
+| Safari | 17 |
 
-The floor is declared in `@northmes/web-build`, which sets `build.target` explicitly for the shell and every remote ([0019](../adr/0019-web-shell-with-react-module-federation-remotes.md)). `/assets/browser-check.js` shows a plain page on anything older. Chrome and Edge 109 are the last versions on Windows 7 and 8.1, so those systems cannot run NorthMES. Every browser needs HTTPS with a certificate it trusts, because the manifest hash check uses `crypto.subtle`, which exists only in a secure context ([0044](../adr/0044-on-prem-deployment-with-docker-compose-and-mandatory-tls.md)). Stations use a persistent browser profile, never Edge kiosk mode (InPrivate). Pilot IT reports the OS and browser versions on station and planner PCs before go-live. Automated tests run on Chromium; the manual screen reader pass uses NVDA with Chrome or Edge on Windows.
+The floor is declared in `@northmes/web-build`, which sets `build.target` explicitly for the shell and every remote ([0019](../adr/0019-web-shell-with-react-module-federation-remotes.md)). Chrome and Edge 114 and Safari 17 are the first versions with the Popover API, which UI SDK opens its popups with (ADR 0094). `/assets/browser-check.js` shows a plain page on anything older. Chrome and Edge 109 are the last versions on Windows 7 and 8.1, so those systems cannot run NorthMES. Every browser needs HTTPS with a certificate it trusts, because the manifest hash check uses `crypto.subtle`, which exists only in a secure context ([0044](../adr/0044-on-prem-deployment-with-docker-compose-and-mandatory-tls.md)). Stations use a persistent browser profile, never Edge kiosk mode (InPrivate). Pilot IT reports the OS and browser versions on station and planner PCs before go-live. Automated tests run on Chromium; the manual screen reader pass uses NVDA with Chrome or Edge on Windows.
 
 ## Node-and-edge screens with React Flow (later)
 
