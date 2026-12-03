@@ -124,10 +124,11 @@ describe('Sheet', () => {
     expect(trigger().getAttribute('aria-haspopup')).toBe('dialog');
   });
 
-  it("E04-S02 the content keeps its data-slot, its side and the caller's class, and its parts keep theirs", async () => {
+  it("E04-S02 the content has UI SDK's dialog slot, keeps its side and the caller's class, and its parts keep theirs", async () => {
     const { content } = await openFilters();
 
-    expect(content.dataset.slot).toBe('sheet-content');
+    // UI SDK keeps focus in the dialog it finds by its own slot.
+    expect(content.dataset.slot).toBe('dialog-content');
     expect(content.dataset.side).toBe('bottom');
     expect(content.classList.contains('caller')).toBe(true);
     for (const slot of ['sheet-header', 'sheet-title', 'sheet-description', 'sheet-footer']) {
