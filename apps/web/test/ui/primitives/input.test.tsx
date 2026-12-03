@@ -166,4 +166,23 @@ describe('Input', () => {
 
     expect(ref.current).toBe(screen.getByRole('textbox', { name: 'Quantity' }));
   });
+
+  it('E04-S01 an input named by aria-label alone gets no id, so it cannot clash with a label elsewhere', () => {
+    render(<Input aria-label="Quantity" />);
+
+    expect(screen.getByRole('textbox', { name: 'Quantity' }).hasAttribute('id')).toBe(false);
+  });
+
+  it('E04-S01 a value or defaultValue of null, as untyped data can hand over, shows an empty field and not the word null', () => {
+    const empty = null as unknown as string;
+    render(
+      <>
+        <Input aria-label="Note" value={empty} onChange={() => undefined} />
+        <Input aria-label="Remark" defaultValue={empty} />
+      </>,
+    );
+
+    expect((screen.getByRole('textbox', { name: 'Note' }) as HTMLInputElement).value).toBe('');
+    expect((screen.getByRole('textbox', { name: 'Remark' }) as HTMLInputElement).value).toBe('');
+  });
 });
