@@ -91,6 +91,23 @@ function WithTrigger({ onOpenChange }: { onOpenChange?: OpenChange }) {
   );
 }
 
+// A dialog with a menu inside it.
+function WithMenu({ onOpenChange }: { onOpenChange?: OpenChange }) {
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogTitle>Combine into a run</DialogTitle>
+        <DropdownMenu>
+          <DropdownMenuTrigger>Order</DropdownMenuTrigger>
+          <DropdownMenuContent aria-label="Order">
+            <DropdownMenuItem>Earliest first</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 const dialog = (name = 'Combine into a run') => screen.findByRole('dialog', { name });
 // The footer's Close comes first in the page, then the corner's.
 const closeButtons = (content: HTMLElement) =>
@@ -334,19 +351,30 @@ describe('Dialog', () => {
     await waitFor(() => expect(scrollLocked()).toBe(false));
   });
 
-  it('E04-S02 the trigger opens the dialog, rendered as its render element, and Escape returns focus to it', async () => {
+  it('E04-S02 the trigger, rendered as its render element, says it opens a dialog and opens it with the trigger-press reason', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn<OpenChange>();
     render(<WithTrigger onOpenChange={onOpenChange} />);
     const trigger = screen.getByRole('button', { name: 'Reset password' });
+    expect(trigger.dataset.slot).toBe('button');
     expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
 
     await user.click(trigger);
+
     await dialog('Temporary password');
     expect(onOpenChange).toHaveBeenLastCalledWith(
       true,
       expect.objectContaining({ reason: 'trigger-press' }),
     );
+  });
+
+  it('E04-S02 Escape closes a dialog its trigger opened and returns focus to the trigger', async () => {
+    const user = userEvent.setup();
+    render(<WithTrigger />);
+    const trigger = screen.getByRole('button', { name: 'Reset password' });
+    await user.click(trigger);
+    await dialog('Temporary password');
+
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -434,39 +462,37 @@ describe('Dialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(line));
   });
 
-  it('E04-S02 a menu inside the dialog closes alone on Escape and on a press on the overlay', async () => {
+  it('E04-S02 Escape while a menu inside the dialog is open closes only the menu', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn<OpenChange>();
-    render(
-      <Dialog open onOpenChange={onOpenChange}>
-        <DialogContent>
-          <DialogTitle>Combine into a run</DialogTitle>
-          <DropdownMenu>
-            <DropdownMenuTrigger>Order</DropdownMenuTrigger>
-            <DropdownMenuContent aria-label="Order">
-              <DropdownMenuItem>Earliest first</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </DialogContent>
-      </Dialog>,
-    );
+    render(<WithMenu onOpenChange={onOpenChange} />);
     const content = await dialog();
-    const trigger = within(content).getByRole('button', { name: 'Order' });
-
-    act(() => trigger.focus());
+    act(() => within(content).getByRole('button', { name: 'Order' }).focus());
     await user.keyboard('{Enter}');
     await screen.findByRole('menu', { name: 'Order' });
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    expect(onOpenChange).not.toHaveBeenCalled();
 
-    await user.click(trigger);
-    await screen.findByRole('menu', { name: 'Order' });
-    pressAsABrowserDoes(overlay() as HTMLElement);
+    await user.keyboard('{Escape}');
+
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Combine into a run' })).toBe(content);
   });
+
+  it('E04-S02 a press on the overlay while a menu inside the dialog is open closes only the menu', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(<WithMenu onOpenChange={onOpenChange} />);
+    const content = await dialog();
+    await user.click(within(content).getByRole('button', { name: 'Order' }));
+    await screen.findByRole('menu', { name: 'Order' });
+
+    pressAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Combine into a run' })).toBe(content);
+  });
+
   it('E04-S02 a dialog a menu item opens keeps focus on its initial focus once the menu has closed', async () => {
     function Board() {
       const [open, setOpen] = useState(false);
@@ -523,6 +549,7 @@ describe('Dialog', () => {
       expect(document.activeElement).toBe(within(content).getByRole('radio', { name: 'CNC 2' })),
     );
   });
+
   it('E04-S02 Tab from a menu inside the dialog closes the menu and keeps focus in the dialog', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn<OpenChange>();
