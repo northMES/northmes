@@ -297,6 +297,39 @@ describe('Combobox', () => {
     expect(names(screen.getByRole('listbox'))).toEqual(['Shift lead']);
   });
 
+  it('AS3 typing filters by the labels of the latest itemToStringLabel when the caller passes a new one on each render', async () => {
+    const user = userEvent.setup();
+    function Picker({ names: labels }: { names: Record<string, string> }) {
+      return (
+        <Combobox
+          items={['role-operator', 'role-planner']}
+          itemToStringLabel={(id: string) => labels[id] ?? ''}
+        >
+          <ComboboxInput id="role" aria-label="Role" />
+          <ComboboxContent>
+            <ComboboxList>
+              {(id: string) => (
+                <ComboboxItem key={id} value={id}>
+                  <span data-role-name>{labels[id]}</span>
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+      );
+    }
+    const { rerender } = render(
+      <Picker names={{ 'role-operator': 'Operator', 'role-planner': 'Planner' }} />,
+    );
+    rerender(<Picker names={{ 'role-operator': 'Bediener', 'role-planner': 'Planer' }} />);
+
+    await user.click(input());
+    await user.keyboard('bed');
+
+    const listbox = await screen.findByRole('listbox');
+    await waitFor(() => expect(names(listbox)).toEqual(['Bediener']));
+  });
+
   it("AS3 Escape on a closed combobox reaches the screen around it, such as a dialog's Escape", async () => {
     const user = userEvent.setup();
     const formEscapes = vi.fn();
