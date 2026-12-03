@@ -151,6 +151,23 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await expect(page.getByText('Changes not saved')).toHaveCount(0);
       await expectNoViolations(page, 'dialog');
     });
+
+    await test.step('popover: a cluster on the planning board at the widest zoom', async () => {
+      // At 0.15 px an hour a 24 px target spans almost a week, so job orders of fixture G1 that
+      // run on one machine in the same week share a cluster.
+      await open(page, `${planningLinks.board({ plant }).href}?zoom=0.15&from=2026-11-02`);
+      const board = page.getByRole('grid', { name: /board/ });
+      await expect(board).not.toHaveAttribute('aria-busy', 'true');
+      const cluster = board.locator('[role="gridcell"][aria-haspopup="dialog"]').first();
+      await cluster.focus();
+      await page.keyboard.press('Enter');
+      await expect(cluster).toHaveAttribute('aria-expanded', 'true');
+      const popover = page.getByRole('dialog');
+      await expect(popover).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(popover).toHaveCount(0);
+      await expectNoViolations(page, 'popover');
+    });
   } finally {
     await context.close();
   }
