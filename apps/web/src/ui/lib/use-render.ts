@@ -30,8 +30,9 @@ function isEventHandler(key: string, value: unknown): boolean {
 /**
  * Merges sets of props, left to right, as Base UI's `mergeProps` does: the rightmost set wins a
  * plain prop; class names join with the rightmost set's classes first; styles merge with the
- * rightmost values winning; event handlers of every set run, the rightmost first. `ref` is not
- * merged.
+ * rightmost values winning, and an empty or missing class name or style keeps the earlier one;
+ * event handlers of every set run, the rightmost first, and a null handler counts as none. `ref` is
+ * not merged.
  */
 export function mergeProps<ElementType extends React.ElementType = 'div'>(
   ...sets: ReadonlyArray<Partial<React.ComponentPropsWithRef<ElementType>> | undefined>
@@ -42,12 +43,10 @@ export function mergeProps<ElementType extends React.ElementType = 'div'>(
     for (const [key, value] of Object.entries(set as Props)) {
       const previous = merged[key];
       if (key === 'className') {
-        merged[key] = value && previous ? `${value} ${previous}` : (value ?? previous);
+        merged[key] = value && previous ? `${value} ${previous}` : value || previous;
       } else if (key === 'style') {
         merged[key] =
-          previous && value
-            ? { ...(previous as object), ...(value as object) }
-            : (value ?? previous);
+          previous && value ? { ...(previous as object), ...(value as object) } : value || previous;
       } else if (isEventHandler(key, value)) {
         merged[key] = chain(previous as Handler | undefined, value as Handler | undefined);
       } else {
@@ -59,8 +58,8 @@ export function mergeProps<ElementType extends React.ElementType = 'div'>(
 }
 
 function chain(left: Handler | undefined, right: Handler | undefined): Handler | undefined {
-  if (right === undefined) return left;
-  if (left === undefined) return right;
+  if (right == null) return left;
+  if (left == null) return right;
   return (...args) => {
     const result = right(...args);
     left(...args);
@@ -118,6 +117,11 @@ export interface UseRenderParameters<State extends Props> {
  * Renders a part: the default tag, or the caller's `render` element or function, with the part's
  * props and its state as data attributes (a prop of the same name wins over the state). The ref in
  * the props and the render element's own ref both get the node. A default `button` is type button.
+ *
+ * Base UI's useRender and mergeProps do more than this, and none of it is here: the
+ * `preventBaseUIHandler` event method, a `ref` parameter apart from the props, the `enabled`
+ * switch, `stateAttributesMapping`, an array of prop sets or a props getter function in
+ * mergeProps, and the empty `alt` that Base UI gives a default `img`.
  */
 export function useRender<State extends Props = Props>({
   defaultTagName = 'div',
