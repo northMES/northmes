@@ -5,8 +5,9 @@ import type * as React from 'react';
 /**
  * Where focus goes as a dialog, an alert dialog or a sheet opens or closes, in Base UI's terms (ADR
  * 0094): true or nothing for the default, false for nowhere, or a ref or a function that gives the
- * element. A function that gives true, null or nothing leaves the default in place; it cannot give
- * false, which UI SDK takes only as the prop.
+ * element. A function that gives true or null keeps the default. As the dialog opens, a function
+ * that gives nothing keeps the default too; as it closes, nothing moves focus nowhere, as with
+ * Base UI.
  */
 export type FocusTarget =
   | boolean
@@ -15,17 +16,66 @@ export type FocusTarget =
 
 type UiSdkTarget = 'none' | (() => HTMLElement | undefined) | undefined;
 
+const tabbableSelector =
+  'a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]:not([contenteditable="false"])';
+
+// The first element in the content that Tab reaches, one with autofocus first, as Base UI's dialog
+// picked by default, or the content itself when it holds none.
+function firstTabbableIn(content: HTMLElement): HTMLElement {
+  const tabbable = [...content.querySelectorAll<HTMLElement>(tabbableSelector)].filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(':disabled') &&
+      !(element instanceof HTMLInputElement && element.type === 'hidden') &&
+      element.closest('[hidden], [inert]') === null,
+  );
+  return tabbable.find((element) => element.hasAttribute('autofocus')) ?? tabbable[0] ?? content;
+}
+
+function elementOf(target: Exclude<FocusTarget, boolean>): HTMLElement | true | null | undefined {
+  return typeof target === 'function' ? target() : target.current;
+}
+
 /**
- * The same target in UI SDK's terms: undefined keeps the part's default (for an opening dialog the
- * first control, for a closing one the trigger or the element focused before it opened), 'none'
- * leaves focus alone, and a function is read when focus moves.
+ * The opening target in UI SDK's terms: undefined keeps the part's default, the first control;
+ * 'none' leaves focus alone; a function is read when focus moves. UI SDK puts focus on the content
+ * when a function gives nothing, so a ref or a function that gives no element falls back to the
+ * content's first control here.
  */
-export function focusTargetOf(target: FocusTarget | undefined): UiSdkTarget {
+export function initialFocusOf(
+  target: FocusTarget | undefined,
+  content: React.RefObject<HTMLElement | null>,
+): UiSdkTarget {
   if (target === undefined || target === true) return undefined;
   if (target === false) return 'none';
   return () => {
-    const element = typeof target === 'function' ? target() : target.current;
-    return element instanceof HTMLElement ? element : undefined;
+    const element = elementOf(target);
+    if (element instanceof HTMLElement) return element;
+    return content.current === null ? undefined : firstTabbableIn(content.current);
+  };
+}
+
+/**
+ * The closing target in UI SDK's terms: undefined keeps the part's default, the trigger or the
+ * element focused before the dialog opened; 'none' leaves focus alone; a function is read when
+ * focus moves. A function that gives nothing moves focus nowhere, as Base UI did: focus inside the
+ * closing content falls to the body, and focus outside it stays.
+ */
+export function finalFocusOf(
+  target: FocusTarget | undefined,
+  content: React.RefObject<HTMLElement | null>,
+): UiSdkTarget {
+  if (target === undefined || target === true) return undefined;
+  if (target === false) return 'none';
+  return () => {
+    const element = elementOf(target);
+    if (element instanceof HTMLElement) return element;
+    if (element !== undefined || typeof target !== 'function') return undefined;
+    // UI SDK has no "nowhere" a function can give, so it gets the element that has focus once
+    // focus has left the content.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && content.current?.contains(active)) active.blur();
+    return document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
   };
 }
 

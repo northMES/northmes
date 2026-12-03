@@ -10,7 +10,12 @@ import {
 import { cn } from 'cn';
 import { XIcon } from 'lucide-react';
 import type * as React from 'react';
-import { type FocusTarget, focusTargetOf, isConsumedOutsidePress } from '#ui/lib/dialog.ts';
+import {
+  type FocusTarget,
+  finalFocusOf,
+  initialFocusOf,
+  isConsumedOutsidePress,
+} from '#ui/lib/dialog.ts';
 import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
 import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
@@ -140,15 +145,15 @@ function DialogContent({
   ...props
 }: DialogContentProps) {
   // Menus, selects and popovers inside render into the dialog, so its Tab trap hears their keys.
-  const [node, contentRef] = useContainerRef(ref);
+  const [node, contentRef, content] = useContainerRef(ref);
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogContentPart
         data-slot="dialog-content"
         ref={contentRef}
-        initialFocus={focusTargetOf(initialFocus)}
-        finalFocus={focusTargetOf(finalFocus)}
+        initialFocus={initialFocusOf(initialFocus, content)}
+        finalFocus={finalFocusOf(finalFocus, content)}
         className={cn(
           'fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
           className,

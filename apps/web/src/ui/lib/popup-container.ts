@@ -16,22 +16,24 @@ export function usePopupContainer(): HTMLElement {
 }
 
 /**
- * The dialog content's element for `PopupContainer`, set once it mounts, and a ref that also
- * hands the node to the caller's ref.
+ * The dialog content's element for `PopupContainer`, set once it mounts, a ref that also hands the
+ * node to the caller's ref, and the node as a ref object for the content's focus targets.
  */
 export function useContainerRef<T extends HTMLElement>(
   ref: React.Ref<T> | undefined,
-): [T | null, React.RefCallback<T>] {
+): [T | null, React.RefCallback<T>, React.RefObject<T | null>] {
   const [node, setNode] = React.useState<T | null>(null);
+  const current = React.useRef<T | null>(null);
   const latest = React.useRef(ref);
   React.useLayoutEffect(() => {
     latest.current = ref;
   });
   const callback = React.useCallback((element: T | null) => {
+    current.current = element;
     setNode(element);
     const own = latest.current;
     if (typeof own === 'function') own(element);
     else if (own) (own as React.RefObject<T | null>).current = element;
   }, []);
-  return [node, callback];
+  return [node, callback, current];
 }
