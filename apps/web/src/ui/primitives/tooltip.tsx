@@ -8,7 +8,7 @@ import {
 } from '@ui-sdk/react/tooltip';
 import { cn } from 'cn';
 import * as React from 'react';
-import { mergeProps, type RenderProp } from '#ui/lib/use-render.ts';
+import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
 
 // The delay of the tooltips inside a TooltipProvider, as Base UI's provider gave them.
 const ProviderDelay = React.createContext<number | undefined>(undefined);
@@ -132,18 +132,30 @@ function TooltipTrigger({ render, onFocus, onKeyDown, ...props }: TooltipTrigger
         const {
           'aria-describedby': _describedBy,
           'aria-labelledby': _labelledBy,
-          type,
+          type: _type,
           ...own
         } = partProps;
-        if (render === undefined) return <button {...own} type={type as 'button'} />;
-        if (typeof render === 'function') return render(own, {});
-        return React.cloneElement(
-          render,
-          mergeProps(own, render.props as Record<string, unknown>) as Record<string, unknown>,
+        return (
+          <TriggerElement
+            props={render === undefined ? { ...own, type: _type } : own}
+            render={render}
+          />
         );
       }}
     />
   );
+}
+
+// The trigger's element with Base UI's render meaning: the caller's element wins its own props,
+// and UI SDK's ref and the element's ref both get the node.
+function TriggerElement({
+  props,
+  render,
+}: {
+  props: Record<string, unknown>;
+  render?: RenderProp;
+}) {
+  return useRender({ defaultTagName: 'button', props, render });
 }
 
 type TooltipContentProps = React.ComponentProps<'div'> & {
