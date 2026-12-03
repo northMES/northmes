@@ -51,8 +51,10 @@ function reportUncaught(error: unknown) {
   window.dispatchEvent(new ErrorEvent('error', { error, message }));
 }
 
-type ButtonProps = React.ComponentProps<'button'> &
+type ButtonProps = Omit<React.ComponentProps<'button'>, 'onClick'> &
   VariantProps<typeof buttonVariants> & {
+    /** Runs on a click, Enter or Space; the element is the button, or the link it renders as. */
+    onClick?: React.MouseEventHandler<HTMLElement>;
     /**
      * The action is running: the button keeps focus and its name, reports aria-busy and
      * aria-disabled, shows a spinner and ignores activation until the action ends (D1 Q8).
@@ -86,8 +88,7 @@ function Button({
         onClick &&
         ((event: React.MouseEvent<HTMLElement>) => {
           try {
-            // The element is the button, or the link it renders as.
-            onClick(event as React.MouseEvent<HTMLButtonElement>);
+            onClick(event);
           } catch (error) {
             reportUncaught(error);
           }
