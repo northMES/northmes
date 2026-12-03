@@ -591,6 +591,56 @@ describe('DropdownMenu', () => {
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Block 4711' }));
   });
 
+  it('E04-S02 Tab in a menu without a trigger closes it and moves focus to its final focus, or to its anchor when that answers none', async () => {
+    const user = userEvent.setup();
+    function Block({ toOther }: { toOther: boolean }) {
+      const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+      const other = useRef<HTMLButtonElement>(null);
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" ref={setAnchor} onClick={() => setOpen(true)}>
+            Block 4711
+          </button>
+          <button type="button" ref={other}>
+            Block 4712
+          </button>
+          <DropdownMenu open={open} onOpenChange={(next) => setOpen(next)}>
+            <DropdownMenuContent
+              anchor={anchor}
+              aria-label="Actions for 4711"
+              finalFocus={() => (toOther ? other.current : false)}
+            >
+              <DropdownMenuItem>Move</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      );
+    }
+    render(<Block toOther />);
+    act(() => screen.getByRole('button', { name: 'Block 4711' }).focus());
+    await user.keyboard('{Enter}');
+    const menu = await screen.findByRole('menu', { name: 'Actions for 4711' });
+    await waitFor(() => expect(document.activeElement).toBe(menu));
+
+    await user.tab();
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Block 4712' }));
+    cleanup();
+
+    render(<Block toOther={false} />);
+    const block = screen.getByRole('button', { name: 'Block 4711' });
+    act(() => block.focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menu')));
+
+    await user.tab();
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(block);
+  });
+
   it("E04-S02 an error an item's onClick throws reaches the window error event, and the menu stays open", async () => {
     const user = userEvent.setup();
     const failure = new Error('Order 4711 could not be removed');
