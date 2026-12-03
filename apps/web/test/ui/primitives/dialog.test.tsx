@@ -103,7 +103,7 @@ function pressAsABrowserDoes(target: HTMLElement) {
     if (unprevented) fireEvent.mouseDown(target, { button: 0 });
     fireEvent.pointerUp(target, pointer);
     if (unprevented) fireEvent.mouseUp(target, { button: 0 });
-    fireEvent.click(target, { button: 0 });
+    fireEvent.click(target, { button: 0, detail: 1 });
   });
 }
 
