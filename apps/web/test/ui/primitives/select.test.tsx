@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../src/ui/primitives/select.tsx';
+import { Sheet, SheetContent, SheetTitle } from '../../../src/ui/primitives/sheet.tsx';
 
 afterEach(cleanup);
 
@@ -54,7 +55,9 @@ function StartFrom({
         items={roles}
       >
         <SelectTrigger id="start-from" className="w-full" aria-describedby="start-from-hint">
-          <SelectValue>{chosen === undefined ? 'No role' : chosen.label}</SelectValue>
+          <SelectValue>
+            {chosen === undefined ? 'Start empty' : `${chosen.label} (custom)`}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false} align="start">
           {roles.map((role) => (
@@ -71,6 +74,19 @@ function StartFrom({
 
 const trigger = () => screen.getByRole('combobox', { name: 'Start from' });
 const option = (name: string) => screen.getByRole('option', { name });
+// A mouse press as a browser dispatches it: a pointerdown whose default is prevented skips the mouse
+// events, and the click still follows. user-event leaves that click out.
+function pressAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0 };
+  act(() => {
+    const unprevented = fireEvent.pointerDown(target, pointer);
+    if (unprevented) fireEvent.mouseDown(target, { button: 0 });
+    fireEvent.pointerUp(target, pointer);
+    if (unprevented) fireEvent.mouseUp(target, { button: 0 });
+    fireEvent.click(target, { button: 0 });
+  });
+}
+
 const shown = () => trigger().querySelector('[data-slot="select-value"]')?.textContent;
 
 async function openWith(key: string, initial?: string) {
@@ -91,7 +107,7 @@ describe('Select', () => {
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
     expect(trigger().getAttribute('data-slot')).toBe('select-trigger');
     expect(trigger().getAttribute('data-size')).toBe('default');
-    expect(shown()).toBe('Planner');
+    expect(shown()).toBe('Planner (custom)');
   });
 
   it('RO11 a click opens a listbox of the items in order, with the chosen one selected and focused', async () => {
@@ -145,7 +161,7 @@ describe('Select', () => {
     expect(onChange).toHaveBeenCalledWith('role-planner');
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger()));
-    expect(shown()).toBe('Planner');
+    expect(shown()).toBe('Planner (custom)');
   });
 
   it('RO11 a click on an item chooses it, and No role chooses nothing', async () => {
@@ -158,7 +174,7 @@ describe('Select', () => {
 
     expect(onChange).toHaveBeenCalledWith('');
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    expect(shown()).toBe('No role');
+    expect(shown()).toBe('Start empty');
   });
 
   it("RO11 Escape closes the list without choosing, returns focus to the trigger and goes no further, so a screen's Escape stack waits", async () => {
@@ -231,7 +247,7 @@ describe('Select', () => {
 
   it('RO11 a value without value children shows the chosen item', () => {
     render(
-      <Select defaultValue="mill-1" items={[{ value: 'mill-1', label: 'Mill 1' }]}>
+      <Select defaultValue="mill-1" items={[{ value: 'mill-1', label: 'Mill 1, hall B' }]}>
         <SelectTrigger aria-label="Machine">
           <SelectValue />
         </SelectTrigger>
@@ -244,6 +260,93 @@ describe('Select', () => {
     expect(
       screen.getByRole('combobox', { name: 'Machine' }).querySelector('[data-slot="select-value"]')
         ?.textContent,
-    ).toBe('Mill 1');
+    ).toBe('Mill 1, hall B');
+  });
+  it('RO11 Tab from the open list closes it and moves focus to the control after the trigger, Shift+Tab to the control before it', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Before</button>
+        <StartFrom />
+        <button type="button">After</button>
+      </>,
+    );
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(option('No role')));
+
+    await user.tab();
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
+
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(option('No role')));
+
+    await user.tab({ shift: true });
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Before' }));
+  });
+
+  it('RO11 a press on a button outside the open list closes the list and does not press the button', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <>
+        <StartFrom />
+        <button type="button" onClick={onSave}>
+          Save role
+        </button>
+      </>,
+    );
+    await user.click(trigger());
+    await screen.findByRole('listbox');
+
+    pressAsABrowserDoes(screen.getByRole('button', { name: 'Save role' }));
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("RO11 inside a sheet, Escape and a press on the sheet's backdrop close only the list, and Tab stays in the sheet", async () => {
+    const user = userEvent.setup();
+    const onSheetOpenChange = vi.fn();
+    render(
+      <>
+        <button type="button">Page</button>
+        <Sheet open onOpenChange={onSheetOpenChange}>
+          <SheetContent showCloseButton={false}>
+            <SheetTitle>New role</SheetTitle>
+            <StartFrom />
+          </SheetContent>
+        </Sheet>
+      </>,
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'New role' });
+
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(option('No role')));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
+
+    await user.click(trigger());
+    await screen.findByRole('listbox');
+    const backdrop = document.querySelector<HTMLElement>('[data-slot="sheet-overlay"]');
+    expect(backdrop).not.toBeNull();
+    pressAsABrowserDoes(backdrop as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
+
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(option('No role')));
+    await user.tab();
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
   });
 });
