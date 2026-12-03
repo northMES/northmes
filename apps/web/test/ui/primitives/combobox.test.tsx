@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,7 @@ import {
   ComboboxTrigger,
   useComboboxAnchor,
 } from '../../../src/ui/primitives/combobox.tsx';
+import { Sheet, SheetContent, SheetTitle } from '../../../src/ui/primitives/sheet.tsx';
 
 afterEach(cleanup);
 
@@ -128,6 +129,30 @@ const names = (scope: HTMLElement) =>
   within(scope)
     .getAllByRole('option')
     .map((each) => each.querySelector('[data-role-name]')?.textContent);
+
+// A mouse press as a browser dispatches it: a pointerdown whose default is prevented skips the mouse
+// events, and the click still follows. user-event leaves that click out.
+function pressAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0 };
+  act(() => {
+    const unprevented = fireEvent.pointerDown(target, pointer);
+    if (unprevented) fireEvent.mouseDown(target, { button: 0 });
+    fireEvent.pointerUp(target, pointer);
+    if (unprevented) fireEvent.mouseUp(target, { button: 0 });
+    fireEvent.click(target, { button: 0, detail: 1 });
+  });
+}
+
+// A tap as a browser dispatches it: pointerdown and pointerup with the touch pointer type, then the
+// click, which is where UI SDK handles a touch's outside press.
+function tapAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'touch', pointerId: 2, isPrimary: true, button: 0 };
+  act(() => {
+    fireEvent.pointerDown(target, pointer);
+    fireEvent.pointerUp(target, pointer);
+    fireEvent.click(target, { button: 0, detail: 1 });
+  });
+}
 
 describe('Combobox', () => {
   it('disables the input and trigger and hides clear when the combobox is disabled', () => {
@@ -586,4 +611,31 @@ describe('Combobox', () => {
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
     expect(input().value).toBe('Viewer');
   });
+
+  it.each([
+    ['press', pressAsABrowserDoes],
+    ['tap', tapAsABrowserDoes],
+  ])(
+    "AS3 inside a sheet, a %s on the sheet's backdrop closes only the list",
+    async (_kind, press) => {
+      const user = userEvent.setup();
+      const onSheetOpenChange = vi.fn();
+      render(
+        <Sheet open onOpenChange={onSheetOpenChange}>
+          <SheetContent showCloseButton={false}>
+            <SheetTitle>Add role</SheetTitle>
+            <RolePicker />
+          </SheetContent>
+        </Sheet>,
+      );
+      await screen.findByRole('dialog', { name: 'Add role' });
+      await user.click(input());
+      await screen.findByRole('listbox');
+
+      press(document.querySelector('[data-slot="sheet-overlay"]') as HTMLElement);
+
+      await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+      expect(onSheetOpenChange).not.toHaveBeenCalled();
+    },
+  );
 });

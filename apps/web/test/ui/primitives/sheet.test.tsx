@@ -106,6 +106,17 @@ function pressAsABrowserDoes(target: HTMLElement) {
   });
 }
 
+// A tap as a browser dispatches it: pointerdown and pointerup with the touch pointer type, then the
+// click, which is where UI SDK handles a touch's outside press.
+function tapAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'touch', pointerId: 2, isPrimary: true, button: 0 };
+  act(() => {
+    fireEvent.pointerDown(target, pointer);
+    fireEvent.pointerUp(target, pointer);
+    fireEvent.click(target, { button: 0, detail: 1 });
+  });
+}
+
 describe('Sheet', () => {
   it('E04-S02 the trigger opens a modal dialog named by its title and described by its description, in the body', async () => {
     const { content, container } = await openFilters();
@@ -322,6 +333,20 @@ describe('Sheet', () => {
 
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Row 1003.10' })),
+    );
+  });
+
+  it('E04-S02 a tap on the overlay closes the sheet with the outside-press reason', async () => {
+    const onOpenChange = vi.fn<OpenChange>();
+    await openFilters({ onOpenChange });
+
+    tapAsABrowserDoes(overlay() as HTMLElement);
+
+    await waitFor(() =>
+      expect(onOpenChange).toHaveBeenLastCalledWith(
+        false,
+        expect.objectContaining({ reason: 'outside-press' }),
+      ),
     );
   });
 });

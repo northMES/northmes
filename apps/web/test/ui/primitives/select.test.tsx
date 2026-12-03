@@ -122,6 +122,17 @@ async function openWith(key: string, initial?: string) {
   return { user, listbox, onChange };
 }
 
+// A tap as a browser dispatches it: pointerdown and pointerup with the touch pointer type, then the
+// click, which is where UI SDK handles a touch's outside press.
+function tapAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'touch', pointerId: 2, isPrimary: true, button: 0 };
+  act(() => {
+    fireEvent.pointerDown(target, pointer);
+    fireEvent.pointerUp(target, pointer);
+    fireEvent.click(target, { button: 0, detail: 1 });
+  });
+}
+
 describe('Select', () => {
   it('falls back to the value for inherited label keys', () => {
     render(
@@ -424,6 +435,27 @@ describe('Select', () => {
     await user.tab();
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
     expect(sheet.contains(document.activeElement)).toBe(true);
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("RO11 inside a sheet, a tap on the sheet's backdrop closes only the list", async () => {
+    const user = userEvent.setup();
+    const onSheetOpenChange = vi.fn();
+    render(
+      <Sheet open onOpenChange={onSheetOpenChange}>
+        <SheetContent showCloseButton={false}>
+          <SheetTitle>New role</SheetTitle>
+          <StartFrom />
+        </SheetContent>
+      </Sheet>,
+    );
+    await screen.findByRole('dialog', { name: 'New role' });
+    await user.click(trigger());
+    await screen.findByRole('listbox');
+
+    tapAsABrowserDoes(document.querySelector('[data-slot="sheet-overlay"]') as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
     expect(onSheetOpenChange).not.toHaveBeenCalled();
   });
 });
