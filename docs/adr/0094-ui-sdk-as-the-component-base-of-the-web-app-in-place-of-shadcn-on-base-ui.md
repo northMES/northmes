@@ -5,12 +5,12 @@ decision-makers: Krister Johansson
 consulted: Krister Johansson (tried UI SDK and chose it for every page, 2026-12-02)
 informed: NorthMES contributors and coding agents
 release: "1"
-needs-confirmation: "pilot IT (the raised browser floor: Chrome and Edge 114, Safari 17)"
+needs-confirmation: ""
 ---
 
 # UI SDK as the component base of the web app, in place of shadcn on Base UI
 
-> [ADR 0095](0095-current-head-approval-for-every-agent-pull-request.md) keeps primitives protected until pilot IT confirms the browser floor. After the maintainer reviews removal of that protection, use the ordinary approval policy and review Argos changes on each swap.
+> On 2026-12-15 the maintainer adopted these browser minimums for future deployments. There are no existing users to migrate. Under [ADR 0095](0095-current-head-approval-for-every-agent-pull-request.md), swaps follow the ordinary approval policy once the maintainer reviews removal of the temporary path.
 
 ## Context and problem statement
 
@@ -54,7 +54,7 @@ The router, Apollo Client, codegen, TanStack Table v9 and TanStack Virtual, reac
 
 ### Changes to ADR 0019
 
-UI SDK opens popups through the Popover API (`showPopover`, `hidePopover`), which needs Chrome and Edge 114, Firefox 125 and Safari 17. The browser floor of ADR 0019 becomes Chrome and Edge 114, Firefox 128 and Safari 17, and `/assets/browser-check.js` also checks that `HTMLElement.prototype.showPopover` exists. Pilot IT confirms these versions on the station and planner PCs before the first primitive pull request merges.
+UI SDK opens popups through the Popover API (`showPopover`, `hidePopover`), which needs Chrome and Edge 114, Firefox 125 and Safari 17. The browser floor of ADR 0019 becomes Chrome and Edge 114, Firefox 128 and Safari 17, and `/assets/browser-check.js` also checks that `HTMLElement.prototype.showPopover` exists. Pilot IT checks station and planner PCs against these minimums before go-live.
 
 ### Changes to ADR 0055
 
@@ -84,8 +84,8 @@ Under the scope rule, "An item enters release 1 only by the maintainer's decisio
 ### Migration order
 
 1. A pull request that brings `@ui-sdk/react` and `@ui-sdk/core` alone, at a version published at least 14 days earlier, Renovate's `minimumReleaseAge`, as AGENTS.md requires. It adds both to the E04-S01 dependency list in `test/meta/tooling.test.ts` and the Renovate group rule.
-2. A pull request with the `.github/risk-paths` entry of step 3, the CSP spec, the browser floor change of ADR 0019, the Biome rule of Confirmation and any Popover API or `getAnimations` stubs that `apps/web/test/setup.ts` needs under happy-dom.
-3. One pull request per primitive, in this order: separator, avatar, checkbox, radio group, tabs, collapsible, button, input, badge, breadcrumb, tooltip, popover, then the overlays from the inside out: dropdown menu, select and combobox before dialog, alert dialog and sheet, then sidebar. An overlay that opens inside another one moves before or with its container, so a Base UI popup never opens inside a UI SDK dialog. Each pull request runs the end-to-end specs that reach the primitive and waits for the maintainer's Argos approval: the Argos check is not required ([ADR 0077](0077-visual-regression-snapshots-with-argos-from-the-playwright-specs.md)), so step 2 adds `apps/web/src/ui/primitives/` to `.github/risk-paths`, which makes each primitive pull request high tier ([ADR 0086][adr-0086]).
+2. A pull request with the temporary `.github/risk-paths` entry, the CSP spec, the browser floor change of ADR 0019, the Biome rule of Confirmation and any Popover API or `getAnimations` stubs that `apps/web/test/setup.ts` needs under happy-dom.
+3. One pull request per primitive, in this order: separator, avatar, checkbox, radio group, tabs, collapsible, button, input, badge, breadcrumb, tooltip, popover, then the overlays from the inside out: dropdown menu, select and combobox before dialog, alert dialog and sheet, then sidebar. An overlay that opens inside another one moves before or with its container, so a Base UI popup never opens inside a UI SDK dialog. Run the end-to-end specs that reach each primitive and review the Argos differences on each pull request.
 4. A pull request that removes `@base-ui/react`, `shadcn`, `apps/web/components.json`, `apps/web/test/components-json.test.ts`, the `shadcn/tailwind.css` and `tw-animate-css` imports in `app.css`, and the two packages from the E04-S01 list, and moves the Biome rule to its final form. It changes `test/meta/tooling.test.ts`, a risk path, so it waits for the maintainer.
 5. The texts that still name shadcn or Base UI as the base change with the pull request that makes them wrong: `.coderabbit.yaml` (the `apps/web/src/**` and `packages/ui/**` instructions), `docs/agents/coderabbit.md`, the web-module skill, and plan documents 06, 14 and 16.
 6. A design session republishes the NorthMES design system's component styles ([ADR 0079][adr-0079]).
@@ -97,7 +97,6 @@ Under the scope rule, "An item enters release 1 only by the maintainer's decisio
 * Bad, because UI SDK is in beta and its APIs may change; every upgrade is read against the primitives, and a breaking one costs a pass over `ui/primitives/`.
 * Bad, because UI SDK adds CSS at run time, which ADR 0020 had ruled out; it relies on constructed style sheets staying outside CSP.
 * Bad, because the browser floor rises to Chrome and Edge 114 and Safari 17, so an older planner or station PC sees the browser check page.
-* Bad, because about 20 primitive pull requests each wait for the maintainer's Argos review.
 * Bad, because shadcn's ready-made components and its training material for agents no longer apply; the `ui-sdk` skill takes their place once it passes review.
 * Neutral, because the design tokens and their contrast tests do not change.
 
@@ -138,7 +137,7 @@ Under the scope rule, "An item enters release 1 only by the maintainer's decisio
 
 * UI SDK: [ui-sdk.dev](https://ui-sdk.dev/), [installation](https://ui-sdk.dev/docs/react/installation), [styling and animation](https://ui-sdk.dev/docs/react/styling-and-animation), [popups](https://ui-sdk.dev/docs/react/popups), [forms](https://ui-sdk.dev/docs/react/forms), [testing](https://ui-sdk.dev/docs/core/testing), [repository and license](https://github.com/vercel-labs/ui). No version is tagged on 2026-12-02; step 1 names the version it takes.
 * Related: [ADR 0019][adr-0019], [ADR 0020][adr-0020], [ADR 0021][adr-0021], [ADR 0038][adr-0038], [ADR 0055][adr-0055], [ADR 0063][adr-0063], [ADR 0073][adr-0073], [ADR 0075][adr-0075], [ADR 0077](0077-visual-regression-snapshots-with-argos-from-the-playwright-specs.md), [ADR 0079][adr-0079], [ADR 0086][adr-0086], and [06 web and UX](../plan/06-web-and-ux.md).
-* Krister Johansson answered M-108 to M-110 in [16 open questions](../plan/16-open-questions.md) on 2026-12-02; IT-21 waits for pilot IT.
+* Krister Johansson answered M-108 to M-110 in [16 open questions](../plan/16-open-questions.md) on 2026-12-02. IT-21 tracks the PC inventory before go-live.
 * Revisit when UI SDK leaves beta, or if a UI SDK release cannot run under `style-src 'self'`.
 
 [adr-0019]: 0019-web-shell-with-react-module-federation-remotes.md

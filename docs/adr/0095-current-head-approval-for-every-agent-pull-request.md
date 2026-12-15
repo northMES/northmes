@@ -43,7 +43,7 @@ Keep GitHub auto-merge, the required checks, resolved conversations and [ADR 009
 
 ### Changes to ADR 0094
 
-Keep `apps/web/src/ui/primitives/` protected until pilot IT confirms the [ADR 0094](0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) browser floor on station and planner PCs (IT-21). Before the first swap, record confirmation and remove that path from the risk list, CODEOWNERS and the boundary test in a maintainer-reviewed pull request. Subsequent swaps use the ordinary approval policy. Run the affected end-to-end specs, review Argos differences, justify intended changes and fix regressions. Argos remains advisory.
+The maintainer adopted the [ADR 0094](0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) browser minimums before the first deployment. Retire the temporary `apps/web/src/ui/primitives/` rule through maintainer review. Each swap follows the ordinary approval policy. Run the affected end-to-end specs, review Argos differences, justify intended changes and fix regressions. Argos remains advisory. Pilot IT checks station and planner PCs before go-live (IT-21).
 
 ### Consequences
 

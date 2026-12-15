@@ -48,6 +48,3 @@
 
 # CodeRabbit can read configuration from the pull request itself.
 /.coderabbit.*
-
-# Keep until pilot IT confirms the browser floor (IT-21, ADR 0095).
-/apps/web/src/ui/primitives/
