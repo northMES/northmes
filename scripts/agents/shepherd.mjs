@@ -9,9 +9,11 @@ import {
   changeRequests,
   codeRabbit,
   codeRabbitApproved,
+  codeRabbitReviewed,
   latestMaintainerReview,
   maintainer,
   maintainerApproved,
+  quotaReached,
 } from '../ci/risk-gate.mjs';
 
 const repository = 'northMES/northmes';
@@ -98,6 +100,7 @@ export function triage(pull, now = Date.now()) {
   const pending = changeRequests(pull.reviews);
   const approved =
     pending.size === 0 &&
+    (codeRabbitReviewed(pull.reviews, pull.headSha) || pull.quotaReached) &&
     (maintainerApproved(pull.reviews, pull.headSha) ||
       (pull.tier === 'low' && codeRabbitApproved(pull.reviews, pull.headSha)));
   const latest = latestMaintainerReview(pull.reviews);
@@ -166,6 +169,12 @@ export function triage(pull, now = Date.now()) {
       } else {
         needs.push(`${blocked}: request the maintainer's review`);
       }
+    } else if (maintainerApproved(pull.reviews, pull.headSha)) {
+      needs.push(
+        timedOut || reviewFinished(pull)
+          ? `missing CodeRabbit review of ${sha}: check for a review limit or skipped files, then follow docs/agents/coderabbit.md`
+          : `waits for CodeRabbit to review ${sha}`,
+      );
     } else if (asked) {
       needs.push(`waits for the maintainer's approval of ${sha}`);
     } else if (pull.tier === 'high') {
@@ -221,6 +230,13 @@ const earlierReviews = `query($id: ID!, $before: String!) {
 
 // GitHub's view of the open pull requests northmes-agent opened, through the search so the author
 // filter is GitHub's and the page is not shared with Renovate's and the release pull requests.
+const commentFields = `{
+  pageInfo { hasPreviousPage startCursor }
+  nodes { author { ... on Bot { databaseId } ... on User { databaseId } } body createdAt updatedAt }
+}`;
+const earlierComments = `query($id: ID!, $before: String!) {
+  node(id: $id) { ... on PullRequest { comments(last: 100, before: $before) ${commentFields} } }
+}`;
 const query = `query($search: String!) {
   search(query: $search, type: ISSUE, first: 100) {
     nodes {
@@ -238,6 +254,7 @@ const query = `query($search: String!) {
           ... on RemovedFromMergeQueueEvent { createdAt reason }
         } }
         reviews(last: 100) ${reviewFields}
+        comments(last: 100) ${commentFields}
         reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } } } } }
         commits(last: 1) { nodes { commit { committedDate checkSuites(first: 1) { nodes { createdAt } } statusCheckRollup { contexts(first: 100) { nodes {
           ... on CheckRun { name conclusion startedAt }
@@ -283,6 +300,15 @@ export function fromGraph(node) {
     .at(-1);
   return {
     number: node.number,
+    quotaReached: quotaReached(
+      (node.comments?.nodes ?? []).map(({ author, body, createdAt, updatedAt }) => ({
+        user: { id: author?.databaseId },
+        body,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      })),
+      node.headRefOid,
+    ),
     title: node.title,
     isDraft: node.isDraft,
     mergeStateStatus: node.mergeStateStatus,
@@ -336,7 +362,16 @@ export async function loadPulls(request) {
       page = data.node.reviews;
       reviews.unshift(...page.nodes);
     }
-    pulls.push(fromGraph({ ...node, reviews: { nodes: reviews } }));
+    let commentPage = node.comments;
+    const comments = [...(commentPage?.nodes ?? [])];
+    while (commentPage?.pageInfo?.hasPreviousPage) {
+      const before = commentPage.pageInfo.startCursor;
+      if (!before) throw new Error(`Missing comment cursor for #${node.number}`);
+      const data = await request(earlierComments, { id: node.id, before });
+      commentPage = data.node.comments;
+      comments.unshift(...commentPage.nodes);
+    }
+    pulls.push(fromGraph({ ...node, reviews: { nodes: reviews }, comments: { nodes: comments } }));
   }
   return pulls;
 }

@@ -42,6 +42,24 @@ describe('ADR0086 one step after the pull request opens', () => {
     ).toBeUndefined();
   });
 
+  it('ADR0095 maintainer approval before handoff still requests CodeRabbit on either tier', () => {
+    for (const risk of [low, high]) {
+      const pull = {
+        authorId: agent,
+        risk: { ...risk, humanApproved: true, needsReview: true },
+        body: blastRadius,
+        baseRef: 'main',
+      };
+      expect(shipPlan(pull)).toMatchObject({
+        command: '@coderabbitai review',
+        reviewer: undefined,
+        comment: undefined,
+      });
+      expect(shipPlan({ ...pull, botAsked: true }).command).toBeUndefined();
+      expect(shipPlan({ ...pull, risk: { ...risk, needsReview: false } }).command).toBeUndefined();
+    }
+  });
+
   it('ADR0086 turns on auto-merge for a high pull request too, so it merges once the maintainer approves', () => {
     expect(
       shipPlan({ authorId: agent, risk: high, body: blastRadius, baseRef: 'main' }).autoMerge,
@@ -58,7 +76,7 @@ describe('ADR0086 one step after the pull request opens', () => {
     expect(plan.comment).toContain(
       'A wrong backfill rewrites the quantity of every open job order',
     );
-    expect(plan.comment).toContain('merges by itself once you approve');
+    expect(plan.comment).toContain('confirmed review limit');
   });
 
   it('ADR0086 asks only once: a second run on a pull request it already asked about posts nothing', () => {

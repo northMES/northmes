@@ -6,7 +6,11 @@ CodeRabbit (`coderabbitai[bot]`) reviews pull requests to `main`. Its approval c
 
 Automatic review covers both tiers and incremental pushes. The session's `pnpm agent:auto-merge` also requests a review on either tier so a repository that needs a manual trigger gets one. After each push to an open pull request run `pnpm agent:auto-merge <number> --review-only`. It requests a review once per head without changing auto-merge. A review is not an approval.
 
-Under [ADR 0095](../adr/0095-current-head-approval-for-every-agent-pull-request.md), `risk:low` means the gate accepts a current CodeRabbit approval or the maintainer's. Configure automatic approval only at Minimal or Low merge risk. For a higher or missing score, skipped review, rate limit or unavailable service, the [shepherd](shepherd.md#approval-fallback) requests the maintainer. On `risk:high` only the maintainer can approve, whatever CodeRabbit reports. A new head needs fresh approval. Clear all requests for changes and resolve every thread.
+Under [ADR 0095](../adr/0095-current-head-approval-for-every-agent-pull-request.md), every agent head needs a submitted CodeRabbit review. `risk:low` accepts a current CodeRabbit approval at Minimal or Low merge risk or the maintainer's approval. On `risk:high` only the maintainer can approve. Clear all requests for changes and resolve every thread.
+
+If CodeRabbit skips a head, check the reason, correct the trigger and request a full review. For a fully filtered diff, identify the excluded files and ask the maintainer to review the filter before proceeding. A walkthrough or progress check alone does not count.
+
+Only a confirmed review limit permits maintainer approval without a CodeRabbit review. The gate checks for a new quota reply from the bot after the agent's SHA-marked request. If the reply comes after approval, rerun Risk once on that head after the active runs finish. A timeout alone does not qualify.
 
 It does not review the lockfiles (`pnpm-lock.yaml`, `skills-lock.json`), the committed GraphQL snapshot (`schema/*.graphql`), `pnpm gen` output (`*.gen.ts`), Vitest snapshots, generated reference docs under `apps/docs/reference`, `CHANGELOG.md`, the vendored skills in `.claude/skills` (except the security-audit validators and their tests, which run on the maintainer's machine), or the internal research material, which is gitignored and filtered only in case a file is committed. CodeRabbit's own defaults also skip images (including `*.svg`), `*.csv`, `*.map` and directories named `generated`, `__generated__` or `gen`.
 

@@ -14,14 +14,14 @@
 // that hold.
 
 import { section } from '../ci/pull-request.mjs';
-import { agent, checkRisk } from '../ci/risk-gate.mjs';
+import { agent, checkRisk, reviewRequest } from '../ci/risk-gate.mjs';
 
 const maintainerLogin = 'Krister-Johansson';
 const reviewCommand = '@coderabbitai review';
 
 // Keep the command on its own line. A request on a previous head cannot cover a push.
 export async function reviewForHead(sha, commentsPage) {
-  const command = `${reviewCommand}\n\n<!-- northmes-review:${sha} -->`;
+  const command = reviewRequest(sha);
   for (let page = 1; ; page += 1) {
     const comments = await commentsPage(page);
     if (
@@ -34,12 +34,12 @@ export async function reviewForHead(sha, commentsPage) {
 }
 
 // The first line of the comment for the maintainer, which also tells a second run it already asked.
-const askLine = `@${maintainerLogin} this pull request waits for your review. It merges by itself once you approve its head commit.`;
+const askLine = `@${maintainerLogin} this pull request waits for your review.`;
 
 /**
  * What the script does for a pull request: auto-merge, and for a high one a review request and a
  * comment for the maintainer.
- * @param {{ authorId: number, risk: { tier: 'low' | 'high', reasons: readonly string[], ok?: boolean }, body: string, alreadyAsked?: boolean, botAsked?: boolean, baseRef: string }} pull
+ * @param {{ authorId: number, risk: { tier: 'low' | 'high', reasons: readonly string[], needsReview?: boolean, humanApproved?: boolean }, body: string, alreadyAsked?: boolean, botAsked?: boolean, baseRef: string }} pull
  * @returns {{ autoMerge: true, reviewer: string | undefined, comment: string | undefined, command: string | undefined }}
  */
 export function shipPlan({
@@ -58,13 +58,14 @@ export function shipPlan({
   if (baseRef !== 'main') {
     throw new Error(`The pull request targets ${baseRef}; open it against main (AGENTS.md).`);
   }
-  const command = botAsked || risk.ok ? undefined : reviewCommand;
-  if (risk.tier === 'low' || alreadyAsked || risk.ok) {
+  const command = botAsked || risk.needsReview === false ? undefined : reviewCommand;
+  if (risk.tier === 'low' || alreadyAsked || risk.humanApproved) {
     return { autoMerge: true, reviewer: undefined, comment: undefined, command };
   }
   const blastRadius = section(body, 'Blast radius');
   const comment = [
     askLine,
+    'It merges after current-head approval, CodeRabbit review or a confirmed review limit, and all required checks.',
     '',
     'The risk gate made it high because it:',
     ...risk.reasons.map((reason) => `- ${reason}`),
@@ -164,11 +165,9 @@ if (import.meta.main) {
       method: 'POST',
       body: JSON.stringify({ body }),
     });
-  if (process.argv[3] === '--review-only') {
-    if (plan.command) await post(command);
-    process.exit(0);
-  }
-  // Auto-merge first, so a refusal leaves no comment that promises a merge.
+  if (plan.command) await post(command);
+  if (process.argv[3] === '--review-only') process.exit(0);
+  // Only the maintainer comment promises a merge. Send it after GitHub accepts.
   const { data } = await github('graphql', token, {
     method: 'POST',
     body: JSON.stringify({
@@ -209,10 +208,7 @@ if (import.meta.main) {
       body: JSON.stringify({ reviewers: [plan.reviewer] }),
     });
   }
-  if (!now) {
-    if (plan.command) await post(command);
-    if (plan.comment) await post(plan.comment);
-  }
+  if (!now && plan.comment) await post(plan.comment);
   console.log(
     now
       ? queueEnabled
