@@ -43,7 +43,9 @@ Keep GitHub auto-merge, the required checks, resolved conversations and [ADR 009
 
 ### Changes to ADR 0094
 
-The maintainer adopted the [ADR 0094](0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) browser minimums before the first deployment. Retire the temporary `apps/web/src/ui/primitives/` rule through maintainer review. Each swap follows the ordinary approval policy. Run the affected end-to-end specs, review Argos differences, justify intended changes and fix regressions. Argos remains advisory. Pilot IT checks station and planner PCs before go-live (IT-21).
+On 2026-12-15 the maintainer confirmed there are no existing users and adopted the [ADR 0094](0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) minimums for future deployments: Chrome and Edge 114, Firefox 128 and Safari 17. This replaces the pre-merge pilot check. Pilot IT checks station and planner PCs before go-live (IT-21).
+
+Step 2 is complete. Retire the temporary `apps/web/src/ui/primitives/` rule through maintainer review. Do not restore it for step 3. Replace step 3's blanket maintainer approval with ordinary approval and a visual review before queueing. Open each swap as a draft. Run the affected end-to-end specs and review Argos differences. If Argos publishes no comparison, compare the affected states locally against main. Record the result on the pull request, justify intended changes and fix regressions before marking it ready and enabling auto-merge. Repeat the comparison after each visual change. Argos remains advisory for other pull requests.
 
 ### Consequences
 

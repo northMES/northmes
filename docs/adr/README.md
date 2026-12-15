@@ -190,7 +190,7 @@ On 2026-12-15 the index holds 95 ADRs: 52 accepted and 43 proposed, 91 for relea
 | 0091 | [The job order table lists open job orders without a time range](0091-the-job-order-table-lists-open-job-orders-without-a-time-range.md) | proposed | 1 | maintainer (the ADR as a whole) |
 | 0092 | [One Users page for the company and its plants, read at the plant by a plant reader](0092-one-users-page-for-the-company-and-its-plants-read-at-the-plant-by-a-plant-reader.md) | proposed | 1 | |
 | 0093 | [Merge through GitHub's merge queue, with the pull request checks, the risk gate and CodeQL reporting on the queue's commits](0093-merge-through-githubs-merge-queue-with-the-pull-request-checks-the-risk-gate-and-codeql-reporting-on-the-queues-commits.md) | proposed | 1 | maintainer (the merge queue in place of the strict policy, decided 2026-11-01; the queue settings in rule 1; CodeQL as a workflow in place of default setup; the cutover in rule 5) |
-| 0094 | [UI SDK as the component base of the web app, in place of shadcn on Base UI](0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) | accepted | 1 | |
+| 0094 | [UI SDK as the component base of the web app, in place of shadcn on Base UI](0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) | accepted | 1 | pilot IT (the raised browser floor: Chrome and Edge 114, Safari 17) |
 | 0095 | [Current head approval for every agent pull request](0095-current-head-approval-for-every-agent-pull-request.md) | proposed | 1 | |
 
 Next free number: 0096. Only Krister Johansson sets a status to accepted.
