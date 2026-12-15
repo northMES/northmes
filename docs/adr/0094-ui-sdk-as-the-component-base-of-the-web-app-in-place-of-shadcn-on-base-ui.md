@@ -10,6 +10,8 @@ needs-confirmation: "pilot IT (the raised browser floor: Chrome and Edge 114, Sa
 
 # UI SDK as the component base of the web app, in place of shadcn on Base UI
 
+> [ADR 0095](0095-current-head-approval-for-every-agent-pull-request.md) supersedes the protected path in step 2 and blanket maintainer approval in step 3. Review Argos changes on each swap. Pilot IT must still confirm the browser floor before the first primitive merges.
+
 ## Context and problem statement
 
 [ADR 0020][adr-0020] chose shadcn 4 on Base UI (`@base-ui/react` 1.8.0) as the component base of the web app. On `main` at d55e39a, `apps/web/src/ui/primitives/` holds 29 shadcn primitives, 19 of which import Base UI; nothing else in `apps/web/src` imports it. The NorthMES components in `apps/web/src/ui/components/` build on the primitives. 127 files in `apps/web/src/modules/` and 20 in `shell/`, `auth/`, `boot/`, `plugins/` and `modules.ts` import the kit, and 37 files pass Base UI's `render` composition prop 68 times.

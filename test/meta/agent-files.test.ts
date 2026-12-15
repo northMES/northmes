@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { assessRisk } from '../../scripts/ci/risk-gate.mjs';
+import { checkPullRequest } from '../../scripts/agents/pr-check.mjs';
 import { root } from './docs.ts';
 
 /** The part of skills-lock.json that the skills check reads: the pinned skills by name. */
@@ -240,7 +240,7 @@ function agentBody(path: string): string {
 
 // The blast-radius review before the pull request (ADR 0086) runs as a project subagent in a fresh
 // context, like the code review. It judges how much harm a wrong merge would do and ends with the
-// Tier line that CI / risk gate reads, and it edits nothing.
+// Tier line that the local PR check reads, and it edits nothing.
 describe('blast-radius agent', () => {
   const path = '.claude/agents/blast-radius.md';
 
@@ -264,35 +264,30 @@ describe('blast-radius agent', () => {
     });
   });
 
-  // The agent file shows the Tier lines in backticks; each one, as the last line of a Blast radius
-  // section, must give the risk gate the tier it names.
-  it('ADR0086 the Tier lines the blast-radius agent file shows are the ones scripts/ci/risk-gate.mjs reads', () => {
+  it('ADR0095 both Blast radius examples satisfy the PR body check without selecting the reviewer', () => {
     const text = readFileSync(join(root, path), 'utf8');
     const tierLines = [...text.matchAll(/`(Tier: (low|high))`/g)].map(([, line, tier]) => ({
       line,
       tier,
     }));
     const pullWith = (line: string) => ({
-      riskPaths: '',
-      files: ['docs/guide/start.md'],
+      riskPaths: '/.github/',
+      docsPaths: '',
+      changes: [{ status: 'M', path: 'docs/guide/start.md' }],
       body: ['## Validation impact', 'None.', '## Blast radius', 'A reader sees it.', line].join(
         '\n',
       ),
       title: 'docs: a guide',
-      authorId: 0,
-      reviews: [],
-      headSha: '0'.repeat(40),
     });
 
     expect([...new Set(tierLines.map(({ tier }) => tier))].sort()).toEqual(['high', 'low']);
-    for (const { line, tier } of tierLines) {
-      const { reasons } = assessRisk(pullWith(line ?? ''));
-      expect(reasons, line).not.toContain('declares no tier in a Blast radius section');
-      if (tier === 'high') {
-        expect(reasons, line).toContain('declares a high blast radius');
-      } else {
-        expect(reasons, line).not.toContain('declares a high blast radius');
-      }
+    for (const { line } of tierLines) {
+      const { problems, tier } = checkPullRequest(pullWith(line ?? ''));
+      expect(
+        problems.filter(({ check }) => check === 'pr body'),
+        line,
+      ).toEqual([]);
+      expect(tier, line).toBe('low');
     }
   });
 });

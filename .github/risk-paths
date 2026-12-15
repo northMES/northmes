@@ -1,10 +1,6 @@
-# The review machinery (ADR 0086): the files that decide how a pull request is judged and merged,
-# and what agent sessions are told and allowed to do; and, since ADR 0094, the web primitives, whose
-# visual change only the maintainer's Argos approval reviews. A pull request that changes one of
-# them, or renames a file out of one, is high risk: it merges only after the maintainer approves its
-# head commit. Every other change gets the tier its blast-radius review judges, so this list names
-# only what a session must not be able to loosen by declaring a low tier. Risk / risk gate reads this file from the default branch,
-# so a pull request cannot change the paths that judge it.
+# A change to the review machinery, including a rename out of these paths, needs the
+# maintainer's approval of the head commit (ADR 0095). Risk reads this list from the
+# default branch so the pull request cannot change its own rules.
 #
 # The patterns follow CODEOWNERS: a leading slash or a slash inside anchors a pattern at the root, a
 # pattern with no slash matches at any depth, * stays within one folder, ** crosses folders, a
@@ -16,8 +12,7 @@
 # GitHub, CI, Renovate, CodeRabbit or Claude Code reads, a test that is the only run of a rule the
 # project relies on (a grant, a license boundary, a dependency rule, the hardening of the image and
 # the Compose bundle), the test that every test file is collected, and the helper those tests
-# share. The other meta tests check naming, layout and docs rules, and get the tier their
-# blast-radius review judges (#977).
+# share. Other meta tests are eligible for CodeRabbit review (#977).
 /.github/
 /scripts/ci/
 /scripts/agents/
@@ -51,6 +46,5 @@
 /AGENTS.md
 /skills-lock.json
 
-# The web primitives (ADR 0094): the Argos check is not required (ADR 0077), so a change to a
-# primitive, each swap onto UI SDK among them, waits for the maintainer to approve its visual diff.
-/apps/web/src/ui/primitives/
+# CodeRabbit can read configuration from the pull request itself.
+/.coderabbit.*

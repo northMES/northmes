@@ -54,6 +54,10 @@ launchd runs the command every 30 minutes and starts no second pass while one ru
 
 `launchctl bootout gui/$(id -u)/dev.northmes.shepherd` stops the schedule, for example while you work on a branch the shepherd would rebase under you to resolve a conflict. The log is the pass's last lines: one per pull request, what it did and what the pull request still waits on. A line that names the maintainer is the one to read: a workflow file to push, a disputed thread, a request for changes the branch needs a session for, an Argos difference, or an approval.
 
+## Approval fallback
+
+Follow [ADR 0095](../adr/0095-current-head-approval-for-every-agent-pull-request.md) on every new head. The shepherd requests the maintainer for `risk:high` and for `risk:low` when CodeRabbit does not approve, including a higher or missing score or an unavailable review. A request for changes goes back to the branch session. A pending review can wait for the next pass.
+
 ## What it does not do
 
-The shepherd approves nothing and changes neither the Tier line nor the Validation impact of a pull request (ADR 0086). It merges nothing by hand; auto-merge, turned on with the project script, puts a pull request into the merge queue, and GitHub merges. It leaves a thread a person opened, a pull request northmes-agent did not open, and a failure the change itself causes, for which it opens an issue that names the pull request and the failing test.
+The shepherd approves nothing and changes neither the Tier line nor the Validation impact of a pull request (ADR 0095). It merges nothing by hand; auto-merge, turned on with the project script, puts a pull request into the merge queue, and GitHub merges. It leaves a thread a person opened, a pull request northmes-agent did not open, and a failure the change itself causes, for which it opens an issue that names the pull request and the failing test.

@@ -52,7 +52,7 @@ describe('#976 the pre-open check runs the pull request checks and the risk gate
     });
   });
 
-  it('#976 a missing Validation impact section is a problem of the risk gate, because the body can avoid it', () => {
+  it('ADR0095 a missing Validation impact section fails body validation without raising the tier', () => {
     const result = checkPullRequest({
       title,
       body: without('Validation impact'),
@@ -61,13 +61,13 @@ describe('#976 the pre-open check runs the pull request checks and the risk gate
       docsPaths,
     });
 
-    expect(result.tier).toBe('high');
-    expect(result.reasons).toEqual(['has no Validation impact section']);
-    expect(result.problems.map(({ check }) => check)).toEqual(['risk gate']);
+    expect(result.tier).toBe('low');
+    expect(result.reasons).toEqual([]);
+    expect(result.problems.map(({ check }) => check)).toEqual(['pr body']);
     expect(result.problems[0]?.message).toContain('has no Validation impact section');
   });
 
-  it('#976 a Validation impact written as prose the gate cannot read is a problem, and one that names records is not', () => {
+  it('ADR0095 checks impact names but ignores valid declarations and breaking titles for tier', () => {
     const prose = body.replace(
       '\nnone\n',
       '\nThe web move model refuses one more case. No server-side validation changes.\n',
@@ -75,16 +75,18 @@ describe('#976 the pre-open check runs the pull request checks and the risk gate
     const records = body.replace('\nnone\n', '\nrecords: the order list keeps one more column.\n');
 
     const unreadable = checkPullRequest({ title, body: prose, changes, riskPaths, docsPaths });
-    const earned = checkPullRequest({ title, body: records, changes, riskPaths, docsPaths });
+    const earned = checkPullRequest({
+      title: title.replace('):', ')!:'),
+      body: records.replace('Tier: low', 'Tier: high'),
+      changes,
+      riskPaths,
+      docsPaths,
+    });
 
-    expect(unreadable.reasons).toEqual([
-      'has the validation impact The web move model refuses one more case. No server-side validation changes.',
-    ]);
-    expect(unreadable.problems.map(({ check }) => check)).toEqual(['risk gate']);
-    expect(earned.tier).toBe('high');
-    expect(earned.reasons).toEqual([
-      'has the validation impact records: the order list keeps one more column.',
-    ]);
+    expect(unreadable.reasons).toEqual([]);
+    expect(unreadable.problems.map(({ check }) => check)).toEqual(['pr body']);
+    expect(earned.tier).toBe('low');
+    expect(earned.reasons).toEqual([]);
     expect(earned.problems).toEqual([]);
   });
 
@@ -100,7 +102,7 @@ describe('#976 the pre-open check runs the pull request checks and the risk gate
     expect(result).toEqual({ problems: [], tier: 'low', reasons: [] });
   });
 
-  it('#976 a Blast radius section without a Tier line is a problem of the risk gate', () => {
+  it('ADR0095 a missing Tier line fails body validation without raising the tier', () => {
     const result = checkPullRequest({
       title,
       body: body.replace('\nTier: low\n', '\n'),
@@ -109,8 +111,9 @@ describe('#976 the pre-open check runs the pull request checks and the risk gate
       docsPaths,
     });
 
-    expect(result.reasons).toEqual(['declares no tier in a Blast radius section']);
-    expect(result.problems.map(({ check }) => check)).toEqual(['risk gate']);
+    expect(result.reasons).toEqual([]);
+    expect(result.problems.map(({ check }) => check)).toEqual(['pr body']);
+    expect(result.problems[0]?.message).toContain('Tier');
   });
 
   it('#976 a change to a risk path is high for that file, which is no problem to fix', () => {

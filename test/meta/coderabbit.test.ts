@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 interface CodeRabbitConfig {
-  reviews?: { request_changes_workflow?: boolean; allow_author_approval?: boolean };
+  reviews?: {
+    auto_approvals?: Record<string, unknown>;
+    auto_review?: Record<string, unknown>;
+  };
 }
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -14,18 +17,24 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const config = parse(readFileSync(`${root}.coderabbit.yaml`, 'utf8')) as CodeRabbitConfig;
 
 describe('.coderabbit.yaml', () => {
-  // The main ruleset requires code owner review, so the maintainer's approval is the one that lets a
-  // pull request merge and CodeRabbit's approval counts for nothing. With the request changes
-  // workflow on, CodeRabbit's request for changes would still block the merge until someone posts
-  // @coderabbitai approve (docs/adr/0065, docs/adr/0084).
-  it('ADR0065 CodeRabbit posts its reviews as comments, without requesting changes or approving', () => {
-    expect(config.reviews?.request_changes_workflow).toBe(false);
+  it('ADR0095 only reviewed commits at Minimal or Low risk qualify, with no author override', () => {
+    expect(config.reviews?.auto_approvals).toEqual({
+      enabled: true,
+      max_merge_risk: 'low',
+      approve_on_skipped_review: false,
+      allow_author_approval: false,
+    });
+    expect(config.reviews).not.toHaveProperty('request_changes_workflow');
+    expect(config.reviews).not.toHaveProperty('allow_author_approval');
   });
 
-  // Agents open pull requests as northmes-agent, so the author is the agent. With author approval
-  // on, the agent could resolve every CodeRabbit thread with one comment and empty the rule that
-  // review threads are resolved before a merge; the maintainer can still use the commands.
-  it('ADR0084 the author of a pull request cannot resolve or approve CodeRabbit threads by command', () => {
-    expect(config.reviews?.allow_author_approval).toBe(false);
+  it('ADR0095 reviews every push without waiting for a high-risk label', () => {
+    expect(config.reviews?.auto_review).toMatchObject({
+      enabled: true,
+      auto_incremental_review: true,
+      auto_pause_after_reviewed_commits: 0,
+    });
+    expect(config.reviews?.auto_review?.labels).toBeUndefined();
+    expect(config.reviews?.auto_review?.ignore_usernames).not.toContain('northmes-agent');
   });
 });
