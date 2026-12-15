@@ -121,7 +121,7 @@ describe('ADR0084 agent sessions run in the Claude Code sandbox', () => {
   });
 
   // ADR 0086 rule 5: code owner review on the risk paths makes the maintainer's approval the one that
-  // counts there, and a pull request that touches no risk path needs no approval.
+  // counts there, even when CodeRabbit approves (ADR 0095).
   it('ADR0086 CODEOWNERS names the maintainer for exactly the patterns of .github/risk-paths', () => {
     const rules = (path: string) =>
       read(path)

@@ -5,7 +5,14 @@
 // (.claude/skills/pr-shepherd/SKILL.md) can act on each one and the maintainer's step stays the
 // approval. The script reads GitHub and prints; it changes nothing.
 
-import { latestMaintainerReview, maintainer, maintainerApproved } from '../ci/risk-gate.mjs';
+import {
+  changeRequests,
+  codeRabbit,
+  codeRabbitApproved,
+  latestMaintainerReview,
+  maintainer,
+  maintainerApproved,
+} from '../ci/risk-gate.mjs';
 
 const repository = 'northMES/northmes';
 const agentLogin = 'northmes-agent';
@@ -27,10 +34,26 @@ const failed = new Set([
 // not the shepherd's to undo.
 const checkRemovals = new Set(['CI_FAILURE', 'CI_TIMEOUT']);
 
-// The Risk gate, which stays red on a high pull request until the maintainer approves its head
-// (ADR 0086), and Argos, which is not a required check and waits for a person in Argos (ADR 0077).
+// Risk waits for a current approval (ADR 0095). Argos is advisory (ADR 0077).
 const riskGate = 'risk gate';
 const argos = 'argos';
+const progress = 'CodeRabbit';
+const reviewTimeout = 30 * 60 * 1000;
+
+// A progress check can tell us to seek human review, never that the bot approved.
+function reviewFinished(pull) {
+  const checks = pull.checks.filter(({ name }) => name === progress);
+  if (checks.length) {
+    return checks.every(
+      ({ conclusion }) =>
+        failed.has(conclusion) || ['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(conclusion),
+    );
+  }
+  return pull.reviews.some(
+    ({ userId, state, commitId }) =>
+      userId === codeRabbit && commitId === pull.headSha && state !== 'PENDING',
+  );
+}
 
 /**
  * What one pull request waits on, in the order the shepherd acts: a draft is left alone; one in the
@@ -38,8 +61,8 @@ const argos = 'argos';
  * nothing, since the queue builds it on main (ADR 0093); a failed check needs its log read, and so
  * does the queue run that dropped the pull request from the queue, whose failure shows on the
  * queue branch and not on the head; CodeRabbit's threads
- * need answers; a person's thread is theirs; a high pull request without the maintainer's approval
- * of its head waits for the maintainer, asked once per head (a request made since the head was
+ * need answers; a person's thread is theirs; a protected pull request or one CodeRabbit did not
+ * approve waits for the maintainer, asked once per head (a request made since the head was
  * committed counts, also after a comment cleared it), or for its author once the maintainer asked
  * for changes; a pull request without auto-merge needs the one step of CLAUDE.md; a merge
  * state GitHub blocks for a reason the view does not show is named; and the rest is merging.
@@ -52,15 +75,17 @@ const argos = 'argos';
  *   autoMerge: boolean,
  *   tier: 'low' | 'high' | undefined,
  *   headSha: string,
+ *   reviewStartedAt?: number,
  *   reviews: readonly { userId: number, state: string, commitId: string }[],
  *   reviewRequested: readonly number[],
  *   requestedSinceHead: readonly number[],
  *   checks: readonly { name: string, conclusion: string | undefined }[],
  *   threads: readonly { author: string | undefined, resolved: boolean }[],
  * }} pull
+ * @param {number} now current time in milliseconds
  * @returns {string[]} one line per thing it waits on, or one line that says it is merging
  */
-export function triage(pull) {
+export function triage(pull, now = Date.now()) {
   if (pull.isDraft) return ['draft: leave it to its session'];
   if (pull.inMergeQueue) return ['in the merge queue: GitHub builds it on main and merges it'];
   const needs = [];
@@ -70,7 +95,11 @@ export function triage(pull) {
       'conflict with main: rebase onto origin/main in the shepherd worktree, rebuild generated files with their command, and push',
     );
   }
-  const approved = maintainerApproved(pull.reviews, pull.headSha);
+  const pending = changeRequests(pull.reviews);
+  const approved =
+    pending.size === 0 &&
+    (maintainerApproved(pull.reviews, pull.headSha) ||
+      (pull.tier === 'low' && codeRabbitApproved(pull.reviews, pull.headSha)));
   const latest = latestMaintainerReview(pull.reviews);
   // A check name that passed at the head passed, also when an earlier run of it at the same head
   // failed or was cancelled, as a Risk run before an approval is.
@@ -79,7 +108,7 @@ export function triage(pull) {
   );
   for (const { name, conclusion } of pull.checks) {
     if (!failed.has(conclusion ?? '') || passed.has(name)) continue;
-    if (name === riskGate && pull.tier === 'high' && !approved) continue;
+    if (name === progress || (name === riskGate && pull.tier && !approved)) continue;
     if (name === riskGate && approved) {
       needs.push(
         `risk gate red after the approval of ${sha}: wait a few minutes for Risk refresh, then re-run it by the rule of CLAUDE.md`,
@@ -110,18 +139,41 @@ export function triage(pull) {
         : `thread by ${author}: leave it for them to resolve`,
     );
   }
-  if (pull.tier === 'high' && !approved) {
-    if (latest?.commitId === pull.headSha) {
+  if (pull.tier && !approved) {
+    const timedOut =
+      pull.reviewStartedAt !== undefined && now - pull.reviewStartedAt >= reviewTimeout;
+    const asked =
+      pull.reviewRequested.includes(maintainer) || pull.requestedSinceHead.includes(maintainer);
+    const objection = pending.has(codeRabbit)
+      ? pull.reviews.findLast(
+          ({ userId, state }) => userId === codeRabbit && state === 'CHANGES_REQUESTED',
+        )
+      : undefined;
+    if (objection && (!objection.commitId || objection.commitId === pull.headSha)) {
+      needs.push('CodeRabbit requested changes: the branch needs a session, not a review request');
+    } else if ([...pending].some((id) => id !== codeRabbit && id !== maintainer)) {
+      needs.push('a reviewer requested changes: the branch needs a session, not a review request');
+    } else if (latest?.commitId === pull.headSha && latest.state !== 'APPROVED') {
       needs.push(
         `the maintainer ${latest.state === 'DISMISSED' ? 'dismissed a review of' : 'requested changes on'} ${sha}: the branch needs a session, not a review request`,
       );
-    } else if (
-      pull.reviewRequested.includes(maintainer) ||
-      pull.requestedSinceHead.includes(maintainer)
-    ) {
+    } else if (objection) {
+      const blocked = `CodeRabbit still blocks ${sha} with an earlier request for changes`;
+      if (!timedOut && pull.tier === 'low') {
+        needs.push(`${blocked}: wait for a new decision`);
+      } else if (asked || latest?.commitId === pull.headSha) {
+        needs.push(`${blocked}: the maintainer needs to investigate`);
+      } else {
+        needs.push(`${blocked}: request the maintainer's review`);
+      }
+    } else if (asked) {
       needs.push(`waits for the maintainer's approval of ${sha}`);
-    } else {
+    } else if (pull.tier === 'high') {
       needs.push(`new head ${sha} on a high pull request: re-request the maintainer's review`);
+    } else if (reviewFinished(pull) || timedOut) {
+      needs.push(`no CodeRabbit approval of ${sha}: request the maintainer's review`);
+    } else {
+      needs.push(`waits for CodeRabbit to review ${sha}`);
     }
   }
   if (pull.tier === undefined) {
@@ -157,26 +209,38 @@ export function report(pulls) {
     .join('\n');
 }
 
+const reviewFields = `{
+  pageInfo { hasPreviousPage startCursor }
+  nodes { author { ... on User { databaseId } ... on Bot { databaseId } } state commit { oid } }
+}`;
+const earlierReviews = `query($id: ID!, $before: String!) {
+  node(id: $id) {
+    ... on PullRequest { reviews(last: 100, before: $before) ${reviewFields} }
+  }
+}`;
+
 // GitHub's view of the open pull requests northmes-agent opened, through the search so the author
 // filter is GitHub's and the page is not shared with Renovate's and the release pull requests.
 const query = `query($search: String!) {
   search(query: $search, type: ISSUE, first: 100) {
     nodes {
       ... on PullRequest {
-        number title isDraft mergeStateStatus isInMergeQueue headRefOid
+        id number title createdAt isDraft mergeStateStatus isInMergeQueue headRefOid
         autoMergeRequest { enabledAt }
         labels(first: 20) { nodes { name } }
         reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { databaseId } } } }
-        timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 20) { nodes {
+        timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT, PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT], last: 100) { nodes {
+          ... on PullRequestCommit { commit { oid } }
+          ... on HeadRefForcePushedEvent { createdAt afterCommit { oid } }
           ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { databaseId } } }
         } }
         dequeued: timelineItems(itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT], last: 1) { nodes {
           ... on RemovedFromMergeQueueEvent { createdAt reason }
         } }
-        reviews(last: 100) { nodes { author { ... on User { databaseId } } state commit { oid } } }
+        reviews(last: 100) ${reviewFields}
         reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } } } } }
-        commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
-          ... on CheckRun { name conclusion }
+        commits(last: 1) { nodes { commit { committedDate checkSuites(first: 1) { nodes { createdAt } } statusCheckRollup { contexts(first: 100) { nodes {
+          ... on CheckRun { name conclusion startedAt }
           ... on StatusContext { context state }
         } } } } } }
       }
@@ -201,6 +265,22 @@ export function fromGraph(node) {
   const headCommit = node.commits.nodes[0]?.commit;
   const contexts = headCommit?.statusCheckRollup?.contexts.nodes ?? [];
   const committed = headCommit?.committedDate ?? '';
+  // An old commit can be pushed today. Use the timeline order, not its author date.
+  const events = node.timelineItems?.nodes ?? [];
+  const head = events.findLastIndex(
+    (event) => event.commit?.oid === node.headRefOid || event.afterCommit?.oid === node.headRefOid,
+  );
+  // A new head or bot review gets a window. An edit that reruns Risk does not.
+  const start = [
+    headCommit?.checkSuites?.nodes[0]?.createdAt ?? committed,
+    events[head]?.createdAt,
+    node.createdAt,
+    node.autoMergeRequest?.enabledAt,
+    ...contexts.filter(({ name }) => name === progress).map(({ startedAt }) => startedAt),
+  ]
+    .filter(Boolean)
+    .sort()
+    .at(-1);
   return {
     number: node.number,
     title: node.title,
@@ -211,6 +291,7 @@ export function fromGraph(node) {
     autoMerge: node.autoMergeRequest !== null,
     tier: labels.includes('risk:high') ? 'high' : labels.includes('risk:low') ? 'low' : undefined,
     headSha: node.headRefOid,
+    reviewStartedAt: Date.parse(start),
     reviews: node.reviews.nodes.map((review) => ({
       userId: review.author?.databaseId ?? 0,
       state: review.state,
@@ -219,9 +300,12 @@ export function fromGraph(node) {
     reviewRequested: node.reviewRequests.nodes.map(
       ({ requestedReviewer }) => requestedReviewer?.databaseId ?? 0,
     ),
-    // ISO 8601 strings in UTC compare as text.
-    requestedSinceHead: (node.timelineItems?.nodes ?? [])
-      .filter((event) => event.createdAt !== undefined && event.createdAt >= committed)
+    requestedSinceHead: events
+      .slice(head + 1)
+      .filter(
+        (event) =>
+          event.requestedReviewer !== undefined && (head !== -1 || event.createdAt >= committed),
+      )
       .map(({ requestedReviewer }) => requestedReviewer?.databaseId ?? 0),
     checks: contexts.map((context) =>
       'context' in context
@@ -235,7 +319,29 @@ export function fromGraph(node) {
   };
 }
 
-if (import.meta.main) {
+// An objection stands until the same reviewer changes their decision, even pages later.
+export async function loadPulls(request) {
+  const { search } = await request(query, {
+    search: `repo:${repository} is:pr is:open author:${agentLogin}`,
+  });
+  const pulls = [];
+  for (const node of search.nodes) {
+    if (node.number === undefined) continue;
+    let page = node.reviews;
+    const reviews = [...page.nodes];
+    while (page.pageInfo.hasPreviousPage) {
+      const before = page.pageInfo.startCursor;
+      if (!before) throw new Error(`Missing review cursor for #${node.number}`);
+      const data = await request(earlierReviews, { id: node.id, before });
+      page = data.node.reviews;
+      reviews.unshift(...page.nodes);
+    }
+    pulls.push(fromGraph({ ...node, reviews: { nodes: reviews } }));
+  }
+  return pulls;
+}
+
+async function github(query, variables) {
   const token = process.env.GH_TOKEN ?? '';
   const response = await fetch('https://api.github.com/graphql', {
     method: 'POST',
@@ -244,24 +350,22 @@ if (import.meta.main) {
       authorization: `Bearer ${token}`,
       'x-github-api-version': '2022-11-28',
     },
-    body: JSON.stringify({
-      query,
-      variables: { search: `repo:${repository} is:pr is:open author:${agentLogin}` },
-    }),
+    body: JSON.stringify({ query, variables }),
   });
   if (!response.ok) {
     console.error(`GitHub answered ${response.status} to the pull request query.`);
     process.exit(1);
   }
   const { data, errors } = await response.json();
-  if (errors || !data?.search) {
-    const reason = errors ? errors.map(({ message }) => message).join('; ') : 'no search result';
+  if (errors || !data) {
+    const reason = errors ? errors.map(({ message }) => message).join('; ') : 'no result';
     console.error(`GitHub refused the query: ${reason}`);
     process.exit(1);
   }
-  const pulls = data.search.nodes
-    .filter((node) => node.number !== undefined)
-    .map(fromGraph)
-    .map((pull) => ({ ...pull, needs: triage(pull) }));
-  console.log(report(pulls));
+  return data;
+}
+
+if (import.meta.main) {
+  const pulls = await loadPulls(github);
+  console.log(report(pulls.map((pull) => ({ ...pull, needs: triage(pull) }))));
 }

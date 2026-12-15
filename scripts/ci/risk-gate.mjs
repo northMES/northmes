@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-// The check behind Risk / risk gate (ADR 0086). It sorts a pull request into a low or a high tier by
-// how much harm a wrong merge would do, and passes a high one only once the maintainer approved its
-// head commit.
+// Risk / risk gate (ADR 0095). The tier says who can approve, not whether approval has arrived.
 
 import { appendFileSync } from 'node:fs';
 import { errorAnnotation } from './annotation.mjs';
 import { entryLines, pathMatcher } from './path-patterns.mjs';
-import { eventPullNumber, isBreakingTitle, section } from './pull-request.mjs';
+import { eventPullNumber } from './pull-request.mjs';
 
-// ADR 0051 rule 18: only these validation impacts leave the pull request low. Records, security,
-// calculation, data migration, and any value the gate cannot read, need a person to judge whether
-// the system still does what its validation says.
-const lowImpacts = new Set(['none', 'ui only']);
+// The app's GitHub account, not its display name, summary, labels or check status.
+export const codeRabbit = 136622811; // coderabbitai[bot]
 
 // The machine user that agent sessions open pull requests as (ADR 0084), by GitHub user id, which a
 // rename does not change.
@@ -37,32 +33,6 @@ function riskPathMatchers(text) {
 }
 
 /**
- * The first line of the Validation impact section, and the impacts it names before any
- * explanation: "UI only, records: ..." names UI only and records.
- */
-function validationImpact(body) {
-  const text = section(body, 'Validation impact')?.split(/\r?\n/)[0]?.trim();
-  if (!text) return undefined;
-  const values = (text.split(/[:(]/)[0] ?? '')
-    .split(',')
-    .map((value) => value.replace(/^[-*_\s]+|[.*_`\s]+$/g, '').toLowerCase());
-  return { text, values };
-}
-
-/**
- * The tier the Blast radius section declares on its Tier lines: high when any says high, low when
- * one says low and none says high.
- */
-function declaredTier(body) {
-  const text = section(body, 'Blast radius') ?? '';
-  const tiers = [...text.matchAll(/^tier:\s*[*_`]*(low|high)[*_`]*\s*$/gim)].map(([, tier]) =>
-    tier?.toLowerCase(),
-  );
-  if (tiers.includes('high')) return 'high';
-  return tiers.includes('low') ? 'low' : undefined;
-}
-
-/**
  * The maintainer's latest deciding review, or undefined without one.
  * @param {readonly { userId: number, state: string, commitId: string }[]} reviews in the order GitHub lists them
  */
@@ -76,19 +46,39 @@ export function maintainerApproved(reviews, headSha) {
   return latest?.state === 'APPROVED' && latest.commitId === headSha;
 }
 
+// A later comment leaves a request standing. Only that reviewer's next decision clears it.
+export function changeRequests(reviews) {
+  const pending = new Set();
+  for (const { userId, state } of reviews) {
+    if (state === 'CHANGES_REQUESTED') pending.add(userId);
+    else if (deciding.has(state)) pending.delete(userId);
+  }
+  return pending;
+}
+
+// A maintainer's objection or dismissal cannot be undone by the bot. A stale approval
+// grants nothing, but does not prevent an independent review of the new head.
+export function codeRabbitApproved(reviews, headSha) {
+  const human = latestMaintainerReview(reviews);
+  if (human && human.state !== 'APPROVED') return false;
+  const latest = reviews.findLast(
+    ({ userId, state }) => userId === codeRabbit && deciding.has(state),
+  );
+  return latest?.state === 'APPROVED' && latest.commitId === headSha;
+}
+
 /**
  * The tier of a pull request, the reasons that made it high, and whether the gate passes.
  * `changedFiles` is the count GitHub reports; above what GitHub lists, `files` is not the whole
  * pull request.
- * @param {{ riskPaths: string, files: readonly string[], changedFiles?: number, body: string, title: string, authorId: number, reviews: readonly { userId: number, state: string, commitId: string }[], headSha: string }} pull
+ * @param {{ riskPaths: string, files: readonly string[], changedFiles?: number, listedCount?: number, body?: string, title?: string, authorId: number, reviews: readonly { userId: number, state: string, commitId: string }[], headSha: string }} pull
  * @returns {{ tier: 'low' | 'high', reasons: string[], ok: boolean }}
  */
 export function assessRisk({
   riskPaths,
   files,
   changedFiles = files.length,
-  body,
-  title,
+  listedCount = files.length,
   authorId,
   reviews,
   headSha,
@@ -97,6 +87,8 @@ export function assessRisk({
   const reasons = [];
   if (changedFiles > listedFiles) {
     reasons.push('changes more files than GitHub lists');
+  } else if (changedFiles !== listedCount || !listedCount || !matchers.length) {
+    reasons.push('has an incomplete file list or missing protection rules');
   } else {
     for (const file of files) {
       if (matchers.some((matcher) => matcher.test(file))) {
@@ -104,26 +96,14 @@ export function assessRisk({
       }
     }
   }
-  const impact = validationImpact(body);
-  if (impact === undefined) {
-    reasons.push('has no Validation impact section');
-  } else if (!impact.values.every((value) => lowImpacts.has(value))) {
-    reasons.push(`has the validation impact ${impact.text}`);
-  }
-  const declared = declaredTier(body);
-  if (declared === undefined) {
-    reasons.push('declares no tier in a Blast radius section');
-  } else if (declared === 'high') {
-    reasons.push('declares a high blast radius');
-  }
-  if (isBreakingTitle(title)) {
-    reasons.push('marks a breaking change in its title');
-  }
   if (authorId !== agent) {
     reasons.push('was not opened by northmes-agent');
   }
   const tier = reasons.length === 0 ? 'low' : 'high';
-  const ok = tier === 'low' || maintainerApproved(reviews, headSha);
+  const ok =
+    changeRequests(reviews).size === 0 &&
+    (maintainerApproved(reviews, headSha) ||
+      (tier === 'low' && codeRabbitApproved(reviews, headSha)));
   return { tier, reasons, ok };
 }
 
@@ -168,13 +148,13 @@ export async function checkRisk({ fetch, apiUrl, repository, token, pullNumber }
     `repos/${repository}/contents/.github/risk-paths?ref=${encodeURIComponent(pull.base.repo.default_branch)}`,
     'application/vnd.github.raw+json',
   );
-  const files =
+  const entries =
     pull.changed_files > listedFiles
       ? []
-      : (await list(`repos/${repository}/pulls/${pullNumber}/files`)).flatMap(
-          ({ filename, previous_filename }) =>
-            previous_filename ? [filename, previous_filename] : [filename],
-        );
+      : await list(`repos/${repository}/pulls/${pullNumber}/files`);
+  const files = entries.flatMap(({ filename, previous_filename }) =>
+    previous_filename ? [filename, previous_filename] : [filename],
+  );
   const reviews = (await list(`repos/${repository}/pulls/${pullNumber}/reviews`)).map(
     ({ user, state, commit_id }) => ({ userId: user?.id, state, commitId: commit_id }),
   );
@@ -182,20 +162,24 @@ export async function checkRisk({ fetch, apiUrl, repository, token, pullNumber }
   return assessRisk({
     riskPaths,
     files,
-    changedFiles: pull.changed_files,
-    body: pull.body ?? '',
-    title: pull.title,
+    changedFiles: pull.changed_files ?? -1,
+    listedCount: entries.length,
     authorId: pull.user.id,
     reviews,
     headSha: pull.head.sha,
   });
 }
 
+const eligibleRequirements =
+  'Clear outstanding change requests and obtain CodeRabbit approval at Minimal or Low risk, or maintainer approval, on this commit (ADR 0095).';
+
 /** The job summary: the tier and why. */
 export function summary({ tier, reasons, ok }) {
   const lines = [`Risk tier: **${tier}**`, ''];
   for (const reason of reasons) lines.push(`- The pull request ${reason}.`);
-  if (tier === 'high') {
+  if (tier === 'low') {
+    lines.push(ok ? 'CodeRabbit or the maintainer approved this commit.' : eligibleRequirements);
+  } else {
     lines.push(
       '',
       ok
@@ -235,7 +219,9 @@ if (import.meta.main) {
     if (!result.ok) {
       console.log(
         errorAnnotation(
-          `This pull request is high risk (${result.reasons.length} reasons in the job summary). It merges after the maintainer approves its head commit (ADR 0086).`,
+          result.tier === 'high'
+            ? 'The maintainer must approve this commit and change requests must be cleared. See the job summary.'
+            : eligibleRequirements,
         ),
       );
       process.exitCode = 1;

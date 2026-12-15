@@ -10,6 +10,8 @@ needs-confirmation: "maintainer (the review machinery in .github/risk-paths and 
 
 # Risk-tiered review and merge of agent pull requests
 
+> [ADR 0095](0095-current-head-approval-for-every-agent-pull-request.md) supersedes the tier and approval rules, review requests and CodeRabbit trigger below. The Blast radius report remains required.
+
 ## Context and problem statement
 
 Since ADR 0084 every pull request to `main` waits for the maintainer: `.github/CODEOWNERS` names him for every path and the `main` ruleset requires code owner review. CodeRabbit reviews every agent pull request on top of the session's own fresh-context review. A typo fix and a row-level security policy take the same path, so the maintainer reviews many changes that would do little harm if they were wrong, agent sessions stop at every pull request, and CodeRabbit's review allowance goes to changes that do not need it.

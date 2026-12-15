@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
-import { fromGraph, report, triage } from './shepherd.mjs';
+import { fromGraph, loadPulls, report, triage } from './shepherd.mjs';
 
 const maintainer = 24939000; // Krister-Johansson
+const rabbit = 136622811; // coderabbitai[bot]
 const head = 'bcbc2c93161c01e59123af774d9b7ee8db38f582';
+const botApproval = { userId: rabbit, state: 'APPROVED', commitId: head };
 
 const merging = {
   number: 973,
@@ -15,7 +17,7 @@ const merging = {
   autoMerge: true,
   tier: 'low' as const,
   headSha: head,
-  reviews: [],
+  reviews: [botApproval],
   reviewRequested: [],
   requestedSinceHead: [],
   checks: [{ name: 'risk gate', conclusion: 'SUCCESS' }],
@@ -25,6 +27,90 @@ const high = { ...merging, tier: 'high' as const };
 const approvedHead = [{ userId: maintainer, state: 'APPROVED', commitId: head }];
 
 describe('#978 the shepherd names what each open pull request waits on', () => {
+  const waiting = {
+    ...merging,
+    reviews: [],
+    checks: [{ name: 'risk gate', conclusion: 'FAILURE' }],
+  };
+  const pending = ['waits for CodeRabbit to review bcbc2c93'];
+  const fallback = ["no CodeRabbit approval of bcbc2c93: request the maintainer's review"];
+
+  it('ADR0095 waits for the current review, ignoring stale approvals and unrelated checks', () => {
+    expect(triage(waiting)).toEqual(pending);
+    expect(
+      triage({
+        ...waiting,
+        reviews: [
+          { ...botApproval, commitId: 'old' },
+          { ...botApproval, userId: 1 },
+        ],
+        checks: [{ name: 'CodeRabbit integration test', conclusion: 'SUCCESS' }],
+      }),
+    ).toEqual(pending);
+    expect(triage({ ...waiting, reviews: [botApproval] })[0]).toContain('Risk refresh');
+    expect(triage({ ...waiting, reviews: approvedHead })[0]).toContain('Risk refresh');
+  });
+
+  it('ADR0095 requests the maintainer once when CodeRabbit finished without approving', () => {
+    const commented = { ...waiting, reviews: [{ ...botApproval, state: 'COMMENTED' }] };
+    expect(triage(commented)).toEqual(fallback);
+    expect(triage({ ...commented, requestedSinceHead: [maintainer] })).toEqual([
+      "waits for the maintainer's approval of bcbc2c93",
+    ]);
+    for (const conclusion of ['SUCCESS', 'SKIPPED', 'FAILURE', 'TIMED_OUT', 'NEUTRAL']) {
+      expect(triage({ ...waiting, checks: [{ name: 'CodeRabbit', conclusion }] })).toEqual(
+        fallback,
+      );
+    }
+    expect(
+      triage({
+        ...commented,
+        checks: [
+          { name: 'CodeRabbit', conclusion: 'SKIPPED' },
+          { name: 'CodeRabbit', conclusion: undefined },
+        ],
+      }),
+    ).toEqual(pending);
+  });
+
+  it('ADR0095 sends outstanding changes back to the branch even after another reviewer approves', () => {
+    const objection = { ...botApproval, state: 'CHANGES_REQUESTED' };
+    expect(triage({ ...waiting, reviews: [objection, ...approvedHead] })).toEqual([
+      'CodeRabbit requested changes: the branch needs a session, not a review request',
+    ]);
+    expect(triage({ ...merging, reviews: [objection, botApproval] })).toEqual([
+      'merging: nothing to do',
+    ]);
+  });
+
+  it('ADR0095 escalates a stalled objection on an older head once, without clearing it', () => {
+    const objection = { ...botApproval, state: 'CHANGES_REQUESTED' };
+    const stalled = {
+      ...waiting,
+      reviewStartedAt: 0,
+      reviews: [
+        { ...objection, commitId: 'old' },
+        { ...botApproval, state: 'COMMENTED' },
+      ],
+    };
+    const timeout = 30 * 60 * 1000;
+    const blocked = 'CodeRabbit still blocks bcbc2c93 with an earlier request for changes';
+    expect(triage(stalled, timeout - 1)).toEqual([`${blocked}: wait for a new decision`]);
+    expect(triage(stalled, timeout)).toEqual([`${blocked}: request the maintainer's review`]);
+    for (const prior of [
+      { requestedSinceHead: [maintainer] },
+      { reviewRequested: [maintainer] },
+      { reviews: [...stalled.reviews, ...approvedHead] },
+    ]) {
+      expect(triage({ ...stalled, ...prior }, timeout)).toEqual([
+        `${blocked}: the maintainer needs to investigate`,
+      ]);
+    }
+    expect(triage({ ...stalled, reviews: [...stalled.reviews, objection] }, timeout)).toEqual([
+      'CodeRabbit requested changes: the branch needs a session, not a review request',
+    ]);
+  });
+
   it('#978 a low pull request with auto-merge on, green checks and no open thread is merging', () => {
     expect(triage(merging)).toEqual(['merging: nothing to do']);
   });
@@ -324,6 +410,95 @@ describe('#978 fromGraph shapes a pull request of the query as triage reads it',
       ],
     },
   };
+
+  it('ADR0095 keeps older objections and applies later decisions across every review page', async () => {
+    const review = (databaseId: number, state: string) => ({
+      author: { databaseId },
+      state,
+      commit: { oid: head },
+    });
+    const page = (nodes: ReturnType<typeof review>[], startCursor?: string) => ({
+      nodes,
+      pageInfo: { hasPreviousPage: !!startCursor, startCursor },
+    });
+    const pull = {
+      ...node,
+      id: 'pr',
+      reviewThreads: { nodes: [] },
+      reviews: page([review(maintainer, 'APPROVED')], 'last'),
+    };
+    const pulls = await loadPulls(
+      (_query: string, variables: { search?: string; id?: string; before?: string }) => {
+        if (variables.search) return { search: { nodes: [pull] } };
+        expect(variables.id).toBe('pr');
+        if (variables.before === 'last')
+          return { node: { reviews: page([review(rabbit, 'APPROVED')], 'middle') } };
+        expect(variables.before).toBe('middle');
+        return {
+          node: {
+            reviews: page([review(1, 'CHANGES_REQUESTED'), review(rabbit, 'CHANGES_REQUESTED')]),
+          },
+        };
+      },
+    );
+    expect(triage(pulls[0])).toEqual([
+      'a reviewer requested changes: the branch needs a session, not a review request',
+    ]);
+  });
+
+  it('ADR0095 a request before the current head does not cover it, even for an older commit', () => {
+    const pull = fromGraph({
+      ...node,
+      reviewRequests: { nodes: [] },
+      timelineItems: {
+        nodes: [...node.timelineItems.nodes, { commit: { oid: head } }],
+      },
+    });
+    expect(pull.requestedSinceHead).toEqual([]);
+  });
+
+  it('ADR0095 rerunning Risk does not postpone human fallback', () => {
+    const pull = fromGraph({
+      ...node,
+      commits: {
+        nodes: [
+          {
+            commit: {
+              checkSuites: { nodes: [{ createdAt: '2026-11-01T10:00:00Z' }] },
+              statusCheckRollup: {
+                contexts: { nodes: [{ name: 'risk gate', startedAt: '2026-11-01T10:28:00Z' }] },
+              },
+            },
+          },
+        ],
+      },
+    });
+    expect(pull.reviewStartedAt).toBe(Date.parse('2026-11-01T10:00:00Z'));
+  });
+
+  it('ADR0095 gives the initial request and each new review 30 minutes, even for an old commit', () => {
+    const request = {
+      ...node,
+      labels: { nodes: [{ name: 'risk:low' }] },
+      reviewRequests: { nodes: [] },
+      timelineItems: { nodes: [] },
+      autoMergeRequest: { enabledAt: '2026-11-01T10:00:00Z' },
+      reviewThreads: { nodes: [] },
+    };
+    const pull = fromGraph(request);
+    const now = Date.parse('2026-11-01T10:31:00Z');
+    expect(triage(pull, now - 120000)).toEqual(['waits for CodeRabbit to review bcbc2c93']);
+    expect(triage(pull, now)).toEqual([
+      "no CodeRabbit approval of bcbc2c93: request the maintainer's review",
+    ]);
+    const check = { name: 'CodeRabbit', conclusion: null, startedAt: '2026-11-01T10:30:00Z' };
+    const reviewing = fromGraph({
+      ...request,
+      commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [check] } } } }] },
+    });
+    expect(triage(reviewing, now)).toEqual(['waits for CodeRabbit to review bcbc2c93']);
+    expect(triage(reviewing, now + 1800000)).toEqual(triage(pull, now));
+  });
 
   it('#978 the tier comes from the risk label, the reviews and requests carry user ids, and a Team request is nobody', () => {
     const pull = fromGraph(node);

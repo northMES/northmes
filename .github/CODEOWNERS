@@ -1,6 +1,6 @@
 # Code owner review on main (ADR 0084) applies to these paths only: they are the patterns of
 # .github/risk-paths, one for one, and test/meta/agent-sandbox.test.ts keeps the two lists equal.
-# A pull request that touches none of them needs no approval from the maintainer (ADR 0086).
+# CodeRabbit approval cannot replace the maintainer on these paths (ADR 0095).
 
 /.github/ @Krister-Johansson
 /scripts/ci/ @Krister-Johansson
@@ -31,4 +31,5 @@
 /CLAUDE.md @Krister-Johansson
 /AGENTS.md @Krister-Johansson
 /skills-lock.json @Krister-Johansson
+/.coderabbit.* @Krister-Johansson
 /apps/web/src/ui/primitives/ @Krister-Johansson

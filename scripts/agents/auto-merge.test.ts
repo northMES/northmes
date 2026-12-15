@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
-import { mergeMutation, shipPlan } from './auto-merge.mjs';
+import { mergeMutation, reviewForHead, shipPlan } from './auto-merge.mjs';
 
 const agent = 345317483; // northmes-agent
 const maintainer = 24939000; // Krister-Johansson
@@ -18,15 +18,28 @@ const blastRadius = [
 ].join('\n');
 
 const low = { tier: 'low' as const, reasons: [] };
-const high = { tier: 'high' as const, reasons: ['declares a high blast radius'] };
+const high = { tier: 'high' as const, reasons: ['changes the high-risk path CLAUDE.md'] };
 
 describe('ADR0086 one step after the pull request opens', () => {
-  it('ADR0086 turns on auto-merge for a low pull request and asks nobody', () => {
+  it('ADR0095 a review command covers one head only, even after 100 other comments', async () => {
+    const first = await reviewForHead('abc', async () => []);
+    expect(first?.split('\n')[0]).toBe('@coderabbitai review');
+    const page = async (n: number) =>
+      n === 1 ? Array(100).fill({}) : [{ user: { id: agent }, body: first }];
+    expect(await reviewForHead('abc', page)).toBeUndefined();
+    expect(await reviewForHead('def', page)).toContain('@coderabbitai review');
+  });
+  it('ADR0095 asks only CodeRabbit on an eligible pull request, once', () => {
     expect(shipPlan({ authorId: agent, risk: low, body: blastRadius, baseRef: 'main' })).toEqual({
       autoMerge: true,
+      command: '@coderabbitai review',
       reviewer: undefined,
       comment: undefined,
     });
+    expect(
+      shipPlan({ authorId: agent, risk: low, body: blastRadius, baseRef: 'main', botAsked: true })
+        .command,
+    ).toBeUndefined();
   });
 
   it('ADR0086 turns on auto-merge for a high pull request too, so it merges once the maintainer approves', () => {
@@ -40,7 +53,8 @@ describe('ADR0086 one step after the pull request opens', () => {
 
     expect(plan.reviewer).toBe('Krister-Johansson');
     expect(plan.comment).toContain('@Krister-Johansson');
-    expect(plan.comment).toContain('declares a high blast radius');
+    expect(plan.command).toBe('@coderabbitai review');
+    expect(plan.comment).toContain('changes the high-risk path CLAUDE.md');
     expect(plan.comment).toContain(
       'A wrong backfill rewrites the quantity of every open job order',
     );
@@ -54,6 +68,7 @@ describe('ADR0086 one step after the pull request opens', () => {
         risk: high,
         body: blastRadius,
         alreadyAsked: true,
+        botAsked: true,
         baseRef: 'main',
       }),
     ).toEqual({ autoMerge: true, reviewer: undefined, comment: undefined });
@@ -88,7 +103,7 @@ describe('ADR0086 one step after the pull request opens', () => {
     });
 
     expect(plan.reviewer).toBe('Krister-Johansson');
-    expect(plan.comment).toContain('declares a high blast radius');
+    expect(plan.comment).toContain('changes the high-risk path CLAUDE.md');
   });
 
   it('ADR0093 a clean pull request goes into the merge queue where the base has one, is squash-merged where it has none yet, and any other one gets auto-merge, which enqueues it when ready', () => {

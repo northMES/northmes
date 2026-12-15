@@ -6,6 +6,7 @@ import { assessRisk, checkRisk, summary } from './risk-gate.mjs';
 
 const agent = 345317483; // northmes-agent
 const maintainer = 24939000; // Krister-Johansson
+const rabbit = 136622811; // coderabbitai[bot]
 
 const riskPaths = [
   '# Paths where a wrong merge is expensive.',
@@ -108,103 +109,24 @@ describe('risk gate', () => {
     }
   });
 
-  // ADR 0051 rule 18: a change to records, security, calculations or data needs a person to judge
-  // whether the system still does what its validation says. Only none and UI only are low, so a
-  // value the gate cannot read counts as high.
-  it('a validation impact other than none or UI only makes the pull request high', () => {
-    const high = [
-      'Records',
-      'Security: the sign-in rate limit.',
-      'Calculation (the run length).',
-      'data migration',
-      'UI only, records',
-      '- Records',
-      'Records change in the run table.',
-      'Records or calculation',
-      'records; security',
-      'Record',
-      'Data migrations',
-      'See below.\n\nRecords',
-    ];
-    const low = [
-      'None.',
-      'UI only: a label changes.',
-      'None: no records change.',
-      '- **None**',
-      'UI only',
-      'None, UI only.',
-    ];
-
-    for (const impact of high) {
-      const result = assessRisk(agentPull(['docs/guide/start.md'], 'low', impact));
-      const firstLine = impact.split('\n')[0];
-
-      expect(result.tier, impact).toBe('high');
-      expect(result.reasons, impact).toEqual([`has the validation impact ${firstLine}`]);
-    }
-    for (const impact of low) {
-      expect(assessRisk(agentPull(['docs/guide/start.md'], 'low', impact)).tier, impact).toBe(
-        'low',
-      );
-    }
-  });
-
-  it('a body without a Validation impact section makes the pull request high', () => {
-    const pull = agentPull(['docs/guide/start.md']);
-    const result = assessRisk({
-      ...pull,
-      body: pull.body.replace('## Validation impact', '## Notes'),
-    });
-
-    expect(result.tier).toBe('high');
-    expect(result.reasons).toEqual(['has no Validation impact section']);
-  });
-
-  // The blast-radius review can raise the tier and never lower it below the rules above.
-  it('a Blast radius section that declares a high tier makes the pull request high', () => {
-    for (const tier of ['high', 'High', '**high**', '`high`']) {
-      const result = assessRisk(agentPull(['docs/guide/start.md'], tier));
-
-      expect(result.tier, tier).toBe('high');
-      expect(result.reasons, tier).toEqual(['declares a high blast radius']);
-    }
+  it('ADR0095 the title and impact describe the change but cannot decide approval', () => {
+    const pull = {
+      ...agentPull(['pnpm-lock.yaml'], 'high', 'Security: patch a dependency.'),
+      title: 'fix(deps)!: patch a dependency',
+    };
+    expect(assessRisk(pull).ok).toBe(false);
+    expect(
+      assessRisk({
+        ...pull,
+        reviews: [{ userId: rabbit, state: 'APPROVED', commitId: pull.headSha }],
+      }).ok,
+    ).toBe(true);
   });
 
   it('a declared low tier does not lower a high-risk path', () => {
     const result = assessRisk(agentPull(['.github/CODEOWNERS'], 'low'));
 
     expect(result.tier).toBe('high');
-  });
-
-  it('a Tier line that says high makes the pull request high wherever it stands in the section', () => {
-    const pull = agentPull(['docs/guide/start.md']);
-    const twoLines = pull.body.replace('Tier: low', 'Tier: low\n\nTier: high');
-
-    expect(assessRisk({ ...pull, body: twoLines }).tier).toBe('high');
-  });
-
-  it('a body without a Blast radius section or a Tier line makes the pull request high', () => {
-    const pull = agentPull(['docs/guide/start.md']);
-    const withoutSection = pull.body.replace('## Blast radius', '## Notes');
-    const withoutTier = pull.body.replace('Tier: low', 'Low, probably.');
-
-    for (const changed of [withoutSection, withoutTier]) {
-      const result = assessRisk({ ...pull, body: changed });
-
-      expect(result.tier).toBe('high');
-      expect(result.reasons).toEqual(['declares no tier in a Blast radius section']);
-    }
-  });
-
-  // PR / openapi diff lets a break of the public API through only when the title marks it with !.
-  it('a title that marks a breaking change makes the pull request high', () => {
-    const result = assessRisk({
-      ...agentPull(['docs/guide/start.md']),
-      title: 'feat(core)!: drop a field',
-    });
-
-    expect(result.tier).toBe('high');
-    expect(result.reasons).toEqual(['marks a breaking change in its title']);
   });
 
   // Only agent sessions fill the Blast radius section from a fresh-context review. Contributors,
@@ -223,8 +145,55 @@ describe('risk gate', () => {
       return { userId, state, commitId };
     }
 
-    it('a low pull request passes without a review', () => {
-      expect(assessRisk(agentPull(['docs/guide/start.md'])).ok).toBe(true);
+    it('ADR0095 eligible changes need a current approval, never just a green check or comment', () => {
+      const pull = agentPull(['apps/web/src/ui/primitives/dialog.tsx']);
+      const approval = review(rabbit, 'APPROVED');
+      const cases: [string, ReturnType<typeof review>[], boolean][] = [
+        ['missing review', [], false],
+        ['CodeRabbit comment', [review(rabbit, 'COMMENTED')], false],
+        ['other account', [review(agent, 'APPROVED')], false],
+        ['old commit', [review(rabbit, 'APPROVED', 'old')], false],
+        ['dismissal', [approval, review(rabbit, 'DISMISSED')], false],
+        ['CodeRabbit objects', [approval, review(rabbit, 'CHANGES_REQUESTED')], false],
+        ['maintainer objects', [review(maintainer, 'CHANGES_REQUESTED'), approval], false],
+        ['dismissed maintainer review', [review(maintainer, 'DISMISSED'), approval], false],
+        ['bot approval', [approval], true],
+        ['human fallback', [review(maintainer, 'APPROVED')], true],
+        [
+          'open bot objection',
+          [review(rabbit, 'CHANGES_REQUESTED'), review(maintainer, 'APPROVED')],
+          false,
+        ],
+        [
+          'dismissed bot objection',
+          [review(rabbit, 'DISMISSED'), review(maintainer, 'APPROVED')],
+          true,
+        ],
+      ];
+      for (const [name, reviews, ok] of cases) {
+        expect(assessRisk({ ...pull, reviews }).ok, name).toBe(ok);
+      }
+    });
+
+    it('ADR0095 CodeRabbit cannot approve protected paths or another author for the gate', () => {
+      const reviews = [review(rabbit, 'APPROVED')];
+      expect(assessRisk({ ...highPull, reviews }).ok).toBe(false);
+      expect(assessRisk({ ...agentPull(['guide.md']), authorId: 42, reviews }).ok).toBe(false);
+    });
+
+    it('ADR0095 neither route can overrule an outstanding request for changes', () => {
+      for (const user of [maintainer, rabbit]) {
+        const pull = agentPull(['guide.md']);
+        const reviews = [
+          review(42, 'CHANGES_REQUESTED'),
+          review(42, 'COMMENTED'),
+          review(user, 'APPROVED'),
+        ];
+        expect(assessRisk({ ...pull, reviews }).ok).toBe(false);
+        expect(assessRisk({ ...pull, reviews: [...reviews, review(42, 'DISMISSED')] }).ok).toBe(
+          true,
+        );
+      }
     });
 
     it('a high pull request passes only once the maintainer approved its head commit', () => {
@@ -331,6 +300,21 @@ describe('risk gate', () => {
       expect(result.ok).toBe(true);
     });
 
+    it('ADR0095 an incomplete file list cannot hide a protected path behind a rename', async () => {
+      const result = await check(
+        routes({
+          [`repos/${repository}/pulls/800/files?per_page=100&page=1`]: [
+            { filename: 'new.md', previous_filename: 'old.md' },
+          ],
+          [`repos/${repository}/pulls/800/reviews?per_page=100&page=1`]: [
+            { user: { id: rabbit }, state: 'APPROVED', commit_id: 'abc123' },
+          ],
+        }),
+      );
+      expect(result.tier).toBe('high');
+      expect(result.ok).toBe(false);
+    });
+
     // GitHub lists at most 3000 files of a pull request, so a larger one cannot be read whole.
     it('a pull request with more files than GitHub lists is high', async () => {
       const result = await check(
@@ -350,7 +334,7 @@ describe('risk gate', () => {
   // meta tests or the agents' settings and instructions is high, and the default branch's copy judges
   // it (ADR 0086 rule 1). test/meta/agent-sandbox.test.ts holds the list against CODEOWNERS; this
   // test holds that the gate reads the repository's own list the way it reads the fixture above.
-  it("ADR0086 the repository's risk paths make a change to the gate, the workflows, the guarding meta tests, the agent files and the web primitives high, and a module change, a naming-rule meta test and a docs change low", () => {
+  it('ADR0095 review machinery and primitives pending pilot IT confirmation need a person', () => {
     const repositoryRiskPaths = readFileSync(
       new URL('../../.github/risk-paths', import.meta.url),
       'utf8',
@@ -377,12 +361,12 @@ describe('risk gate', () => {
       'CLAUDE.md',
       'AGENTS.md',
       'skills-lock.json',
+      '.coderabbit.yaml',
+      '.coderabbit.yml',
       'apps/web/src/ui/primitives/dialog.tsx',
     ]) {
       expect(tierOf(file), file).toBe('high');
     }
-    // A meta test of a naming, layout or docs rule is judged by the blast-radius review, not by
-    // the list (#977).
     for (const file of [
       'apps/backend/src/modules/core/permissions.ts',
       'modules/planning/domain/src/index.ts',
@@ -401,7 +385,7 @@ describe('risk gate', () => {
 
   // The path list is a reviewed security boundary (ADR 0086 rule 1), so its whole content is pinned
   // on purpose: every edit to it is a two-place edit that a reviewer sees.
-  it("ADR0086 the repository's risk paths are pinned as the reviewed boundary: exactly .github, scripts/ci, scripts/agents, the guarding meta tests the body lists, .claude, CLAUDE.md, AGENTS.md, skills-lock.json and the web primitives", () => {
+  it('ADR0095 pins the complete human review boundary', () => {
     const patterns = readFileSync(new URL('../../.github/risk-paths', import.meta.url), 'utf8')
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -437,12 +421,13 @@ describe('risk gate', () => {
       '/CLAUDE.md',
       '/AGENTS.md',
       '/skills-lock.json',
+      '/.coderabbit.*',
       '/apps/web/src/ui/primitives/',
     ]);
   });
 
   it('the job summary names the tier, each reason and what a high pull request waits for', () => {
-    expect(summary({ tier: 'low', reasons: [], ok: true })).toBe('Risk tier: **low**\n\n');
+    expect(summary({ tier: 'low', reasons: [], ok: false })).toContain('change requests');
     expect(summary({ tier: 'high', reasons: ['declares a high blast radius'], ok: false })).toBe(
       'Risk tier: **high**\n\n- The pull request declares a high blast radius.\n\nA high pull request merges after the maintainer approves its head commit (ADR 0086).\n',
     );
