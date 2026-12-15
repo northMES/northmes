@@ -34,7 +34,7 @@ Chosen option: "Allow a low-risk CodeRabbit approval outside protected paths, wi
 
 Replace the tier and approval rules in rules 1 to 3, the review requests in rule 5 and the CodeRabbit trigger in rule 6:
 
-1. `risk:high` means only the maintainer can approve. This covers any author other than `northmes-agent`, an incomplete file list, or a match against `.github/risk-paths` on the default branch, including either name of a rename. Keep the existing protected paths except `apps/web/src/ui/primitives/`, add `.coderabbit.yaml` and mirror the list in CODEOWNERS.
+1. `risk:high` means only the maintainer can approve. This covers any author other than `northmes-agent`, an incomplete file list, or a match against `.github/risk-paths` on the default branch, including either name of a rename. Keep the existing protected paths, add `.coderabbit.*` and mirror the list in CODEOWNERS.
 2. `risk:low` means eligible for CodeRabbit approval. It covers every other agent pull request. Keep the fresh-context Blast radius review and report its Tier and the Validation impact. Neither report, a breaking title nor an editable label determines eligibility.
 3. On the pull request and in the queue, `Risk / risk gate` requires an effective `APPROVED` review on the pull request's current head by the maintainer or, for eligible changes only, `coderabbitai[bot]`. A push invalidates earlier approvals. An outstanding request for changes blocks either route. Resolving a thread does not withdraw a review.
 4. Enable automatic review across both tiers. Set `auto_approvals.max_merge_risk` to `low` (Minimal or Low) and disable author approval. The gate trusts the bot's review, never a score in a comment or a green progress check. For higher or missing risk scores or unavailable reviews, the shepherd requests the maintainer on that head. Protected changes go straight to the maintainer.
@@ -43,7 +43,7 @@ Keep GitHub auto-merge, the required checks, resolved conversations and [ADR 009
 
 ### Changes to ADR 0094
 
-Remove the protected path in [ADR 0094](0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) step 2 and the blanket maintainer approval in step 3. Run the affected end-to-end specs, review Argos differences, justify intended changes and fix regressions. Argos remains advisory. Before the first primitive merges, pilot IT must still confirm the browser floor on station and planner PCs (IT-21).
+Keep `apps/web/src/ui/primitives/` protected until pilot IT confirms the [ADR 0094](0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) browser floor on station and planner PCs (IT-21). Before the first swap, record confirmation and remove that path from the risk list, CODEOWNERS and the boundary test in a maintainer-reviewed pull request. Subsequent swaps use the ordinary approval policy. Run the affected end-to-end specs, review Argos differences, justify intended changes and fix regressions. Argos remains advisory.
 
 ### Consequences
 

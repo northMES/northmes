@@ -4,7 +4,7 @@ CodeRabbit (`coderabbitai[bot]`) reviews pull requests to `main`. Its approval c
 
 ## What it checks
 
-Automatic review covers both tiers and incremental pushes. The session's `pnpm agent:auto-merge` also requests a review on either tier so a repository that needs a manual trigger gets one. A review is not an approval.
+Automatic review covers both tiers and incremental pushes. The session's `pnpm agent:auto-merge` also requests a review on either tier so a repository that needs a manual trigger gets one. After each push to an open pull request run `pnpm agent:auto-merge <number> --review-only`. It requests a review once per head without changing auto-merge. A review is not an approval.
 
 Under [ADR 0095](../adr/0095-current-head-approval-for-every-agent-pull-request.md), `risk:low` means the gate accepts a current CodeRabbit approval or the maintainer's. Configure automatic approval only at Minimal or Low merge risk. For a higher or missing score, skipped review, rate limit or unavailable service, the [shepherd](shepherd.md#approval-fallback) requests the maintainer. On `risk:high` only the maintainer can approve, whatever CodeRabbit reports. A new head needs fresh approval. Clear all requests for changes and resolve every thread.
 

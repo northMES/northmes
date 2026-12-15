@@ -140,25 +140,37 @@ export function triage(pull, now = Date.now()) {
     );
   }
   if (pull.tier && !approved) {
-    if (pending.has(codeRabbit)) {
+    const timedOut =
+      pull.reviewStartedAt !== undefined && now - pull.reviewStartedAt >= reviewTimeout;
+    const asked =
+      pull.reviewRequested.includes(maintainer) || pull.requestedSinceHead.includes(maintainer);
+    const objection = pending.has(codeRabbit)
+      ? pull.reviews.findLast(
+          ({ userId, state }) => userId === codeRabbit && state === 'CHANGES_REQUESTED',
+        )
+      : undefined;
+    if (objection && (!objection.commitId || objection.commitId === pull.headSha)) {
       needs.push('CodeRabbit requested changes: the branch needs a session, not a review request');
-    } else if (pending.size && !pending.has(maintainer)) {
+    } else if ([...pending].some((id) => id !== codeRabbit && id !== maintainer)) {
       needs.push('a reviewer requested changes: the branch needs a session, not a review request');
-    } else if (latest?.commitId === pull.headSha) {
+    } else if (latest?.commitId === pull.headSha && latest.state !== 'APPROVED') {
       needs.push(
         `the maintainer ${latest.state === 'DISMISSED' ? 'dismissed a review of' : 'requested changes on'} ${sha}: the branch needs a session, not a review request`,
       );
-    } else if (
-      pull.reviewRequested.includes(maintainer) ||
-      pull.requestedSinceHead.includes(maintainer)
-    ) {
+    } else if (objection) {
+      const blocked = `CodeRabbit still blocks ${sha} with an earlier request for changes`;
+      if (!timedOut && pull.tier === 'low') {
+        needs.push(`${blocked}: wait for a new decision`);
+      } else if (asked || latest?.commitId === pull.headSha) {
+        needs.push(`${blocked}: the maintainer needs to investigate`);
+      } else {
+        needs.push(`${blocked}: request the maintainer's review`);
+      }
+    } else if (asked) {
       needs.push(`waits for the maintainer's approval of ${sha}`);
     } else if (pull.tier === 'high') {
       needs.push(`new head ${sha} on a high pull request: re-request the maintainer's review`);
-    } else if (
-      reviewFinished(pull) ||
-      (pull.reviewStartedAt !== undefined && now - pull.reviewStartedAt >= reviewTimeout)
-    ) {
+    } else if (reviewFinished(pull) || timedOut) {
       needs.push(`no CodeRabbit approval of ${sha}: request the maintainer's review`);
     } else {
       needs.push(`waits for CodeRabbit to review ${sha}`);
@@ -197,13 +209,23 @@ export function report(pulls) {
     .join('\n');
 }
 
+const reviewFields = `{
+  pageInfo { hasPreviousPage startCursor }
+  nodes { author { ... on User { databaseId } ... on Bot { databaseId } } state commit { oid } }
+}`;
+const earlierReviews = `query($id: ID!, $before: String!) {
+  node(id: $id) {
+    ... on PullRequest { reviews(last: 100, before: $before) ${reviewFields} }
+  }
+}`;
+
 // GitHub's view of the open pull requests northmes-agent opened, through the search so the author
 // filter is GitHub's and the page is not shared with Renovate's and the release pull requests.
 const query = `query($search: String!) {
   search(query: $search, type: ISSUE, first: 100) {
     nodes {
       ... on PullRequest {
-        number title createdAt isDraft mergeStateStatus isInMergeQueue headRefOid
+        id number title createdAt isDraft mergeStateStatus isInMergeQueue headRefOid
         autoMergeRequest { enabledAt }
         labels(first: 20) { nodes { name } }
         reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { databaseId } } } }
@@ -215,7 +237,7 @@ const query = `query($search: String!) {
         dequeued: timelineItems(itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT], last: 1) { nodes {
           ... on RemovedFromMergeQueueEvent { createdAt reason }
         } }
-        reviews(last: 100) { nodes { author { ... on User { databaseId } ... on Bot { databaseId } } state commit { oid } } }
+        reviews(last: 100) ${reviewFields}
         reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } } } } }
         commits(last: 1) { nodes { commit { committedDate checkSuites(first: 1) { nodes { createdAt } } statusCheckRollup { contexts(first: 100) { nodes {
           ... on CheckRun { name conclusion startedAt }
@@ -297,7 +319,29 @@ export function fromGraph(node) {
   };
 }
 
-if (import.meta.main) {
+// An objection stands until the same reviewer changes their decision, even pages later.
+export async function loadPulls(request) {
+  const { search } = await request(query, {
+    search: `repo:${repository} is:pr is:open author:${agentLogin}`,
+  });
+  const pulls = [];
+  for (const node of search.nodes) {
+    if (node.number === undefined) continue;
+    let page = node.reviews;
+    const reviews = [...page.nodes];
+    while (page.pageInfo.hasPreviousPage) {
+      const before = page.pageInfo.startCursor;
+      if (!before) throw new Error(`Missing review cursor for #${node.number}`);
+      const data = await request(earlierReviews, { id: node.id, before });
+      page = data.node.reviews;
+      reviews.unshift(...page.nodes);
+    }
+    pulls.push(fromGraph({ ...node, reviews: { nodes: reviews } }));
+  }
+  return pulls;
+}
+
+async function github(query, variables) {
   const token = process.env.GH_TOKEN ?? '';
   const response = await fetch('https://api.github.com/graphql', {
     method: 'POST',
@@ -306,24 +350,22 @@ if (import.meta.main) {
       authorization: `Bearer ${token}`,
       'x-github-api-version': '2022-11-28',
     },
-    body: JSON.stringify({
-      query,
-      variables: { search: `repo:${repository} is:pr is:open author:${agentLogin}` },
-    }),
+    body: JSON.stringify({ query, variables }),
   });
   if (!response.ok) {
     console.error(`GitHub answered ${response.status} to the pull request query.`);
     process.exit(1);
   }
   const { data, errors } = await response.json();
-  if (errors || !data?.search) {
-    const reason = errors ? errors.map(({ message }) => message).join('; ') : 'no search result';
+  if (errors || !data) {
+    const reason = errors ? errors.map(({ message }) => message).join('; ') : 'no result';
     console.error(`GitHub refused the query: ${reason}`);
     process.exit(1);
   }
-  const pulls = data.search.nodes
-    .filter((node) => node.number !== undefined)
-    .map(fromGraph)
-    .map((pull) => ({ ...pull, needs: triage(pull) }));
-  console.log(report(pulls));
+  return data;
+}
+
+if (import.meta.main) {
+  const pulls = await loadPulls(github);
+  console.log(report(pulls.map((pull) => ({ ...pull, needs: triage(pull) }))));
 }

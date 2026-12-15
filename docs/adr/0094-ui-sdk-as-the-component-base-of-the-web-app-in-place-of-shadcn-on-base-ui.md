@@ -10,7 +10,7 @@ needs-confirmation: "pilot IT (the raised browser floor: Chrome and Edge 114, Sa
 
 # UI SDK as the component base of the web app, in place of shadcn on Base UI
 
-> [ADR 0095](0095-current-head-approval-for-every-agent-pull-request.md) supersedes the protected path in step 2 and blanket maintainer approval in step 3. Review Argos changes on each swap. Pilot IT must still confirm the browser floor before the first primitive merges.
+> [ADR 0095](0095-current-head-approval-for-every-agent-pull-request.md) keeps primitives protected until pilot IT confirms the browser floor. After the maintainer reviews removal of that protection, use the ordinary approval policy and review Argos changes on each swap.
 
 ## Context and problem statement
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
-import { mergeMutation, shipPlan } from './auto-merge.mjs';
+import { mergeMutation, reviewForHead, shipPlan } from './auto-merge.mjs';
 
 const agent = 345317483; // northmes-agent
 const maintainer = 24939000; // Krister-Johansson
@@ -21,6 +21,14 @@ const low = { tier: 'low' as const, reasons: [] };
 const high = { tier: 'high' as const, reasons: ['changes the high-risk path CLAUDE.md'] };
 
 describe('ADR0086 one step after the pull request opens', () => {
+  it('ADR0095 a review command covers one head only, even after 100 other comments', async () => {
+    const first = await reviewForHead('abc', async () => []);
+    expect(first?.split('\n')[0]).toBe('@coderabbitai review');
+    const page = async (n: number) =>
+      n === 1 ? Array(100).fill({}) : [{ user: { id: agent }, body: first }];
+    expect(await reviewForHead('abc', page)).toBeUndefined();
+    expect(await reviewForHead('def', page)).toContain('@coderabbitai review');
+  });
   it('ADR0095 asks only CodeRabbit on an eligible pull request, once', () => {
     expect(shipPlan({ authorId: agent, risk: low, body: blastRadius, baseRef: 'main' })).toEqual({
       autoMerge: true,

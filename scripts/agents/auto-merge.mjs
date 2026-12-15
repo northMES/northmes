@@ -19,6 +19,20 @@ import { agent, checkRisk } from '../ci/risk-gate.mjs';
 const maintainerLogin = 'Krister-Johansson';
 const reviewCommand = '@coderabbitai review';
 
+// Keep the command on its own line. A request on a previous head cannot cover a push.
+export async function reviewForHead(sha, commentsPage) {
+  const command = `${reviewCommand}\n\n<!-- northmes-review:${sha} -->`;
+  for (let page = 1; ; page += 1) {
+    const comments = await commentsPage(page);
+    if (
+      comments.some((comment) => comment.user?.id === agent && comment.body?.trim() === command)
+    ) {
+      return undefined;
+    }
+    if (comments.length < 100) return command;
+  }
+}
+
 // The first line of the comment for the maintainer, which also tells a second run it already asked.
 const askLine = `@${maintainerLogin} this pull request waits for your review. It merges by itself once you approve its head commit.`;
 
@@ -106,8 +120,12 @@ if (import.meta.main) {
   const repository = 'northMES/northmes';
   const token = process.env.GH_TOKEN ?? '';
   const pullNumber = Number(process.argv[2]);
-  if (!Number.isInteger(pullNumber) || pullNumber <= 0) {
-    console.error('Usage: pnpm agent:auto-merge <pull request number>');
+  if (
+    !Number.isInteger(pullNumber) ||
+    pullNumber <= 0 ||
+    process.argv.slice(3).some((arg) => arg !== '--review-only')
+  ) {
+    console.error('Usage: pnpm agent:auto-merge <pull request number> [--review-only]');
     process.exit(2);
   }
   const pull = await github(`repos/${repository}/pulls/${pullNumber}`, token);
@@ -118,13 +136,15 @@ if (import.meta.main) {
     token,
     pullNumber,
   });
-  const comments = await github(
-    `repos/${repository}/issues/${pullNumber}/comments?per_page=100`,
-    token,
-  );
-  const alreadyAsked = comments.some(
-    (comment) => comment.user?.id === agent && comment.body?.startsWith(askLine),
-  );
+  const commentsPath = `repos/${repository}/issues/${pullNumber}/comments`;
+  let alreadyAsked = false;
+  const command = await reviewForHead(pull.head.sha, async (page) => {
+    const comments = await github(`${commentsPath}?per_page=100&page=${page}`, token);
+    alreadyAsked ||= comments.some(
+      (comment) => comment.user?.id === agent && comment.body?.startsWith(askLine),
+    );
+    return comments;
+  });
   let plan;
   try {
     plan = shipPlan({
@@ -132,14 +152,21 @@ if (import.meta.main) {
       risk,
       body: pull.body ?? '',
       alreadyAsked,
-      botAsked: comments.some(
-        (comment) => comment.user?.id === agent && comment.body?.trim() === reviewCommand,
-      ),
+      botAsked: !command,
       baseRef: pull.base.ref,
     });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
+  }
+  const post = (body) =>
+    github(commentsPath, token, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    });
+  if (process.argv[3] === '--review-only') {
+    if (plan.command) await post(command);
+    process.exit(0);
   }
   // Auto-merge first, so a refusal leaves no comment that promises a merge.
   const { data } = await github('graphql', token, {
@@ -183,13 +210,8 @@ if (import.meta.main) {
     });
   }
   if (!now) {
-    for (const body of [plan.command, plan.comment]) {
-      if (!body) continue;
-      await github(`repos/${repository}/issues/${pullNumber}/comments`, token, {
-        method: 'POST',
-        body: JSON.stringify({ body }),
-      });
-    }
+    if (plan.command) await post(command);
+    if (plan.comment) await post(plan.comment);
   }
   console.log(
     now

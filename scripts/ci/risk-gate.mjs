@@ -170,16 +170,15 @@ export async function checkRisk({ fetch, apiUrl, repository, token, pullNumber }
   });
 }
 
+const eligibleRequirements =
+  'Clear outstanding change requests and obtain CodeRabbit approval at Minimal or Low risk, or maintainer approval, on this commit (ADR 0095).';
+
 /** The job summary: the tier and why. */
 export function summary({ tier, reasons, ok }) {
   const lines = [`Risk tier: **${tier}**`, ''];
   for (const reason of reasons) lines.push(`- The pull request ${reason}.`);
   if (tier === 'low') {
-    lines.push(
-      ok
-        ? 'CodeRabbit or the maintainer approved this commit.'
-        : 'Waiting for CodeRabbit approval at Minimal or Low risk, or maintainer approval (ADR 0095).',
-    );
+    lines.push(ok ? 'CodeRabbit or the maintainer approved this commit.' : eligibleRequirements);
   } else {
     lines.push(
       '',
@@ -222,7 +221,7 @@ if (import.meta.main) {
         errorAnnotation(
           result.tier === 'high'
             ? 'The maintainer must approve this commit and change requests must be cleared. See the job summary.'
-            : 'Waiting for CodeRabbit approval at Minimal or Low risk, or maintainer approval (ADR 0095).',
+            : eligibleRequirements,
         ),
       );
       process.exitCode = 1;

@@ -56,7 +56,11 @@ launchd runs the command every 30 minutes and starts no second pass while one ru
 
 ## Approval fallback
 
-Follow [ADR 0095](../adr/0095-current-head-approval-for-every-agent-pull-request.md) on every new head. The shepherd requests the maintainer for `risk:high` and for `risk:low` when CodeRabbit does not approve, including a higher or missing score or an unavailable review. A request for changes goes back to the branch session. A pending review can wait for the next pass.
+After each push, including a rebase, the shepherd runs `pnpm agent:auto-merge <number> --review-only` on either tier. Below 10 stars CodeRabbit needs an explicit `@coderabbitai review` for each new head. The script uses the head SHA to avoid duplicate requests.
+
+Under [ADR 0095](../adr/0095-current-head-approval-for-every-agent-pull-request.md), the shepherd requests the maintainer for `risk:high` and for `risk:low` when CodeRabbit does not approve, including a higher or missing score or an unavailable review. A request for changes on the current head goes back to the branch session.
+
+The shepherd reads all pages of reviews. If CodeRabbit requested changes on an earlier head and makes no new decision within 30 minutes on a new `risk:low` head, the shepherd requests the maintainer once for that head. If the maintainer has already been asked or approved, the log flags the objection for investigation. Neither a maintainer approval nor a resolved thread clears CodeRabbit's request for changes.
 
 ## What it does not do
 
