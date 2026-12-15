@@ -64,6 +64,8 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 
 // An exact pin, with no range operator, so Renovate moves it and nothing else does.
 const exactVersion = /^\d+\.\d+\.\d+$/;
+// An exact pin of a prerelease, for the UI SDK packages that are in beta (ADR 0094).
+const exactPrerelease = /^\d+\.\d+\.\d+-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*$/;
 
 function readText(path: string): string {
   return readFileSync(`${root}${path}`, 'utf8');
@@ -269,10 +271,11 @@ describe('tooling', () => {
   });
 
   it('E04-S01 the UI, form and table libraries are exact catalog entries that apps/web takes from the catalog, the build-time ones as dev dependencies', () => {
-    // ADR 0020 and the articles slice name these packages. The shadcn primitives and the rest of
-    // the web import cn, which replaces clsx and tailwind-merge, and the stylesheet imports
-    // tw-animate-css for their animations. culori and its types run the token contrast test, and
-    // shadcn is the CLI that writes the primitives, so they are dev dependencies.
+    // ADR 0020 and the articles slice name these packages, and ADR 0094 adds UI SDK, which is in
+    // beta and so pinned at an exact prerelease. The shadcn primitives and the rest of the web
+    // import cn, which replaces clsx and tailwind-merge, and the stylesheet imports tw-animate-css
+    // for their animations. culori and its types run the token contrast test, and shadcn is the CLI
+    // that writes the primitives, so they are dev dependencies.
     const dependencies = [
       '@base-ui/react',
       '@fontsource/ibm-plex-mono',
@@ -280,6 +283,8 @@ describe('tooling', () => {
       '@hookform/resolvers',
       '@tailwindcss/vite',
       '@tanstack/react-table',
+      '@ui-sdk/core',
+      '@ui-sdk/react',
       'class-variance-authority',
       'cn',
       'lucide-react',
@@ -293,7 +298,9 @@ describe('tooling', () => {
     const web = readJson<PackageJson>('apps/web/package.json');
 
     for (const name of [...dependencies, ...devDependencies]) {
-      expect(catalog[name], `catalog ${name}`).toMatch(exactVersion);
+      const pin = name.startsWith('@ui-sdk/') ? exactPrerelease : exactVersion;
+
+      expect(catalog[name], `catalog ${name}`).toMatch(pin);
     }
     for (const name of dependencies) {
       expect(web.dependencies?.[name], `apps/web dependencies ${name}`).toBe('catalog:');

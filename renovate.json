@@ -32,6 +32,13 @@
       "matchPackageNames": ["postgres"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "UI SDK releases both packages together and @ui-sdk/react peers on @ui-sdk/core, so they move in one pull request; it is in beta, so Renovate also proposes the next prerelease line (ADR 0094)",
+      "matchPackageNames": ["@ui-sdk/core", "@ui-sdk/react"],
+      "groupName": "UI SDK",
+      "ignoreUnstable": false,
+      "respectLatest": false
     }
   ]
 }
