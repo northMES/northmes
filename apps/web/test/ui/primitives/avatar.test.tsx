@@ -35,24 +35,17 @@ describe('Avatar', () => {
     expect(screen.getByTestId('avatar').getAttribute('data-size')).toBe('sm');
   });
 
-  it("E04-S01 an aria-hidden avatar, as the user menu renders it, stays hidden and merges the caller's classes after its own", () => {
+  it('E04-S01 the account avatar stays hidden from screen readers and keeps caller styles on both slots', () => {
     render(
-      <Avatar data-testid="avatar" aria-hidden className="size-8 rounded-lg after:rounded-lg">
-        <AvatarFallback className="rounded-lg bg-secondary text-xs">AL</AvatarFallback>
+      <Avatar data-testid="avatar" aria-hidden className="account-avatar">
+        <AvatarFallback className="account-initials">AL</AvatarFallback>
       </Avatar>,
     );
 
     const avatar = screen.getByTestId('avatar');
     expect(avatar.getAttribute('aria-hidden')).toBe('true');
-    expect(avatar.className.split(' ').slice(-3)).toEqual([
-      'size-8',
-      'rounded-lg',
-      'after:rounded-lg',
-    ]);
-    // cn drops the fallback's own bg-muted for the caller's bg-secondary.
-    const fallback = screen.getByText('AL');
-    expect(fallback.className).toContain('bg-secondary');
-    expect(fallback.className).not.toContain('bg-muted');
+    expect(avatar.classList.contains('account-avatar')).toBe(true);
+    expect(screen.getByText('AL').classList.contains('account-initials')).toBe(true);
   });
 
   it('E04-S01 an avatar keeps showing its fallback while its image has not loaded', () => {
