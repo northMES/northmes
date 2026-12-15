@@ -233,7 +233,7 @@ In 0.x a range covers one minor, so every minor upgrade excludes plugins built f
   ```
 
   On one origin, only the hash is new.
-* The browser floor of [ADR 0019][adr-0019] (Chrome and Edge 111, Firefox 128, Safari 16.4) supports import maps, which arrived in Chrome 89, Firefox 108 and Safari 16.4. Import map integrity needs Chrome 127, Firefox 138 or Safari 18 (both per the support table of the es-module-shims README), so on the floor the browser cannot pin plugin files. The server checks the signature and the file hashes instead. es-module-shims could pin them only by running modules from blob URLs, which the CSP excludes.
+* The browser floor of [ADR 0019][adr-0019] (Chrome and Edge 114, Firefox 128, Safari 17) supports import maps, which arrived in Chrome 89, Firefox 108 and Safari 16.4. Import map integrity needs Chrome 127, Firefox 138 or Safari 18 (both per the support table of the es-module-shims README), so on the floor the browser cannot pin plugin files. The server checks the signature and the file hashes instead. es-module-shims could pin them only by running modules from blob URLs, which the CSP excludes.
 
 #### Shell boot and failures
 

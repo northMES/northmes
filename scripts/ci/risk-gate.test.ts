@@ -334,7 +334,7 @@ describe('risk gate', () => {
   // meta tests or the agents' settings and instructions is high, and the default branch's copy judges
   // it (ADR 0086 rule 1). test/meta/agent-sandbox.test.ts holds the list against CODEOWNERS; this
   // test holds that the gate reads the repository's own list the way it reads the fixture above.
-  it('ADR0095 review machinery and primitives pending pilot IT confirmation need a person', () => {
+  it('ADR0095 review machinery needs a person, UI primitives use ordinary review', () => {
     const repositoryRiskPaths = readFileSync(
       new URL('../../.github/risk-paths', import.meta.url),
       'utf8',
@@ -363,11 +363,11 @@ describe('risk gate', () => {
       'skills-lock.json',
       '.coderabbit.yaml',
       '.coderabbit.yml',
-      'apps/web/src/ui/primitives/dialog.tsx',
     ]) {
       expect(tierOf(file), file).toBe('high');
     }
     for (const file of [
+      'apps/web/src/ui/primitives/dialog.tsx',
       'apps/backend/src/modules/core/permissions.ts',
       'modules/planning/domain/src/index.ts',
       'docs/adr/0086-risk-tiered-review-and-merge-of-agent-pull-requests.md',
@@ -422,7 +422,6 @@ describe('risk gate', () => {
       '/AGENTS.md',
       '/skills-lock.json',
       '/.coderabbit.*',
-      '/apps/web/src/ui/primitives/',
     ]);
   });
 

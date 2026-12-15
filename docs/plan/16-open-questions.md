@@ -134,7 +134,7 @@ The remaining administrator questions (installation, polling rate, response size
 | Id | Question | Working default until answered | Affects | Needed by |
 |---|---|---|---|---|
 | IT-20 | Which PC model and browser do planners use? One PC of that class is needed for the board spike and the NVDA passes | None; the board spike verdict depends on it | [0030][adr-0030], [0021][adr-0021], 07 | week 1, by 2026-10-23 |
-| IT-21 | Which OS and browser versions run on station and planner PCs? | Browser floor Chrome and Edge 111, Firefox 128, Safari 16.4; Windows 7 and 8.1 cannot run NorthMES; ADR 0094 raises the floor to Chrome and Edge 114 and Safari 17 | [0019][adr-0019], [0094][adr-0094], 06 | before go-live |
+| IT-21 | Which OS and browser versions run on station and planner PCs? | Check each pilot against the minimum versions: Chrome and Edge 114, Firefox 128, Safari 17. Windows 7 and 8.1 cannot run NorthMES. | [0019][adr-0019], [0094][adr-0094], 06 | before go-live |
 | IT-22 | Do operators wear gloves, what screen size do stations have, and which badge reader model is used? | `--nm-target-min` is 44 px at stations; burst rejection in number fields waits for the reader test | [0033][adr-0033], 09 | before the station design |
 | IT-23 | Which network ranges do stations use? | `allowedCidrs` per station is optional and unset; a security event is written when a station key is used from a new source IP | [0033][adr-0033], 09 | before go-live |
 | IT-24 | Which plant network ranges, which bind address, and which TLS option? | The customer's own CA is preferred, Caddy's internal CA is the fallback; plain HTTP is never served; Caddy publishes on `NORTHMES_BIND_IP` | [0044][adr-0044], 12 | before go-live |
