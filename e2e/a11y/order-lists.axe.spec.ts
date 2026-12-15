@@ -43,11 +43,17 @@ test.describe('the order lists', () => {
     await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Bracket L/ })).toBeVisible();
     await expect(page).toHaveURL(/group=article/);
+    // Escape returns focus to Group by. Check its tooltip at full opacity, then wait for
+    // Late only to dismiss it before axe reads the filtered list (#927).
+    const groupTooltip = page.getByRole('tooltip', { includeHidden: true });
+    await expect(groupTooltip).toHaveText('Group by: Article');
+    await expect(groupTooltip).toHaveCSS('opacity', '1');
     await checkA11y('the list grouped by article');
 
     await page.getByRole('checkbox', { name: 'Late only' }).click();
     await expect(page).toHaveURL(/late=1/);
     await expect(table.locator('[data-order="1003"]')).toHaveCount(1);
+    await expect(groupTooltip).toHaveCount(0);
     await checkA11y('Late only, grouped');
 
     await page.getByRole('searchbox', { name: 'Search production orders' }).fill('nothing here');

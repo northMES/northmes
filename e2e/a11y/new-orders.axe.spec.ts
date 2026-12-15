@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
+import type { Page } from '@playwright/test';
 import { expect, plant, test } from '../fixtures.ts';
 
 // The axe check of ADR 0021 over the states of New production order and New customer order
@@ -13,6 +14,15 @@ import { expect, plant, test } from '../fixtures.ts';
 function withSearch(href: string, search: Record<string, string>): string {
   const query = new URLSearchParams(search).toString();
   return query === '' ? href : `${href}?${query}`;
+}
+
+// The narrow layout replaces the sidebar toggle with Open navigation. Wait for the
+// switch and its background color transition before axe reads the page (#975).
+async function narrowForm(page: Page) {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const navigation = page.getByRole('button', { name: 'Open navigation' });
+  await expect(navigation).toBeVisible();
+  await expect.poll(() => navigation.evaluate((button) => button.getAnimations().length)).toBe(0);
 }
 
 test.describe('the new order forms', () => {
@@ -34,7 +44,7 @@ test.describe('the new order forms', () => {
     await expect(page.getByRole('group', { name: /needs? a change$/ })).toBeFocused();
     await checkA11y('New production order with field errors');
 
-    await page.setViewportSize({ width: 320, height: 900 });
+    await narrowForm(page);
     await checkA11y('New production order at 320');
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -93,7 +103,7 @@ test.describe('the new order forms', () => {
     await expect(page.getByRole('group', { name: /needs? a change$/ })).toBeFocused();
     await checkA11y('New customer order with field errors');
 
-    await page.setViewportSize({ width: 320, height: 900 });
+    await narrowForm(page);
     await checkA11y('New customer order at 320');
     await page.setViewportSize({ width: 1440, height: 900 });
 
