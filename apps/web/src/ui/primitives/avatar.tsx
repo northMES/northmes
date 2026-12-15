@@ -6,7 +6,7 @@ import {
   Avatar as AvatarPart,
 } from '@ui-sdk/react/avatar';
 import { cn } from 'cn';
-import type * as React from 'react';
+import * as React from 'react';
 
 function Avatar({
   className,
@@ -15,8 +15,14 @@ function Avatar({
 }: React.ComponentProps<'span'> & {
   size?: 'default' | 'sm' | 'lg';
 }) {
+  // UI SDK keeps a loaded image's status on the root across source changes.
+  const image = React.Children.toArray(props.children).find(
+    (child): child is React.ReactElement<React.ComponentProps<'img'>> =>
+      React.isValidElement(child) && child.type === AvatarImage,
+  );
   return (
     <AvatarPart
+      key={image && JSON.stringify([image.props.src, image.props.srcSet, image.props.sizes])}
       data-slot="avatar"
       data-size={size}
       className={cn(
@@ -40,8 +46,17 @@ function AvatarImage({ className, ...props }: React.ComponentProps<'img'>) {
 
 function AvatarFallback({
   className,
+  delay = 0,
   ...props
 }: React.ComponentProps<'span'> & { delay?: number }) {
+  // The SDK starts its delay only on root mount. Keep visible initials visible.
+  const [visible, setVisible] = React.useState(delay <= 0);
+  React.useEffect(() => {
+    if (visible) return;
+    const timer = setTimeout(() => setVisible(true), delay);
+    return () => clearTimeout(timer);
+  }, [delay, visible]);
+  if (!visible && delay > 0) return null;
   return (
     <AvatarFallbackPart
       data-slot="avatar-fallback"

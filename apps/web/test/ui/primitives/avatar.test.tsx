@@ -1,14 +1,53 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Avatar, AvatarFallback, AvatarImage } from '../../../src/ui/primitives/avatar.tsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 // The shell's user menu renders an aria-hidden Avatar with initials in its fallback, beside the
 // user's name, so the e2e specs never select the avatar itself.
 describe('Avatar', () => {
+  it('#1019 shows initials while a replacement image is pending', async () => {
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false);
+    const picture = (src: string) => (
+      <Avatar>
+        <AvatarImage src={src} alt="Profile" />
+        <AvatarFallback>AL</AvatarFallback>
+      </Avatar>
+    );
+    const { rerender } = render(picture('/a.png'));
+    fireEvent.load(screen.getByAltText('Profile'));
+    expect(screen.queryByText('AL')).toBeNull();
+    rerender(picture('/b.png'));
+    await act(async () => {});
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByText('AL')).toBeTruthy();
+    fireEvent.load(screen.getByAltText('Profile'));
+    expect(screen.getByRole('img').getAttribute('src')).toBe('/b.png');
+    expect(screen.queryByText('AL')).toBeNull();
+  });
+
+  it('#1019 changing the delay after mount cannot hide initials indefinitely', async () => {
+    vi.useFakeTimers();
+    const initials = (delay: number) => (
+      <Avatar>
+        <AvatarFallback delay={delay}>AL</AvatarFallback>
+      </Avatar>
+    );
+    const { rerender } = render(initials(0));
+    await act(async () => {});
+    expect(screen.getByText('AL')).toBeTruthy();
+    rerender(initials(600));
+    await act(async () => {});
+    act(() => vi.advanceTimersByTime(600));
+    expect(screen.getByText('AL')).toBeTruthy();
+  });
   it("E04-S01 an avatar shows its fallback's initials, with the slots and default size its classes key on, its fallback in its own slot", () => {
     render(
       <Avatar data-testid="avatar">
