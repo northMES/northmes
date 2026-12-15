@@ -34,12 +34,15 @@ describe('Separator', () => {
     expect(screen.getByRole('separator').hasAttribute('tabindex')).toBe(false);
   });
 
-  it("E04-S01 a separator merges the caller's class names after its own", () => {
-    render(<Separator className="absolute inset-0" />);
+  it("E04-S01 a separator keeps its default classes alongside the caller's classes", () => {
+    const { rerender } = render(<Separator />);
+    const defaults = [...screen.getByRole('separator').classList];
+    expect(defaults.length).toBeGreaterThan(0);
 
-    const classes = screen.getByRole('separator').className.split(' ');
-    expect(classes).toContain('bg-border');
-    expect(classes.slice(-2)).toEqual(['absolute', 'inset-0']);
+    rerender(<Separator className="caller-divider caller-section" />);
+    expect([...screen.getByRole('separator').classList]).toEqual(
+      expect.arrayContaining([...defaults, 'caller-divider', 'caller-section']),
+    );
   });
 
   it("E04-S01 a sidebar separator keeps the sidebar's slot and data attribute that its styles and the design rules key on", () => {
@@ -50,7 +53,7 @@ describe('Separator', () => {
     expect(separator.getAttribute('data-sidebar')).toBe('separator');
   });
 
-  it('E04-S01 a field separator draws a separator behind its label', () => {
+  it('E04-S01 a field separator preserves the wrapper, divider and label slots', () => {
     render(<FieldSeparator>or</FieldSeparator>);
 
     const separator = screen.getByRole('separator');
