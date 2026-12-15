@@ -158,7 +158,7 @@ describe('risk gate', () => {
         ['maintainer objects', [review(maintainer, 'CHANGES_REQUESTED'), approval], false],
         ['dismissed maintainer review', [review(maintainer, 'DISMISSED'), approval], false],
         ['bot approval', [approval], true],
-        ['human fallback', [review(maintainer, 'APPROVED')], true],
+        ['human fallback', [review(rabbit, 'COMMENTED'), review(maintainer, 'APPROVED')], true],
         [
           'open bot objection',
           [review(rabbit, 'CHANGES_REQUESTED'), review(maintainer, 'APPROVED')],
@@ -175,6 +175,24 @@ describe('risk gate', () => {
       }
     });
 
+    it('#1016 an early maintainer approval waits for CodeRabbit on this agent head on either tier', () => {
+      const approval = review(maintainer, 'APPROVED');
+      for (const pull of [highPull, agentPull(['guide.md'])]) {
+        for (const prior of [
+          [],
+          [review(rabbit, 'COMMENTED', 'old')],
+          [review(rabbit, 'PENDING')],
+          [review(42, 'COMMENTED')],
+        ]) {
+          expect(assessRisk({ ...pull, reviews: [approval, ...prior] }).ok).toBe(false);
+        }
+        expect(assessRisk({ ...pull, reviews: [approval, review(rabbit, 'COMMENTED')] }).ok).toBe(
+          true,
+        );
+        expect(assessRisk({ ...pull, authorId: 42, reviews: [approval] }).ok).toBe(true);
+      }
+    });
+
     it('ADR0095 CodeRabbit cannot approve protected paths or another author for the gate', () => {
       const reviews = [review(rabbit, 'APPROVED')];
       expect(assessRisk({ ...highPull, reviews }).ok).toBe(false);
@@ -185,6 +203,7 @@ describe('risk gate', () => {
       for (const user of [maintainer, rabbit]) {
         const pull = agentPull(['guide.md']);
         const reviews = [
+          review(rabbit, 'COMMENTED'),
           review(42, 'CHANGES_REQUESTED'),
           review(42, 'COMMENTED'),
           review(user, 'APPROVED'),
@@ -228,7 +247,10 @@ describe('risk gate', () => {
       ];
 
       for (const [name, reviews, ok] of cases) {
-        expect(assessRisk({ ...highPull, reviews }).ok, name).toBe(ok);
+        expect(
+          assessRisk({ ...highPull, reviews: [review(rabbit, 'COMMENTED'), ...reviews] }).ok,
+          name,
+        ).toBe(ok);
       }
     });
   });
@@ -293,11 +315,50 @@ describe('risk gate', () => {
         routes({
           [`repos/${repository}/pulls/800/reviews?per_page=100&page=1`]: [
             { user: { id: maintainer }, state: 'APPROVED', commit_id: 'abc123' },
+            { user: { id: rabbit }, state: 'COMMENTED', commit_id: 'abc123' },
           ],
         }),
       );
 
       expect(result.ok).toBe(true);
+    });
+
+    it('#1016 only a bot quota reply after this head request permits maintainer fallback', async () => {
+      const request = {
+        user: { id: agent },
+        created_at: '2026-12-15T20:00:00Z',
+        updated_at: '2026-12-15T20:00:00Z',
+        body: '@coderabbitai review\n\n<!-- northmes-review:abc123 -->',
+      };
+      const reply = {
+        user: { id: rabbit },
+        body: '<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated reply by CodeRabbit -->\nYour included review limit is currently reached under our [Fair Usage Limits Policy]',
+      };
+      const approval = { user: { id: maintainer }, state: 'APPROVED', commit_id: 'abc123' };
+      const run = async (comments: unknown[], reviews: unknown[] = [approval]) =>
+        (
+          await check(
+            routes({
+              [`repos/${repository}/pulls/800/reviews?per_page=100&page=1`]: reviews,
+              [`repos/${repository}/issues/800/comments?per_page=100&page=1`]: comments,
+            }),
+          )
+        ).ok;
+      expect(await run([request, reply])).toBe(true);
+      expect(await run([{ ...request, updated_at: '2026-12-15T21:00:00Z' }, reply])).toBe(false);
+      expect(await run([request, reply], [])).toBe(false);
+      expect(
+        await run(
+          [request, reply],
+          [approval, { user: { id: 42 }, state: 'CHANGES_REQUESTED', commit_id: 'abc123' }],
+        ),
+      ).toBe(false);
+      expect(await run([reply, request])).toBe(false);
+      expect(await run([request, { ...reply, user: { id: 42 } }])).toBe(false);
+      expect(
+        await run([{ ...request, body: request.body.replace('abc123', 'other') }, reply]),
+      ).toBe(false);
+      expect(await run([request, { ...reply, body: 'Review skipped' }])).toBe(false);
     });
 
     it('ADR0095 an incomplete file list cannot hide a protected path behind a rename', async () => {
@@ -428,7 +489,7 @@ describe('risk gate', () => {
   it('the job summary names the tier, each reason and what a high pull request waits for', () => {
     expect(summary({ tier: 'low', reasons: [], ok: false })).toContain('change requests');
     expect(summary({ tier: 'high', reasons: ['declares a high blast radius'], ok: false })).toBe(
-      'Risk tier: **high**\n\n- The pull request declares a high blast radius.\n\nA high pull request merges after the maintainer approves its head commit (ADR 0086).\n',
+      'Risk tier: **high**\n\n- The pull request declares a high blast radius.\n\nThe maintainer must approve this commit and outstanding change requests must be cleared (ADR 0095).\n',
     );
   });
 });

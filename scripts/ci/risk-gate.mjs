@@ -67,12 +67,49 @@ export function codeRabbitApproved(reviews, headSha) {
   return latest?.state === 'APPROVED' && latest.commitId === headSha;
 }
 
+// A dismissed review still happened, but cannot supply approval. Pending drafts do not count.
+export function codeRabbitReviewed(reviews, headSha) {
+  return reviews.some(
+    ({ userId, state, commitId }) =>
+      userId === codeRabbit &&
+      commitId === headSha &&
+      (state === 'COMMENTED' || deciding.has(state)),
+  );
+}
+
+export function reviewRequest(sha) {
+  return `@coderabbitai review\n\n<!-- northmes-review:${sha} -->`;
+}
+
+// Use a new reply, never the editable walkthrough which can describe an older head.
+export function quotaReached(comments, sha) {
+  const requested = comments.findLastIndex(
+    ({ user, body, created_at, updated_at }) =>
+      user?.id === agent &&
+      !!created_at &&
+      created_at === updated_at &&
+      body?.trim() === reviewRequest(sha),
+  );
+  return (
+    requested >= 0 &&
+    comments
+      .slice(requested + 1)
+      .some(
+        ({ user, body }) =>
+          user?.id === codeRabbit &&
+          body?.startsWith(
+            '<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated reply by CodeRabbit -->\nYour included review limit is currently reached under our [Fair Usage Limits Policy]',
+          ),
+      )
+  );
+}
+
 /**
  * The tier of a pull request, the reasons that made it high, and whether the gate passes.
  * `changedFiles` is the count GitHub reports; above what GitHub lists, `files` is not the whole
  * pull request.
  * @param {{ riskPaths: string, files: readonly string[], changedFiles?: number, listedCount?: number, body?: string, title?: string, authorId: number, reviews: readonly { userId: number, state: string, commitId: string }[], headSha: string }} pull
- * @returns {{ tier: 'low' | 'high', reasons: string[], ok: boolean }}
+ * @returns {{ tier: 'low' | 'high', reasons: string[], ok: boolean, needsReview: boolean, humanApproved: boolean }}
  */
 export function assessRisk({
   riskPaths,
@@ -100,11 +137,13 @@ export function assessRisk({
     reasons.push('was not opened by northmes-agent');
   }
   const tier = reasons.length === 0 ? 'low' : 'high';
+  const needsReview = authorId === agent && !codeRabbitReviewed(reviews, headSha);
+  const humanApproved = maintainerApproved(reviews, headSha);
   const ok =
+    !needsReview &&
     changeRequests(reviews).size === 0 &&
-    (maintainerApproved(reviews, headSha) ||
-      (tier === 'low' && codeRabbitApproved(reviews, headSha)));
-  return { tier, reasons, ok };
+    (humanApproved || (tier === 'low' && codeRabbitApproved(reviews, headSha)));
+  return { tier, reasons, ok, needsReview, humanApproved };
 }
 
 /**
@@ -117,7 +156,7 @@ export function assessRisk({
  *   token: string,
  *   pullNumber: number,
  * }} options
- * @returns {Promise<{ tier: 'low' | 'high', reasons: string[], ok: boolean }>}
+ * @returns {Promise<ReturnType<typeof assessRisk>>}
  */
 export async function checkRisk({ fetch, apiUrl, repository, token, pullNumber }) {
   async function get(path, accept = 'application/vnd.github+json') {
@@ -159,7 +198,7 @@ export async function checkRisk({ fetch, apiUrl, repository, token, pullNumber }
     ({ user, state, commit_id }) => ({ userId: user?.id, state, commitId: commit_id }),
   );
 
-  return assessRisk({
+  const result = assessRisk({
     riskPaths,
     files,
     changedFiles: pull.changed_files ?? -1,
@@ -168,15 +207,32 @@ export async function checkRisk({ fetch, apiUrl, repository, token, pullNumber }
     reviews,
     headSha: pull.head.sha,
   });
+  if (result.needsReview && result.humanApproved && changeRequests(reviews).size === 0) {
+    const comments = await list(`repos/${repository}/issues/${pullNumber}/comments`);
+    if (quotaReached(comments, pull.head.sha)) {
+      return { ...result, ok: true, needsReview: false, quotaFallback: true };
+    }
+  }
+  return result;
 }
 
 const eligibleRequirements =
   'Clear outstanding change requests and obtain CodeRabbit approval at Minimal or Low risk, or maintainer approval, on this commit (ADR 0095).';
+const reviewRequirement =
+  'Waiting for CodeRabbit review on this commit. Only a confirmed review limit with maintainer approval permits fallback. Clear outstanding change requests (ADR 0095).';
 
 /** The job summary: the tier and why. */
-export function summary({ tier, reasons, ok }) {
+export function summary({ tier, reasons, ok, needsReview = false, quotaFallback = false }) {
   const lines = [`Risk tier: **${tier}**`, ''];
   for (const reason of reasons) lines.push(`- The pull request ${reason}.`);
+  if (needsReview || quotaFallback) {
+    lines.push(
+      quotaFallback
+        ? 'CodeRabbit reported a review limit. The maintainer approved this commit.'
+        : reviewRequirement,
+    );
+    return `${lines.join('\n')}\n`;
+  }
   if (tier === 'low') {
     lines.push(ok ? 'CodeRabbit or the maintainer approved this commit.' : eligibleRequirements);
   } else {
@@ -184,7 +240,7 @@ export function summary({ tier, reasons, ok }) {
       '',
       ok
         ? 'The maintainer approved the head commit.'
-        : 'A high pull request merges after the maintainer approves its head commit (ADR 0086).',
+        : 'The maintainer must approve this commit and outstanding change requests must be cleared (ADR 0095).',
     );
   }
   return `${lines.join('\n')}\n`;
@@ -219,9 +275,11 @@ if (import.meta.main) {
     if (!result.ok) {
       console.log(
         errorAnnotation(
-          result.tier === 'high'
-            ? 'The maintainer must approve this commit and change requests must be cleared. See the job summary.'
-            : eligibleRequirements,
+          result.needsReview
+            ? reviewRequirement
+            : result.tier === 'high'
+              ? 'The maintainer must approve this commit and change requests must be cleared. See the job summary.'
+              : eligibleRequirements,
         ),
       );
       process.exitCode = 1;

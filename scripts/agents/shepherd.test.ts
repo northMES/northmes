@@ -24,7 +24,8 @@ const merging = {
   threads: [],
 };
 const high = { ...merging, tier: 'high' as const };
-const approvedHead = [{ userId: maintainer, state: 'APPROVED', commitId: head }];
+const humanApproval = { userId: maintainer, state: 'APPROVED', commitId: head };
+const approvedHead = [humanApproval, { ...botApproval, state: 'COMMENTED' }];
 
 describe('#978 the shepherd names what each open pull request waits on', () => {
   const waiting = {
@@ -33,6 +34,15 @@ describe('#978 the shepherd names what each open pull request waits on', () => {
     checks: [{ name: 'risk gate', conclusion: 'FAILURE' }],
   };
   const pending = ['waits for CodeRabbit to review bcbc2c93'];
+  it('#1016 reports a missing bot review even after the maintainer approves', () => {
+    expect(triage({ ...waiting, reviews: [humanApproval] })).toEqual(pending);
+    expect(
+      triage({ ...waiting, reviews: [humanApproval], reviewStartedAt: 0 }, 1800000)[0],
+    ).toContain('missing CodeRabbit review');
+    expect(triage({ ...merging, reviews: [humanApproval], quotaReached: true })).toEqual([
+      'merging: nothing to do',
+    ]);
+  });
   const fallback = ["no CodeRabbit approval of bcbc2c93: request the maintainer's review"];
 
   it('ADR0095 waits for the current review, ignoring stale approvals and unrelated checks', () => {
@@ -444,6 +454,31 @@ describe('#978 fromGraph shapes a pull request of the query as triage reads it',
     expect(triage(pulls[0])).toEqual([
       'a reviewer requested changes: the branch needs a session, not a review request',
     ]);
+  });
+
+  it('#1016 finds the quota reply even when the head marker is on the previous page', async () => {
+    const marker = {
+      author: { databaseId: 345317483 },
+      createdAt: '2026-12-15T20:00:00Z',
+      updatedAt: '2026-12-15T20:00:00Z',
+      body: `@coderabbitai review\n\n<!-- northmes-review:${head} -->`,
+    };
+    const reply = {
+      author: { databaseId: rabbit },
+      body: '<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated reply by CodeRabbit -->\nYour included review limit is currently reached under our [Fair Usage Limits Policy]',
+    };
+    const pull = {
+      ...node,
+      id: 'pr',
+      reviews: { nodes: [], pageInfo: { hasPreviousPage: false } },
+      comments: { nodes: [reply], pageInfo: { hasPreviousPage: true, startCursor: 'more' } },
+    };
+    const pulls = await loadPulls((_query: string, variables: { search?: string }) =>
+      variables.search
+        ? { search: { nodes: [pull] } }
+        : { node: { comments: { nodes: [marker], pageInfo: { hasPreviousPage: false } } } },
+    );
+    expect(pulls[0].quotaReached).toBe(true);
   });
 
   it('ADR0095 a request before the current head does not cover it, even for an older commit', () => {

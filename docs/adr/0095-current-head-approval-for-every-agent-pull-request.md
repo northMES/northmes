@@ -18,7 +18,7 @@ needs-confirmation: ""
 
 * Require evidence of review outside the authoring session on every head.
 * Keep changes to the review rules under the maintainer's control.
-* Let work continue when CodeRabbit cannot review or approve.
+* Let work continue with maintainer approval when CodeRabbit reaches its review limit.
 
 ## Considered options
 
@@ -37,7 +37,8 @@ Replace the tier and approval rules in rules 1 to 3, the review requests in rule
 1. `risk:high` means only the maintainer can approve. This covers any author other than `northmes-agent`, an incomplete file list, or a match against `.github/risk-paths` on the default branch, including either name of a rename. Keep the existing protected paths, add `.coderabbit.*` and mirror the list in CODEOWNERS.
 2. `risk:low` means eligible for CodeRabbit approval. It covers every other agent pull request. Keep the fresh-context Blast radius review and report its Tier and the Validation impact. Neither report, a breaking title nor an editable label determines eligibility.
 3. On the pull request and in the queue, `Risk / risk gate` requires an effective `APPROVED` review on the pull request's current head by the maintainer or, for eligible changes only, `coderabbitai[bot]`. A push invalidates earlier approvals. An outstanding request for changes blocks either route. Resolving a thread does not withdraw a review.
-4. Enable automatic review across both tiers. Set `auto_approvals.max_merge_risk` to `low` (Minimal or Low) and disable author approval. The gate trusts the bot's review, never a score in a comment or a green progress check. For higher or missing risk scores or unavailable reviews, the shepherd requests the maintainer on that head. Protected changes go straight to the maintainer.
+4. Request CodeRabbit review before queueing every `northmes-agent` head on both tiers. A submitted review comment counts as review, not approval. Dismissal removes a decision but does not erase the review. Pending drafts, progress checks and previous heads do not count. The only exception is a review limit: require a new quota reply from CodeRabbit after the agent's request for that head, maintainer approval on that commit and no outstanding objections.
+5. Enable automatic review across both tiers. Set `auto_approvals.max_merge_risk` to `low` (Minimal or Low) and disable author approval. For higher or missing risk scores the shepherd requests the maintainer on that head. Protected changes go straight to the maintainer.
 
 Keep GitHub auto-merge, the required checks, resolved conversations and [ADR 0093's merge queue](0093-merge-through-githubs-merge-queue-with-the-pull-request-checks-the-risk-gate-and-codeql-reporting-on-the-queues-commits.md). The queue checks the original pull request head for approval, not the synthetic queue commit.
 
