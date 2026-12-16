@@ -87,7 +87,7 @@ function setRef<T>(ref: AnyRef<T>, node: T | null): (() => void) | undefined {
 }
 
 /** One callback ref that hands the node to every given ref, stable while the refs are. */
-function useMergedRef<T>(...refs: AnyRef<T>[]): React.RefCallback<T> | undefined {
+export function useMergedRef<T>(...refs: AnyRef<T>[]): React.RefCallback<T> | undefined {
   return React.useMemo(() => {
     if (refs.every((ref) => ref == null)) return undefined;
     return (node: T | null) => {
@@ -138,6 +138,7 @@ export function useRender<State extends Props = Props>({
   if (typeof render === 'function') return render(outProps, state);
   if (React.isValidElement(render)) {
     const merged = mergeProps(outProps, render.props as Props) as Props;
+    if (render.type === 'button') merged.type ??= 'button';
     merged.ref = ref;
     return React.cloneElement(render, merged);
   }

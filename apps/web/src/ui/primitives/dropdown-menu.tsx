@@ -20,7 +20,7 @@ import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { PartElement, slotted } from '#ui/lib/part-element.tsx';
 import { reportUncaught } from '#ui/lib/report-uncaught.ts';
-import type { RenderProp } from '#ui/lib/use-render.ts';
+import { type RenderProp, useMergedRef } from '#ui/lib/use-render.ts';
 
 type Side = 'top' | 'right' | 'bottom' | 'left';
 type Align = 'start' | 'center' | 'end';
@@ -51,6 +51,9 @@ type DropdownMenuProps = {
   children?: React.ReactNode;
 };
 
+let modalMenus = 0;
+let previousOverflow = '';
+
 // Tab closes the menu, as with Base UI: UI SDK's modal true would keep Tab inside, so the menu is
 // modal for the pointer only. The press outside that closes it reaches nothing, as with Base UI's
 // modal menu: UI SDK prevents the pointerdown and swallows the pointer's click after it, and leaves
@@ -68,6 +71,17 @@ function DropdownMenu({
   const open = openProp ?? ownOpen;
   const openedByMenu = React.useRef(false);
   const triggers = React.useRef(0);
+  React.useLayoutEffect(() => {
+    if (!open || !modal) return;
+    const root = document.documentElement;
+    if (modalMenus++ === 0) {
+      previousOverflow = root.style.overflow;
+      root.style.overflow = 'hidden';
+    }
+    return () => {
+      if (--modalMenus === 0) root.style.overflow = previousOverflow;
+    };
+  }, [modal, open]);
   React.useEffect(() => {
     if (!open) openedByMenu.current = false;
   }, [open]);
@@ -142,6 +156,7 @@ function DropdownMenuTrigger({ render, nativeButton = true, ...props }: Dropdown
           <PartElement
             tag="button"
             props={nativeButton ? { ...withState, type } : withState}
+            state={{ open, disabled: !!props.disabled }}
             render={render}
           />
         );
@@ -171,15 +186,6 @@ type DropdownMenuContentProps = React.ComponentProps<'div'> & {
 
 const contentClasses =
   'z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95';
-
-function mergeRefs<T>(...refs: (React.Ref<T> | undefined)[]): React.RefCallback<T> {
-  return (node) => {
-    for (const ref of refs) {
-      if (typeof ref === 'function') ref(node);
-      else if (ref) (ref as React.RefObject<T | null>).current = node;
-    }
-  };
-}
 
 // The element a function or ref final focus answers with, or none.
 function finalFocusElement(finalFocus: FinalFocus | undefined) {
@@ -229,7 +235,7 @@ function DropdownMenuContent({
   }, [open, openedByMenu]);
   return (
     <MenuContent
-      ref={mergeRefs(own, ref)}
+      ref={useMergedRef(own, ref)}
       side={side}
       align={align}
       sideOffset={sideOffset}

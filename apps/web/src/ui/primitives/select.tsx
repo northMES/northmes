@@ -41,7 +41,9 @@ function labelOf<Value extends string>(items: SelectItems<Value> | undefined, va
   return Array.isArray(items)
     ? (items as readonly { value: Value; label: string }[]).find((item) => item.value === value)
         ?.label
-    : (items as Readonly<Record<string, string>>)[value];
+    : Object.hasOwn(items, value)
+      ? (items as Readonly<Record<string, string>>)[value]
+      : undefined;
 }
 
 // The items stay a lookup of labels: UI SDK's own items would render the list for it. The press
@@ -146,6 +148,7 @@ function SelectContent({
       container={document.body}
       data-align-trigger={alignItemWithTrigger}
       className={cn(
+        'scroll-py-6',
         'relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
         className,
       )}
@@ -228,9 +231,12 @@ function ScrollArrow({ up, className, ...props }: React.ComponentProps<'div'> & 
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(list);
+    const options = new MutationObserver(measure);
+    options.observe(list, { childList: true, subtree: true, characterData: true });
     list.addEventListener('scroll', measure);
     return () => {
       observer.disconnect();
+      options.disconnect();
       list.removeEventListener('scroll', measure);
     };
   }, [up]);

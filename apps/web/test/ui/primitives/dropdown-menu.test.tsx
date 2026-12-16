@@ -101,6 +101,53 @@ function pressAsABrowserDoes(target: HTMLElement) {
 }
 
 describe('DropdownMenu', () => {
+  it('passes open state to the trigger render function', async () => {
+    render(
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={(props, state) => (
+            <button type="button" {...props}>
+              {state.open ? 'Close actions' : 'Open actions'}
+            </button>
+          )}
+        />
+        <DropdownMenuContent>
+          <DropdownMenuItem>Edit</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open actions' }));
+    expect(screen.getByRole('button').textContent).toBe('Close actions');
+  });
+
+  it('releases the content callback ref when the menu unmounts', async () => {
+    const dispose = vi.fn();
+    const { unmount } = render(
+      <DropdownMenu defaultOpen>
+        <DropdownMenuTrigger>Actions</DropdownMenuTrigger>
+        <DropdownMenuContent ref={(node) => (node ? dispose : undefined)}>
+          <DropdownMenuItem>Edit</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+    await screen.findByRole('menu');
+    dispose.mockClear();
+    unmount();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks page scroll only while a modal menu is open', async () => {
+    const user = userEvent.setup();
+    const root = document.documentElement;
+    const previous = root.style.overflow;
+    render(<Actions />);
+    await user.click(trigger());
+    await screen.findByRole('menu');
+    expect(root.style.overflow).toBe('hidden');
+    await user.keyboard('{Escape}');
+    expect(root.style.overflow).toBe(previous);
+  });
+
   it('E04-S02 Enter on the trigger opens the menu with focus on its first item, and each kind of item has its role and state', async () => {
     const user = userEvent.setup();
     render(
@@ -667,36 +714,38 @@ describe('DropdownMenu', () => {
     expect(document.activeElement).toBe(block);
   });
 
-  it("E04-S02 an error an item's onClick throws reaches the window error event, and the menu stays open", async () => {
-    const user = userEvent.setup();
-    const failure = new Error('Order 4711 could not be removed');
-    const seen: unknown[] = [];
-    const onError = (event: ErrorEvent) => {
-      seen.push(event.error);
-      event.preventDefault();
-    };
-    window.addEventListener('error', onError);
-    try {
-      render(
-        <Actions
-          onEdit={() => {
-            throw failure;
-          }}
-        />,
-      );
-      await user.click(trigger());
-      await screen.findByRole('menu');
+  it.each([new Error('Order 4711 could not be removed'), Object.create(null)])(
+    "E04-S02 an error an item's onClick throws reaches the window error event, and the menu stays open (%#)",
+    async (failure) => {
+      const user = userEvent.setup();
+      const seen: unknown[] = [];
+      const onError = (event: ErrorEvent) => {
+        seen.push(event.error);
+        event.preventDefault();
+      };
+      window.addEventListener('error', onError);
+      try {
+        render(
+          <Actions
+            onEdit={() => {
+              throw failure;
+            }}
+          />,
+        );
+        await user.click(trigger());
+        await screen.findByRole('menu');
 
-      await user.click(item('Edit order'));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+        await user.click(item('Edit order'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(seen).toContain(failure);
-      expect(screen.getByRole('menu')).toBeDefined();
-      expect(trigger().getAttribute('aria-expanded')).toBe('true');
-    } finally {
-      window.removeEventListener('error', onError);
-    }
-  });
+        expect(seen).toContain(failure);
+        expect(screen.getByRole('menu')).toBeDefined();
+        expect(trigger().getAttribute('aria-expanded')).toBe('true');
+      } finally {
+        window.removeEventListener('error', onError);
+      }
+    },
+  );
 
   it('E04-S02 a menu inside a sheet opens and runs its item; Escape and a press elsewhere in the sheet close the menu and leave the sheet open', async () => {
     const user = userEvent.setup();

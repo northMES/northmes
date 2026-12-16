@@ -12,6 +12,11 @@ export function reportUncaught(error: unknown) {
     globalThis.reportError(error);
     return;
   }
-  const message = error instanceof Error ? error.message : String(error);
+  let message: string;
+  try {
+    message = error instanceof Error ? error.message : String(error);
+  } catch {
+    message = 'Uncaught error';
+  }
   window.dispatchEvent(new ErrorEvent('error', { error, message }));
 }

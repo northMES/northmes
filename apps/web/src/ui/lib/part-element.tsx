@@ -11,12 +11,19 @@ export function PartElement({
   tag,
   props,
   render,
+  state,
 }: {
   tag: keyof React.JSX.IntrinsicElements;
   props: Record<string, unknown>;
   render?: RenderProp;
+  state?: Record<string, unknown>;
 }) {
-  return useRender({ defaultTagName: tag, props, render });
+  return useRender({
+    defaultTagName: tag,
+    props,
+    render,
+    state: typeof render === 'function' ? state : undefined,
+  });
 }
 
 /**
@@ -29,7 +36,12 @@ export function slotted(
   render?: RenderProp,
   extra?: Record<string, unknown>,
 ) {
-  return (partProps: Record<string, unknown>) => (
-    <PartElement tag={tag} props={{ ...partProps, ...extra, 'data-slot': slot }} render={render} />
+  return (partProps: Record<string, unknown>, state?: object) => (
+    <PartElement
+      tag={tag}
+      props={{ ...partProps, ...extra, 'data-slot': slot }}
+      render={render}
+      state={typeof render === 'function' && state ? { ...state } : undefined}
+    />
   );
 }

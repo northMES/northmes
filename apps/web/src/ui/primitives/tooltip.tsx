@@ -126,7 +126,8 @@ function Tooltip({
     current.onOpenChange?.(next);
   }, []);
 
-  // Content that turns hidden closes an open tooltip, and it stays closed when it shows again.
+  // Hidden content closes an uncontrolled tooltip. A controlled caller can keep requesting open
+  // while hidden, in which case the tooltip returns when the content becomes visible.
   React.useEffect(() => {
     if (off) change(false);
   }, [off, change]);
@@ -254,7 +255,8 @@ function TriggerElement({
   props: Record<string, unknown>;
   render?: RenderProp;
 }) {
-  return useRender({ defaultTagName: 'button', props, render });
+  const { open } = React.useContext(Presence);
+  return useRender({ defaultTagName: 'button', props, render, state: { open } });
 }
 
 type TooltipContentProps = React.ComponentProps<'div'> & {

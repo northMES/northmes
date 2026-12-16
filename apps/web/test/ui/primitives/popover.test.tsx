@@ -65,6 +65,40 @@ function Cluster({
 const cell = () => screen.getByRole('button', { name: '2 jobs, 1 late' });
 
 describe('Popover', () => {
+  it('passes open state to a rendered trigger', async () => {
+    render(
+      <Popover>
+        <PopoverTrigger
+          render={(props, state) => (
+            <button type="button" {...props}>
+              {state.open ? 'Close filters' : 'Filters'}
+            </button>
+          )}
+        />
+        <PopoverContent>
+          <PopoverTitle>Filter orders</PopoverTitle>
+        </PopoverContent>
+      </Popover>,
+    );
+    await userEvent.setup().click(screen.getByRole('button'));
+    expect(screen.getByRole('button').textContent).toBe('Close filters');
+  });
+  it('opens a rendered button without submitting its form', async () => {
+    const submit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <form onSubmit={submit}>
+        <Popover>
+          <PopoverTrigger render={<button type={undefined} />}>Filters</PopoverTrigger>
+          <PopoverContent>
+            <PopoverTitle>Filter orders</PopoverTitle>
+          </PopoverContent>
+        </Popover>
+      </form>,
+    );
+    await userEvent.setup().click(screen.getByRole('button'));
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('IN27 Enter on the trigger opens a dialog named by its title and described, with focus on its first button and the trigger expanded', async () => {
     const user = userEvent.setup();
     render(<Cluster />);

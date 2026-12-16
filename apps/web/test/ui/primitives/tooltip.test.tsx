@@ -46,6 +46,38 @@ function Cell({ onKeyDown }: { onKeyDown?: (event: React.KeyboardEvent) => void 
 }
 
 describe('Tooltip', () => {
+  it('passes the current open state to a trigger render function', async () => {
+    render(
+      <Tooltip>
+        <TooltipTrigger
+          render={(props, state) => (
+            <button type="button" {...props}>
+              {state.open ? 'Showing' : 'Show'}
+            </button>
+          )}
+        />
+        <TooltipContent>Help</TooltipContent>
+      </Tooltip>,
+    );
+    await userEvent.setup().tab();
+    await screen.findByRole('tooltip');
+    expect(screen.getByRole('button').textContent).toBe('Showing');
+  });
+
+  it('honours a controlled open request when the content becomes visible again', async () => {
+    const view = (hidden: boolean) => (
+      <Tooltip open>
+        <TooltipTrigger>Orders</TooltipTrigger>
+        <TooltipContent hidden={hidden}>Orders hint</TooltipContent>
+      </Tooltip>
+    );
+    const { rerender } = render(view(false));
+    await screen.findByRole('tooltip');
+    rerender(view(true));
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    rerender(view(false));
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Orders hint');
+  });
   it('E04-S01 keyboard focus opens the tooltip at once, and Escape closes it with focus kept on the trigger', async () => {
     const user = userEvent.setup();
     render(<Cell />);

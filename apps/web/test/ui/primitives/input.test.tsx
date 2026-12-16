@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { createRef, useState } from 'react';
+import { createRef, useEffect, useState } from 'react';
 import { Controller } from 'react-hook-form';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -24,7 +24,9 @@ function ArticleForm({
   expose?: (form: ZodForm<typeof schema>) => void;
 }) {
   const form = useZodForm(schema, { defaultValues: { name: 'Bracket', code: 'B-1' } });
-  expose?.(form);
+  useEffect(() => {
+    expose?.(form);
+  }, [expose, form]);
   return (
     <form aria-label="Article" onSubmit={form.handleSubmit(onSave)}>
       <label htmlFor="name">Name</label>

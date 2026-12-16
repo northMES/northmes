@@ -7,7 +7,8 @@ import {
 } from '@ui-sdk/react/popover';
 import { cn } from 'cn';
 import type * as React from 'react';
-import { type RenderProp, useRender } from '#ui/lib/use-render.ts';
+import { PartElement } from '#ui/lib/part-element.tsx';
+import type { RenderProp } from '#ui/lib/use-render.ts';
 
 type PopoverProps = {
   open?: boolean;
@@ -49,27 +50,20 @@ function PopoverTrigger({ render, nativeButton = true, ...props }: PopoverTrigge
     <PopoverTriggerPart
       data-slot="popover-trigger"
       {...props}
-      render={(partProps: Record<string, unknown>) => {
+      render={(partProps: Record<string, unknown>, state: { open: boolean }) => {
         const { type: _type, ...own } = partProps;
         const elementProps = nativeButton ? own : { role: 'button', tabIndex: 0, ...own };
         return (
-          <TriggerElement props={render === undefined ? partProps : elementProps} render={render} />
+          <PartElement
+            tag="button"
+            props={render === undefined ? partProps : elementProps}
+            render={render}
+            state={state}
+          />
         );
       }}
     />
   );
-}
-
-// The trigger's element with Base UI's render meaning: the caller's element wins its own props,
-// and UI SDK's ref and the element's ref both get the node.
-function TriggerElement({
-  props,
-  render,
-}: {
-  props: Record<string, unknown>;
-  render?: RenderProp;
-}) {
-  return useRender({ defaultTagName: 'button', props, render });
 }
 
 type PopoverContentProps = React.ComponentProps<'div'> & {

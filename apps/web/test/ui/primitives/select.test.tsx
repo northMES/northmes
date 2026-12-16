@@ -123,6 +123,32 @@ async function openWith(key: string, initial?: string) {
 }
 
 describe('Select', () => {
+  it('falls back to the value for inherited label keys', () => {
+    render(
+      <Select defaultValue="constructor" items={{ other: 'Other' }}>
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+      </Select>,
+    );
+    expect(screen.getByRole('combobox').textContent).toBe('constructor');
+  });
+
+  it('reveals the down arrow when more options arrive without a resize', async () => {
+    await openWith('{Enter}');
+    const list = screen.getByRole('listbox');
+    Object.defineProperties(list, {
+      clientHeight: { value: 80 },
+      scrollHeight: { get: () => list.querySelectorAll('[role=option]').length * 20 },
+    });
+    expect(list.querySelector('[data-slot="select-scroll-down-button"]')).toBeNull();
+    const added = document.createElement('div');
+    added.setAttribute('role', 'option');
+    list.append(added);
+    await waitFor(() =>
+      expect(list.querySelector('[data-slot="select-scroll-down-button"]')).not.toBeNull(),
+    );
+  });
   it('RO11 the trigger is a combobox named by its label, described by its hint, that shows the value through its children', () => {
     render(<StartFrom initial="role-planner" />);
 
