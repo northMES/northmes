@@ -35,6 +35,7 @@ type ComboboxData = {
   items: readonly unknown[];
   labelOf?: (value: string) => string;
   disabled: React.RefObject<Set<string>>;
+  multiple: boolean;
   open: boolean;
   close: () => void;
   /** Whether nothing matches the input, from the Empty part. */
@@ -45,6 +46,7 @@ type ComboboxData = {
 const Data = React.createContext<ComboboxData>({
   items: [],
   disabled: { current: new Set() },
+  multiple: false,
   open: false,
   close: () => {},
   empty: false,
@@ -117,20 +119,15 @@ function Combobox<Value extends string = string>({
   // A disabled item's choice is refused, and the list stays open, as with Base UI.
   const refused = React.useRef(false);
   const [empty, setEmpty] = React.useState(false);
-  // The caller's latest label function, read while the items render: the caller passes a new one
-  // on each render, and the parts' context keeps one labelOf.
-  const labelRef = React.useRef(itemToStringLabel);
-  labelRef.current = itemToStringLabel;
-  const hasLabels = itemToStringLabel !== undefined;
+  const uncontrolledValues = React.useRef(props.multiple ? (props.defaultValue ?? []) : []);
   const labelOf = React.useMemo(
-    () => (hasLabels ? (value: string) => labelRef.current?.(value as Value) ?? value : undefined),
-    [hasLabels],
+    () => itemToStringLabel && ((value: string) => itemToStringLabel(value as Value)),
+    [itemToStringLabel],
   );
-  // The context changes with the open state, the empty state and the items, which keep their
-  // identity only if the caller's do.
+  const multiple = props.multiple ?? false;
   const data = React.useMemo<ComboboxData>(
-    () => ({ items, labelOf, disabled, open, close, empty, setEmpty }),
-    [items, labelOf, open, close, empty],
+    () => ({ items, labelOf, disabled, multiple, open, close, empty, setEmpty }),
+    [items, labelOf, multiple, open, close, empty],
   );
   if (props.multiple) {
     return (
@@ -139,8 +136,13 @@ function Combobox<Value extends string = string>({
         open={open}
         itemToLabel={itemToStringLabel}
         onValueChange={(values, details) => {
-          if (values.some((value) => disabled.current.has(value))) details.cancel();
-          else props.onValueChange?.([...values]);
+          const previous = props.value ?? uncontrolledValues.current;
+          if (values.some((value) => disabled.current.has(value) && !previous.includes(value))) {
+            details.cancel();
+            return;
+          }
+          if (props.value === undefined) uncontrolledValues.current = values;
+          props.onValueChange?.([...values]);
         }}
         onHighlight={onItemHighlighted && ((value) => onItemHighlighted(value ?? undefined))}
         onOpenChange={change}
@@ -183,19 +185,14 @@ function ComboboxValue({ children }: { children?: React.ReactNode }) {
   return <ComboboxValuePart>{children}</ComboboxValuePart>;
 }
 
-// Out of the tab order while the input sits beside it, as Base UI's was. A slot the element it
-// renders as gives, such as the button's, stays.
-function ComboboxTrigger({
-  className,
-  children,
-  tabIndex = -1,
-  ...props
-}: React.ComponentProps<'button'>) {
+// Only the button inside ComboboxInput opts out of the tab order.
+const toggleOptions = 'Toggle options';
+function ComboboxTrigger({ className, children, ...props }: React.ComponentProps<'button'>) {
   const slot = (props as Record<string, unknown>)['data-slot'];
   return (
     <ComboboxTriggerPart
       className={cn("[&_svg:not([class*='size-'])]:size-4", className)}
-      tabIndex={tabIndex}
+      aria-label={children == null ? toggleOptions : undefined}
       {...props}
       render={slotted(typeof slot === 'string' ? slot : 'combobox-trigger', 'button')}
     >
@@ -208,6 +205,7 @@ function ComboboxTrigger({
 function ComboboxClear({ className, ...props }: React.ComponentProps<'button'>) {
   return (
     <ComboboxClearPart
+      aria-label="Clear selection"
       className={cn(className)}
       {...props}
       render={slotted(
@@ -234,12 +232,12 @@ function useStopEscapeWhileOpen(onKeyDown?: React.KeyboardEventHandler<HTMLInput
   };
 }
 
-// Whether Enter in the input would choose a disabled item: the highlighted one, or with none
-// highlighted the item whose label the text is. UI SDK resets the input's text and filter as it
-// chooses, before the combobox can refuse the value, so the input keeps such an Enter from UI SDK.
+// In single mode UI SDK resets the query even after cancellation. In multiple mode it waits
+// for acceptance, so let onValueChange distinguish additions from removals.
 function useEntersDisabled() {
-  const { labelOf, disabled } = React.useContext(Data);
+  const { labelOf, disabled, multiple } = React.useContext(Data);
   return (input: HTMLInputElement) => {
+    if (multiple) return false;
     const highlighted = input.getAttribute('aria-activedescendant');
     if (highlighted) {
       return document.getElementById(highlighted)?.getAttribute('aria-disabled') === 'true';
@@ -256,7 +254,7 @@ function useEntersDisabled() {
 function ComboboxInput({
   className,
   children,
-  disabled = false,
+  disabled,
   showTrigger = true,
   showClear = false,
   onKeyDown,
@@ -286,7 +284,7 @@ function ComboboxInput({
                 partKeyDown?.(event);
               }}
               data-slot="input-group-control"
-              disabled={disabled}
+              disabled={disabled || own.disabled}
             />
           );
         }}
@@ -294,15 +292,17 @@ function ComboboxInput({
       <InputGroupAddon align="inline-end">
         {showTrigger && (
           <InputGroupButton
+            aria-label={toggleOptions}
+            tabIndex={-1}
             size="icon-xs"
             variant="ghost"
             render={<ComboboxTrigger />}
             data-slot="input-group-button"
             className="group-has-data-[slot=combobox-clear]/input-group:hidden data-pressed:bg-transparent"
-            disabled={disabled}
+            {...(disabled && { disabled })}
           />
         )}
-        {showClear && <ComboboxClear disabled={disabled} />}
+        {showClear && <ComboboxClear {...(disabled && { disabled })} />}
       </InputGroupAddon>
       {children}
     </InputGroup>
@@ -395,9 +395,10 @@ function ComboboxItem({ className, children, value, disabled = false, ...props }
   const { labelOf, disabled: disabledValues } = React.useContext(Data);
   React.useLayoutEffect(() => {
     if (!disabled) return;
-    disabledValues.current.add(value);
+    const values = disabledValues.current;
+    values.add(value);
     return () => {
-      disabledValues.current.delete(value);
+      values.delete(value);
     };
   }, [disabled, value, disabledValues]);
   return (
@@ -524,6 +525,8 @@ function ComboboxChip({
   showRemove = true,
   ...props
 }: React.ComponentProps<'div'> & { value: string; showRemove?: boolean }) {
+  const { labelOf } = React.useContext(Data);
+  const label = typeof children === 'string' ? children : (labelOf?.(props.value) ?? props.value);
   return (
     <ChipPart
       {...props}
@@ -536,6 +539,7 @@ function ComboboxChip({
       {children}
       {showRemove && (
         <ChipRemovePart
+          aria-label={`Remove ${label}`}
           render={slotted(
             'combobox-chip-remove',
             'button',
@@ -552,11 +556,14 @@ function ComboboxChip({
 
 function ComboboxChipsInput({
   className,
+  onKeyDown,
   ...props
 }: Omit<React.ComponentProps<'input'>, 'value' | 'defaultValue'>) {
+  const keyDown = useStopEscapeWhileOpen(onKeyDown);
   return (
     <ComboboxInputPart
       {...props}
+      onKeyDown={keyDown}
       render={slotted('combobox-chip-input', 'input')}
       className={cn('min-w-16 flex-1 outline-none', className)}
     />

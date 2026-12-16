@@ -17,6 +17,7 @@ import {
   ComboboxItem,
   ComboboxLabel,
   ComboboxList,
+  ComboboxTrigger,
   useComboboxAnchor,
 } from '../../../src/ui/primitives/combobox.tsx';
 
@@ -37,8 +38,7 @@ it('removes one selected chip without clearing the other selection', async () =>
     );
   }
   render(<Picker />);
-  const remove = document.querySelector('[data-slot="combobox-chip-remove"]');
-  if (!remove) throw new Error('Missing chip removal button');
+  const remove = screen.getByRole('button', { name: 'Remove Planner' });
   await userEvent.setup().click(remove);
   expect(changed).toHaveBeenCalledWith(['Viewer']);
 });
@@ -130,6 +130,108 @@ const names = (scope: HTMLElement) =>
     .map((each) => each.querySelector('[data-role-name]')?.textContent);
 
 describe('Combobox', () => {
+  it('disables the input and trigger and hides clear when the combobox is disabled', () => {
+    render(
+      <Combobox disabled defaultValue="Planner">
+        <ComboboxInput aria-label="Role" showClear />
+      </Combobox>,
+    );
+    expect((screen.getByRole('combobox') as HTMLInputElement).disabled).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Toggle options' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
+  });
+
+  it('Enter can remove an already selected disabled option in multiple mode', async () => {
+    const user = userEvent.setup();
+    const changed = vi.fn();
+    render(
+      <Combobox multiple defaultValue={['Viewer']} onValueChange={changed}>
+        <ComboboxInput aria-label="Roles" />
+        <ComboboxContent>
+          <ComboboxList>
+            <ComboboxItem value="Viewer" disabled>
+              Viewer
+            </ComboboxItem>
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>,
+    );
+    await user.click(screen.getByRole('combobox'));
+    await screen.findByRole('listbox');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(changed).toHaveBeenCalledWith([]);
+  });
+
+  it('the first Escape in the chips input closes the list, the second reaches the form', async () => {
+    const user = userEvent.setup();
+    const formEscape = vi.fn();
+    render(
+      <form onKeyDown={(event) => event.key === 'Escape' && formEscape()}>
+        <Combobox multiple>
+          <ComboboxChips>
+            <ComboboxChipsInput aria-label="Roles" />
+          </ComboboxChips>
+          <ComboboxContent>
+            <ComboboxList>
+              <ComboboxItem value="Planner">Planner</ComboboxItem>
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+      </form>,
+    );
+    await user.click(screen.getByRole('combobox'));
+    await screen.findByRole('listbox');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(formEscape).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(formEscape).toHaveBeenCalledOnce();
+  });
+
+  it.each(['controlled', 'uncontrolled'])(
+    'allows edits around a disabled selection but refuses to add it back (%s)',
+    async (mode) => {
+      const user = userEvent.setup();
+      const changed = vi.fn();
+      function Picker() {
+        const [values, setValues] = useState(['Viewer']);
+        return (
+          <Combobox<string>
+            multiple
+            {...(mode === 'controlled' ? { value: values } : { defaultValue: ['Viewer'] })}
+            onValueChange={(next) => {
+              changed(next);
+              setValues(next);
+            }}
+          >
+            <ComboboxChips>
+              <ComboboxChipsInput aria-label="Roles" />
+            </ComboboxChips>
+            <ComboboxContent>
+              <ComboboxList>
+                <ComboboxItem value="Viewer" disabled>
+                  Viewer
+                </ComboboxItem>
+                <ComboboxItem value="Planner">Planner</ComboboxItem>
+              </ComboboxList>
+            </ComboboxContent>
+          </Combobox>
+        );
+      }
+      render(<Picker />);
+      await user.click(screen.getByRole('combobox'));
+      await user.click(await screen.findByRole('option', { name: 'Planner' }));
+      expect(changed).toHaveBeenLastCalledWith(['Viewer', 'Planner']);
+      await user.click(option('Viewer'));
+      expect(changed).toHaveBeenLastCalledWith(['Planner']);
+      await user.click(option('Viewer'));
+      await user.click(option('Planner'));
+      expect(changed.mock.calls).toEqual([[['Viewer', 'Planner']], [['Planner']], [[]]]);
+    },
+  );
+
   it('AS3 the input is a combobox named by its label, described by its hint, with its placeholder, that says it opens a listbox', () => {
     render(<RolePicker />);
 
@@ -141,10 +243,40 @@ describe('Combobox', () => {
     expect(input().getAttribute('aria-autocomplete')).toBe('list');
   });
 
+  it('Tab reaches the standalone trigger and Enter opens the list', async () => {
+    const user = userEvent.setup();
+    render(
+      <Combobox>
+        <ComboboxTrigger>Choose a role</ComboboxTrigger>
+        <ComboboxContent>
+          <ComboboxInput aria-label="Role" showTrigger={false} />
+          <ComboboxList>
+            <ComboboxItem value="Planner">Planner</ComboboxItem>
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>,
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Choose a role' }));
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('listbox')).toBeDefined();
+  });
+
+  it('names the clear button for a selected role', async () => {
+    const user = userEvent.setup();
+    render(
+      <Combobox defaultValue="Planner">
+        <ComboboxInput aria-label="Role" showClear />
+      </Combobox>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect((screen.getByRole('combobox') as HTMLInputElement).value).toBe('');
+  });
+
   it("AS3 the button beside the input that opens the list stays out of the tab order and keeps the button's slot", async () => {
     const user = userEvent.setup();
     render(<RolePicker />);
-    const button = input().parentElement?.querySelector('button') as HTMLButtonElement;
+    const button = screen.getByRole('button', { name: 'Toggle options' });
 
     expect(button.tabIndex).toBe(-1);
     expect(button.getAttribute('data-slot')).toBe('input-group-button');
