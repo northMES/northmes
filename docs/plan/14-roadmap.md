@@ -2062,12 +2062,12 @@ Page: ui/ui-<issue>-tokens.dc.html (variations page first: no)
 - The 20-color order palette and the equipment group colors, with the block text rule (black or white text on a fill)
 - The state marker set and the two-tone focus ring
 - The font and icon set
-- The shadcn components in every state, including the 24 px checkbox hit area
+- The NorthMES components in every state, including the 24 px checkbox hit area
 - Themes: light, dark
 - Keyboard and focus frames for the components
 
 ## Build notes needed
-Token names and values, shadcn components by name, the contrast ratio of each pair, the focus ring on every surface, WCAG 2.2 criteria by number (1.4.3, 1.4.11, 2.4.7, 2.4.11, 2.5.8)
+Token names and values, NorthMES components by export name, the contrast ratio of each pair, the focus ring on every surface, WCAG 2.2 criteria by number (1.4.3, 1.4.11, 2.4.7, 2.4.11, 2.5.8)
 
 ## References
 docs/adr/0020-frontend-libraries-tanstack-router-apollo-client-4-shadcn-ui-and-forms.md, docs/adr/0021-accessibility-target-wcag-2-2-aa.md, docs/plan/06-web-and-ux.md (color and contrast, design tokens, order of design work)

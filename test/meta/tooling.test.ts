@@ -660,6 +660,18 @@ describe('tooling', () => {
 
     expect(configs.length).toBeGreaterThan(1);
     expect(weak).toEqual([]);
+    // Pin every exception, including overrides that still ban the retired packages.
+    const exceptions = configs.flatMap(({ includes, rule }) => {
+      if (typeof rule === 'string') return [];
+      const sdk = (rule?.options?.patterns ?? [])
+        .flatMap(({ group }) => group ?? [])
+        .filter((name) => name.includes('@ui-sdk') || name.startsWith('!'));
+      return sdk.length === 1 && sdk[0] === '@ui-sdk/**' ? [] : [{ includes, sdk }];
+    });
+    expect(exceptions).toEqual([
+      { includes: ['apps/web/test/**'], sdk: ['@ui-sdk/**', '!@ui-sdk/core/testing'] },
+      { includes: ['apps/web/src/ui/primitives/**', 'apps/web/src/ui/lib/use-render.ts'], sdk: [] },
+    ]);
   });
 
   it("ADR0094 style/noRestrictedImports lets the web tests import UI SDK's testing kit, @ui-sdk/core/testing, and nothing else of UI SDK", () => {
