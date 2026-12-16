@@ -1,7 +1,8 @@
-import { Button as ButtonPrimitive } from '@base-ui/react/button';
+import { Button as ButtonPart } from '@ui-sdk/react/button';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import { LoaderCircle } from 'lucide-react';
+import * as React from 'react';
 
 // NorthMES edit: the D1 variants and sizes (docs/design/ui/ui-189-tokens.md, Components), the D1
 // two-tone focus ring from app.css instead of shadcn's ring, and the loading state (D1 Q8).
@@ -37,35 +38,77 @@ const buttonVariants = cva(
   },
 );
 
+/**
+ * Hands an error to the window's error event, as an uncaught error. Every browser NorthMES supports
+ * has reportError; a runtime without it, such as the test DOM, gets the error event itself.
+ */
+function reportUncaught(error: unknown) {
+  if (typeof globalThis.reportError === 'function') {
+    globalThis.reportError(error);
+    return;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  window.dispatchEvent(new ErrorEvent('error', { error, message }));
+}
+
+type ButtonProps = Omit<React.ComponentProps<'button'>, 'onClick'> &
+  VariantProps<typeof buttonVariants> & {
+    'data-slot'?: string;
+    /** Runs on a click, Enter or Space; the element is the button, or the link it renders as. */
+    onClick?: React.MouseEventHandler<HTMLElement>;
+    /**
+     * The action is running: the button keeps focus and its name, reports aria-busy and
+     * aria-disabled, shows a spinner and ignores activation until the action ends (D1 Q8).
+     */
+    loading?: boolean;
+    /** An element to render in place of the button, such as a link, with the button's props merged in. */
+    render?: React.ReactElement;
+  };
+
 function Button({
   className,
   variant = 'default',
   size = 'default',
   loading = false,
   disabled = false,
+  'data-slot': slot,
+  render,
+  onClick,
   children,
   ...props
-}: ButtonPrimitive.Props &
-  VariantProps<typeof buttonVariants> & {
-    /**
-     * The action is running: the button keeps focus and its name, reports aria-busy and
-     * aria-disabled, shows a spinner and ignores activation until the action ends (D1 Q8).
-     */
-    loading?: boolean;
-  }) {
+}: ButtonProps) {
   return (
-    <ButtonPrimitive
-      data-slot="button"
+    <ButtonPart
+      // UI SDK gives the render element's slot precedence over its own.
+      render={
+        slot && React.isValidElement<{ 'data-slot'?: string }>(render)
+          ? React.cloneElement(render, { 'data-slot': slot })
+          : (render ?? <button type={props.type ?? 'button'} data-slot={slot ?? 'button'} />)
+      }
       data-variant={variant}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
+      // UI SDK keeps a button pending while the promise its click handler returns runs; the
+      // NorthMES button shows a running action only through loading, so the promise stays out.
+      // UI SDK also catches what the handler throws and keeps it in the part's state, so the
+      // button reports it to the window as an uncaught error, as it was before UI SDK.
+      onClick={
+        onClick &&
+        ((event: React.MouseEvent<HTMLElement>) => {
+          try {
+            onClick(event);
+          } catch (error) {
+            reportUncaught(error);
+          }
+        })
+      }
       disabled={disabled || loading}
       focusableWhenDisabled={loading}
       aria-busy={loading || undefined}
     >
       {loading && <LoaderCircle aria-hidden className="animate-spin motion-reduce:animate-none" />}
       {children}
-    </ButtonPrimitive>
+    </ButtonPart>
   );
 }
 
