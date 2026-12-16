@@ -15,6 +15,11 @@ import {
 afterEach(cleanup);
 
 describe('Button', () => {
+  it('keeps the clear button slot that hides the combobox trigger', () => {
+    render(<Button data-slot="combobox-clear">Clear</Button>);
+    expect(screen.getByRole('button').getAttribute('data-slot')).toBe('combobox-clear');
+  });
+
   it('E04-S01 a button is named by its text and runs its action on Enter and on Space', async () => {
     const user = userEvent.setup();
     const onClick = vi.fn();

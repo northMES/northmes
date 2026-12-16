@@ -2,7 +2,7 @@ import { Button as ButtonPart } from '@ui-sdk/react/button';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import { LoaderCircle } from 'lucide-react';
-import type * as React from 'react';
+import * as React from 'react';
 
 // NorthMES edit: the D1 variants and sizes (docs/design/ui/ui-189-tokens.md, Components), the D1
 // two-tone focus ring from app.css instead of shadcn's ring, and the loading state (D1 Q8).
@@ -53,6 +53,7 @@ function reportUncaught(error: unknown) {
 
 type ButtonProps = Omit<React.ComponentProps<'button'>, 'onClick'> &
   VariantProps<typeof buttonVariants> & {
+    'data-slot'?: string;
     /** Runs on a click, Enter or Space; the element is the button, or the link it renders as. */
     onClick?: React.MouseEventHandler<HTMLElement>;
     /**
@@ -70,13 +71,20 @@ function Button({
   size = 'default',
   loading = false,
   disabled = false,
+  'data-slot': slot,
+  render,
   onClick,
   children,
   ...props
 }: ButtonProps) {
   return (
     <ButtonPart
-      data-slot="button"
+      // UI SDK gives the render element's slot precedence over its own.
+      render={
+        slot && React.isValidElement<{ 'data-slot'?: string }>(render)
+          ? React.cloneElement(render, { 'data-slot': slot })
+          : (render ?? <button type={props.type ?? 'button'} data-slot={slot ?? 'button'} />)
+      }
       data-variant={variant}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
