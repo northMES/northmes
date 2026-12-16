@@ -190,6 +190,7 @@ function TooltipTrigger({
   onBlur,
   onKeyDown,
   onPointerLeave,
+  onPointerMoveCapture,
   ...props
 }: TooltipTriggerProps) {
   const tooltip = React.useContext(Presence);
@@ -213,6 +214,11 @@ function TooltipTrigger({
       onPointerLeave={(event: React.PointerEvent<HTMLButtonElement>) => {
         onPointerLeave?.(event);
         tooltip.releaseBlock();
+      }}
+      onPointerMoveCapture={(event: React.PointerEvent<HTMLButtonElement>) => {
+        onPointerMoveCapture?.(event);
+        // A board block captures the pointer during a drag, so it gets no pointerleave.
+        if (event.buttons && tooltip.open) tooltip.change(false, { reason: 'trigger-press' });
       }}
       onKeyDown={(event: React.KeyboardEvent<HTMLButtonElement>) => {
         onKeyDown?.(event);

@@ -34,6 +34,7 @@ test.describe('the planning board', () => {
     const box = await dragged.boundingBox();
     if (box === null) throw new Error('1001.10 has no box');
     await page.mouse.move(box.x + 10, box.y + box.height / 2);
+    await expect(page.getByRole('tooltip')).toBeVisible();
     await page.mouse.down();
     await page.mouse.move(box.x + 40, box.y + box.height / 2, { steps: 4 });
     await expect(
@@ -45,6 +46,7 @@ test.describe('the planning board', () => {
     expect(await hatch.evaluate((node) => getComputedStyle(node).backgroundImage)).toContain(
       'repeating-linear-gradient',
     );
+    await expect(page.getByRole('tooltip')).toBeHidden();
     await checkA11y('a drag with the machines its operation may not use greyed out');
     await page.keyboard.press('Escape');
     await page.mouse.up();
