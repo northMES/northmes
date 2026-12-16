@@ -8,6 +8,7 @@ import {
 } from '@northmes/core-contracts';
 import { Check, Pencil } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { v7 as uuidv7 } from 'uuid';
 import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
@@ -104,7 +105,8 @@ export function DashboardEditor({ tab, onClose, onDirtyChange, onReload }: Dashb
       title,
     };
     const next = addWidget(widgets, widget);
-    setWidgets(next);
+    // The sheet reads its focus target as it closes. Mount the new actions button first.
+    flushSync(() => setWidgets(next));
     focusAfterSheet.current = actionsButtonId(widget.id);
     setCatalogAt(undefined);
     const placed = next.find(({ id }) => id === widget.id) ?? widget;

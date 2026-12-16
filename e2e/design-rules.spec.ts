@@ -196,6 +196,9 @@ test.describe('the design rules from computed style', () => {
     await page.getByRole('button', { name: 'Collapse sidebar' }).click();
     await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
     await expectNoRules(nav);
+    await expect
+      .poll(() => nav.evaluate((el) => el.getAnimations({ subtree: true }).length))
+      .toBe(0);
     await checkA11y('the articles list with the sidebar as the rail');
 
     await page.setViewportSize({ width: 320, height: 640 });
@@ -336,6 +339,7 @@ test.describe('the design rules from computed style', () => {
     expect((await styleOf(block('jo-1001-10'), ['color'])).color).toMatch(black);
     await setTheme(gantt, 'dark');
     expect((await styleOf(block('jo-1001-10'), ['color'])).color).toMatch(black);
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
     await checkA11y('the Gantt in the dark theme');
     // #882: a block's text lines carry the order color behind them, as wide as the text, so they
     // read over a hollow segment in the dark theme and the hollow shows beside them; the locked
