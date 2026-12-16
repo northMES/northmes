@@ -3,6 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import { LoaderCircle } from 'lucide-react';
 import * as React from 'react';
+import { reportUncaught } from '#ui/lib/report-uncaught.ts';
 
 // NorthMES edit: the D1 variants and sizes (docs/design/ui/ui-189-tokens.md, Components), the D1
 // two-tone focus ring from app.css instead of shadcn's ring, and the loading state (D1 Q8).
@@ -37,19 +38,6 @@ const buttonVariants = cva(
     },
   },
 );
-
-/**
- * Hands an error to the window's error event, as an uncaught error. Every browser NorthMES supports
- * has reportError; a runtime without it, such as the test DOM, gets the error event itself.
- */
-function reportUncaught(error: unknown) {
-  if (typeof globalThis.reportError === 'function') {
-    globalThis.reportError(error);
-    return;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  window.dispatchEvent(new ErrorEvent('error', { error, message }));
-}
 
 type ButtonProps = Omit<React.ComponentProps<'button'>, 'onClick'> &
   VariantProps<typeof buttonVariants> & {

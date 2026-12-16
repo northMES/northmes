@@ -120,6 +120,8 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
 
     await userEvent.click(screen.getByRole('button', { name: 'Group by' }));
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Article' }));
+    // The menu stays open after a choice, and a press outside it only closes it, as in a browser.
+    await userEvent.keyboard('{Escape}');
 
     // G1 has two Bracket L orders of 600 pcs each.
     const group = await screen.findByRole('button', { name: /^Bracket L/ });

@@ -5,9 +5,9 @@ import { expect, plant, test } from '../fixtures.ts';
 
 // The axe check of ADR 0021 over the states of the planning board (plan 07, Gates; design D3):
 // the populated board, a collapsed equipment group, a selected order with a hover card, Details,
-// the 4 weeks preset and a range without job orders. The board reads the fixture G1, so every
-// state is the same in every run. G1 has no two job orders close enough to share a cluster, so the cluster
-// popover has no axe state here; planning-board.test.tsx checks its roles and focus.
+// the 4 weeks preset, a range without job orders and a cluster's popover at the widest zoom. The
+// board reads the fixture G1, so every state is the same in every run. G1's job orders share
+// clusters only at the widest zoom; planning-board.test.tsx checks the popover's roles and focus.
 
 /** The board page of the seed plant with its search. */
 function boardHref(search: Record<string, string>): string {
@@ -34,6 +34,7 @@ test.describe('the planning board', () => {
     const box = await dragged.boundingBox();
     if (box === null) throw new Error('1001.10 has no box');
     await page.mouse.move(box.x + 10, box.y + box.height / 2);
+    await expect(page.getByRole('tooltip')).toBeVisible();
     await page.mouse.down();
     await page.mouse.move(box.x + 40, box.y + box.height / 2, { steps: 4 });
     await expect(
@@ -45,6 +46,7 @@ test.describe('the planning board', () => {
     expect(await hatch.evaluate((node) => getComputedStyle(node).backgroundImage)).toContain(
       'repeating-linear-gradient',
     );
+    await expect(page.getByRole('tooltip')).toBeHidden();
     await checkA11y('a drag with the machines its operation may not use greyed out');
     await page.keyboard.press('Escape');
     await page.mouse.up();
@@ -96,6 +98,20 @@ test.describe('the planning board', () => {
     await page.goto(boardHref({ zoom: 'week', from: '2026-11-16' }));
     await expect(board.getByRole('gridcell', { name: 'No jobs in this range' })).toHaveCount(3);
     await checkA11y('a range without job orders');
+
+    // At the widest zoom, 0.15 px an hour, G1's job orders of one machine and week share a
+    // cluster, and Enter opens its popover (D3 IN27).
+    await page.goto(boardHref({ zoom: '0.15', from: '2026-11-02' }));
+    await expect(board).not.toHaveAttribute('aria-busy', 'true');
+    const cluster = board.locator('[role="gridcell"][aria-haspopup="dialog"]').first();
+    await cluster.focus();
+    await page.keyboard.press('Enter');
+    await expect(cluster).toHaveAttribute('aria-expanded', 'true');
+    const popover = page.getByRole('dialog', { name: / jobs on / });
+    await expect(popover).toHaveCSS('opacity', '1');
+    await checkA11y('the popover of a cluster at the widest zoom');
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
   });
 
   test('ADR0021 the page states of the planning board pass the WCAG 2.2 AA rules', async ({

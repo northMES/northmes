@@ -401,6 +401,10 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     expect(field('Order deadline')).toBe('Wed 4 Nov 15:00');
     expect(field('Status')).toBe('Planned');
     await user.unhover(block('1003.20'));
+    // The pointer moves on over the page, which is what closes a hover card that the pointer could
+    // still be heading for.
+    await user.pointer({ target: document.body, coords: { x: 300, y: 300 } });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
 
     block('1002.10').focus();
     const focused = await screen.findByRole('tooltip');

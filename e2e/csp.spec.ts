@@ -3,7 +3,7 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import type { Page } from '@playwright/test';
-import { devAdmin } from '../scripts/stack/seed.mjs';
+import { devAdmin, devUsers } from '../scripts/stack/seed.mjs';
 import { expect, plant, test } from './fixtures.ts';
 
 // The content security policy under the overlays (ADR 0094, Confirmation). UI SDK adds its base
@@ -150,6 +150,44 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await page.getByRole('button', { name: 'Cancel' }).click();
       await expect(page.getByText('Changes not saved')).toHaveCount(0);
       await expectNoViolations(page, 'dialog');
+    });
+
+    await test.step('select: Start from on the new role page', async () => {
+      await open(page, coreLinks.settings.roles.new({ plant }).href);
+      await page.getByRole('combobox', { name: 'Start from' }).click();
+      await expect(page.getByRole('option', { name: 'No role' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expectNoViolations(page, 'select');
+    });
+
+    await test.step("combobox: Role on the viewer's Add role page", async () => {
+      await open(
+        page,
+        coreLinks.settings.users.user.addRole({ plant, userId: devUsers.viewer.id }).href,
+      );
+      await page.getByRole('combobox', { name: 'Role' }).click();
+      await expect(page.getByRole('option').first()).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expectNoViolations(page, 'combobox');
+    });
+
+    await test.step('popover: a cluster on the planning board at the widest zoom', async () => {
+      // At 0.15 px an hour a 24 px target spans almost a week, so job orders of fixture G1 that
+      // run on one machine in the same week share a cluster.
+      await open(page, `${planningLinks.board({ plant }).href}?zoom=0.15&from=2026-11-02`);
+      const board = page.getByRole('grid', { name: /board/ });
+      await expect(board).not.toHaveAttribute('aria-busy', 'true');
+      const cluster = board.locator('[role="gridcell"][aria-haspopup="dialog"]').first();
+      await cluster.focus();
+      await page.keyboard.press('Enter');
+      await expect(cluster).toHaveAttribute('aria-expanded', 'true');
+      const popover = page.getByRole('dialog');
+      await expect(popover).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(popover).toHaveCount(0);
+      await expectNoViolations(page, 'popover');
     });
   } finally {
     await context.close();
