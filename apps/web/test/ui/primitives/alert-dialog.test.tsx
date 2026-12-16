@@ -513,7 +513,16 @@ describe('AlertDialog', () => {
 
   it('E04-S02 Escape while a tooltip the pointer opened in the alert dialog shows closes the tooltip and leaves the dialog open', async () => {
     const onOpenChange = vi.fn<OpenChange>();
-    const { user, content } = await openBlock({ onOpenChange });
+    const screenEscapes = vi.fn();
+    const user = userEvent.setup();
+    render(
+      // biome-ignore lint/a11y/noStaticElementInteractions: the screen's key handler around the dialog.
+      <div onKeyDown={(event) => event.key === 'Escape' && screenEscapes()}>
+        <Block onOpenChange={onOpenChange} />
+      </div>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Block' }));
+    const content = await alertDialog('Block Anna Berg?');
     onOpenChange.mockClear();
     await user.hover(within(content).getByRole('button', { name: 'Blocked users' }));
     await screen.findByRole('tooltip');
@@ -523,6 +532,7 @@ describe('AlertDialog', () => {
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(screenEscapes).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole('alertdialog', { name: 'Block Anna Berg?' })).toBe(content);
   });

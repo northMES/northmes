@@ -19,6 +19,16 @@ type UiSdkTarget = 'none' | (() => HTMLElement | undefined) | undefined;
 const tabbableSelector =
   'a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]:not([contenteditable="false"])';
 
+function visibleControl(element: HTMLElement): boolean {
+  const { visibility } = getComputedStyle(element);
+  if (visibility === 'hidden' || visibility === 'collapse') return false;
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.contentVisibility === 'hidden') return false;
+  }
+  return true;
+}
+
 // The first element in the content that Tab reaches, one with autofocus first, as Base UI's dialog
 // picked by default, or the content itself when it holds none.
 function firstTabbableIn(content: HTMLElement): HTMLElement {
@@ -27,7 +37,8 @@ function firstTabbableIn(content: HTMLElement): HTMLElement {
       element.tabIndex >= 0 &&
       !element.matches(':disabled') &&
       !(element instanceof HTMLInputElement && element.type === 'hidden') &&
-      element.closest('[hidden], [inert]') === null,
+      element.closest('[hidden], [inert]') === null &&
+      visibleControl(element),
   );
   return tabbable.find((element) => element.hasAttribute('autofocus')) ?? tabbable[0] ?? content;
 }
@@ -116,6 +127,10 @@ export function stopHandledEscape(partProps: Record<string, unknown>) {
   const handler = partProps.onKeyDown as ((event: React.KeyboardEvent) => void) | undefined;
   return (event: React.KeyboardEvent) => {
     handler?.(event);
-    if (event.key === 'Escape' && event.nativeEvent.defaultPrevented) event.stopPropagation();
+    if (event.key !== 'Escape') return;
+    if (event.nativeEvent.defaultPrevented) event.stopPropagation();
+    // Stop React's walk to the enclosing screen, but let the native event reach the
+    // document listener that dismisses a hovered tooltip above the dialog.
+    else event.isPropagationStopped = () => true;
   };
 }

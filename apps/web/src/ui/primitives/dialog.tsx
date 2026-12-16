@@ -74,11 +74,16 @@ type ButtonPartProps = Omit<React.ComponentProps<'button'>, 'value'> & {
 // A native button gets type="button", as with Base UI, unless the caller's element sets its own. A
 // caller's element keeps its own data-slot, as Base UI's render left the button's.
 function buttonPart(slot: string, render: RenderProp | undefined, nativeButton: boolean) {
-  return (partProps: Record<string, unknown>) => {
+  return (partProps: Record<string, unknown>, state?: object) => {
     const { type, 'data-slot': _slot, ...own } = partProps;
     const props = render === undefined ? { ...own, 'data-slot': slot } : own;
     return (
-      <PartElement tag="button" props={nativeButton ? { ...props, type } : props} render={render} />
+      <PartElement
+        tag="button"
+        props={nativeButton ? { ...props, type } : props}
+        render={render}
+        state={typeof render === 'function' && state ? { ...state } : undefined}
+      />
     );
   };
 }

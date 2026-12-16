@@ -224,6 +224,27 @@ async function openFromTheButton(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Dialog', () => {
+  it('passes open state to a rendered trigger', async () => {
+    render(
+      <Dialog>
+        <DialogTrigger
+          render={(props, state) => (
+            <button type="button" {...props}>
+              {state.open ? 'Close' : 'Open'}
+            </button>
+          )}
+        />
+        <DialogContent>
+          <DialogTitle>Combine into a run</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    await userEvent.setup().click(trigger);
+    await dialog();
+    expect(trigger.textContent).toBe('Close');
+  });
+
   it('E04-S02 an open dialog is a modal dialog named by its title and described by its description, in the body', async () => {
     render(
       <section data-testid="screen">
@@ -269,6 +290,25 @@ describe('Dialog', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Run name' })),
     );
+  });
+
+  it('skips CSS-hidden controls when initialFocus falls back to the first control', async () => {
+    render(
+      <Dialog open>
+        <DialogContent initialFocus={() => null}>
+          <DialogTitle>Combine into a run</DialogTitle>
+          <div style={{ display: 'none' }}>
+            <button type="button">Hidden</button>
+          </div>
+          <button type="button" style={{ visibility: 'hidden' }}>
+            Unavailable
+          </button>
+          <input aria-label="Run name" />
+        </DialogContent>
+      </Dialog>,
+    );
+    await dialog();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox')));
   });
 
   it('E04-S02 initialFocus as a ref puts focus on its element', async () => {
