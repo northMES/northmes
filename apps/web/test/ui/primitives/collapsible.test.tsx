@@ -44,6 +44,22 @@ function Module({ onChange }: { onChange?: (open: boolean) => void }) {
 
 // Callers key their chevrons on the trigger's data-panel-open (group-data-[panel-open]).
 describe('Collapsible', () => {
+  it('lets an enabled trigger open the panel beside a disabled trigger', async () => {
+    const user = userEvent.setup();
+    render(
+      <Collapsible>
+        <CollapsibleTrigger>Show orders</CollapsibleTrigger>
+        <CollapsibleTrigger disabled>Unavailable</CollapsibleTrigger>
+        <CollapsibleContent>Order list</CollapsibleContent>
+      </Collapsible>,
+    );
+    const enabled = screen.getByRole('button', { name: 'Show orders' });
+    await user.click(enabled);
+    expect(enabled.getAttribute('aria-expanded')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Unavailable' }));
+    expect(enabled.getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('E04-S01 a closed collapsible reports aria-expanded false and leaves its panel out of the page', () => {
     render(<Module />);
 

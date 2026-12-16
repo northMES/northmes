@@ -13,13 +13,6 @@ import * as React from 'react';
  */
 const OpenContext = React.createContext(false);
 
-/**
- * Whether the trigger is disabled. Base UI took `disabled` on the trigger and kept it focusable with
- * aria-disabled; UI SDK's trigger takes no options and would pass it on as the native attribute, so
- * the trigger hands it up to the root, whose `disabled` does what Base UI's trigger did.
- */
-const TriggerDisabledContext = React.createContext<(disabled: boolean) => void>(() => undefined);
-
 type CollapsibleProps = Omit<React.ComponentProps<'div'>, 'onChange'> & {
   open?: boolean;
   defaultOpen?: boolean;
@@ -38,22 +31,19 @@ function Collapsible({
   ...props
 }: CollapsibleProps) {
   const [ownOpen, setOwnOpen] = React.useState(defaultOpen);
-  const [triggerDisabled, setTriggerDisabled] = React.useState(false);
   const open = openProp ?? ownOpen;
   return (
     <OpenContext.Provider value={open}>
-      <TriggerDisabledContext.Provider value={setTriggerDisabled}>
-        <CollapsiblePart
-          data-slot="collapsible"
-          {...props}
-          disabled={disabled || triggerDisabled}
-          open={open}
-          onOpenChange={(next) => {
-            if (openProp === undefined) setOwnOpen(next);
-            onOpenChange?.(next);
-          }}
-        />
-      </TriggerDisabledContext.Provider>
+      <CollapsiblePart
+        data-slot="collapsible"
+        {...props}
+        disabled={disabled}
+        open={open}
+        onOpenChange={(next) => {
+          if (openProp === undefined) setOwnOpen(next);
+          onOpenChange?.(next);
+        }}
+      />
     </OpenContext.Provider>
   );
 }
@@ -65,16 +55,21 @@ type CollapsibleTriggerProps = React.ComponentProps<'button'> & {
 
 function CollapsibleTrigger({ disabled = false, ...props }: CollapsibleTriggerProps) {
   const open = React.useContext(OpenContext);
-  const setTriggerDisabled = React.useContext(TriggerDisabledContext);
-  React.useLayoutEffect(() => {
-    setTriggerDisabled(disabled);
-    return () => setTriggerDisabled(false);
-  }, [disabled, setTriggerDisabled]);
+  // Keep the trigger focusable but stop activation before UI SDK toggles the shared panel.
+  function blockActivation(event: React.SyntheticEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
   return (
     <CollapsibleTriggerPart
       data-slot="collapsible-trigger"
       data-panel-open={open ? '' : undefined}
       {...props}
+      {...(disabled && {
+        'aria-disabled': true,
+        'data-disabled': '',
+        onClickCapture: blockActivation,
+      })}
     />
   );
 }
