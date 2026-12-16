@@ -41,7 +41,6 @@
     "rxjs": "catalog:",
     "tailwindcss": "catalog:",
     "temporal-polyfill": "catalog:",
-    "tw-animate-css": "catalog:",
     "uuid": "catalog:",
     "zod": "catalog:"
   },

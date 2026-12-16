@@ -283,8 +283,7 @@ describe('tooling', () => {
   it('E04-S01 the UI, form and table libraries are exact catalog entries that apps/web takes from the catalog, the build-time ones as dev dependencies', () => {
     // ADR 0020 and the articles slice name these packages, and ADR 0094 makes UI SDK, which is in
     // beta and so pinned at an exact prerelease, the component base. The primitives and the rest of
-    // the web import cn, which replaces clsx and tailwind-merge, and the stylesheet imports
-    // tw-animate-css for the primitives' animations. culori and its types run the token contrast
+    // the web import cn, which replaces clsx and tailwind-merge. culori and its types run the token contrast
     // test, so they are dev dependencies.
     const dependencies = [
       '@fontsource/ibm-plex-mono',
@@ -299,7 +298,6 @@ describe('tooling', () => {
       'lucide-react',
       'react-hook-form',
       'tailwindcss',
-      'tw-animate-css',
       'uuid',
     ];
     const devDependencies = ['@types/culori', 'culori'];

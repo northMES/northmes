@@ -8,7 +8,7 @@
  * data-disabled matches data-disabled unless it is "false"; it reads no data-state.
  * data-horizontal and data-vertical match data-orientation. Each selector sits in :where, so a
  * variant adds no specificity. app.css imports this sheet where it imported shadcn/tailwind.css,
- * after tw-animate-css and before theme.css, so the variants register in the order they had;
+ * after animations.css and before theme.css, so the variants register in the order they had;
  * Tailwind writes their rules after those of the dark variant.
  */
 @custom-variant data-open {

@@ -13,11 +13,9 @@ function readSheet(name: string): string {
   return readFileSync(resolve(styles, name), 'utf8');
 }
 
-// The stylesheets app.css imports that bear on variants: Tailwind's own and tw-animate-css. The
-// fonts and react-grid-layout's sheet declare no variant, so they load as empty sheets here.
+// The fonts and react-grid-layout's sheet declare no variant, so they load as empty sheets here.
 const packageSheets: Record<string, string> = {
   tailwindcss: resolve(web, 'node_modules/tailwindcss/index.css'),
-  'tw-animate-css': resolve(web, 'node_modules/tw-animate-css/dist/tw-animate.css'),
 };
 
 /** The CSS that Tailwind builds from app.css, its imports resolved, for the given class names. */
@@ -76,14 +74,35 @@ describe('app.css', () => {
     expect(statements.filter((line) => line.includes('shadcn'))).toEqual([]);
   });
 
-  it('ADR0094 imports variants.css at the place shadcn/tailwind.css had: after tw-animate-css and before theme.css', () => {
+  it('ADR0094 keeps popup animations and variants local, before theme.css', () => {
     const imports = statements.filter((line) => line.startsWith('@import'));
 
     expect(imports.slice(1, 4)).toEqual([
-      '@import "tw-animate-css";',
+      '@import "./animations.css";',
       '@import "./variants.css";',
       '@import "./theme.css";',
     ]);
+  });
+
+  it('builds the popup fade, zoom and directional slide utilities for open and closed states', async () => {
+    const css = await buildAppCss([
+      'data-open:animate-in',
+      'data-closed:animate-out',
+      'data-open:fade-in-0',
+      'data-closed:fade-out-0',
+      'data-open:zoom-in-95',
+      'data-closed:zoom-out-95',
+      ...['top', 'right', 'bottom', 'left'].map((side) => `slide-in-from-${side}-2`),
+    ]);
+    expect(css).toContain('@keyframes enter');
+    expect(css).toContain('@keyframes exit');
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      expect(css).toContain(`.slide-in-from-${side}-2`);
+    }
+    expect(css).toContain('zoom-in-95');
+    expect(css).toContain('zoom-out-95');
+    expect(css).toContain('fade-in-0');
+    expect(css).toContain('fade-out-0');
   });
 
   // The primitives style the state attributes of their parts through these variants. Each matches
