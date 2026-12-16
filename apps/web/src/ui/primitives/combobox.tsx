@@ -1,4 +1,7 @@
 import {
+  ComboboxChip as ChipPart,
+  ComboboxChipRemove as ChipRemovePart,
+  ComboboxChips as ChipsPart,
   ComboboxClear as ComboboxClearPart,
   ComboboxContent as ComboboxContentPart,
   ComboboxEmpty as ComboboxEmptyPart,
@@ -17,6 +20,7 @@ import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon, XIcon } from 'lucide-react';
 import * as React from 'react';
 import { PartElement, slotted } from '#ui/lib/part-element.tsx';
+import { Button } from '#ui/primitives/button.tsx';
 import {
   InputGroup,
   InputGroupAddon,
@@ -53,9 +57,6 @@ const GroupItems = React.createContext<readonly unknown[] | undefined>(undefined
 type ComboboxProps<Value extends string> = {
   /** The items as data: values, or groups that carry their own items, which the list maps over. */
   items?: readonly unknown[];
-  value?: Value | null;
-  defaultValue?: Value | null;
-  onValueChange?: (value: Value | null) => void;
   /** The text a value shows in the input, and the text typing matches. */
   itemToStringLabel?: (value: Value) => string;
   /** Runs when the highlight moves, with the highlighted value, or undefined for none. */
@@ -69,7 +70,20 @@ type ComboboxProps<Value extends string> = {
   required?: boolean;
   name?: string;
   children?: React.ReactNode;
-};
+} & (
+  | {
+      multiple?: false;
+      value?: Value | null;
+      defaultValue?: Value | null;
+      onValueChange?: (value: Value | null) => void;
+    }
+  | {
+      multiple: true;
+      value?: Value[];
+      defaultValue?: Value[];
+      onValueChange?: (value: Value[]) => void;
+    }
+);
 
 // A disabled item stays in reach of the arrow keys, as with Base UI, so what keeps it can show
 // beside the list: UI SDK skips a disabled item, so the item stays enabled for UI SDK and the
@@ -79,7 +93,6 @@ const noItems: readonly unknown[] = [];
 
 function Combobox<Value extends string = string>({
   items = noItems,
-  onValueChange,
   itemToStringLabel,
   onItemHighlighted,
   open: openProp,
@@ -119,6 +132,23 @@ function Combobox<Value extends string = string>({
     () => ({ items, labelOf, disabled, open, close, empty, setEmpty }),
     [items, labelOf, open, close, empty],
   );
+  if (props.multiple) {
+    return (
+      <ComboboxPart<Value, true>
+        {...props}
+        open={open}
+        itemToLabel={itemToStringLabel}
+        onValueChange={(values, details) => {
+          if (values.some((value) => disabled.current.has(value))) details.cancel();
+          else props.onValueChange?.([...values]);
+        }}
+        onHighlight={onItemHighlighted && ((value) => onItemHighlighted(value ?? undefined))}
+        onOpenChange={change}
+      >
+        <Data.Provider value={data}>{children}</Data.Provider>
+      </ComboboxPart>
+    );
+  }
   return (
     <ComboboxPart<Value>
       {...props}
@@ -133,7 +163,7 @@ function Combobox<Value extends string = string>({
           });
           return;
         }
-        onValueChange?.(value);
+        props.onValueChange?.(value);
       }}
       onHighlight={onItemHighlighted && ((value) => onItemHighlighted(value ?? undefined))}
       onOpenChange={(next, details) => {
@@ -471,8 +501,73 @@ function ComboboxSeparator({ className, ...props }: React.ComponentProps<'div'>)
   );
 }
 
+function useComboboxAnchor() {
+  return React.useRef<HTMLDivElement | null>(null);
+}
+
+function ComboboxChips({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <ChipsPart
+      {...props}
+      render={slotted('combobox-chips', 'div')}
+      className={cn(
+        'flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent bg-clip-padding px-2.5 py-1 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:bg-input/30 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40',
+        className,
+      )}
+    />
+  );
+}
+
+function ComboboxChip({
+  className,
+  children,
+  showRemove = true,
+  ...props
+}: React.ComponentProps<'div'> & { value: string; showRemove?: boolean }) {
+  return (
+    <ChipPart
+      {...props}
+      render={slotted('combobox-chip', 'div')}
+      className={cn(
+        'flex h-[calc(--spacing(5.25))] w-fit items-center justify-center gap-1 rounded-sm bg-muted px-1.5 text-xs font-medium whitespace-nowrap text-foreground has-disabled:pointer-events-none has-disabled:cursor-not-allowed has-disabled:opacity-50 has-data-[slot=combobox-chip-remove]:pr-0',
+        className,
+      )}
+    >
+      {children}
+      {showRemove && (
+        <ChipRemovePart
+          render={slotted(
+            'combobox-chip-remove',
+            'button',
+            <Button variant="ghost" size="icon-sm" />,
+          )}
+          className="-ml-1 opacity-50 hover:opacity-100"
+        >
+          <XIcon className="pointer-events-none" />
+        </ChipRemovePart>
+      )}
+    </ChipPart>
+  );
+}
+
+function ComboboxChipsInput({
+  className,
+  ...props
+}: Omit<React.ComponentProps<'input'>, 'value' | 'defaultValue'>) {
+  return (
+    <ComboboxInputPart
+      {...props}
+      render={slotted('combobox-chip-input', 'input')}
+      className={cn('min-w-16 flex-1 outline-none', className)}
+    />
+  );
+}
+
 export {
   Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxChipsInput,
   ComboboxCollection,
   ComboboxContent,
   ComboboxEmpty,
@@ -484,4 +579,5 @@ export {
   ComboboxSeparator,
   ComboboxTrigger,
   ComboboxValue,
+  useComboboxAnchor,
 };

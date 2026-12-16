@@ -6,6 +6,9 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxChipsInput,
   ComboboxCollection,
   ComboboxContent,
   ComboboxEmpty,
@@ -14,9 +17,31 @@ import {
   ComboboxItem,
   ComboboxLabel,
   ComboboxList,
+  useComboboxAnchor,
 } from '../../../src/ui/primitives/combobox.tsx';
 
 afterEach(cleanup);
+
+it('removes one selected chip without clearing the other selection', async () => {
+  const changed = vi.fn();
+  function Picker() {
+    const anchor = useComboboxAnchor();
+    return (
+      <Combobox multiple defaultValue={['Planner', 'Viewer']} onValueChange={changed}>
+        <ComboboxChips ref={anchor}>
+          <ComboboxChip value="Planner">Planner</ComboboxChip>
+          <ComboboxChip value="Viewer">Viewer</ComboboxChip>
+          <ComboboxChipsInput aria-label="Roles" />
+        </ComboboxChips>
+      </Combobox>
+    );
+  }
+  render(<Picker />);
+  const remove = document.querySelector('[data-slot="combobox-chip-remove"]');
+  if (!remove) throw new Error('Missing chip removal button');
+  await userEvent.setup().click(remove);
+  expect(changed).toHaveBeenCalledWith(['Viewer']);
+});
 
 const roles: Record<string, { name: string; line: string; locked?: boolean }> = {
   'role-operator': { name: 'Operator', line: 'Custom role. 2 permissions.' },
@@ -122,7 +147,7 @@ describe('Combobox', () => {
     const button = input().parentElement?.querySelector('button') as HTMLButtonElement;
 
     expect(button.tabIndex).toBe(-1);
-    expect(button.getAttribute('data-slot')).toBe('button');
+    expect(button.getAttribute('data-slot')).toBe('input-group-button');
     await user.click(button);
 
     expect(await screen.findByRole('listbox')).toBeDefined();
