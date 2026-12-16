@@ -53,7 +53,9 @@ test.describe('the order lists', () => {
     await page.getByRole('checkbox', { name: 'Late only' }).click();
     await expect(page).toHaveURL(/late=1/);
     await expect(table.locator('[data-order="1003"]')).toHaveCount(1);
-    await expect(groupTooltip).toHaveCount(0);
+    // UI SDK keeps the empty tooltip shell mounted after its exit animation.
+    await expect(groupTooltip).toBeHidden();
+    await expect(groupTooltip).toBeEmpty();
     await checkA11y('Late only, grouped');
 
     await page.getByRole('searchbox', { name: 'Search production orders' }).fill('nothing here');

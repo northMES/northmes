@@ -38,15 +38,13 @@ const Presence = React.createContext<{
 
 // The trigger that has focus, so a window blur can block its tooltip's next focus opening, as Base
 // UI's useFocus did: one listener for the page, not one per tooltip.
-let focusedTrigger: { node: HTMLElement; blockIfClosed: () => void } | null = null;
+const focusBlocks = new WeakMap<Element, () => void>();
 let windowBlurListening = false;
 function listenForWindowBlur() {
   if (windowBlurListening || typeof window === 'undefined') return;
   windowBlurListening = true;
   window.addEventListener('blur', () => {
-    if (focusedTrigger && focusedTrigger.node === document.activeElement) {
-      focusedTrigger.blockIfClosed();
-    }
+    if (document.activeElement) focusBlocks.get(document.activeElement)?.();
   });
 }
 
@@ -136,12 +134,9 @@ function Tooltip({
   const focusTrigger = React.useCallback(
     (trigger: HTMLElement) => {
       listenForWindowBlur();
-      focusedTrigger = {
-        node: trigger,
-        blockIfClosed: () => {
-          if (!latest.current.wanted) blocked.current = true;
-        },
-      };
+      focusBlocks.set(trigger, () => {
+        if (!latest.current.wanted) blocked.current = true;
+      });
       if (blocked.current) return;
       if (trigger.matches(':focus-visible')) change(true);
     },
@@ -210,6 +205,8 @@ function TooltipTrigger({
         tooltip.focusTrigger(event.currentTarget);
       }}
       onBlur={(event: React.FocusEvent<HTMLButtonElement>) => {
+        // A window blur leaves the trigger active until the window regains focus.
+        if (document.activeElement !== event.currentTarget) focusBlocks.delete(event.currentTarget);
         onBlur?.(event);
         tooltip.releaseBlock();
       }}
