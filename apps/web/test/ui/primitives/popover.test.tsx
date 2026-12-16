@@ -84,7 +84,7 @@ describe('Popover', () => {
     expect(screen.getByRole('button').textContent).toBe('Close filters');
   });
   it('opens a rendered button without submitting its form', async () => {
-    const submit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    const submit = vi.fn((event: React.SyntheticEvent) => event.preventDefault());
     render(
       <form onSubmit={submit}>
         <Popover>
