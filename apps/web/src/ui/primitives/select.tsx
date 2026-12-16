@@ -10,8 +10,8 @@ import {
   SelectValue as SelectValuePart,
 } from '@ui-sdk/react/select';
 import { cn } from 'cn';
-import { CheckIcon, ChevronDownIcon } from 'lucide-react';
-import type * as React from 'react';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
+import * as React from 'react';
 import { slotted } from '#ui/lib/part-element.tsx';
 
 /** Base UI's items: the labels of the values, as a list or by value. */
@@ -124,8 +124,7 @@ type SelectContentProps = React.ComponentProps<'div'> & {
 
 // In the body, as Base UI's portal put it. Escape that closes the list goes no further, as with Base
 // UI: UI SDK lets an ancestor hear the handled key, and React passes a portal's keys on to the
-// components around it. UI SDK has no scroll arrows: a long list scrolls, and the highlighted item
-// scrolls into view.
+// components around it.
 function SelectContent({
   className,
   children,
@@ -157,7 +156,9 @@ function SelectContent({
       }}
       render={slotted('select-content', 'div')}
     >
+      <SelectScrollUpButton />
       {children}
+      <SelectScrollDownButton />
     </SelectContentPart>
   );
 }
@@ -209,14 +210,70 @@ function SelectSeparator({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-// Base UI showed these while the list could scroll further; UI SDK has no scroll arrows, so a long
-// list scrolls by itself. The exports stay for callers that place them.
-function SelectScrollUpButton(_props: React.ComponentProps<'div'>) {
-  return null;
+// Zero-height sticky anchors keep the arrows out of the list's overflow measurement.
+function ScrollArrow({ up, className, ...props }: React.ComponentProps<'div'> & { up: boolean }) {
+  const anchor = React.useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = React.useState(false);
+  const [hovered, setHovered] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const list = anchor.current?.parentElement;
+    if (!list) return;
+    const measure = () => {
+      const remaining = up
+        ? list.scrollTop
+        : list.scrollHeight - list.clientHeight - list.scrollTop;
+      setVisible(remaining > 0.5);
+      if (remaining <= 0.5) setHovered(false);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    list.addEventListener('scroll', measure);
+    return () => {
+      observer.disconnect();
+      list.removeEventListener('scroll', measure);
+    };
+  }, [up]);
+  React.useEffect(() => {
+    const list = anchor.current?.parentElement;
+    if (!list || !hovered || !visible) return;
+    const timer = window.setInterval(() => {
+      list.scrollTop += up ? -8 : 8;
+    }, 30);
+    return () => window.clearInterval(timer);
+  }, [hovered, visible, up]);
+  const Icon = up ? ChevronUpIcon : ChevronDownIcon;
+  return (
+    <div
+      ref={anchor}
+      aria-hidden="true"
+      className={cn('sticky z-10 h-0', up ? 'top-0' : 'bottom-0')}
+    >
+      {visible && (
+        <div
+          data-slot={up ? 'select-scroll-up-button' : 'select-scroll-down-button'}
+          className={cn(
+            'absolute flex w-full cursor-default justify-center bg-popover py-1',
+            up ? 'top-0' : 'bottom-0',
+            className,
+          )}
+          onPointerEnter={() => setHovered(true)}
+          onPointerLeave={() => setHovered(false)}
+          {...props}
+        >
+          <Icon className="size-4" />
+        </div>
+      )}
+    </div>
+  );
 }
 
-function SelectScrollDownButton(_props: React.ComponentProps<'div'>) {
-  return null;
+function SelectScrollUpButton(props: React.ComponentProps<'div'>) {
+  return <ScrollArrow {...props} up />;
+}
+
+function SelectScrollDownButton(props: React.ComponentProps<'div'>) {
+  return <ScrollArrow {...props} up={false} />;
 }
 
 export {

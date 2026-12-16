@@ -90,6 +90,28 @@ function pressAsABrowserDoes(target: HTMLElement) {
 
 const shown = () => trigger().querySelector('[data-slot="select-value"]')?.textContent;
 
+it('shows scroll arrows only in directions with more options and scrolls on hover', async () => {
+  await openWith('{Enter}');
+  const list = screen.getByRole('listbox');
+  Object.defineProperties(list, {
+    clientHeight: { value: 80 },
+    scrollHeight: { value: 240 },
+  });
+  fireEvent.scroll(list);
+  const up = () => list.querySelector('[data-slot="select-scroll-up-button"]');
+  const down = () => list.querySelector('[data-slot="select-scroll-down-button"]');
+  expect(up()).toBeNull();
+  const arrow = down();
+  if (!arrow) throw new Error('Missing scroll down arrow');
+  fireEvent.pointerOver(arrow);
+  await waitFor(() => expect(list.scrollTop).toBeGreaterThan(0));
+  fireEvent.pointerOut(arrow);
+  list.scrollTop = 160;
+  fireEvent.scroll(list);
+  expect(up()).not.toBeNull();
+  expect(down()).toBeNull();
+});
+
 async function openWith(key: string, initial?: string) {
   const user = userEvent.setup();
   const onChange = vi.fn();
