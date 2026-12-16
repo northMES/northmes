@@ -108,13 +108,15 @@ function Block({
   initialFocus,
   finalFocus,
   onOpenChange,
+  onOpenChangeComplete,
 }: {
   initialFocus?: FocusTarget;
   finalFocus?: FocusTarget;
   onOpenChange?: OpenChange;
+  onOpenChangeComplete?: (open: boolean) => void;
 }) {
   return (
-    <AlertDialog onOpenChange={onOpenChange}>
+    <AlertDialog onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       <AlertDialogTrigger render={<Button>Block</Button>} />
       <AlertDialogContent initialFocus={initialFocus} finalFocus={finalFocus}>
         <AlertDialogTitle>Block Anna Berg?</AlertDialogTitle>
@@ -496,13 +498,18 @@ describe('AlertDialog', () => {
   );
 
   it('E04-S02 finalFocus as a function that answers nothing moves focus nowhere after closing, as Base UI did', async () => {
-    const { user, content, block } = await openBlock({ finalFocus: () => undefined });
+    const complete = vi.fn();
+    const { user, content, block } = await openBlock({
+      finalFocus: () => undefined,
+      onOpenChangeComplete: complete,
+    });
     await waitFor(() => expect(content.contains(document.activeElement)).toBe(true));
 
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => expect(complete).toHaveBeenLastCalledWith(false));
+    await act(async () => {});
     expect(document.activeElement).not.toBe(block);
     expect(document.activeElement).toBe(document.body);
   });

@@ -46,18 +46,20 @@ type OpenChange = (open: boolean, details: { reason: string }) => void;
 function RunDialog({
   open = true,
   onOpenChange = () => {},
+  onOpenChangeComplete,
   initialFocus,
   finalFocus,
   showCloseButton,
 }: {
   open?: boolean;
   onOpenChange?: OpenChange;
+  onOpenChangeComplete?: (open: boolean) => void;
   initialFocus?: React.ComponentProps<typeof DialogContent>['initialFocus'];
   finalFocus?: React.ComponentProps<typeof DialogContent>['finalFocus'];
   showCloseButton?: boolean;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       <DialogContent
         data-run-dialog
         className="caller"
@@ -151,7 +153,13 @@ function tapAsABrowserDoes(target: HTMLElement) {
 }
 
 // A dialog with a select, a combobox and a tooltip's trigger inside it.
-function WithPopups({ onOpenChange }: { onOpenChange?: OpenChange }) {
+function WithPopups({
+  onOpenChange,
+  multiple = false,
+}: {
+  onOpenChange?: OpenChange;
+  multiple?: boolean;
+}) {
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
@@ -164,7 +172,7 @@ function WithPopups({ onOpenChange }: { onOpenChange?: OpenChange }) {
             <SelectItem value="cnc-1">CNC 1</SelectItem>
           </SelectContent>
         </Select>
-        <Combobox items={['Ada', 'Grace']}>
+        <Combobox items={['Ada', 'Grace']} multiple={multiple}>
           <ComboboxInput aria-label="Planner" />
           <ComboboxContent>
             <ComboboxList>
@@ -192,9 +200,11 @@ type FocusTarget = React.ComponentProps<typeof DialogContent>['finalFocus'];
 function OpenedFromAButton({
   initialFocus,
   finalFocus,
+  onOpenChangeComplete,
 }: {
   initialFocus?: FocusTarget;
   finalFocus?: FocusTarget | 'heading';
+  onOpenChangeComplete?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -209,6 +219,7 @@ function OpenedFromAButton({
       <RunDialog
         open={open}
         onOpenChange={setOpen}
+        onOpenChangeComplete={onOpenChangeComplete}
         initialFocus={initialFocus}
         finalFocus={finalFocus === 'heading' ? heading : finalFocus}
       />
@@ -224,6 +235,51 @@ async function openFromTheButton(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Dialog', () => {
+  it('does not open from a custom trigger with boolean aria-disabled', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn<OpenChange>();
+    render(
+      <Dialog onOpenChange={onOpenChange}>
+        <DialogTrigger nativeButton={false} render={<div />} aria-disabled={true}>
+          Open
+        </DialogTrigger>
+        <DialogContent>
+          <DialogTitle>Combine into a run</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    expect(trigger.tabIndex).toBe(-1);
+    await user.click(trigger);
+    act(() => trigger.focus());
+    await user.keyboard('{Enter} ');
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it.each([{ disabled: true }, { 'aria-disabled': true }, { 'aria-disabled': 'true' as const }])(
+    'keeps a disabled custom Close out of the tab order and ignores activation: %o',
+    async (disabled) => {
+      const user = userEvent.setup();
+      const onOpenChange = vi.fn<OpenChange>();
+      render(
+        <Dialog open onOpenChange={onOpenChange}>
+          <DialogContent>
+            <DialogTitle>Combine into a run</DialogTitle>
+            <DialogClose nativeButton={false} render={<div />} {...disabled}>
+              Done
+            </DialogClose>
+          </DialogContent>
+        </Dialog>,
+      );
+      const close = within(await dialog()).getByRole('button', { name: 'Done' });
+      expect(close.tabIndex).toBe(-1);
+      await user.click(close);
+      act(() => close.focus());
+      await user.keyboard('{Enter} ');
+      expect(onOpenChange).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps the caller description when a dialog also has its own description', async () => {
     render(
       <Dialog open>
@@ -841,19 +897,22 @@ describe('Dialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
-  it('E04-S02 a press on the overlay while a combobox inside the dialog is open closes only the list', async () => {
-    const user = userEvent.setup();
-    const onOpenChange = vi.fn<OpenChange>();
-    render(<WithPopups onOpenChange={onOpenChange} />);
-    const content = await dialog();
-    await user.click(within(content).getByRole('combobox', { name: 'Planner' }));
-    await screen.findByRole('listbox');
+  it.each([false, true])(
+    'E04-S02 a press on the overlay closes only the combobox list (multiple: %s)',
+    async (multiple) => {
+      const user = userEvent.setup();
+      const onOpenChange = vi.fn<OpenChange>();
+      render(<WithPopups onOpenChange={onOpenChange} multiple={multiple} />);
+      const content = await dialog();
+      await user.click(within(content).getByRole('combobox', { name: 'Planner' }));
+      await screen.findByRole('listbox');
 
-    pressAsABrowserDoes(overlay() as HTMLElement);
+      pressAsABrowserDoes(overlay() as HTMLElement);
 
-    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    expect(onOpenChange).not.toHaveBeenCalled();
-  });
+      await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+      expect(onOpenChange).not.toHaveBeenCalled();
+    },
+  );
 
   it('E04-S02 a press on the overlay while a tooltip in the dialog is open closes the dialog', async () => {
     const onOpenChange = vi.fn<OpenChange>();
@@ -899,11 +958,13 @@ describe('Dialog', () => {
 
   it('E04-S02 initialFocus false leaves focus where it was as the dialog opens', async () => {
     const user = userEvent.setup();
-    render(<OpenedFromAButton initialFocus={false} />);
+    const complete = vi.fn();
+    render(<OpenedFromAButton initialFocus={false} onOpenChangeComplete={complete} />);
 
     const line = await openFromTheButton(user);
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => expect(complete).toHaveBeenLastCalledWith(true));
+    await act(async () => {});
     expect(document.activeElement).toBe(line);
   });
 
@@ -944,28 +1005,32 @@ describe('Dialog', () => {
 
   it('E04-S02 finalFocus false moves focus nowhere after closing', async () => {
     const user = userEvent.setup();
-    render(<OpenedFromAButton finalFocus={false} />);
+    const complete = vi.fn();
+    render(<OpenedFromAButton finalFocus={false} onOpenChangeComplete={complete} />);
     const line = await openFromTheButton(user);
     await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
 
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => expect(complete).toHaveBeenLastCalledWith(false));
+    await act(async () => {});
     expect(document.activeElement).not.toBe(line);
     expect(document.activeElement).toBe(document.body);
   });
 
   it('E04-S02 finalFocus as a function that answers nothing moves focus nowhere after closing, as Base UI did', async () => {
     const user = userEvent.setup();
-    render(<OpenedFromAButton finalFocus={() => undefined} />);
+    const complete = vi.fn();
+    render(<OpenedFromAButton finalFocus={() => undefined} onOpenChangeComplete={complete} />);
     const line = await openFromTheButton(user);
     await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
 
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => expect(complete).toHaveBeenLastCalledWith(false));
+    await act(async () => {});
     expect(document.activeElement).not.toBe(line);
     expect(document.activeElement).toBe(document.body);
   });

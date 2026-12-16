@@ -147,7 +147,10 @@ function Combobox<Value extends string = string>({
           props.onValueChange?.([...values]);
         }}
         onHighlight={onItemHighlighted && ((value) => onItemHighlighted(value ?? undefined))}
-        onOpenChange={change}
+        onOpenChange={(next, details) => {
+          consumeOutsidePress(details);
+          change(next);
+        }}
       >
         <Data.Provider value={data}>{children}</Data.Provider>
       </ComboboxPart>

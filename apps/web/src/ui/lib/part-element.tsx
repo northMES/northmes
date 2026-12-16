@@ -31,9 +31,18 @@ const spacePressed = new WeakSet<HTMLElement>();
 
 // UI SDK handles keyboard activation for triggers. Its close parts expect a native click.
 function customButton(slot: string, props: Record<string, unknown>) {
-  const disabled = props.disabled || props['aria-disabled'] === 'true';
+  const disabled =
+    props.disabled || props['aria-disabled'] === true || props['aria-disabled'] === 'true';
   const button = { role: 'button', tabIndex: 0, ...props };
-  if (disabled) return { ...button, 'aria-disabled': true, tabIndex: -1 };
+  if (disabled)
+    return {
+      ...button,
+      'aria-disabled': true,
+      tabIndex: -1,
+      onClick: undefined,
+      onKeyDown: undefined,
+      onKeyUp: undefined,
+    };
   if (!slot.endsWith('-close')) return button;
 
   const keys = props as React.HTMLAttributes<HTMLElement>;

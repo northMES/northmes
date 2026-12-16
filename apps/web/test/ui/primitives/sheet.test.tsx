@@ -60,16 +60,18 @@ function Filters({
 function Details({
   open = true,
   onOpenChange = () => {},
+  onOpenChangeComplete,
   initialFocus,
   finalFocus,
 }: {
   open?: boolean;
   onOpenChange?: OpenChange;
+  onOpenChangeComplete?: (open: boolean) => void;
   initialFocus?: () => HTMLElement | true | null | undefined;
   finalFocus?: () => HTMLElement | true | null | undefined;
 }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       <SheetContent
         side="right"
         data-details-drawer
@@ -128,8 +130,10 @@ function tapAsABrowserDoes(target: HTMLElement) {
 // The Gantt with a row that opens the Details drawer, whose finalFocus is the given function.
 function GanttWithDetails({
   finalFocus,
+  onOpenChangeComplete,
 }: {
   finalFocus: () => HTMLElement | true | null | undefined;
+  onOpenChangeComplete?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -137,7 +141,12 @@ function GanttWithDetails({
       <button type="button" onClick={() => setOpen(true)}>
         Row 1003.10
       </button>
-      <Details open={open} onOpenChange={setOpen} finalFocus={finalFocus} />
+      <Details
+        open={open}
+        onOpenChange={setOpen}
+        finalFocus={finalFocus}
+        onOpenChangeComplete={onOpenChangeComplete}
+      />
     </>
   );
 }
@@ -508,7 +517,8 @@ describe('Sheet', () => {
 
   it("E04-S02 finalFocus as a function that answers nothing moves focus nowhere after closing, as the Gantt's drawer asks when its row is gone", async () => {
     const user = userEvent.setup();
-    render(<GanttWithDetails finalFocus={() => undefined} />);
+    const complete = vi.fn();
+    render(<GanttWithDetails finalFocus={() => undefined} onOpenChangeComplete={complete} />);
     const row = screen.getByRole('button', { name: 'Row 1003.10' });
     await user.click(row);
     await sheet('1003.10');
@@ -517,7 +527,8 @@ describe('Sheet', () => {
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => expect(complete).toHaveBeenLastCalledWith(false));
+    await act(async () => {});
     expect(document.activeElement).not.toBe(row);
     expect(document.activeElement).toBe(document.body);
   });
