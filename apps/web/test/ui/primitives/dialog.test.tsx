@@ -224,6 +224,45 @@ async function openFromTheButton(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Dialog', () => {
+  it('keeps the caller description when a dialog also has its own description', async () => {
+    render(
+      <Dialog open>
+        <DialogContent aria-describedby="details">
+          <DialogTitle>Combine into a run</DialogTitle>
+          <DialogDescription>Three orders.</DialogDescription>
+          <p id="details">All run on CNC 1.</p>
+        </DialogContent>
+      </Dialog>,
+    );
+    expect((await dialog()).getAttribute('aria-describedby')).toBe('details');
+  });
+
+  it.each(['{Enter}', ' '])('activates custom trigger and close buttons with %s', async (key) => {
+    const user = userEvent.setup();
+    render(
+      <Dialog>
+        <DialogTrigger nativeButton={false} render={<div />}>
+          Open
+        </DialogTrigger>
+        <DialogContent showCloseButton={false}>
+          <DialogTitle>Combine into a run</DialogTitle>
+          <DialogClose nativeButton={false} render={<div />}>
+            Done
+          </DialogClose>
+        </DialogContent>
+      </Dialog>,
+    );
+    await user.tab();
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard(key);
+    const close = within(await dialog()).getByRole('button', { name: 'Done' });
+    await waitFor(() => expect(document.activeElement).toBe(close));
+    await user.keyboard(key);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('passes open state to a rendered trigger', async () => {
     render(
       <Dialog>

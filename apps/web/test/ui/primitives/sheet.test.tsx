@@ -143,6 +143,43 @@ function GanttWithDetails({
 }
 
 describe('Sheet', () => {
+  it('keeps the caller description when a sheet also has its own description', async () => {
+    render(
+      <Sheet open>
+        <SheetContent aria-describedby="details">
+          <SheetTitle>Filters</SheetTitle>
+          <SheetDescription>Narrow the roles list.</SheetDescription>
+          <p id="details">Only active roles are shown.</p>
+        </SheetContent>
+      </Sheet>,
+    );
+    expect((await sheet()).getAttribute('aria-describedby')).toBe('details');
+  });
+
+  it('opens and closes with Space on custom buttons', async () => {
+    const user = userEvent.setup();
+    render(
+      <Sheet>
+        <SheetTrigger nativeButton={false} render={<div />}>
+          Open
+        </SheetTrigger>
+        <SheetContent showCloseButton={false}>
+          <SheetTitle>Filters</SheetTitle>
+          <SheetClose nativeButton={false} render={<div />}>
+            Done
+          </SheetClose>
+        </SheetContent>
+      </Sheet>,
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open' }));
+    await user.keyboard(' ');
+    const close = within(await sheet()).getByRole('button', { name: 'Done' });
+    await waitFor(() => expect(document.activeElement).toBe(close));
+    await user.keyboard(' ');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('E04-S02 the trigger opens a modal dialog named by its title and described by its description, in the body', async () => {
     const { content, container } = await openFilters();
 

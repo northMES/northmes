@@ -17,7 +17,7 @@ import {
   isConsumedOutsidePress,
   stopHandledEscape,
 } from '#ui/lib/dialog.ts';
-import { PartElement } from '#ui/lib/part-element.tsx';
+import { buttonPart, PartElement } from '#ui/lib/part-element.tsx';
 import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
 import type { RenderProp } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
@@ -73,23 +73,6 @@ type ButtonPartProps = Omit<React.ComponentProps<'button'>, 'value'> & {
   nativeButton?: boolean;
 };
 
-// A native button gets type="button", as with Base UI, unless the caller's element sets its own. A
-// caller's element keeps its own data-slot, as Base UI's render left the button's.
-function buttonPart(slot: string, render: RenderProp | undefined, nativeButton: boolean) {
-  return (partProps: Record<string, unknown>, state?: object) => {
-    const { type, 'data-slot': _slot, ...own } = partProps;
-    const props = render === undefined ? { ...own, 'data-slot': slot } : own;
-    return (
-      <PartElement
-        tag="button"
-        props={nativeButton ? { ...props, type } : props}
-        render={render}
-        state={typeof render === 'function' && state ? { ...state } : undefined}
-      />
-    );
-  };
-}
-
 function SheetTrigger({ render, nativeButton = true, ...props }: ButtonPartProps) {
   return <SheetTriggerPart {...props} render={buttonPart('sheet-trigger', render, nativeButton)} />;
 }
@@ -144,6 +127,7 @@ function SheetContent({
   showCloseButton = true,
   initialFocus,
   finalFocus,
+  'aria-describedby': describedBy,
   'data-slot': slot,
   ref,
   ...props
@@ -167,7 +151,11 @@ function SheetContent({
         render={(partProps: Record<string, unknown>) => (
           <PartElement
             tag="div"
-            props={{ ...partProps, onKeyDown: stopHandledEscape(partProps) }}
+            props={{
+              ...partProps,
+              onKeyDown: stopHandledEscape(partProps),
+              'aria-describedby': describedBy ?? partProps['aria-describedby'],
+            }}
           />
         )}
       >

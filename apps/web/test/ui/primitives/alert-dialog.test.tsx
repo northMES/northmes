@@ -142,6 +142,25 @@ async function openBlock(props: React.ComponentProps<typeof Block> = {}) {
 }
 
 describe('AlertDialog', () => {
+  it('tabs to a custom trigger and opens it with Enter', async () => {
+    const user = userEvent.setup();
+    render(
+      <AlertDialog>
+        <AlertDialogTrigger nativeButton={false} render={<div />}>
+          Archive
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogTitle>Archive article AX-500?</AlertDialogTitle>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+        </AlertDialogContent>
+      </AlertDialog>,
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Archive' }));
+    await user.keyboard('{Enter}');
+    await alertDialog();
+  });
+
   it('E04-S02 the trigger opens a modal alert dialog named by its question and described by its text, in the body', async () => {
     const { content, container } = await openArchive();
 
