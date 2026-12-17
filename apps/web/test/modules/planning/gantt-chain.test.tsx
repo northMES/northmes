@@ -113,6 +113,15 @@ describe('the critical chain highlight (plan 18, Float and the critical chain)',
       expect(spoken()).toBe('Critical chain of 1003 shown, 3 rows, root 1001.10 on CNC1');
     });
 
+    // The order's Details drawer opens with the chain and keeps the Gantt behind it inert; the
+    // first Escape closes it and leaves the chain shown.
+    await findDetails();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(detailsOpen()).toBe(false);
+    });
+    expect(router.state.location.search).toMatchObject({ chain: 1 });
+    expect(spoken()).not.toBe('Chain hidden');
     const row = gantt
       .querySelector('[data-block="jo-1003-20"]')
       ?.closest('[role="row"]') as HTMLElement;

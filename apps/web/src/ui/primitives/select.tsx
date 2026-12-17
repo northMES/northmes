@@ -12,7 +12,9 @@ import {
 import { cn } from 'cn';
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import * as React from 'react';
+import { consumeOutsidePress } from '#ui/lib/dialog.ts';
 import { slotted } from '#ui/lib/part-element.tsx';
+import { usePopupContainer } from '#ui/lib/popup-container.ts';
 
 /** Base UI's items: the labels of the values, as a list or by value. */
 type SelectItems<Value extends string> =
@@ -49,8 +51,10 @@ function labelOf<Value extends string>(items: SelectItems<Value> | undefined, va
 // The items stay a lookup of labels: UI SDK's own items would render the list for it. The press
 // outside that closes the list reaches nothing, as with Base UI's modal select: UI SDK prevents the
 // pointerdown and swallows the pointer's click after it, and leaves a keyboard's click (detail 0)
-// alone. Base UI also locked the page's scroll while the list was open; UI SDK's modal true would
-// lock it but also make the page inert, so the select stays modal for the pointer only.
+// alone. A dialog or sheet under the list stays open on that press, a tap included
+// (consumeOutsidePress). Base UI also locked the page's scroll while the list was open; UI SDK's
+// modal true would lock it but also make the page inert, so the select stays modal for the pointer
+// only.
 function Select<Value extends string = string>({
   onValueChange,
   onOpenChange,
@@ -62,7 +66,10 @@ function Select<Value extends string = string>({
       {...props}
       itemToLabel={items === undefined ? undefined : (value) => labelOf(items, value) ?? value}
       onValueChange={onValueChange && ((value) => onValueChange(value))}
-      onOpenChange={(open) => onOpenChange?.(open)}
+      onOpenChange={(open, details) => {
+        consumeOutsidePress(details);
+        onOpenChange?.(open);
+      }}
     />
   );
 }
@@ -124,7 +131,8 @@ type SelectContentProps = React.ComponentProps<'div'> & {
   alignItemWithTrigger?: boolean;
 };
 
-// In the body, as Base UI's portal put it. Escape that closes the list goes no further, as with Base
+// In the body, as Base UI's portal put it, or in the dialog or sheet around it, so Tab stays
+// there (usePopupContainer). Escape that closes the list goes no further, as with Base
 // UI: UI SDK lets an ancestor hear the handled key, and React passes a portal's keys on to the
 // components around it.
 function SelectContent({
@@ -138,6 +146,7 @@ function SelectContent({
   onKeyDown,
   ...props
 }: SelectContentProps) {
+  const container = usePopupContainer();
   return (
     <SelectContentPart
       side={side}
@@ -145,7 +154,7 @@ function SelectContent({
       align={align}
       alignOffset={alignOffset}
       alignItemWithTrigger={alignItemWithTrigger}
-      container={document.body}
+      container={container}
       data-align-trigger={alignItemWithTrigger}
       className={cn(
         'scroll-py-6',

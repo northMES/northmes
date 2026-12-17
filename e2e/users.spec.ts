@@ -81,6 +81,8 @@ test.describe('users', () => {
 
     await remove.click();
     const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toHaveCSS('opacity', '1');
+    await checkA11y('the Remove role dialog for a Plant admin');
     await dialog.getByRole('button', { name: 'Remove role' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(remove).toHaveCount(0);

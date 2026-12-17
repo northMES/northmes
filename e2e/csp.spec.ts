@@ -173,6 +173,23 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
       await expectNoViolations(page, 'combobox');
     });
 
+    await test.step("alert dialog: Remove on the viewer's Access tab, cancelled", async () => {
+      await open(
+        page,
+        coreLinks.settings.users.user({ plant, userId: devUsers.viewer.id }, { tab: 'access' })
+          .href,
+      );
+      await page
+        .getByRole('button', { name: /^Remove .+ at Plant A$/ })
+        .first()
+        .click();
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toHaveCSS('opacity', '1');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expectNoViolations(page, 'alert dialog');
+    });
+
     await test.step('popover: a cluster on the planning board at the widest zoom', async () => {
       // At 0.15 px an hour a 24 px target spans almost a week, so job orders of fixture G1 that
       // run on one machine in the same week share a cluster.

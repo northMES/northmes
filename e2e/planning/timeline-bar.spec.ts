@@ -64,6 +64,7 @@ test.describe('the slim bar above the timeline', () => {
     const menu = page.getByRole('menu');
     const hide = menu.getByRole('menuitemcheckbox', { name: 'Hide closed time' });
     await expect(hide).toBeVisible();
+    await expect(menu).toHaveCSS('opacity', '1');
     await checkA11y('the Gantt View menu');
     // The arrow keys reach Hide closed time and Space turns it.
     for (let step = 0; step < 6; step += 1) {

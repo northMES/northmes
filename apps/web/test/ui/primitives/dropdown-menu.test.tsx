@@ -100,6 +100,17 @@ function pressAsABrowserDoes(target: HTMLElement) {
   });
 }
 
+// A tap as a browser dispatches it: pointerdown and pointerup with the touch pointer type, then the
+// click, which is where UI SDK handles a touch's outside press.
+function tapAsABrowserDoes(target: HTMLElement) {
+  const pointer = { pointerType: 'touch', pointerId: 2, isPrimary: true, button: 0 };
+  act(() => {
+    fireEvent.pointerDown(target, pointer);
+    fireEvent.pointerUp(target, pointer);
+    fireEvent.click(target, { button: 0, detail: 1 });
+  });
+}
+
 describe('DropdownMenu', () => {
   it('passes open state to the trigger render function', async () => {
     render(
@@ -1068,5 +1079,27 @@ describe('DropdownMenu', () => {
         within(menu).getByRole('menuitem', { name: 'Edit order' }),
       ),
     );
+  });
+
+  it("E04-S02 a tap on a sheet's backdrop while a menu inside the sheet is open closes only the menu", async () => {
+    const user = userEvent.setup();
+    const onSheetOpenChange = vi.fn();
+    render(
+      <Sheet open onOpenChange={onSheetOpenChange}>
+        <SheetContent>
+          <SheetTitle>Job order 4711</SheetTitle>
+          <Actions />
+        </SheetContent>
+      </Sheet>,
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'Job order 4711' });
+    await user.click(trigger());
+    await screen.findByRole('menu');
+
+    tapAsABrowserDoes(document.querySelector('[data-slot="sheet-overlay"]') as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onSheetOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Job order 4711' })).toBe(sheet);
   });
 });

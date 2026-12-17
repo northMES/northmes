@@ -147,7 +147,11 @@ test.describe('the dashboard', () => {
     await catalog.getByRole('button', { name: 'Add List' }).click();
     await expect(page.getByRole('region', { name: 'List' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Widget actions, List' }).click();
+    const actions = page.getByRole('button', { name: 'Widget actions, List' });
+    await expect(actions).toBeFocused();
+    await expect(page.locator('[data-slot="sheet-overlay"]')).toHaveCount(0);
+    await actions.click();
+    await expect(page.getByRole('menu')).toBeVisible();
     await page.getByRole('menuitem', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Widget settings' });
     await expect(settings.getByRole('radio', { name: 'Medium 4 by 4' })).toBeChecked();
