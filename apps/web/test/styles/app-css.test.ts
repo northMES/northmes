@@ -35,7 +35,7 @@ async function buildAppCss(candidates: string[]): Promise<string> {
 
 /** The selectors of the rule that `.<candidate>` heads in built CSS, without the class itself. */
 function selectorsOf(css: string, candidate: string): string[] {
-  const className = `.${candidate.replace(/[:[\]]/g, '\\$&')}`;
+  const className = `.${candidate.replace(/[\\:[\]]/g, '\\$&')}`;
   const head = css.split('\n').find((line) => line.trim().startsWith(className));
   return (head ?? '')
     .trim()
@@ -58,6 +58,11 @@ const appCss = readSheet('app.css');
 const statements = statementsOf(appCss);
 
 describe('app.css', () => {
+  it('distinguishes a literal backslash in a class from a CSS escape', () => {
+    const css = String.raw`.data-open\\name\:flex:where([data-open]) {`;
+    expect(selectorsOf(css, String.raw`data-open\name:flex`)).toEqual([':where([data-open])']);
+  });
+
   it('E04-S01 declares the ui-sdk cascade layer before Tailwind, so the utilities win over UI SDK base rules (ADR 0094)', () => {
     const layer = statements.indexOf('@layer ui-sdk;');
     const tailwind = statements.findIndex((line) => line.startsWith('@import "tailwindcss"'));

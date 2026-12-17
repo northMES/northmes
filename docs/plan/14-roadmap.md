@@ -2035,7 +2035,7 @@ Acceptance criteria:
 - `@northmes/ui` carries the shadcn neutral token base with the fixes for input borders, the focus ring, accent and muted text, in light and dark.
 - A token contrast test checks every text pair at 4.5:1 and every border and focus pair at 3:1 before any component uses them.
 - `textColorFor(fill)` picks black or white with at least 4.58:1 for any sRGB fill; the order palette has 20 colors.
-- The primitives are NorthMES files on UI SDK (ADR 0094); module code importing `@ui-sdk/*`, `@base-ui/*` or Radix fails a Biome rule.
+- The primitives are NorthMES files on UI SDK ([ADR 0094](../adr/0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md)); module code importing `@ui-sdk/*`, `@base-ui/*` or Radix fails a Biome rule.
 - A Vitest browser-mode project runs component accessibility tests with axe.
 
 Tests first:
