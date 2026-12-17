@@ -96,6 +96,8 @@ describe('app.css', () => {
     ]);
     expect(css).toContain('@keyframes enter');
     expect(css).toContain('@keyframes exit');
+    expect(css).toMatch(/\.data-open\\:animate-in\b[^{}]*\{[^{}]*animation:\s*enter\b/);
+    expect(css).toMatch(/\.data-closed\\:animate-out\b[^{}]*\{[^{}]*animation:\s*exit\b/);
     for (const side of ['top', 'right', 'bottom', 'left']) {
       expect(css).toContain(`.slide-in-from-${side}-2`);
     }
