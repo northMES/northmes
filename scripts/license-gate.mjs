@@ -211,7 +211,8 @@ export const neverInstalled = [
   { name: 'mastra', reason: 'Mastra ships source-available ee/ code' },
   { name: '@mastra/*', reason: 'Mastra ships source-available ee/ code' },
   { name: '@better-auth/cli', reason: 'replaced by auth' },
-  { name: '@base-ui-components/react', reason: 'replaced by @base-ui/react' },
+  { name: '@base-ui-components/react', reason: 'Base UI, which UI SDK replaced (ADR 0094)' },
+  { name: '@base-ui/*', reason: 'Base UI, which UI SDK replaced (ADR 0094)' },
 ];
 
 /** The CycloneDX property that annotate() sets on a package with an ee/ folder or license. */

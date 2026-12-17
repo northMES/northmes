@@ -2,15 +2,15 @@
 /* SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic */
 
 /*
- * The web's one stylesheet: Tailwind 4 through @tailwindcss/vite, the animations and variants that
- * the shadcn primitives use (tw-animate-css and shadcn/tailwind.css), the D1 tokens and their theme,
- * and IBM Plex Sans and Mono from Fontsource, bundled so the app makes no CDN calls. Tailwind reads
- * class names from src and index.html only.
+ * The web's one stylesheet: Tailwind 4 through @tailwindcss/vite, the animations (animations.css)
+ * and the variants (variants.css) that the primitives use, the D1 tokens and their theme, and IBM
+ * Plex Sans and Mono from Fontsource, bundled so the app makes no CDN calls. Tailwind reads class
+ * names from src and index.html only.
  */
 @layer ui-sdk;
 @import "tailwindcss" source(none);
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
+@import "./animations.css";
+@import "./variants.css";
 @import "./theme.css";
 @import "./tokens.css";
 @import "@fontsource/ibm-plex-sans/400.css";
@@ -29,7 +29,7 @@
 @source "../../index.html";
 
 @layer base {
-  /* The shadcn primitives draw a bare `border` in --border, as shadcn's own stylesheet sets it. */
+  /* The primitives draw a bare `border` in --border. */
   *,
   ::before,
   ::after {

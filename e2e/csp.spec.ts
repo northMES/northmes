@@ -11,9 +11,9 @@ import { expect, plant, test } from './fixtures.ts';
 // that falls back to a <style> element or a style attribute is refused by the policy, and the page
 // reports a securitypolicyviolation. The page fixture serves every document with the Argos rewrite
 // of e2e/snapshot.ts, which allows inline styles, so this spec opens a context of its own and keeps
-// the backend's header as it is. It takes no screenshots. An overlay joins the spec in the step
-// that moves its primitive to UI SDK: Base UI's select, for one, writes an inline <style> element
-// that the policy refuses.
+// the backend's header as it is. It takes no screenshots. It opens every overlay that ADR 0094's
+// Confirmation names: tooltip, dropdown menu, sheet, dialog, select, combobox, alert dialog and
+// popover. A UI SDK release that falls back to a <style> element fails here.
 
 /** One securitypolicyviolation: the directive it broke, what was blocked and where. */
 interface Violation {

@@ -99,6 +99,8 @@ describe('license gate', () => {
     expect(components(named)).toEqual([
       '@apollo/gateway@2.10.0',
       '@base-ui-components/react@1.0.0',
+      '@base-ui/react@1.8.0',
+      '@base-ui/utils@0.2.0',
       '@better-auth/cli@1.4.0',
       '@graphql-yoga/nestjs-federation@3.0.0',
       '@mastra/core@0.10.0',

@@ -11,12 +11,14 @@
 // SQL files use --, shell files #, and CSS files /* */. The package that holds a file is the
 // deepest workspace package whose folder holds it; the root package holds every other path.
 //
-// These files are not hand-written, or must keep their bytes, and are skipped:
+// These files are not hand-written, must keep their bytes, or wait for a licensing decision, and
+// are skipped:
 // - generated files: *.gen.* and every file a stage of scripts/gen.mjs owns;
 // - SQL migrations and the migration template: a migration's first line is its expand or contract
 //   marker, and an applied migration must not change, because the runner records its checksum;
-// - the shadcn primitives in apps/web/src/ui/primitives and the hook it writes to ui/lib, which
-//   the shadcn CLI generates (ADR 0020);
+// - the primitives in apps/web/src/ui/primitives and the use-mobile hook in ui/lib, which began as
+//   shadcn's MIT-licensed code (ADR 0020); whether they take NorthMES's header is the maintainer's
+//   decision, so they stay skipped until it is made;
 // - test fixtures that stand in for built web output, served and compared byte for byte;
 // - the third-party agent skills that skills-lock.json pins, which keep their source's license;
 // - docs/sources (copied third-party sources) and docs/design (exports of the design project).
@@ -53,6 +55,7 @@ const skippedPaths = [
   // The migration templates and the files gen:migration renders from them, which are migrations.
   /^scripts\/templates\/[^/]+\.sql$/,
   /^scripts\/fixtures\/gen-migration\/[^/]+\.sql$/,
+  // Began as shadcn's MIT-licensed code; the maintainer decides whether they take NorthMES's header.
   /^apps\/web\/src\/ui\/primitives\//,
   /^apps\/web\/src\/ui\/lib\/use-mobile\.ts$/,
   /^apps\/backend\/test\/fixtures\/web\//,

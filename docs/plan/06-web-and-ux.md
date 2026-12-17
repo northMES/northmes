@@ -7,7 +7,7 @@ The NorthMES web app is one browser shell (`apps/web`) that loads one React remo
 | ADR | Status | What it fixes for the web app |
 |---|---|---|
 | [0019 Web shell with React Module Federation remotes](../adr/0019-web-shell-with-react-module-federation-remotes.md) | accepted | Runtime host, remote contract, singletons, CSS rule, plant switch, browser floor |
-| [0020 Frontend libraries](../adr/0020-frontend-libraries-tanstack-router-apollo-client-4-shadcn-ui-and-forms.md) | accepted | TanStack Router, Apollo Client 4, codegen, shadcn on Base UI, forms, design tokens |
+| [0020 Frontend libraries](../adr/0020-frontend-libraries-tanstack-router-apollo-client-4-shadcn-ui-and-forms.md) | accepted | TanStack Router, Apollo Client 4, codegen, the component base (shadcn on Base UI, which [ADR 0094](../adr/0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md) replaces with UI SDK), forms, design tokens |
 | [0017 Zod contracts as the single source for inputs](../adr/0017-zod-contracts-as-the-single-source-for-inputs.md) | accepted | One schema per command for the pipeline, GraphQL inputs and forms; fieldErrors |
 | [0012 Commands as the single write path](../adr/0012-commands-as-the-single-write-path.md) | accepted | Parse step, DomainError, error extensions |
 | [0062 Web form contracts, URL view state and module link manifests](../adr/0062-web-form-contracts-url-view-state-and-module-link-manifests.md) | accepted | The URL search serializer and `defineSearch`, link manifests and moved routes, nav entries from routes, the contracts packages and Zod that remotes bundle, measured inputs, the package homes of these names |
@@ -363,7 +363,7 @@ The spike reproduced the reason for these rules: a remote's own unprefixed Tailw
 CSS and the content security policy:
 
 - `style-src 'self'` blocks runtime style injection. sonner gets a pnpm patch that removes its runtime style insertion, and its CSS joins the `@northmes/ui` sheet; a unit test fails if the installed sonner contains `__insertCSS(`.
-- The app is wrapped in Base UI's `CSPProvider` with `disableStyleElements`, and the shell sheet carries Base UI's scrollbar rules.
+- UI SDK adds its base CSS when a component mounts. `apps/web/index.html` carries an empty `csp-nonce` meta tag, so UI SDK adds that CSS as a constructed style sheet, which `style-src 'self'` does not govern. A UI SDK release that appends a `<style>` element instead is not taken (ADR 0094).
 - A Playwright CSP fixture records `securitypolicyviolation` events, shows a toast and opens each overlay, and fails on any violation.
 
 ## Serving and the module list endpoint
@@ -497,12 +497,12 @@ All three are MIT, import nothing AGPL, and carry an API Extractor report from t
 | Package | Owns | Refuses | Shared at run time |
 |---|---|---|---|
 | `@northmes/web-sdk` | `defineWebModule`, `validateWebModule`, contract and slot prop types, the slot kind helpers and `useHost`, `createShellRoutes` and route types, `screenRoute`, `movedRoutes`, `ShellProvider` (rendered only by the shell; it fills `PresentationProvider` from `/api/v1/web/modules`) and `useShell`, `createNorthmesClient`, `useConnection`, `useListState`, `useViewState`, `useBreadcrumbs`, `ModuleLink`, `useCommandForm`, `usePermission` and `<Can>`, `announce()`, `<Slot>` and the slot registry, `usePlantTime()` (formatters bound to the plant's zone and presentation values), `masterDataRoutes` and `MasterDataLookup` | Module domain logic | singleton |
-| `@northmes/ui` | shadcn 4 components on Base UI, tokens and the two-tone focus ring, presentational patterns (see [UI patterns](#ui-patterns)), `NavIcon`, `LinkProvider`, `PresentationProvider` and `usePresentation()` (which returns `DEFAULT_PRESENTATION` outside a provider), the form engine `useZodForm` and, exported by name, the react-hook-form pieces module forms need: `useFieldArray`, `useWatch`, `useController`, `useFormContext`, `FormProvider` and the types `FieldPath`, `FieldValues`, `UseFormReturn` and `SubmitHandler`; block and swatch text color through `textColorFor` from `@northmes/contracts` | Apollo, TanStack Router and GraphQL imports, so later MCP Apps views can use it | singleton |
+| `@northmes/ui` | the NorthMES primitives on UI SDK and the components built on them, tokens and the two-tone focus ring, presentational patterns (see [UI patterns](#ui-patterns)), `NavIcon`, `LinkProvider`, `PresentationProvider` and `usePresentation()` (which returns `DEFAULT_PRESENTATION` outside a provider), the form engine `useZodForm` and, exported by name, the react-hook-form pieces module forms need: `useFieldArray`, `useWatch`, `useController`, `useFormContext`, `FormProvider` and the types `FieldPath`, `FieldValues`, `UseFormReturn` and `SubmitHandler`; block and swatch text color through `textColorFor` from `@northmes/contracts` | Apollo, TanStack Router and GraphQL imports, so later MCP Apps views can use it | singleton |
 | `@northmes/web-build` | `defineRemoteConfig({ id, version })`, the shared list `shared.mjs`, the browser floor and explicit `build.target`, the `no-bundled-singletons`, no-CSS and restart guards, the `sources.gen.css` generator, plugin build helpers | Run-time code | build time only |
 
 `defineRemoteConfig` names the `./module` expose once and writes it into both the federation config and Rolldown's `input`, so a remote's `vite.config.ts` is two lines. It declares `@module-federation/vite`, `@vitejs/plugin-react` and `@tailwindcss/vite` as dependencies, so it also works outside the workspace.
 
-Import rules for module and plugin web code (Biome `noRestrictedImports`): no direct import of `@base-ui/*` or Radix ([0020](../adr/0020-frontend-libraries-tanstack-router-apollo-client-4-shadcn-ui-and-forms.md)). Forms, tables, toasts and virtualization come through `@northmes/ui` exports. A change to a shared web package is its own task and pull request, ordered before the module tasks that use it.
+Import rules for module and plugin web code (Biome `noRestrictedImports`): no direct import of `@ui-sdk/*`, `@base-ui/*` or Radix ([0020](../adr/0020-frontend-libraries-tanstack-router-apollo-client-4-shadcn-ui-and-forms.md), ADR 0094). Forms, tables, toasts and virtualization come through `@northmes/ui` exports. A change to a shared web package is its own task and pull request, ordered before the module tasks that use it.
 
 A composite with a judgement (`DataTable`, `EntityForm`) is promoted to a shared package at the third use, or at the second when both users ship in release 1. The second copy carries `// shared-candidate: #<issue>`, and a copy detector over `modules/*` fails on a third copy unless it is promoted or allowlisted.
 
@@ -650,7 +650,7 @@ The board is an ARIA grid with roving `tabindex`: each machine is a `row` with a
 ### Target size (2.5.8)
 
 - Every interactive control is at least 24 by 24 CSS px. A CSS variable `--nm-target-min` (24 px by default, 44 px in the station layout until a glove test on pilot hardware sets the final value) drives every `@northmes/ui` interactive primitive, so shell chrome and plugin panels follow ([0033](../adr/0033-online-operator-station-in-the-production-start-module.md)).
-- The shadcn checkbox is 16 px; it gets a 24 px hit area.
+- The checkbox is 16 px; it gets a 24 px hit area.
 - Every board block is at least 24 px tall. A block narrower than 24 px stops being its own target: adjacent narrow blocks merge into one cluster target whose accessible name includes state counts ("4 jobs, 07:00 to 09:10, 2 late, 1 being edited by Alex Lund"). Activating it opens a popover list with one 24 px row per block, each with its own menu and Move action.
 - Each machine row header has a "Blocks on this machine" button that lists the row's blocks in the loaded range, as an equivalent control on the same page. The design does not rely on the Essential exception.
 - axe's `target-size` rule is disabled by default; the `wcag22aa` tag in the test configuration turns it on.
@@ -806,7 +806,7 @@ After that, design only what the next task needs.
 - Light and dark themes.
 - A long-strings frame with German or Finnish labels and data at full length.
 - Keyboard and focus frames: tab order, keys, where focus goes after each action, the focus ring, and the sticky offsets that keep focus visible.
-- Build notes, marked as not part of the UI: the shadcn component for each element by its shadcn name (not Base UI or Radix APIs), tokens used, ARIA roles, accessible names and announcements, slot ids and what a contribution may render there, the WCAG 2.2 criteria that apply by number, and the final English copy (labels with units, error messages that state the allowed range, button and page titles).
+- Build notes, marked as not part of the UI: the NorthMES primitive or component for each element by its export name (not UI SDK, Base UI or Radix APIs), tokens used, ARIA roles, accessible names and announcements, slot ids and what a contribution may render there, the WCAG 2.2 criteria that apply by number, and the final English copy (labels with units, error messages that state the allowed range, button and page titles).
 
 Approved pages live in area folders in `docs/design/project/`. `ui/` holds the styles (`ui/tokens.css` and the D1 page) and `ui/explorations/` the D1 direction round; `shell/` holds the shell pages and the shared frames; each module id gets its own folder (`planning/`, `production-start/`, `core/` and so on) when its first page lands. A page is named `<area>-<issue>-<slug>` and sits in the folder of its area, where `area` is `ui`, `shell` or a module id; the prefix maps to `packages/ui`, `apps/web` or `modules/<id>/web`. Pages approved in standalone Claude Design end in `.dc.html`, link the tokens as `../ui/tokens.css` and load each folder's `support.js`; a new page is the exported source of its artifact and ends in `.html`. A page draws its states as frames inside it, not as separate pages. Every module page draws the approved shell frame (`shell/Shell.dc.html`; station pages draw `shell/StationFrame.dc.html`); a new page redraws it from those approved pages until the design system has a shell component. States the shell owns, such as the module unavailable placeholder, are drawn once in a shell page. `docs/design/project/README.md` is the index of pages: each page has a row with its path, issue, status and its approval, an etag for pages approved in standalone Claude Design and the artifact URL and version id for new pages. An approved page is frozen; a later change is a new page under a new issue number.
 
@@ -872,7 +872,7 @@ Board, station and AI panel work is listed in [07-production-planning.md](07-pro
 
 | Point | Who answers | Working default |
 |---|---|---|
-| Base UI over Radix as the primitive library; shadcn neutral tokens as the base | Maintainer ([0020](../adr/0020-frontend-libraries-tanstack-router-apollo-client-4-shadcn-ui-and-forms.md)) | Base UI; shadcn neutral with the fixes above |
+| The primitive library; shadcn neutral tokens as the base | Maintainer ([0020](../adr/0020-frontend-libraries-tanstack-router-apollo-client-4-shadcn-ui-and-forms.md), ADR 0094) | UI SDK under the NorthMES primitives (ADR 0094); shadcn neutral with the fixes above |
 | Is "Pause live updates" wanted | Product owner ([0021](../adr/0021-accessibility-target-wcag-2-2-aa.md)) | Built as described |
 | OS and browser versions on station and planner PCs; the planner PC class for the board spike and NVDA passes | Pilot IT | Browser floor above |
 | Gloves, screen size and badge reader model at stations | Pilot IT | `--nm-target-min` 44 px at stations |

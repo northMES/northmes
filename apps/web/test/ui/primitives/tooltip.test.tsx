@@ -174,6 +174,20 @@ describe('Tooltip', () => {
     expect(button.getAttribute('type')).toBe('button');
   });
 
+  it('ADR0094 the open content has the tooltip role from UI SDK when its caller sets no role', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tooltip>
+        <TooltipTrigger render={<button type="button" aria-label="Settings" />} />
+        <TooltipContent>Settings</TooltipContent>
+      </Tooltip>,
+    );
+
+    await user.tab();
+
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Settings');
+  });
+
   it('E04-S01 a closed tooltip renders none of its content, so a hover card costs nothing until it opens', () => {
     render(<Cell />);
 

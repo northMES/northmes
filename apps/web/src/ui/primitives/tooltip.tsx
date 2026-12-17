@@ -296,7 +296,7 @@ function TooltipContent({
       // tree either way; in place, a card inside a grid row would be a DOM child of the row, so the
       // row's native listeners, its CSS and its :focus-within would reach the card.
       container={document.body}
-      // NorthMES edit: the D1 Tooltip colors, --primary and --primary-foreground. overflow-visible
+      // The D1 Tooltip colors, --primary and --primary-foreground. overflow-visible
       // keeps the arrow, which sits outside the card, unclipped: the browser's own styles give a
       // popover overflow: auto. UI SDK's reset may already undo that; the class stays until a
       // browser shows it is not needed.

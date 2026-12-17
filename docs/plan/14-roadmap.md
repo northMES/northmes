@@ -2035,7 +2035,7 @@ Acceptance criteria:
 - `@northmes/ui` carries the shadcn neutral token base with the fixes for input borders, the focus ring, accent and muted text, in light and dark.
 - A token contrast test checks every text pair at 4.5:1 and every border and focus pair at 3:1 before any component uses them.
 - `textColorFor(fill)` picks black or white with at least 4.58:1 for any sRGB fill; the order palette has 20 colors.
-- The primitives sit on Base UI behind shadcn components; module code importing `@base-ui/*` or Radix fails a Biome rule.
+- The primitives are NorthMES files on UI SDK ([ADR 0094](../adr/0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md)); module code importing `@ui-sdk/*`, `@base-ui/*` or Radix fails a Biome rule.
 - A Vitest browser-mode project runs component accessibility tests with axe.
 
 Tests first:
@@ -2062,12 +2062,12 @@ Page: ui/ui-<issue>-tokens.dc.html (variations page first: no)
 - The 20-color order palette and the equipment group colors, with the block text rule (black or white text on a fill)
 - The state marker set and the two-tone focus ring
 - The font and icon set
-- The shadcn components in every state, including the 24 px checkbox hit area
+- The NorthMES components in every state, including the 24 px checkbox hit area
 - Themes: light, dark
 - Keyboard and focus frames for the components
 
 ## Build notes needed
-Token names and values, shadcn components by name, the contrast ratio of each pair, the focus ring on every surface, WCAG 2.2 criteria by number (1.4.3, 1.4.11, 2.4.7, 2.4.11, 2.5.8)
+Token names and values, NorthMES components by export name, the contrast ratio of each pair, the focus ring on every surface, WCAG 2.2 criteria by number (1.4.3, 1.4.11, 2.4.7, 2.4.11, 2.5.8)
 
 ## References
 docs/adr/0020-frontend-libraries-tanstack-router-apollo-client-4-shadcn-ui-and-forms.md, docs/adr/0021-accessibility-target-wcag-2-2-aa.md, docs/plan/06-web-and-ux.md (color and contrast, design tokens, order of design work)
@@ -2146,7 +2146,7 @@ Page: shell/shell-<issue>-navigation.dc.html (variations page first: yes, the sh
 - Keyboard and focus frames
 
 ## Build notes needed
-shadcn components by name, tokens from D1, keyboard and focus order, landmarks, ARIA roles, names and announcements, final English copy, WCAG 2.2 criteria by number
+NorthMES primitives and components by name, tokens from D1, keyboard and focus order, landmarks, ARIA roles, names and announcements, final English copy, WCAG 2.2 criteria by number
 
 ## References
 docs/adr/0019-web-shell-with-react-module-federation-remotes.md, docs/adr/0021-accessibility-target-wcag-2-2-aa.md, docs/adr/0066-companies-created-by-the-cli-plant-slugs-unique-per-installation-company-settings-at-settings-and-an-onboarding-wizard-before-a-plant-opens.md, docs/adr/0067-plant-switcher-across-companies-nav-icons-by-lucide-name-and-a-top-bar-slot.md, docs/plan/06-web-and-ux.md (shell layout, failure handling, order of design work); the approved D1 page
