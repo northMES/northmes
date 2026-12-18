@@ -21,7 +21,9 @@ describe('the critical chain highlight (plan 18, Float and the critical chain)',
   it('#897 names the critical chain on a time cell whose block is outside the buffer', async () => {
     renderGanttRoute({ zoom: 240, from: '2026-11-02T08:00', order: 'po-1003', chain: 1 });
     const gantt = await findGantt();
-    const cell = gantt.querySelector('[data-row-id="jo-1003-20"] [role="gridcell"][data-cell-focus]');
+    const cell = gantt.querySelector(
+      '[data-row-id="jo-1003-20"] [role="gridcell"][data-cell-focus]',
+    );
     expect(cell?.getAttribute('aria-label')).toContain('on the critical chain');
   });
 

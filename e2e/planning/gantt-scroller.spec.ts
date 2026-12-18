@@ -24,15 +24,19 @@ async function toRightEdge(grid: Locator, times: number): Promise<void> {
   }
 }
 
-test('#897 a time cell keeps keyboard focus when its block enters the buffer', async ({page, signIn, checkA11y}) => {
-  await signIn(ganttHref({zoom:'240',from:'2026-11-02T08:00'}));
-  const grid = page.getByRole('treegrid', {name:/order Gantt/});
+test('#897 a time cell keeps keyboard focus when its block enters the buffer', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(ganttHref({ zoom: '240', from: '2026-11-02T08:00' }));
+  const grid = page.getByRole('treegrid', { name: /order Gantt/ });
   const row = grid.locator('[data-row-id="jo-1001-10"]');
   await row.focus();
   await page.keyboard.press('ArrowRight');
   await expect(row.locator('[role="gridcell"][data-cell-focus]')).toBeFocused();
   const block = row.locator('[data-block]');
-  for (let i=0;i<15 && await block.count()===0;i++) await toRightEdge(grid,1);
+  for (let i = 0; i < 15 && (await block.count()) === 0; i++) await toRightEdge(grid, 1);
   await expect(block).toBeAttached();
   await expect(row.locator(':focus')).toHaveCount(1);
   await checkA11y('Gantt time cell after its block returns');

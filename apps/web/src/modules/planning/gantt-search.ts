@@ -117,8 +117,9 @@ const previewKey = z.enum(planningPreviews).optional().catch(undefined);
 /** The board route's search, for its validateSearch; see BoardSearch. */
 export function boardSearch(raw: Record<string, unknown>): BoardSearch {
   const preview = previewKey.parse(raw.preview);
+  const { volume: _, ...shared } = ganttSearch(raw);
   return {
-    ...ganttSearch(raw),
+    ...shared,
     ...(preview !== undefined && { preview }),
   };
 }

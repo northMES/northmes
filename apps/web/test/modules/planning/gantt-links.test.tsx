@@ -64,15 +64,26 @@ function manyOrdersSnapshot(copies: number) {
 
 describe('the links of the order Gantt (plan 18, Blocks, links and the selection)', () => {
   it('#897 draws the link to a split successor across the top of the row window', async () => {
-    const snapshot = g1Snapshot({...g1,productionOrders:g1.productionOrders.map(order=>({
-      ...order,jobOrders:order.jobOrders.flatMap(job=>job.id !== 'jo-1001-20' ? [job] :
-        Array.from({length:40},(_,index)=>({...job,id:`part-${index}`,quantity:15}))),
-    }))});
-    renderGanttRoute({zoom:'week',from:'2026-11-02'},sourceOf(snapshot));
+    const snapshot = g1Snapshot({
+      ...g1,
+      productionOrders: g1.productionOrders.map((order) => ({
+        ...order,
+        jobOrders: order.jobOrders.flatMap((job) =>
+          job.id !== 'jo-1001-20'
+            ? [job]
+            : Array.from({ length: 40 }, (_, index) => ({
+                ...job,
+                id: `part-${index}`,
+                quantity: 15,
+              })),
+        ),
+      })),
+    });
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, sourceOf(snapshot));
     const gantt = await findGantt();
     gantt.scrollTop = 1400;
     fireEvent.scroll(gantt);
-    await waitFor(()=>expect(gantt.querySelector('[data-row-id="jo-1001-10"]')).toBeNull());
+    await waitFor(() => expect(gantt.querySelector('[data-row-id="jo-1001-10"]')).toBeNull());
     expect(gantt.querySelector('[data-row-id="part-30"]')).not.toBeNull();
     expect(linkIds(gantt)).toContain('jo-1001-10-part-30');
   });

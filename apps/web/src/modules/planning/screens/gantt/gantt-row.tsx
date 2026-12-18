@@ -96,7 +96,7 @@ export function GanttRowView({
   useLayoutEffect(() => {
     const cell = timeCell.current;
     if (showBlock && cell && document.activeElement === cell) {
-      cell.querySelector<HTMLElement>('[data-block]')?.focus({preventScroll:true});
+      cell.querySelector<HTMLElement>('[data-block]')?.focus({ preventScroll: true });
     }
   }, [showBlock]);
   const shading =
@@ -213,7 +213,7 @@ export function GanttRowView({
           tabIndex={-1}
           {...(!showBlock && {
             'data-cell-focus': true,
-            'aria-label': blockContent(original,view,onChain).name,
+            'aria-label': blockContent(original, view, onChain).name,
           })}
         >
           <TimeCellShading windows={shading} scale={scale} nowMs={snapshot.nowMs} />

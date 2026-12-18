@@ -61,8 +61,8 @@ function nearTheEnd(gantt: HTMLElement) {
 }
 
 describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
-  it('ADR0089 loads the first page of 100 orders of 500, says how many are loaded, and loads the next as the view nears the end', async () => {
-    const { source, pages } = countingRows(500);
+  it('#897 keeps the focused row mounted and moves focus to the last loaded row on End', async () => {
+    const { source } = countingRows(500);
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
     const gantt = await findGantt();
 
@@ -79,6 +79,24 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     await waitFor(() =>
       expect(Number(document.activeElement?.getAttribute('aria-rowindex'))).toBeGreaterThan(200),
     );
+  });
+
+  it('#897 keeps the focused block mounted as other rows scroll away', async () => {
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02', volume: 'pilot' });
+    const gantt = await findGantt();
+    const block = gantt.querySelector<HTMLElement>('[data-block]');
+    if (!block) throw new Error('Missing first block');
+    block.focus();
+    gantt.scrollTop = 5000;
+    fireEvent.scroll(gantt);
+    await waitFor(() => expect(gantt.querySelector('[aria-rowindex="100"]')).not.toBeNull());
+    expect(document.activeElement === block).toBe(true);
+  });
+
+  it('ADR0089 loads the first page of 100 orders of 500, says how many are loaded, and loads the next as the view nears the end', async () => {
+    const { source, pages } = countingRows(500);
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
+    const gantt = await findGantt();
     expect(pages).toHaveLength(1);
     expect(gantt.getAttribute('aria-rowcount')).toBe('-1');
     expect(gantt.querySelector('[data-more-rows]')?.textContent).toBe(

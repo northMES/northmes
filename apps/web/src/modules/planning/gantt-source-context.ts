@@ -27,17 +27,19 @@ export function useGanttSource(volume?: 'pilot'): GanttDataSource {
   const rules = usePlanningRules(plant);
   const all = useEnteredOrders();
   const entered = useMemo(() => enteredAt(all, plant), [all, plant]);
+  const pilot = useMemo(
+    () => (volume === 'pilot' && source === g1DataSource ? pilotSource() : undefined),
+    [source, volume],
+  );
   return useMemo(
     () =>
-      volume === 'pilot' && source === g1DataSource
-        ? pilotSource()
-        : {
-            load: (input) => source.load({ ...input, rules, entered }),
-            loadRows: (filter, page, options) =>
-              source.loadRows(filter, page, { ...options, rules, entered }),
-            loadChunk: (from, to, filter, options) =>
-              source.loadChunk(from, to, filter, { ...options, rules, entered }),
-          },
-    [source, rules, entered, volume],
+      pilot ?? {
+        load: (input) => source.load({ ...input, rules, entered }),
+        loadRows: (filter, page, options) =>
+          source.loadRows(filter, page, { ...options, rules, entered }),
+        loadChunk: (from, to, filter, options) =>
+          source.loadChunk(from, to, filter, { ...options, rules, entered }),
+      },
+    [source, rules, entered, pilot],
   );
 }

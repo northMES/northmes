@@ -60,7 +60,10 @@ export function blockContent(row: JobOrderRow, view: GanttViewContext, onChain: 
   const material = materialShortages?.get(row.operation.displayNumber);
   const lines = blockLines(boardFields.block, row, snapshot, machineName);
   const name = blockName(row, snapshot, machineName(row.jobOrder.equipment), {
-    onChain, inDraft, material, extraNames: lines.extraNames,
+    onChain,
+    inDraft,
+    material,
+    extraNames: lines.extraNames,
   });
   return { inDraft, material, lines, name };
 }
@@ -148,7 +151,7 @@ export function GanttBlock({
   if (jobOrder.placement === undefined) return null;
   const { placement } = jobOrder;
   const { left, width } = blockBox(scale, placement);
-  const { inDraft, material, lines, name } = blockContent(row,view,onChain);
+  const { inDraft, material, lines, name } = blockContent(row, view, onChain);
   const states = blockStates(row, snapshot, { onChain, inDraft, material });
   const short = material !== undefined && material.length > 0;
   const locked = states.some((state) => state.kind === 'locked');
@@ -509,7 +512,7 @@ export function GanttBlock({
  * cascade would carry, its ghost span. Decorative: the step message and the block's name carry
  * the words.
  */
-export function GanttMovePreview({row}: {readonly row: JobOrderRow}) {
+export function GanttMovePreview({ row }: { readonly row: JobOrderRow }) {
   const jobOrderId = row.jobOrder.id;
   const { scale, timeZone, move } = useGanttView();
   const preview = useMoveOf(move?.store, (each) =>
@@ -576,8 +579,12 @@ export function GanttMovePreview({row}: {readonly row: JobOrderRow}) {
       </>
     );
   }
-  if (ghost === undefined || ghost.setupStartMs >= scale.range.toMs ||
-    (ghost.endMs <= scale.range.fromMs && ghost.setupStartMs < scale.range.fromMs)) return null;
+  if (
+    ghost === undefined ||
+    ghost.setupStartMs >= scale.range.toMs ||
+    (ghost.endMs <= scale.range.fromMs && ghost.setupStartMs < scale.range.fromMs)
+  )
+    return null;
   // A ghost span: where the cascade would put this row, in the draft style at reduced opacity.
   const color = row.jobOrder.status === 'finished' ? 'var(--muted)' : `var(--${row.order.color})`;
   const box = blockBox(scale, ghost);

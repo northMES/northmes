@@ -17,11 +17,11 @@ interface LinkSpan {
 
 /** Index expanded endpoints once per tree, including rows the window has not mounted. */
 export function linkSpans(rows: readonly GanttTableRow[]): LinkSpan[] {
-  const indexes = new Map(rows.map((row,index)=>[row.id,index]));
-  return rows.flatMap(({original:row},to)=>{
-    if(row.kind!=='jobOrder' || !row.analysis?.release) return [];
+  const indexes = new Map(rows.map((row, index) => [row.id, index]));
+  return rows.flatMap(({ original: row }, to) => {
+    if (row.kind !== 'jobOrder' || !row.analysis?.release) return [];
     const from = indexes.get(row.analysis.release.fromJobOrderId);
-    return from === undefined ? [] : [{row,from,to}];
+    return from === undefined ? [] : [{ row, from, to }];
   });
 }
 
@@ -52,14 +52,18 @@ export interface GanttLink {
  */
 export function linksOf(
   spans: readonly LinkSpan[],
-  window: {readonly first:number;readonly last:number;readonly center:(index:number)=>number},
+  window: {
+    readonly first: number;
+    readonly last: number;
+    readonly center: (index: number) => number;
+  },
   snapshot: GanttSnapshot,
   scale: TimeScale,
   selectedOrderId: string | undefined,
 ): { readonly links: GanttLink[]; readonly limited: boolean } {
   const links: GanttLink[] = [];
   for (const { row, from, to } of spans) {
-    if (Math.max(from,to)<window.first || Math.min(from,to)>window.last) continue;
+    if (Math.max(from, to) < window.first || Math.min(from, to) > window.last) continue;
     const release = row.analysis?.release;
     const placement = row.jobOrder.placement;
     if (release === undefined || placement === undefined) continue;

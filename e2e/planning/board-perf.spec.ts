@@ -71,11 +71,7 @@ test('#897 scrolls the pilot Gantt at Day zoom with a bounded row window', async
   }
 });
 
-test('#897 links follow measured row heights and a drag survives vertical scrolling', async ({
-  page,
-  signIn,
-  checkA11y,
-}) => {
+test('#897 links follow measured row heights', async ({ page, signIn, checkA11y }) => {
   await signIn(`${planningLinks.gantt({ plant }).href}?zoom=day&from=2026-11-04&volume=pilot`);
   const grid = page.getByRole('treegrid', { name: /order Gantt/ });
   const block = grid.locator('[data-block="jo-2000-10"]');
@@ -87,6 +83,14 @@ test('#897 links follow measured row heights and a drag survives vertical scroll
     row.style.height = `${row.offsetHeight + 20}px`;
   });
   await expect.poll(origin).toBeCloseTo(before + 20, 0);
+  await checkA11y('pilot Gantt with a taller order row');
+});
+
+test('#897 a drag survives vertical scrolling', async ({ page, signIn, checkA11y }) => {
+  await signIn(`${planningLinks.gantt({ plant }).href}?zoom=day&from=2026-11-04&volume=pilot`);
+  const grid = page.getByRole('treegrid', { name: /order Gantt/ });
+  const block = grid.locator('[data-block="jo-2000-10"]');
+  await expect(block).toBeVisible();
   const box = await block.boundingBox();
   const pane = await grid.locator('[data-tree-pane]').first().boundingBox();
   if (!box || !pane) throw new Error('Expected the pilot block and tree pane');

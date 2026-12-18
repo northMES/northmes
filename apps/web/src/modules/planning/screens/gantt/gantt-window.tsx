@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import {
-  defaultRangeExtractor,
-  measureElement,
-  observeElementRect,
-  useVirtualizer,
-} from '@tanstack/react-virtual';
+import { defaultRangeExtractor, measureElement, useVirtualizer } from '@tanstack/react-virtual';
 import { memo, type ReactNode, type RefObject, useCallback, useEffect, useMemo } from 'react';
 import { useMoveOf } from '../../move-store.ts';
 import { remPx } from '../../use-grid-size.ts';
 import { useGanttView } from './gantt-context.ts';
-import { GanttLinks, linksOf, linkSpans } from './gantt-links.tsx';
+import { GanttLinks, linkSpans, linksOf } from './gantt-links.tsx';
 import { GanttMarkerLayer, overlayMarkers } from './gantt-marker-layer.tsx';
 import { notPlacedHeightRem } from './gantt-not-placed-row.tsx';
 import { rowHeightRem } from './gantt-rows.ts';
@@ -69,7 +64,6 @@ export function GanttWindow({
   const margin = (timeHeaderHeightRem + notPlacedHeightRem) * rem;
   const virtual = useVirtualizer<HTMLElement, HTMLDivElement>({
     count: rows.length,
-    initialRect: { width: 0, height: 600 },
     getScrollElement: () => grid.current,
     getItemKey: useCallback((index: number) => rows[index]?.id ?? index, [rows]),
     estimateSize: (index) => rowHeightRem[rows[index]?.original.kind ?? 'order'] * rem,
@@ -80,9 +74,7 @@ export function GanttWindow({
         [...new Set([...defaultRangeExtractor(range), ...pinned])].sort((a, b) => a - b),
       [pinned],
     ),
-    // Keep an estimated window until layout supplies nonzero sizes.
-    observeElementRect: (instance, report) =>
-      observeElementRect(instance, (rect) => report({ ...rect, height: rect.height || 600 })),
+    // A row hidden during measurement keeps its estimate until it has a layout box.
     measureElement: (node, entry, instance) =>
       measureElement(node, entry, instance) ||
       instance.options.estimateSize(Number(node.dataset.index)),
@@ -90,18 +82,27 @@ export function GanttWindow({
   const items = virtual.getVirtualItems();
   const height = virtual.getTotalSize();
   const width = Math.ceil(scale.widthPx);
-  const spans = useMemo(()=>linkSpans(rows),[rows]);
+  const spans = useMemo(() => linkSpans(rows), [rows]);
   // The range excludes the focus and drag pins. They must not extend the link window.
   const range = virtual.range;
-  const { links, limited } = range === null ? {links:[],limited:false} : linksOf(spans, {
-    first: range.startIndex - virtual.options.overscan,
-    last: range.endIndex + virtual.options.overscan,
-    center: index => {
-      const item = virtual.measurementsCache[index];
-      if (!item) throw new Error('Missing Gantt row measurement');
-      return item.start - margin + item.size / 2;
-    },
-  }, snapshot, scale, selectedOrderId);
+  const { links, limited } =
+    range === null
+      ? { links: [], limited: false }
+      : linksOf(
+          spans,
+          {
+            first: range.startIndex - virtual.options.overscan,
+            last: range.endIndex + virtual.options.overscan,
+            center: (index) => {
+              const item = virtual.measurementsCache[index];
+              if (!item) throw new Error('Missing Gantt row measurement');
+              return item.start - margin + item.size / 2;
+            },
+          },
+          snapshot,
+          scale,
+          selectedOrderId,
+        );
   useEffect(() => onLimited(limited), [limited, onLimited]);
   return (
     <div className="relative" style={{ height }}>

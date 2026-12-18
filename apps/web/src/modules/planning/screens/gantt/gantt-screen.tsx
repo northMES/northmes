@@ -608,6 +608,15 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
       current.includes(orderId) ? current.filter((id) => id !== orderId) : [...current, orderId],
     );
   };
+  // Mount the return target before the drawer restores focus, including a chain link offscreen.
+  const closeDetails = useCallback(
+    (focusRowId = detailRowId) => {
+      setFocusedRowId(focusRowId);
+      returnRowId.current = focusRowId;
+      setDetailRowId(undefined);
+    },
+    [detailRowId],
+  );
   /** The orders a run would hold: the selection with the order the action was taken on. */
   const runCandidates = useCallback(
     (orderId: string): string[] =>
@@ -644,10 +653,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
       // The review step is a modal dialog beside the Details drawer, so the drawer closes first
       // and focus comes back to its row once the dialog has closed.
       combine: (orderId) => {
-        if (detailRowId !== undefined) {
-          returnRowId.current = detailRowId;
-          setDetailRowId(undefined);
-        }
+        if (detailRowId !== undefined) closeDetails();
         setRunReview(runCandidates(orderId));
       },
       split: (runId) => {
@@ -661,7 +667,16 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
         }
       },
     };
-  }, [snapshot, committed, rulesComplete, draft, setDraft, detailRowId, runCandidates]);
+  }, [
+    snapshot,
+    committed,
+    rulesComplete,
+    draft,
+    setDraft,
+    detailRowId,
+    runCandidates,
+    closeDetails,
+  ]);
   const runResult = useMemo(
     () =>
       committed === undefined || runReview === undefined || !rulesComplete
@@ -882,13 +897,6 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     selectUnlessSelected(row.original.order.id);
     setDetailRowId(row.id);
   };
-  // The drawer closes and focus goes back to the row it opened from, or to the row a chain link
-  // names: the sheet focuses it once its exit has ended, and the roving tabindex follows.
-  const closeDetails = (focusRowId = detailRowId) => {
-    setFocusedRowId(focusRowId);
-    returnRowId.current = focusRowId;
-    setDetailRowId(undefined);
-  };
   /** The block that takes focus when the drawer closes after a move applied from it (D3 TA12). */
   const returnBlockId = useRef<string | undefined>(undefined);
   const closeDetailsToBlock = (jobOrderId: string) => {
@@ -905,8 +913,11 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     return (
       (blockId === undefined
         ? null
-        : document.querySelector<HTMLElement>(`[data-block="${blockId}"]`)) ??
-      document.querySelector<HTMLElement>(`[data-row-id="${rowId}"]`)
+        : gridElement.current?.querySelector<HTMLElement>(
+            `[data-block="${CSS.escape(blockId)}"]`,
+          )) ??
+      gridElement.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(rowId)}"]`) ??
+      null
     );
   };
   // Row focus mode (plan 18, Tree grid semantics): Up and Down move between rows, Right expands a
