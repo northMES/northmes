@@ -10,7 +10,7 @@ import { memo, type ReactNode, type RefObject, useCallback, useEffect, useMemo }
 import { useMoveOf } from '../../move-store.ts';
 import { remPx } from '../../use-grid-size.ts';
 import { useGanttView } from './gantt-context.ts';
-import { GanttLinks, linksOf } from './gantt-links.tsx';
+import { GanttLinks, linksOf, linkSpans } from './gantt-links.tsx';
 import { GanttMarkerLayer, overlayMarkers } from './gantt-marker-layer.tsx';
 import { notPlacedHeightRem } from './gantt-not-placed-row.tsx';
 import { rowHeightRem } from './gantt-rows.ts';
@@ -90,11 +90,18 @@ export function GanttWindow({
   const items = virtual.getVirtualItems();
   const height = virtual.getTotalSize();
   const width = Math.ceil(scale.widthPx);
-  const linkRows = items.flatMap(({ index, start, size }) => {
-    const row = rows[index]?.original;
-    return row?.kind === 'jobOrder' ? [{ row, centerY: start - margin + size / 2 }] : [];
-  });
-  const { links, limited } = linksOf(linkRows, snapshot, scale, selectedOrderId);
+  const spans = useMemo(()=>linkSpans(rows),[rows]);
+  // The range excludes the focus and drag pins. They must not extend the link window.
+  const range = virtual.range;
+  const { links, limited } = range === null ? {links:[],limited:false} : linksOf(spans, {
+    first: range.startIndex - virtual.options.overscan,
+    last: range.endIndex + virtual.options.overscan,
+    center: index => {
+      const item = virtual.measurementsCache[index];
+      if (!item) throw new Error('Missing Gantt row measurement');
+      return item.start - margin + item.size / 2;
+    },
+  }, snapshot, scale, selectedOrderId);
   useEffect(() => onLimited(limited), [limited, onLimited]);
   return (
     <div className="relative" style={{ height }}>
