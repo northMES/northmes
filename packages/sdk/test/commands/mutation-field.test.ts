@@ -499,11 +499,17 @@ describe('defineCommand', () => {
       lead: { value: 1.5, unit: 'HOUR' },
     };
     expect((await setTimes({ ...input, alternate: null })).errors).toBeUndefined();
+    const populated = {
+      ...input,
+      alternate: { value: 12, unit: 'SECOND' },
+      retool: { value: 20, unit: 'MINUTE' },
+    };
+    expect((await setTimes(populated)).errors).toBeUndefined();
     expect((await setTimes({ ...input, retool: input.cycle })).errors).toBeDefined();
     expect(
       (await setTimes({ ...input, cycle: { value: 0, unit: 'SECOND' } })).errors?.[0]?.extensions,
     ).toMatchObject({ code: 'BAD_USER_INPUT', fieldErrors: [{ path: ['cycle', 'value'] }] });
-    expect(bus.calls.map((call) => call.input)).toEqual([input]);
+    expect(bus.calls.map((call) => call.input)).toEqual([input, populated]);
   });
 
   it('refuses lookalikes of measured fields at registration', () => {
