@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
-import { givenCompany, hostFactory, signIn, signInAt } from '@northmes/backend/testing';
+import { givenCompany, hostFactory, queryAsCore, signIn, signInAt } from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
-import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const create = `mutation($input: CoreCreateCalendarVersionInput!) {
@@ -37,15 +36,11 @@ describe('E06-S09 calendar versions', () => {
   beforeAll(async () => {
     testApp = await createTestApp({ modules: ['core'], hostFactory, database: db });
     await testApp.app.listen(0, '127.0.0.1');
-    const owner = new Client({ connectionString: db.ownerUrl });
-    await owner.connect();
-    try {
-      await owner.query(`set role nm_mod_core;
-        create or replace function core.clock_now() returns timestamptz language sql stable
-        as $$ select timestamptz '2026-10-24T22:30Z' $$`);
-    } finally {
-      await owner.end();
-    }
+    await queryAsCore(
+      db.ownerUrl,
+      `create or replace function core.clock_now() returns timestamptz language sql stable
+       as $$ select timestamptz '2026-10-24T22:30Z' $$`,
+    );
   });
   afterAll(async () => {
     await testApp?.app.close();
