@@ -270,7 +270,7 @@ export interface CompanyPlant {
 }
 
 export interface RoutingOperation {
-  readonly rates: GanttRates;
+  readonly rates?: GanttRates;
   readonly leadTimeS: number;
   readonly sendAheadQuantity: number;
   readonly sequence: number;

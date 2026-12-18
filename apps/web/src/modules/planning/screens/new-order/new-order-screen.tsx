@@ -96,7 +96,6 @@ function errorsOf(
   draft: Draft,
   snapshot: GanttSnapshot,
   plantName: string,
-  articles: readonly string[],
 ): Partial<Record<FieldName, string>> {
   const errors: Partial<Record<FieldName, string>> = {};
   const number = draft.number.trim();
@@ -105,7 +104,13 @@ function errorsOf(
   else if (productionOrderNumberTaken(snapshot, number)) {
     errors.number = `Number ${number} is in use at ${plantName}. Choose another number.`;
   } else if (numberProblem !== undefined) errors.number = numberProblem;
-  if (!articles.includes(draft.article)) errors.article = 'Choose an article.';
+  const routing = snapshot.routings?.find((each) => each.article === draft.article);
+  const missing = routing?.operations.find((step) => !step.rates);
+  if (!routing) errors.article = 'Choose an article.';
+  else if (!routing.operations.length)
+    errors.article = `Add an operation to the routing for ${draft.article} before creating the order.`;
+  else if (missing)
+    errors.article = `Set the rates for ${missing.name} in the routing for ${draft.article} before creating the order.`;
   const quantity = wholePieces(draft.quantity);
   if (quantity === undefined) {
     errors.quantity = 'Enter whole pieces greater than 0, digits only, such as 400.';
@@ -164,7 +169,7 @@ function NewOrderForm({
   const plantName = snapshot.plants?.find((each) => each.slug === plant)?.name ?? plant;
   const articles = [...new Set((snapshot.routings ?? []).map((routing) => routing.article))];
   // After the first Create the errors follow the entries, so a fixed field loses its error at once.
-  const errors = submits === 0 ? {} : errorsOf(draft, snapshot, plantName, articles);
+  const errors = submits === 0 ? {} : errorsOf(draft, snapshot, plantName);
   const routing = snapshot.routings?.find((each) => each.article === draft.article);
   const machineName = (code: string) =>
     snapshot.equipment.find((machine) => machine.code === code)?.name ?? code;
@@ -181,7 +186,7 @@ function NewOrderForm({
   const set = (change: Partial<Draft>) => setDraft((current) => ({ ...current, ...change }));
 
   const create = () => {
-    const found = errorsOf(draft, snapshot, plantName, articles);
+    const found = errorsOf(draft, snapshot, plantName);
     setSubmits((count) => count + 1);
     setSaveFailed(false);
     if (Object.keys(found).length > 0 || quantity === undefined || routing === undefined) return;

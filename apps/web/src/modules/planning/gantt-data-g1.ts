@@ -169,33 +169,27 @@ function withOrigin(origin: OrderOrigin | undefined): { readonly origin?: OrderO
 }
 
 /** The rates, lead time and send-ahead of an article's operation, as G1's orders of it carry them. */
-function operationRatesOf(fixture: GanttFixture, article: string, sequence: number) {
+function operationRatesOf(fixture: GanttFixture, article: string, sequence: number, name: string) {
   for (const order of fixture.productionOrders) {
     if (order.article !== article) continue;
-    const operation = order.operations.find((each) => each.sequence === sequence);
+    const operation = order.operations.find(
+      (each) => each.sequence === sequence && each.name === name,
+    );
     if (operation !== undefined) return operation;
   }
   return undefined;
 }
 
-const noRates = {
-  cycleSeconds: 0,
-  piecesPerCycle: 1,
-  cyclesPerPiece: 1,
-  planningFactor: 1,
-  retoolSeconds: 0,
-  fixedSeconds: 0,
-};
-
-/** G1 keeps rates on example orders. Resolve them before release, never on a later read. */
+/** G1 keeps rates on example orders and has only a routing version. It has no source
+ * operation ids or versions. The persisted release must copy both (ADR 0051, rule 8). */
 function routingOf(fixture: GanttFixture, routing: GanttPagesFixture['routings'][number]): Routing {
   return {
     ...routing,
     operations: routing.operations.map((step) => {
-      const known = operationRatesOf(fixture, routing.article, step.sequence);
+      const known = operationRatesOf(fixture, routing.article, step.sequence, step.name);
       return {
         ...step,
-        rates: known?.rates ?? noRates,
+        ...(known && { rates: known.rates }),
         leadTimeS: known?.leadTimeS ?? 0,
         sendAheadQuantity: known?.sendAheadQuantity ?? 0,
       };
@@ -216,15 +210,22 @@ function enteredOrderOf(
 ): GanttOrder {
   const id = orderIdOf(order.number);
   const routing = order.releasedRouting;
-  const operations: GanttOperation[] = (routing?.operations ?? []).map((step) => {
-    return {
+  const operations: GanttOperation[] = [];
+  for (const step of routing?.operations ?? []) {
+    // Never present a partial routing as the complete released work.
+    if (!step.rates) {
+      operations.length = 0;
+      break;
+    }
+    operations.push({
       ...step,
+      rates: step.rates,
       id: `${order.number}.${step.sequence}`,
       displayNumber: `${order.number}.${step.sequence}`,
       quantity: order.quantity,
       isLocked: false,
-    };
-  });
+    });
+  }
   const time =
     order.deadlineTime ??
     (settings.deadlineRule === 'startOfDay' ? '00:00' : settings.shiftEndForDeadline);
