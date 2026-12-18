@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { Inject } from '@nestjs/common';
+import { Args, Context, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
+import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
+import { JobOrderService } from '../../../core/job-order.service.ts';
+import type { ProductionOrderRecord } from '../../../core/production-order.service.ts';
+import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
+import { GanttRow } from '../types/gantt-row.type.ts';
+import { JobOrder } from '../types/job-order.type.ts';
+import { type GanttRowArgs, ganttRowList } from './gantt-row.list.ts';
+
+@Resolver(() => GanttRow)
+export class GanttRowQueryResolver {
+  constructor(@Inject(JobOrderService) private readonly service: JobOrderService) {}
+
+  @Query(() => ganttRowList.Connection, {
+    description:
+      'Order rows at this plant, including undated and unplaced orders. Needs planning.productionOrder:read.',
+  })
+  planningGanttRows(@Args({ type: () => ganttRowList.Args }) args: GanttRowArgs) {
+    return this.service.rows(args);
+  }
+
+  @ResolveField(() => ProductionOrder, {
+    description: 'The production order, including its recorded deadline.',
+  })
+  order(@Parent() row: ProductionOrderRecord) {
+    return row;
+  }
+
+  @ResolveField(() => [JobOrder], {
+    description: 'Jobs in operation sequence, including those without a placement.',
+  })
+  jobs(@Parent() row: GanttRow, @Context() context: RequestContext) {
+    return loaderFor(context, 'planning.ganttJobs', (ids: readonly string[]) =>
+      this.service.forOrders(ids),
+    ).load(row.id);
+  }
+}

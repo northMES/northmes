@@ -6,8 +6,10 @@ import { DomainError } from '@northmes/sdk/errors';
 import type { Transaction } from 'kysely';
 import { z } from 'zod';
 import { readIn, requestScope } from '../../core/public-api.ts';
+import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { recordColumns } from './production-order.service.ts';
 
 // A calendar quarter may include a fall clock change. Allow one extra day.
 const maxChunkMs = 93 * 86_400_000;
@@ -58,6 +60,48 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
 @Injectable()
 export class JobOrderService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
+
+  rows(args: GanttRowArgs) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    return readIn(scope, () =>
+      ganttRowList.page(
+        this.db,
+        (tx) =>
+          tx
+            .selectFrom('planning.production_order')
+            .select(recordColumns)
+            .where('scope_id', '=', plant),
+        args,
+      ),
+    );
+  }
+
+  async forOrders(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const jobs = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        jobsAt(tx, plant)
+          .where('production_order_id', 'in', ids)
+          .orderBy('production_order_id')
+          .orderBy('sequence')
+          .orderBy('id')
+          .limit(maxJobs + 1)
+          .execute(),
+      ),
+    );
+    if (jobs.length > maxJobs)
+      throw new DomainError({
+        code: 'planning.board.range_too_large',
+        status: HttpStatus.BAD_REQUEST,
+        message: 'Request fewer production orders per page or narrow the order search.',
+      });
+    const grouped = Map.groupBy(jobs, (job) => job.productionOrderId);
+    return ids.map((id) => grouped.get(id) ?? []);
+  }
 
   async chunk(input: z.input<typeof chunkInput>) {
     const scope = requestScope('planning.productionOrder:read');

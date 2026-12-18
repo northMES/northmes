@@ -71,6 +71,7 @@ describe('schemaSdl', () => {
       'coreViewer',
       'planningBoard',
       'planningDeadlineRule',
+      'planningGanttRows',
       'planningJobOrders',
       'planningProductionOrders',
       'planningSettings',

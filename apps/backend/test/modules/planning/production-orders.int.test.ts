@@ -248,6 +248,46 @@ describe('planningProductionOrders', () => {
       ),
     );
     expect(rows).toEqual([{ revision: '2', quantity: input.quantity, equipment_id: null }]);
+    if (!testApp) throw new Error('Missing host');
+    await writeOrder(plant, 'A-legacy', articleId, '1');
+    const gantt = `{
+      planningGanttRows(first: 2) {
+        totalCount pageInfo { hasNextPage }
+        edges { node {
+          order { number deadlineDate article { code } }
+          jobs { displayNumber sequence equipmentId }
+        } }
+      }
+    }`;
+    const { result: page, statements } = await statementsDuring(testApp.app, () =>
+      client.send(gantt),
+    );
+    expect(page).toMatchObject({
+      data: {
+        planningGanttRows: {
+          totalCount: 2,
+          pageInfo: { hasNextPage: false },
+          edges: [
+            {
+              node: {
+                order: { number: 'A-legacy', deadlineDate: null, article: { code: 'STK-42' } },
+                jobs: [],
+              },
+            },
+            {
+              node: {
+                order: { number, deadlineDate: input.deadlineDate, article: { code: 'STK-42' } },
+                jobs: [{ displayNumber: `${number}.10`, sequence: 10, equipmentId: null }],
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(statements.filter((statement) => onArticleTable.test(statement))).toHaveLength(1);
+    expect(statements.filter((statement) => statement.includes('job_order_detail'))).toHaveLength(
+      1,
+    );
     expect(
       await client.send(
         `mutation ($input:PlanningSetProductionOrderDeadlineInput!){
