@@ -27,6 +27,13 @@ test.describe('the planning board keyboard', () => {
     await info.hover({ timeout: 5000 });
     await expect(page.getByRole('tooltip')).toContainText('Mill service');
     await checkA11y('Mill service inside a job spanning the weekend');
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole('tooltip')).toBeHidden();
+    await info.focus();
+    await expect(page.getByRole('tooltip')).toContainText('Mill service');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toBeHidden();
+    await expect(info).toBeFocused();
   });
 
   test('ADR0021 Tab enters the grid once, the arrow keys move between job orders and rows, and focus stays clear of the sticky axes', async ({
