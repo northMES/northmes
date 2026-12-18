@@ -6,6 +6,8 @@
 // them to its plan; the planning server's commands replace them (planning.createProductionOrder,
 // planning.setProductionOrderDemand, and a customer order command the plan does not have yet).
 
+import type { Routing } from './gantt-data.ts';
+
 /** A production order entered by hand, as New production order saves it. */
 export interface EnteredProductionOrder {
   /** The slug of the plant it was entered at. */
@@ -13,6 +15,8 @@ export interface EnteredProductionOrder {
   /** Its number in NorthMES's own series, such as N-1007. */
   readonly number: string;
   readonly article: string;
+  /** Older entries may lack the copy made at release (ADR 0026). */
+  readonly releasedRouting?: Routing;
   readonly quantity: number;
   /** The deadline as a plant date, "2026-11-20". */
   readonly deadlineDate: string;
