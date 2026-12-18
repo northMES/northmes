@@ -111,6 +111,29 @@ describe('planningReleaseProductionOrder', () => {
     expect(await client.send(ordersQuery)).toMatchObject({
       data: { planningProductionOrders: [{ id, status: 'planned', version: 1 }] },
     });
+    const state = () =>
+      db.command(fixtureAt(plant), (tx) =>
+        tx.query(`select (select revision from planning.plant_plan_state) as revision,
+        (select count(*) from planning.production_order_operation) as operations,
+        (select count(*) from planning.job_order) as jobs`),
+      );
+    expect((await state()).rows).toEqual([{ revision: null, operations: '0', jobs: '0' }]);
+    await queryAsCore(
+      db.ownerUrl,
+      `with route as (
+      insert into core.routing(scope_id, article_id, article_edit_scope_id)
+      select p.company_id, ap.article_id, p.id from core.article_plant ap
+      join core.plant p on p.id=ap.plant_id where p.id=$1 returning scope_id,id
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+      select scope_id,id,10,'Saw',60,'SECOND' from route`,
+      [plant],
+    );
+    expect(await client.send(releaseMutation, { input: { id, expectedVersion: 1 } })).toMatchObject(
+      {
+        data: { planningReleaseProductionOrder: { id, status: 'released', version: 2 } },
+      },
+    );
+    expect((await state()).rows).toEqual([{ revision: '1', operations: '1', jobs: '1' }]);
   });
 
   it('E02-S04 planningReleaseProductionOrder sets the order to released and bumps its version', async () => {
@@ -209,6 +232,37 @@ describe('planningReleaseProductionOrder', () => {
       [plant],
     );
     expect(changed).toHaveLength(2);
+    const jobs = `query ($id:ID!) {
+      planningJobOrders(productionOrderId:$id,first:10) {
+        totalCount edges { node {
+          displayNumber name status equipmentId quantity sourceOperationVersion cycleTime
+        } }
+      }
+    }`;
+    expect(await client.send(jobs, { id })).toEqual({
+      status: 200,
+      data: {
+        planningJobOrders: {
+          totalCount: 2,
+          edges: ['Saw', 'Pack'].map((name, index) => ({
+            node: {
+              name,
+              displayNumber: `6702.${(index + 1) * 10}`,
+              status: 'planned',
+              equipmentId: null,
+              quantity: '40.000000',
+              sourceOperationVersion: 3,
+              cycleTime: 3600 / 420,
+            },
+          })),
+        },
+      },
+    });
+    const other = await clientAt(given.plant());
+    expect(await other.send(jobs, { id })).toEqual({
+      status: 200,
+      data: { planningJobOrders: { totalCount: 0, edges: [] } },
+    });
     const { rows } = await db.command(fixtureAt(plant), (tx) =>
       tx.query(
         `select op.source_operation_id,op.source_operation_version,op.display_number,op.cycle_time_s,

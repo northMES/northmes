@@ -44,3 +44,14 @@ create policy scope_delete on planning.job_order for delete to nm_app
 
 grant select, insert on planning.job_order to nm_app;
 revoke delete, truncate on planning.job_order from nm_app;
+
+-- Only recorded operation data belongs on a released job. Never join today's routing.
+create view planning.job_order_detail with (security_invoker = true) as
+  select job.id, job.scope_id, job.version, job.production_order_operation_id,
+         job.quantity, job.equipment_id, job.status, op.production_order_id,
+         op.source_operation_id, op.source_operation_version, op.sequence,
+         op.display_number, op.name, op.cycle_time_s
+    from planning.job_order job
+    join planning.production_order_operation op on op.id=job.production_order_operation_id
+      and op.scope_id=job.scope_id;
+grant select on planning.job_order_detail to nm_app;

@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { defineList } from '@northmes/sdk/lists';
+import { JobOrder } from '../types/job-order.type.ts';
+
+export const jobOrderList = defineList({
+  name: 'JobOrder',
+  node: () => JobOrder,
+  sortFields: {
+    SEQUENCE: { column: 'sequence', type: 'integer' },
+    NAME: { column: 'name', type: 'text' },
+  },
+  defaultOrderBy: [{ field: 'SEQUENCE' }],
+  search: ['display_number', 'name'],
+});
+export type JobOrderArgs = Parameters<typeof jobOrderList.page>[2];

@@ -1654,6 +1654,89 @@ type IntegrationToken {
   version: Int!
 }
 
+"""A quantity of one released production order operation."""
+type JobOrder {
+  """Base cycle time at release, before machine overrides."""
+  cycleTime(
+    """Time or rate unit to return."""
+    unit: CycleTimeUnit! = SECOND
+  ): Float!
+
+  """Order and operation number."""
+  displayNumber: String!
+
+  """Assigned machine, or null before placement."""
+  equipmentId: ID
+
+  """Stable job order id."""
+  id: ID!
+
+  """Operation name at release."""
+  name: String!
+
+  """Production order id."""
+  productionOrderId: ID!
+
+  """Operation copy made at release."""
+  productionOrderOperationId: ID!
+
+  """Quantity in stock units as decimal text."""
+  quantity: String!
+
+  """Original routing operation id."""
+  sourceOperationId: ID!
+
+  """Original routing operation version at release."""
+  sourceOperationVersion: Int!
+
+  """Production status, independent of placement."""
+  status: String!
+
+  """Current job version."""
+  version: Int!
+}
+
+"""One page of the JobOrder list, with keyset paging over opaque cursors."""
+type JobOrderConnection {
+  """The items of the page in the list's order."""
+  edges: [JobOrderEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One JobOrder of a page, with its cursor."""
+type JobOrderEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The JobOrder."""
+  node: JobOrder!
+}
+
+"""One entry of the JobOrder list's orderBy."""
+input JobOrderOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: JobOrderSortField!
+}
+
+"""The fields the JobOrder list sorts by."""
+enum JobOrderSortField {
+  """Sorts by name."""
+  NAME
+
+  """Sorts by sequence."""
+  SEQUENCE
+}
+
 """
 The writes of the NorthMES API. Each mutation sends one command, which checks its permission and its input before it changes anything.
 """
@@ -2785,6 +2868,42 @@ type Query {
   Deadline rule at the request plant. Needs planning.productionOrder:read.
   """
   planningDeadlineRule: PlanningDeadlineRule!
+
+  """
+  Jobs of one production order at the request plant. Needs planning.productionOrder:read.
+  """
+  planningJobOrders(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [JobOrderOrderBy!]
+
+    """Production order to inspect."""
+    productionOrderId: ID!
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): JobOrderConnection!
 
   """
   The production orders at the request's plant, by number. Needs planning.productionOrder:read.

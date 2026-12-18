@@ -21,6 +21,26 @@ export interface ProductionOrderTable {
  * hand until generated types arrive (ADR 0006), so they change with every planning migration.
  */
 export interface PlanningDatabase {
+  'planning.job_order_detail': Pick<
+    PlanningDatabase['planning.job_order'],
+    | 'id'
+    | 'scope_id'
+    | 'version'
+    | 'production_order_operation_id'
+    | 'quantity'
+    | 'equipment_id'
+    | 'status'
+  > &
+    Pick<
+      PlanningDatabase['planning.production_order_operation'],
+      | 'production_order_id'
+      | 'source_operation_id'
+      | 'source_operation_version'
+      | 'sequence'
+      | 'display_number'
+      | 'name'
+      | 'cycle_time_s'
+    >;
   'planning.plant_plan_state': {
     id: Generated<string>;
     scope_id: string;
