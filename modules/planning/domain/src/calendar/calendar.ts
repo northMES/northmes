@@ -33,11 +33,49 @@ export interface CalendarDeviation {
   readonly equipment?: readonly string[];
 }
 
-export interface WorkingCalendar {
+/** A plant-local start date and a repeating pattern anchored to a Monday (ADR 0025). */
+export type CalendarVersion = {
+  readonly effectiveFrom: string;
+  readonly cycleAnchor: string;
+} & (
+  | { readonly weekRule?: 'anchored'; readonly weeks: readonly (readonly Shift[])[] }
+  | {
+      readonly weekRule: 'isoParity';
+      readonly weeks: readonly [odd: readonly Shift[], even: readonly Shift[]];
+    }
+);
+
+interface CalendarBase {
   /** The plant's IANA zone. */
   readonly timeZone: string;
-  readonly shifts: readonly Shift[];
   readonly deviations: readonly CalendarDeviation[];
+}
+
+export type WorkingCalendar = CalendarBase &
+  ({ readonly shifts: readonly Shift[] } | { readonly versions: readonly CalendarVersion[] });
+
+/** Select by start date, even when a shift or its breaks continue into a new version. */
+export function shiftsOn(calendar: WorkingCalendar, date: Temporal.PlainDate): readonly Shift[] {
+  if ('shifts' in calendar) return calendar.shifts.filter((s) => s.isoWeekday === date.dayOfWeek);
+  const day = date.toString();
+  let active: CalendarVersion | undefined;
+  for (const version of calendar.versions) {
+    if (version.effectiveFrom <= day && (!active || version.effectiveFrom > active.effectiveFrom)) {
+      active = version;
+    }
+  }
+  if (!active) return [];
+  const index = cycleWeek(active, date);
+  return active.weeks[index]?.filter((s) => s.isoWeekday === date.dayOfWeek) ?? [];
+}
+
+function cycleWeek(version: CalendarVersion, date: Temporal.PlainDate): number {
+  if (version.weekRule === 'isoParity') return (date.weekOfYear ?? 0) % 2 === 1 ? 0 : 1;
+  const length = version.weeks.length;
+  if (length <= 1) return 0;
+  // Count local weeks, not elapsed hours. Floor also assigns the Sunday before the anchor to week -1.
+  const days = Temporal.PlainDate.from(version.cycleAnchor).until(date).days;
+  return ((Math.floor(days / 7) % length) + length) % length;
 }
 
 /** The shape a one-shift weekly calendar is written in, such as the A1 calendar of the fixtures. */
@@ -51,7 +89,9 @@ export interface WeeklyCalendarInput {
 }
 
 /** A calendar with one shift on each of its weekdays. */
-export function weeklyCalendar(input: WeeklyCalendarInput): WorkingCalendar {
+export function weeklyCalendar(
+  input: WeeklyCalendarInput,
+): CalendarBase & { readonly shifts: readonly Shift[] } {
   return {
     timeZone: input.timeZone,
     shifts: input.weekdays.map((isoWeekday) => ({
@@ -177,8 +217,7 @@ export function availabilityOf(
     Temporal.PlainDate.compare(date, lastDate) <= 0;
     date = date.add({ days: 1 })
   ) {
-    for (const shift of calendar.shifts) {
-      if (shift.isoWeekday !== date.dayOfWeek) continue;
+    for (const shift of shiftsOn(calendar, date)) {
       open.push(spanOn(timeZone, date, shift));
       for (const pause of shift.breaks) closed.push(breakOn(timeZone, date, shift, pause));
     }
