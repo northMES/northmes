@@ -3,7 +3,7 @@
 import { cn } from 'cn';
 import { type KeyboardEvent, useLayoutEffect, useRef } from 'react';
 import { useMoveOf } from '../../move-store.ts';
-import { blockContent, GanttBlock } from './gantt-block.tsx';
+import { blockContent, GanttBlock, GanttMovePreview } from './gantt-block.tsx';
 import { useGanttView } from './gantt-context.ts';
 import { GanttMarkerLayer, rowMarkers } from './gantt-marker-layer.tsx';
 import { rowHeightRem, rowSpan, summaryName } from './gantt-rows.ts';
@@ -226,6 +226,7 @@ export function GanttRowView({
               onSelect={() => onSelect()}
             />
           )}
+          <GanttMovePreview row={original} />
         </div>
       )}
     </div>

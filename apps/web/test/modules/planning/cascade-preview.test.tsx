@@ -48,7 +48,7 @@ describe('the cascade preview of a pointer move (plan 18, Cascade rule 8)', () =
     window.localStorage.setItem('northmes.planning.gantt.options', JSON.stringify({hideClosed:false}));
     const snapshot = g1Snapshot({...g1, productionOrders:g1.productionOrders.map(order=>({
       ...order,jobOrders:order.jobOrders.map(job=>job.id !== 'jo-1003-20' ? job : {
-        ...job,setupStartAt:'2026-11-02T10:30:00Z',runStartAt:'2026-11-02T10:30:00Z',endAt:'2026-11-02T13:00:00Z',
+        ...job,setupStartAt:'2026-11-03T10:30:00Z',runStartAt:'2026-11-03T10:30:00Z',endAt:'2026-11-03T13:00:00Z',
       }),
     }))});
     renderGanttRoute({ zoom: 'day', from: '2026-11-04' },sourceOf(snapshot));
@@ -56,7 +56,8 @@ describe('the cascade preview of a pointer move (plan 18, Cascade rule 8)', () =
     expect(gantt.querySelector('[data-block="jo-1003-20"]')).toBeNull();
     const block = blockOf(gantt,'jo-1003-10');
     drag(block,leftOf(blockOf(gantt,'jo-1001-20'))-leftOf(block),{drop:false});
-    await waitFor(()=>expect(gantt.querySelector('[data-ghost="jo-1003-20"]')?.getAttribute('data-from-ms')).toBe(String(Date.UTC(2026,10,4,12,30))));
+    await waitFor(()=>expect(gantt.querySelector('[data-drag-tooltip]')?.textContent).toContain('+1 row moves'));
+    expect(gantt.querySelector('[data-ghost="jo-1003-20"]')?.getAttribute('data-from-ms')).toBe(String(Date.UTC(2026,10,4,12,30)));
   });
 
   it('GT3 dragging 1003.10 to Wed 09:00 shows one ghost span at Wed 13:30 and the tooltip "+1 row moves"', async () => {

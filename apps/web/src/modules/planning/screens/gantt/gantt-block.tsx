@@ -498,7 +498,6 @@ export function GanttBlock({
           fields={hoverFields(row, snapshot, machineName, boardFields.hover, material ?? [])}
         />
       )}
-      <GanttMovePreview jobOrderId={jobOrder.id} color={color} />
     </>
   );
 }
@@ -510,13 +509,8 @@ export function GanttBlock({
  * cascade would carry, its ghost span. Decorative: the step message and the block's name carry
  * the words.
  */
-function GanttMovePreview({
-  jobOrderId,
-  color,
-}: {
-  readonly jobOrderId: string;
-  readonly color: string;
-}) {
+export function GanttMovePreview({row}: {readonly row: JobOrderRow}) {
+  const jobOrderId = row.jobOrder.id;
   const { scale, timeZone, move } = useGanttView();
   const preview = useMoveOf(move?.store, (each) =>
     each?.state.jobOrderId === jobOrderId ? each.preview : undefined,
@@ -582,8 +576,10 @@ function GanttMovePreview({
       </>
     );
   }
-  if (ghost === undefined) return null;
+  if (ghost === undefined || ghost.setupStartMs >= scale.range.toMs ||
+    (ghost.endMs <= scale.range.fromMs && ghost.setupStartMs < scale.range.fromMs)) return null;
   // A ghost span: where the cascade would put this row, in the draft style at reduced opacity.
+  const color = row.jobOrder.status === 'finished' ? 'var(--muted)' : `var(--${row.order.color})`;
   const box = blockBox(scale, ghost);
   return (
     <span
