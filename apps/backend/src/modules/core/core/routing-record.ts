@@ -66,3 +66,15 @@ export const equipmentColumns = [
   'pieces_per_cycle as piecesPerCycle',
   'cycles_per_piece as cyclesPerPiece',
 ] as const;
+
+/** Read the complete routing in one statement inside the caller's release transaction. */
+export function routingForRelease<DB>(
+  transaction: Transaction<DB>,
+  plantId: string,
+  articleId: string,
+) {
+  return assignedOperations(transaction as unknown as Transaction<CoreDatabase>, plantId, articleId)
+    .select(operationColumns)
+    .orderBy('operation_number')
+    .execute();
+}

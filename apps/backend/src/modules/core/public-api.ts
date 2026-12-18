@@ -18,6 +18,7 @@ export {
   requireArticleAssigned,
 } from './core/article.service.ts';
 export { ArticleServiceModule } from './core/article-service.module.ts';
+export { routingForRelease } from './core/routing-record.ts';
 export {
   type CalendarRecord,
   CalendarService,

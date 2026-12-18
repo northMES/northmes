@@ -4,6 +4,7 @@ import {
   givenArticle,
   givenCompany,
   hostFactory,
+  queryAsCore,
   signIn,
   signInAt,
 } from '@northmes/backend/testing';
@@ -54,12 +55,30 @@ describe('planningReleaseProductionOrder', () => {
   }
 
   /** Writes a planned production order for 40 of a new article at `plant` and returns its id. */
-  async function writeOrder(plant: string, number: string): Promise<string> {
+  async function writeOrder(plant: string, number: string, withRouting = true): Promise<string> {
     const article = await givenArticle(db.ownerUrl, {
       code: `SH-${number}`,
       name: 'Shelf board',
       plants: [plant],
     });
+    if (withRouting) {
+      const { rows } = await db.command(fixtureAt(plant), (tx) =>
+        tx.query<{ company_id: string }>('select company_id from core.plant where id=$1', [plant]),
+      );
+      const company = rows[0]?.company_id;
+      if (!company) throw new Error('Missing fixture company');
+      await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, (tx) =>
+        tx.query(
+          `with route as (
+          insert into core.routing(scope_id,article_id,article_edit_scope_id)
+          values ($1,$2,$3) returning id
+        ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit,version)
+          select $1,route.id,step.number,step.name,420,'PIECES_PER_HOUR',3
+          from route cross join (values (20,'Pack'),(10,'Saw')) step(number,name)`,
+          [company, article, plant],
+        ),
+      );
+    }
     const { rows } = await db.command(fixtureAt(plant), (tx) =>
       tx.query<{ id: string }>(
         `insert into planning.production_order (scope_id, number, article_id, quantity)
@@ -72,6 +91,27 @@ describe('planningReleaseProductionOrder', () => {
     if (!id) throw new Error('the order insert returned no id');
     return id;
   }
+
+  it('refuses release without a routing and leaves the order available for setup', async () => {
+    const plant = given.plant();
+    const id = await writeOrder(plant, '6701', false);
+    const client = await clientAt(plant);
+    expect(await client.send(releaseMutation, { input: { id, expectedVersion: 1 } })).toMatchObject(
+      {
+        errors: [
+          {
+            extensions: {
+              code: 'PRECONDITION',
+              errorCode: 'planning.production_order.routing_required',
+            },
+          },
+        ],
+      },
+    );
+    expect(await client.send(ordersQuery)).toMatchObject({
+      data: { planningProductionOrders: [{ id, status: 'planned', version: 1 }] },
+    });
+  });
 
   it('E02-S04 planningReleaseProductionOrder sets the order to released and bumps its version', async () => {
     const plant = given.plant();
@@ -111,6 +151,49 @@ describe('planningReleaseProductionOrder', () => {
       tx.query('select revision from planning.plant_plan_state'),
     );
     expect(revision.rows).toEqual([{ revision: '2' }]);
+  });
+
+  it('keeps the release rates and one unplaced job per operation after the company edits its routing', async () => {
+    const plant = given.plant();
+    const id = await writeOrder(plant, '6702');
+    const client = await clientAt(plant);
+    expect(await client.send(releaseMutation, { input: { id, expectedVersion: 1 } })).toMatchObject(
+      {
+        data: { planningReleaseProductionOrder: { status: 'released' } },
+      },
+    );
+    const changed = await queryAsCore<{ id: string; operation_number: number }>(
+      db.ownerUrl,
+      `update core.routing_operation set cycle_time_entry_value=840
+       where routing_id in (select r.id from core.routing r join core.article_plant ap on ap.article_id=r.article_id where ap.plant_id=$1)
+       returning id,operation_number`,
+      [plant],
+    );
+    expect(changed).toHaveLength(2);
+    const { rows } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `select op.source_operation_id,op.source_operation_version,op.display_number,op.cycle_time_s,
+              job.quantity,job.status,job.equipment_id,job.setup_start_at
+         from planning.production_order_operation op join planning.job_order job on job.production_order_operation_id=op.id
+        where op.production_order_id=$1 order by op.sequence`,
+        [id],
+      ),
+    );
+    expect(rows).toEqual(
+      [10, 20].map((number) => ({
+        source_operation_id: changed.find((op) => op.operation_number === number)?.id,
+        source_operation_version: 3,
+        display_number: `6702.${number}`,
+        cycle_time_s: 3600 / 420,
+        quantity: '40.000000',
+        status: 'planned',
+        equipment_id: null,
+        setup_start_at: null,
+      })),
+    );
+    await expect(
+      db.command(fixtureAt(plant), (tx) => tx.query('delete from planning.job_order')),
+    ).rejects.toMatchObject({ code: '42501' });
   });
 
   it('E02-S04 releasing an order that is not planned returns a DomainError and changes nothing', async () => {

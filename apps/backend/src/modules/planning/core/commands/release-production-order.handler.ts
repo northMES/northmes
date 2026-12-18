@@ -5,8 +5,8 @@ import type { releaseProductionOrder } from '@northmes/planning-contracts';
 import { DomainError } from '@northmes/sdk/errors';
 import type { Selectable, Transaction } from 'kysely';
 import type { z } from 'zod';
+import { routingForRelease } from '../../../core/public-api.ts';
 import type { PlanningDatabase, ProductionOrderTable } from '../../infrastructure/database.ts';
-import { advancePlanRevision } from '../plan-revision.ts';
 import { type ProductionOrderRecord, recordColumns } from '../production-order.service.ts';
 import { releasePayload } from './release-payload.ts';
 
@@ -61,7 +61,59 @@ export const releaseProductionOrderHandler = {
         message: `Production order ${order.number} is ${order.status}, and only a planned order can be released`,
       });
     }
-    await advancePlanRevision(tx, order.scope_id);
+    const plant = order.scope_id;
+    // The upsert locks the plant revision until the order and all of its jobs commit.
+    await tx
+      .insertInto('planning.plant_plan_state')
+      .values({ scope_id: plant, revision: '1' })
+      .onConflict((c) =>
+        c
+          .column('scope_id')
+          .doUpdateSet((eb) => ({ revision: eb('planning.plant_plan_state.revision', '+', '1') })),
+      )
+      .execute();
+    const routing = await routingForRelease(tx, plant, order.article_id);
+    if (!routing.length)
+      throw new DomainError({
+        code: 'planning.production_order.routing_required',
+        status: HttpStatus.PRECONDITION_FAILED,
+        message:
+          'Assign an active article to this plant and add an operation in Routings before release.',
+      });
+    const operations = await tx
+      .insertInto('planning.production_order_operation')
+      .values(
+        routing.map((step) => ({
+          scope_id: plant,
+          production_order_id: order.id,
+          sequence: step.operationNumber,
+          display_number: `${order.number}.${step.operationNumber}`,
+          name: step.name,
+          source_operation_id: step.id,
+          source_operation_version: step.version,
+          quantity: order.quantity,
+          cycle_time_s: step.cycleTimeS,
+          retool_time_s: step.retoolTimeS,
+          fixed_time_s: step.fixedTimeS,
+          lead_time_s: step.leadTimeS,
+          oee_target_ratio: step.oeeTargetRatio,
+          pieces_per_cycle: step.piecesPerCycle,
+          cycles_per_piece: step.cyclesPerPiece,
+          send_ahead_quantity: step.sendAheadQuantity,
+        })),
+      )
+      .returning('id')
+      .execute();
+    await tx
+      .insertInto('planning.job_order')
+      .values(
+        operations.map((operation) => ({
+          scope_id: plant,
+          production_order_operation_id: operation.id,
+          quantity: order.quantity,
+        })),
+      )
+      .execute();
     // The version trigger of planning.production_order bumps version with the update.
     return tx
       .updateTable('planning.production_order')

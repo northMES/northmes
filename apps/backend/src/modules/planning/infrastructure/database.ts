@@ -27,5 +27,38 @@ export interface PlanningDatabase {
     version: Generated<number>;
     revision: Generated<string>;
   };
+  'planning.production_order_operation': {
+    id: Generated<string>;
+    scope_id: string;
+    production_order_id: string;
+    version: Generated<number>;
+    sequence: number;
+    display_number: string;
+    name: string;
+    source_operation_id: string;
+    source_operation_version: number;
+    quantity: string;
+    cycle_time_s: number;
+    retool_time_s: number;
+    fixed_time_s: number;
+    lead_time_s: number;
+    oee_target_ratio: number | null;
+    pieces_per_cycle: string;
+    cycles_per_piece: string;
+    send_ahead_quantity: string;
+    status: Generated<string>;
+  };
+  'planning.job_order': {
+    id: Generated<string>;
+    scope_id: string;
+    version: Generated<number>;
+    production_order_operation_id: string;
+    quantity: string;
+    status: Generated<string>;
+    equipment_id: string | null;
+    setup_start_at: Date | null;
+    run_start_at: Date | null;
+    end_at: Date | null;
+  };
   'planning.production_order': ProductionOrderTable;
 }
