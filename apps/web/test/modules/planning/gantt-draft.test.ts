@@ -14,6 +14,7 @@ import {
   runPreview,
   splitRunInDraft,
 } from '../../../src/modules/planning/gantt-draft.ts';
+import { createDraftStore } from '../../../src/modules/planning/planning-draft.tsx';
 import { g1At } from './past-fixtures.ts';
 
 const wed = (hour: number, minute = 0) => Date.UTC(2026, 10, 4, hour, minute);
@@ -21,6 +22,53 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
+
+  it('#900 one undo restores both rows of a cascade and keeps the earlier move', () => {
+    const store = createDraftStore();
+    const first = moveInDraft(committed, emptyDraft, {
+      jobOrderId: 'jo-1003-10',
+      setupStartMs: wed(8),
+    }).draft;
+    store.set('north', first);
+    const second = moveInDraft(committed, first, {
+      jobOrderId: 'jo-1003-10',
+      setupStartMs: wed(9),
+    }).draft;
+    store.set('north', second);
+    const starts = () => store.get('north').changes.map((row) => row.to.setupStartMs);
+    expect(starts()).toEqual([wed(9), wed(13, 30)]);
+    store.undo('north');
+    expect(starts()).toEqual([wed(8), wed(12, 30)]);
+    store.redo('north');
+    expect(starts()).toEqual([wed(9), wed(13, 30)]);
+  });
+
+  it('#900 splitting a run is reversible until the planner clears that plant’s draft', () => {
+    const store = createDraftStore();
+    const { draft } = combineInDraft(committed, emptyDraft, ['po-1001', 'po-1005']);
+    const [run] = draft.runs;
+    if (!run) throw new Error('Expected the GT10 run');
+    store.set('north', draft);
+    store.set('south', draft);
+    store.set('north', splitRunInDraft(draft, run.id));
+    expect(store.get('north').runs).toHaveLength(0);
+    store.undo('north');
+    expect(store.get('north').runs[0]?.orderNumbers).toEqual(['1001', '1005']);
+    store.clear('north');
+    expect(store.undo('north')).toBe(false);
+    expect(store.redo('north')).toBe(false);
+    expect(store.get('north').changes).toHaveLength(0);
+    expect(store.get('south').runs).toHaveLength(1);
+    expect(store.undo('south')).toBe(true);
+    store.set(
+      'south',
+      moveInDraft(committed, emptyDraft, {
+        jobOrderId: 'jo-1003-10',
+        setupStartMs: wed(8),
+      }).draft,
+    );
+    expect(store.redo('south')).toBe(false);
+  });
 
   it('GT3 with cascade off, a move of 1003.10 to Wed 09:00 is one change and one LEAD_TIME conflict clearing at Wed 13:30', () => {
     const { draft, result } = moveInDraft(
