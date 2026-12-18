@@ -3,13 +3,23 @@
 import { useShell } from '@northmes/web-sdk';
 import {
   createContext,
+  type KeyboardEvent,
   type ReactNode,
   useCallback,
   useContext,
   useState,
   useSyncExternalStore,
 } from 'react';
-import { emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import { announce } from '../../ui/lib/announce.ts';
+import { draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
+
+interface DraftSnapshot {
+  readonly draft: GanttDraft;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+}
+
+const initial: DraftSnapshot = { draft: emptyDraft, canUndo: false, canRedo: false };
 
 /**
  * The planner's drafts, one per plant, in memory until the plan server keeps them (plan 07,
@@ -17,7 +27,7 @@ import { emptyDraft, type GanttDraft } from './gantt-draft.ts';
  * draft, so a move on one page shows on the others.
  */
 export interface DraftStore {
-  readonly get: (plant: string) => GanttDraft;
+  readonly get: (plant: string) => DraftSnapshot;
   readonly set: (plant: string, draft: GanttDraft) => void;
   readonly undo: (plant: string) => boolean;
   readonly redo: (plant: string) => boolean;
@@ -28,7 +38,10 @@ export interface DraftStore {
 
 /** A store of drafts that lives as long as the router that creates it. */
 export function createDraftStore(): DraftStore {
-  const drafts = new Map<string, { current: GanttDraft; undo: GanttDraft[]; redo: GanttDraft[] }>();
+  const drafts = new Map<
+    string,
+    { current: DraftSnapshot; undo: GanttDraft[]; redo: GanttDraft[] }
+  >();
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const listener of listeners) listener();
@@ -38,23 +51,27 @@ export function createDraftStore(): DraftStore {
     if (!history) return false;
     const next = history[direction].pop();
     if (!next) return false;
-    history[direction === 'undo' ? 'redo' : 'undo'].push(history.current);
-    history.current = next;
+    history[direction === 'undo' ? 'redo' : 'undo'].push(history.current.draft);
+    history.current = {
+      draft: next,
+      canUndo: history.undo.length > 0,
+      canRedo: history.redo.length > 0,
+    };
     notify();
     return true;
   };
   return {
-    get: (plant) => drafts.get(plant)?.current ?? emptyDraft,
+    get: (plant) => drafts.get(plant)?.current ?? initial,
     undo: (plant) => step(plant, 'undo'),
     redo: (plant) => step(plant, 'redo'),
     clear: (plant) => {
       if (drafts.delete(plant)) notify();
     },
     set: (plant, draft) => {
-      const history = drafts.get(plant) ?? { current: emptyDraft, undo: [], redo: [] };
-      if (draft === history.current) return;
-      history.undo.push(history.current);
-      history.current = draft;
+      const history = drafts.get(plant) ?? { current: initial, undo: [], redo: [] };
+      if (draft === history.current.draft) return;
+      history.undo.push(history.current.draft);
+      history.current = { draft, canUndo: true, canRedo: false };
       history.redo = [];
       drafts.set(plant, history);
       notify();
@@ -79,22 +96,59 @@ export function PlanningDraftProvider({
   return <DraftStoreContext.Provider value={store}>{children}</DraftStoreContext.Provider>;
 }
 
-const unsubscribed = () => () => {};
+export interface DraftHistory {
+  readonly undo: (() => void) | undefined;
+  readonly redo: (() => void) | undefined;
+  readonly clear: () => void;
+  readonly onKeyDown: (event: KeyboardEvent) => boolean;
+}
 
 /**
  * The planner's draft at the current plant and the function that replaces it. Under the planning
  * routes every page shares one draft per plant; a page rendered without them keeps its own.
  */
-export function usePlanningDraft(): readonly [GanttDraft, (draft: GanttDraft) => void] {
-  const store = useContext(DraftStoreContext);
+export function usePlanningDraft(): readonly [
+  GanttDraft,
+  (draft: GanttDraft) => void,
+  DraftHistory,
+] {
+  const [local] = useState(createDraftStore);
+  const store = useContext(DraftStoreContext) ?? local;
   const { plant } = useShell();
-  const [local, setLocal] = useState<GanttDraft>(emptyDraft);
-  const shared = useSyncExternalStore(
-    store?.subscribe ?? unsubscribed,
-    () => store?.get(plant) ?? emptyDraft,
-  );
+  const { draft, canUndo, canRedo } = useSyncExternalStore(store.subscribe, () => store.get(plant));
   // A stable setter, as useState's is, so the actions that write the draft keep their identity.
-  const setShared = useCallback((draft: GanttDraft) => store?.set(plant, draft), [store, plant]);
-  if (store === undefined) return [local, setLocal];
-  return [shared, setShared];
+  const setDraft = useCallback((next: GanttDraft) => store.set(plant, next), [store, plant]);
+  const step = (direction: 'undo' | 'redo') => {
+    if (!store[direction](plant)) {
+      announce(`Nothing to ${direction}.`);
+      return;
+    }
+    const count = draftChangeCount(store.get(plant).draft);
+    announce(
+      `${direction === 'undo' ? 'Undone' : 'Redone'}. ${count === 1 ? '1 change' : `${count} changes`} in your draft.`,
+    );
+  };
+  return [
+    draft,
+    setDraft,
+    {
+      undo: canUndo ? () => step('undo') : undefined,
+      redo: canRedo ? () => step('redo') : undefined,
+      clear: () => store.clear(plant),
+      onKeyDown(event) {
+        if (
+          event.defaultPrevented ||
+          event.altKey ||
+          event.ctrlKey === event.metaKey ||
+          event.key.toLowerCase() !== 'z' ||
+          (event.target as HTMLElement).closest('input, textarea, [contenteditable]')
+        )
+          return false;
+        event.preventDefault();
+        event.stopPropagation();
+        step(event.shiftKey ? 'redo' : 'undo');
+        return true;
+      },
+    },
+  ];
 }

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
+import { politeRegionId, resetAnnouncements } from '../../../src/ui/lib/announce.ts';
 import { findGantt, measureGridsAt, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
 
 // The slim bar above the timeline and the zoom buttons over the time area (ADR 0090, The bar above
@@ -33,6 +34,46 @@ function expectNoRangeControls() {
   expect(screen.queryByRole('button', { name: /^Zoom level, / })).toBeNull();
   expect(document.querySelector('[data-range-text]')).toBeNull();
 }
+
+it.each(['gantt', 'board'] as const)(
+  '#900 the %s grid and My draft share undo and redo',
+  async (page) => {
+    const user = userEvent.setup();
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, page);
+    const grid = page === 'board' ? await findBoard() : await findGantt();
+    const selector =
+      page === 'board'
+        ? '[role="gridcell"][data-job-order="1001.10"]'
+        : '[data-row-id="jo-1003-10"]';
+    const target = grid.querySelector<HTMLElement>(selector);
+    if (!target) throw new Error('Missing job order');
+    target.focus();
+    if (page === 'gantt') await user.keyboard('{ArrowRight}');
+    await user.keyboard('m{ArrowRight}{Enter}');
+    const trigger = await screen.findByRole('button', { name: 'My draft, 2 changes' });
+    resetAnnouncements();
+    const spoken = () => document.getElementById(politeRegionId)?.textContent;
+    const modifier = page === 'board' ? 'Meta' : 'Control';
+    await user.keyboard(`{${modifier}>}z{/${modifier}}`);
+    expect(trigger.textContent).toBe('My draft, 0 changes');
+    await waitFor(() => expect(spoken()).toBe('Undone. 0 changes in your draft.'));
+    await user.keyboard(`{${modifier}>}{Shift>}Z{/Shift}{/${modifier}}`);
+    expect(trigger.textContent).toBe('My draft, 2 changes');
+    await waitFor(() => expect(spoken()).toBe('Redone. 2 changes in your draft.'));
+    await user.click(trigger);
+    const drawer = within(await screen.findByRole('dialog', { name: /My draft/ }));
+    const undo = drawer.getByRole('button', { name: 'Undo' });
+    const redo = drawer.getByRole('button', { name: 'Redo' });
+    expect(redo.getAttribute('aria-disabled')).toBe('true');
+    await user.click(undo);
+    expect(drawer.getByText('No changes in your draft')).toBeTruthy();
+    expect(undo.getAttribute('aria-disabled')).toBe('true');
+    await user.click(redo);
+    expect(drawer.getByText('My draft, 2 changes')).toBeTruthy();
+    await waitFor(() => expect(spoken()).toBe('Undone. 0 changes in your draft.'));
+    await waitFor(() => expect(spoken()).toBe('Redone. 2 changes in your draft.'));
+  },
+);
 
 describe('the slim bar above the order Gantt (ADR 0090)', () => {
   it('#939 holds Go to now and one View menu on the title row, and no range controls or My draft without changes', async () => {

@@ -41,8 +41,8 @@ export interface GanttToolbarProps {
   readonly filterRef?: Ref<HTMLInputElement>;
   readonly options: GanttOptions;
   readonly onOptionsChange: (change: Partial<GanttOptions>) => void;
-  /** The changes in the planner's draft; My draft shows only while there are some. */
-  readonly draftCount: number;
+  /** My draft stays available at zero changes while a step can be undone or redone. */
+  readonly draftCount: number | undefined;
   readonly onOpenDraft: () => void;
 }
 
@@ -69,7 +69,7 @@ export function GanttToolbar({
       </Button>
       <OrderFilterField value={filter} onChange={onFilterChange} inputRef={filterRef} />
       <span className="grow" />
-      {draftCount > 0 && (
+      {draftCount !== undefined && (
         <Button variant="outline" className="h-8 px-3" onClick={onOpenDraft} data-draft-button>
           <Pencil aria-hidden />
           {`My draft, ${changesText(draftCount)}`}

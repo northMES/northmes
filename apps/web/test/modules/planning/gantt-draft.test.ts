@@ -35,7 +35,7 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
       setupStartMs: wed(9),
     }).draft;
     store.set('north', second);
-    const starts = () => store.get('north').changes.map((row) => row.to.setupStartMs);
+    const starts = () => store.get('north').draft.changes.map((row) => row.to.setupStartMs);
     expect(starts()).toEqual([wed(9), wed(13, 30)]);
     store.undo('north');
     expect(starts()).toEqual([wed(8), wed(12, 30)]);
@@ -51,14 +51,14 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     store.set('north', draft);
     store.set('south', draft);
     store.set('north', splitRunInDraft(draft, run.id));
-    expect(store.get('north').runs).toHaveLength(0);
+    expect(store.get('north').draft.runs).toHaveLength(0);
     store.undo('north');
-    expect(store.get('north').runs[0]?.orderNumbers).toEqual(['1001', '1005']);
+    expect(store.get('north').draft.runs[0]?.orderNumbers).toEqual(['1001', '1005']);
     store.clear('north');
     expect(store.undo('north')).toBe(false);
     expect(store.redo('north')).toBe(false);
-    expect(store.get('north').changes).toHaveLength(0);
-    expect(store.get('south').runs).toHaveLength(1);
+    expect(store.get('north').draft.changes).toHaveLength(0);
+    expect(store.get('south').draft.runs).toHaveLength(1);
     expect(store.undo('south')).toBe(true);
     store.set(
       'south',
