@@ -24,6 +24,8 @@ export interface GanttRowProps {
   /** The tree pane's width and its columns' tracks (#943). */
   readonly pane: TreePaneLayout;
   readonly rowIndex: number;
+  /** The virtualizer counts only data rows. The accessible index includes pinned rows. */
+  readonly virtualIndex: number;
   readonly top: number;
   readonly measure: (node: HTMLDivElement | null) => void;
   readonly setSize: number;
@@ -52,6 +54,7 @@ export function GanttRowView({
   gridTemplateColumns,
   pane,
   rowIndex,
+  virtualIndex,
   top,
   measure,
   setSize,
@@ -108,7 +111,7 @@ export function GanttRowView({
     <div
       role="row"
       ref={measure}
-      data-index={rowIndex - 3}
+      data-index={virtualIndex}
       aria-level={level}
       aria-setsize={setSize}
       aria-posinset={posInSet}

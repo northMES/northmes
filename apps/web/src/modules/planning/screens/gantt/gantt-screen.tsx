@@ -1192,6 +1192,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                         gridTemplateColumns={gridTemplateColumns}
                         pane={pane}
                         rowIndex={index + 3}
+                        virtualIndex={index}
                         top={top}
                         measure={measure}
                         setSize={siblings}
