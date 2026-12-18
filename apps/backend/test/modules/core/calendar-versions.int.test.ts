@@ -37,6 +37,15 @@ describe('E06-S09 calendar versions', () => {
   beforeAll(async () => {
     testApp = await createTestApp({ modules: ['core'], hostFactory, database: db });
     await testApp.app.listen(0, '127.0.0.1');
+    const owner = new Client({ connectionString: db.ownerUrl });
+    await owner.connect();
+    try {
+      await owner.query(`set role nm_mod_core;
+        create or replace function core.clock_now() returns timestamptz language sql stable
+        as $$ select timestamptz '2026-10-24T22:30Z' $$`);
+    } finally {
+      await owner.end();
+    }
   });
   afterAll(async () => {
     await testApp?.app.close();
@@ -68,16 +77,7 @@ describe('E06-S09 calendar versions', () => {
   });
 
   it('CAL7 freezes the version at plant midnight, including its night shift and break', async () => {
-    const owner = new Client({ connectionString: db.ownerUrl });
-    await owner.connect();
-    try {
-      await owner.query(`set role nm_mod_core;
-        create or replace function core.clock_now() returns timestamptz language sql stable
-        as $$ select timestamptz '2026-10-24T22:30Z' $$`);
-    } finally {
-      await owner.end();
-    }
-    const { client } = await place();
+    const { client, plant } = await place();
     const id = randomUUID();
     const answer = await client.send(create, { input: { ...setup, id } });
     expect(answer.errors).toBeUndefined();
@@ -88,6 +88,18 @@ describe('E06-S09 calendar versions', () => {
       input: { ...pattern, id, expectedVersion: 1, effectiveFrom: '2027-08-16' },
     });
     expect(edit.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.calendar_frozen' });
+    const context = {principal: {type: 'system', id:'calendar'}, scopes:[plant], reason:'Check freeze triggers'} as const;
+    for (const statement of [
+      'update core.calendar_version set effective_from = current_date + 365 where id = $1',
+      'delete from core.calendar_shift where version_id = $1',
+      'update core.calendar_break set start_time = time \'00:01\' where version_id = $1',
+      `insert into core.calendar_break (scope_id,version_id,shift_id,position,start_time,end_time)
+       select scope_id,version_id,id,1,'02:00','02:15' from core.calendar_shift where version_id = $1`,
+    ]) {
+      await expect(db.command(context, tx => tx.query(statement,[id]))).rejects.toThrow('Calendar version is frozen');
+    }
+    await expect(db.command({...context,writeScopes:[]},tx => tx.query(
+      'update core.plant set calendar_revision = 0 where id = $1',[plant]))).rejects.toMatchObject({code:'42501'});
     expect((await client.send(query)).data).toEqual({
       coreCalendars: [
         {
@@ -100,5 +112,45 @@ describe('E06-S09 calendar versions', () => {
       ],
     });
     expect((await (await place()).client.send(query)).data).toEqual({ coreCalendars: [] });
+  });
+
+  it('TC13 confirms Thursday and Sunday, accepts Monday and replaces a future pattern once', async () => {
+    const {client} = await place();
+    const id = randomUUID();
+    for (const effectiveFrom of ['2027-08-12','2027-08-15']) {
+      const answer = await client.send(create,{input:{...setup,id,effectiveFrom,confirmed:false}});
+      expect(answer.errors?.[0]?.extensions).toMatchObject({errorCode:'core.calendar_confirmation_required'});
+    }
+    expect((await client.send(query)).data).toEqual({coreCalendars:[]});
+    const input = {...setup,id,effectiveFrom:'2027-08-16',confirmed:false};
+    const first = await client.send(create,{input});
+    expect(first.data).toMatchObject({coreCreateCalendarVersion:{id,version:1,frozen:false}});
+    expect(await client.send(create,{input})).toEqual(first);
+    const weeksJson = JSON.stringify([[],[shift]]);
+    const edit = {...pattern,id,expectedVersion:1,effectiveFrom:'2027-08-15',weekRule:'isoParity',weeksJson};
+    expect((await client.send(update,{input:edit})).data).toEqual({coreUpdateCalendarVersion:{id,version:2,weeksJson}});
+    expect((await client.send(update,{input:edit})).errors?.[0]?.extensions).toMatchObject({errorCode:'core.version_conflict'});
+    expect((await client.send(query)).data).toMatchObject({coreCalendars:[{versions:[{id,weekRule:'isoParity',weeksJson}]}]});
+  });
+
+  it('CAL8 refuses ambiguous day starts, invalid patterns and changes to a configured clock', async () => {
+    const {client} = await place();
+    for (const invalid of [
+      {timeZone:'Unknown/Zone'}, {productionDayStart:'02:30'}, {weeksJson:'[[]]'},
+      {weeksJson:JSON.stringify([[{...shift,end:'22:00'}]])},
+      {weeksJson:JSON.stringify([[{...shift,breaks:[{start:'05:45',end:'06:15'}]}]])},
+      {weeksJson:JSON.stringify([[{...shift,end:'24:00'}]])},
+      {weeksJson:JSON.stringify([[shift]]),weekRule:'isoParity'},
+    ]) {
+      const result = await client.send(create,{input:{...setup,id:randomUUID(),...invalid}});
+      expect(result.errors?.[0]?.extensions).toMatchObject({code:'BAD_USER_INPUT'});
+    }
+    expect((await client.send(create,{input:{...setup,id:randomUUID()}})).errors).toBeUndefined();
+    for (const changed of [{timeZone:'UTC'},{productionDayStart:'07:00'}]) {
+      const result = await client.send(create,{input:{...pattern,id:randomUUID(),effectiveFrom:'2027-08-16',...changed}});
+      expect(result.errors?.[0]?.extensions).toMatchObject({errorCode:'core.plant_clock_frozen'});
+    }
+    const backdate = await client.send(create,{input:{...pattern,id:randomUUID(),effectiveFrom:'2026-10-19'}});
+    expect(backdate.errors?.[0]?.extensions).toMatchObject({errorCode:'core.calendar_frozen'});
   });
 });
