@@ -184,7 +184,7 @@ function NewOrderForm({
     const found = errorsOf(draft, snapshot, plantName, articles);
     setSubmits((count) => count + 1);
     setSaveFailed(false);
-    if (Object.keys(found).length > 0 || quantity === undefined) return;
+    if (Object.keys(found).length > 0 || quantity === undefined || routing === undefined) return;
     if (saveFails) {
       setSaveFailed(true);
       return;
@@ -194,6 +194,7 @@ function NewOrderForm({
       plant,
       number,
       article: draft.article,
+      releasedRouting: routing,
       quantity,
       deadlineDate: draft.deadlineDate,
       ...(draft.deadlineTime !== '' && { deadlineTime: draft.deadlineTime }),

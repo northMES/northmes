@@ -13,6 +13,7 @@ import {
   openDetailsSection,
   renderGanttRoute,
 } from './gantt-fixtures.tsx';
+import { releasedRouting } from './released-routing.ts';
 
 afterEach(cleanup);
 
@@ -197,6 +198,7 @@ describe('the Float column and Details from the analysis (plan 18, What the time
         plant: 'plant-a',
         number: 'N-1007',
         article: 'Gear blank 32',
+        releasedRouting: releasedRouting('Gear blank 32'),
         quantity: 10,
         deadlineDate: '2026-11-20',
         priority: null,

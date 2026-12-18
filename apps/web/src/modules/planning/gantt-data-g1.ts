@@ -36,6 +36,7 @@ import {
   ganttPageSize,
   type HistoryEntry,
   type OrderOrigin,
+  type Routing,
 } from './gantt-data.ts';
 import { PlanningForbidden, PlanningRefusal } from './planning-preview.ts';
 import { type EffectivePlanningRules, ganttSettingsWith } from './planning-rules.ts';
@@ -186,6 +187,22 @@ const noRates = {
   fixedSeconds: 0,
 };
 
+/** G1 keeps rates on example orders. Resolve them before release, never on a later read. */
+function routingOf(fixture: GanttFixture, routing: GanttPagesFixture['routings'][number]): Routing {
+  return {
+    ...routing,
+    operations: routing.operations.map((step) => {
+      const known = operationRatesOf(fixture, routing.article, step.sequence);
+      return {
+        ...step,
+        rates: known?.rates ?? noRates,
+        leadTimeS: known?.leadTimeS ?? 0,
+        sendAheadQuantity: known?.sendAheadQuantity ?? 0,
+      };
+    }),
+  };
+}
+
 /**
  * A production order entered by hand (#768) as the snapshot holds it: released, with the article's
  * routing copied into its operations and one job order per operation that waits under Not placed
@@ -195,24 +212,17 @@ const noRates = {
 function enteredOrderOf(
   order: EnteredProductionOrder,
   fixture: GanttFixture,
-  pages: GanttPagesFixture,
   settings: GanttSettings,
 ): GanttOrder {
   const id = orderIdOf(order.number);
-  const routing = pages.routings.find((each) => each.article === order.article);
+  const routing = order.releasedRouting;
   const operations: GanttOperation[] = (routing?.operations ?? []).map((step) => {
-    const known = operationRatesOf(fixture, order.article, step.sequence);
     return {
+      ...step,
       id: `${order.number}.${step.sequence}`,
       displayNumber: `${order.number}.${step.sequence}`,
-      sequence: step.sequence,
-      name: step.name,
       quantity: order.quantity,
-      rates: known?.rates ?? noRates,
-      leadTimeS: known?.leadTimeS ?? 0,
-      sendAheadQuantity: known?.sendAheadQuantity ?? 0,
       isLocked: false,
-      allowedEquipment: step.allowedEquipment,
     };
   });
   const time =
@@ -327,7 +337,7 @@ function pagesOf(fixture: GanttFixture, pages: GanttPagesFixture) {
           productionOrderId: orderIdOf(line.productionOrder),
         }),
     })),
-    routings: pages.routings,
+    routings: pages.routings.map((routing) => routingOf(fixture, routing)),
     history,
     moduleFields: pages.moduleFields,
   };
@@ -426,7 +436,7 @@ export function g1Snapshot(
       ...fixture.productionOrders.map((order) =>
         orderOf(order, windowsOf, pages, deadlineOf(order)),
       ),
-      ...entered.productionOrders.map((order) => enteredOrderOf(order, fixture, pages, settings)),
+      ...entered.productionOrders.map((order) => enteredOrderOf(order, fixture, settings)),
     ],
     ...withEnteredLines(pagesOf(fixture, pages), fixture, entered),
     stock: stockOf(inventory),
