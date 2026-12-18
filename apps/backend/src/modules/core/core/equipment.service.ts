@@ -65,6 +65,7 @@ export const equipmentService = masterDataService(equipment, {
   list: equipmentList,
   access: masterDataAccess,
   columns: {
+    calendarId: 'calendar_id',
     groupId: 'equipment_group_id',
     isPlannable: 'is_plannable',
     isOee: 'is_oee',

@@ -155,6 +155,21 @@ export async function writeVersion(
     })),
   );
   if (breaks.length) await tx.insertInto('core.calendar_break').values(breaks).execute();
+  await publishChange({ tx, publish }, plantId, calendarId, {
+    all: true,
+    fromLocal: previous && previous < effectiveFrom ? previous : effectiveFrom,
+  });
+  const version = (await readCalendars(tx, id))[0]?.versions[0];
+  if (!version) throw new Error('Missing calendar version');
+  return version;
+}
+
+export async function publishChange(
+  { tx, publish }: Write,
+  plantId: string,
+  calendarId: string,
+  range: { all: true; fromLocal: string } | { all: false; equipmentIds: string[]; fromLocal: null },
+) {
   const { calendar_revision } = await tx
     .updateTable('core.plant')
     .set((eb) => ({ calendar_revision: eb('calendar_revision', '+', 1) }))
@@ -166,12 +181,8 @@ export async function writeVersion(
     { id: calendarId, version: calendar_revision, scopeId: plantId },
     {
       plantId,
-      all: true,
-      fromLocal: previous && previous < effectiveFrom ? previous : effectiveFrom,
+      ...range,
       toLocal: null,
     },
   );
-  const version = (await readCalendars(tx, id))[0]?.versions[0];
-  if (!version) throw new Error('Missing calendar version');
-  return version;
 }

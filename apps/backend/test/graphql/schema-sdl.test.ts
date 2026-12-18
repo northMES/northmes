@@ -93,6 +93,7 @@ describe('schemaSdl', () => {
       'coreRevokeIntegrationToken',
       'coreSaveDashboardTab',
       'coreSetArticlePlants',
+      'coreSetEquipmentCalendar',
       'coreUnblockUser',
       'coreUpdateArticle',
       'coreUpdateArticleGroup',

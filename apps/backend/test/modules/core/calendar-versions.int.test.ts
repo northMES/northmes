@@ -77,36 +77,57 @@ describe('E06-S09 calendar versions', () => {
   });
 
   it('uses the plant default unless the machine names another calendar of the same plant', async () => {
-    const {client} = await place();
+    const { client } = await place();
     const other = await place();
-    const foreign = await other.client.send<{coreCreateCalendarVersion:{calendarId:string}}>(create,{input:{...setup,id:randomUUID()}});
-    const first = await client.send(create,{input:{...setup,id:randomUUID()}});
+    const foreign = await other.client.send<{ coreCreateCalendarVersion: { calendarId: string } }>(
+      create,
+      { input: { ...setup, id: randomUUID() } },
+    );
+    const first = await client.send(create, { input: { ...setup, id: randomUUID() } });
     expect(first.errors).toBeUndefined();
-    const special = await client.send<{coreCreateCalendarVersion:{calendarId:string}}>(create,{input:{...pattern,id:randomUUID(),calendarName:'Night'}});
+    const special = await client.send<{ coreCreateCalendarVersion: { calendarId: string } }>(
+      create,
+      { input: { ...pattern, id: randomUUID(), calendarName: 'Night' } },
+    );
     const calendarId = special.data?.coreCreateCalendarVersion.calendarId;
     expect(calendarId).toBeTruthy();
     const groupId = randomUUID();
-    const group = await client.send(`mutation($input: CoreCreateEquipmentGroupInput!) {
+    const group = await client.send(
+      `mutation($input: CoreCreateEquipmentGroupInput!) {
       coreCreateEquipmentGroup(input:$input) { id }
-    }`, {input:{id:groupId, name:'Mills',code:'M',scope:'plant'}});
+    }`,
+      { input: { id: groupId, name: 'Mills', code: 'M', scope: 'plant' } },
+    );
     expect(group.errors).toBeUndefined();
     const id = randomUUID();
-    const machine = await client.send(`mutation($input: CoreCreateEquipmentInput!) {
+    const machine = await client.send(
+      `mutation($input: CoreCreateEquipmentInput!) {
       coreCreateEquipment(input:$input) { calendarId }
-    }`, {input:{id, name:'Mill',code:'M1',groupId}});
-    expect(machine.data).toEqual({coreCreateEquipment:{calendarId:null}});
+    }`,
+      { input: { id, name: 'Mill', code: 'M1', groupId } },
+    );
+    expect(machine.data).toEqual({ coreCreateEquipment: { calendarId: null } });
     const assign = `mutation($input: CoreSetEquipmentCalendarInput!) {
       coreSetEquipmentCalendar(input:$input) { id calendarId version }
     }`;
-    const refused = await client.send(assign,{input:{id,expectedVersion:1,calendarId:foreign.data?.coreCreateCalendarVersion.calendarId}});
-    expect(refused.errors?.[0]?.extensions).toMatchObject({code:'NOT_FOUND'});
-    const assigned = await client.send(assign,{input:{id,expectedVersion:1,calendarId}});
-    expect(assigned.data).toEqual({coreSetEquipmentCalendar:{id,calendarId,version:2}});
-    expect((await client.send('{coreCalendars {name isDefault revision}}')).data).toEqual({coreCalendars:[
-      {name:'Mill',isDefault:true,revision:3},{name:'Night',isDefault:false,revision:3},
-    ]});
-    const reset = await client.send(assign,{input:{id,expectedVersion:2}});
-    expect(reset.data).toEqual({coreSetEquipmentCalendar:{id,calendarId:null,version:3}});
+    const refused = await client.send(assign, {
+      input: {
+        id,
+        expectedVersion: 1,
+        calendarId: foreign.data?.coreCreateCalendarVersion.calendarId,
+      },
+    });
+    expect(refused.errors?.[0]?.extensions).toMatchObject({ code: 'NOT_FOUND' });
+    const assigned = await client.send(assign, { input: { id, expectedVersion: 1, calendarId } });
+    expect(assigned.data).toEqual({ coreSetEquipmentCalendar: { id, calendarId, version: 2 } });
+    expect((await client.send('{coreCalendars {name isDefault revision}}')).data).toEqual({
+      coreCalendars: [
+        { name: 'Mill', isDefault: true, revision: 3 },
+        { name: 'Night', isDefault: false, revision: 3 },
+      ],
+    });
+    const reset = await client.send(assign, { input: { id, expectedVersion: 2 } });
+    expect(reset.data).toEqual({ coreSetEquipmentCalendar: { id, calendarId: null, version: 3 } });
   });
 
   it('CAL7 freezes the version at plant midnight, including its night shift and break', async () => {

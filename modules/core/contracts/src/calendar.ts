@@ -75,14 +75,29 @@ export const updateCalendarVersion = defineCommandContract({
   fields: pattern,
 });
 
+export const setEquipmentCalendar = defineCommandContract({
+  name: 'core.setEquipmentCalendar',
+  description:
+    'Set or clear a machine calendar override. Needs core.equipment:update at its plant.',
+  target: 'existing',
+  permission: 'core.equipment:update',
+  fields: z.object({
+    calendarId: z
+      .uuid()
+      .optional()
+      .describe('Calendar of this plant. Omit to use the plant default.'),
+  }),
+});
+
 export const calendarChanged = defineEventContract({
   name: 'core.calendar.availability_changed',
   entity: 'core.calendar',
   version: 1,
   data: z.object({
     plantId: z.uuid(),
-    all: z.literal(true),
-    fromLocal: z.iso.date(),
+    all: z.boolean(),
+    equipmentIds: z.array(z.uuid()).optional(),
+    fromLocal: z.iso.date().nullable(),
     toLocal: z.null(),
   }),
 });

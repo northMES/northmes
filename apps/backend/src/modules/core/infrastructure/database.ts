@@ -266,7 +266,11 @@ export interface CoreDatabase {
     cycle_weeks: number;
     week_rule: 'anchored' | 'isoParity';
   };
-  'core.calendar_shift': CalendarSpan & { iso_weekday: number; week_index: number; label: string | null };
+  'core.calendar_shift': CalendarSpan & {
+    iso_weekday: number;
+    week_index: number;
+    label: string | null;
+  };
   'core.calendar_break': CalendarSpan & { shift_id: string };
   'core.article': ArticleTable;
   'core.article_plant': ArticlePlantTable;

@@ -42,6 +42,7 @@ export {
   calendarChanged,
   calendarWeeks,
   createCalendarVersion,
+  setEquipmentCalendar,
   updateCalendarVersion,
 } from './calendar.ts';
 export { customer, customerList } from './customer-queries.ts';

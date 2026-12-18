@@ -65,13 +65,39 @@ query Rules {
     companyVersion
     plantVersion
     rules { key value source companyValue }
+
+## Plant calendars
+
+With the plant header set, query `coreCalendars { id name isDefault timeZone productionDayStart revision versions { id version effectiveFrom cycleAnchor weekRule weeksJson frozen } }`. The first calendar is the plant default. A plant without a calendar returns an empty list.
+
+Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. For example, these variables set up a Saturday night shift with a break across midnight:
+
+```json
+{
+  "input": {
+    "id": "019c2253-7d00-7000-8000-000000000001",
+    "calendarName": "Mill",
+    "timeZone": "Europe/Stockholm",
+    "productionDayStart": "06:00",
+    "effectiveFrom": "2027-08-16",
+    "weeksJson": "[[{\"isoWeekday\":6,\"start\":\"22:00\",\"end\":\"06:00\",\"breaks\":[{\"start\":\"23:50\",\"end\":\"00:10\"}]}]]"
   }
 }
 ```
 
+<<<<<<< HEAD
 Call `planningSaveSettings` with `company: false` and the `plantVersion` as `version` to change the plant. For company rules, use `company: true` and the `companyVersion`. This needs `planning.settings:manage` at the company. Include a `reason` and a JSON string in `changes`, for example `{"frozenHours":0,"deadlineRule":null}`. Zero sets the window to zero hours. Null removes the override so the plant inherits the deadline rule again. Omitted keys keep their values. If the version conflicts, read the rules again before editing.
 
 A plant that selects `planningFactorSource: "factor"` can inherit the company's `planningFactor`. Before clearing that company value, give each dependent plant its own factor or choose a different divisor there. The command refuses to remove a factor while a plant still needs it.
+=======
+Generate a new version id for each create. The first write fixes the plant time zone and production day start. Choose a start that occurs exactly once each day for the next ten years. For later versions, supply `calendarId`, omit both calendar fields to use the default, or supply `calendarName` to create another calendar.
+
+`weeksJson` contains one array per week. Monday is day 1. The cycle starts on the Monday of the effective week. For ISO week parity, set `weekRule` to `isoParity` and supply two weeks, odd then even. A shift uses the version in effect on its start date, even if a new version starts during the shift.
+
+If `errorCode` is `core.calendar_confirmation_required`, confirm the non-Monday start with the user and retry with `confirmed: true`. To replace a future pattern, send `coreUpdateCalendarVersion` with `id`, `expectedVersion`, `effectiveFrom`, `weeksJson` and the week rule. At local midnight on the effective date the version freezes. Make corrections in a new future version.
+
+`Equipment.calendarId` is null when the machine uses the plant default. To override it, send `coreSetEquipmentCalendar` with the machine's `id`, `expectedVersion` and a `calendarId` from the same plant. Omit `calendarId` to restore the default. This needs `core.equipment:update` at the machine's plant.
+>>>>>>> 340e21fc (feat(core): assign machine calendars and expose the plant default through GraphQL)
 
 ## Lists and paging
 
