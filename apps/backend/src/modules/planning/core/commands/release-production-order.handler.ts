@@ -6,6 +6,7 @@ import { DomainError } from '@northmes/sdk/errors';
 import type { Selectable, Transaction } from 'kysely';
 import type { z } from 'zod';
 import { routingForRelease } from '../../../core/public-api.ts';
+import { advancePlanRevision } from '../plan-revision.ts';
 import type { PlanningDatabase, ProductionOrderTable } from '../../infrastructure/database.ts';
 import { type ProductionOrderRecord, recordColumns } from '../production-order.service.ts';
 import { releasePayload } from './release-payload.ts';
@@ -62,16 +63,7 @@ export const releaseProductionOrderHandler = {
       });
     }
     const plant = order.scope_id;
-    // The upsert locks the plant revision until the order and all of its jobs commit.
-    await tx
-      .insertInto('planning.plant_plan_state')
-      .values({ scope_id: plant, revision: '1' })
-      .onConflict((c) =>
-        c
-          .column('scope_id')
-          .doUpdateSet((eb) => ({ revision: eb('planning.plant_plan_state.revision', '+', '1') })),
-      )
-      .execute();
+    await advancePlanRevision(tx, plant);
     const routing = await routingForRelease(tx, plant, order.article_id);
     if (!routing.length)
       throw new DomainError({
