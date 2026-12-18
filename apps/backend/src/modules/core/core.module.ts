@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { AccessApiModule } from './api/access/access-api.module.ts';
 import { ArticleModule } from './api/article/article.module.ts';
 import { ArticleGroupModule } from './api/article-group/article-group.module.ts';
+import { CalendarModule } from './api/calendar/calendar.module.ts';
 import { CompanyModule } from './api/company/company.module.ts';
 import { CustomerModule } from './api/customer/customer.module.ts';
 import { DashboardModule } from './api/dashboard/dashboard.module.ts';
@@ -27,6 +28,7 @@ import { AdministrationServiceModule } from './core/administration-service.modul
     AdministrationServiceModule,
     ArticleModule,
     ArticleGroupModule,
+    CalendarModule,
     CompanyModule,
     CustomerModule,
     DashboardModule,

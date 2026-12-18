@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 // The contracts of the core module (ADR 0012, ADR 0017, ADR 0062): plain data that the server, web
 // forms, validators and plugins read without Nest or React.
+
 export {
   archiveArticle,
   articleClassification,
@@ -36,6 +37,13 @@ export {
   getArticleGroup,
 } from './article-group-queries.ts';
 export { article, articleList, findArticles, getArticle } from './article-queries.ts';
+export {
+  type CalendarShift,
+  calendarChanged,
+  calendarWeeks,
+  createCalendarVersion,
+  updateCalendarVersion,
+} from './calendar.ts';
 export { customer, customerList } from './customer-queries.ts';
 export {
   type DashboardWidget,
