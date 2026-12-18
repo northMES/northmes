@@ -19,7 +19,7 @@ import {
   noEnteredOrders,
   suppliesOf,
 } from './entered-orders.ts';
-import { analyzeGantt, placementWithSegments, workingCalendarOf } from './gantt-analysis.ts';
+import { analyzeGantt, placementWithSegments } from './gantt-analysis.ts';
 import {
   type CustomerOrderLine,
   type GanttDataSource,
@@ -40,6 +40,7 @@ import {
 import { PlanningForbidden, PlanningRefusal } from './planning-preview.ts';
 import { type EffectivePlanningRules, ganttSettingsWith } from './planning-rules.ts';
 import { compareOrders } from './screens/gantt/gantt-rows.ts';
+import { workingCalendarOf } from './timeline/availability-shading.ts';
 
 /** An ISO instant as epoch milliseconds: the one place a snapshot's instants are parsed. */
 function ms(instant: string): number {

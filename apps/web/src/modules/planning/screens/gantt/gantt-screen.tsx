@@ -62,8 +62,8 @@ import {
   materialShortages as materialShortageList,
 } from '../../material-projection.ts';
 import { usePlanningDraft } from '../../planning-draft.tsx';
-import { closedWindows } from '../../timeline/availability-shading.ts';
-import { type ClosedWindow, spanLabel, type TimeRange } from '../../timeline/time-scale.ts';
+import { axisGaps, rowShading } from '../../timeline/availability-shading.ts';
+import { spanLabel, type TimeRange } from '../../timeline/time-scale.ts';
 import { useTimeBuffer } from '../../timeline/use-time-buffer.ts';
 import { useTimeChunks } from '../../timeline/use-time-chunks.ts';
 import { useTimelineZoom } from '../../timeline/use-timeline-zoom.ts';
@@ -263,8 +263,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     },
     [gridRef, treeScrollRef],
   );
-  // Hide closed time compresses the plant calendar's closed windows; the calendar is kept while a
-  // load answers the same one, so a load never rebuilds the buffer.
+  // Keep the shared axis stable across loads that return the same calendar and deviations.
   const calendar = useStableCalendar(frame?.calendar);
   const zoomPlant = useMemo<ZoomPlant>(
     () => ({
@@ -272,7 +271,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
       productionDayStart,
       ...(options.hideClosed &&
         calendar !== undefined && {
-          closedOf: (around: TimeRange) => closedWindows(calendar, timeZone, around),
+          closedOf: (around: TimeRange) => axisGaps(calendar, timeZone, around),
         }),
     }),
     [timeZone, productionDayStart, options.hideClosed, calendar],
@@ -392,18 +391,13 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     [allRows, query],
   );
 
-  const plantClosed = useMemo(
+  const closedWindowsOf = useMemo(
     () =>
-      snapshot === undefined || range === undefined
-        ? []
-        : closedWindows(snapshot.calendar, timeZone, range),
-    [snapshot, timeZone, range],
+      calendar === undefined || range === undefined
+        ? undefined
+        : rowShading(calendar, timeZone, range),
+    [calendar, timeZone, range],
   );
-  const closedByCalendar = useMemo(() => {
-    const byName = new Map<string, readonly ClosedWindow[]>();
-    if (snapshot !== undefined) byName.set(snapshot.calendar.name, plantClosed);
-    return byName;
-  }, [snapshot, plantClosed]);
   // The time area is the buffer at its natural width, and scrolls sideways inside the grid under
   // the sticky tree pane.
   const scale = buffer.scale;
@@ -730,17 +724,15 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
   }, [committed, draft, materialShortages]);
   const boardFields = useBoardFields(plant);
   const view = useMemo<GanttViewContext | undefined>(() => {
-    if (snapshot === undefined || scale === undefined) return undefined;
+    if (snapshot === undefined || scale === undefined || closedWindowsOf === undefined)
+      return undefined;
     const equipment = new Map(snapshot.equipment.map((machine) => [machine.code, machine]));
     const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return {
       snapshot,
       scale,
-      closedWindows: plantClosed,
-      closedWindowsOf: (code) => {
-        const machine = code === undefined ? undefined : equipment.get(code);
-        return closedByCalendar.get(machine?.calendar ?? '') ?? plantClosed;
-      },
+      closedWindows: closedWindowsOf(),
+      closedWindowsOf,
       timeZone,
       zoneLabel: browserZone !== timeZone,
       hideClosed: options.hideClosed,
@@ -764,8 +756,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     materialShortages,
     materialShortOrderIds,
     scale,
-    plantClosed,
-    closedByCalendar,
+    closedWindowsOf,
     timeZone,
     options.hideClosed,
     search.order,
