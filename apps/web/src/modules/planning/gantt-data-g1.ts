@@ -2,17 +2,16 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import {
   availabilityOf,
+  deadlineMs as deadlineMsOf,
   type GanttFixture,
   type GanttInventoryFixture,
   type GanttPagesFixture,
   g1,
   g1Inventory,
   g1Pages,
-  resolveWallClock,
   runSecondsFor,
   setupSeconds,
 } from '@northmes/planning-domain';
-import { Temporal } from 'temporal-polyfill';
 import {
   type EnteredOrders,
   type EnteredProductionOrder,
@@ -116,22 +115,6 @@ function originOf(order: FixtureOrder, pages: GanttPagesFixture): OrderOrigin | 
   };
 }
 
-/**
- * An order's deadline instant: its own time when the source gave one, else the plant's deadline
- * rule on its date (ADR 0027): 00:00 plant time at the start of the day, or the end of the shift.
- */
-function deadlineMsOf(order: FixtureOrder, settings: GanttSettings, timeZone: string): number {
-  const time =
-    order.deadlineTime ??
-    (settings.deadlineRule === 'startOfDay' ? '00:00' : settings.shiftEndForDeadline);
-  // ADR 0024's clamp rule: a time in the spring gap is the first instant after it.
-  return resolveWallClock(
-    timeZone,
-    Temporal.PlainDate.from(order.deadlineDate),
-    Temporal.PlainTime.from(time),
-  );
-}
-
 function orderOf(
   order: FixtureOrder,
   windowsOf: (equipment: string) => ReturnType<typeof availabilityOf>,
@@ -226,20 +209,13 @@ function enteredOrderOf(
       isLocked: false,
     });
   }
-  const time =
-    order.deadlineTime ??
-    (settings.deadlineRule === 'startOfDay' ? '00:00' : settings.shiftEndForDeadline);
   return {
     id,
     number: order.number,
     article: order.article,
     quantity: order.quantity,
     deadlineDate: order.deadlineDate,
-    deadlineMs: resolveWallClock(
-      fixture.plant.timeZone,
-      Temporal.PlainDate.from(order.deadlineDate),
-      Temporal.PlainTime.from(time),
-    ),
+    deadlineMs: deadlineMsOf(order, settings, fixture.plant.timeZone),
     priority: order.priority,
     color: order.color,
     status: 'released',
