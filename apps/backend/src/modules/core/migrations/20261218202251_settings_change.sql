@@ -43,6 +43,7 @@ create table core.settings_change (
   module_id text not null,
   version integer not null check (version > 0),
   overrides jsonb not null check (jsonb_typeof(overrides) = 'object'),
+  requires_company_keys text[] not null default '{}',
   actor_id uuid not null,
   reason text not null check (length(btrim(reason)) between 1 and 500),
   changed_at timestamptz not null default statement_timestamp(),
@@ -51,14 +52,38 @@ create table core.settings_change (
 );
 create trigger bump_config before insert on core.settings_change
   for each statement execute function core.bump_config_revision();
+-- The statement trigger already holds the revision lock. Check the latest
+-- dependencies after taking it, including plants outside the request. This
+-- trigger exposes neither sibling values nor the identity of a dependent plant.
 create function core.stamp_settings_revision() returns trigger
-  language plpgsql
+  language plpgsql security definer set search_path = pg_catalog
 as $$
+declare
+  company uuid;
 begin
   select revision into new.revision from core.config_revision;
+  select company_id into company from core.scope where id = new.scope_id;
+  if new.scope_id = company then
+    if exists (
+      select from (
+        select distinct on (s.scope_id) s.requires_company_keys
+          from core.settings_change s join core.plant p on p.id=s.scope_id
+         where p.company_id=company and s.module_id=new.module_id
+         order by s.scope_id, s.version desc
+      ) latest where not (new.overrides ?& latest.requires_company_keys)
+    ) then
+      raise exception 'Missing company value' using errcode='23514', constraint='settings_required_company_value';
+    end if;
+  elsif cardinality(new.requires_company_keys)>0 and not coalesce((
+    select overrides ?& new.requires_company_keys from core.settings_change
+     where scope_id=company and module_id=new.module_id order by version desc limit 1
+  ),false) then
+    raise exception 'Missing company value' using errcode='23514', constraint='settings_required_company_value';
+  end if;
   return new;
 end;
 $$;
+revoke all on function core.stamp_settings_revision() from public;
 create trigger stamp_revision before insert on core.settings_change
   for each row execute function core.stamp_settings_revision();
 

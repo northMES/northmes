@@ -109,6 +109,84 @@ describe('E07-S08 planning settings', () => {
     expect(await revision()).toBe(before + 2);
   });
 
+  it('keeps fields written by a newer version when an older version edits another rule', async () => {
+    const {
+      company,
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    const manager = await at(plant, slug);
+    const context = {
+      principal: { type: 'system' as const, id: 'fixture' },
+      scopes: [plant, company],
+      reason: 'Compatibility',
+    };
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `insert into core.settings_change(scope_id,module_id,version,actor_id,reason,overrides)
+       values ($1,'planning',1,$2,'Newer version','{"futureLimit":20}')`,
+        [company, manager.userId],
+      );
+      await tx.query(
+        `insert into core.settings_change(scope_id,module_id,version,actor_id,reason,overrides,requires_company_keys)
+       values ($1,'planning',1,$2,'Newer version','{"futureRule":{"delay":3},"frozenHours":4}','{futureLimit}')`,
+        [plant, manager.userId],
+      );
+    });
+    expect(await manager.read()).toMatchObject({ data: { planningSettings: { plantVersion: 1 } } });
+    expect(await manager.save({ frozenHours: 2 }, false, 1)).toMatchObject({
+      data: { planningSaveSettings: { plantVersion: 2 } },
+    });
+    const { rows } = await db.command(context, (tx) =>
+      tx.query('select overrides,requires_company_keys from core.settings_change where version=2'),
+    );
+    expect(rows).toEqual([
+      {
+        overrides: { futureRule: { delay: 3 }, frozenHours: 2 },
+        requires_company_keys: ['futureLimit'],
+      },
+    ]);
+  });
+
+  it('serializes a plant choosing a factor against the company removing it', async () => {
+    const {
+      company,
+      slugs: [a, b],
+    } = await givenCompany(db.ownerUrl, { plants: 2 });
+    if (!a || !b) throw new Error('Missing plants');
+    const first = await at(company, a);
+    const second = await at(company, b);
+    expect((await first.save({ planningFactor: 0.75 }, true)).errors).toBeUndefined();
+    const answers = await Promise.all([
+      first.save({ planningFactor: null }, true, 1),
+      second.save({ planningFactorSource: 'factor' }),
+    ]);
+    expect(answers.filter((answer) => answer.data)).toHaveLength(1);
+    expect(answers.find((answer) => answer.errors)?.errors?.[0]?.extensions).toMatchObject({
+      code: 'BAD_USER_INPUT',
+    });
+  });
+
+  it('lets a plant inherit the factor and refuses to remove it while another plant needs it', async () => {
+    const {
+      company,
+      slugs: [a, b],
+    } = await givenCompany(db.ownerUrl, { plants: 2 });
+    if (!a || !b) throw new Error('Missing plants');
+    const first = await at(company, a);
+    const second = await at(company, b);
+    expect((await first.save({ planningFactor: 0.75 }, true)).errors).toBeUndefined();
+    expect((await second.save({ planningFactorSource: 'factor' })).errors).toBeUndefined();
+    expect((await second.save({ planningFactor: 0.9 }, false, 1)).errors).toBeUndefined();
+    expect((await second.save({ planningFactor: null }, false, 2)).errors).toBeUndefined();
+    expect(
+      (await first.save({ planningFactor: null }, true, 1)).errors?.[0]?.extensions,
+    ).toMatchObject({ code: 'BAD_USER_INPUT' });
+    expect((await second.save({ planningFactorSource: 'none' }, false, 3)).errors).toBeUndefined();
+    expect((await first.save({ planningFactor: null }, true, 1)).errors).toBeUndefined();
+  });
+
   it('persists sparse changes, inherits per field and clears a plant override without changing a sibling', async () => {
     const {
       company,

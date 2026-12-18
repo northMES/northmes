@@ -67,6 +67,8 @@ query Rules {
 
 Call `planningSaveSettings` with `company: false` and the `plantVersion` as `version` to change the plant. For company rules, use `company: true` and the `companyVersion`. This needs `planning.settings:manage` at the company. Include a `reason` and a JSON string in `changes`, for example `{"frozenHours":0,"deadlineRule":null}`. Zero sets the window to zero hours. Null removes the override so the plant inherits the deadline rule again. Omitted keys keep their values. If the version conflicts, read the rules again before editing.
 
+A plant that selects `planningFactorSource: "factor"` can inherit the company's `planningFactor`. Before clearing that company value, give each dependent plant its own factor or choose a different divisor there. The command refuses to remove a factor while a plant still needs it.
+
 ## Lists and paging
 
 Lists such as `coreArticles`, `coreArticleGroups` and `coreUsers` are Relay connections, paged by opaque cursors.

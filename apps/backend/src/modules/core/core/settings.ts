@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { HttpStatus } from '@nestjs/common';
+import { BadRequestException, HttpStatus } from '@nestjs/common';
 import { DomainError } from '@northmes/sdk/errors';
 import type { Transaction } from 'kysely';
 
@@ -8,6 +8,7 @@ interface Change {
   module_id: string;
   scope_id: string;
   overrides: object;
+  requires_company_keys: string[];
   actor_id: string;
   reason: string;
   version: number;
@@ -24,7 +25,7 @@ export function readSettings(
   return tx
     .selectFrom('core.settings_change')
     .distinctOn('scope_id')
-    .select(['scope_id', 'version', 'overrides'])
+    .select(['scope_id', 'version', 'overrides', 'requires_company_keys'])
     .where('module_id', '=', moduleId)
     .where('scope_id', 'in', scopeIds)
     .orderBy('scope_id')
@@ -47,6 +48,17 @@ export async function appendSettings(tx: Transaction<SettingsDatabase>, change: 
     .values(change)
     .onConflict((c) => c.columns(['scope_id', 'module_id', 'version']).doNothing())
     .returning('version')
-    .executeTakeFirst();
+    .executeTakeFirst()
+    .catch((error: unknown) => {
+      if (
+        error instanceof Error &&
+        'constraint' in error &&
+        error.constraint === 'settings_required_company_value'
+      )
+        throw new BadRequestException(
+          'A plant needs a company value. Set it at the company or change the plant override first.',
+        );
+      throw error;
+    });
   if (!saved) throw staleSettings();
 }

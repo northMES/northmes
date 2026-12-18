@@ -5,7 +5,12 @@ import { planningSettings, type saveSettings } from '@northmes/planning-contract
 import type { Transaction } from 'kysely';
 import { z } from 'zod';
 import { appendSettings, type SettingsDatabase, staleSettings } from '../../../core/public-api.ts';
-import { loadSettings, settingsRecord, settingsScope } from '../settings.service.ts';
+import {
+  loadSettings,
+  settingsRecord,
+  settingsScope,
+  storedSettings,
+} from '../settings.service.ts';
 
 type Input = z.output<typeof saveSettings.input>;
 const patch = z.partialRecord(
@@ -28,10 +33,8 @@ function applyChanges(current: z.output<typeof planningSettings>, changes: strin
     if (value === null) delete merged[key];
     else merged[key] = value;
   }
-  const result = planningSettings.safeParse(merged);
+  const result = storedSettings.safeParse(merged);
   if (!result.success) throw new BadRequestException('Invalid planning rule value.');
-  if (result.data.planningFactorSource === 'factor' && result.data.planningFactor === undefined)
-    throw new BadRequestException('Set a planning factor at the scope that selects one factor.');
   return result.data;
 }
 
@@ -46,6 +49,10 @@ export const saveSettingsHandler = {
     const target = input.company ? current.company : current.plant;
     if (target.version !== input.version) throw staleSettings();
     const overrides = applyChanges(target.overrides, input.changes);
+    const inheritsFactor =
+      overrides.planningFactorSource === 'factor' && overrides.planningFactor === undefined;
+    if (inheritsFactor && (input.company || current.company.overrides.planningFactor === undefined))
+      throw new BadRequestException('Set a planning factor at the plant or its company.');
     if (JSON.stringify(overrides) === JSON.stringify(target.overrides))
       return settingsRecord(current);
     await appendSettings(tx, {
@@ -53,6 +60,10 @@ export const saveSettingsHandler = {
       scope_id: input.company ? scope.companyId : scope.plantId,
       version: target.version + 1,
       overrides,
+      requires_company_keys: [
+        ...target.requires.filter((key) => key !== 'planningFactor'),
+        ...(inheritsFactor ? ['planningFactor'] : []),
+      ],
       actor_id: scope.actorId,
       reason: input.reason,
     });

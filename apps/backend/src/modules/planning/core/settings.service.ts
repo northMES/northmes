@@ -4,6 +4,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { planningSettings, resolvePlanningSettings } from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import type { Transaction } from 'kysely';
+import { z } from 'zod';
 import { readSettings, requestScope, type SettingsDatabase } from '../../core/public-api.ts';
 
 export function settingsScope() {
@@ -12,6 +13,10 @@ export function settingsScope() {
   return { companyId, plantId, actorId: principal.userId };
 }
 
+// A rollback can encounter fields added by a newer release. Carry them through
+// edits, but expose only fields in this version's definition.
+export const storedSettings = z.looseObject(planningSettings.shape);
+
 export async function loadSettings(
   tx: Transaction<SettingsDatabase>,
   { companyId, plantId }: ReturnType<typeof settingsScope>,
@@ -19,7 +24,11 @@ export async function loadSettings(
   const rows = await readSettings(tx, 'planning', [companyId, plantId]);
   function at(id: string) {
     const row = rows.find((r) => r.scope_id === id);
-    return { version: row?.version ?? 0, overrides: planningSettings.parse(row?.overrides ?? {}) };
+    return {
+      version: row?.version ?? 0,
+      overrides: storedSettings.parse(row?.overrides ?? {}),
+      requires: row?.requires_company_keys ?? [],
+    };
   }
   return { company: at(companyId), plant: at(plantId) };
 }
