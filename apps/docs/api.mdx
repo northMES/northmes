@@ -46,6 +46,12 @@ Send-ahead quantities use the article's stock unit. An edit or import that chang
 
 Archiving a machine hides its assignments. If you add a new default while the previous default is archived, restoring the old machine brings back its rate overrides but leaves the new machine as default. Without a replacement, restoring the machine also restores its default status.
 
+## Release a production order
+
+`planningReleaseProductionOrder` copies the current routing, including its operation IDs, versions and rates. It creates one unplaced job per operation. Changing the routing later does not change those copies. A missing active routing returns `planning.production_order.routing_required` and leaves the order planned. Assign the article to the plant and add an operation before trying again.
+
+Read `routingSnapshotStatus` on the order. `pending` means it has not been released. `recorded` means it has its own operations. `missing` means the order was released without a saved routing. Check the original production records before scheduling that order. Today's routing cannot establish which steps or rates applied at release.
+
 ## Endpoint
 
 Queries and mutations go to `/graphql` on your NorthMES host, as an HTTP `POST` with a JSON body; subscriptions use a WebSocket at the same path. A request from the web app looks like this:

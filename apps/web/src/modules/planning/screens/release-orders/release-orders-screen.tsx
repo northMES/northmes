@@ -75,7 +75,20 @@ function columns(data: PlanningBoardQuery | undefined): readonly DataTableColumn
         />
       ),
     },
-    { id: 'status', header: 'Status', cell: (order) => <OrderStatus status={order.status} /> },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (order) => (
+        <>
+          <OrderStatus status={order.status} />
+          {order.routingSnapshotStatus === 'missing' && (
+            <span className="ml-2 whitespace-normal text-muted-foreground">
+              No saved operations. Check the original order records.
+            </span>
+          )}
+        </>
+      ),
+    },
     {
       id: 'actions',
       header: 'Actions',

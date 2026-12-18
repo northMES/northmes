@@ -153,6 +153,45 @@ describe('planningReleaseProductionOrder', () => {
     expect(revision.rows).toEqual([{ revision: '2' }]);
   });
 
+  it('distinguishes a historic release without a snapshot from a planned order and a new release', async () => {
+    const plant = given.plant();
+    const old = await writeOrder(plant, '6801');
+    const fresh = await writeOrder(plant, '6802');
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(`update planning.production_order set status='released' where id=$1`, [old]),
+    );
+    const client = await clientAt(plant);
+    const history = '{ planningProductionOrders { id version routingSnapshotStatus } }';
+    const missing = { id: old, version: 2, routingSnapshotStatus: 'missing' };
+    expect(await client.send(history)).toEqual({
+      status: 200,
+      data: {
+        planningProductionOrders: [
+          missing,
+          { id: fresh, version: 1, routingSnapshotStatus: 'pending' },
+        ],
+      },
+    });
+    expect(
+      await client.send(releaseMutation, { input: { id: fresh, expectedVersion: 1 } }),
+    ).toMatchObject({
+      data: { planningReleaseProductionOrder: { status: 'released' } },
+    });
+    expect(await client.send(history)).toEqual({
+      status: 200,
+      data: {
+        planningProductionOrders: [
+          missing,
+          { id: fresh, version: 2, routingSnapshotStatus: 'recorded' },
+        ],
+      },
+    });
+    const { rows } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query('select revision from planning.plant_plan_state'),
+    );
+    expect(rows).toEqual([{ revision: '1' }]);
+  });
+
   it('keeps the release rates and one unplaced job per operation after the company edits its routing', async () => {
     const plant = given.plant();
     const id = await writeOrder(plant, '6702');

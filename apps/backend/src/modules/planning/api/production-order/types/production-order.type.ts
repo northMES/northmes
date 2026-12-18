@@ -27,6 +27,11 @@ export class ProductionOrder {
   deadlineTime!: string | null;
   @Field(() => String, { description: 'Where the order stands: planned or released.' })
   status!: string;
+  @Field(() => String, {
+    description:
+      'pending before release, recorded with copied operations, missing for a release without historical operations.',
+  })
+  routingSnapshotStatus!: string;
   @Field(() => Int, {
     description:
       'Grows by one with every change to the order; planningReleaseProductionOrder sends it as expectedVersion.',

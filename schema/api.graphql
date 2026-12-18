@@ -2249,6 +2249,11 @@ type ProductionOrder {
   """
   quantity: String!
 
+  """
+  pending before release, recorded with copied operations, missing for a release without historical operations.
+  """
+  routingSnapshotStatus: String!
+
   """Where the order stands: planned or released."""
   status: String!
 
