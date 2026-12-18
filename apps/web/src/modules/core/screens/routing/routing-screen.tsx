@@ -40,6 +40,7 @@ import {
   type RoutingsSnapshot,
 } from '../../routings-data.ts';
 import { useRoutings } from '../../routings-source-context.ts';
+import { RoutingDetails } from './routing-details.tsx';
 import { RoutingDuration } from './routing-duration.tsx';
 
 const head = 'h-auto px-2 py-2 text-xs font-semibold text-muted-foreground';
@@ -51,6 +52,7 @@ const override = 'font-semibold';
 /** The operations table of a routing (RO1): every rate field, the machines and the source. */
 function OperationsTable({ routing }: { readonly routing: Routing }) {
   const { plant } = useShell();
+  const { preview } = routingPageSearch(useSearch({ strict: false }));
   return (
     <ScrollTable label={`Operations of ${routing.articleName}`}>
       <Table>
@@ -140,6 +142,7 @@ function OperationsTable({ routing }: { readonly routing: Routing }) {
                       }).href
                     }
                     aria-label={`Edit operation ${operation.sequence}`}
+                    search={preview ? { preview } : undefined}
                     className={cn(buttonVariants({ variant: 'outline' }), 'h-8 px-2.5')}
                   >
                     <Pencil aria-hidden />
@@ -177,6 +180,7 @@ function OperationSection({
 }) {
   const { plant } = useShell();
   const kept = operation.kept;
+  const { preview } = routingPageSearch(useSearch({ strict: false }));
   const value = (own: number | undefined, base: number, text: (n: number) => string) =>
     own === undefined ? (
       <span className={inherited}>{text(base)}</span>
@@ -196,6 +200,7 @@ function OperationSection({
             }).href
           }
           className={cn(buttonVariants({ variant: 'outline' }), 'h-8 px-3')}
+          search={preview ? { preview } : undefined}
         >
           <Pencil aria-hidden />
           Edit operation {operation.sequence}
@@ -384,20 +389,14 @@ function OperationSection({
   );
 }
 
-/**
- * The routing of an article under Master data (plan 07, Core master data that planning reads and
- * Planned duration; design #729, RO1 to RO8): the article's name in the h1 with its number and
- * Show stock, the operations with every rate field and their source, then each operation with its
- * machines and their overrides, its tools, its materials, whether a planner keeps NorthMES values
- * and its planned duration. One active routing per article. The preview key opens the loading,
- * no-routing, failed and no-access states on the fixture.
- */
+/** Only G1 supplies import history, tools, materials and orders for a duration preview. */
 export function RoutingScreen() {
   const { plant } = useShell();
   const { articleNumber = '' } = useParams({ strict: false });
   const search = routingPageSearch(useSearch({ strict: false }));
-  const { snapshot, error, retry } = useRoutings(search.preview);
-  const routing = snapshot?.routings.find((each) => each.articleNumber === articleNumber);
+  const { snapshot, error, retry } = useRoutings(search.preview, { articleNumber, detail: true });
+  const row = snapshot?.routings.find((each) => each.articleNumber === articleNumber);
+  const routing = row && 'operations' in row ? row : undefined;
 
   let state: PageState = { status: 'ready' };
   if (snapshot === undefined && error instanceof RoutingsForbidden) {
@@ -405,32 +404,29 @@ export function RoutingScreen() {
       status: 'empty',
       icon: Lock,
       title: 'You need the permission to read routings at this plant',
-      description: 'Ask your plant admin for a role that can read routings.',
+      description: 'Ask your plant admin for permission to read articles and routings.',
     };
   } else if (snapshot === undefined && error !== undefined) {
     state = { status: 'error', title: 'Could not load the routing', error, onRetry: retry };
   } else if (snapshot === undefined) {
     state = { status: 'loading' };
-  } else if (routing === undefined) {
+  } else if (row === undefined) {
     state = {
       status: 'empty',
       icon: Route,
       title: 'This article has no routing',
-      description: `Routings come from the ERP with the article's operations, or are created here for orders that NorthMES releases. Without a routing an order of the article cannot be released or planned. ${routingActionReason}`,
-      action: (
-        <Button variant="outline" disabled>
-          Create routing
-        </Button>
-      ),
+      description: 'No routing is available for this article at this plant.',
     };
   }
   return (
     <PageFrame
-      title={routing?.articleName ?? 'Routing'}
+      title={row?.articleName ?? 'Routing'}
       crumbs={[{ label: 'Routings', href: coreLinks.routings({ plant }).href }]}
       state={state}
       meta={
-        routing === undefined ? undefined : (
+        snapshot?.persisted ? (
+          row?.articleNumber
+        ) : routing === undefined ? undefined : (
           <span className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
             <span className="font-mono">{routing.articleNumber}</span>
             <Link
@@ -443,7 +439,8 @@ export function RoutingScreen() {
         )
       }
     >
-      {snapshot !== undefined && routing !== undefined && (
+      {snapshot?.persisted && row && snapshot.detail && <RoutingDetails {...snapshot.detail} />}
+      {snapshot !== undefined && !snapshot.persisted && routing !== undefined && (
         <>
           <p className="text-sm text-muted-foreground">
             {`Active routing, ERP routing version ${routing.erpVersion}, imported ${formatPlantDateTime(routing.importedAtMs, snapshot.plant.timeZone)}. One active routing per article.`}

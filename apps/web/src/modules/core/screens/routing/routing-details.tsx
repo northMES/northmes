@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { PageSection } from '../../../../ui/components/page-section/index.ts';
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../../../../ui/primitives/table.tsx';
+import { ScrollTable } from '../../components/scroll-table/index.ts';
+import type { MeasuredOperation, PlantRoutings } from '../../routings-data.ts';
+
+const units = {
+  SECOND: 's',
+  MINUTE: 'min',
+  HOUR: 'h',
+  PIECES_PER_HOUR: 'pcs/h',
+  PIECES_PER_MINUTE: 'pcs/min',
+};
+type Entry = MeasuredOperation['cycleTimeEntry'] | MeasuredOperation['retoolTimeEntry'];
+
+function measured(entry: Entry) {
+  return entry === null ? 'Not set' : `${entry.value} ${units[entry.unit]}`;
+}
+
+function cycle(entry: Entry, seconds: number) {
+  return entry?.unit === 'SECOND'
+    ? measured(entry)
+    : `${Number(seconds.toPrecision(8))} s (entered as ${measured(entry)})`;
+}
+
+function values(operation: MeasuredOperation) {
+  return {
+    'Cycle time': cycle(operation.cycleTimeEntry, operation.cycleTime),
+    Retool: measured(operation.retoolTimeEntry),
+    'Fixed time': measured(operation.fixedTimeEntry),
+    'Lead time': measured(operation.leadTimeEntry),
+    'OEE target':
+      operation.oeeTargetRatio === null
+        ? 'Not set'
+        : `${Number((operation.oeeTargetRatio * 100).toPrecision(10))} %`,
+    'Pieces per cycle': operation.piecesPerCycle,
+    'Cycles per piece': operation.cyclesPerPiece,
+    'Send-ahead': operation.sendAheadQuantity,
+  };
+}
+
+export function RoutingDetails({ operations, machines }: NonNullable<PlantRoutings['detail']>) {
+  if (!operations.length) return <p>No operations are available for this routing.</p>;
+  const grouped =
+    machines === 'forbidden' ? undefined : Map.groupBy(machines, (m) => m.routingOperationId);
+  return (
+    <>
+      {!grouped && <p>You need permission to read machines at this plant.</p>}
+      {operations.map((operation) => {
+        const rates = values(operation);
+        const allowed = grouped?.get(operation.id);
+        return (
+          <PageSection
+            key={operation.id}
+            title={`Operation ${operation.operationNumber} ${operation.name}`}
+          >
+            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {Object.entries(rates).map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-sm text-muted-foreground">{label}</dt>
+                  <dd className="font-mono">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            {grouped &&
+              (!allowed ? (
+                <p>No active machines assigned at this plant.</p>
+              ) : (
+                <>
+                  <h3 className="text-sm font-semibold">Allowed machines</h3>
+                  <ScrollTable label={`Allowed machines of operation ${operation.operationNumber}`}>
+                    <Table>
+                      <TableCaption className="sr-only">
+                        Allowed machines of operation {operation.operationNumber}
+                      </TableCaption>
+                      <TableHeader>
+                        <TableRow>
+                          {[
+                            'Machine',
+                            'Default',
+                            'Cycle time',
+                            'Retool',
+                            'Pieces per cycle',
+                            'Cycles per piece',
+                          ].map((label) => (
+                            <TableHead scope="col" key={label}>
+                              {label}
+                            </TableHead>
+                          ))}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {allowed.map((machine) => (
+                          <TableRow key={machine.id}>
+                            <TableCell>
+                              {machine.machineCode} {machine.machineName}
+                            </TableCell>
+                            <TableCell>{machine.isDefault ? 'Yes' : 'No'}</TableCell>
+                            <TableCell>
+                              {machine.cycleTime === null
+                                ? `Inherited: ${rates['Cycle time']}`
+                                : cycle(machine.cycleTimeEntry, machine.cycleTime)}
+                            </TableCell>
+                            <TableCell>
+                              {machine.retoolTimeEntry === null
+                                ? `Inherited: ${rates.Retool}`
+                                : measured(machine.retoolTimeEntry)}
+                            </TableCell>
+                            <TableCell>
+                              {machine.piecesPerCycle ?? `Inherited: ${operation.piecesPerCycle}`}
+                            </TableCell>
+                            <TableCell>
+                              {machine.cyclesPerPiece ?? `Inherited: ${operation.cyclesPerPiece}`}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </ScrollTable>
+                </>
+              ))}
+          </PageSection>
+        );
+      })}
+    </>
+  );
+}

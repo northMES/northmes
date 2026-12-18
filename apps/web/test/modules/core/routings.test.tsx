@@ -5,6 +5,11 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { cleanup, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipment.graphql.ts';
+import { CoreRoutingOperations } from '../../../src/modules/core/routing-operations.graphql.ts';
+import { CoreRoutings } from '../../../src/modules/core/routings.graphql.ts';
+// Load the lazy module before the first assertion's timeout starts on a cold build.
+import '../../../src/modules/core/screens.ts';
 import { viewerQuery } from './access-fixtures.ts';
 import { article, articleQuery, plant, renderCoreAt } from './core-app.tsx';
 
@@ -24,6 +29,176 @@ function withSearch(href: string, search: Record<string, string>): string {
 
 const routings = coreLinks.routings({ plant }).href;
 const bracket = coreLinks.routings.routing({ plant, articleNumber: '20-1001' }).href;
+
+describe('#68 persisted plant routings', () => {
+  const pageInfo = { hasNextPage: false, endCursor: null };
+  const articleId = 'board';
+  const row = { articleNumber: 'BOARD', articleName: 'Board', articleId, operationCount: 1 };
+  const register = {
+    request: { query: CoreRoutings, variables: { articleNumber: 'BOARD' } },
+    result: { data: { coreRoutings: { edges: [{ node: row }], pageInfo } } },
+  };
+  const operations = {
+    request: { query: CoreRoutingOperations, variables: { articleId } },
+    result: {
+      data: {
+        coreRoutingOperations: {
+          edges: [
+            {
+              node: {
+                id: 'saw',
+                operationNumber: 10,
+                name: 'Saw',
+                cycleTime: 30,
+                cycleTimeEntry: { value: 2, unit: 'PIECES_PER_MINUTE' },
+                retoolTimeEntry: { value: 1, unit: 'HOUR' },
+                fixedTimeEntry: null,
+                leadTimeEntry: null,
+                piecesPerCycle: '3',
+                cyclesPerPiece: '1',
+                oeeTargetRatio: null,
+                sendAheadQuantity: '2',
+              },
+            },
+          ],
+          pageInfo,
+        },
+      },
+    },
+  };
+  const equipment = { query: CoreRoutingEquipment, variables: { articleId } };
+  const board = coreLinks.routings.routing({ plant, articleNumber: 'BOARD' }).href;
+  it('#68 keeps the G1 register and its routing links in explicit preview mode', async () => {
+    renderCoreAt(withSearch(routings, { preview: 'g1' }), [], { routingsSource: null });
+    const link = await screen.findByRole('link', { name: '20-1001' });
+    expect(link.getAttribute('href')).toBe(withSearch(bracket, { preview: 'g1' }));
+  });
+  it('#68 identifies the read-only page when a user opens an old edit link', async () => {
+    renderCoreAt(
+      coreLinks.routings.routing.editOperation({ plant, articleNumber: 'BOARD', sequence: '10' })
+        .href,
+      [register],
+      { routingsSource: null },
+    );
+    await screen.findByRole('heading', { name: 'Routing operations are read-only here' });
+    expect(screen.getByRole('link', { name: 'Back to the routing' }).getAttribute('href')).toBe(
+      board,
+    );
+  });
+  it('#68 requires article and routing access even on a direct link', async () => {
+    renderCoreAt(
+      board,
+      [
+        {
+          request: register.request,
+          result: { errors: [{ message: 'Forbidden', extensions: { code: 'FORBIDDEN' } }] },
+        },
+      ],
+      { routingsSource: null },
+    );
+    await screen.findByText('Ask your plant admin for permission to read articles and routings.');
+    expect(screen.queryByText('This article has no routing')).toBeNull();
+  });
+  it('#68 shows the article count without requesting operations or equipment', async () => {
+    const item = article('BOARD', 'Board');
+    renderCoreAt(
+      coreLinks.articles.article({ plant, articleId: item.id }).href,
+      [articleQuery(item), viewerQuery(['core.article:read', 'core.routing:read']), register],
+      { routingsSource: null },
+    );
+    const section = await screen.findByRole('region', { name: 'Routing' });
+    await within(section).findByText('1 operation.');
+    expect(within(section).getByRole('link').getAttribute('href')).toBe(board);
+  });
+  it('#68 never substitutes the fixture when the plant has no routings', async () => {
+    renderCoreAt(
+      routings,
+      [
+        {
+          request: { query: CoreRoutings },
+          result: { data: { coreRoutings: { edges: [], pageInfo } } },
+        },
+      ],
+      { routingsSource: null },
+    );
+    await screen.findByRole('heading', { name: 'No routings yet' });
+    expect(screen.queryByText('Bracket L')).toBeNull();
+  });
+  it('#68 pages the register and opens persisted rates with a zero machine override', async () => {
+    renderCoreAt(
+      routings,
+      [
+        {
+          request: { query: CoreRoutings },
+          result: {
+            data: {
+              coreRoutings: {
+                edges: [{ node: { ...row, articleNumber: 'AXLE', articleName: 'Axle' } }],
+                pageInfo: { hasNextPage: true, endCursor: 'next' },
+              },
+            },
+          },
+        },
+        { request: { query: CoreRoutings, variables: { after: 'next' } }, result: register.result },
+        register,
+        operations,
+        {
+          request: equipment,
+          result: {
+            data: {
+              coreRoutingEquipment: {
+                edges: [
+                  {
+                    node: {
+                      id: 'local',
+                      routingOperationId: 'saw',
+                      machineCode: 'S1',
+                      machineName: 'Saw 1',
+                      isDefault: true,
+                      cycleTime: null,
+                      cycleTimeEntry: null,
+                      retoolTimeEntry: { value: 0, unit: 'SECOND' },
+                      piecesPerCycle: null,
+                      cyclesPerPiece: '2',
+                    },
+                  },
+                ],
+                pageInfo,
+              },
+            },
+          },
+        },
+      ],
+      { routingsSource: null },
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'BOARD' }));
+    await screen.findByRole('heading', { name: 'Operation 10 Saw' });
+    expect(screen.getByText('30 s (entered as 2 pcs/min)')).toBeTruthy();
+    expect(screen.getAllByText('Not set')).toHaveLength(3);
+    expect(bodyRows(screen.getByRole('table'))).toEqual([
+      ['S1 Saw 1', 'Yes', 'Inherited: 30 s (entered as 2 pcs/min)', '0 s', 'Inherited: 3', '2'],
+    ]);
+    expect(screen.queryByText(/ERP/)).toBeNull();
+  });
+  it('#68 keeps the operation visible when the plant denies machine access', async () => {
+    renderCoreAt(
+      board,
+      [
+        register,
+        operations,
+        {
+          request: equipment,
+          result: { errors: [{ message: 'Forbidden', extensions: { code: 'FORBIDDEN' } }] },
+        },
+      ],
+      { routingsSource: null },
+    );
+    await screen.findByRole('heading', { name: 'Operation 10 Saw' });
+    expect(screen.getByText('You need permission to read machines at this plant.')).toBeTruthy();
+    expect(screen.queryByText(/No active machines/)).toBeNull();
+  });
+});
 
 describe('the routings register (design #729)', () => {
   it('#729 lists the routing of each article with its operations, version and kept operations', async () => {

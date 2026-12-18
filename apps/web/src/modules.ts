@@ -98,7 +98,7 @@ export const shellModules: readonly ShellModule[] = [
     links: [
       // The dashboard, the plant's landing page (ADR 0078, design shell-454).
       { label: 'Dashboard', icon: 'LayoutDashboard', link: coreLinks.dashboard },
-      // Master data holds the registers as they are built (D2 PL5). Routings, tools and customers
+      // Master data holds the registers as they are built (D2 PL5). Tools and customers
       // read the fixture G1 until they have their API (designs #728 and #729).
       {
         label: 'Master data',

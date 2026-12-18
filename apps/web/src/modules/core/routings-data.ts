@@ -1,10 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-// The seam between the routing pages (design #729) and their data: a source answers the plant's
-// routings, each operation with its rates, the machines it allows with their overrides, its tools
-// and materials, and whether a planner keeps NorthMES values. The pages never know which source
-// they have. The first source is the fixture G1 with the pages, inventory and master data fixtures
-// beside it; core's routing API replaces it.
+import type { CoreRoutingEquipmentQuery } from './routing-equipment.graphql.ts';
+import type { CoreRoutingOperationsQuery } from './routing-operations.graphql.ts';
+import type { CoreRoutingsQuery } from './routings.graphql.ts';
+
+export type RoutingRow = CoreRoutingsQuery['coreRoutings']['edges'][number]['node'];
+export type MeasuredOperation =
+  CoreRoutingOperationsQuery['coreRoutingOperations']['edges'][number]['node'];
+export type Assignment = CoreRoutingEquipmentQuery['coreRoutingEquipment']['edges'][number]['node'];
+
+/** The register and article panel need only summaries. Only the detail page loads rates. */
+export interface PlantRoutings {
+  readonly persisted: true;
+  readonly plant: { readonly slug: string };
+  readonly routings: readonly RoutingRow[];
+  readonly next?: string;
+  readonly detail?: {
+    readonly operations: readonly MeasuredOperation[];
+    readonly machines: readonly Assignment[] | 'forbidden';
+  };
+}
 
 /** Who set a value: the ERP through the connector, the import on its own, or NorthMES. */
 export type MasterDataSource = 'erp' | 'import' | 'northmes';
@@ -79,6 +94,7 @@ export interface Routing {
 }
 
 export interface RoutingsSnapshot {
+  readonly persisted?: false;
   /** The id of the fixture a mock source answers with; a server source sets none. */
   readonly fixture?: string;
   readonly plant: { readonly slug: string; readonly name: string; readonly timeZone: string };
@@ -88,10 +104,15 @@ export interface RoutingsSnapshot {
 }
 
 /** A page state the product owner can open on mock data (design #729, RO5 to RO8). */
-export type RoutingsPreview = 'loading' | 'empty' | 'error' | 'forbidden';
+export type RoutingsPreview = 'g1' | 'loading' | 'empty' | 'error' | 'forbidden';
 
 export interface RoutingsSource {
-  readonly load: (input: { readonly preview?: RoutingsPreview }) => Promise<RoutingsSnapshot>;
+  readonly load: (input: {
+    readonly preview?: RoutingsPreview;
+    readonly articleNumber?: string;
+    readonly detail?: boolean;
+    readonly after?: string;
+  }) => Promise<RoutingsSnapshot | PlantRoutings>;
 }
 
 /** The refusal a source answers a forbidden preview with, as the API's FORBIDDEN would arrive. */

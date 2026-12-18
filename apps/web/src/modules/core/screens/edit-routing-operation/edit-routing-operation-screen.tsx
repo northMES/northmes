@@ -49,8 +49,10 @@ export function EditRoutingOperationScreen() {
   const { plant } = useShell();
   const { articleNumber = '', sequence = '' } = useParams({ strict: false });
   const search = routingPageSearch(useSearch({ strict: false }));
-  const { snapshot, error, retry } = useRoutings(search.preview);
-  const routing = snapshot?.routings.find((each) => each.articleNumber === articleNumber);
+  const { snapshot, error, retry } = useRoutings(search.preview, { articleNumber });
+  const routing = snapshot?.persisted
+    ? undefined
+    : snapshot?.routings.find((each) => each.articleNumber === articleNumber);
   const operation = routing?.operations.find((each) => String(each.sequence) === sequence);
   const back = coreLinks.routings.routing({ plant, articleNumber }).href;
 
@@ -69,8 +71,11 @@ export function EditRoutingOperationScreen() {
   } else if (operation === undefined) {
     state = {
       status: 'empty',
-      title: 'This operation does not exist or you cannot see it',
-      description: 'The link may be out of date, or the routing changed with the last import.',
+      title:
+        snapshot.persisted && snapshot.routings.length
+          ? 'Routing operations are read-only here'
+          : 'This operation does not exist or you cannot see it',
+      description: 'Open the routing to see its current operations.',
       action: (
         <Link to={back} className={buttonVariants({ variant: 'outline' })}>
           Back to the routing

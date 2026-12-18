@@ -19,12 +19,12 @@ test.describe('the routing pages', () => {
     signIn,
     checkA11y,
   }) => {
-    await signIn(coreLinks.routings({ plant }).href);
+    await signIn(withSearch(coreLinks.routings({ plant }).href, { preview: 'g1' }));
     await expect(page.getByRole('table', { name: 'Routings' })).toBeVisible();
     await checkA11y('the routings list');
 
     const bracket = coreLinks.routings.routing({ plant, articleNumber: '20-1001' }).href;
-    await page.goto(bracket);
+    await page.goto(withSearch(bracket, { preview: 'g1' }));
     await expect(page.getByRole('heading', { level: 1, name: 'Bracket L' })).toBeVisible();
     await expect(
       page.getByRole('group', { name: 'Planned duration of operation 20' }),
@@ -33,7 +33,7 @@ test.describe('the routing pages', () => {
 
     // At 320 px the wide tables scroll sideways in their own focusable regions.
     await page.setViewportSize({ width: 320, height: 900 });
-    await page.goto(bracket);
+    await page.goto(withSearch(bracket, { preview: 'g1' }));
     await expect(
       page.getByRole('region', { name: 'Allowed machines of operation 20, scrolls sideways' }),
     ).toBeVisible();
@@ -41,8 +41,14 @@ test.describe('the routing pages', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto(
-      coreLinks.routings.routing.editOperation({ plant, articleNumber: '20-1001', sequence: '20' })
-        .href,
+      withSearch(
+        coreLinks.routings.routing.editOperation({
+          plant,
+          articleNumber: '20-1001',
+          sequence: '20',
+        }).href,
+        { preview: 'g1' },
+      ),
     );
     await expect(
       page.getByRole('heading', { level: 1, name: 'Edit operation 20 Mill' }),
