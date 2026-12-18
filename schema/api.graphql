@@ -2043,6 +2043,14 @@ type Mutation {
   ): Article!
 
   """
+  Create a stock order for an assigned article with a routing. Needs planning.productionOrder:create, planning.productionOrder:read and core.article:read.
+  """
+  planningCreateProductionOrder(
+    """The input of the command planning.createProductionOrder."""
+    input: PlanningCreateProductionOrderInput!
+  ): ProductionOrder!
+
+  """
   Releases a planned production order. Needs planning.productionOrder:release; command validators of other modules and plugins may veto it.
   """
   planningReleaseProductionOrder(
@@ -2229,6 +2237,29 @@ type PermissionResource {
 
   """The resource, <module>.<entity>."""
   resource: String!
+}
+
+"""The input of planningCreateProductionOrder."""
+input PlanningCreateProductionOrderInput {
+  """Article to produce at this plant."""
+  articleId: ID!
+
+  """Plant date as YYYY-MM-DD."""
+  deadlineDate: String!
+
+  """Plant time as HH:MM. Omit to use the plant deadline rule."""
+  deadlineTime: String
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Plant order number. Omit for a number based on the order ID."""
+  number: String
+
+  """Positive quantity in stock units, as decimal text."""
+  quantity: String!
 }
 
 """The rule for production order deadlines without an explicit time."""

@@ -170,6 +170,7 @@ describe('the roles of a company and the permission catalog', () => {
         {
           resource: 'planning.productionOrder',
           permissions: [
+            { key: 'planning.productionOrder:create', action: 'create', installed: true },
             { key: 'planning.productionOrder:read', action: 'read', installed: true },
             { key: 'planning.productionOrder:release', action: 'release', installed: true },
             { key: 'planning.productionOrder:update', action: 'update', installed: true },

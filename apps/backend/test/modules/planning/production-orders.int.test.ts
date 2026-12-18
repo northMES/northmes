@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { randomUUID } from 'node:crypto';
 import {
   givenArticle,
   givenCompany,
@@ -85,6 +86,89 @@ describe('planningProductionOrders', () => {
       ),
     );
   }
+
+  it('creates a stock order once after routing setup and releases it without machine setup', async () => {
+    const plant = given.plant();
+    const articleId = await writeArticle(plant, 'STK-42', 'Plate');
+    const client = await clientAt(plant);
+    const create = `mutation ($input:PlanningCreateProductionOrderInput!) {
+      planningCreateProductionOrder(input:$input){id number quantity deadlineDate deadlineTime version routingSnapshotStatus}
+    }`;
+    const input = { id: randomUUID(), articleId, quantity: '2.500001', deadlineDate: '2028-02-29' };
+    const send = (changes: object = {}) => client.send(create, { input: { ...input, ...changes } });
+    expect(await send()).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.production_order.routing_required' } }],
+    });
+    expect(await client.send('{planningProductionOrders{id}}')).toMatchObject({
+      data: { planningProductionOrders: [] },
+    });
+    await queryAsCore(
+      db.ownerUrl,
+      `with route as (
+      insert into core.routing(scope_id,article_id,article_edit_scope_id)
+      select company_id,$2,id from core.plant where id=$1 returning scope_id,id
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+      select scope_id,id,10,'Assembly',1,'MINUTE' from route`,
+      [plant, articleId],
+    );
+    for (const invalid of [
+      { quantity: '0' },
+      { quantity: '0.0000001' },
+      { deadlineDate: '2026-02-29' },
+      { number: 'new' },
+    ]) {
+      expect(await send(invalid)).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+    const other = await clientAt(given.plant());
+    expect((await other.send(create, { input })).errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'planning.production_order.routing_required',
+    });
+    const number = `PO-${input.id.slice(-12).toUpperCase()}`;
+    const result = {
+      data: {
+        planningCreateProductionOrder: {
+          id: input.id,
+          number,
+          quantity: input.quantity,
+          deadlineDate: input.deadlineDate,
+          deadlineTime: null,
+          version: 1,
+          routingSnapshotStatus: 'pending',
+        },
+      },
+    };
+    for (const answer of await Promise.all([send(), send()])) expect(answer).toMatchObject(result);
+    expect(await send({ id: randomUUID(), number })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    expect(await send({ quantity: '7' })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    expect(
+      await client.send(
+        `mutation ($input:PlanningReleaseProductionOrderInput!){
+      planningReleaseProductionOrder(input:$input){id version routingSnapshotStatus}
+    }`,
+        { input: { id: input.id, expectedVersion: 1 } },
+      ),
+    ).toMatchObject({
+      data: {
+        planningReleaseProductionOrder: {
+          id: input.id,
+          version: 2,
+          routingSnapshotStatus: 'recorded',
+        },
+      },
+    });
+    const { rows } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        'select revision,quantity,equipment_id from planning.plant_plan_state cross join planning.job_order',
+      ),
+    );
+    expect(rows).toEqual([{ revision: '2', quantity: input.quantity, equipment_id: null }]);
+  });
 
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {
     if (!testApp) throw new Error('Missing host');
