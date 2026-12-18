@@ -72,6 +72,7 @@ Each entry point, the conduit it sits on and the credential it accepts. A surfac
 |---|---|---|---|
 | Web app: the shell and its static files | built | C1 | none to load; a strict CSP |
 | GraphQL over HTTP, `/graphql` | built | C1 | a five-minute EdDSA JWT as a bearer token (ADR 0070) |
+| Planning rules, `planningSettings` and `planningSaveSettings` | built | C1 | the web JWT and `planning.settings:manage` at the plant, also at its company for company writes. The server derives both scopes to prevent cross-company writes. Row-level security limits the append-only change history. |
 | REST: Better Auth at `/api/auth/*` and `/api/account/password` | built | C1 | the session token (bearer) for auth, the JWT for the rest, and a NorthMES web origin on every POST to auth and password; integration tokens only on the public routes of the next row (ADR 0073) |
 | Public REST, `/api/v1/<module>/...`: core's article routes, built from the operation declarations by `toRestRoutes` | built | C1, C5 | an integration token (`nms_int_`) in `Authorization: Bearer`; OAuth access tokens later (ADR 0073); the web's JWT is refused and cookies are never read |
 | The installation's OpenAPI document, `GET /api/v1/openapi.json` | built | C1, C5 | the web's JWT or an integration token in `Authorization: Bearer`; an anonymous request gets 401 (ADR 0073) |

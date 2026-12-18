@@ -1590,6 +1590,14 @@ type Mutation {
     """The input of the command planning.releaseProductionOrder."""
     input: PlanningReleaseProductionOrderInput!
   ): ProductionOrder!
+
+  """
+  Patch planning rules at the current plant or its company. Needs planning.settings:manage at that scope.
+  """
+  planningSaveSettings(
+    """The input of the command planning.saveSettings."""
+    input: PlanningSaveSettingsInput!
+  ): PlanningSettings!
 }
 
 """
@@ -1675,6 +1683,48 @@ input PlanningReleaseProductionOrderInput {
 
   """The id of the entity the command changes."""
   id: ID!
+}
+
+"""A planning rule at the request plant."""
+type PlanningRule {
+  """The company override, even when the plant overrides it."""
+  companyValue: String
+
+  """The rule name in the planning settings contract."""
+  key: String!
+
+  """Where the value comes from: plant, company or default."""
+  source: String
+
+  """Effective value as text, null when no value or default exists."""
+  value: String
+}
+
+"""The input of planningSaveSettings."""
+input PlanningSaveSettingsInput {
+  """JSON object of changed rules. Null clears an override."""
+  changes: String!
+
+  """Change the company instead of the request plant."""
+  company: Boolean!
+
+  """Why the rules changed."""
+  reason: String!
+
+  """Current version at that scope, zero before the first change."""
+  version: Int!
+}
+
+"""Planning rules and the versions to send when saving them."""
+type PlanningSettings {
+  """Company settings version."""
+  companyVersion: Int!
+
+  """Plant settings version."""
+  plantVersion: Int!
+
+  """Effective rules and their sources."""
+  rules: [PlanningRule!]!
 }
 
 """One production site of a company."""
@@ -2163,6 +2213,9 @@ type Query {
   The production orders at the request's plant, by number. Needs planning.productionOrder:read.
   """
   planningProductionOrders: [ProductionOrder!]!
+
+  """Rules at the request plant. Needs planning.settings:manage."""
+  planningSettings: PlanningSettings!
 }
 
 """A named set of permissions of a company, which users hold at a scope."""

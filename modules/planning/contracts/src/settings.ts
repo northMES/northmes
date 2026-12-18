@@ -14,15 +14,10 @@ function defineSettings<T extends z.ZodRawShape>(fields: T) {
 }
 
 export const planningSettings = defineSettings({
-  frozenHours: z
-    .number()
-    .min(0)
-    .max(720)
-    .optional()
-    .meta({
-      label: 'Frozen window',
-      description: 'Elapsed hours in which jobs keep their machine and sequence.',
-    }),
+  frozenHours: z.number().min(0).max(720).optional().meta({
+    label: 'Frozen window',
+    description: 'Elapsed hours in which jobs keep their machine and sequence.',
+  }),
   deadlineRule: z
     .enum(['startOfDay', 'endOfShift'])
     .optional()
@@ -31,42 +26,26 @@ export const planningSettings = defineSettings({
     .enum(['elapsed', 'working'])
     .optional()
     .meta({ label: 'Lead time counts', description: 'Count elapsed hours or only working hours.' }),
-  planningFactorSource: z
-    .enum(['oeeTarget', 'factor', 'none'])
-    .optional()
-    .meta({
-      label: 'What divides run time',
-      description: 'Use the operation OEE target, one factor or no divisor.',
-    }),
-  planningFactor: z
-    .number()
-    .gt(0)
-    .max(2)
-    .optional()
-    .meta({
-      label: 'Planning factor',
-      description: 'Divisor when one factor applies to all operations.',
-    }),
-  retoolOverlapsLeadTime: z
-    .boolean()
-    .optional()
-    .meta({
-      label: 'Setup during lead time',
-      description: 'Allow setup before the lead time ends.',
-    }),
+  planningFactorSource: z.enum(['oeeTarget', 'factor', 'none']).optional().meta({
+    label: 'What divides run time',
+    description: 'Use the operation OEE target, one factor or no divisor.',
+  }),
+  planningFactor: z.number().gt(0).max(2).optional().meta({
+    label: 'Planning factor',
+    description: 'Divisor when one factor applies to all operations.',
+  }),
+  retoolOverlapsLeadTime: z.boolean().optional().meta({
+    label: 'Setup during lead time',
+    description: 'Allow setup before the lead time ends.',
+  }),
   toolOverridesCycleTime: z
     .boolean()
     .optional()
     .meta({ label: 'Tool cycle time', description: 'Allow a tool to override the cycle time.' }),
-  softLockIdleExpiry: z
-    .int32()
-    .positive()
-    .max(86400)
-    .optional()
-    .meta({
-      label: 'Lock expiry',
-      description: 'Idle seconds before a planner loses a draft lock.',
-    }),
+  softLockIdleExpiry: z.int32().positive().max(86400).optional().meta({
+    label: 'Lock expiry',
+    description: 'Idle seconds before a planner loses a draft lock.',
+  }),
   countPurchaseRequisitions: z
     .boolean()
     .optional()

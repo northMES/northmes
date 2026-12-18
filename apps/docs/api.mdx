@@ -51,6 +51,22 @@ Most fields work at one plant. Name it by its slug in the `x-northmes-plant` hea
 
 A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, and the queries and mutations on articles, article groups, equipment groups, roles and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
 
+## Planning rules
+
+Send the plant header even when editing company rules. `planningSettings` needs `planning.settings:manage` at the plant. Each rule has a `key`, an effective `value` as text, its `source` (`plant`, `company` or `default`) and the `companyValue` before plant overrides. Both value and source are null when no scope sets a rule without a default, such as `frozenHours`.
+
+```graphql
+query Rules {
+  planningSettings {
+    companyVersion
+    plantVersion
+    rules { key value source companyValue }
+  }
+}
+```
+
+Call `planningSaveSettings` with `company: false` and the `plantVersion` as `version` to change the plant. For company rules, use `company: true` and the `companyVersion`. This needs `planning.settings:manage` at the company. Include a `reason` and a JSON string in `changes`, for example `{"frozenHours":0,"deadlineRule":null}`. Zero sets the window to zero hours. Null removes the override so the plant inherits the deadline rule again. Omitted keys keep their values. If the version conflicts, read the rules again before editing.
+
 ## Lists and paging
 
 Lists such as `coreArticles`, `coreArticleGroups` and `coreUsers` are Relay connections, paged by opaque cursors.

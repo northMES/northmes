@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { Inject, Injectable } from '@nestjs/common';
+import { planningSettings, resolvePlanningSettings } from '@northmes/planning-contracts';
+import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import type { Transaction } from 'kysely';
+import { readSettings, requestScope, type SettingsDatabase } from '../../core/public-api.ts';
+
+export function settingsScope() {
+  const { companyId, plantId, principal } = requestScope('planning.settings:manage');
+  if (!plantId) throw new Error('Planning settings require a plant');
+  return { companyId, plantId, actorId: principal.userId };
+}
+
+export async function loadSettings(
+  tx: Transaction<SettingsDatabase>,
+  { companyId, plantId }: ReturnType<typeof settingsScope>,
+) {
+  const rows = await readSettings(tx, 'planning', [companyId, plantId]);
+  function at(id: string) {
+    const row = rows.find((r) => r.scope_id === id);
+    return { version: row?.version ?? 0, overrides: planningSettings.parse(row?.overrides ?? {}) };
+  }
+  return { company: at(companyId), plant: at(plantId) };
+}
+
+export function settingsRecord({ company, plant }: Awaited<ReturnType<typeof loadSettings>>) {
+  const { values, sources } = resolvePlanningSettings(company.overrides, plant.overrides);
+  return {
+    companyVersion: company.version,
+    plantVersion: plant.version,
+    rules: planningSettings.keyof().options.map((key) => ({
+      key,
+      value: values[key] === undefined ? null : String(values[key]),
+      source: sources[key] ?? null,
+      companyValue: company.overrides[key] === undefined ? null : String(company.overrides[key]),
+    })),
+  };
+}
+
+@Injectable()
+export class SettingsService {
+  constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<SettingsDatabase>) {}
+  read() {
+    const scope = settingsScope();
+    return this.db.transaction(async (tx) => settingsRecord(await loadSettings(tx, scope)));
+  }
+}

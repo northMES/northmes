@@ -7,6 +7,7 @@
  */
 export const planningPermissions = {
   'planning.productionOrder': ['read', 'release'],
+  'planning.settings': ['manage'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 /**
