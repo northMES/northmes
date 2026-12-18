@@ -4,7 +4,7 @@ import { formatPlantDateTime, formatPlantTime } from '@northmes/contracts/format
 import { cn } from 'cn';
 import { Info } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../ui/primitives/tooltip.tsx';
-import type { ShadedWindow } from '../../timeline/availability-shading.ts';
+import { type ShadedWindow, visibleShading } from '../../timeline/availability-shading.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 import { useGanttView } from './gantt-context.ts';
 
@@ -89,10 +89,10 @@ export function TimeCellShading({
   windows,
   scale,
   nowMs,
-  inBoardRow = false,
+  boardFocus,
 }: {
   /** The Gantt already wraps shading in a gridcell. The board gives each target its own. */
-  readonly inBoardRow?: boolean;
+  readonly boardFocus?: (fromMs: number) => ClosureFocus;
   readonly windows: readonly ShadedWindow[];
   readonly scale: TimeScale;
   /** Now, from the snapshot's clock: the time before it takes the past tone. */
@@ -114,19 +114,16 @@ export function TimeCellShading({
         />
       )}
       {windows.map((window) => {
-        const fromMs = Math.max(window.fromMs, scale.range.fromMs);
-        const toMs = Math.min(window.toMs, scale.range.toMs);
-        const left = scale.x(fromMs);
-        const right = scale.x(toMs);
-        // A window under a pixel at the level, a break at Quarter, is not drawn (ADR 0089).
-        if (right - left < 1) return null;
+        const visible = visibleShading(window, scale);
+        if (!visible) return null;
+        const { fromMs, toMs, left, right } = visible;
         // Overtime on another machine can split this row's night into several axis gaps.
         const gaps = scale.gaps.filter((each) => each.fromMs < toMs && each.toMs > fromMs);
         const gap = gaps.some((each) => each.fromMs <= fromMs && each.toMs >= toMs);
         return (
           <div
             key={window.fromMs}
-            role={inBoardRow && window.closures ? 'gridcell' : undefined}
+            role={boardFocus && window.closures ? 'gridcell' : undefined}
             aria-hidden={window.closures === undefined}
             data-shading={gap ? 'gap' : 'closed'}
             data-from-ms={window.fromMs}
@@ -147,7 +144,12 @@ export function TimeCellShading({
                 />
               ))}
             {window.closures && (
-              <ClosureInfo closures={window.closures} scale={scale} left={left} />
+              <ClosureInfo
+                closures={window.closures}
+                scale={scale}
+                left={left}
+                focus={boardFocus?.(window.fromMs)}
+              />
             )}
           </div>
         );
@@ -156,13 +158,21 @@ export function TimeCellShading({
   );
 }
 
+interface ClosureFocus {
+  readonly 'data-board-focus': string;
+  readonly tabIndex: number;
+  readonly onFocus: () => void;
+}
+
 // One target per continuous closure, so overlapping reasons never cover one another.
 // The target can grow beyond a compressed gap without changing the shaded interval.
 function ClosureInfo({
   closures,
   scale,
   left,
+  focus,
 }: {
+  focus: ClosureFocus | undefined;
   closures: NonNullable<ShadedWindow['closures']>;
   scale: TimeScale;
   left: number;
@@ -178,6 +188,7 @@ function ClosureInfo({
   return (
     <Tooltip>
       <TooltipTrigger
+        {...focus}
         type="button"
         onClick={(event) => event.stopPropagation()}
         aria-label={label}

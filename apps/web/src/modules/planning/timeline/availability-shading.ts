@@ -7,10 +7,20 @@ import {
   weeklyCalendar,
 } from '@northmes/planning-domain';
 import type { GanttCalendar } from '../gantt-data.ts';
-import type { ClosedWindow, TimeRange } from './time-scale.ts';
+import type { ClosedWindow, TimeRange, TimeScale } from './time-scale.ts';
 
 export interface ShadedWindow extends ClosedWindow {
   readonly closures?: readonly (TimeRange & { reason: string })[];
+}
+
+/** Navigation and drawing both skip windows narrower than one pixel (ADR 0089). */
+export function visibleShading(window: ShadedWindow, scale: TimeScale) {
+  const fromMs = Math.max(window.fromMs, scale.range.fromMs);
+  const toMs = Math.min(window.toMs, scale.range.toMs);
+  if (fromMs >= toMs) return undefined;
+  const left = scale.x(fromMs);
+  const right = scale.x(toMs);
+  return right - left < 1 ? undefined : { fromMs, toMs, left, right };
 }
 
 /** Placements and the timeline use the same shift expansion and deviation precedence (ADR 0025). */

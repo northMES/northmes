@@ -3,8 +3,8 @@
 
 import type { GanttEquipment, GanttSnapshot } from '../../gantt-data.ts';
 import { isNotPlaced } from '../../gantt-loaded.ts';
-import { rowShading } from '../../timeline/availability-shading.ts';
-import type { ClosedWindow, TimeRange } from '../../timeline/time-scale.ts';
+import { rowShading, type ShadedWindow } from '../../timeline/availability-shading.ts';
+import type { TimeRange } from '../../timeline/time-scale.ts';
 import {
   buildGanttRows,
   type JobOrderRow,
@@ -17,7 +17,7 @@ export interface BoardMachine {
   readonly equipment: GanttEquipment;
   readonly blocks: readonly JobOrderRow[];
   /** The machine's closed time inside the range, from its availability (ADR 0025). */
-  readonly closed: readonly ClosedWindow[];
+  readonly closed: readonly ShadedWindow[];
 }
 
 /** An equipment group band and its machine rows (plan 07, Planning board in release 1). */

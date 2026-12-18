@@ -34,6 +34,7 @@ export const boardRowRem = { notPlaced: 2.875, group: 2.25, machine: 3.25 } as c
 export const focusKeys = {
   block: (jobOrderId: string) => jobOrderId,
   empty: (machine: string) => `empty:${machine}`,
+  closure: (machine: string, fromMs: number) => `closure:${machine}:${fromMs}`,
   header: (machine: string) => `header:${machine}`,
   group: (group: string) => `group:${group}`,
   notPlacedEmpty: 'not-placed:empty',
@@ -358,7 +359,14 @@ export function BoardGrid({
           </div>
           <div className="relative bg-lane">
             <TimeCellShading
-              inBoardRow
+              boardFocus={(fromMs) => {
+                const key = focusKeys.closure(code, fromMs);
+                return {
+                  'data-board-focus': key,
+                  tabIndex: tab(key),
+                  onFocus: () => onFocusTarget(key),
+                };
+              }}
               windows={machine.closed}
               scale={scale}
               nowMs={snapshot.nowMs}
