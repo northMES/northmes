@@ -4,7 +4,8 @@ import { formatPlantDate, formatPlantDateTime, formatPlantTime } from '@northmes
 import { useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
 import { Lock } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { FormActions } from '../../../../ui/components/form-actions/index.ts';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
@@ -13,10 +14,12 @@ import { TextareaField } from '../../../../ui/components/textarea-field/index.ts
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
+import { hasErrorCode, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import {
   type EffectivePlanningRules,
+  effectivePlanningRules,
   type PlanningRuleDefinition,
   type PlanningRuleKey,
   type PlanningRuleValues,
@@ -27,10 +30,12 @@ import {
   type PlanningRulesChange,
   usePlanningRuleSettings,
   usePlanningRules,
+  usePlanningRulesPreview,
   usePlanningRulesStore,
 } from '../../planning-rules-store.ts';
 import { usePlanningSnapshot } from '../../use-planning-snapshot.ts';
 import { PlanningRuleCard, type RuleDraft } from './planning-rule-card.tsx';
+import { formSettings, usePlanningSettings } from './use-planning-settings.ts';
 
 type Drafts = Readonly<Record<PlanningRuleKey, RuleDraft>>;
 type RuleValue = string | number | boolean;
@@ -56,7 +61,7 @@ function inheritedValue(rule: PlanningRuleDefinition, company: PlanningRuleValue
  * The form's start: the plant's own value where it sets one, else the company's or the recorded
  * default. A rule with neither starts on the plant's own value, which then needs one.
  */
-function draftsOf(rules: EffectivePlanningRules): Drafts {
+function draftsOf(rules: EffectivePlanningRules, allowUnset: boolean): Drafts {
   return Object.fromEntries(
     planningRuleDefinitions.map((rule) => {
       const { value, from } = rules[rule.key];
@@ -64,7 +69,7 @@ function draftsOf(rules: EffectivePlanningRules): Drafts {
       return [
         rule.key,
         {
-          choice: from === 'company' || from === 'default' ? 'company' : 'own',
+          choice: from === 'plant' || (!allowUnset && from === undefined) ? 'own' : 'company',
           text: shown === undefined ? '' : String(shown),
         },
       ];
@@ -125,6 +130,8 @@ function effectOf(
 ): string {
   const zone = snapshot.plant.timeZone;
   switch (key) {
+    case 'toolOverridesCycleTime':
+      return 'The mock plan uses fixed cycle times.';
     case 'planningFactorSource':
       return values.planningFactorSource === 'none'
         ? `At ${plantName} a 45 s cycle plans as 45 s. With an OEE target of 0.75 it would plan as 60 s. The mock plan's durations are fixed, so the Gantt does not change.`
@@ -175,37 +182,81 @@ function effectOf(
 function PlanningRulesForm({
   snapshot,
   plant,
-  rules,
-  company,
+  initial,
+  api,
 }: {
-  readonly snapshot: GanttSnapshot;
+  readonly snapshot?: GanttSnapshot;
   readonly plant: string;
-  readonly rules: EffectivePlanningRules;
-  readonly company: PlanningRuleValues;
+  readonly initial: ReturnType<typeof formSettings>;
+  readonly api?: Pick<ReturnType<typeof usePlanningSettings>, 'save' | 'reload'>;
 }) {
   const store = usePlanningRulesStore();
-  const initial = useMemo(() => draftsOf(rules), [rules]);
-  const [drafts, setDrafts] = useState<Drafts>(initial);
-  const [savedDrafts, setSavedDrafts] = useState<Drafts>(initial);
+  const [saved, setSaved] = useState(initial);
+  const { company } = saved;
+  const savedDrafts = draftsOf(saved.rules, Boolean(api));
+  const [drafts, setDrafts] = useState<Drafts>(savedDrafts);
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [reasonError, setReasonError] = useState('');
   const [errors, setErrors] = useState<Partial<Record<PlanningRuleKey, string>>>({});
   const [submits, setSubmits] = useState(0);
   const [status, setStatus] = useState('');
   const [reason, setReason] = useState('');
-  const plantName = snapshot.plants?.find((each) => each.slug === plant)?.name ?? plant;
+  const plantName = snapshot?.plants?.find((each) => each.slug === plant)?.name ?? plant;
   const values = formValues(drafts, company);
   const factorUsed = values.planningFactorSource === 'factor';
+  const needsOwnFactor = Boolean(api && factorUsed && drafts.planningFactorSource.choice === 'own');
   const dirty = JSON.stringify(drafts) !== JSON.stringify(savedDrafts) || reason !== '';
   /** Whether a rule takes a value at the plant: the planning factor only with one factor. */
   const applies = (key: PlanningRuleKey) => key !== 'planningFactor' || factorUsed;
   const ownCount = planningRuleDefinitions.filter(
-    (rule) => drafts[rule.key].choice === 'own' && (rule.key !== 'planningFactor' || factorUsed),
+    (rule) =>
+      drafts[rule.key].choice === 'own' && values[rule.key] !== undefined && applies(rule.key),
   ).length;
 
-  const save = () => {
+  function reset(next: typeof saved) {
+    setSaved(next);
+    setDrafts(draftsOf(next.rules, Boolean(api)));
+    setErrors({});
+    setReason('');
+    setReasonError('');
+    setFailure('');
+    setConflict(false);
+    setStatus('');
+  }
+
+  async function reload() {
+    if (!api || saving) return;
+    setSaving(true);
+    try {
+      reset(await api.reload());
+      announce('Planning rules reloaded.');
+      document.querySelector<HTMLElement>('main h1')?.focus();
+    } catch {
+      const message = 'Could not reload the planning rules. Your entries are kept. Try again.';
+      setFailure(message);
+      announce(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const save = async () => {
+    if (saving) return;
+    setFailure('');
+    setStatus('');
+    setConflict(false);
     const found: Partial<Record<PlanningRuleKey, string>> = {};
     const change: Record<string, RuleValue | null> = {};
     for (const rule of planningRuleDefinitions) {
       const draft = drafts[rule.key];
+      const previous = savedDrafts[rule.key];
+      const unchanged =
+        draft.choice === previous.choice &&
+        (draft.choice === 'company' || draft.text === previous.text);
+      const missingFactor = rule.key === 'planningFactor' && needsOwnFactor && draft.text === '';
+      if (api && (!applies(rule.key) || (unchanged && !missingFactor))) continue;
       if (draft.choice === 'company') {
         change[rule.key] = null;
         continue;
@@ -222,13 +273,35 @@ function PlanningRulesForm({
     }
     setErrors(found);
     setSubmits((count) => count + 1);
-    if (Object.keys(found).length > 0) {
-      setStatus('');
+    const missingReason = api && !reason.trim();
+    setReasonError(missingReason ? 'Enter a reason for changing planning rules.' : '');
+    if (Object.keys(found).length > 0 || missingReason) {
       return;
     }
-    store.save(plant, change as PlanningRulesChange);
-    setSavedDrafts(drafts);
-    setReason('');
+    if (api && !Object.keys(change).length) {
+      setFailure('Change a planning rule before saving.');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (api) reset(await api.save(change as PlanningRulesChange, reason.trim(), saved.version));
+      else {
+        store.save(plant, change as PlanningRulesChange);
+        reset({ ...saved, rules: effectivePlanningRules(store.get(), plant) });
+      }
+    } catch (error) {
+      if (hasErrorCode(error, 'core.version_conflict')) setConflict(true);
+      else
+        setFailure(
+          isForbidden(error)
+            ? 'You no longer have permission to change planning rules here.'
+            : (refusalMessage(error) ??
+                'Could not save the planning rules. Your entries are kept. Try again.'),
+        );
+      return;
+    } finally {
+      setSaving(false);
+    }
     setStatus('Planning rules saved.');
     announce('Planning rules saved.');
   };
@@ -236,8 +309,7 @@ function PlanningRulesForm({
   // A rule that no longer takes its own value leaves the summary, so no link points to a field
   // that is gone.
   const summaryErrors = planningRuleDefinitions.flatMap((rule) => {
-    const message =
-      applies(rule.key) && drafts[rule.key].choice === 'own' ? errors[rule.key] : undefined;
+    const message = applies(rule.key) ? errors[rule.key] : undefined;
     return message === undefined
       ? []
       : [
@@ -248,6 +320,9 @@ function PlanningRulesForm({
           },
         ];
   });
+  if (reasonError)
+    summaryErrors.push({ name: 'reason', fieldId: fieldId('reason'), message: reasonError });
+  const saveErrors = failure ? [{ message: failure }] : [];
 
   return (
     <form
@@ -255,101 +330,191 @@ function PlanningRulesForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        save();
+        void save();
       }}
     >
       <UnsavedChangesGuard when={dirty} />
+      {conflict ? (
+        <ConflictSummary noun="planning rule set" errors={saveErrors} onReload={reload} />
+      ) : (
+        <ErrorSummary heading="Planning rules not saved" errors={saveErrors} focusKey={submits} />
+      )}
       <ErrorSummary
-        heading={`${summaryErrors.length} ${summaryErrors.length === 1 ? 'rule needs' : 'rules need'} a change`}
+        heading={
+          reasonError
+            ? 'Check the planning rules and reason'
+            : `${summaryErrors.length} ${summaryErrors.length === 1 ? 'rule needs' : 'rules need'} a change`
+        }
         errors={summaryErrors}
         focusKey={submits}
       />
       <p className="max-w-[55rem] text-sm text-muted-foreground">
         {plantName} takes each rule from the company unless you set it here.{' '}
         {ownCount === 0
-          ? 'Every rule uses the company value.'
+          ? 'No plant overrides are set.'
           : `${ownCount} ${ownCount === 1 ? 'rule is' : 'rules are'} set for ${plantName}.`}{' '}
         Each default names the decision record that holds it.
       </p>
-      <p className="text-xs text-muted-foreground">
-        {snapshot.fixture !== undefined && `Showing fixture ${snapshot.fixture}. `}
-        On mock data the Gantt reads the frozen window, the deadline time, how lead time counts and
-        whether setup may run during the lead time. What divides run time, the planning factor, the
-        lock expiry and purchase requisitions are kept in this browser tab and change nothing on the
-        mock plan yet. A reload starts from the fixture's rules again.
-      </p>
-      {planningRuleDefinitions.map((rule) => {
-        const companyValue = company[rule.key] as RuleValue | undefined;
-        return (
-          <PlanningRuleCard
-            key={rule.key}
-            rule={rule}
-            plantName={plantName}
-            companyText={valueText(rule, companyValue)}
-            inheritLabel={
-              companyValue !== undefined
-                ? 'Use the company value'
-                : rule.defaultValue !== undefined
-                  ? `Use the default, ${valueText(rule, rule.defaultValue)}`
-                  : 'Use the company value, none is set'
-            }
-            canInherit={inheritedValue(rule, company) !== undefined}
-            draft={drafts[rule.key]}
-            error={errors[rule.key]}
-            notUsed={
-              rule.key === 'planningFactor' && !factorUsed
-                ? `Not used: ${plantName} divides run time by ${
-                    values.planningFactorSource === 'none'
-                      ? 'nothing'
-                      : "the operation's OEE target"
-                  }.`
-                : undefined
-            }
-            effect={effectOf(rule.key, values, snapshot, plantName)}
-            onChange={(draft) => {
-              setDrafts((current) => ({ ...current, [rule.key]: draft }));
-              setErrors(({ [rule.key]: _changed, ...others }) => others);
+      {snapshot && (
+        <p className="text-xs text-muted-foreground">
+          {snapshot.fixture !== undefined && `Showing fixture ${snapshot.fixture}. `}
+          On mock data the Gantt reads the frozen window, the deadline time, how lead time counts
+          and whether setup may run during the lead time. What divides run time, the planning
+          factor, the lock expiry and purchase requisitions are kept in this browser tab and change
+          nothing on the mock plan yet. A reload starts from the fixture's rules again.
+        </p>
+      )}
+      <fieldset disabled={saving} className="grid min-w-0 gap-4">
+        <legend className="sr-only">Rules for {plantName}</legend>
+        {planningRuleDefinitions.map((rule) => {
+          const companyValue = company[rule.key] as RuleValue | undefined;
+          return (
+            <PlanningRuleCard
+              key={rule.key}
+              rule={rule}
+              plantName={plantName}
+              companyText={valueText(rule, companyValue)}
+              inheritLabel={
+                companyValue !== undefined
+                  ? 'Use the company value'
+                  : rule.defaultValue !== undefined
+                    ? `Use the default, ${valueText(rule, rule.defaultValue)}`
+                    : api
+                      ? 'Leave unset'
+                      : 'Use the company value, none is set'
+              }
+              canInherit={
+                api
+                  ? !(rule.key === 'planningFactor' && needsOwnFactor)
+                  : inheritedValue(rule, company) !== undefined
+              }
+              draft={drafts[rule.key]}
+              error={errors[rule.key]}
+              notUsed={
+                rule.key === 'planningFactor' && !factorUsed
+                  ? `Not used: ${plantName} divides run time by ${
+                      values.planningFactorSource === 'none'
+                        ? 'nothing'
+                        : "the operation's OEE target"
+                    }.`
+                  : undefined
+              }
+              effect={
+                snapshot
+                  ? effectOf(rule.key, values, snapshot, plantName)
+                  : `Saved value: ${valueText(rule, saved.rules[rule.key].value)}${saved.rules[rule.key].from ? ` (${saved.rules[rule.key].from})` : ''}.`
+              }
+              onChange={(draft) => {
+                setDrafts((current) => {
+                  const next = { ...current, [rule.key]: draft };
+                  if (
+                    api &&
+                    rule.key === 'planningFactorSource' &&
+                    draft.choice === 'own' &&
+                    draft.text === 'factor'
+                  ) {
+                    next.planningFactor = { ...current.planningFactor, choice: 'own' };
+                  }
+                  return next;
+                });
+                setErrors(({ [rule.key]: _changed, ...others }) => others);
+                setStatus('');
+              }}
+            />
+          );
+        })}
+        <FormSection title="Reason for change">
+          <TextareaField
+            label="Reason"
+            name="reason"
+            optional={!api}
+            required={Boolean(api)}
+            error={reasonError || undefined}
+            maxLength={500}
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value);
+              setReasonError('');
               setStatus('');
             }}
+            hint="Do not enter personal data. Up to 500 characters."
           />
-        );
-      })}
-      <FormSection title="Reason for change">
-        <TextareaField
-          label="Reason"
-          optional
-          maxLength={500}
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-          hint="Shown in the history of the planning settings once it exists. Do not enter personal data. Up to 500 characters."
-        />
-      </FormSection>
+        </FormSection>
+      </fieldset>
       <p className="text-sm text-muted-foreground">{status}</p>
       <FormActions
         saveLabel="Save planning rules"
-        saving={false}
+        saving={saving}
         onCancel={() => {
-          setDrafts(savedDrafts);
-          setErrors({});
-          setReason('');
-          setStatus('');
+          if (!saving) reset(saved);
         }}
         dirty={dirty}
-        note="Nothing moves on the plan until autoplan runs or a planner moves a job order; the Gantt shows the new rules at once."
+        note={
+          api
+            ? 'Save changes only for this plant. The example Gantt uses its own rules.'
+            : 'Nothing moves on the plan until autoplan runs or a planner moves a job order; the Gantt shows the new rules at once.'
+        }
       />
     </form>
   );
 }
 
-/**
- * The planning rules page in plant settings (plan 07, Settings; #766, PS1 to PS7): each rule with
- * its company value, the plant's choice between it and its own value, the default with the ADR
- * that records it, whether the product owner still has to decide it, and what it does on the plan.
- * The page saves to the in-memory store that the plan's pages load with, until planning settings
- * have their API. The onboarding's planning rules step reuses the page. The URL's preview opens the
- * loading, could not load and no access states.
- */
 export function PlanningRulesScreen() {
+  const { plant } = useShell();
+  const { preview } = planningRulesSearch(useSearch({ strict: false }));
+  const fixture = usePlanningRulesPreview();
+  return preview || fixture ? (
+    <PreviewRules key={plant} />
+  ) : (
+    <PersistedRules key={plant} plant={plant} />
+  );
+}
+
+const noAccess: PageState = {
+  status: 'empty',
+  icon: Lock,
+  title: 'You need the permission to change planning rules at this plant',
+  description: 'Ask your plant admin for a role that can change planning settings.',
+};
+
+function LoadingRules() {
+  return (
+    <div className="grid gap-4">
+      <Skeleton className="h-40 rounded-xl" />
+      <Skeleton className="h-40 rounded-xl" />
+      <p className="text-sm text-muted-foreground">Loading the planning rules</p>
+    </div>
+  );
+}
+
+function PersistedRules({ plant }: { readonly plant: string }) {
+  const api = usePlanningSettings(plant);
+  const { data, error, refetch } = api.query;
+  let state: PageState = { status: 'ready' };
+  if (isForbidden(error)) state = noAccess;
+  else if (error)
+    state = {
+      status: 'error',
+      title: 'Could not load the planning rules',
+      error,
+      onRetry: () => refetch(),
+    };
+  else if (!data) state = { status: 'loading' };
+  return (
+    <PageFrame title="Planning rules" state={state}>
+      {state.status === 'loading' && <LoadingRules />}
+      {state.status === 'ready' && data && (
+        <PlanningRulesForm
+          plant={plant}
+          initial={formSettings(data.planningSettings, plant)}
+          api={api}
+        />
+      )}
+    </PageFrame>
+  );
+}
+
+function PreviewRules() {
   const { plant } = useShell();
   const { preview } = planningRulesSearch(useSearch({ strict: false }));
   const { snapshot, error, retry } = usePlanningSnapshot();
@@ -357,13 +522,7 @@ export function PlanningRulesScreen() {
   const { company } = usePlanningRuleSettings();
   let state: PageState = { status: 'ready' };
   if (preview === 'forbidden') {
-    state = {
-      status: 'empty',
-      icon: Lock,
-      title: 'You need the permission to change planning rules at this plant',
-      description:
-        'Planning rules are planning settings. Ask your plant admin for a role that can change the plant settings.',
-    };
+    state = noAccess;
   } else if (preview === 'error' || (snapshot === undefined && error !== undefined)) {
     state = {
       status: 'error',
@@ -376,15 +535,13 @@ export function PlanningRulesScreen() {
   }
   return (
     <PageFrame title="Planning rules" state={state}>
-      {state.status === 'loading' && (
-        <div className="grid gap-4">
-          <Skeleton className="h-40 rounded-xl" />
-          <Skeleton className="h-40 rounded-xl" />
-          <p className="text-sm text-muted-foreground">Loading the planning rules</p>
-        </div>
-      )}
+      {state.status === 'loading' && <LoadingRules />}
       {state.status === 'ready' && snapshot !== undefined && (
-        <PlanningRulesForm snapshot={snapshot} plant={plant} rules={rules} company={company} />
+        <PlanningRulesForm
+          snapshot={snapshot}
+          plant={plant}
+          initial={{ rules, company, version: 0 }}
+        />
       )}
     </PageFrame>
   );

@@ -53,7 +53,7 @@ export function fakeApi(answers: Answers) {
 }
 
 /** An answer the API refuses with a GraphQL error. */
-class Refusal {
+export class Refusal {
   constructor(
     readonly error: {
       readonly message: string;

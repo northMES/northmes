@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { planningLinks } from '@northmes/planning-contracts';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { shellModules } from '../../../src/modules.ts';
+import {
+  type Answers,
+  companies,
+  fakeApi,
+  forbidden,
+  Refusal,
+  renderShellAt,
+  unreachable,
+  viewer,
+} from '../../settings-fixtures.tsx';
+
+afterEach(cleanup);
+const plant = 'plant-a';
+function open(answers: Answers, preview = '') {
+  const { fetch, seen } = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => viewer(['planning.settings:manage'], []),
+    ...answers,
+  });
+  renderShellAt(planningLinks.settings.rules({ plant }).href + preview, shellModules, { fetch });
+  return seen;
+}
+
+function settings(plantVersion: number, hours: string | null) {
+  return {
+    __typename: 'PlanningSettings',
+    plantVersion,
+    companyVersion: 1,
+    rules: [
+      {
+        __typename: 'PlanningRule',
+        key: 'frozenHours',
+        value: hours ?? '8',
+        source: hours === null ? 'company' : 'plant',
+        companyValue: '8',
+      },
+      {
+        __typename: 'PlanningRule',
+        key: 'toolOverridesCycleTime',
+        value: 'false',
+        source: 'default',
+        companyValue: null,
+      },
+    ],
+  };
+}
+const save = () => userEvent.click(screen.getByRole('button', { name: 'Save planning rules' }));
+const reason = () => screen.getByRole('textbox', { name: /Reason/ }) as HTMLTextAreaElement;
+const frozen = () =>
+  screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
+
+describe('E07-S08 persisted planning rules', () => {
+  it('does not expose the fixture editor on a refused read', async () => {
+    open({ PlanningSettings: forbidden });
+    expect(
+      await screen.findByText(/You need the permission to change planning rules/),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save planning rules' })).toBeNull();
+  });
+  it('keeps the loading page busy until settings arrive', async () => {
+    open({});
+    expect(
+      (await screen.findByText('Loading the planning rules')).closest('[aria-busy="true"]'),
+    ).toBeTruthy();
+  });
+  it('retries a failed load and sends only the cleared override, reason and plant version', async () => {
+    let failed = true;
+    const seen = open({
+      PlanningSettings: () => (failed ? unreachable : { planningSettings: settings(4, '0') }),
+      PlanningSaveSettings: () => ({ planningSaveSettings: settings(5, null) }),
+    });
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    failed = false;
+    await userEvent.click(retry);
+    expect((await frozen()).value).toBe('0');
+    const card = screen.getByRole('region', { name: 'Frozen window' });
+    await userEvent.click(within(card).getByRole('radio', { name: 'Use the company value' }));
+    await save();
+    expect(reason().getAttribute('aria-invalid')).toBe('true');
+    expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
+    await userEvent.type(reason(), '  Shift change  ');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect(seen.filter((r) => r.operationName === 'PlanningSaveSettings')).toEqual([
+      {
+        plant,
+        operationName: 'PlanningSaveSettings',
+        variables: {
+          input: {
+            company: false,
+            version: 4,
+            reason: 'Shift change',
+            changes: '{"frozenHours":null}',
+          },
+        },
+      },
+    ]);
+    expect(reason().value).toBe('');
+    expect(within(card).getByText('8 h')).toBeTruthy();
+  });
+  it('retains the draft through a conflict and failed reload, then saves against the reloaded version', async () => {
+    let reads = 0;
+    const seen = open({
+      PlanningSettings: () =>
+        ++reads === 2
+          ? unreachable
+          : { planningSettings: reads === 1 ? settings(2, '12') : settings(3, '16') },
+      PlanningSaveSettings: ({ input }) =>
+        (input as { version: number }).version === 2
+          ? new Refusal({
+              message: 'Changed',
+              extensions: { code: 'CONFLICT', errorCode: 'core.version_conflict' },
+            })
+          : { planningSaveSettings: settings(4, '18') },
+    });
+    const input = await frozen();
+    await userEvent.clear(input);
+    await userEvent.type(input, '21');
+    await userEvent.type(reason(), 'Trial');
+    await save();
+    const reload = await screen.findByRole('button', { name: /Reload planning/ });
+    await userEvent.click(reload);
+    await screen.findByText(/Could not reload/);
+    expect(input.value).toBe('21');
+    expect(reason().value).toBe('Trial');
+    await userEvent.click(reload);
+    await waitFor(() => expect(input.value).toBe('16'));
+    await userEvent.clear(input);
+    await userEvent.type(input, '18');
+    await userEvent.type(reason(), 'New trial');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect(
+      seen.filter((r) => r.operationName === 'PlanningSaveSettings').at(-1)?.variables,
+    ).toMatchObject({ input: { version: 3, changes: '{"frozenHours":18}' } });
+  });
+  it('keeps G1 preview saves local', async () => {
+    const seen = open({}, '?preview=g1');
+    expect((await frozen()).value).toBe('24');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect(seen.filter((r) => r.operationName.startsWith('Planning'))).toEqual([]);
+  });
+  it('lets a plant clear an override without a default and keeps the reason on a failed save', async () => {
+    const data = settings(5, '9');
+    const seen = open({
+      PlanningSettings: () => ({
+        planningSettings: {
+          ...data,
+          rules: data.rules.map((rule) => ({ ...rule, companyValue: null })),
+        },
+      }),
+      PlanningSaveSettings: () => unreachable,
+    });
+    const card = await screen.findByRole('region', { name: 'Frozen window' });
+    await userEvent.click(within(card).getByRole('radio', { name: 'Leave unset' }));
+    await userEvent.type(reason(), 'Revisit during onboarding');
+    await save();
+    const summary = await screen.findByRole('group', { name: 'Planning rules not saved' });
+    expect(document.activeElement).toBe(summary);
+    expect(reason().value).toBe('Revisit during onboarding');
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
+      input: { changes: '{"frozenHours":null}' },
+    });
+  });
+});

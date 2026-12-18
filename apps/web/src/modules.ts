@@ -191,14 +191,12 @@ export const shellModules: readonly ShellModule[] = [
       { label: 'Stock', icon: 'Warehouse', link: planningLinks.stock },
       // The walking-skeleton list with Release until the board's backend stories wire the board.
       { label: 'Release orders', icon: 'ListChecks', link: planningLinks.release },
-      // Plant settings (plan 07, Settings; #766, #762): the planning rules, then which fields
-      // blocks and hover cards show. planning.settings:manage is not installed yet, so the entries
-      // show to a user who administers the plant's roles there, as the calendars do.
+      // Planning rules use the same plant permission as the settings command.
       {
         label: 'Planning rules',
         icon: 'SlidersHorizontal',
         link: planningLinks.settings.rules,
-        permission: 'core.roleAssignment:manage',
+        permission: 'planning.settings:manage',
         area: 'settings',
       },
       {
