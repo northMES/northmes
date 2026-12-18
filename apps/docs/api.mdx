@@ -32,6 +32,8 @@ Use `planningSetProductionOrderDeadline` with `id`, `expectedVersion` and `deadl
 
 Send-ahead quantities use the article's stock unit. An edit or import that changes that unit fails with `core.stock_unit_in_use` while a routing operation has a positive send-ahead quantity. Record those quantities, clear them, change the unit, then enter the converted values.
 
+`coreRoutings(first: 50, after: $cursor)` lists the routings of active articles assigned to this plant in article number order. Read `articleId`, `articleNumber`, `articleName` and `operationCount` on each node. Set `articleNumber` for an exact match. The caller needs both `core.routing:read` and `core.article:read`.
+
 `coreRoutingOperations(articleId: ID!)` pages through operations in number order. The plant must have the article assigned to it and the caller needs `core.routing:read`. An empty first page without a search means no operations are available at that plant.
 
 `coreCreateRoutingOperation` adds an operation to the company's routing. Supply a new `id`, `articleId`, positive `operationNumber`, `name` and `cycleTime`, for example `cycleTime: {value: 420, unit: PIECES_PER_HOUR}`. Read `cycleTimeEntry { value unit }` for the original rate or `cycleTime` for 3600 / 420 seconds per cycle. Use `SECOND`, `MINUTE`, `PIECES_PER_HOUR` or `PIECES_PER_MINUTE`. Pieces per cycle and cycles per piece default to one. Retool, fixed and lead times accept seconds, minutes or hours and default to zero, as does the send-ahead quantity.
@@ -41,6 +43,8 @@ Send-ahead quantities use the article's stock unit. An edit or import that chang
 ## Machines for an operation
 
 `coreOperationEquipment(routingOperationId: ID!)` lists active machines at the current plant in machine code order. It needs `core.routing:read` and `core.equipment:read`. A null rate means the machine inherits that value from the operation.
+
+`coreRoutingEquipment(articleId: ID!)` pages through the same assignments for all operations of one routing with the same permissions. Match `routingOperationId` to the operation's `id`. Both lists return `machineCode` and `machineName` for active machines.
 
 `coreAddOperationEquipment` also requires `core.routing:assignEquipment`. Supply a new `id`, `routingOperationId` and `equipmentId`. Set `isDefault` on at most one machine per operation at each plant. Supply `cycleTime`, `retoolTime`, `piecesPerCycle` or `cyclesPerPiece` only when the machine needs a different value. A zero retool time overrides the shared setup time.
 

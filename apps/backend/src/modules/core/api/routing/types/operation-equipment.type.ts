@@ -10,6 +10,16 @@ export class OperationEquipment {
   @Field(() => Int, { description: 'Assignment version.' }) version!: number;
   @Field(() => ID, { description: 'Shared operation id.' }) routingOperationId!: string;
   @Field(() => ID, { description: 'Local machine id.' }) equipmentId!: string;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Machine code on reads of active assignments.',
+  })
+  machineCode?: string;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Machine name on reads of active assignments.',
+  })
+  machineName?: string;
   @Field(() => Boolean, { description: 'Default machine at this plant.' }) isDefault!: boolean;
   cycleTimeEntryValue!: number | null;
   cycleTimeEntryUnit!: string | null;

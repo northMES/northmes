@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
-import { givenArticle, hostFactory, queryAsCore, signIn } from '@northmes/backend/testing';
+import {
+  givenArticle,
+  hostFactory,
+  queryAsCore,
+  signIn,
+  statementsDuring,
+} from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { givenMasterDataPlace } from '../../fixtures/master-data-place.ts';
@@ -46,6 +52,58 @@ describe('company routing operations', () => {
     };
     return { ...place, input };
   }
+
+  it('#68 pages assigned routings and counts operations without reading each article separately', async () => {
+    const { companyAdmin, plantAdminB, readerA, plantA, input } = await setup();
+    const page = `query ($after:String,$first:Int,$number:String) {
+      coreRoutings(first:$first,after:$after,articleNumber:$number) {
+        edges { cursor node { articleNumber articleName articleId operationCount } }
+      }
+    }`;
+    expect(await readerA.send(page)).toMatchObject({
+      errors: [{ extensions: { code: 'FORBIDDEN' } }],
+    });
+    const articleId = await givenArticle(db.ownerUrl, {
+      code: 'AXLE',
+      name: 'Axle',
+      plants: [plantA],
+    });
+    for (const operation of [
+      input,
+      { ...input, id: randomUUID(), articleId },
+      { ...input, id: randomUUID(), operationNumber: 20 },
+    ]) {
+      expect(await companyAdmin.send(create, { input: operation })).toMatchObject({
+        data: { coreCreateRoutingOperation: { id: operation.id } },
+      });
+    }
+    expect(await plantAdminB.send(page)).toMatchObject({ data: { coreRoutings: { edges: [] } } });
+    if (!app) throw new Error('Missing app');
+    const { result, statements } = await statementsDuring(app.app, () => companyAdmin.send(page));
+    const axle = {
+      node: { articleId, articleNumber: 'AXLE', articleName: 'Axle', operationCount: 1 },
+    };
+    const board = {
+      node: {
+        articleId: input.articleId,
+        articleNumber: 'BOARD',
+        articleName: 'Board',
+        operationCount: 2,
+      },
+    };
+    expect(result).toMatchObject({ data: { coreRoutings: { edges: [axle, board] } } });
+    expect(statements.filter((s) => s.includes('routing_operation'))).toHaveLength(1);
+    const first = await companyAdmin.send<{ coreRoutings: { edges: { cursor: string }[] } }>(page, {
+      first: 1,
+    });
+    expect(first).toMatchObject({ data: { coreRoutings: { edges: [axle] } } });
+    expect(
+      await companyAdmin.send(page, { after: first.data?.coreRoutings.edges[0]?.cursor }),
+    ).toMatchObject({ data: { coreRoutings: { edges: [board] } } });
+    expect(await companyAdmin.send(page, { number: 'BOARD' })).toMatchObject({
+      data: { coreRoutings: { edges: [board] } },
+    });
+  });
 
   it('refuses a plant admin changing a company routing', async () => {
     const { plantAdminA, input } = await setup();
@@ -217,7 +275,7 @@ describe('company routing operations', () => {
   });
 
   it('requires both reads to see overrides and a separate grant to assign a machine', async () => {
-    const { plantA, plantAdminA, readerA, assignment, local, add, machines, input } =
+    const { plantA, plantAdminA, plantAdminB, readerA, assignment, local, add, machines, input } =
       await equipmentSetup();
     if (!app) throw new Error('Test app not started');
     const { app: host } = app;
@@ -250,8 +308,24 @@ describe('company routing operations', () => {
     ).toMatchObject({
       data: { coreAddOperationEquipment: { id: assignment.id, version: 1 } },
     });
-    for (const client of [readerA, await reader(['core.equipment:read'])])
+    const assignments = `query ($article:ID!){coreRoutingEquipment(articleId:$article){edges{node{routingOperationId machineCode machineName}}}}`;
+    const variables = { article: input.articleId };
+    for (const client of [readerA, await reader(['core.equipment:read'])]) {
       expect(await client.send(machines, { id: input.id })).toMatchObject(denied);
+      expect(await client.send(assignments, variables)).toMatchObject(denied);
+    }
+    expect(await plantAdminA.send(assignments, variables)).toMatchObject({
+      data: {
+        coreRoutingEquipment: {
+          edges: [
+            { node: { routingOperationId: input.id, machineCode: 'S1', machineName: 'Saw S1' } },
+          ],
+        },
+      },
+    });
+    expect(await plantAdminB.send(assignments, variables)).toMatchObject({
+      data: { coreRoutingEquipment: { edges: [] } },
+    });
     expect(await readOnly.send(machines, { id: input.id })).toEqual({
       status: 200,
       data: {

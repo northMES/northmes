@@ -1994,6 +1994,12 @@ type OperationEquipment {
   """Default machine at this plant."""
   isDefault: Boolean!
 
+  """Machine code on reads of active assignments."""
+  machineCode: String
+
+  """Machine name on reads of active assignments."""
+  machineName: String
+
   """Pieces per cycle override."""
   piecesPerCycle: String
 
@@ -2667,6 +2673,42 @@ type Query {
   ): [Role!]!
 
   """
+  All active machine assignments for one article at this plant. Needs core.routing:read and core.equipment:read.
+  """
+  coreRoutingEquipment(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """The article to make."""
+    articleId: ID!
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OperationEquipmentOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): OperationEquipmentConnection!
+
+  """
   Operations in number order for an article assigned to this plant. Needs core.routing:read.
   """
   coreRoutingOperations(
@@ -2701,6 +2743,42 @@ type Query {
     """
     search: String
   ): RoutingOperationConnection!
+
+  """
+  Routings of active articles assigned to this plant. Needs core.routing:read and core.article:read.
+  """
+  coreRoutings(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """Exact article code."""
+    articleNumber: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [RoutingOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): RoutingConnection!
 
   """
   The user with this id among the users of the company, or null. Needs core.user:read.
@@ -2851,6 +2929,47 @@ enum RoleOrigin {
   MODULE
 }
 
+"""The active routing of an article assigned to this plant."""
+type Routing {
+  """Article to make."""
+  articleId: ID!
+
+  """Article name."""
+  articleName: String!
+
+  """Article code."""
+  articleNumber: String!
+
+  """Register key, the article id."""
+  id: ID!
+
+  """Number of operations in this routing."""
+  operationCount: Int!
+}
+
+"""One page of the Routing list, with keyset paging over opaque cursors."""
+type RoutingConnection {
+  """The items of the page in the list's order."""
+  edges: [RoutingEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One Routing of a page, with its cursor."""
+type RoutingEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The Routing."""
+  node: Routing!
+}
+
 """One operation of a company routing."""
 type RoutingOperation {
   """Time per cycle or equivalent rate."""
@@ -2955,6 +3074,21 @@ enum RoutingOperationSortField {
 
   """Sorts by operationNumber."""
   OPERATION_NUMBER
+}
+
+"""One entry of the Routing list's orderBy."""
+input RoutingOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: RoutingSortField!
+}
+
+"""The fields the Routing list sorts by."""
+enum RoutingSortField {
+  """Sorts by articleNumber."""
+  ARTICLE_NUMBER
 }
 
 """The kind of a scope where a role is held."""
