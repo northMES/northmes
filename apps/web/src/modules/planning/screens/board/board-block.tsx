@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantTime, formatSpan } from '@northmes/contracts/format';
+import { formatSpan } from '@northmes/contracts/format';
 import { cn } from 'cn';
 import {
   CircleCheck,
@@ -15,6 +15,7 @@ import {
 import { type FocusEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef } from 'react';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../ui/primitives/tooltip.tsx';
+import { blockDensity, blockLines } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { orderNumbersText } from '../../gantt-draft.ts';
 import { useMoveOf } from '../../move-store.ts';
@@ -37,9 +38,6 @@ function machineAt(clientX: number, clientY: number): string | undefined {
   return undefined;
 }
 
-/** The widths from which a block shows its job number and its second line (D3, BO12). */
-export const blockDensity = { compact: 66, full: 120 } as const;
-
 /** The icon of each state at the block's trailing edge (design D3, BO12); a conflict draws a stripe. */
 const stateIcons: Partial<Record<BoardBlockState['kind'], LucideIcon>> = {
   locked: Lock,
@@ -61,17 +59,18 @@ const markerClasses = {
 /**
  * One job order on its machine row (plan 07, Grid semantics and focus, Block states; design D3,
  * BO12): a gridcell from setup start to end in the order color, its accessible name built through
- * aria-labelledby from the visible job number and article and a hidden span with the quantity,
+ * aria-labelledby from the job number and article and a hidden span with the quantity,
  * the machine, the times and the state words, so the article can carry its own language once the data names it. Each state
  * shows as an icon at the trailing edge, one border marker and, for a conflict, a striped edge, in
- * the block's text color; the fill never carries a state. Under 66 px it draws no text and no
- * icon; the name keeps every word. The block holds no interactive element. The job orders of
+ * the block's text color. Under 66 px the label moves into the gap after the block if it fits.
+ * The name keeps every word. The block holds no interactive element. The job orders of
  * the selected order carry aria-selected and the 3 px bar on top, apart from the focus ring.
  */
 export function BoardBlock({
   row,
   left,
   width,
+  labelEnd,
   snapshot,
   machine,
   focusable,
@@ -85,6 +84,8 @@ export function BoardBlock({
   /** Where the block starts on the time axis and how wide it is, in px, from its cell. */
   readonly left: number;
   readonly width: number;
+  /** The next block or cluster's left edge, or the end of the lane. */
+  readonly labelEnd?: number;
   readonly snapshot: GanttSnapshot;
   readonly machine: string;
   /** Whether the block holds the grid's one Tab stop. */
@@ -102,7 +103,7 @@ export function BoardBlock({
   /** Shift+F10, the context menu key or a right click opens the block menu at the block. */
   readonly onMenu: (anchor: HTMLElement) => void;
 }) {
-  const { draftRowIds, move, scale, machineName: machineNameOf } = useGanttView();
+  const { draftRowIds, move, scale, machineName: machineNameOf, boardFields } = useGanttView();
   // The press in progress: where it started, whether it has become a drag, and the machine under
   // the pointer that the operation may not use, which refuses the drop.
   const press = useRef<
@@ -254,11 +255,16 @@ export function BoardBlock({
     }
   };
   const id = `board-block-${jobOrder.id}`;
+  const lines = blockLines(boardFields.block, row, snapshot, machineNameOf);
+  const labelLeft = left + width + 6;
+  const labelWidth = (labelEnd ?? scale.widthPx) - labelLeft - 6;
+  const setupWidth = jobOrder.plannedSetupS > 0 ? scale.x(placement.runStartMs) - left : 0;
   const facts = [
     quantityText(jobOrder.quantity),
     machine,
     formatSpan(placement.setupStartMs, placement.endMs, timeZone),
     ...states.map((state) => state.text),
+    ...lines.extraNames,
   ].join(', ');
   return (
     <Tooltip>
@@ -305,7 +311,7 @@ export function BoardBlock({
               if (inMoveMode) move?.cancel({ refocus: false });
             }}
             className={cn(
-              'absolute top-1 h-11 touch-none overflow-hidden border select-none border-block-border px-1.5 py-0.5 text-start text-xs leading-4 text-palette-foreground focus-visible:z-10',
+              'absolute top-1.5 flex h-7 touch-none items-center overflow-hidden rounded-sm border select-none border-block-border px-1.5 text-start text-xs leading-4 text-palette-foreground focus-visible:z-10',
               // The origin of a move keeps its text at full contrast (WCAG 1.4.3): a dashed
               // border marks it, not a dimmed fill (design D3, IN4, the origin slot).
               moving && 'border-2 border-dashed border-foreground',
@@ -321,6 +327,14 @@ export function BoardBlock({
           />
         }
       >
+        {setupWidth > 0 && (
+          <span
+            aria-hidden
+            data-setup
+            className="pointer-events-none absolute inset-y-0 left-0 bg-white/40"
+            style={{ width: `${setupWidth}px` }}
+          />
+        )}
         {finished && (
           // The order color as the leading edge; a child, so the focus ring still paints.
           <span
@@ -357,20 +371,21 @@ export function BoardBlock({
         )}
         <span
           className={cn(
-            'relative flex items-center gap-1',
+            'relative flex w-full items-center gap-1',
             width < blockDensity.compact && 'sr-only',
             conflict && 'pe-2',
           )}
         >
-          <span id={`${id}-number`} className="min-w-0 truncate font-mono font-bold">
+          <span id={`${id}-number`} className="truncate font-mono font-medium">
             {jobOrder.displayNumber}
           </span>
-          <span
-            id={`${id}-article`}
-            className={cn('min-w-0 truncate', width < blockDensity.full && 'sr-only')}
-          >
-            {order.article}
-            <span className="sr-only">,</span>
+          <span id={`${id}-article`} className="sr-only">
+            {order.article},
+          </span>
+          <span aria-hidden className="min-w-0 flex-1 truncate">
+            {width >= blockDensity.full
+              ? [lines.first, lines.second].filter(Boolean).join(' ')
+              : lines.first}
           </span>
           {icons.length > 0 && (
             <span aria-hidden className="ms-auto flex shrink-0 items-center gap-0.5">
@@ -379,18 +394,32 @@ export function BoardBlock({
               ))}
             </span>
           )}
+          {width >= blockDensity.full &&
+            lines.trailing.map((field) => (
+              <span
+                key={field.id}
+                aria-hidden
+                data-block-trailing
+                className="shrink-0 font-semibold"
+              >
+                {field.text}
+              </span>
+            ))}
         </span>
         <span id={`${id}-facts`} className="sr-only">
           {facts}
         </span>
-        {width >= blockDensity.compact && (
-          <span aria-hidden className={cn('relative block truncate', conflict && 'pe-2')}>
-            {width >= blockDensity.full
-              ? `${quantityText(jobOrder.quantity)}, ends ${formatPlantTime(placement.endMs, timeZone)}`
-              : quantityText(jobOrder.quantity)}
-          </span>
-        )}
       </TooltipTrigger>
+      {width < blockDensity.compact && labelWidth >= blockDensity.compact && (
+        <span
+          aria-hidden
+          data-outside-label={jobOrder.id}
+          className="pointer-events-none absolute top-1.5 h-7 truncate text-xs leading-7 font-medium text-foreground"
+          style={{ left: `${labelLeft}px`, maxWidth: `${labelWidth}px` }}
+        >
+          <span className="font-mono">{jobOrder.displayNumber}</span> {lines.first}
+        </span>
+      )}
       {/* The board's hover card is a tooltip, as the Gantt's; the role is set here. */}
       <TooltipContent role="tooltip" side="bottom" align="start" className="max-w-none px-3 py-2.5">
         <BoardHoverCard row={row} snapshot={snapshot} machine={machine} states={states} />

@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { cleanup, screen } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { createG1BoardFieldsStore } from '../../../src/modules/planning/board-fields-store.ts';
+import { plant, renderGanttRoute } from './gantt-fixtures.tsx';
+
+afterEach(cleanup);
+
+it('BO12 #893 keeps the configured fields beside the job number and shows setup', async () => {
+  const store = createG1BoardFieldsStore();
+  store.save(plant, { block: ['article', 'quantity', 'slot:connector.erpChange'] });
+  renderGanttRoute({ zoom: 'day', from: '2026-11-03' }, undefined, 'board', store);
+  const job = await screen.findByRole('gridcell', { name: /1001\.10 Bracket L/ });
+  expect(job.querySelector('[data-block-trailing]')?.textContent).toBe('ERP change');
+  expect(
+    screen.getByRole('gridcell', {
+      name: /1001\.10 .*pending ERP change, quantity 600 to 640 pcs/,
+    }),
+  ).toBe(job);
+  const setup = job.querySelector<HTMLElement>('[data-setup]');
+  expect(setup?.style.width).toBe('24px');
+});
+
+it('BO12 #893 labels a narrow job in free space but leaves a tight gap clear', async () => {
+  renderGanttRoute({ zoom: '4weeks', from: '2026-11-02' }, undefined, 'board');
+  const last = await screen.findByRole('gridcell', { name: /1002\.10 Housing P/ });
+  const label = document.querySelector<HTMLElement>('[data-outside-label="jo-1002-10"]');
+  expect(label?.textContent).toContain('1002.10 Housing P');
+  expect(Number.parseFloat(label?.style.left ?? '0')).toBeGreaterThan(
+    Number.parseFloat(last.style.left) + Number.parseFloat(last.style.width),
+  );
+  expect(screen.getByRole('gridcell', { name: /1001\.10 Bracket L/ })).toBeTruthy();
+  expect(document.querySelector('[data-outside-label="jo-1001-10"]')).toBeNull();
+});

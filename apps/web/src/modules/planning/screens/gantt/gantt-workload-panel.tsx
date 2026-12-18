@@ -81,7 +81,7 @@ const pendingText = {
 
 /** The pattern of a bucket without its sum, which tells it from closed time besides its tone. */
 const pendingClass = {
-  loading: 'gantt-gap motion-safe:animate-pulse',
+  loading: 'bg-off-time motion-safe:animate-pulse',
   failed: 'bg-destructive-subtle border border-dashed border-destructive',
   refused: 'bg-warning-subtle border border-dashed border-foreground',
 } as const;

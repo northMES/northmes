@@ -196,9 +196,12 @@ test.describe('the order Gantt', () => {
       await expect
         .poll(async () => (await measure()).x, { message: `sideways scroll at ${viewport.width}` })
         .toBeGreaterThan(0);
-      await expect
-        .poll(async () => (await measure()).y, { message: `row scroll at ${viewport.width}` })
-        .toBeGreaterThan(0);
+      // The 16 single-line rows fit on the taller screen. Only the smaller grid needs to scroll.
+      if (viewport.height === 900) {
+        await expect.poll(async () => (await measure()).y).toBe(0);
+      } else {
+        await expect.poll(async () => (await measure()).y).toBeGreaterThan(0);
+      }
     }
   });
 });

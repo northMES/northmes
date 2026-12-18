@@ -7,7 +7,6 @@ import {
   formatSpan,
 } from '@northmes/contracts/format';
 import { cn } from 'cn';
-import { Flag } from 'lucide-react';
 import type { GanttSnapshot, OrderAnalysis } from '../../gantt-data.ts';
 import { type MarkerDescriptor, placeMarkers } from '../../timeline/markers.ts';
 import { isFineLevel, type TimeScale } from '../../timeline/time-scale.ts';
@@ -166,13 +165,19 @@ export function GanttMarkerLayer({
                 className="absolute inset-y-0 z-[3]"
                 style={{ left: `${marker.x}px` }}
               >
-                <span className="absolute inset-y-0 left-0 w-0.5 bg-foreground" />
-                <Flag className="absolute top-px left-0.75 size-3 fill-current text-foreground" />
+                <span
+                  data-diamond
+                  className={cn(
+                    'absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-background',
+                    markers.some((each) => each.kind === 'lateBand')
+                      ? 'bg-late-foreground'
+                      : 'bg-foreground',
+                  )}
+                />
                 {marker.label !== undefined && (
-                  // On a plain background, so the label reads over the late band's hatch (#882).
                   <span
                     data-marker-label
-                    className="absolute top-px left-4 rounded-sm bg-background/85 px-0.5 font-mono text-tick whitespace-nowrap text-foreground"
+                    className="absolute top-px left-2 rounded-sm bg-background px-0.5 text-tick whitespace-nowrap text-foreground tabular-nums"
                   >
                     {marker.label}
                   </span>
@@ -184,7 +189,7 @@ export function GanttMarkerLayer({
               <span
                 key={key}
                 {...common}
-                className="gantt-late-band absolute inset-y-0"
+                className="absolute bottom-2 h-0.5 bg-late-foreground"
                 style={{ left: `${marker.x}px`, width: `${marker.widthPx ?? 0}px` }}
               />
             );
@@ -202,7 +207,7 @@ export function GanttMarkerLayer({
               <span
                 key={key}
                 {...common}
-                className="absolute inset-y-0 w-0.5 bg-now"
+                className="absolute inset-y-0 w-0.5 bg-info"
                 style={{ left: `${marker.x}px` }}
               />
             );
@@ -214,7 +219,7 @@ export function GanttMarkerLayer({
                 {...common}
                 className={cn(
                   'absolute top-0 h-2.25 w-0.5',
-                  marker.kind === 'latestStart' ? 'bg-foreground' : 'bg-late-foreground',
+                  marker.kind === 'latestStart' ? 'bg-foreground' : 'bg-muted-foreground',
                 )}
                 style={{ left: `${marker.x}px` }}
               />
@@ -226,7 +231,7 @@ export function GanttMarkerLayer({
                 key={key}
                 {...common}
                 className={cn(
-                  'absolute top-6.25 border-t border-foreground',
+                  'absolute top-5 border-t border-foreground',
                   marker.kind === 'wait' ? 'border-dotted opacity-70' : 'opacity-45',
                 )}
                 style={{ left: `${marker.x}px`, width: `${marker.widthPx ?? 0}px` }}

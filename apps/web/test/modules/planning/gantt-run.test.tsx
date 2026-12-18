@@ -162,7 +162,7 @@ describe('runs of orders of one article on the order Gantt (ADR 0083, plan 18 Ru
     ).toEqual(['po-1003', 'po-1002', 'run:po-1001+po-1005', 'po-1004', 'po-1006']);
 
     const block = gantt.querySelector<HTMLElement>('[data-block="jo-1005-10"]');
-    expect(block?.querySelector('[data-setup-hatch]')).toBeNull();
+    expect(block?.querySelector('[data-setup]')).toBeNull();
     expect(block?.getAttribute('aria-label')).toContain('Wed 4 Nov 08:00 to Wed 4 Nov 13:45');
     expect(block?.getAttribute('aria-label')).toContain(
       'setup 0 min, retool saved by the run (30 min), run 5 h',

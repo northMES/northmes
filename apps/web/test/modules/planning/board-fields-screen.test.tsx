@@ -204,8 +204,8 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     renderBoardFields();
     const preview = await screen.findByRole('region', { name: 'Preview' });
 
-    // The full block and the compact block both draw the first field beside the job number.
-    expect(within(preview).getAllByText('1001.10 Bracket L')).toHaveLength(2);
+    // The first field follows the number inside both wider blocks and beside the narrow bar.
+    expect(within(preview).getAllByText('1001.10 Bracket L')).toHaveLength(3);
     expect(within(preview).getByText('600 pcs, ends Wed 4 Nov 08:00')).toBeTruthy();
     expect(within(preview).getByText('Hallberg Verkstad AB, Svea Komponent AB')).toBeTruthy();
     expect(

@@ -96,6 +96,10 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
 
     // The grid names the span in view, which starts at Mon 2 Nov (ADR 0089).
     expect(board.getAttribute('aria-label')).toMatch(/^plant-a board, W45, Mon 2 Nov to /);
+    expect(within(board).queryByRole('rowheader', { name: /^Not placed/ })).toBeNull();
+    expect(board.getAttribute('aria-rowcount')).toBe('5');
+    expect(machineRow(board, 'CNC 1').getAttribute('aria-rowindex')).toBe('3');
+    expect(board.style.scrollPaddingTop).toBe('calc(3rem + 8px)');
     expect(
       within(board)
         .getByRole('button', { name: 'Collapse Machining' })
@@ -141,12 +145,12 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     // again 1003.10, which runs at 1001.20's start, Wed 09:00.
     await user.keyboard('{Home}{ArrowUp}{ArrowUp}');
     expect(document.activeElement).toBe(cell('1003.10'));
-    // Up from the first machine row reaches the Not placed row, which says none is missing.
+    // With no Not placed row, Up stops at the first machine.
     await user.keyboard('{ArrowUp}');
-    expect(document.activeElement?.textContent).toBe('No job orders without a place');
+    expect(document.activeElement).toBe(cell('1003.10'));
     // The roving tabindex follows focus.
     expect(document.activeElement?.getAttribute('tabindex')).toBe('0');
-    expect(cell('1003.10')?.getAttribute('tabindex')).toBe('-1');
+    expect(cell('1001.10')?.getAttribute('tabindex')).toBe('-1');
   });
 
   it('TA11 reaches the row headers and the group button from the first job order, and the group button collapses its machines', async () => {
@@ -247,9 +251,17 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     const row = notPlaced.closest<HTMLElement>('[role="row"]') as HTMLElement;
 
     expect(row.getAttribute('aria-rowindex')).toBe('2');
-    expect(
-      within(row).getByRole('gridcell', { name: named('1005.20 Bracket L, 600 pcs, not placed') }),
-    ).toBeTruthy();
+    expect(board.getAttribute('aria-rowcount')).toBe('6');
+    expect(machineRow(board, 'CNC 1').getAttribute('aria-rowindex')).toBe('4');
+    const chip = within(row).getByRole('gridcell', {
+      name: named('1005.20 Bracket L, 600 pcs, not placed'),
+    });
+    const first = within(machineRow(board, 'CNC 1')).getByRole('gridcell', { name: /^1001\.10/ });
+    first.focus();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(chip);
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(first);
   });
 
   it('BO1 opens at the week of now with the defaults out of the URL, and Alt+Page Down replaces from', async () => {
@@ -470,13 +482,15 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     expect(document.activeElement).toBe(cluster);
   });
 
-  it('DR32 puts the Tab stop on the Not placed cell when no machine has a job order in the range', async () => {
+  it('#893 enters at the first machine when the range and Not placed are empty', async () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-16' }, undefined, 'board');
     const board = await findBoard();
 
     const stops = board.querySelectorAll('[tabindex="0"]');
     expect(stops).toHaveLength(1);
-    expect(stops[0]?.textContent).toBe('No job orders without a place');
+    expect(stops[0]).toBe(
+      within(machineRow(board, 'CNC 1')).getByRole('gridcell', { name: 'No jobs in this range' }),
+    );
   });
 
   it('TA10 leaves the arrow keys with a modifier to the browser', async () => {

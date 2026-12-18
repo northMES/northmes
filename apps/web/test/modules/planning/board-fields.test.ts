@@ -81,7 +81,7 @@ describe('the board fields a plant shows (plan 07, Board settings; #762)', () =>
     ]);
   });
 
-  it('#762 puts the first block field beside the job number, the others on the second line and module fields at the trailing edge', () => {
+  it('#762 puts the first block field beside the job number, the others after it and module fields at the trailing edge', () => {
     const lines = blockLines(
       ['article', 'quantity', 'end', 'slot:connector.erpChange'],
       rowOf('jo-1001-10'),

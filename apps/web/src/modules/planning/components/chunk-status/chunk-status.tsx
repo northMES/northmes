@@ -31,7 +31,7 @@ const bandText = {
  * shows: stripes while loading, which stop under reduced motion like every pulse here.
  */
 const bandClass = {
-  loading: 'gantt-gap opacity-70 motion-safe:animate-pulse',
+  loading: 'bg-off-time opacity-70 motion-safe:animate-pulse',
   failed: 'bg-destructive-subtle/70',
   refused: 'bg-warning-subtle/70 border-dashed',
 } as const;

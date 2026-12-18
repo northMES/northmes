@@ -99,6 +99,16 @@ test.describe('the board fields page', () => {
     await expect(treegrid.locator('[data-block="jo-1001-10"] [data-block-trailing]')).toHaveText(
       'ERP change',
     );
+    const fits = await treegrid.locator('[data-block="jo-1001-10"]').evaluate((block) => {
+      const label = block.querySelector('[data-block-line="1"]') as HTMLElement;
+      const field = block.querySelector('[data-block-trailing]') as HTMLElement;
+      const original = label.textContent;
+      label.textContent = `${original} ${'Long article name '.repeat(20)}`;
+      const inside = field.getBoundingClientRect().right <= block.getBoundingClientRect().right;
+      label.textContent = original;
+      return inside;
+    });
+    expect(fits).toBe(true);
     await treegrid.locator('[data-block="jo-1001-10"]').hover();
     await expect(page.getByRole('tooltip')).toBeVisible();
     await checkA11y('the Gantt hover card with the saved board fields');

@@ -362,11 +362,14 @@ export function shownFields(
   });
 }
 
+/** Minimum widths in pixels for an inline job number and for additional fields. */
+export const blockDensity = { compact: 66, full: 120 } as const;
+
 /** What a block draws of its fields (D3 block density; #762, BF2). */
 export interface BlockLines {
-  /** The first field, beside the job number on the first line; compact blocks show it alone. */
+  /** The first field, beside the job number. */
   readonly first: string | undefined;
-  /** The other fields on the second line, joined by commas. */
+  /** The other fields on full blocks, joined by commas. */
   readonly second: string;
   /** The module fields, drawn at the trailing edge after the state icons. */
   readonly trailing: readonly ShownField[];

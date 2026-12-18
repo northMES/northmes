@@ -3,7 +3,7 @@
 
 import type { JobOrderSpan } from '@northmes/planning-domain';
 import { cn } from 'cn';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useId } from 'react';
 import {
   ColumnResizer,
@@ -27,8 +27,8 @@ import type { BoardCellItem } from './board-cells.ts';
 import { BoardCluster } from './board-cluster.tsx';
 import type { BoardModel } from './board-rows.ts';
 
-/** The row heights of D3 in rem: 46 px for Not placed, 36 px for a group band, 52 px for a machine. */
-export const boardRowRem = { notPlaced: 2.875, group: 2.25, machine: 3.25 } as const;
+/** The board uses the same single-line rows as the order Gantt. */
+export const boardRowRem = { notPlaced: 2.5, group: 2.5, machine: 2.5 } as const;
 
 /** The focus keys of the grid's targets, which data-board-focus carries. */
 export const focusKeys = {
@@ -36,8 +36,12 @@ export const focusKeys = {
   empty: (machine: string) => `empty:${machine}`,
   header: (machine: string) => `header:${machine}`,
   group: (group: string) => `group:${group}`,
-  notPlacedEmpty: 'not-placed:empty',
 } as const;
+
+/** Focus and chunk labels both stay below the visible pinned rows. */
+export function boardPinnedHeightRem(model: BoardModel): number {
+  return timeHeaderHeightRem + (model.notPlaced.length > 0 ? boardRowRem.notPlaced : 0);
+}
 
 export interface BoardGridProps {
   readonly name: string;
@@ -108,9 +112,9 @@ function MoveOutline({
         data-to-ms={preview.span.endMs}
         data-refused={preview.refused}
         className={cn(
-          'pointer-events-none absolute top-1 z-[3] h-11 border-3 border-double border-foreground',
+          'pointer-events-none absolute top-1.5 z-[3] h-7 rounded-sm border-3 border-double border-foreground',
           // A refused move, such as one before now, outlines where it was asked for, dashed.
-          preview.refused !== undefined && 'border-dashed border-destructive',
+          preview.refused !== undefined && 'border-dashed',
         )}
         style={{
           left: `${left}px`,
@@ -151,7 +155,7 @@ function GhostSpan({
       data-ghost={jobOrderId}
       data-from-ms={span.setupStartMs}
       data-to-ms={span.endMs}
-      className="pointer-events-none absolute top-1 z-[3] h-11 border-3 border-double border-foreground opacity-45"
+      className="pointer-events-none absolute top-1.5 z-[3] h-7 rounded-sm border-3 border-double border-foreground opacity-45"
       style={{
         left: `${left}px`,
         width: `${Math.max(2, scale.x(span.endMs) - left)}px`,
@@ -206,10 +210,10 @@ function Row({
 
 /**
  * The board grid (plan 07, Grid semantics and focus; design D3, Roles and names): role grid named
- * after the plant and the range, the time header as row 1, the pinned Not placed row as row 2,
+ * after the plant and the range, the time header as row 1, Not placed as row 2 when populated,
  * then a band per equipment group with its disclosure button and the group's machine rows, each
  * with its row header and one gridcell per job order in time order, or one "No jobs in this
- * range" cell. The machine column and the two top rows stick while the grid scrolls inside its
+ * range" cell. The machine column and the pinned rows stick while the grid scrolls inside its
  * own container, and the scroll padding keeps a focused cell clear of them (WCAG 2.4.11).
  */
 export function BoardGrid({
@@ -256,7 +260,8 @@ export function BoardGrid({
       return [];
     },
   );
-  let rowIndex = 2;
+  const showNotPlaced = model.notPlaced.length > 0;
+  let rowIndex = showNotPlaced ? 2 : 1;
   const bodyRows: ReactNode[] = [];
   let bodyRem = 0;
   for (const group of model.groups) {
@@ -287,11 +292,7 @@ export function BoardGrid({
             onFocus={() => onFocusTarget(focusKeys.group(group.code))}
             className="flex h-7 min-h-(--nm-target-min) items-center gap-1.5 rounded-sm px-1 text-xs whitespace-nowrap"
           >
-            {open ? (
-              <ChevronDown aria-hidden className="size-4" />
-            ) : (
-              <ChevronRight aria-hidden className="size-4" />
-            )}
+            <ChevronRight aria-hidden className={cn('size-4', open && 'rotate-90')} />
             {group.color !== undefined && (
               <span
                 aria-hidden
@@ -396,7 +397,7 @@ export function BoardGrid({
                 {emptyText}
               </div>
             ) : (
-              cells.map((cell) =>
+              cells.map((cell, index) =>
                 cell.kind === 'cluster' ? (
                   <BoardCluster
                     key={cell.key}
@@ -419,6 +420,7 @@ export function BoardGrid({
                     row={cell.row}
                     left={cell.left}
                     width={cell.width}
+                    labelEnd={cells[index + 1]?.left ?? timeWidth}
                     snapshot={snapshot}
                     machine={machine.equipment.name}
                     focusable={tabStop === focusKeys.block(cell.row.jobOrder.id)}
@@ -460,7 +462,7 @@ export function BoardGrid({
       className="min-h-0 overflow-auto overscroll-contain rounded-lg border border-border bg-card text-sm"
       style={{
         ...(height !== undefined && { height: `${height}px` }),
-        scrollPaddingTop: `calc(${headerRem + boardRowRem.notPlaced}rem + 8px)`,
+        scrollPaddingTop: `calc(${boardPinnedHeightRem(model)}rem + 8px)`,
         scrollPaddingInlineStart: `${machineWidth + 8}px`,
         // The zoom buttons sit over the lower right corner, so focus stays clear of them (2.4.11).
         scrollPaddingBottom: zoomOverlayReserve.bottom,
@@ -497,45 +499,35 @@ export function BoardGrid({
         </div>
         <GanttTimeHeader scale={scale} nowMs={snapshot.nowMs} />
       </Row>
-      <Row
-        index={2}
-        heightRem={boardRowRem.notPlaced}
-        columns={columns}
-        className="sticky z-30 bg-lane-alt"
-        top={headerRem}
-      >
-        <div
-          role="rowheader"
-          className="sticky start-0 z-10 flex items-center gap-2 border-e border-border bg-lane-alt px-3 text-sm"
+      {showNotPlaced && (
+        <Row
+          index={2}
+          heightRem={boardRowRem.notPlaced}
+          columns={columns}
+          className="sticky z-30 bg-lane-alt"
+          top={headerRem}
         >
-          Not placed
-          <span className="sr-only">, </span>
-          <span className="rounded-full bg-muted px-1.5 font-mono text-xs">
-            {model.notPlaced.length === 1 ? (
-              <>
-                1<span className="sr-only"> job order</span>
-              </>
-            ) : (
-              <>
-                {model.notPlaced.length}
-                <span className="sr-only"> job orders</span>
-              </>
-            )}
-          </span>
-        </div>
-        <div data-pinned-row className="flex items-center gap-2 px-2">
-          {model.notPlaced.length === 0 ? (
-            <div
-              role="gridcell"
-              tabIndex={tab(focusKeys.notPlacedEmpty)}
-              data-board-focus={focusKeys.notPlacedEmpty}
-              onFocus={() => onFocusTarget(focusKeys.notPlacedEmpty)}
-              className="text-xs text-muted-foreground"
-            >
-              No job orders without a place
-            </div>
-          ) : (
-            model.notPlaced.map((row) => (
+          <div
+            role="rowheader"
+            className="sticky start-0 z-10 flex items-center gap-2 border-e border-border bg-lane-alt px-3 text-sm"
+          >
+            Not placed
+            <span className="sr-only">, </span>
+            <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">
+              {model.notPlaced.length === 1 ? (
+                <>
+                  1<span className="sr-only"> job order</span>
+                </>
+              ) : (
+                <>
+                  {model.notPlaced.length}
+                  <span className="sr-only"> job orders</span>
+                </>
+              )}
+            </span>
+          </div>
+          <div data-pinned-row className="flex items-center gap-2 px-2">
+            {model.notPlaced.map((row) => (
               <div
                 key={row.id}
                 role="gridcell"
@@ -561,14 +553,14 @@ export function BoardGrid({
                     className="pointer-events-none absolute inset-x-0 top-0 h-0.75 bg-foreground"
                   />
                 )}
-                <span className="font-mono font-bold">{row.jobOrder.displayNumber}</span>
+                <span className="font-mono font-medium">{row.jobOrder.displayNumber}</span>
                 {row.order.article}
                 <span className="sr-only">, {quantityText(row.jobOrder.quantity)}, not placed</span>
               </div>
-            ))
-          )}
-        </div>
-      </Row>
+            ))}
+          </div>
+        </Row>
+      )}
       <div className="relative">
         {bodyRows}
         {/* A stacking context of its own under the machine column (z-20), so no layer it draws

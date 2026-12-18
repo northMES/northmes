@@ -60,7 +60,7 @@ describe('the order Gantt tree (plan 18, Rows and the tree)', () => {
     expect(orders).toHaveLength(6);
     expect(jobOrders).toHaveLength(10);
     expect(rowsAtLevel(gantt, 3)).toHaveLength(0);
-    expect(gantt.getAttribute('aria-rowcount')).toBe(String(16 + 2));
+    expect(gantt.getAttribute('aria-rowcount')).toBe('17');
     // The autoplan order: deadline, then priority, then number, so 1003 (Wed) comes first and 1005 and 1006 (next week, no priority) last.
     expect(
       orders.map((row) => within(row).getByRole('rowheader').textContent?.slice(0, 4)),
@@ -113,7 +113,7 @@ describe('the order Gantt tree (plan 18, Rows and the tree)', () => {
     expect(order.getAttribute('aria-expanded')).toBe('false');
     expect(order.getAttribute('aria-setsize')).toBe('6');
     expect(rowsAtLevel(gantt, 2)).toHaveLength(8);
-    expect(gantt.getAttribute('aria-rowcount')).toBe(String(14 + 2));
+    expect(gantt.getAttribute('aria-rowcount')).toBe('15');
     expect(gantt.querySelector('[data-row-id="jo-1001-10"]')).toBeNull();
     await userEvent.click(within(gantt).getByRole('button', { name: 'Expand order 1001' }));
     expect(rowsAtLevel(gantt, 2)).toHaveLength(10);
@@ -193,12 +193,13 @@ describe('the order Gantt tree (plan 18, Rows and the tree)', () => {
     ).toBeNull();
   });
 
-  it('GT1 shows the Not placed row with no job order', async () => {
+  it('#893 starts orders directly below the time header when every job order has a place', async () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
     const gantt = await findGantt();
 
-    const notPlaced = within(gantt).getByRole('row', { name: /^Not placed/ });
-    expect(notPlaced.textContent).toContain('No job orders without a place');
+    expect(rowsAtLevel(gantt, 1)[0]?.getAttribute('aria-rowindex')).toBe('2');
+    expect(within(gantt).queryByRole('row', { name: /^Not placed/ })).toBeNull();
+    expect(gantt.style.scrollPaddingTop).toBe('3rem');
   });
 
   it('GT1 shows the hard lock of 1002.10 as a Locked badge on its job order row', async () => {
@@ -300,6 +301,9 @@ describe('the order Gantt tree (plan 18, Rows and the tree)', () => {
     ).toBeTruthy();
     const notPlaced = within(gantt).getByRole('row', { name: /^Not placed/ });
     expect(notPlaced.textContent).toContain('1003.10');
+    expect(notPlaced.getAttribute('aria-rowindex')).toBe('2');
+    expect(rowsAtLevel(gantt, 1)[0]?.getAttribute('aria-rowindex')).toBe('3');
+    expect(gantt.style.scrollPaddingTop).toBe('5.5rem');
   });
 
   it('ADR0089 the time area is a buffer of three viewport widths and scrolls sideways under the sticky tree pane', async () => {
