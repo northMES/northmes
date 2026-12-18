@@ -50,8 +50,7 @@ function countingRows(
   return { source, pages };
 }
 
-/** The order rows drawn, which a collapsed tree shows alone. */
-const orderRows = (gantt: HTMLElement) => gantt.querySelectorAll('[data-row-kind="order"]').length;
+const mounted = (gantt: HTMLElement) => gantt.querySelectorAll<HTMLElement>('[data-row-id]');
 
 /** Gives the grid a view whose bottom lies within a view of the rows' end, as near the end. */
 function nearTheEnd(gantt: HTMLElement) {
@@ -67,7 +66,16 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
     const gantt = await findGantt();
 
-    await waitFor(() => expect(orderRows(gantt)).toBe(100));
+    const first = mounted(gantt)[0]!;
+    expect(mounted(gantt).length).toBeLessThan(50);
+    first.focus();
+    gantt.scrollTop = 5000;
+    fireEvent.scroll(gantt);
+    await waitFor(() => expect(gantt.querySelector('[aria-rowindex="100"]')).not.toBeNull());
+    expect(document.activeElement).toBe(first);
+    expect(gantt.querySelector('[aria-rowindex="5"]')).toBeNull();
+    fireEvent.keyDown(first, { key: 'End' });
+    await waitFor(() => expect(Number(document.activeElement?.getAttribute('aria-rowindex'))).toBeGreaterThan(200));
     expect(pages).toHaveLength(1);
     expect(gantt.getAttribute('aria-rowcount')).toBe('-1');
     expect(gantt.querySelector('[data-more-rows]')?.textContent).toBe(
@@ -76,7 +84,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
 
     nearTheEnd(gantt);
 
-    await waitFor(() => expect(orderRows(gantt)).toBeGreaterThanOrEqual(200));
+    await waitFor(() => expect(pages.length).toBeGreaterThanOrEqual(2));
     expect(pages[1]).toEqual({ first: 100, after: '99' });
   }, 60_000);
 
@@ -89,7 +97,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     );
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
     const gantt = await findGantt();
-    await waitFor(() => expect(orderRows(gantt)).toBe(100));
+    expect(gantt.querySelector('[data-more-rows]')?.textContent).toContain('100 of 150');
 
     nearTheEnd(gantt);
     await waitFor(() =>
@@ -100,7 +108,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
 
     failing = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again: orders' }));
-    await waitFor(() => expect(orderRows(gantt)).toBe(150));
+    await waitFor(() => expect(gantt.getAttribute('aria-rowcount')).toBe('402'));
     expect(gantt.querySelector('[data-more-rows]')).toBeNull();
     expect(gantt.getAttribute('aria-rowcount')).not.toBe('-1');
   }, 60_000);
