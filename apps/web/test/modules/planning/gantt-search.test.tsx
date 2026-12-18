@@ -228,7 +228,8 @@ describe('the Gantt page (plan 18, URL state)', () => {
     );
     onTestFinished(() => window.localStorage.removeItem('northmes.planning.gantt.options'));
     for (const [zoom, band, width] of cases) {
-      renderGanttRoute({ zoom, from: '2026-11-02' });
+      // Keep the measured block inside even the narrowest buffer.
+      renderGanttRoute({ zoom, from: '2026-11-03T11:30' });
       const gantt = await findGantt();
       expect(level(), String(zoom)).toBe(band);
       if (zoom === 'abc') atDefault = blockWidth(gantt);

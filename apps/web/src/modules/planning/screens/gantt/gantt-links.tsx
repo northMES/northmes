@@ -58,6 +58,12 @@ export function linksOf(
     const startMs = snapshot.settings.retoolOverlapsLeadTime
       ? placement.runStartMs
       : placement.setupStartMs;
+    // Keep a link that crosses the buffer even when neither endpoint is inside it.
+    if (
+      Math.max(release.pointMs, release.atMs, startMs) < scale.range.fromMs ||
+      Math.min(release.pointMs, release.atMs, startMs) >= scale.range.toMs
+    )
+      continue;
     links.push({
       id: `${from.row.id}-${row.id}`,
       orderId: row.order.id,

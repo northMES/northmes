@@ -120,8 +120,8 @@ export function measureGridsAt(widthPx: number) {
     'ResizeObserver',
     class {
       constructor(private readonly report: ResizeObserverCallback) {}
-      observe() {
-        this.report([{ contentRect: { width: widthPx } } as ResizeObserverEntry], this);
+      observe(target: Element) {
+        this.report([{ target, contentRect: { width: widthPx } } as ResizeObserverEntry], this);
       }
       disconnect() {}
       unobserve() {}

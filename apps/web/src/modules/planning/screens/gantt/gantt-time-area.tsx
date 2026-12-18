@@ -110,6 +110,7 @@ export function TimeCellShading({
       {windows.map((window) => {
         const fromMs = Math.max(window.fromMs, scale.range.fromMs);
         const toMs = Math.min(window.toMs, scale.range.toMs);
+        if (toMs <= fromMs) return null;
         const left = scale.x(fromMs);
         const right = scale.x(toMs);
         // A window under a pixel at the level, a break at Quarter, is not drawn (ADR 0089).

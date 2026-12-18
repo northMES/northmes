@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cn } from 'cn';
 import type { KeyboardEvent } from 'react';
+import { useMoveOf } from '../../move-store.ts';
 import { GanttBlock } from './gantt-block.tsx';
 import { blockName } from './gantt-block-states.ts';
 import { useGanttView } from './gantt-context.ts';
@@ -85,6 +86,13 @@ export function GanttRowView({
   const summary = original.kind !== 'jobOrder';
   const heightRem = rowHeightRem[original.kind];
   const span = summary ? rowSpan(original) : undefined;
+  const placement = original.kind === 'jobOrder' ? original.jobOrder.placement : undefined;
+  const moving = useMoveOf(view.move?.store, (move) => move?.state.jobOrderId === original.id);
+  const showBlock =
+    placement !== undefined &&
+    (moving ||
+      (placement.setupStartMs < scale.range.toMs &&
+        (placement.endMs > scale.range.fromMs || placement.setupStartMs >= scale.range.fromMs)));
   const shading =
     original.kind === 'jobOrder' ? closedWindowsOf(original.jobOrder.equipment) : closedWindows;
   const onChain = chainRowIds.has(original.id);
@@ -179,14 +187,16 @@ export function GanttRowView({
         >
           <TimeCellShading windows={shading} scale={scale} nowMs={snapshot.nowMs} />
           <GanttMarkerLayer markers={markers} scale={scale} />
-          {span !== undefined && (
-            <SummaryBar
-              span={span}
-              scale={scale}
-              color={original.order.color}
-              run={original.kind === 'run'}
-            />
-          )}
+          {span !== undefined &&
+            span.fromMs < scale.range.toMs &&
+            (span.toMs > scale.range.fromMs || span.fromMs >= scale.range.fromMs) && (
+              <SummaryBar
+                span={span}
+                scale={scale}
+                color={original.order.color}
+                run={original.kind === 'run'}
+              />
+            )}
         </div>
       ) : (
         <div
@@ -195,7 +205,7 @@ export function GanttRowView({
           // A job order without a placement has no block, so Right lands on the cell itself,
           // named as the block would be, with "not placed" or, while its time chunk loads, "time
           // loading".
-          {...(original.jobOrder.placement === undefined && {
+          {...(!showBlock && {
             tabIndex: -1,
             'data-cell-focus': true,
             'aria-label': blockName(original, snapshot, machineName(original.jobOrder.equipment), {
@@ -205,12 +215,14 @@ export function GanttRowView({
         >
           <TimeCellShading windows={shading} scale={scale} nowMs={snapshot.nowMs} />
           <GanttMarkerLayer markers={markers} scale={scale} />
-          <GanttBlock
-            row={original}
-            selected={selected}
-            onChain={onChain}
-            onSelect={() => onSelect()}
-          />
+          {showBlock && (
+            <GanttBlock
+              row={original}
+              selected={selected}
+              onChain={onChain}
+              onSelect={() => onSelect()}
+            />
+          )}
         </div>
       )}
     </div>

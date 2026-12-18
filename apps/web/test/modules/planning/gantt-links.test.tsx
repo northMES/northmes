@@ -73,7 +73,7 @@ describe('the links of the order Gantt (plan 18, Blocks, links and the selection
     expect(linkIds(gantt)).not.toContain('jo-1001-10-jo-1001-20');
     if (!job) throw new Error('Missing job order');
     job.focus();
-    fireEvent.keyDown(job, {key:'ArrowRight'});
+    fireEvent.keyDown(job, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(job.querySelector('[data-cell-focus]'));
   });
 
@@ -126,7 +126,7 @@ describe('the links of the order Gantt (plan 18, Blocks, links and the selection
   it("GT1 above 200 links draws the selected order's links only and the toolbar says so", async () => {
     // The limit counts only links in the window. Give it space for all 420 orders.
     using _height = vi
-      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
       .mockImplementation(function (this: HTMLElement) {
         return this.getAttribute('role') === 'treegrid' ? 60000 : 0;
       });
@@ -137,16 +137,14 @@ describe('the links of the order Gantt (plan 18, Blocks, links and the selection
     const gantt = await findGantt();
     // The rows end within a view of the grid's bottom, so the row list loads page after page
     // (ADR 0089): 420 orders in five pages, more than 200 links once most of them are in.
-    for (const [key, value] of Object.entries({ clientHeight: 600, scrollHeight: 900 })) {
-      Object.defineProperty(gantt, key, { value, configurable: true });
-    }
-    fireEvent.scroll(gantt);
 
     await waitFor(() => expect(linkIds(gantt)).toEqual(['jo-1001-10-3-jo-1001-20-3']), {
       timeout: 30_000,
     });
-    expect(screen.getByTestId('gantt-status').textContent).toContain(
-      'Links shown for the selected order.',
+    await waitFor(() =>
+      expect(screen.getByTestId('gantt-status').textContent).toContain(
+        'Links shown for the selected order.',
+      ),
     );
   }, 60_000);
 });
