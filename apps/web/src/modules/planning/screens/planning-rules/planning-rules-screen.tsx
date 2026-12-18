@@ -206,7 +206,7 @@ function PlanningRulesForm({
   const plantName = snapshot?.plants?.find((each) => each.slug === plant)?.name ?? plant;
   const values = formValues(drafts, company);
   const factorUsed = values.planningFactorSource === 'factor';
-  const needsOwnFactor = Boolean(api && factorUsed && drafts.planningFactorSource.choice === 'own');
+  const needsOwnFactor = Boolean(api && factorUsed && company.planningFactor === undefined);
   const dirty = JSON.stringify(drafts) !== JSON.stringify(savedDrafts) || reason !== '';
   /** Whether a rule takes a value at the plant: the planning factor only with one factor. */
   const applies = (key: PlanningRuleKey) => key !== 'planningFactor' || factorUsed;
@@ -409,6 +409,7 @@ function PlanningRulesForm({
                   const next = { ...current, [rule.key]: draft };
                   if (
                     api &&
+                    company.planningFactor === undefined &&
                     rule.key === 'planningFactorSource' &&
                     draft.choice === 'own' &&
                     draft.text === 'factor'

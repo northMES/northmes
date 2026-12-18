@@ -57,6 +57,51 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('can select one factor at the plant without copying the company factor into the override', async () => {
+    const companyFactor = {
+      __typename: 'PlanningRule',
+      key: 'planningFactor',
+      value: '0.8',
+      source: 'company',
+      companyValue: '0.8',
+    };
+    const seen = open({
+      PlanningSettings: () => ({
+        planningSettings: { ...settings(3, null), rules: [companyFactor] },
+      }),
+      PlanningSaveSettings: () => ({
+        planningSaveSettings: {
+          ...settings(4, null),
+          rules: [
+            companyFactor,
+            {
+              __typename: 'PlanningRule',
+              key: 'planningFactorSource',
+              value: 'factor',
+              source: 'plant',
+              companyValue: null,
+            },
+          ],
+        },
+      }),
+    });
+    const source = within(
+      await screen.findByRole('region', { name: 'What divides run time' }, { timeout: 15_000 }),
+    );
+    await userEvent.click(source.getByRole('radio', { name: /Set for/ }));
+    await userEvent.selectOptions(source.getByRole('combobox'), 'factor');
+    const factor = within(screen.getByRole('region', { name: 'Planning factor' }));
+    const inherit = factor.getByRole('radio', { name: 'Use the company value' });
+    expect(inherit.getAttribute('aria-checked')).toBe('true');
+    expect(inherit.hasAttribute('data-disabled')).toBe(false);
+    await userEvent.type(reason(), 'Use the company rate');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
+      input: { version: 3, changes: '{"planningFactorSource":"factor"}' },
+    });
+    expect(factor.getByText('Saved value: 0.8 (company).')).toBeTruthy();
+  });
   it('does not expose the fixture editor on a refused read', async () => {
     open({ PlanningSettings: forbidden });
     expect(
