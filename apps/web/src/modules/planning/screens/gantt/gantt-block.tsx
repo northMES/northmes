@@ -114,8 +114,18 @@ export function GanttBlock({
   const dropped = useRef(false);
   // The focused block is described by the hover card's fields (#902), so a screen reader reads
   // what the card shows, also after a click or Escape closed the card. Only the focused block
-  // holds the hidden list, since the Gantt draws every row.
+  // holds the hidden list.
   const [focused, setFocused] = useState(false);
+  // A buffer shift can unmount the button during ordinary scrolling. Hand focus to its
+  // pinned row before the browser drops it to the document, without undoing the scroll.
+  useLayoutEffect(() => {
+    return () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.dataset.block === jobOrder.id) {
+        active.closest<HTMLElement>('[data-row-id]')?.focus({ preventScroll: true });
+      }
+    };
+  }, [jobOrder.id]);
   const descriptionId = useId();
   // Only how this row moves, if it does: the position of a move draws in its preview layer (#898).
   const movedBy = useMoveOf(move?.store, (each) =>
