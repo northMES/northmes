@@ -3335,7 +3335,7 @@ Tests first:
 
 Issue: northMES/northmes#87.
 
-Goal: build the planning board in house as a resource timeline, plus the job order table view as its equivalent non-visual path. Planners see machines grouped by equipment group, job orders as blocks with their states, and move them by pointer, by keyboard or through a dialog into their draft, with other planners' locks and changes shown live. Release 1 cuts resize, the compressed off-hours axis, multi-select, continuous zoom, undo beyond discarding the draft, the conflict navigator and the minimap.
+Goal: build the planning board in house as a resource timeline, plus the job order table view as its equivalent non-visual path. Planners see machines grouped by equipment group, job orders as blocks with their states, and move them by pointer, by keyboard or through a dialog into their draft, with other planners' locks and changes shown live. Release 1 cuts resize, the compressed off-hours axis, multi-select, continuous zoom, the conflict navigator and the minimap.
 
 Who it is for: Planner.
 
@@ -3525,7 +3525,7 @@ Acceptance criteria:
 - A review list shows every draft row with its status from `planningMyDraft`, with discard and rebase per row.
 - Save shows the conflicts the server returns; I confirm them with a reason or go back.
 - After Save the board shows the committed rows and an announcement states how many rows were saved.
-- Discard draft is the only undo.
+- Undo and Redo step through draft actions on both timelines. Save and Discard draft clear the history ([ADR 0097](../adr/0097-undo-and-redo-by-draft-action.md)).
 
 Tests first:
 
