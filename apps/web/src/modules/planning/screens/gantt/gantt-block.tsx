@@ -24,7 +24,7 @@ import {
 } from '../../timeline/autoscroll.ts';
 import { isCoarseLevel, type TimeScale } from '../../timeline/time-scale.ts';
 import { blockName, blockStates } from './gantt-block-states.ts';
-import { useGanttView } from './gantt-context.ts';
+import { type GanttViewContext, useGanttView } from './gantt-context.ts';
 import { GanttHoverCard, GanttHoverFields, hoverFields } from './gantt-hover-card.tsx';
 import { pointerStart, tooltipText } from './gantt-move.ts';
 import type { JobOrderRow } from './gantt-rows.ts';
@@ -53,6 +53,18 @@ export function blockBox(
   return { left, width: Math.max(2, scale.x(span.endMs) - left) };
 }
 
+/** A time cell keeps the block's full name even when its placement is outside the buffer. */
+export function blockContent(row: JobOrderRow, view: GanttViewContext, onChain: boolean) {
+  const { snapshot, machineName, draftRowIds, boardFields, materialShortages } = view;
+  const inDraft = draftRowIds?.has(row.jobOrder.id) === true;
+  const material = materialShortages?.get(row.operation.displayNumber);
+  const lines = blockLines(boardFields.block, row, snapshot, machineName);
+  const name = blockName(row, snapshot, machineName(row.jobOrder.equipment), {
+    onChain, inDraft, material, extraNames: lines.extraNames,
+  });
+  return { inDraft, material, lines, name };
+}
+
 /**
  * The one block of a job order row (plan 18, Blocks across closed time; plan 07, Block states):
  * one target from setup start to end in the order color, the setup part hatched from 66 px of
@@ -74,8 +86,8 @@ export function GanttBlock({
   readonly onChain: boolean;
   readonly onSelect: () => void;
 }) {
-  const { scale, snapshot, machineName, draftRowIds, move, boardFields, materialShortages } =
-    useGanttView();
+  const view = useGanttView();
+  const { scale, snapshot, machineName, move, boardFields } = view;
   const { jobOrder, operation, order } = row;
   // The press in progress: where it started, whether it has become a drag, where the pointer is,
   // and the scroller it drags in with its position at the start, its visible time area, whether
@@ -136,16 +148,7 @@ export function GanttBlock({
   if (jobOrder.placement === undefined) return null;
   const { placement } = jobOrder;
   const { left, width } = blockBox(scale, placement);
-  const machine = machineName(jobOrder.equipment);
-  const inDraft = draftRowIds?.has(jobOrder.id) === true;
-  const material = materialShortages?.get(operation.displayNumber);
-  const lines = blockLines(boardFields.block, row, snapshot, machineName);
-  const name = blockName(row, snapshot, machine, {
-    onChain,
-    inDraft,
-    material,
-    extraNames: lines.extraNames,
-  });
+  const { inDraft, material, lines, name } = blockContent(row,view,onChain);
   const states = blockStates(row, snapshot, { onChain, inDraft, material });
   const short = material !== undefined && material.length > 0;
   const locked = states.some((state) => state.kind === 'locked');

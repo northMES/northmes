@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cn } from 'cn';
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useLayoutEffect, useRef } from 'react';
 import { useMoveOf } from '../../move-store.ts';
-import { GanttBlock } from './gantt-block.tsx';
-import { blockName } from './gantt-block-states.ts';
+import { blockContent, GanttBlock } from './gantt-block.tsx';
 import { useGanttView } from './gantt-context.ts';
 import { GanttMarkerLayer, rowMarkers } from './gantt-marker-layer.tsx';
 import { rowHeightRem, rowSpan, summaryName } from './gantt-rows.ts';
@@ -93,6 +92,13 @@ export function GanttRowView({
     (moving ||
       (placement.setupStartMs < scale.range.toMs &&
         (placement.endMs > scale.range.fromMs || placement.setupStartMs >= scale.range.fromMs)));
+  const timeCell = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const cell = timeCell.current;
+    if (showBlock && cell && document.activeElement === cell) {
+      cell.querySelector<HTMLElement>('[data-block]')?.focus({preventScroll:true});
+    }
+  }, [showBlock]);
   const shading =
     original.kind === 'jobOrder' ? closedWindowsOf(original.jobOrder.equipment) : closedWindows;
   const onChain = chainRowIds.has(original.id);
@@ -202,15 +208,12 @@ export function GanttRowView({
         <div
           role="gridcell"
           className="relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          // A job order without a placement has no block, so Right lands on the cell itself,
-          // named as the block would be, with "not placed" or, while its time chunk loads, "time
-          // loading".
+          ref={timeCell}
+          // Keep the cell focusable while a buffer shift replaces it as the ArrowRight target.
+          tabIndex={-1}
           {...(!showBlock && {
-            tabIndex: -1,
             'data-cell-focus': true,
-            'aria-label': blockName(original, snapshot, machineName(original.jobOrder.equipment), {
-              material: view.materialShortages?.get(original.operation.displayNumber) ?? [],
-            }),
+            'aria-label': blockContent(original,view,onChain).name,
           })}
         >
           <TimeCellShading windows={shading} scale={scale} nowMs={snapshot.nowMs} />
