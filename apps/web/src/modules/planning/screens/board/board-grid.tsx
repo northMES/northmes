@@ -357,7 +357,12 @@ export function BoardGrid({
             </span>
           </div>
           <div className="relative bg-lane">
-            <TimeCellShading windows={machine.closed} scale={scale} nowMs={snapshot.nowMs} />
+            <TimeCellShading
+              inBoardRow
+              windows={machine.closed}
+              scale={scale}
+              nowMs={snapshot.nowMs}
+            />
             {greyed && (
               <span
                 aria-hidden

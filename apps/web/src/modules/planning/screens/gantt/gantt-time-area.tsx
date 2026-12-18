@@ -89,7 +89,10 @@ export function TimeCellShading({
   windows,
   scale,
   nowMs,
+  inBoardRow = false,
 }: {
+  /** The Gantt already wraps shading in a gridcell. The board gives each target its own. */
+  readonly inBoardRow?: boolean;
   readonly windows: readonly ShadedWindow[];
   readonly scale: TimeScale;
   /** Now, from the snapshot's clock: the time before it takes the past tone. */
@@ -123,6 +126,7 @@ export function TimeCellShading({
         return (
           <div
             key={window.fromMs}
+            role={inBoardRow && window.closures ? 'gridcell' : undefined}
             aria-hidden={window.closures === undefined}
             data-shading={gap ? 'gap' : 'closed'}
             data-from-ms={window.fromMs}
@@ -177,10 +181,10 @@ function ClosureInfo({
         type="button"
         onClick={(event) => event.stopPropagation()}
         aria-label={label}
-        className="absolute top-1/2 flex min-h-(--nm-target-min) min-w-(--nm-target-min) -translate-x-1/2 -translate-y-1/2 cursor-help items-center justify-center"
+        className="absolute top-1/2 z-[11] flex min-h-(--nm-target-min) min-w-(--nm-target-min) -translate-x-1/2 -translate-y-1/2 cursor-help items-center justify-center"
         style={{ left: (start + end) / 2 - left, width: end - start }}
       >
-        <Info aria-hidden className="size-4" />
+        <Info aria-hidden className="size-4 rounded-full bg-card text-foreground" />
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
