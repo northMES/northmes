@@ -102,6 +102,16 @@ export async function writeVersion(
     .executeTakeFirst();
   if (clash)
     refuse('core.calendar_date_taken', 'This calendar already has a version on that date.');
+  if (!previous) {
+    const active = await tx
+      .selectFrom('core.calendar_version')
+      .select('id')
+      .where('calendar_id', '=', calendarId)
+      .where(sql<boolean>`core.calendar_frozen(scope_id, effective_from)`)
+      .where(sql<boolean>`core.calendar_frozen(scope_id, ${effectiveFrom}::date)`)
+      .executeTakeFirst();
+    if (active) refuse('core.calendar_frozen', 'A correction must start on a future date.');
+  }
   const values = {
     effective_from: effectiveFrom,
     cycle_weeks: weeks.length,
