@@ -24,6 +24,8 @@ export interface GanttRowProps {
   /** The tree pane's width and its columns' tracks (#943). */
   readonly pane: TreePaneLayout;
   readonly rowIndex: number;
+  readonly top: number;
+  readonly measure: (node: HTMLDivElement | null) => void;
   readonly setSize: number;
   readonly posInSet: number;
   /** The row that holds the roving tabindex. */
@@ -50,6 +52,8 @@ export function GanttRowView({
   gridTemplateColumns,
   pane,
   rowIndex,
+  top,
+  measure,
   setSize,
   posInSet,
   focused,
@@ -89,6 +93,8 @@ export function GanttRowView({
   return (
     <div
       role="row"
+      ref={measure}
+      data-index={rowIndex - 3}
       aria-level={level}
       aria-setsize={setSize}
       aria-posinset={posInSet}
@@ -100,7 +106,7 @@ export function GanttRowView({
       data-row-id={original.id}
       data-row-kind={original.kind}
       onFocus={(event) => {
-        if (event.target === event.currentTarget) onFocus();
+        if (event.currentTarget.contains(event.target)) onFocus();
       }}
       onKeyDown={onKeyDown}
       onClick={(event) => onSelect(event.shiftKey)}
@@ -119,12 +125,13 @@ export function GanttRowView({
       className={cn(
         // As wide as its tracks: a sticky cell cannot leave its row, so a row only as wide as the
         // grid would take the tree cells with it once the scroll passes the row's width (#890).
-        'grid w-max min-w-full border-b border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        'absolute grid w-max min-w-full border-b border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         background,
         original.kind === 'run' && 'border-s-4 border-s-foreground/60',
       )}
       // Tailwind has no side variant of the border style, so the run's double start edge is inline.
       style={{
+        top,
         gridTemplateColumns,
         height: `${heightRem}rem`,
         ...(original.kind === 'run' && { borderInlineStartStyle: 'double' }),

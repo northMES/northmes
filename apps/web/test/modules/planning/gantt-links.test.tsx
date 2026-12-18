@@ -3,7 +3,7 @@
 import { type GanttFixture, g1, g1Expected } from '@northmes/planning-domain';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { findGantt, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
 
@@ -110,6 +110,12 @@ describe('the links of the order Gantt (plan 18, Blocks, links and the selection
   // Seventy orders with their menus render for seconds under the full suite's load, so the test
   // gets three times the default timeout; alone it takes about four.
   it("GT1 above 200 links draws the selected order's links only and the toolbar says so", async () => {
+    // The limit counts only links in the window. Give it space for all 420 orders.
+    using _height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute('role') === 'treegrid' ? 60000 : 0;
+      });
     renderGanttRoute(
       { zoom: 'week', from: '2026-11-02', order: 'po-1001-3' },
       sourceOf(manyOrdersSnapshot(70)),

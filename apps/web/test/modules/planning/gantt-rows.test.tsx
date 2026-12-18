@@ -66,7 +66,8 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
     const gantt = await findGantt();
 
-    const first = mounted(gantt)[0]!;
+    const first = mounted(gantt)[0];
+    if (!first) throw new Error('Expected the first order');
     expect(mounted(gantt).length).toBeLessThan(50);
     first.focus();
     gantt.scrollTop = 5000;
@@ -75,7 +76,9 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     expect(document.activeElement).toBe(first);
     expect(gantt.querySelector('[aria-rowindex="5"]')).toBeNull();
     fireEvent.keyDown(first, { key: 'End' });
-    await waitFor(() => expect(Number(document.activeElement?.getAttribute('aria-rowindex'))).toBeGreaterThan(200));
+    await waitFor(() =>
+      expect(Number(document.activeElement?.getAttribute('aria-rowindex'))).toBeGreaterThan(200),
+    );
     expect(pages).toHaveLength(1);
     expect(gantt.getAttribute('aria-rowcount')).toBe('-1');
     expect(gantt.querySelector('[data-more-rows]')?.textContent).toBe(

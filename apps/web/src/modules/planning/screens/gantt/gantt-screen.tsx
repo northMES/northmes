@@ -69,14 +69,12 @@ import { useTimeChunks } from '../../timeline/use-time-chunks.ts';
 import { useTimelineZoom } from '../../timeline/use-timeline-zoom.ts';
 import type { ZoomPlant } from '../../timeline/zoom-view.ts';
 import { useGanttRows } from '../../use-gantt-rows.ts';
-import { remPx, useMeasuredWidth, useViewportFill } from '../../use-grid-size.ts';
+import { useMeasuredWidth, useViewportFill } from '../../use-grid-size.ts';
 import { useMoveActions } from '../../use-move-actions.ts';
 import { chainOf } from './gantt-chain.ts';
 import { type GanttRunActions, type GanttViewContext, GanttViewProvider } from './gantt-context.ts';
 import { GanttDetailDrawer } from './gantt-detail-panel.tsx';
 import { GanttDraftDrawer } from './gantt-draft-drawer.tsx';
-import { GanttLinks, linksOf } from './gantt-links.tsx';
-import { GanttMarkerLayer, overlayMarkers } from './gantt-marker-layer.tsx';
 import { GanttMoreRows } from './gantt-more-rows.tsx';
 import { refusalMessage } from './gantt-move.ts';
 import { GanttNotPlacedRow, notPlacedHeightRem } from './gantt-not-placed-row.tsx';
@@ -86,10 +84,8 @@ import {
   buildGanttRows,
   fitTargetOf,
   type GanttRow,
-  type JobOrderRow,
   type Level1Row,
   notPlacedRows,
-  rowHeightRem,
   selectionRowOf,
 } from './gantt-rows.ts';
 import { GanttRunDialog } from './gantt-run-dialog.tsx';
@@ -105,6 +101,7 @@ import {
   visibleColumns,
 } from './gantt-tree-pane.tsx';
 import { useTreePaneScroll } from './gantt-tree-scroll.ts';
+import { GanttWindow } from './gantt-window.tsx';
 import { GanttWorkloadPanel } from './gantt-workload-panel.tsx';
 
 export interface GanttScreenProps {
@@ -505,17 +502,6 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     );
   }, [matchesKnown, matchCount, query]);
   const unplaced = useMemo(() => notPlacedRows(rows), [rows]);
-  // The vertical centre of each visible job order row's block, for the links, from the row heights.
-  const rem = remPx();
-  const linkRows: { row: JobOrderRow; centerY: number }[] = [];
-  let totalHeight = 0;
-  for (const row of flatRows) {
-    const heightPx = rowHeightRem[row.original.kind] * rem;
-    if (row.original.kind === 'jobOrder') {
-      linkRows.push({ row: row.original, centerY: totalHeight + heightPx / 2 });
-    }
-    totalHeight += heightPx;
-  }
   // The critical chain of the selected order while chain=1 (plan 18, Float and the critical chain).
   const chain = useMemo(
     () =>
@@ -777,10 +763,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     toggleChain,
     boardFields,
   ]);
-  const { links, limited } =
-    snapshot === undefined || scale === undefined
-      ? { links: [], limited: false }
-      : linksOf(linkRows, snapshot, scale, search.order);
+  const [limited, setLimited] = useState(false);
 
   // The next page of the row list loads once the rows end within one view of the grid's bottom,
   // as the planner scrolls down or when the rows loaded do not fill the grid.
@@ -844,9 +827,20 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     };
   }
 
+  const pendingRow = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const id = pendingRow.current;
+    pendingRow.current = undefined;
+    if (id !== undefined)
+      gridElement.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`)?.focus();
+  });
   const focusRow = (rowId: string) => {
     setFocusedRowId(rowId);
-    document.querySelector<HTMLElement>(`[data-row-id="${rowId}"]`)?.focus();
+    const node = gridElement.current?.querySelector<HTMLElement>(
+      `[data-row-id="${CSS.escape(rowId)}"]`,
+    );
+    if (node) node.focus();
+    else pendingRow.current = rowId;
   };
   const focusRowAt = (index: number) => {
     const target = flatRows[Math.max(0, Math.min(flatRows.length - 1, index))];
@@ -891,6 +885,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
   // The drawer closes and focus goes back to the row it opened from, or to the row a chain link
   // names: the sheet focuses it once its exit has ended, and the roving tabindex follows.
   const closeDetails = (focusRowId = detailRowId) => {
+    setFocusedRowId(focusRowId);
     returnRowId.current = focusRowId;
     setDetailRowId(undefined);
   };
@@ -1165,8 +1160,13 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                   <GanttTimeHeader scale={scale} nowMs={snapshot.nowMs} />
                 </div>
                 <GanttNotPlacedRow rows={unplaced} gridTemplateColumns={gridTemplateColumns} />
-                <div className="relative">
-                  {flatRows.map((row, index) => {
+                <GanttWindow
+                  grid={gridElement}
+                  rows={flatRows}
+                  focusedId={focusedId}
+                  paneWidth={paneWidth}
+                  onLimited={setLimited}
+                  draw={(row, index, top, measure) => {
                     const parent = row.getParentRow();
                     // Order rows count every order of the row list, loaded or not.
                     const siblings =
@@ -1181,6 +1181,8 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                         gridTemplateColumns={gridTemplateColumns}
                         pane={pane}
                         rowIndex={index + 3}
+                        top={top}
+                        measure={measure}
                         setSize={siblings}
                         posInSet={row.index + 1}
                         focused={row.id === focusedId}
@@ -1197,38 +1199,24 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                         onToggle={() => row.toggleExpanded()}
                       />
                     );
-                  })}
-                  {drawnList.next !== 'done' && drawnList.status === 'ready' && (
-                    <GanttMoreRows
-                      rowIndex={flatRows.length + 3}
-                      state={drawnList.next}
-                      loaded={drawnList.orders.length}
-                      total={drawnList.totalCount}
-                      gridTemplateColumns={gridTemplateColumns}
-                      onRetry={drawnList.retry}
-                    />
-                  )}
-                  {/* A stacking context of its own under the tree panes (z-10), so no layer it
-                    draws reaches over them (#943). */}
-                  <div
-                    aria-hidden
-                    data-overlay
-                    className="pointer-events-none absolute top-0 z-0"
-                    style={{
-                      left: `${paneWidth}px`,
-                      width: `${timeWidth}px`,
-                      height: `${totalHeight}px`,
-                    }}
-                  >
-                    <ChunkBands
-                      chunks={banded}
-                      scale={scale}
-                      labelTop={`${timeHeaderHeightRem + notPlacedHeightRem}rem`}
-                    />
-                    <GanttMarkerLayer markers={overlayMarkers(snapshot)} scale={scale} />
-                    <GanttLinks links={links} width={timeWidth} height={totalHeight} />
-                  </div>
-                </div>
+                  }}
+                >
+                  <ChunkBands
+                    chunks={banded}
+                    scale={scale}
+                    labelTop={`${timeHeaderHeightRem + notPlacedHeightRem}rem`}
+                  />
+                </GanttWindow>
+                {drawnList.next !== 'done' && drawnList.status === 'ready' && (
+                  <GanttMoreRows
+                    rowIndex={flatRows.length + 3}
+                    state={drawnList.next}
+                    loaded={drawnList.orders.length}
+                    total={drawnList.totalCount}
+                    gridTemplateColumns={gridTemplateColumns}
+                    onRetry={drawnList.retry}
+                  />
+                )}
                 {paneScrolls && (
                   // The tree pane's own scrollbar, which the browser draws, in a strip under the rows
                   // at the pane's width. It is for the pointer: the keyboard reaches every column by
