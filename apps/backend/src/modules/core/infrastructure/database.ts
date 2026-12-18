@@ -241,6 +241,32 @@ export interface DashboardTabTable {
 }
 
 export interface CoreDatabase {
+  'core.routing': {
+    id: Generated<string>;
+    version: Generated<number>;
+    scope_id: string;
+    article_id: string;
+    article_edit_scope_id: string;
+  };
+  'core.routing_operation': {
+    id: string;
+    version: Generated<number>;
+    scope_id: string;
+    routing_id: string;
+    operation_number: number;
+    name: string;
+    cycle_time_entry_value: number;
+    cycle_time_entry_unit: string;
+    cycle_time_s: GeneratedAlways<number>;
+    retool_time_s: Generated<number>;
+    fixed_time_s: Generated<number>;
+    lead_time_s: Generated<number>;
+    oee_target_ratio: number | null;
+    pieces_per_cycle: Generated<string>;
+    cycles_per_piece: Generated<string>;
+    send_ahead_quantity: Generated<string>;
+    do_not_update: Generated<boolean>;
+  };
   'core.article': ArticleTable;
   'core.article_plant': ArticlePlantTable;
   'core.article_group': ArticleGroupTable;

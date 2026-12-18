@@ -525,6 +525,50 @@ input CoreCreateRoleInput {
   reason: String
 }
 
+"""The input of coreCreateRoutingOperation."""
+input CoreCreateRoutingOperationInput {
+  """The article to make."""
+  articleId: ID!
+
+  """The unit of the entered time or rate."""
+  cycleTimeEntryUnit: String!
+
+  """The entered time or rate."""
+  cycleTimeEntryValue: Float!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String
+
+  """Fixed seconds per job as decimal text."""
+  fixedTimeS: String
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Waiting seconds before this operation as decimal text."""
+  leadTimeS: String
+
+  """The operation name."""
+  name: String!
+
+  """OEE target as a decimal fraction above zero and at most one."""
+  oeeTargetRatio: String
+
+  """The operation number within the routing."""
+  operationNumber: Int!
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String
+
+  """Retool seconds as decimal text."""
+  retoolTimeS: String
+
+  """Quantity to complete before the next operation can start."""
+  sendAheadQuantity: String
+}
+
 """The input of coreCreateUser."""
 input CoreCreateUserInput {
   """
@@ -844,6 +888,50 @@ input CoreUpdateRoleInput {
 
   """Why the change is made, at most 500 characters."""
   reason: String
+}
+
+"""The input of coreUpdateRoutingOperation."""
+input CoreUpdateRoutingOperationInput {
+  """Clear the OEE target to inherit it again."""
+  clearOeeTarget: Boolean
+
+  """The unit of the entered time or rate."""
+  cycleTimeEntryUnit: String!
+
+  """The entered time or rate."""
+  cycleTimeEntryValue: Float!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """Fixed seconds per job as decimal text."""
+  fixedTimeS: String
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Waiting seconds before this operation as decimal text."""
+  leadTimeS: String
+
+  """The operation name."""
+  name: String
+
+  """OEE target as a decimal fraction above zero and at most one."""
+  oeeTargetRatio: String
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String
+
+  """Retool seconds as decimal text."""
+  retoolTimeS: String
+
+  """Quantity to complete before the next operation can start."""
+  sendAheadQuantity: String
 }
 
 """The input of coreUpsertArticle."""
@@ -1440,6 +1528,14 @@ type Mutation {
   ): Role!
 
   """
+  Add an operation to the shared routing of an article assigned to this plant. Needs core.routing:manage at the company.
+  """
+  coreCreateRoutingOperation(
+    """The input of the command core.createRoutingOperation."""
+    input: CoreCreateRoutingOperationInput!
+  ): RoutingOperation!
+
+  """
   Creates a user of the company with a temporary password, which the answer shows once. Needs core.user:create at the company; with roleId and scopeId the user also gets that role there, as coreAssignRole gives it.
   """
   coreCreateUser(
@@ -1574,6 +1670,14 @@ type Mutation {
     """The input of the command core.updateRole."""
     input: CoreUpdateRoleInput!
   ): Role!
+
+  """
+  Change a shared operation at its expected version. Send the time and unit together. Omitted overrides keep their values. Needs core.routing:manage at the company.
+  """
+  coreUpdateRoutingOperation(
+    """The input of the command core.updateRoutingOperation."""
+    input: CoreUpdateRoutingOperationInput!
+  ): RoutingOperation!
 
   """
   Creates or changes the article with this article number in the company, for an ERP that pushes its articles. Needs core.article:create, and core.article:update or core.article:assign for the changes it makes to an existing article.
@@ -2144,6 +2248,14 @@ type Query {
   ): [Role!]!
 
   """
+  Operations in number order for an article assigned to this plant. Needs core.routing:read.
+  """
+  coreRoutingOperations(
+    """The article to make."""
+    articleId: ID!
+  ): [RoutingOperation!]!
+
+  """
   The user with this id among the users of the company, or null. Needs core.user:read.
   """
   coreUser(
@@ -2285,6 +2397,51 @@ enum RoleOrigin {
 
   """A module's default role, which cannot be edited."""
   MODULE
+}
+
+"""One operation of a company routing."""
+type RoutingOperation {
+  """Unit of the entered time or rate."""
+  cycleTimeEntryUnit: String!
+
+  """Time or rate as entered."""
+  cycleTimeEntryValue: Float!
+
+  """Seconds per cycle."""
+  cycleTimeS: Float!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String!
+
+  """Fixed seconds per job."""
+  fixedTimeS: Float!
+
+  """Stable operation id."""
+  id: ID!
+
+  """Seconds to wait before starting."""
+  leadTimeS: Float!
+
+  """Operation name."""
+  name: String!
+
+  """OEE target as a fraction, or null to inherit."""
+  oeeTargetRatio: Float
+
+  """Position in the routing."""
+  operationNumber: Int!
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String!
+
+  """Retool seconds."""
+  retoolTimeS: Float!
+
+  """Send-ahead quantity as decimal text."""
+  sendAheadQuantity: String!
+
+  """Version for edits and release snapshots."""
+  version: Int!
 }
 
 """The kind of a scope where a role is held."""

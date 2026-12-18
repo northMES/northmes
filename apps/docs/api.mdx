@@ -22,6 +22,14 @@ The full schema is in [`schema/api.graphql`](https://github.com/northMES/northme
 
 `planningProductionOrders` and `planningReleaseProductionOrder` return the deadline as two plant-local fields. `deadlineDate` is `YYYY-MM-DD`. A null date means the order has no recorded deadline. When the date is present and `deadlineTime` is null, use the plant's deadline rule. An explicit `00:00` means midnight on that date.
 
+## Routing operations
+
+`coreRoutingOperations(articleId: ID!)` lists operations in number order. The plant must have the article assigned to it and the caller needs `core.routing:read`. An empty list means no operations are available at that plant.
+
+`coreCreateRoutingOperation` adds an operation to the company's routing. Supply a new `id`, `articleId`, positive `operationNumber`, `name`, `cycleTimeEntryValue` and `cycleTimeEntryUnit`. Use `SECOND`, `MINUTE`, `PIECES_PER_HOUR` or `PIECES_PER_MINUTE`. For example, 420 pieces per hour stores the original rate and computes 3600 / 420 seconds per cycle. Pieces per cycle and cycles per piece default to one. Retool, fixed and lead times and the send-ahead quantity default to zero.
+
+`coreUpdateRoutingOperation` takes the operation `id`, `expectedVersion` and both cycle time fields. It keeps omitted values. Set `clearOeeTarget` to `true` to remove a target. Both mutations require `core.routing:manage` at the company because the change affects every plant that uses the article.
+
 ## Endpoint
 
 Queries and mutations go to `/graphql` on your NorthMES host, as an HTTP `POST` with a JSON body; subscriptions use a WebSocket at the same path. A request from the web app looks like this:

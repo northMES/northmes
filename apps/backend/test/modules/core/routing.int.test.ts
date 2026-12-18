@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { randomUUID } from 'node:crypto';
+import { givenArticle, hostFactory } from '@northmes/backend/testing';
+import { createTestApp, type TestApp, useTestDatabase } from '@northmes/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { givenMasterDataPlace } from '../../fixtures/master-data-place.ts';
+
+const create = `mutation ($input: CoreCreateRoutingOperationInput!) {
+  coreCreateRoutingOperation(input: $input) { id version }
+}`;
+const read = `query ($articleId: ID!) {
+  coreRoutingOperations(articleId: $articleId) {
+    id version operationNumber name cycleTimeS cycleTimeEntryValue cycleTimeEntryUnit
+    retoolTimeS fixedTimeS leadTimeS oeeTargetRatio piecesPerCycle cyclesPerPiece sendAheadQuantity
+  }
+}`;
+const update = `mutation ($input: CoreUpdateRoutingOperationInput!) {
+  coreUpdateRoutingOperation(input: $input) { id version cycleTimeS piecesPerCycle leadTimeS oeeTargetRatio }
+}`;
+
+describe('company routing operations', () => {
+  const db = useTestDatabase();
+  let app: TestApp | undefined;
+  beforeAll(async () => {
+    app = await createTestApp({ modules: ['core'], hostFactory, database: db });
+    await app.app.listen(0, '127.0.0.1');
+  });
+  afterAll(async () => {
+    await app?.app.close();
+  });
+
+  async function setup() {
+    const place = await givenMasterDataPlace(app, db.ownerUrl, 'core.routing:read');
+    const articleId = await givenArticle(db.ownerUrl, {
+      code: 'BOARD',
+      name: 'Board',
+      plants: [place.plantA],
+    });
+    const input = {
+      id: randomUUID(),
+      articleId,
+      operationNumber: 10,
+      name: 'Saw',
+      cycleTimeEntryValue: 420,
+      cycleTimeEntryUnit: 'PIECES_PER_HOUR',
+    };
+    return { ...place, input };
+  }
+
+  it('refuses a plant admin changing a company routing', async () => {
+    const { plantAdminA, input } = await setup();
+    expect(await plantAdminA.send(create, { input })).toMatchObject({
+      errors: [{ extensions: { code: 'FORBIDDEN' } }],
+    });
+  });
+
+  it('keeps entered rates and returns operations only where the article is assigned', async () => {
+    const { companyAdmin, readerA, plantAdminB, input } = await setup();
+    const variables = { articleId: input.articleId };
+    const empty = { status: 200, data: { coreRoutingOperations: [] } };
+    expect(await readerA.send(read, variables)).toEqual(empty);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await companyAdmin.send(create, { input })).toEqual({
+        status: 200,
+        data: { coreCreateRoutingOperation: { id: input.id, version: 1 } },
+      });
+    }
+    const { articleId, ...operation } = input;
+    expect(await readerA.send(read, { articleId })).toEqual({
+      status: 200,
+      data: {
+        coreRoutingOperations: [
+          {
+            ...operation,
+            version: 1,
+            cycleTimeS: 3600 / 420,
+            retoolTimeS: 0,
+            fixedTimeS: 0,
+            leadTimeS: 0,
+            oeeTargetRatio: null,
+            piecesPerCycle: '1.000000',
+            cyclesPerPiece: '1.000000',
+            sendAheadQuantity: '0.000000',
+          },
+        ],
+      },
+    });
+    expect(await plantAdminB.send(read, variables)).toEqual(empty);
+    const assign = `mutation ($input: CoreSetArticlePlantsInput!) {
+      coreSetArticlePlants(input: $input) { allPlants }
+    }`;
+    expect(
+      await companyAdmin.send(assign, {
+        input: { id: articleId, expectedVersion: 1, allPlants: true, plants: [] },
+      }),
+    ).toMatchObject({ data: { coreSetArticlePlants: { allPlants: true } } });
+    expect(await plantAdminB.send(read, variables)).toMatchObject({
+      data: { coreRoutingOperations: [{ id: input.id, version: 1, cycleTimeS: 3600 / 420 }] },
+    });
+  });
+
+  it('refuses invalid rates and duplicate operation numbers without replacing a step', async () => {
+    const { companyAdmin, input } = await setup();
+    for (const invalid of [
+      { cycleTimeEntryValue: 0 },
+      { piecesPerCycle: '0.0000001' },
+      { oeeTargetRatio: '1.2' },
+    ]) {
+      expect(await companyAdmin.send(create, { input: { ...input, ...invalid } })).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { version: 1 } },
+    });
+    expect(
+      await companyAdmin.send(create, { input: { ...input, id: randomUUID() } }),
+    ).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    expect(await companyAdmin.send(read, { articleId: input.articleId })).toMatchObject({
+      data: { coreRoutingOperations: [{ id: input.id, version: 1 }] },
+    });
+  });
+
+  it('changes rates without losing precision or accepting a stale edit', async () => {
+    const { companyAdmin, input } = await setup();
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { version: 1 } },
+    });
+    const edit = {
+      id: input.id,
+      expectedVersion: 1,
+      cycleTimeEntryUnit: 'MINUTE',
+      cycleTimeEntryValue: 0.25,
+      piecesPerCycle: '123456789012.123456',
+      leadTimeS: '4.5',
+      oeeTargetRatio: '0.85',
+    };
+    expect(await companyAdmin.send(update, { input: edit })).toEqual({
+      status: 200,
+      data: {
+        coreUpdateRoutingOperation: {
+          id: input.id,
+          version: 2,
+          cycleTimeS: 15,
+          piecesPerCycle: edit.piecesPerCycle,
+          leadTimeS: 4.5,
+          oeeTargetRatio: 0.85,
+        },
+      },
+    });
+    expect(await companyAdmin.send(update, { input: { ...edit, leadTimeS: '99' } })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    expect(await companyAdmin.send(read, { articleId: input.articleId })).toMatchObject({
+      data: { coreRoutingOperations: [{ version: 2, name: input.name, leadTimeS: 4.5 }] },
+    });
+  });
+});
