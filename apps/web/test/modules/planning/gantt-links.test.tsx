@@ -63,6 +63,20 @@ function manyOrdersSnapshot(copies: number) {
 }
 
 describe('the links of the order Gantt (plan 18, Blocks, links and the selection)', () => {
+  it('#897 keeps the tree but drops bars and links outside the time buffer within a loaded week', async () => {
+    renderGanttRoute({ zoom: 240, from: '2026-11-02T08:00' });
+    const gantt = await findGantt();
+    const job = gantt.querySelector<HTMLElement>('[data-row-id="jo-1001-10"]');
+    expect(job).toBeTruthy();
+    expect(job?.querySelector('[data-block]')).toBeNull();
+    expect(gantt.querySelector('[data-row-id="po-1001"] [data-summary-bar]')).toBeNull();
+    expect(linkIds(gantt)).not.toContain('jo-1001-10-jo-1001-20');
+    if (!job) throw new Error('Missing job order');
+    job.focus();
+    fireEvent.keyDown(job, {key:'ArrowRight'});
+    expect(document.activeElement).toBe(job.querySelector('[data-cell-focus]'));
+  });
+
   it('GT1 draws a link for every expanded order, the lead time of 1001.20 as a dashed segment', async () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
     const gantt = await findGantt();
