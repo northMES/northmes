@@ -445,6 +445,30 @@ async function previewedSnapshot(
   if (preview === 'loading') return new Promise<never>(() => {});
   if (preview === 'error') throw new Error('The plan could not be loaded');
   if (preview === 'forbidden') throw new PlanningForbidden();
+  // The GT7 block spans the weekend. Its hollow crosses the service interval on Mill 1.
+  if (preview === 'maintenance') {
+    return g1Snapshot(
+      {
+        ...g1,
+        calendar: {
+          ...g1.calendar,
+          deviations: [
+            {
+              equipment: ['MILL1'],
+              kind: 'nonWorking',
+              reason: 'Mill service',
+              startsLocal: '2026-11-07T08:00',
+              endsLocal: '2026-11-07T12:00',
+            },
+          ],
+        },
+      },
+      range,
+      g1Pages,
+      rules,
+      entered,
+    );
+  }
   const snapshot = g1Snapshot(g1, range, g1Pages, rules, entered);
   if (preview !== 'empty') return snapshot;
   return {

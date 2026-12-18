@@ -15,6 +15,20 @@ function boardHref(search: Record<string, string>): string {
 }
 
 test.describe('the planning board keyboard', () => {
+  test('#895 a job spanning maintenance leaves its closure reason reachable', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn(boardHref({ zoom: 'week', from: '2026-11-06', preview: 'maintenance' }));
+    const board = page.getByRole('grid', { name: /board/ });
+    await expect(board.locator('[role="gridcell"][data-job-order="1006.10"]')).toBeVisible();
+    const info = board.getByRole('button', { name: /Mill service/ });
+    await info.hover({ timeout: 5000 });
+    await expect(page.getByRole('tooltip')).toContainText('Mill service');
+    await checkA11y('Mill service inside a job spanning the weekend');
+  });
+
   test('ADR0021 Tab enters the grid once, the arrow keys move between job orders and rows, and focus stays clear of the sticky axes', async ({
     page,
     signIn,
