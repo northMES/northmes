@@ -241,6 +241,22 @@ export interface DashboardTabTable {
 }
 
 export interface CoreDatabase {
+  'core.operation_equipment': {
+    id:string;
+    version:Generated<number>;
+    company_id:string;
+    scope_id:string;
+    scope_span:string;
+    ref_span:string;
+    routing_operation_id:string;
+    equipment_id:string;
+    is_default:boolean;
+    cycle_time_s:number|null;
+    retool_time_s:number|null;
+    pieces_per_cycle:string|null;
+    cycles_per_piece:string|null;
+    do_not_update:Generated<boolean>;
+  };
   'core.routing': {
     id: Generated<string>;
     version: Generated<number>;

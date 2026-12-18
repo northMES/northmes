@@ -152,6 +152,41 @@ describe('company routing operations', () => {
     });
   });
 
+  it('lets a plant add a local machine later but refuses another plant’s machine', async () => {
+    const {companyAdmin,plantAdminA,plantAdminB,input}=await setup();
+    expect(await companyAdmin.send(create,{input})).toMatchObject({data:{coreCreateRoutingOperation:{version:1}}});
+    async function machine(client:typeof plantAdminA) {
+      const groupId=randomUUID();
+      const id=randomUUID();
+      expect(await client.send(`mutation ($input: CoreCreateEquipmentGroupInput!) {
+        coreCreateEquipmentGroup(input: $input) { id }
+      }`,{input:{id:groupId,code:'SAW',name:'Saws',scope:'plant'}})).toMatchObject({data:{coreCreateEquipmentGroup:{id:groupId}}});
+      expect(await client.send(`mutation ($input: CoreCreateEquipmentInput!) {
+        coreCreateEquipment(input: $input) { id }
+      }`,{input:{id,code:'S1',name:'Saw 1',groupId}})).toMatchObject({data:{coreCreateEquipment:{id}}});
+      return id;
+    }
+    const add=`mutation ($input: CoreAddOperationEquipmentInput!) {
+      coreAddOperationEquipment(input:$input) { id version }
+    }`;
+    const assignment={id:randomUUID(),routingOperationId:input.id,isDefault:true};
+    const foreign=await machine(plantAdminB);
+    expect(await plantAdminA.send(add,{input:{...assignment,equipmentId:foreign}})).toMatchObject({
+      errors:[{extensions:{errorCode:'core.crossScopeReference'}}],
+    });
+    const local=await machine(plantAdminA);
+    expect(await plantAdminA.send(add,{input:{...assignment,equipmentId:local,piecesPerCycle:'2'}})).toMatchObject({
+      data:{coreAddOperationEquipment:{id:assignment.id,version:1}},
+    });
+    const machines=`query ($id:ID!) {
+      coreOperationEquipment(routingOperationId:$id) { edges { node { equipmentId isDefault cycleTimeS piecesPerCycle } } }
+    }`;
+    expect(await plantAdminA.send(machines,{id:input.id})).toEqual({status:200,data:{
+      coreOperationEquipment:{edges:[{node:{equipmentId:local,isDefault:true,cycleTimeS:null,piecesPerCycle:'2.000000'}}]},
+    }});
+    expect(await plantAdminB.send(machines,{id:input.id})).toEqual({status:200,data:{coreOperationEquipment:{edges:[]}}});
+  });
+
   it('keeps entered rates and returns operations only where the article is assigned', async () => {
     const { companyAdmin, readerA, plantAdminB, input } = await setup();
     const variables = { articleId: input.articleId };
