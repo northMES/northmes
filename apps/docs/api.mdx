@@ -68,6 +68,14 @@ Read `routingSnapshotStatus` on the order. `pending` means it has not been relea
 
 `planningJobOrders(productionOrderId: ID!)` pages through the order's jobs in operation sequence. It needs `planning.productionOrder:read`. The source ID, version and base cycle time come from the release copy. A null `equipmentId` means the job has no machine yet.
 
+## Read a board time chunk
+
+`planningBoard(from: DateTime!, to: DateTime!, equipmentIds: [ID!])` returns placed jobs whose setup starts before `to` and whose end falls after `from`. Send instants with a UTC offset. Omit the machine filter for all machines at the request plant. An empty list selects none.
+
+The server refuses more than 93 days or 5,000 jobs with `planning.board.range_too_large`. Request a shorter time span or fewer machines. Load unplaced jobs separately. A release alone creates no placement.
+
+Use `planningUnplacedJobOrders(first: 50)` for the board's **Not placed** row. Follow `pageInfo.endCursor` with `after` while `hasNextPage` is true. These jobs have no scheduled time, so changing the visible dates does not remove them. Both job queries expose `productionOrder { number deadlineDate deadlineTime article { code name } }`. Reading the article also requires `core.article:read`.
+
 ## Endpoint
 
 Queries and mutations go to `/graphql` on your NorthMES host, as an HTTP `POST` with a JSON body; subscriptions use a WebSocket at the same path. A request from the web app looks like this:

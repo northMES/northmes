@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Args, Context, Float, ID, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
+import {
+  Args,
+  Context,
+  Float,
+  GraphQLISODateTime,
+  ID,
+  Parent,
+  Query,
+  ResolveField,
+  Resolver,
+} from '@nestjs/graphql';
 import { CycleTimeUnit, loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { JobOrderService } from '../../../core/job-order.service.ts';
 import { ProductionOrderService } from '../../../core/production-order.service.ts';
@@ -15,6 +25,24 @@ export class JobOrderQueryResolver {
     @Inject(JobOrderService) private readonly jobs: JobOrderService,
     @Inject(ProductionOrderService) private readonly orders: ProductionOrderService,
   ) {}
+
+  @Query(() => [JobOrder], {
+    description:
+      'Placed jobs overlapping one time chunk at the request plant. Needs planning.productionOrder:read.',
+  })
+  planningBoard(
+    @Args('from', { type: () => GraphQLISODateTime, description: 'Inclusive start instant.' })
+    from: Date,
+    @Args('to', { type: () => GraphQLISODateTime, description: 'Exclusive end instant.' }) to: Date,
+    @Args('equipmentIds', {
+      type: () => [ID],
+      nullable: true,
+      description: 'Machine IDs. Omit for all machines.',
+    })
+    equipmentIds?: string[] | null,
+  ) {
+    return this.jobs.chunk({ from, to, equipmentIds });
+  }
 
   @Query(() => jobOrderList.Connection, {
     description:

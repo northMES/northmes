@@ -1668,6 +1668,9 @@ type JobOrder {
   """Order and operation number."""
   displayNumber: String!
 
+  """Exclusive end, or null before placement."""
+  endAt: DateTime
+
   """Assigned machine, or null before placement."""
   equipmentId: ID
 
@@ -1700,6 +1703,15 @@ type JobOrder {
 
   """Retool time as entered at release."""
   retoolTimeEntry: DurationEntry
+
+  """Run start, or null before placement."""
+  runStartAt: DateTime
+
+  """Operation sequence at release."""
+  sequence: Int!
+
+  """Setup start, or null before placement."""
+  setupStartAt: DateTime
 
   """Original routing operation id."""
   sourceOperationId: ID!
@@ -2993,6 +3005,20 @@ type Query {
     """
     companyId: ID
   ): Viewer!
+
+  """
+  Placed jobs overlapping one time chunk at the request plant. Needs planning.productionOrder:read.
+  """
+  planningBoard(
+    """Machine IDs. Omit for all machines."""
+    equipmentIds: [ID!]
+
+    """Inclusive start instant."""
+    from: DateTime!
+
+    """Exclusive end instant."""
+    to: DateTime!
+  ): [JobOrder!]!
 
   """
   Deadline rule at the request plant. Needs planning.productionOrder:read.

@@ -151,6 +151,22 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('E07-S09 refuses inverted and oversized board chunks before reading jobs', async () => {
+    const client = await clientAt(given.plant());
+    const chunk = `query($to: DateTime!) {
+      planningBoard(from:"2026-01-01T00:00:00Z",to:$to) { id setupStartAt runStartAt endAt }
+    }`;
+    expect(await client.send(chunk, { to: '2027-01-01T00:00:00Z' })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.board.range_too_large' } }],
+    });
+    expect(await client.send(chunk, { to: '2025-12-31T23:59:59Z' })).toMatchObject({
+      errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+    });
+    expect(await client.send(chunk, { to: '2026-04-01T00:00:00Z' })).toMatchObject({
+      data: { planningBoard: [] },
+    });
+  });
+
   it('creates a stock order once after routing setup and releases it without machine setup', async () => {
     const plant = given.plant();
     const articleId = await writeArticle(plant, 'STK-42', 'Plate');
@@ -266,6 +282,11 @@ describe('planningProductionOrders', () => {
       tx.query('select revision from planning.plant_plan_state'),
     );
     expect(revision.rows).toEqual([{ revision: '3' }]);
+    expect(
+      await client.send(`{
+      planningBoard(from:"2028-02-01T00:00:00Z",to:"2028-03-01T00:00:00Z"){id}
+    }`),
+    ).toMatchObject({ data: { planningBoard: [] } });
     const unplaced = `{
       planningUnplacedJobOrders(first: 10) {
         totalCount

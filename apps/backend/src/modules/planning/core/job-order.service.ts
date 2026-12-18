@@ -1,15 +1,87 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { DomainError } from '@northmes/sdk/errors';
+import type { Transaction } from 'kysely';
 import { z } from 'zod';
-import { requestScope } from '../../core/public-api.ts';
+import { readIn, requestScope } from '../../core/public-api.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+
+// A calendar quarter may include a fall clock change. Allow one extra day.
+const maxChunkMs = 93 * 86_400_000;
+const maxJobs = 5000;
+const chunkInput = z.object({
+  from: z.date(),
+  to: z.date(),
+  equipmentIds: z.array(z.uuid()).max(2000).nullish(),
+});
+
+function oversized() {
+  return new DomainError({
+    code: 'planning.board.range_too_large',
+    status: HttpStatus.BAD_REQUEST,
+    message: 'Zoom in or choose fewer machines to load this part of the board.',
+  });
+}
+
+function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
+  return tx
+    .selectFrom('planning.job_order_detail')
+    .where('scope_id', '=', plantId)
+    .select([
+      'id',
+      'version',
+      'quantity',
+      'status',
+      'name',
+      'sequence',
+      'setup_start_at as setupStartAt',
+      'run_start_at as runStartAt',
+      'end_at as endAt',
+      'display_number as displayNumber',
+      'production_order_id as productionOrderId',
+      'production_order_operation_id as productionOrderOperationId',
+      'source_operation_id as sourceOperationId',
+      'source_operation_version as sourceOperationVersion',
+      'equipment_id as equipmentId',
+      'cycle_time_s as cycleTimeS',
+      'operation_status as operationStatus',
+      'cycle_time_entry as cycleTimeEntry',
+      'retool_time_entry as retoolTimeEntry',
+      'fixed_time_entry as fixedTimeEntry',
+      'lead_time_entry as leadTimeEntry',
+    ]);
+}
 
 @Injectable()
 export class JobOrderService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
+
+  async chunk(input: z.input<typeof chunkInput>) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    const parsed = chunkInput.safeParse(input);
+    if (!plant || !parsed.success || parsed.data.to <= parsed.data.from)
+      throw new BadRequestException('Choose a plant and a valid time range.');
+    const { from, to, equipmentIds } = parsed.data;
+    if (to.getTime() - from.getTime() > maxChunkMs) throw oversized();
+    if (equipmentIds?.length === 0) return [];
+    return readIn(scope, () =>
+      this.db.transaction(async (tx) => {
+        let jobs = jobsAt(tx, plant).where('setup_start_at', '<', to).where('end_at', '>', from);
+        if (equipmentIds) jobs = jobs.where('equipment_id', 'in', equipmentIds);
+        const rows = await jobs
+          .orderBy('setup_start_at')
+          .orderBy('id')
+          .limit(maxJobs + 1)
+          .execute();
+        if (rows.length > maxJobs) throw oversized();
+        return rows;
+      }),
+    );
+  }
 
   list(filter: { orderId: string } | 'unplaced', args: JobOrderArgs) {
     const { plantId } = requestScope('planning.productionOrder:read');
@@ -18,28 +90,7 @@ export class JobOrderService {
     return jobOrderList.page(
       this.db,
       (tx) => {
-        const jobs = tx
-          .selectFrom('planning.job_order_detail')
-          .select([
-            'id',
-            'version',
-            'quantity',
-            'status',
-            'name',
-            'display_number as displayNumber',
-            'production_order_id as productionOrderId',
-            'production_order_operation_id as productionOrderOperationId',
-            'source_operation_id as sourceOperationId',
-            'source_operation_version as sourceOperationVersion',
-            'equipment_id as equipmentId',
-            'cycle_time_s as cycleTimeS',
-            'operation_status as operationStatus',
-            'cycle_time_entry as cycleTimeEntry',
-            'retool_time_entry as retoolTimeEntry',
-            'fixed_time_entry as fixedTimeEntry',
-            'lead_time_entry as leadTimeEntry',
-          ])
-          .where('scope_id', '=', plantId);
+        const jobs = jobsAt(tx, plantId);
         return filter === 'unplaced'
           ? jobs
               .where('equipment_id', 'is', null)
