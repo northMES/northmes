@@ -15,6 +15,7 @@ import {
 } from '@nestjs/graphql';
 import type { CommandContract } from '@northmes/contracts';
 import { z } from 'zod';
+import { CycleTimeInput, CycleTimeUnit, DurationInput, DurationUnit } from '../graphql/measured.ts';
 import { PLANT_FREE } from '../graphql/plant-free.ts';
 import { TranslationInput } from '../graphql/translation.ts';
 import { COMMAND_BUS, type Command, type CommandBus } from './command-bus.ts';
@@ -92,17 +93,39 @@ function isTranslationList(property: z.core.JSONSchema.JSONSchema): boolean {
   return items.type === 'object' && keys.join(' ') === 'field locale text';
 }
 
-/**
- * The GraphQL type of an input field, from its JSON Schema, or undefined for a kind the generated
- * input cannot carry: a required scalar, boolean or list of strings, or an optional string,
- * boolean, 32-bit integer or list of strings, which is nullable; and a list of translations, the
- * shared TranslationInput.
- */
+/** Match the whole unit set, independent of declaration order or the command's field name. */
+function measuredType(property: z.core.JSONSchema.JSONSchema): ReturnTypeFunc | undefined {
+  const { properties, required } = property;
+  const { value, unit } = properties ?? {};
+  if (
+    !properties ||
+    property.additionalProperties ||
+    Object.keys(properties).length !== 2 ||
+    !required?.includes('value') ||
+    !required.includes('unit') ||
+    typeof value !== 'object' ||
+    value.type !== 'number' ||
+    typeof unit !== 'object' ||
+    unit.type !== 'string' ||
+    !unit.enum
+  ) {
+    return undefined;
+  }
+  const codes = unit.enum;
+  const matches = (units: readonly string[]) =>
+    codes.length === units.length && units.every((code) => codes.includes(code));
+  if (matches(Object.values(CycleTimeUnit))) return () => CycleTimeInput;
+  if (matches(Object.values(DurationUnit))) return () => DurationInput;
+  return undefined;
+}
+
+/** The GraphQL type of an input field, or undefined for an unsupported JSON Schema. */
 function inputFieldType(
   property: z.core.JSONSchema._JSONSchema,
   required: boolean,
 ): ReturnTypeFunc | undefined {
   if (typeof property !== 'object') return undefined;
+  if (property.type === 'object') return measuredType(property);
   if (property.type === 'boolean') return () => Boolean;
   if (isStringList(property)) return () => [String];
   if (isTranslationList(property)) return () => [TranslationInput];
@@ -114,11 +137,7 @@ function inputFieldType(
 }
 
 /**
- * The fields of a command's input type, built from contract.input. It covers the field kinds the
- * commands use so far: required ID, string, number, boolean, 32-bit integer and list of strings
- * fields, optional strings, booleans, 32-bit integers and lists of strings, and lists of
- * translations. Any other field throws, naming it,
- * before a type is registered; the full converter is inputFromZod (ADR 0017, E05-S01).
+ * Reject unsupported contract fields before registering the command's input type (ADR 0017).
  */
 function inputFields(contract: CommandContract): InputField[] {
   const schema = z.toJSONSchema(contract.input, { io: 'input' });
@@ -127,7 +146,7 @@ function inputFields(contract: CommandContract): InputField[] {
     const type = inputFieldType(property, required.has(field));
     if (!type) {
       throw new Error(
-        `Command ${contract.name}: input field ${field} is not a required ID, string, number, boolean, 32-bit integer or list of strings, an optional string, boolean, 32-bit integer or list of strings, or a list of translations, the kinds a generated mutation input supports so far`,
+        `Command ${contract.name}: input field ${field} is unsupported. Expected a required ID or number, or a required or optional string, boolean, 32-bit integer, list of strings, list of translations, cycle time or duration.`,
       );
     }
     const description = typeof property === 'object' ? property.description : undefined;

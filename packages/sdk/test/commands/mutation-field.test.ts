@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
+import { Args, Query, Resolver } from '@nestjs/graphql';
 import type { TestingModule } from '@nestjs/testing';
 import { defineCommandContract, translations } from '@northmes/contracts';
 import {
@@ -14,6 +15,7 @@ import {
   registerCommand,
   type TargetRow,
 } from '@northmes/sdk/commands';
+import { CycleTimeUnit, DurationUnit } from '@northmes/sdk/graphql';
 import { execute, type GraphQLSchema, parse, print, printSchema, visit } from 'graphql';
 import type { Transaction } from 'kysely';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -437,6 +439,98 @@ describe('defineCommand', () => {
     ]);
   });
 
+  it('shares measured inputs across required and optional fields and passes the entered units to the bus', async () => {
+    const cycle = z.object({
+      value: z.number().positive(),
+      unit: z.enum(['MINUTE', 'SECOND', 'PIECES_PER_MINUTE', 'PIECES_PER_HOUR']),
+    });
+    const duration = z.object({ unit: z.enum(['HOUR', 'SECOND', 'MINUTE']), value: z.number() });
+    const contract = defineCommandContract({
+      name: 'planning.setTimes',
+      target: 'none',
+      fields: z.object({
+        cycle,
+        alternate: cycle.optional(),
+        lead: duration,
+        retool: duration.optional(),
+      }),
+      permission: 'planning.productionOrder:update',
+    });
+    const SetTimes = defineCommand(contract, { returns: () => Boolean, handle: async () => true });
+    const bus = new FakeCommandBus();
+    @Module({ providers: [{ provide: COMMAND_BUS, useValue: bus }], exports: [COMMAND_BUS] })
+    class FakeCommandsModule {}
+    @Resolver()
+    class TimeReads {
+      @Query(() => String)
+      selectedUnits(
+        @Args('cycle', { type: () => CycleTimeUnit }) cycle: CycleTimeUnit,
+        @Args('duration', { type: () => DurationUnit }) duration: DurationUnit,
+      ) {
+        return `${cycle} ${duration}`;
+      }
+    }
+    @Module({ providers: [SetTimes, TimeReads] })
+    class TimesModule {}
+    const { schema, moduleRef } = await buildSchema([
+      { module: FakeCommandsModule, global: true },
+      PlanningModule,
+      TimesModule,
+    ]);
+    opened.push(moduleRef);
+    const sdl = shapeOf(schema);
+    expect(sdl).toContain(
+      'input PlanningSetTimesInput {\n  alternate: CycleTimeInput\n  cycle: CycleTimeInput!\n  lead: DurationInput!\n  retool: DurationInput\n}',
+    );
+    expect(sdl).toContain('input CycleTimeInput {\n  unit: CycleTimeUnit!\n  value: Float!\n}');
+    expect(sdl).toContain('input DurationInput {\n  unit: DurationUnit!\n  value: Float!\n}');
+    expect(sdl).toContain('selectedUnits(cycle: CycleTimeUnit!, duration: DurationUnit!): String!');
+    const setTimes = (input: unknown) =>
+      execute({
+        schema,
+        document: parse(
+          `mutation ($input: PlanningSetTimesInput!) { planningSetTimes(input: $input) }`,
+        ),
+        variableValues: { input },
+        contextValue: { loaders: new Map() },
+      });
+    const input = {
+      cycle: { value: 420, unit: 'PIECES_PER_HOUR' },
+      lead: { value: 1.5, unit: 'HOUR' },
+    };
+    expect((await setTimes({ ...input, alternate: null })).errors).toBeUndefined();
+    expect((await setTimes({ ...input, retool: input.cycle })).errors).toBeDefined();
+    expect(
+      (await setTimes({ ...input, cycle: { value: 0, unit: 'SECOND' } })).errors?.[0]?.extensions,
+    ).toMatchObject({ code: 'BAD_USER_INPUT', fieldErrors: [{ path: ['cycle', 'value'] }] });
+    expect(bus.calls.map((call) => call.input)).toEqual([input]);
+  });
+
+  it('refuses lookalikes of measured fields at registration', () => {
+    const unit = z.enum(['SECOND', 'MINUTE', 'HOUR']);
+    const value = z.number();
+    const fields = {
+      arbitrary: z.object({ value, unit: z.string() }),
+      subset: z.object({ value, unit: z.enum(['SECOND', 'MINUTE']) }),
+      different: z.object({ value, unit: z.enum(['SECOND', 'MINUTE', 'DAY']) }),
+      extraUnit: z.object({ value, unit: z.enum(['SECOND', 'MINUTE', 'HOUR', 'DAY']) }),
+      wrongValue: z.object({ value: z.string(), unit }),
+      optionalValue: z.object({ value: value.optional(), unit }),
+      optionalUnit: z.object({ value, unit: unit.optional() }),
+      extraField: z.object({ value, unit, note: z.string().optional() }),
+      openEnded: z.object({ value, unit }).catchall(z.string()),
+    };
+    for (const [field, schema] of Object.entries(fields)) {
+      const contract = defineCommandContract({
+        name: 'planning.setTimes',
+        target: 'none',
+        fields: z.object({ [field]: schema }),
+        permission: 'planning.productionOrder:update',
+      });
+      expect(() => commandInput(contract), field).toThrow(`input field ${field} is unsupported`);
+    }
+  });
+
   it('ADR0073-W2 registerCommand gives a provider whose command carries the handler and adds no Mutation field', async () => {
     const contract = defineCommandContract({
       name: 'planning.flagProductionOrders',
@@ -502,9 +596,7 @@ describe('defineCommand', () => {
       expect(
         () => defineCommand(contract, { returns: () => Boolean, handle: async () => true }),
         field,
-      ).toThrow(
-        `Command planning.flagProductionOrders: input field ${field} is not a required ID, string, number, boolean, 32-bit integer or list of strings, an optional string, boolean, 32-bit integer or list of strings, or a list of translations, the kinds a generated mutation input supports so far`,
-      );
+      ).toThrow(`Command planning.flagProductionOrders: input field ${field} is unsupported.`);
     }
   });
 
