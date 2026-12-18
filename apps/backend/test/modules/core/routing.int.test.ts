@@ -191,13 +191,18 @@ describe('company routing operations', () => {
     const local = await machine(plantAdminA);
     expect(
       await plantAdminA.send(add, {
-        input: { ...assignment, equipmentId: local, piecesPerCycle: '2' },
+        input: {
+          ...assignment,
+          equipmentId: local,
+          piecesPerCycle: '2',
+          retoolTime: { value: 2, unit: 'MINUTE' },
+        },
       }),
     ).toMatchObject({
       data: { coreAddOperationEquipment: { id: assignment.id, version: 1 } },
     });
     const machines = `query ($id:ID!) {
-      coreOperationEquipment(routingOperationId:$id) { edges { node { equipmentId isDefault cycleTimeS piecesPerCycle } } }
+      coreOperationEquipment(routingOperationId:$id) { edges { node { equipmentId isDefault cycleTime retoolTime retoolTimeEntry {value unit} piecesPerCycle } } }
     }`;
     expect(await plantAdminA.send(machines, { id: input.id })).toEqual({
       status: 200,
@@ -208,7 +213,9 @@ describe('company routing operations', () => {
               node: {
                 equipmentId: local,
                 isDefault: true,
-                cycleTimeS: null,
+                cycleTime: null,
+                retoolTime: 120,
+                retoolTimeEntry: { value: 2, unit: 'MINUTE' },
                 piecesPerCycle: '2.000000',
               },
             },

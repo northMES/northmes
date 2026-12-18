@@ -46,8 +46,10 @@ export const addOperationEquipmentHandler = {
         routing_operation_id: operation.id,
         equipment_id: machine.id,
         is_default: input.isDefault ?? false,
-        cycle_time_s: input.cycleTimeS === undefined ? null : Number(input.cycleTimeS),
-        retool_time_s: input.retoolTimeS === undefined ? null : Number(input.retoolTimeS),
+        cycle_time_entry_value: input.cycleTime?.value ?? null,
+        cycle_time_entry_unit: input.cycleTime?.unit ?? null,
+        retool_time_entry_value: input.retoolTime?.value ?? null,
+        retool_time_entry_unit: input.retoolTime?.unit ?? null,
         pieces_per_cycle: input.piecesPerCycle ?? null,
         cycles_per_piece: input.cyclesPerPiece ?? null,
       })

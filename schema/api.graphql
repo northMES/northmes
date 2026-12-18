@@ -245,8 +245,8 @@ type Company {
 
 """The input of coreAddOperationEquipment."""
 input CoreAddOperationEquipmentInput {
-  """Override cycle seconds as decimal text."""
-  cycleTimeS: String
+  """Override the cycle time or production rate."""
+  cycleTime: CycleTimeInput
 
   """Override cycles per piece as decimal text."""
   cyclesPerPiece: String
@@ -265,8 +265,8 @@ input CoreAddOperationEquipmentInput {
   """Override pieces per cycle as decimal text."""
   piecesPerCycle: String
 
-  """Override retool seconds as decimal text."""
-  retoolTimeS: String
+  """Override retool time."""
+  retoolTime: DurationInput
 
   """Operation of an assigned article."""
   routingOperationId: ID!
@@ -1802,8 +1802,14 @@ type Mutation {
 A machine allowed to run an operation. Null overrides inherit the operation rates.
 """
 type OperationEquipment {
-  """Cycle seconds override."""
-  cycleTimeS: Float
+  """Cycle time override, or null to inherit."""
+  cycleTime(
+    """Time or rate unit to return."""
+    unit: CycleTimeUnit! = SECOND
+  ): Float
+
+  """Cycle override as entered."""
+  cycleTimeEntry: CycleTimeEntry
 
   """Cycles per piece override."""
   cyclesPerPiece: String
@@ -1820,8 +1826,14 @@ type OperationEquipment {
   """Pieces per cycle override."""
   piecesPerCycle: String
 
-  """Retool seconds override."""
-  retoolTimeS: Float
+  """Retool override, or null to inherit."""
+  retoolTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float
+
+  """Retool override as entered."""
+  retoolTimeEntry: DurationEntry
 
   """Shared operation id."""
   routingOperationId: ID!

@@ -2,7 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Module } from '@nestjs/common';
 import { RoutingServiceModule } from '../../core/routing-service.module.ts';
-import { RoutingOperationFieldResolver } from './fields/routing-operation.field.resolver.ts';
+import {
+  OperationEquipmentFieldResolver,
+  RoutingOperationFieldResolver,
+} from './fields/routing-operation.field.resolver.ts';
 import { AddOperationEquipment } from './mutations/add-operation-equipment.mutation.ts';
 import { CreateRoutingOperation } from './mutations/create-routing-operation.mutation.ts';
 import { UpdateRoutingOperation } from './mutations/update-routing-operation.mutation.ts';
@@ -15,6 +18,7 @@ import { routingOperationList } from './queries/routing-operation.list.ts';
   providers: [
     RoutingQueryResolver,
     RoutingOperationFieldResolver,
+    OperationEquipmentFieldResolver,
     operationEquipmentList.ConnectionResolver,
     AddOperationEquipment,
     routingOperationList.ConnectionResolver,

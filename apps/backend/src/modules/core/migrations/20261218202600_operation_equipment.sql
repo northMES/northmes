@@ -19,8 +19,23 @@ create table core.operation_equipment (
   check (scope_span <@ ref_span),
   unique (routing_operation_id, equipment_id),
   is_default boolean not null default false,
-  cycle_time_s double precision check (cycle_time_s > 0 and cycle_time_s < 'Infinity'),
-  retool_time_s double precision check (retool_time_s >= 0 and retool_time_s < 'Infinity'),
+  cycle_time_entry_value double precision check (cycle_time_entry_value between 1e-300 and 1e300),
+  cycle_time_entry_unit text check (cycle_time_entry_unit in ('SECOND','MINUTE','PIECES_PER_HOUR','PIECES_PER_MINUTE')),
+  check ((cycle_time_entry_value is null) = (cycle_time_entry_unit is null)),
+  cycle_time_s double precision generated always as (
+    case cycle_time_entry_unit
+      when 'SECOND' then cycle_time_entry_value
+      when 'MINUTE' then cycle_time_entry_value * 60
+      when 'PIECES_PER_HOUR' then 3600 / cycle_time_entry_value
+      when 'PIECES_PER_MINUTE' then 60 / cycle_time_entry_value
+    end
+  ) stored,
+  retool_time_entry_value double precision check (retool_time_entry_value between 0 and 1e300),
+  retool_time_entry_unit text check (retool_time_entry_unit in ('SECOND','MINUTE','HOUR')),
+  check ((retool_time_entry_value is null) = (retool_time_entry_unit is null)),
+  retool_time_s double precision generated always as (
+    retool_time_entry_value * case retool_time_entry_unit when 'HOUR' then 3600 when 'MINUTE' then 60 else 1 end
+  ) stored,
   pieces_per_cycle numeric(18,6) check (pieces_per_cycle > 0 and pieces_per_cycle <> 'NaN'),
   cycles_per_piece numeric(18,6) check (cycles_per_piece > 0 and cycles_per_piece <> 'NaN'),
   do_not_update boolean not null default false

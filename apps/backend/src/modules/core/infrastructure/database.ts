@@ -255,8 +255,12 @@ export interface CoreDatabase {
     routing_operation_id: string;
     equipment_id: string;
     is_default: boolean;
-    cycle_time_s: number | null;
-    retool_time_s: number | null;
+    cycle_time_entry_value: number | null;
+    cycle_time_entry_unit: string | null;
+    retool_time_entry_value: number | null;
+    retool_time_entry_unit: string | null;
+    cycle_time_s: GeneratedAlways<number | null>;
+    retool_time_s: GeneratedAlways<number | null>;
     pieces_per_cycle: string | null;
     cycles_per_piece: string | null;
     do_not_update: Generated<boolean>;
