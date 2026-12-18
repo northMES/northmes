@@ -85,6 +85,20 @@ describe('planningProductionOrders', () => {
     );
   }
 
+  it('E07-S01 rejects a deadline time without a plant date', async () => {
+    const plant = given.plant();
+    const article = await writeArticle(plant, 'A', 'Bracket');
+    await expect(
+      db.command(fixtureAt(plant), (tx) =>
+        tx.query(
+          `insert into planning.production_order (scope_id, number, article_id, quantity, deadline_time)
+           values ($1, '6101', $2, 1, '14:30')`,
+          [plant, article],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '23514', constraint: 'production_order_deadline_check' });
+  });
+
   it("E02-S04 planningProductionOrders lists the plant's orders with their article names", async () => {
     const plant = given.plant();
     const shelf = await writeArticle(plant, 'SH-210', 'Shelf board');
