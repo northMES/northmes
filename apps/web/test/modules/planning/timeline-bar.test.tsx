@@ -36,7 +36,7 @@ function expectNoRangeControls() {
 }
 
 it.each(['gantt', 'board'] as const)(
-  '#900 the %s grid and My draft share undo and redo',
+  '#900 the %s grid and My draft announce undo and redo and disable unavailable steps',
   async (page) => {
     const user = userEvent.setup();
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, page);

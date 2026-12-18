@@ -185,7 +185,9 @@ describe('runs of orders of one article on the order Gantt (ADR 0083, plan 18 Ru
     run.focus();
     await user.keyboard('{Control>}z{/Control}');
     expect(rowOf(gantt, 'po-1001').getAttribute('aria-level')).toBe('1');
-    await waitFor(() => expect(gantt.contains(document.activeElement)).toBe(true));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(gantt.querySelector('[data-row-id][tabindex="0"]')),
+    );
     await user.keyboard('{Control>}{Shift>}Z{/Shift}{/Control}');
     expect(rowOf(gantt, 'po-1001').getAttribute('aria-level')).toBe('2');
   });

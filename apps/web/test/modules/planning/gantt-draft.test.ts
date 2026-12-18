@@ -23,7 +23,7 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
 
-  it('#900 one undo restores both rows of a cascade and keeps the earlier move', () => {
+  it('#900 undo and redo restore both rows of a cascade over an earlier move', () => {
     const store = createDraftStore();
     const first = moveInDraft(committed, emptyDraft, {
       jobOrderId: 'jo-1003-10',
@@ -43,7 +43,7 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     expect(starts()).toEqual([wed(9), wed(13, 30)]);
   });
 
-  it('#900 splitting a run is reversible until the planner clears that plant’s draft', () => {
+  it('#900 clearing one plant after undoing a split leaves the other plant and its history intact', () => {
     const store = createDraftStore();
     const { draft } = combineInDraft(committed, emptyDraft, ['po-1001', 'po-1005']);
     const [run] = draft.runs;
@@ -60,6 +60,16 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     expect(store.get('north').draft.changes).toHaveLength(0);
     expect(store.get('south').draft.runs).toHaveLength(1);
     expect(store.undo('south')).toBe(true);
+  });
+
+  it('#900 an absent run leaves redo available, but a new move clears redo', () => {
+    const store = createDraftStore();
+    const { draft } = combineInDraft(committed, emptyDraft, ['po-1001', 'po-1005']);
+    store.set('south', draft);
+    store.undo('south');
+    store.set('south', splitRunInDraft(store.get('south').draft, 'run:po-1001+po-1005'));
+    expect(store.get('south').canUndo).toBe(false);
+    expect(store.get('south').canRedo).toBe(true);
     store.set(
       'south',
       moveInDraft(committed, emptyDraft, {

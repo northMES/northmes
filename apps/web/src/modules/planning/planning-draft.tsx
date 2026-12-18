@@ -153,8 +153,18 @@ export function usePlanningDraft(): readonly [
         // Undo can remove the focused run or move a block off screen. Keep the next
         // shortcut in the grid unless the planner has moved focus elsewhere.
         requestAnimationFrame(() => {
-          if (grid.isConnected && !target.isConnected && document.activeElement === document.body) {
-            grid.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+          if (!grid.isConnected) return;
+          if (!target.isConnected && document.activeElement === document.body) {
+            grid
+              .querySelector<HTMLElement>(
+                '[data-row-id][tabindex="0"], [data-board-focus][tabindex="0"]',
+              )
+              ?.focus();
+          } else if (
+            document.activeElement === target &&
+            target.matches('[data-block], [data-job-order]')
+          ) {
+            target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           }
         });
         return true;

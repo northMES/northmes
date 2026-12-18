@@ -12,7 +12,7 @@ needs-confirmation: ""
 
 ## Context and problem statement
 
-One drag can move several job orders. Discarding the draft to undo that drag also loses the planner's earlier work.
+One drag on the planning board or order Gantt can move several job orders. Discarding the draft to undo that drag also loses the planner's earlier work.
 
 ## Decision drivers
 
@@ -20,34 +20,51 @@ The planner must be able to reverse a whole cascade in one step, even after swit
 
 ## Considered options
 
-* Keep each draft action as one step.
-* Keep each changed job order as one step.
+* One step per action
+* One step per job order
 
 ## Decision outcome
+
+Chosen option: "One step per action", because the planner moves a single job order and the cascade moves the others.
 
 This amends the release 1 cut in [ADR 0030](0030-a-planning-board-built-in-house.md). Keep one history per planner's draft at one plant. A completed drag or keyboard move includes its entire cascade. Cascade from here, Move back, Combine into a run, Split run and discarding one change each take one step. Previews and refusals take none.
 
 Undo restores the previous draft, including runs. Redo restores the result. A new edit clears redo. Successful Save and Discard draft clear both stacks. An empty draft can still have history.
 
-With focus in either grid, Ctrl+Z undoes and Ctrl+Shift+Z redoes. Use Cmd on macOS. My draft offers both buttons and stays available while either action is possible, an exception to [ADR 0090](0090-a-smooth-zoom-and-a-slim-bar-above-the-timeline-on-the-planning-board-and-the-order-gantt.md). Announce each action.
+With focus in either grid, Ctrl+Z undoes and Ctrl+Shift+Z redoes. Both shortcuts also accept Cmd in place of Ctrl. My draft offers both buttons and stays available while either action is possible, an exception to [ADR 0090](0090-a-smooth-zoom-and-a-slim-bar-above-the-timeline-on-the-planning-board-and-the-order-gantt.md). Announce each action.
+
+### Changes to ADR 0055
+
+Krister Johansson accepted undo on 2026-10-29 (#900). This adds one row to the release 1 ledger of [ADR 0055](0055-release-1-scope-under-option-b-and-the-scope-rule.md).
+
+| Addition | Estimate (raw days) |
+|---|---|
+| ADR 0097: undo and redo of draft actions on both timelines | not estimated |
 
 ### Consequences
 
-The browser retains earlier drafts in memory. Reloading loses history along with the in-memory draft.
+* Good, because switching views keeps the same history.
+* Bad, because reloading loses history along with the in-memory draft.
 
 ### Confirmation
 
-Draft store tests undo a two-row cascade. Screen tests exercise the keys and drawer on both timelines.
+In `apps/web/test/modules/planning/`:
+
+* `gantt-draft.test.ts` restores both rows of a cascade and checks plant isolation.
+* `timeline-bar.test.tsx` checks the shortcuts, drawer actions and announcements on both timelines.
+* `gantt-run.test.tsx` checks focus after undo removes a run and reverses a split from the drawer.
 
 ## Pros and cons of the options
 
 ### One step per action
 
-Restoring the draft keeps the original placements even if the planner has since switched Cascade off. It costs memory for earlier versions of the changes list.
+* Good, because restoring the draft keeps the original placements even if the planner has since switched Cascade off.
+* Bad, because the browser retains earlier versions of the changes list.
 
 ### One step per job order
 
-A planner could undo just one row but could leave a cascade half undone.
+* Good, because a planner could undo just one row.
+* Bad, because this could leave a cascade half undone.
 
 ## More information
 
