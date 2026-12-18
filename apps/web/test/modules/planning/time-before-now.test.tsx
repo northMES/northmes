@@ -149,6 +149,8 @@ describe('the time before now on the planning board (ADR 0089, Time before now)'
     expect(finished.getAttribute('data-states')).toBe('finished');
     expect(finished.style.background).toBe('var(--muted)');
     expect(finished.querySelector('[data-state-icon="finished"]')).not.toBeNull();
+    // A white overlay would wash out the muted text in the dark theme.
+    expect(finished.querySelector('[data-setup]')?.classList.contains('bg-background')).toBe(true);
     expect(finished.style.boxShadow).toBe('');
     expect(finished.querySelector('[data-finished-edge]')).not.toBeNull();
     expect(finished.className).toContain('border-dotted');

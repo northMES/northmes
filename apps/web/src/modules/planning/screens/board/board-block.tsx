@@ -331,7 +331,10 @@ export function BoardBlock({
           <span
             aria-hidden
             data-setup
-            className="pointer-events-none absolute inset-y-0 left-0 bg-white/40"
+            className={cn(
+              'pointer-events-none absolute inset-y-0 left-0',
+              finished ? 'bg-background' : 'bg-white/40',
+            )}
             style={{ width: `${setupWidth}px` }}
           />
         )}
