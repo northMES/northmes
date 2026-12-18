@@ -2251,9 +2251,37 @@ type Query {
   Operations in number order for an article assigned to this plant. Needs core.routing:read.
   """
   coreRoutingOperations(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
     """The article to make."""
     articleId: ID!
-  ): [RoutingOperation!]!
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [RoutingOperationOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): RoutingOperationConnection!
 
   """
   The user with this id among the users of the company, or null. Needs core.user:read.
@@ -2442,6 +2470,49 @@ type RoutingOperation {
 
   """Version for edits and release snapshots."""
   version: Int!
+}
+
+"""
+One page of the RoutingOperation list, with keyset paging over opaque cursors.
+"""
+type RoutingOperationConnection {
+  """The items of the page in the list's order."""
+  edges: [RoutingOperationEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One RoutingOperation of a page, with its cursor."""
+type RoutingOperationEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The RoutingOperation."""
+  node: RoutingOperation!
+}
+
+"""One entry of the RoutingOperation list's orderBy."""
+input RoutingOperationOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: RoutingOperationSortField!
+}
+
+"""The fields the RoutingOperation list sorts by."""
+enum RoutingOperationSortField {
+  """Sorts by name."""
+  NAME
+
+  """Sorts by operationNumber."""
+  OPERATION_NUMBER
 }
 
 """The kind of a scope where a role is held."""

@@ -10,10 +10,10 @@ const create = `mutation ($input: CoreCreateRoutingOperationInput!) {
   coreCreateRoutingOperation(input: $input) { id version }
 }`;
 const read = `query ($articleId: ID!) {
-  coreRoutingOperations(articleId: $articleId) {
+  coreRoutingOperations(articleId: $articleId) { edges { node {
     id version operationNumber name cycleTimeS cycleTimeEntryValue cycleTimeEntryUnit
     retoolTimeS fixedTimeS leadTimeS oeeTargetRatio piecesPerCycle cyclesPerPiece sendAheadQuantity
-  }
+  } } }
 }`;
 const update = `mutation ($input: CoreUpdateRoutingOperationInput!) {
   coreUpdateRoutingOperation(input: $input) { id version cycleTimeS piecesPerCycle leadTimeS oeeTargetRatio }
@@ -55,10 +55,38 @@ describe('company routing operations', () => {
     });
   });
 
+  it('pages in operation number order without dropping later operations', async () => {
+    const { companyAdmin, input } = await setup();
+    for (const operationNumber of [20, 10]) {
+      expect(
+        await companyAdmin.send(create, { input: { ...input, id: randomUUID(), operationNumber } }),
+      ).toMatchObject({
+        data: { coreCreateRoutingOperation: { version: 1 } },
+      });
+    }
+    const page = `query ($article:ID!,$after:String) {
+      coreRoutingOperations(articleId:$article,first:1,after:$after) {
+        totalCount edges { cursor node { operationNumber } }
+      }
+    }`;
+    const first = await companyAdmin.send<{
+      coreRoutingOperations: { edges: { cursor: string }[] };
+    }>(page, { article: input.articleId });
+    expect(first).toMatchObject({
+      data: {
+        coreRoutingOperations: { totalCount: 2, edges: [{ node: { operationNumber: 10 } }] },
+      },
+    });
+    const after = first.data?.coreRoutingOperations.edges[0]?.cursor;
+    expect(await companyAdmin.send(page, { article: input.articleId, after })).toMatchObject({
+      data: { coreRoutingOperations: { edges: [{ node: { operationNumber: 20 } }] } },
+    });
+  });
+
   it('keeps entered rates and returns operations only where the article is assigned', async () => {
     const { companyAdmin, readerA, plantAdminB, input } = await setup();
     const variables = { articleId: input.articleId };
-    const empty = { status: 200, data: { coreRoutingOperations: [] } };
+    const empty = { status: 200, data: { coreRoutingOperations: { edges: [] } } };
     expect(await readerA.send(read, variables)).toEqual(empty);
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(await companyAdmin.send(create, { input })).toEqual({
@@ -70,20 +98,24 @@ describe('company routing operations', () => {
     expect(await readerA.send(read, { articleId })).toEqual({
       status: 200,
       data: {
-        coreRoutingOperations: [
-          {
-            ...operation,
-            version: 1,
-            cycleTimeS: 3600 / 420,
-            retoolTimeS: 0,
-            fixedTimeS: 0,
-            leadTimeS: 0,
-            oeeTargetRatio: null,
-            piecesPerCycle: '1.000000',
-            cyclesPerPiece: '1.000000',
-            sendAheadQuantity: '0.000000',
-          },
-        ],
+        coreRoutingOperations: {
+          edges: [
+            {
+              node: {
+                ...operation,
+                version: 1,
+                cycleTimeS: 3600 / 420,
+                retoolTimeS: 0,
+                fixedTimeS: 0,
+                leadTimeS: 0,
+                oeeTargetRatio: null,
+                piecesPerCycle: '1.000000',
+                cyclesPerPiece: '1.000000',
+                sendAheadQuantity: '0.000000',
+              },
+            },
+          ],
+        },
       },
     });
     expect(await plantAdminB.send(read, variables)).toEqual(empty);
@@ -96,7 +128,11 @@ describe('company routing operations', () => {
       }),
     ).toMatchObject({ data: { coreSetArticlePlants: { allPlants: true } } });
     expect(await plantAdminB.send(read, variables)).toMatchObject({
-      data: { coreRoutingOperations: [{ id: input.id, version: 1, cycleTimeS: 3600 / 420 }] },
+      data: {
+        coreRoutingOperations: {
+          edges: [{ node: { id: input.id, version: 1, cycleTimeS: 3600 / 420 } }],
+        },
+      },
     });
   });
 
@@ -120,7 +156,7 @@ describe('company routing operations', () => {
       errors: [{ extensions: { code: 'CONFLICT' } }],
     });
     expect(await companyAdmin.send(read, { articleId: input.articleId })).toMatchObject({
-      data: { coreRoutingOperations: [{ id: input.id, version: 1 }] },
+      data: { coreRoutingOperations: { edges: [{ node: { id: input.id, version: 1 } }] } },
     });
   });
 
@@ -155,7 +191,11 @@ describe('company routing operations', () => {
       errors: [{ extensions: { code: 'CONFLICT' } }],
     });
     expect(await companyAdmin.send(read, { articleId: input.articleId })).toMatchObject({
-      data: { coreRoutingOperations: [{ version: 2, name: input.name, leadTimeS: 4.5 }] },
+      data: {
+        coreRoutingOperations: {
+          edges: [{ node: { version: 2, name: input.name, leadTimeS: 4.5 } }],
+        },
+      },
     });
   });
 });
