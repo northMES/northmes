@@ -69,6 +69,7 @@ export function GanttWindow({
   const margin = (timeHeaderHeightRem + notPlacedHeightRem) * rem;
   const virtual = useVirtualizer<HTMLElement, HTMLDivElement>({
     count: rows.length,
+    initialRect: { width: 0, height: 600 },
     getScrollElement: () => grid.current,
     getItemKey: useCallback((index: number) => rows[index]?.id ?? index, [rows]),
     estimateSize: (index) => rowHeightRem[rows[index]?.original.kind ?? 'order'] * rem,

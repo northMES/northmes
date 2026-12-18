@@ -5,6 +5,7 @@ import { createContext, useContext, useMemo } from 'react';
 import { enteredAt } from './entered-orders.ts';
 import { useEnteredOrders } from './entered-orders-store.ts';
 import { type GanttDataSource, g1DataSource } from './gantt-data.ts';
+import { pilotSource } from './gantt-data-g1.ts';
 import { usePlanningRules } from './planning-rules-store.ts';
 
 const GanttSourceContext = createContext<GanttDataSource>(g1DataSource);
@@ -20,20 +21,23 @@ export const GanttSourceProvider = GanttSourceContext.Provider;
  * the orders entered by hand, so a Save on the planning rules page or a created order loads the
  * plan again with them (#766, #768).
  */
-export function useGanttSource(): GanttDataSource {
+export function useGanttSource(volume?: 'pilot'): GanttDataSource {
   const source = useContext(GanttSourceContext);
   const { plant } = useShell();
   const rules = usePlanningRules(plant);
   const all = useEnteredOrders();
   const entered = useMemo(() => enteredAt(all, plant), [all, plant]);
   return useMemo(
-    () => ({
-      load: (input) => source.load({ ...input, rules, entered }),
-      loadRows: (filter, page, options) =>
-        source.loadRows(filter, page, { ...options, rules, entered }),
-      loadChunk: (from, to, filter, options) =>
-        source.loadChunk(from, to, filter, { ...options, rules, entered }),
-    }),
-    [source, rules, entered],
+    () =>
+      volume === 'pilot' && source === g1DataSource
+        ? pilotSource()
+        : {
+            load: (input) => source.load({ ...input, rules, entered }),
+            loadRows: (filter, page, options) =>
+              source.loadRows(filter, page, { ...options, rules, entered }),
+            loadChunk: (from, to, filter, options) =>
+              source.loadChunk(from, to, filter, { ...options, rules, entered }),
+          },
+    [source, rules, entered, volume],
   );
 }

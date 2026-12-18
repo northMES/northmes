@@ -147,13 +147,13 @@ function useStableCalendar(calendar: GanttCalendar | undefined): GanttCalendar |
  * source and never knows which; phase 1 reads the fixture G1 and says so.
  */
 export function GanttScreen({ source: given }: GanttScreenProps) {
-  const fromContext = useGanttSource();
-  const source = given ?? fromContext;
   const { plant } = useShell();
   // The router keeps its search object while the URL stays, so the parsed keys keep their identity
   // and the callbacks below that read them stay stable across renders.
   const rawSearch = useSearch({ strict: false });
   const search = useMemo(() => ganttSearch(rawSearch), [rawSearch]);
+  const fromContext = useGanttSource(search.volume);
+  const source = given ?? fromContext;
   const navigate = useNavigate();
   const setSearch = useCallback(
     (next: GanttSearch) =>

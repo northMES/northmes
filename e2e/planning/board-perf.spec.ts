@@ -10,17 +10,20 @@ test('#897 scrolls the pilot Gantt at Day zoom with a bounded row window', async
   signIn,
   checkA11y,
 }) => {
-  await signIn(`${planningLinks.gantt({ plant }).href}?zoom=day&from=2026-11-04&preview=pilot`);
+  await signIn(`${planningLinks.gantt({ plant }).href}?zoom=day&from=2026-11-04&volume=pilot`);
   const grid = page.getByRole('treegrid', { name: /order Gantt/ });
   await expect(grid).toBeVisible();
   // Load all five pages before recording. The two sticky rows precede the 2,000 tree rows.
-  for (let loaded = 100; loaded < 500; loaded += 100) {
-    await expect(grid.locator('[data-more-rows]')).toContainText(`${loaded} of 500`);
-    await grid.evaluate((node) => {
-      node.scrollTop = node.scrollHeight;
-    });
-  }
-  await expect(grid).toHaveAttribute('aria-rowcount', '2002');
+  await expect
+    .poll(
+      () =>
+        grid.evaluate((node) => {
+          node.scrollTop = node.scrollHeight;
+          return node.getAttribute('aria-rowcount');
+        }),
+      { timeout: 20000 },
+    )
+    .toBe('2002');
   await grid.evaluate((node) => {
     node.scrollTop = 0;
   });
@@ -59,10 +62,48 @@ test('#897 scrolls the pilot Gantt at Day zoom with a bounded row window', async
   await expect(grid.locator('[aria-rowindex="130"]')).toBeVisible();
   await page.keyboard.press('End');
   await expect(grid.locator('[aria-rowindex="2002"]')).toBeFocused();
+  await expect(grid.locator('[aria-rowindex="2002"]')).toBeInViewport();
   await checkA11y('last row of the pilot Gantt');
   // As for zoom gestures, the frame budget is meaningful only on the planner PC class.
   if (process.env.NORTHMES_PERF === '1') {
     expect(measurements.p95).toBeLessThanOrEqual(17);
     expect(measurements.longest).toBeLessThanOrEqual(50);
   }
+});
+
+test('#897 links follow measured row heights and a drag survives vertical scrolling', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(`${planningLinks.gantt({ plant }).href}?zoom=day&from=2026-11-04&volume=pilot`);
+  const grid = page.getByRole('treegrid', { name: /order Gantt/ });
+  const block = grid.locator('[data-block="jo-2000-10"]');
+  await expect(block).toBeVisible();
+  const lead = grid.locator('[data-link="jo-2000-10-jo-2000-20"] [data-lead]');
+  const origin = () => lead.evaluate((path) => path.getBoundingClientRect().top);
+  const before = await origin();
+  await grid.locator('[aria-rowindex="3"]').evaluate((row) => {
+    row.style.height = `${row.offsetHeight + 20}px`;
+  });
+  await expect.poll(origin).toBeCloseTo(before + 20, 0);
+  const box = await block.boundingBox();
+  const pane = await grid.locator('[data-tree-pane]').first().boundingBox();
+  if (!box || !pane) throw new Error('Expected the pilot block and tree pane');
+  const x = Math.max(box.x, pane.x + pane.width) + 10;
+  await page.mouse.move(x, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(x + 50, box.y + 10, { steps: 4 });
+  const preview = grid.locator('[data-move-preview="jo-2000-10"]');
+  await expect(preview).toBeAttached();
+  await grid.locator('[aria-rowindex="3"]').focus();
+  await grid.evaluate((node) => {
+    node.scrollTop = 5000;
+  });
+  await expect(grid.locator('[aria-rowindex="5"]')).toHaveCount(0);
+  await expect(preview).toBeAttached();
+  await checkA11y('pilot Gantt during a drag after scrolling');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(preview).toHaveCount(0);
 });

@@ -485,7 +485,7 @@ interface Anchor {
 }
 
 /** The index of the last anchor at or before a value, by binary search over `key`. */
-function lastAtOrBefore(anchors: readonly Anchor[], value: number, key: keyof Anchor): number {
+function lastAtOrBefore(anchors: readonly Anchor[], value: number, key: 'ms' | 'x'): number {
   let low = 0;
   let high = anchors.length - 1;
   while (low < high) {
