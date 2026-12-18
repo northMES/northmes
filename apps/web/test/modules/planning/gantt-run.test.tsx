@@ -171,6 +171,25 @@ describe('runs of orders of one article on the order Gantt (ADR 0083, plan 18 Ru
     expect(screen.getByRole('button', { name: 'My draft, 1 change' })).toBeTruthy();
   });
 
+  it('#900 undo from the run row keeps focus in the grid for redo', async () => {
+    const user = userEvent.setup();
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
+    const gantt = await findGantt();
+    await selectBoth(user, gantt);
+    await user.click(
+      within(rowOf(gantt, 'po-1005')).getByRole('button', { name: 'Actions for order 1005' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Combine into a run' }));
+    await user.click(within(await findReview()).getByRole('button', { name: 'Combine' }));
+    const run = await waitFor(() => rowOf(gantt, 'run:po-1001+po-1005'));
+    run.focus();
+    await user.keyboard('{Control>}z{/Control}');
+    expect(rowOf(gantt, 'po-1001').getAttribute('aria-level')).toBe('1');
+    await waitFor(() => expect(gantt.contains(document.activeElement)).toBe(true));
+    await user.keyboard('{Control>}{Shift>}Z{/Shift}{/Control}');
+    expect(rowOf(gantt, 'po-1001').getAttribute('aria-level')).toBe('2');
+  });
+
   it('the run row and its summary bar draw a double start edge, which Tailwind has no side utility for', async () => {
     const user = userEvent.setup();
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' });

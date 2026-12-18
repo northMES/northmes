@@ -208,7 +208,7 @@ export function GanttDraftDrawer({
         <div className="flex gap-2">
           <Button
             variant="outline"
-            className="aria-disabled:opacity-50"
+            className="min-h-(--nm-target-min) min-w-(--nm-target-min) aria-disabled:opacity-50"
             aria-disabled={!history.undo}
             onClick={history.undo}
           >
@@ -216,7 +216,7 @@ export function GanttDraftDrawer({
           </Button>
           <Button
             variant="outline"
-            className="aria-disabled:opacity-50"
+            className="min-h-(--nm-target-min) min-w-(--nm-target-min) aria-disabled:opacity-50"
             aria-disabled={!history.redo}
             onClick={history.redo}
           >

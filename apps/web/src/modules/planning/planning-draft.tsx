@@ -136,17 +136,27 @@ export function usePlanningDraft(): readonly [
       redo: canRedo ? () => step('redo') : undefined,
       clear: () => store.clear(plant),
       onKeyDown(event) {
+        const grid = event.currentTarget;
+        const target = event.target as HTMLElement;
         if (
           event.defaultPrevented ||
           event.altKey ||
           event.ctrlKey === event.metaKey ||
           event.key.toLowerCase() !== 'z' ||
-          (event.target as HTMLElement).closest('input, textarea, [contenteditable]')
+          !grid.contains(target) ||
+          target.closest('input, textarea, [contenteditable]')
         )
           return false;
         event.preventDefault();
         event.stopPropagation();
         step(event.shiftKey ? 'redo' : 'undo');
+        // Undo can remove the focused run or move a block off screen. Keep the next
+        // shortcut in the grid unless the planner has moved focus elsewhere.
+        requestAnimationFrame(() => {
+          if (grid.isConnected && !target.isConnected && document.activeElement === document.body) {
+            grid.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+          }
+        });
         return true;
       },
     },
