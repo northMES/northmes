@@ -17,6 +17,17 @@ create table planning.production_order_operation (
   source_operation_version integer not null,
   quantity numeric(18,6) not null check (quantity >= 0 and quantity <> 'NaN'),
   cycle_time_s double precision not null,
+  cycle_time_entry_value double precision not null,
+  cycle_time_entry_unit text not null,
+  retool_time_entry_value double precision,
+  retool_time_entry_unit text,
+  fixed_time_entry_value double precision,
+  fixed_time_entry_unit text,
+  lead_time_entry_value double precision,
+  lead_time_entry_unit text,
+  check ((retool_time_entry_value is null) = (retool_time_entry_unit is null)),
+  check ((fixed_time_entry_value is null) = (fixed_time_entry_unit is null)),
+  check ((lead_time_entry_value is null) = (lead_time_entry_unit is null)),
   retool_time_s double precision not null,
   fixed_time_s double precision not null,
   lead_time_s double precision not null,
@@ -24,7 +35,7 @@ create table planning.production_order_operation (
   pieces_per_cycle numeric(18,6) not null,
   cycles_per_piece numeric(18,6) not null,
   send_ahead_quantity numeric(18,6) not null,
-  status text not null default 'planned' check (status in ('planned','active','paused','finished','cancelled'))
+  status text not null default 'registered' check (status in ('registered','planned','active','paused','finished','cancelled'))
 );
 create index production_order_operation_scope_id_idx on planning.production_order_operation (scope_id);
 

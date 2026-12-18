@@ -40,7 +40,13 @@ export interface PlanningDatabase {
       | 'display_number'
       | 'name'
       | 'cycle_time_s'
-    >;
+    > & {
+      operation_status: string;
+      cycle_time_entry: { value: number; unit: string };
+      retool_time_entry: { value: number; unit: string } | null;
+      fixed_time_entry: { value: number; unit: string } | null;
+      lead_time_entry: { value: number; unit: string } | null;
+    };
   'planning.plant_plan_state': {
     id: Generated<string>;
     scope_id: string;
@@ -59,6 +65,14 @@ export interface PlanningDatabase {
     source_operation_version: number;
     quantity: string;
     cycle_time_s: number;
+    cycle_time_entry_value: number;
+    cycle_time_entry_unit: string;
+    retool_time_entry_value: number | null;
+    retool_time_entry_unit: string | null;
+    fixed_time_entry_value: number | null;
+    fixed_time_entry_unit: string | null;
+    lead_time_entry_value: number | null;
+    lead_time_entry_unit: string | null;
     retool_time_s: number;
     fixed_time_s: number;
     lead_time_s: number;

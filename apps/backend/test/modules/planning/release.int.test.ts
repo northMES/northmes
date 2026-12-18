@@ -72,8 +72,9 @@ describe('planningReleaseProductionOrder', () => {
           `with route as (
           insert into core.routing(scope_id,article_id,article_edit_scope_id)
           values ($1,$2,$3) returning id
-        ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit,version)
-          select $1,route.id,step.number,step.name,420,'PIECES_PER_HOUR',3
+          ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit,retool_time_entry_value,retool_time_entry_unit,version)
+          select $1,route.id,step.number,step.name,420,'PIECES_PER_HOUR',
+            case when step.number=10 then 0 end, case when step.number=10 then 'MINUTE' end,3
           from route cross join (values (20,'Pack'),(10,'Saw')) step(number,name)`,
           [company, article, plant],
         ),
@@ -236,6 +237,7 @@ describe('planningReleaseProductionOrder', () => {
       planningJobOrders(productionOrderId:$id,first:10) {
         totalCount edges { node {
           displayNumber name status equipmentId quantity sourceOperationVersion cycleTime
+          operationStatus cycleTimeEntry {value unit} retoolTimeEntry {value unit}
         } }
       }
     }`;
@@ -253,6 +255,9 @@ describe('planningReleaseProductionOrder', () => {
               quantity: '40.000000',
               sourceOperationVersion: 3,
               cycleTime: 3600 / 420,
+              operationStatus: 'registered',
+              cycleTimeEntry: { value: 420, unit: 'PIECES_PER_HOUR' },
+              retoolTimeEntry: index === 0 ? { value: 0, unit: 'MINUTE' } : null,
             },
           })),
         },

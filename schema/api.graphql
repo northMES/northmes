@@ -1662,17 +1662,29 @@ type JobOrder {
     unit: CycleTimeUnit! = SECOND
   ): Float!
 
+  """Cycle rate as entered at release."""
+  cycleTimeEntry: CycleTimeEntry!
+
   """Order and operation number."""
   displayNumber: String!
 
   """Assigned machine, or null before placement."""
   equipmentId: ID
 
+  """Fixed time as entered at release."""
+  fixedTimeEntry: DurationEntry
+
   """Stable job order id."""
   id: ID!
 
+  """Lead time as entered at release."""
+  leadTimeEntry: DurationEntry
+
   """Operation name at release."""
   name: String!
+
+  """Operation status. An unplaced operation starts registered."""
+  operationStatus: String!
 
   """Production order id."""
   productionOrderId: ID!
@@ -1682,6 +1694,9 @@ type JobOrder {
 
   """Quantity in stock units as decimal text."""
   quantity: String!
+
+  """Retool time as entered at release."""
+  retoolTimeEntry: DurationEntry
 
   """Original routing operation id."""
   sourceOperationId: ID!

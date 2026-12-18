@@ -78,7 +78,7 @@ export const releaseProductionOrderHandler = {
         code: 'planning.production_order.routing_required',
         status: HttpStatus.PRECONDITION_FAILED,
         message:
-          'Assign an active article to this plant and add an operation in Routings before release.',
+          'Ask a routing administrator to assign the active article to this plant and add a routing operation before release.',
       });
     const operations = await tx
       .insertInto('planning.production_order_operation')
@@ -93,6 +93,14 @@ export const releaseProductionOrderHandler = {
           source_operation_version: step.version,
           quantity: order.quantity,
           cycle_time_s: step.cycleTimeS,
+          cycle_time_entry_value: step.cycleTimeEntryValue,
+          cycle_time_entry_unit: step.cycleTimeEntryUnit,
+          retool_time_entry_value: step.retoolTimeEntryValue,
+          retool_time_entry_unit: step.retoolTimeEntryUnit,
+          fixed_time_entry_value: step.fixedTimeEntryValue,
+          fixed_time_entry_unit: step.fixedTimeEntryUnit,
+          lead_time_entry_value: step.leadTimeEntryValue,
+          lead_time_entry_unit: step.leadTimeEntryUnit,
           retool_time_s: step.retoolTimeS,
           fixed_time_s: step.fixedTimeS,
           lead_time_s: step.leadTimeS,

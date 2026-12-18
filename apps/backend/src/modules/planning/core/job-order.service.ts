@@ -33,6 +33,11 @@ export class JobOrderService {
             'source_operation_version as sourceOperationVersion',
             'equipment_id as equipmentId',
             'cycle_time_s as cycleTimeS',
+            'operation_status as operationStatus',
+            'cycle_time_entry as cycleTimeEntry',
+            'retool_time_entry as retoolTimeEntry',
+            'fixed_time_entry as fixedTimeEntry',
+            'lead_time_entry as leadTimeEntry',
           ])
           .where('scope_id', '=', plantId)
           .where('production_order_id', '=', orderId),
