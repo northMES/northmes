@@ -188,6 +188,13 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
             startsLocal: '2026-11-02T06:00',
             endsLocal: '2026-11-02T15:00',
             equipment: ['MILL1'],
+            reason: 'Planned maintenance',
+          },
+          {
+            kind: 'nonWorking' as const,
+            startsLocal: '2026-11-02T10:00',
+            endsLocal: '2026-11-02T12:00',
+            reason: 'Plant inspection',
           },
         ],
       },
@@ -209,6 +216,12 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
 
     expect(closedEnd('CNC 1')).toBe('2026-11-02T05:00:00.000Z');
     expect(closedEnd('Mill 1')).toBe('2026-11-03T05:00:00.000Z');
+    const maintenance = within(machineRow(board, 'Mill 1')).getByLabelText(/Planned maintenance/);
+    expect(maintenance.getAttribute('aria-label')).toContain('Plant inspection');
+    expect(maintenance.querySelector('svg')).not.toBeNull();
+    expect(within(machineRow(board, 'CNC 1')).queryByLabelText(/Planned maintenance/)).toBeNull();
+    await userEvent.setup().hover(maintenance);
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Planned maintenance');
   });
 
   it('DR18 gives each machine without job orders in the range one cell that says so', async () => {

@@ -22,6 +22,22 @@ const a1: GanttCalendar = {
 const week45 = rangeOf('2026-11-02', 'week', stockholm, '06:00');
 
 describe('availability shading (plan 18, Working-time calendars on the timeline)', () => {
+  it('GT7 shades a plant holiday on summary rows even during a machine override', () => {
+    const calendar: GanttCalendar = {
+      ...a1,
+      deviations: [
+        { kind: 'nonWorking', startsLocal: '2026-11-02T00:00', endsLocal: '2026-11-03T00:00' },
+        {
+          kind: 'overtime',
+          startsLocal: '2026-11-02T06:00',
+          endsLocal: '2026-11-02T08:00',
+          equipment: ['MILL1'],
+        },
+      ],
+    };
+    expect(closedWindows(calendar, stockholm, week45)[0]?.toMs).toBe(Date.UTC(2026, 10, 3, 5));
+  });
+
   it('GT5 opens three windows per working day of A1, 29 700 s each day, none at the weekend', () => {
     const windows = openWindows(a1, stockholm, week45);
 
