@@ -12,10 +12,11 @@ export const setProductionOrderDeadlineHandler = {
   target: releaseProductionOrderHandler.target,
   async handle(
     { id, deadlineDate, deadlineTime }: z.output<typeof setProductionOrderDeadline.input>,
-    { tx, target }: { tx: Transaction<PlanningDatabase>; target: { scope_id: string } },
+    { tx }: { tx: Transaction<PlanningDatabase> },
   ) {
-    const current = await tx
+    const { scope_id: plant, ...current } = await tx
       .selectFrom('planning.production_order')
+      .select('scope_id')
       .select(recordColumns)
       .where('id', '=', id)
       .executeTakeFirstOrThrow();
@@ -24,7 +25,7 @@ export const setProductionOrderDeadlineHandler = {
       current.deadlineTime === (deadlineTime ?? null)
     )
       return current;
-    await advancePlanRevision(tx, target.scope_id);
+    await advancePlanRevision(tx, plant);
     return tx
       .updateTable('planning.production_order')
       .set({
