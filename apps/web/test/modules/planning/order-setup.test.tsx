@@ -19,6 +19,40 @@ import {
 afterEach(cleanup);
 
 describe('changing plant setup around an existing production order', () => {
+  it.each([
+    { operations: [], message: /Add an operation/ },
+    {
+      operations: [{ sequence: 10, name: 'Polish', allowedEquipment: ['CNC1'] }],
+      message: /Set the rates for Polish/,
+    },
+  ])(
+    'keeps the form open when release needs more setup: $message',
+    async ({ operations, message }) => {
+      const entered = createEnteredOrdersStore();
+      const snapshot = g1Snapshot(g1, g1Week, {
+        ...g1Pages,
+        routings: [{ article: 'Gear blank 32', version: 3, operations }],
+      });
+      renderPlanningAt(
+        planningLinks.orders.new({ plant }).href,
+        sourceOf(snapshot),
+        undefined,
+        undefined,
+        entered,
+      );
+      await userEvent.selectOptions(
+        await screen.findByRole('combobox', { name: 'Article' }),
+        'Gear blank 32',
+      );
+      await userEvent.type(screen.getByRole('textbox', { name: /^Quantity/ }), '400');
+      await userEvent.type(screen.getByRole('textbox', { name: /^Deadline date/ }), '2026-11-27');
+      await userEvent.click(screen.getByRole('button', { name: 'Create order' }));
+      expect(await screen.findByRole('group', { name: /needs a change/ })).toBeTruthy();
+      expect(screen.getAllByText(message).length).toBeGreaterThan(0);
+      expect(entered.get().productionOrders).toEqual([]);
+    },
+  );
+
   it('keeps an older order readable without assigning the current routing to it', async () => {
     const entered = createEnteredOrdersStore({
       customerOrders: [],
