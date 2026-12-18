@@ -43,7 +43,7 @@ export function exceptionOf(
     };
   }
   const endMs = row.jobOrder.placement?.endMs;
-  if (endMs !== undefined && endMs > row.order.deadlineMs) {
+  if (endMs !== undefined && row.order.deadlineMs !== undefined && endMs > row.order.deadlineMs) {
     const late = formatDuration((endMs - row.order.deadlineMs) / 1000);
     return { kind: 'late', text: `Ends ${late} after the order deadline` };
   }

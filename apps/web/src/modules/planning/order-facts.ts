@@ -79,6 +79,7 @@ export function timelineLinks(snapshot: GanttSnapshot, order: GanttOrder, plant:
 /** "Late by 15 h 15 min" for a late order, "1 day 4 h 15 min before the deadline" otherwise. */
 export function slackText(analysis: OrderAnalysis | undefined): string {
   if (analysis === undefined) return '';
+  if (analysis.slackElapsedS === undefined) return 'Deadline unknown';
   return analysis.late
     ? `Late by ${formatDuration(-analysis.slackElapsedS)}`
     : `${formatDuration(analysis.slackElapsedS)} before the deadline`;
@@ -92,6 +93,7 @@ export function operationStatus(rows: readonly GanttJobOrder[]): string {
 }
 
 /** "Mon 2 Nov 06:40" in plant time, for the lines that name an instant. */
-export function plantTime(snapshot: GanttSnapshot, epochMs: number): string {
+export function plantTime(snapshot: GanttSnapshot, epochMs: number | undefined): string {
+  if (epochMs === undefined) return 'Unknown';
   return formatPlantDateTime(epochMs, snapshot.plant.timeZone);
 }

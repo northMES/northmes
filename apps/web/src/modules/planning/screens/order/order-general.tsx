@@ -114,9 +114,11 @@ function OrderSection({
           value={plantTime(snapshot, order.deadlineMs)}
           mono
           note={
-            imported
-              ? `The ERP sent the date only. The deadline rule of the plant sets the time: ${deadlineRuleText(snapshot.settings).charAt(0).toLowerCase()}${deadlineRuleText(snapshot.settings).slice(1)}.`
-              : 'Set by hand.'
+            order.deadlineMs === undefined
+              ? 'No deadline recorded.'
+              : imported
+                ? `The ERP sent the date only. The deadline rule of the plant sets the time: ${deadlineRuleText(snapshot.settings).charAt(0).toLowerCase()}${deadlineRuleText(snapshot.settings).slice(1)}.`
+                : 'Set by hand.'
           }
         />
         <Definition

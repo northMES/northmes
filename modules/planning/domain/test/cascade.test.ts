@@ -63,7 +63,7 @@ describe('cascade (plan 18, Cascade)', () => {
         reason: 'cascade',
       },
     ]);
-    expect(result.order.deadlineMs - thu(6)).toBe(-57_600 * 1000);
+    expect(result.order.deadlineMs).toBe(thu(6) - 57_600 * 1000);
   });
 
   it('GT3 with cascade off, the move is written alone and LEAD_TIME is reported on both rows, clearing at Wed 13:30', () => {

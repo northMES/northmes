@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { g1Expected } from '@northmes/planning-domain';
 import { describe, expect, it } from 'vitest';
+import { analyzeGantt } from '../../../src/modules/planning/gantt-analysis.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 
 /**
@@ -11,6 +12,30 @@ import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
  * fixture's prose details are not compared.
  */
 const ms = (instant: string) => Date.parse(instant);
+
+it('keeps placements but removes lateness, slack and deadline constraints without a deadline', () => {
+  const snapshot = g1Snapshot();
+  const productionOrders = snapshot.productionOrders.map((order) => {
+    if (order.number !== '1003') return order;
+    const { deadlineMs, deadlineDate, ...undated } = order;
+    return undated;
+  });
+  const result = analyzeGantt(
+    { ...snapshot, productionOrders },
+    { fromMs: snapshot.nowMs, toMs: snapshot.nowMs + 86400000 },
+  );
+  const order = productionOrders.find((each) => each.number === '1003');
+  if (!order) throw new Error('Missing order 1003');
+  const analysis = result.orders[order.id];
+  expect(analysis?.plannedEndMs).toBeTypeOf('number');
+  expect(analysis?.late).toBe(false);
+  expect(analysis?.slackElapsedS).toBeUndefined();
+  for (const row of order.jobOrders) {
+    const job = result.jobOrders[row.id];
+    expect(job?.constraints.some((line) => line.kind === 'deadline')).toBe(false);
+    expect(job?.float).toBeUndefined();
+  }
+});
 
 describe('the G1 analysis against g1.expected.json (plan 18, phase 2)', () => {
   const { analysis, productionOrders } = g1Snapshot();

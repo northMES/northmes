@@ -35,7 +35,7 @@ export interface ChainRow {
 
 export interface ChainResult {
   readonly late: boolean;
-  readonly slackElapsedS: number;
+  readonly slackElapsedS: number | undefined;
   readonly rows: readonly ChainRow[];
   /** The display numbers of the order's critical rows. */
   readonly criticalRows: readonly string[];

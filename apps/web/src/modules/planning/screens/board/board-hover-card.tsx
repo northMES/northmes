@@ -58,11 +58,20 @@ export function boardHoverFields(
       value: `Setup ${formatDuration(jobOrder.plannedSetupS)}, run ${formatDuration(jobOrder.plannedRunS)}`,
     },
     { id: 'machine', label: 'Machine', value: machine },
-    { id: 'orderDeadline', label: 'Order deadline', value: at(order.deadlineMs) },
+    {
+      id: 'orderDeadline',
+      label: 'Order deadline',
+      value: order.deadlineMs === undefined ? 'Unknown' : at(order.deadlineMs),
+    },
     {
       id: 'lateBy',
       label: 'Late by',
-      value: analysis?.late ? formatDuration(-analysis.slackElapsedS) : 'Not late',
+      value:
+        order.deadlineMs === undefined
+          ? 'Unknown'
+          : analysis?.late
+            ? formatDuration(-analysis.slackElapsedS)
+            : 'Not late',
     },
     { id: 'status', label: 'Status', value: statusLabel(jobOrder.status) },
     {

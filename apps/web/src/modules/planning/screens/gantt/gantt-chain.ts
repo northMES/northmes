@@ -45,7 +45,8 @@ export function chainOf(snapshot: GanttSnapshot, orderId: string): ChainView | u
   const order = snapshot.productionOrders.find((each) => each.id === orderId);
   const analysis = snapshot.analysis.orders[orderId];
   const chain = analysis?.chain;
-  if (order === undefined || analysis === undefined || chain === undefined) return undefined;
+  if (order === undefined || analysis?.slackElapsedS === undefined || chain === undefined)
+    return undefined;
   const machineName = (code: string | undefined) =>
     snapshot.equipment.find((machine) => machine.code === code)?.name ?? code ?? 'no machine';
   const root = chain.rows.find((row) => row.root) ?? chain.rows[chain.rows.length - 1];

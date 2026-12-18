@@ -175,7 +175,9 @@ export const ganttColumns: readonly GanttColumn[] = [
     sortable: true,
     cell: (row, { timeZone, zoneLabel }) =>
       row.kind === 'order'
-        ? formatPlantDateTime(row.order.deadlineMs, timeZone, { zoneLabel })
+        ? row.order.deadlineMs === undefined
+          ? 'Unknown'
+          : formatPlantDateTime(row.order.deadlineMs, timeZone, { zoneLabel })
         : row.kind === 'run'
           ? formatPlantDateTime(row.run.deadlineMs, timeZone, { zoneLabel })
           : '',
@@ -243,11 +245,12 @@ export interface GanttSort {
 }
 
 /** The sort key of a level 1 row under a column; the autoplan order breaks ties. A run sorts by its deadline and its first order's number. */
-function sortKey(row: Level1Row, id: string): number | string {
+function sortKey(row: Level1Row, id: string): number | string | undefined {
   switch (id) {
     case 'deadline':
       return row.kind === 'run' ? row.run.deadlineMs : row.order.deadlineMs;
     case 'lateBy':
+      if (row.kind === 'order' && row.order.deadlineMs === undefined) return undefined;
       return row.kind === 'run'
         ? row.analysis.lateByS
         : row.analysis?.late
@@ -269,6 +272,8 @@ export function sortedOrderRows(
     const left = sortKey(a, sort.id);
     const right = sortKey(b, sort.id);
     if (left === right) return 0;
+    if (left === undefined) return 1;
+    if (right === undefined) return -1;
     return (left < right ? -1 : 1) * direction;
   });
 }

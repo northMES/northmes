@@ -161,7 +161,8 @@ function effectOf(
         : 'On the Gantt a link breaks when the next run starts before the lead time ends; the setup may run during the lead time.';
     case 'deadlineRule': {
       const order = snapshot.productionOrders[0];
-      if (order === undefined) return 'Orders whose deadline has a date only take this time.';
+      if (order?.deadlineMs === undefined)
+        return 'Orders whose deadline has a date only take this time.';
       const date = formatPlantDate(order.deadlineMs, zone);
       return values.deadlineRule === 'startOfDay'
         ? `A deadline date of ${date} becomes ${date} 00:00 on the Gantt.`
