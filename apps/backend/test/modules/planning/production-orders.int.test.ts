@@ -99,6 +99,43 @@ describe('planningProductionOrders', () => {
     ).rejects.toMatchObject({ code: '23514', constraint: 'production_order_deadline_check' });
   });
 
+  it('E07-S01 keeps undated orders, date-only deadlines and explicit midnight distinct through release', async () => {
+    const plant = given.plant();
+    const article = await writeArticle(plant, 'B', 'Bracket');
+    await writeOrder(plant, '6101', article, '1');
+    const dated = await db.command(fixtureAt(plant), (tx) =>
+      tx.query<{ id: string; number: string }>(
+        `insert into planning.production_order
+           (scope_id, number, article_id, quantity, deadline_date, deadline_time)
+         values ($1, '6102', $2, 1, '2028-02-29', null),
+                ($1, '6103', $2, 1, '2028-02-29', '00:00'),
+                ($1, '6104', $2, 1, '2028-02-29', '15:45')
+         returning id, number`,
+        [plant, article],
+      ),
+    );
+    const client = await clientAt(plant);
+    const fields = 'number deadlineDate deadlineTime version';
+    const midnight = { number: '6103', deadlineDate: '2028-02-29', deadlineTime: '00:00', version: 2 };
+    const released = await client.send(
+      `mutation ($input: PlanningReleaseProductionOrderInput!) {
+        planningReleaseProductionOrder(input: $input) { ${fields} }
+      }`,
+      { input: { id: dated.rows.find((row) => row.number === '6103')?.id, expectedVersion: 1 } },
+    );
+    expect(released).toEqual({ data: { planningReleaseProductionOrder: midnight } });
+    expect(await client.send(`{ planningProductionOrders { ${fields} } }`)).toEqual({
+      data: {
+        planningProductionOrders: [
+          { number: '6101', deadlineDate: null, deadlineTime: null, version: 1 },
+          { number: '6102', deadlineDate: '2028-02-29', deadlineTime: null, version: 1 },
+          midnight,
+          { number: '6104', deadlineDate: '2028-02-29', deadlineTime: '15:45', version: 1 },
+        ],
+      },
+    });
+  });
+
   it("E02-S04 planningProductionOrders lists the plant's orders with their article names", async () => {
     const plant = given.plant();
     const shelf = await writeArticle(plant, 'SH-210', 'Shelf board');
