@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
-import { givenCompany, hostFactory, queryAsCore, signIn, signInAt } from '@northmes/backend/testing';
+import {
+  givenCompany,
+  hostFactory,
+  queryAsCore,
+  signIn,
+  signInAt,
+} from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
