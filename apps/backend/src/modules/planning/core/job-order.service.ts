@@ -11,14 +11,14 @@ import type { PlanningDatabase } from '../infrastructure/database.ts';
 export class JobOrderService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
 
-  list(orderId: string, args: JobOrderArgs) {
+  list(filter: { orderId: string } | 'unplaced', args: JobOrderArgs) {
     const { plantId } = requestScope('planning.productionOrder:read');
-    if (!plantId || !z.uuid().safeParse(orderId).success)
+    if (!plantId || (filter !== 'unplaced' && !z.uuid().safeParse(filter.orderId).success))
       throw new BadRequestException('Choose a plant and a valid production order.');
     return jobOrderList.page(
       this.db,
-      (tx) =>
-        tx
+      (tx) => {
+        const jobs = tx
           .selectFrom('planning.job_order_detail')
           .select([
             'id',
@@ -39,8 +39,13 @@ export class JobOrderService {
             'fixed_time_entry as fixedTimeEntry',
             'lead_time_entry as leadTimeEntry',
           ])
-          .where('scope_id', '=', plantId)
-          .where('production_order_id', '=', orderId),
+          .where('scope_id', '=', plantId);
+        return filter === 'unplaced'
+          ? jobs
+              .where('equipment_id', 'is', null)
+              .where('status', 'not in', ['finished', 'cancelled'])
+          : jobs.where('production_order_id', '=', filter.orderId);
+      },
       args,
     );
   }

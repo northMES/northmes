@@ -73,6 +73,7 @@ describe('schemaSdl', () => {
       'planningJobOrders',
       'planningProductionOrders',
       'planningSettings',
+      'planningUnplacedJobOrders',
     ]);
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {})).toEqual([
       'coreAddOperationEquipment',

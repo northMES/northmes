@@ -2,8 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Module } from '@nestjs/common';
 import { JobOrderService } from '../../core/job-order.service.ts';
+import { ProductionOrderServiceModule } from '../../core/production-order-service.module.ts';
 import { jobOrderList } from './queries/job-order.list.ts';
 import { JobOrderQueryResolver } from './queries/job-order.query.resolver.ts';
 
-@Module({ providers: [JobOrderService, JobOrderQueryResolver, jobOrderList.ConnectionResolver] })
+@Module({
+  imports: [ProductionOrderServiceModule],
+  providers: [JobOrderService, JobOrderQueryResolver, jobOrderList.ConnectionResolver],
+})
 export class JobOrderModule {}

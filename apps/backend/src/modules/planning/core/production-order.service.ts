@@ -51,6 +51,24 @@ export const recordColumns = [
 export class ProductionOrderService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
 
+  async byIds(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant || !ids.length) return ids.map(() => null);
+    const orders = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.production_order')
+          .select(recordColumns)
+          .where('scope_id', '=', plant)
+          .where('id', 'in', ids)
+          .execute(),
+      ),
+    );
+    const byId = new Map(orders.map((order) => [order.id, order]));
+    return ids.map((id) => byId.get(id) ?? null);
+  }
+
   /**
    * The production orders at the request's read scopes, by number. A principal without
    * planning.productionOrder:read where the request runs gets core.forbidden.

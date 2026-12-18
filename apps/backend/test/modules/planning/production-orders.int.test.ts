@@ -266,6 +266,35 @@ describe('planningProductionOrders', () => {
       tx.query('select revision from planning.plant_plan_state'),
     );
     expect(revision.rows).toEqual([{ revision: '3' }]);
+    const unplaced = `{
+      planningUnplacedJobOrders(first: 10) {
+        totalCount
+        edges { node { displayNumber cycleTime productionOrder { number deadlineDate article { code } } } }
+      }
+    }`;
+    expect(await other.send(unplaced)).toMatchObject({
+      data: { planningUnplacedJobOrders: { totalCount: 0, edges: [] } },
+    });
+    expect(await client.send(unplaced)).toMatchObject({
+      data: {
+        planningUnplacedJobOrders: {
+          totalCount: 1,
+          edges: [
+            {
+              node: {
+                displayNumber: `${number}.10`,
+                cycleTime: 60,
+                productionOrder: {
+                  number,
+                  deadlineDate: '2028-03-01',
+                  article: { code: 'STK-42' },
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
   });
 
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {

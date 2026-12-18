@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Args, Float, ID, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
-import { CycleTimeUnit } from '@northmes/sdk/graphql';
+import { Args, Context, Float, ID, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
+import { CycleTimeUnit, loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { JobOrderService } from '../../../core/job-order.service.ts';
+import { ProductionOrderService } from '../../../core/production-order.service.ts';
+import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
 import { JobOrder } from '../types/job-order.type.ts';
 import { type JobOrderArgs, jobOrderList } from './job-order.list.ts';
 
 @Resolver(() => JobOrder)
 export class JobOrderQueryResolver {
-  constructor(@Inject(JobOrderService) private readonly jobs: JobOrderService) {}
+  constructor(
+    @Inject(JobOrderService) private readonly jobs: JobOrderService,
+    @Inject(ProductionOrderService) private readonly orders: ProductionOrderService,
+  ) {}
 
   @Query(() => jobOrderList.Connection, {
     description:
@@ -20,7 +25,25 @@ export class JobOrderQueryResolver {
     id: string,
     @Args({ type: () => jobOrderList.Args }) args: JobOrderArgs,
   ) {
-    return this.jobs.list(id, args);
+    return this.jobs.list({ orderId: id }, args);
+  }
+
+  @Query(() => jobOrderList.Connection, {
+    description:
+      'Open jobs without a machine at the request plant, independent of the visible dates. Needs planning.productionOrder:read.',
+  })
+  planningUnplacedJobOrders(@Args({ type: () => jobOrderList.Args }) args: JobOrderArgs) {
+    return this.jobs.list('unplaced', args);
+  }
+
+  @ResolveField(() => ProductionOrder, {
+    nullable: true,
+    description: 'The production order at this plant, if visible.',
+  })
+  productionOrder(@Parent() job: JobOrder, @Context() context: RequestContext) {
+    return loaderFor(context, 'planning.productionOrder', (ids: readonly string[]) =>
+      this.orders.byIds(ids),
+    ).load(job.productionOrderId);
   }
 
   @ResolveField(() => Float, {
