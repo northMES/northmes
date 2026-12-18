@@ -125,6 +125,10 @@ describe('ReleaseOrdersScreen', () => {
       },
       {
         request: { query: StockArticles, variables: { search: '' } },
+        result: { data: { coreRoutings: { edges: [], pageInfo: { hasNextPage: false } } } },
+      },
+      {
+        request: { query: StockArticles, variables: { search: '' } },
         result: {
           data: {
             coreRoutings: {
@@ -162,6 +166,10 @@ describe('ReleaseOrdersScreen', () => {
         result: { data: { coreViewer, planningProductionOrders: [created] } },
       },
     ]);
+    await user.click(await screen.findByRole('button', { name: 'New stock order' }));
+    expect(await screen.findByText(/Assign an article to this plant/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    // A company administrator adds the first routing while the planner stays signed in.
     await user.click(await screen.findByRole('button', { name: 'New stock order' }));
     const select = await screen.findByRole('combobox', { name: 'Article' });
     await user.selectOptions(select, articleId);

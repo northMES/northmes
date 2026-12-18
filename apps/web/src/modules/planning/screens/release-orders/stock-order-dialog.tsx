@@ -29,7 +29,10 @@ function StockOrderForm({
   readonly created: () => void;
 }) {
   const [search, setSearch] = useState('');
-  const { data, loading, error, refetch } = useQuery(StockArticles, { variables: { search } });
+  const { data, loading, error, refetch } = useQuery(StockArticles, {
+    variables: { search },
+    fetchPolicy: 'no-cache',
+  });
   const [create, { loading: saving }] = useMutation(PlanningCreateProductionOrder);
   const [failure, setFailure] = useState('');
   const options =
