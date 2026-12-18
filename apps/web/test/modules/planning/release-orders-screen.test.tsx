@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { PlanningBoard } from '../../../src/modules/planning/screens/release-orders/board.graphql.ts';
 import { ReleaseOrdersScreen } from '../../../src/modules/planning/screens/release-orders/index.ts';
 import { PlanningReleaseProductionOrder } from '../../../src/modules/planning/screens/release-orders/release.graphql.ts';
+import { PlanningSetProductionOrderDeadline } from '../../../src/modules/planning/screens/release-orders/set-deadline.graphql.ts';
 
 afterEach(cleanup);
 
@@ -24,6 +25,8 @@ function order(
     id: `order-${number}`,
     number,
     quantity,
+    deadlineDate: null as string | null,
+    deadlineTime: null as string | null,
     status,
     version,
     article: article && { __typename: 'Article', id: `article-${number}`, ...article },
@@ -37,7 +40,15 @@ const hingePin = { code: 'HP-12', name: 'Hinge pin' };
 function boardQuery(...orders: ReturnType<typeof order>[]): MockLink.MockedResponse {
   return {
     request: { query: PlanningBoard },
-    result: { data: { planningProductionOrders: orders } },
+    result: {
+      data: {
+        coreViewer: {
+          __typename: 'Viewer',
+          plantPermissions: ['planning.productionOrder:release'],
+        },
+        planningProductionOrders: orders,
+      },
+    },
   };
 }
 
@@ -82,6 +93,49 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it('lets a planner replace a date-only deadline with midnight on the version they opened', async () => {
+    const user = userEvent.setup();
+    const original = { ...order('7103', '40', 'planned', bracket, 7), deadlineDate: '2028-02-29' };
+    renderBoard([
+      {
+        request: { query: PlanningBoard },
+        result: {
+          data: {
+            coreViewer: {
+              __typename: 'Viewer',
+              plantPermissions: ['planning.productionOrder:update'],
+            },
+            planningProductionOrders: [original],
+          },
+        },
+      },
+      {
+        request: {
+          query: PlanningSetProductionOrderDeadline,
+          variables: {
+            input: {
+              id: original.id,
+              expectedVersion: 7,
+              deadlineDate: original.deadlineDate,
+              deadlineTime: '00:00',
+            },
+          },
+        },
+        result: {
+          data: {
+            planningSetProductionOrderDeadline: { ...original, version: 8, deadlineTime: '00:00' },
+          },
+        },
+      },
+    ]);
+    const row = await rowOf('7103');
+    expect(cellOf(row, 'Deadline').textContent).toContain('2028-02-29 (plant rule)');
+    expect(within(row).queryByRole('button', { name: 'Release order 7103' })).toBeNull();
+    await user.click(within(row).getByRole('button', { name: 'Edit deadline for order 7103' }));
+    await user.type(screen.getByLabelText(/Deadline time/), '00:00');
+    await user.click(screen.getByRole('button', { name: 'Save deadline' }));
+    expect(await within(row).findByText('2028-02-29 00:00')).toBeTruthy();
+  });
   it('E02-S05 the release list marks its table busy and draws skeleton rows until the production orders arrive', async () => {
     renderBoard([{ ...boardQuery(order('PO-1', '40.000000', 'planned', bracket)), delay: 50 }]);
 
@@ -106,7 +160,7 @@ describe('ReleaseOrdersScreen', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((cell) => cell.textContent),
-    ).toEqual(['Order', 'Article', 'Quantity', 'Status', 'Actions']);
+    ).toEqual(['Order', 'Article', 'Quantity', 'Deadline', 'Status', 'Actions']);
     const planned = await rowOf('7101');
     expect(cellOf(planned, 'Article').textContent).toBe('BR-40 Bracket 40 mm');
     expect(cellOf(planned, 'Quantity').textContent).toBe('40');

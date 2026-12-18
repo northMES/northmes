@@ -100,6 +100,7 @@ describe('schemaSdl', () => {
       'coreUpsertArticle',
       'planningReleaseProductionOrder',
       'planningSaveSettings',
+      'planningSetProductionOrderDeadline',
     ]);
     expect(sdl.endsWith('}\n')).toBe(true);
   });

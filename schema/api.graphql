@@ -1598,6 +1598,14 @@ type Mutation {
     """The input of the command planning.saveSettings."""
     input: PlanningSaveSettingsInput!
   ): PlanningSettings!
+
+  """
+  Replace or clear a plant-local deadline. Needs planning.productionOrder:update.
+  """
+  planningSetProductionOrderDeadline(
+    """The input of the command planning.setProductionOrderDeadline."""
+    input: PlanningSetProductionOrderDeadlineInput!
+  ): ProductionOrder!
 }
 
 """
@@ -1713,6 +1721,26 @@ input PlanningSaveSettingsInput {
 
   """Current version at that scope, zero before the first change."""
   version: Int!
+}
+
+"""The input of planningSetProductionOrderDeadline."""
+input PlanningSetProductionOrderDeadlineInput {
+  """Remove the deadline. Omit both date and time when true."""
+  clear: Boolean
+
+  """Plant date as YYYY-MM-DD."""
+  deadlineDate: String
+
+  """Plant time as HH:MM. Omit to use the plant deadline rule."""
+  deadlineTime: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
 }
 
 """Planning rules and the versions to send when saving them."""

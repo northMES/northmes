@@ -85,6 +85,74 @@ describe('planningProductionOrders', () => {
     );
   }
 
+  it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {
+    if (!testApp) throw new Error('Missing host');
+    const {
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    await writeOrder(plant, '6310', await writeArticle(plant, 'SH-6310', 'Shelf board'), '5');
+    const {
+      rows: [order],
+    } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query<{ id: string }>('select id from planning.production_order'),
+    );
+    if (!order) throw new Error('Missing order');
+    const mutation = `mutation ($input:PlanningSetProductionOrderDeadlineInput!){
+      planningSetProductionOrderDeadline(input:$input){version deadlineDate deadlineTime}
+    }`;
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read'] },
+    ]);
+    const reader = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    const input = { id: order.id, expectedVersion: 1, deadlineDate: '2028-02-29' };
+    expect(await reader.send(mutation, { input })).toMatchObject({
+      errors: [{ extensions: { code: 'FORBIDDEN' } }],
+    });
+    const writer = await clientAt(plant);
+    const save = (changes: object) => writer.send(mutation, { input: { ...input, ...changes } });
+    for (const invalid of [
+      { deadlineDate: '2027-02-29' },
+      { deadlineTime: '24:00' },
+      { deadlineDate: null, deadlineTime: '12:00' },
+      { deadlineDate: null },
+      { clear: true },
+    ]) {
+      expect(await save(invalid)).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+    expect(await save({})).toMatchObject({
+      data: {
+        planningSetProductionOrderDeadline: {
+          version: 2,
+          deadlineDate: input.deadlineDate,
+          deadlineTime: null,
+        },
+      },
+    });
+    expect(await save({ deadlineTime: '10:15' })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT', errorCode: 'core.version_conflict' } }],
+    });
+    expect(await save({ expectedVersion: 2, deadlineTime: '00:00' })).toMatchObject({
+      data: {
+        planningSetProductionOrderDeadline: {
+          version: 3,
+          deadlineDate: input.deadlineDate,
+          deadlineTime: '00:00',
+        },
+      },
+    });
+    expect(await save({ expectedVersion: 3, clear: true, deadlineDate: null })).toMatchObject({
+      data: {
+        planningSetProductionOrderDeadline: { version: 4, deadlineDate: null, deadlineTime: null },
+      },
+    });
+  });
+
   it('E07-S01 rejects a deadline time without a plant date', async () => {
     const plant = given.plant();
     const article = await writeArticle(plant, 'A', 'Bracket');

@@ -56,6 +56,7 @@ describe('roles, role assignments and the permission catalog', () => {
       { key: 'core.article:update', module_id: 'core', installed: true },
       { key: 'planning.productionOrder:read', module_id: 'planning', installed: true },
       { key: 'planning.productionOrder:release', module_id: 'planning', installed: true },
+      { key: 'planning.productionOrder:update', module_id: 'planning', installed: true },
     ]);
   });
 
