@@ -116,15 +116,21 @@ describe('planningProductionOrders', () => {
     );
     const client = await clientAt(plant);
     const fields = 'number deadlineDate deadlineTime version';
-    const midnight = { number: '6103', deadlineDate: '2028-02-29', deadlineTime: '00:00', version: 2 };
+    const midnight = {
+      number: '6103',
+      deadlineDate: '2028-02-29',
+      deadlineTime: '00:00',
+      version: 2,
+    };
     const released = await client.send(
       `mutation ($input: PlanningReleaseProductionOrderInput!) {
         planningReleaseProductionOrder(input: $input) { ${fields} }
       }`,
       { input: { id: dated.rows.find((row) => row.number === '6103')?.id, expectedVersion: 1 } },
     );
-    expect(released).toEqual({ data: { planningReleaseProductionOrder: midnight } });
+    expect(released).toEqual({ status: 200, data: { planningReleaseProductionOrder: midnight } });
     expect(await client.send(`{ planningProductionOrders { ${fields} } }`)).toEqual({
+      status: 200,
       data: {
         planningProductionOrders: [
           { number: '6101', deadlineDate: null, deadlineTime: null, version: 1 },
