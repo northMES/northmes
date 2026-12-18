@@ -76,5 +76,9 @@ export {
   settingsCompanyId,
   updateRole,
 } from './role.ts';
-export { createRoutingOperation, updateRoutingOperation } from './routing-operation.ts';
+export {
+  addOperationEquipment,
+  createRoutingOperation,
+  updateRoutingOperation,
+} from './routing-operation.ts';
 export { blockUser, createUser, resetPassword, unblockUser, username } from './user.ts';

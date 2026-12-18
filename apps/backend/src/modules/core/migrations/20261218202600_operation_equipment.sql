@@ -53,3 +53,13 @@ create policy scope_delete on core.operation_equipment for delete to nm_app
   using (scope_id = any ((select nullif(current_setting('northmes.write_scopes', true), ''))::uuid[]));
 
 grant select, insert, update, delete on core.operation_equipment to nm_app;
+
+-- Use the current code and name for paging and search without duplicating them
+-- on the assignment. Both tables apply the caller's row policies.
+create view core.active_operation_equipment with (security_invoker = true) as
+  select link.*, machine.code, machine.name
+    from core.operation_equipment link
+    join core.equipment machine on machine.id = link.equipment_id
+      and machine.scope_id = link.scope_id
+   where machine.archived_at is null;
+grant select on core.active_operation_equipment to nm_app;
