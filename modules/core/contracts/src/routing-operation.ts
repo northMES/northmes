@@ -5,17 +5,22 @@ import { z } from 'zod';
 
 const count = z.string().regex(/^\d{1,12}(?:\.\d{1,6})?$/);
 const positiveCount = count.refine((value) => /[1-9]/.test(value), 'Enter a positive count.');
-const seconds = z.string().regex(/^\d{1,12}(?:\.\d{1,9})?$/);
+const duration = z.object({
+  value: z.number().nonnegative().max(1e300),
+  unit: z.enum(['SECOND', 'MINUTE', 'HOUR']),
+});
 
 const operation = z.object({
   name: z.string().trim().min(1).max(200).describe('The operation name.'),
-  cycleTimeEntryValue: z.number().min(1e-300).max(1e300).describe('The entered time or rate.'),
-  cycleTimeEntryUnit: z
-    .enum(['SECOND', 'MINUTE', 'PIECES_PER_HOUR', 'PIECES_PER_MINUTE'])
-    .describe('The unit of the entered time or rate.'),
-  retoolTimeS: seconds.describe('Retool seconds as decimal text.').optional(),
-  fixedTimeS: seconds.describe('Fixed seconds per job as decimal text.').optional(),
-  leadTimeS: seconds.describe('Waiting seconds before this operation as decimal text.').optional(),
+  cycleTime: z
+    .object({
+      value: z.number().min(1e-300).max(1e300),
+      unit: z.enum(['SECOND', 'MINUTE', 'PIECES_PER_HOUR', 'PIECES_PER_MINUTE']),
+    })
+    .describe('The entered time per cycle or production rate.'),
+  retoolTime: duration.describe('Time to retool.').optional(),
+  fixedTime: duration.describe('Fixed time per job.').optional(),
+  leadTime: duration.describe('Time to wait before this operation.').optional(),
   oeeTargetRatio: z
     .string()
     .regex(/^(?:0\.\d{1,9}|1(?:\.0{1,9})?)$/)

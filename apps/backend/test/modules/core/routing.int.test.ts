@@ -11,12 +11,12 @@ const create = `mutation ($input: CoreCreateRoutingOperationInput!) {
 }`;
 const read = `query ($articleId: ID!) {
   coreRoutingOperations(articleId: $articleId) { edges { node {
-    id version operationNumber name cycleTimeS cycleTimeEntryValue cycleTimeEntryUnit
-    retoolTimeS fixedTimeS leadTimeS oeeTargetRatio piecesPerCycle cyclesPerPiece sendAheadQuantity
+    id version operationNumber name cycleTimeS: cycleTime cycleTime: cycleTimeEntry { value unit }
+    retoolTimeS: retoolTime fixedTimeS: fixedTime leadTimeS: leadTime oeeTargetRatio piecesPerCycle cyclesPerPiece sendAheadQuantity
   } } }
 }`;
 const update = `mutation ($input: CoreUpdateRoutingOperationInput!) {
-  coreUpdateRoutingOperation(input: $input) { id version cycleTimeS piecesPerCycle leadTimeS oeeTargetRatio }
+  coreUpdateRoutingOperation(input: $input) { id version cycleTimeS: cycleTime piecesPerCycle leadTimeS: leadTime oeeTargetRatio }
 }`;
 
 describe('company routing operations', () => {
@@ -42,8 +42,7 @@ describe('company routing operations', () => {
       articleId,
       operationNumber: 10,
       name: 'Saw',
-      cycleTimeEntryValue: 420,
-      cycleTimeEntryUnit: 'PIECES_PER_HOUR',
+      cycleTime: { value: 420, unit: 'PIECES_PER_HOUR' },
     };
     return { ...place, input };
   }
@@ -52,6 +51,35 @@ describe('company routing operations', () => {
     const { plantAdminA, input } = await setup();
     expect(await plantAdminA.send(create, { input })).toMatchObject({
       errors: [{ extensions: { code: 'FORBIDDEN' } }],
+    });
+  });
+
+  it('keeps entered durations and reads each metric in the requested unit', async () => {
+    const { companyAdmin, input } = await setup();
+    const retoolTime = { value: 0.5, unit: 'HOUR' };
+    const fixedTime = { value: 2.5, unit: 'MINUTE' };
+    const leadTime = { value: 10, unit: 'SECOND' };
+    const mutation = `mutation ($input:CoreCreateRoutingOperationInput!) {
+      coreCreateRoutingOperation(input:$input) {
+        cycleTime(unit:PIECES_PER_MINUTE) retoolTime(unit:MINUTE) fixedTime leadTime
+        retoolTimeEntry {value unit} fixedTimeEntry {value unit} leadTimeEntry {value unit}
+      }
+    }`;
+    expect(
+      await companyAdmin.send(mutation, { input: { ...input, retoolTime, fixedTime, leadTime } }),
+    ).toEqual({
+      status: 200,
+      data: {
+        coreCreateRoutingOperation: {
+          cycleTime: 7,
+          retoolTime: 30,
+          fixedTime: 150,
+          leadTime: 10,
+          retoolTimeEntry: retoolTime,
+          fixedTimeEntry: fixedTime,
+          leadTimeEntry: leadTime,
+        },
+      },
     });
   });
 
@@ -139,7 +167,7 @@ describe('company routing operations', () => {
   it('refuses invalid rates and duplicate operation numbers without replacing a step', async () => {
     const { companyAdmin, input } = await setup();
     for (const invalid of [
-      { cycleTimeEntryValue: 0 },
+      { cycleTime: { value: 0, unit: 'PIECES_PER_HOUR' } },
       { piecesPerCycle: '0.0000001' },
       { oeeTargetRatio: '1.2' },
     ]) {
@@ -168,10 +196,9 @@ describe('company routing operations', () => {
     const edit = {
       id: input.id,
       expectedVersion: 1,
-      cycleTimeEntryUnit: 'MINUTE',
-      cycleTimeEntryValue: 0.25,
+      cycleTime: { unit: 'MINUTE', value: 0.25 },
       piecesPerCycle: '123456789012.123456',
-      leadTimeS: '4.5',
+      leadTime: { value: 4.5, unit: 'SECOND' },
       oeeTargetRatio: '0.85',
     };
     expect(await companyAdmin.send(update, { input: edit })).toEqual({
@@ -187,7 +214,11 @@ describe('company routing operations', () => {
         },
       },
     });
-    expect(await companyAdmin.send(update, { input: { ...edit, leadTimeS: '99' } })).toMatchObject({
+    expect(
+      await companyAdmin.send(update, {
+        input: { ...edit, leadTime: { value: 99, unit: 'SECOND' } },
+      }),
+    ).toMatchObject({
       errors: [{ extensions: { code: 'CONFLICT' } }],
     });
     expect(await companyAdmin.send(read, { articleId: input.articleId })).toMatchObject({

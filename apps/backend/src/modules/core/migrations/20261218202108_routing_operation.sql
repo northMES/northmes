@@ -1,6 +1,5 @@
 -- migration: expand
--- Written by pnpm gen:migration. Add the table's own columns after version, and keep the four
--- policies, one per command, as they are (ADR 0008).
+-- Retain the entered pair. Even direct imports derive canonical seconds without rounding.
 create table core.routing_operation (
   id uuid primary key default uuidv7(),
   scope_id uuid not null,
@@ -22,9 +21,24 @@ create table core.routing_operation (
       when 'PIECES_PER_MINUTE' then 60 / cycle_time_entry_value
     end
   ) stored,
-  retool_time_s double precision not null default 0 check (retool_time_s >= 0 and retool_time_s < 'Infinity'),
-  fixed_time_s double precision not null default 0 check (fixed_time_s >= 0 and fixed_time_s < 'Infinity'),
-  lead_time_s double precision not null default 0 check (lead_time_s >= 0 and lead_time_s < 'Infinity'),
+  retool_time_entry_value double precision check (retool_time_entry_value between 0 and 1e300),
+  retool_time_entry_unit text check (retool_time_entry_unit in ('SECOND','MINUTE','HOUR')),
+  check ((retool_time_entry_value is null) = (retool_time_entry_unit is null)),
+  retool_time_s double precision generated always as (
+    coalesce(retool_time_entry_value, 0) * case retool_time_entry_unit when 'HOUR' then 3600 when 'MINUTE' then 60 else 1 end
+  ) stored,
+  fixed_time_entry_value double precision check (fixed_time_entry_value between 0 and 1e300),
+  fixed_time_entry_unit text check (fixed_time_entry_unit in ('SECOND','MINUTE','HOUR')),
+  check ((fixed_time_entry_value is null) = (fixed_time_entry_unit is null)),
+  fixed_time_s double precision generated always as (
+    coalesce(fixed_time_entry_value, 0) * case fixed_time_entry_unit when 'HOUR' then 3600 when 'MINUTE' then 60 else 1 end
+  ) stored,
+  lead_time_entry_value double precision check (lead_time_entry_value between 0 and 1e300),
+  lead_time_entry_unit text check (lead_time_entry_unit in ('SECOND','MINUTE','HOUR')),
+  check ((lead_time_entry_value is null) = (lead_time_entry_unit is null)),
+  lead_time_s double precision generated always as (
+    coalesce(lead_time_entry_value, 0) * case lead_time_entry_unit when 'HOUR' then 3600 when 'MINUTE' then 60 else 1 end
+  ) stored,
   oee_target_ratio double precision check (oee_target_ratio > 0 and oee_target_ratio <= 1),
   pieces_per_cycle numeric(18,6) not null default 1 check (pieces_per_cycle > 0 and pieces_per_cycle <> 'NaN'),
   cycles_per_piece numeric(18,6) not null default 1 check (cycles_per_piece > 0 and cycles_per_piece <> 'NaN'),

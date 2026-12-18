@@ -8,13 +8,18 @@ export class RoutingOperation {
   @Field(() => Int, { description: 'Version for edits and release snapshots.' }) version!: number;
   @Field(() => Int, { description: 'Position in the routing.' }) operationNumber!: number;
   @Field(() => String, { description: 'Operation name.' }) name!: string;
-  @Field(() => Float, { description: 'Time or rate as entered.' }) cycleTimeEntryValue!: number;
-  @Field(() => String, { description: 'Unit of the entered time or rate.' })
+  cycleTimeEntryValue!: number;
   cycleTimeEntryUnit!: string;
-  @Field(() => Float, { description: 'Seconds per cycle.' }) cycleTimeS!: number;
-  @Field(() => Float, { description: 'Retool seconds.' }) retoolTimeS!: number;
-  @Field(() => Float, { description: 'Fixed seconds per job.' }) fixedTimeS!: number;
-  @Field(() => Float, { description: 'Seconds to wait before starting.' }) leadTimeS!: number;
+  cycleTimeS!: number;
+  retoolTimeS!: number;
+  fixedTimeS!: number;
+  leadTimeS!: number;
+  retoolTimeEntryValue!: number | null;
+  retoolTimeEntryUnit!: string | null;
+  fixedTimeEntryValue!: number | null;
+  fixedTimeEntryUnit!: string | null;
+  leadTimeEntryValue!: number | null;
+  leadTimeEntryUnit!: string | null;
   @Field(() => Float, {
     nullable: true,
     description: 'OEE target as a fraction, or null to inherit.',

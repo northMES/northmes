@@ -258,9 +258,15 @@ export interface CoreDatabase {
     cycle_time_entry_value: number;
     cycle_time_entry_unit: string;
     cycle_time_s: GeneratedAlways<number>;
-    retool_time_s: Generated<number>;
-    fixed_time_s: Generated<number>;
-    lead_time_s: Generated<number>;
+    retool_time_s: GeneratedAlways<number>;
+    fixed_time_s: GeneratedAlways<number>;
+    lead_time_s: GeneratedAlways<number>;
+    retool_time_entry_value: number | null;
+    retool_time_entry_unit: string | null;
+    fixed_time_entry_value: number | null;
+    fixed_time_entry_unit: string | null;
+    lead_time_entry_value: number | null;
+    lead_time_entry_unit: string | null;
     oee_target_ratio: number | null;
     pieces_per_cycle: Generated<string>;
     cycles_per_piece: Generated<string>;

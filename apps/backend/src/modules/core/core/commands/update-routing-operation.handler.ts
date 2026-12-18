@@ -43,11 +43,14 @@ export const updateRoutingOperationHandler = {
       .where('id', '=', target.id)
       .set({
         name: input.name ?? target.name,
-        cycle_time_entry_value: input.cycleTimeEntryValue,
-        cycle_time_entry_unit: input.cycleTimeEntryUnit,
-        retool_time_s: Number(input.retoolTimeS ?? target.retool_time_s),
-        fixed_time_s: Number(input.fixedTimeS ?? target.fixed_time_s),
-        lead_time_s: Number(input.leadTimeS ?? target.lead_time_s),
+        cycle_time_entry_value: input.cycleTime.value,
+        cycle_time_entry_unit: input.cycleTime.unit,
+        retool_time_entry_value: input.retoolTime?.value ?? target.retool_time_entry_value,
+        retool_time_entry_unit: input.retoolTime?.unit ?? target.retool_time_entry_unit,
+        fixed_time_entry_value: input.fixedTime?.value ?? target.fixed_time_entry_value,
+        fixed_time_entry_unit: input.fixedTime?.unit ?? target.fixed_time_entry_unit,
+        lead_time_entry_value: input.leadTime?.value ?? target.lead_time_entry_value,
+        lead_time_entry_unit: input.leadTime?.unit ?? target.lead_time_entry_unit,
         oee_target_ratio: input.clearOeeTarget
           ? null
           : input.oeeTargetRatio === undefined

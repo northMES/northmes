@@ -530,25 +530,22 @@ input CoreCreateRoutingOperationInput {
   """The article to make."""
   articleId: ID!
 
-  """The unit of the entered time or rate."""
-  cycleTimeEntryUnit: String!
-
-  """The entered time or rate."""
-  cycleTimeEntryValue: Float!
+  """The entered time per cycle or production rate."""
+  cycleTime: CycleTimeInput!
 
   """Cycles per piece as decimal text."""
   cyclesPerPiece: String
 
-  """Fixed seconds per job as decimal text."""
-  fixedTimeS: String
+  """Fixed time per job."""
+  fixedTime: DurationInput
 
   """
   The id of the new entity, a UUID the client generates, so a retry finds the first.
   """
   id: ID!
 
-  """Waiting seconds before this operation as decimal text."""
-  leadTimeS: String
+  """Time to wait before this operation."""
+  leadTime: DurationInput
 
   """The operation name."""
   name: String!
@@ -562,8 +559,8 @@ input CoreCreateRoutingOperationInput {
   """Pieces per cycle as decimal text."""
   piecesPerCycle: String
 
-  """Retool seconds as decimal text."""
-  retoolTimeS: String
+  """Time to retool."""
+  retoolTime: DurationInput
 
   """Quantity to complete before the next operation can start."""
   sendAheadQuantity: String
@@ -895,11 +892,8 @@ input CoreUpdateRoutingOperationInput {
   """Clear the OEE target to inherit it again."""
   clearOeeTarget: Boolean
 
-  """The unit of the entered time or rate."""
-  cycleTimeEntryUnit: String!
-
-  """The entered time or rate."""
-  cycleTimeEntryValue: Float!
+  """The entered time per cycle or production rate."""
+  cycleTime: CycleTimeInput!
 
   """Cycles per piece as decimal text."""
   cyclesPerPiece: String
@@ -909,14 +903,14 @@ input CoreUpdateRoutingOperationInput {
   """
   expectedVersion: Int!
 
-  """Fixed seconds per job as decimal text."""
-  fixedTimeS: String
+  """Fixed time per job."""
+  fixedTime: DurationInput
 
   """The id of the entity the command changes."""
   id: ID!
 
-  """Waiting seconds before this operation as decimal text."""
-  leadTimeS: String
+  """Time to wait before this operation."""
+  leadTime: DurationInput
 
   """The operation name."""
   name: String
@@ -927,8 +921,8 @@ input CoreUpdateRoutingOperationInput {
   """Pieces per cycle as decimal text."""
   piecesPerCycle: String
 
-  """Retool seconds as decimal text."""
-  retoolTimeS: String
+  """Time to retool."""
+  retoolTime: DurationInput
 
   """Quantity to complete before the next operation can start."""
   sendAheadQuantity: String
@@ -1081,6 +1075,39 @@ enum CustomerSortField {
   UPDATED_AT
 }
 
+"""Cycle time or rate as entered."""
+type CycleTimeEntry {
+  """Entered time or rate unit."""
+  unit: CycleTimeUnit!
+
+  """Entered value."""
+  value: Float!
+}
+
+"""A cycle time as entered, in time or rate units."""
+input CycleTimeInput {
+  """The unit of the cycle time or rate."""
+  unit: CycleTimeUnit!
+
+  """The value in the given unit."""
+  value: Float!
+}
+
+"""A unit of cycle time or the corresponding production rate."""
+enum CycleTimeUnit {
+  """Minutes."""
+  MINUTE
+
+  """Pieces per hour."""
+  PIECES_PER_HOUR
+
+  """Pieces per minute."""
+  PIECES_PER_MINUTE
+
+  """Seconds."""
+  SECOND
+}
+
 """A tab of the dashboard, with the widgets of its layout."""
 type DashboardTab {
   """
@@ -1188,6 +1215,36 @@ enum DashboardWidgetType {
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
 scalar DateTime
+
+"""A duration as entered."""
+type DurationEntry {
+  """Entered duration unit."""
+  unit: DurationUnit!
+
+  """Entered value."""
+  value: Float!
+}
+
+"""A duration as entered."""
+input DurationInput {
+  """The unit of the duration."""
+  unit: DurationUnit!
+
+  """The value in the given unit."""
+  value: Float!
+}
+
+"""A unit of elapsed time."""
+enum DurationUnit {
+  """Hours."""
+  HOUR
+
+  """Minutes."""
+  MINUTE
+
+  """Seconds."""
+  SECOND
+}
 
 """
 What a user may do at the request's plant: one permission and the assignments that grant it.
@@ -2429,26 +2486,38 @@ enum RoleOrigin {
 
 """One operation of a company routing."""
 type RoutingOperation {
-  """Unit of the entered time or rate."""
-  cycleTimeEntryUnit: String!
+  """Time per cycle or equivalent rate."""
+  cycleTime(
+    """Time or rate unit to return."""
+    unit: CycleTimeUnit! = SECOND
+  ): Float!
 
-  """Time or rate as entered."""
-  cycleTimeEntryValue: Float!
-
-  """Seconds per cycle."""
-  cycleTimeS: Float!
+  """Original cycle time or rate."""
+  cycleTimeEntry: CycleTimeEntry!
 
   """Cycles per piece as decimal text."""
   cyclesPerPiece: String!
 
-  """Fixed seconds per job."""
-  fixedTimeS: Float!
+  """Fixed time per job."""
+  fixedTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float!
+
+  """Fixed time as entered, if set."""
+  fixedTimeEntry: DurationEntry
 
   """Stable operation id."""
   id: ID!
 
-  """Seconds to wait before starting."""
-  leadTimeS: Float!
+  """Time to wait before starting."""
+  leadTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float!
+
+  """Lead time as entered, if set."""
+  leadTimeEntry: DurationEntry
 
   """Operation name."""
   name: String!
@@ -2462,8 +2531,14 @@ type RoutingOperation {
   """Pieces per cycle as decimal text."""
   piecesPerCycle: String!
 
-  """Retool seconds."""
-  retoolTimeS: Float!
+  """Time to retool."""
+  retoolTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float!
+
+  """Retool time as entered, if set."""
+  retoolTimeEntry: DurationEntry
 
   """Send-ahead quantity as decimal text."""
   sendAheadQuantity: String!
