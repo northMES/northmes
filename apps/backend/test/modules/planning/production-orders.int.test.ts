@@ -151,6 +151,13 @@ describe('planningProductionOrders', () => {
         planningSetProductionOrderDeadline: { version: 4, deadlineDate: null, deadlineTime: null },
       },
     });
+    expect(await save({ expectedVersion: 4, clear: true, deadlineDate: null })).toMatchObject({
+      data: { planningSetProductionOrderDeadline: { version: 4 } },
+    });
+    const revision = await db.command(fixtureAt(plant), (tx) =>
+      tx.query('select revision from planning.plant_plan_state'),
+    );
+    expect(revision.rows).toEqual([{ revision: '3' }]);
   });
 
   it('E07-S01 rejects a deadline time without a plant date', async () => {

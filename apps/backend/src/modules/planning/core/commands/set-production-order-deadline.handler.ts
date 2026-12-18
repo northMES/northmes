@@ -4,6 +4,7 @@ import type { setProductionOrderDeadline } from '@northmes/planning-contracts';
 import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import type { PlanningDatabase } from '../../infrastructure/database.ts';
+import { advancePlanRevision } from '../plan-revision.ts';
 import { recordColumns } from '../production-order.service.ts';
 import { releaseProductionOrderHandler } from './release-production-order.handler.ts';
 
@@ -11,8 +12,19 @@ export const setProductionOrderDeadlineHandler = {
   target: releaseProductionOrderHandler.target,
   async handle(
     { id, deadlineDate, deadlineTime }: z.output<typeof setProductionOrderDeadline.input>,
-    { tx }: { tx: Transaction<PlanningDatabase> },
+    { tx, target }: { tx: Transaction<PlanningDatabase>; target: { scope_id: string } },
   ) {
+    const current = await tx
+      .selectFrom('planning.production_order')
+      .select(recordColumns)
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+    if (
+      current.deadlineDate === (deadlineDate ?? null) &&
+      current.deadlineTime === (deadlineTime ?? null)
+    )
+      return current;
+    await advancePlanRevision(tx, target.scope_id);
     return tx
       .updateTable('planning.production_order')
       .set({
