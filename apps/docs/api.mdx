@@ -30,6 +30,8 @@ Use `planningSetProductionOrderDeadline` with `id`, `expectedVersion` and `deadl
 
 ## Routing operations
 
+Use `coreRoutings(withOperations: true)` to list articles eligible for stock orders. The server excludes empty routings before it pages the results.
+
 Send-ahead quantities use the article's stock unit. An edit or import that changes that unit fails with `core.stock_unit_in_use` while a routing operation has a positive send-ahead quantity. Record those quantities, clear them, change the unit, then enter the converted values.
 
 `coreRoutings(first: 50, after: $cursor)` lists the routings of active articles assigned to this plant in article number order. Read `articleId`, `articleNumber`, `articleName` and `operationCount` on each node. Set `articleNumber` for an exact match. The caller needs both `core.routing:read` and `core.article:read`.

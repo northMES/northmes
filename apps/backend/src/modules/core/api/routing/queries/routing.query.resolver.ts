@@ -24,8 +24,14 @@ export class RoutingQueryResolver {
       description: 'Exact article code.',
     })
     articleNumber?: string | null,
+    @Args('withOperations', {
+      type: () => Boolean,
+      nullable: true,
+      description: 'Only include routings with at least one operation.',
+    })
+    withOperations?: boolean | null,
   ) {
-    return this.routings.register(args, articleNumber);
+    return this.routings.register(args, articleNumber, withOperations);
   }
 
   @Query(() => operationEquipmentList.Connection, {

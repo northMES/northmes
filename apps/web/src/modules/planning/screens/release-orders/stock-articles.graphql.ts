@@ -7,8 +7,8 @@ export { StockArticlesDocument as StockArticles } from './stock-articles.graphql
 if (false) {
   gql`
     query StockArticles($search: String!) {
-      coreRoutings(first: 50, search: $search) {
-        edges { node { id articleId articleNumber articleName operationCount } }
+      coreRoutings(first: 50, search: $search, withOperations: true) {
+        edges { node { id articleId articleNumber articleName } }
         pageInfo { hasNextPage }
       }
     }

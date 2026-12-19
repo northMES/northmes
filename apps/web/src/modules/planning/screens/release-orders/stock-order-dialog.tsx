@@ -40,12 +40,10 @@ function StockOrderForm({
   const [create] = useMutation(PlanningCreateProductionOrder);
   const [failure, setFailure] = useState('');
   const options =
-    data?.coreRoutings.edges
-      .filter(({ node }) => node.operationCount > 0)
-      .map(({ node }) => ({
-        value: node.articleId,
-        label: `${node.articleNumber}, ${node.articleName}`,
-      })) ?? [];
+    data?.coreRoutings.edges.map(({ node }) => ({
+      value: node.articleId,
+      label: `${node.articleNumber}, ${node.articleName}`,
+    })) ?? [];
 
   async function submit(form: FormData) {
     if (saving || loading) return;

@@ -2912,6 +2912,9 @@ type Query {
     Only the items whose text contains this, ignoring case; at most 100 characters.
     """
     search: String
+
+    """Only include routings with at least one operation."""
+    withOperations: Boolean
   ): RoutingConnection!
 
   """
