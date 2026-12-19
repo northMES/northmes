@@ -9,9 +9,9 @@ import { cn } from 'cn';
 import { ChartNoAxesGantt, Clock, Info } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useRef } from 'react';
 import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
-import { OwnerTag } from '../../../../ui/components/owner-tag/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
+import { fromTheErp, ReadOnlyMark } from '../../../../ui/components/read-only-mark/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/primitives/alert.tsx';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
@@ -103,21 +103,21 @@ function CustomerOrderSection({
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Definition term="Customer order">
           <span className="font-mono">{first.customerOrder}</span>
-          <OwnerTag>From the ERP</OwnerTag>
+          <ReadOnlyMark {...fromTheErp} />
         </Definition>
         <Definition term="Customer">
           <span>
             <CustomerLink code={first.customerCode} name={customer?.name ?? first.customerCode} />{' '}
             <span className="font-mono text-xs text-muted-foreground">{first.customerCode}</span>
           </span>
-          <OwnerTag>From the ERP</OwnerTag>
+          <ReadOnlyMark {...fromTheErp} />
         </Definition>
         <Definition
           term="Customer's reference"
           note="The customer's own order number, as the ERP sent it."
         >
           <span className="font-mono">{first.customersReference}</span>
-          <OwnerTag>From the ERP</OwnerTag>
+          <ReadOnlyMark {...fromTheErp} />
         </Definition>
         <Definition term="Lines">
           {`${lines.length === 1 ? '1 line' : `${lines.length} lines`}, ${supplied} supplied, ${lines.length - supplied} not supplied`}
@@ -378,7 +378,7 @@ function WhoChangesWhat() {
 
 /**
  * A customer order's page under Planning (plan 07, customer orders and demand; design #728, KO1
- * to KO3): its number in the h1 with the From the ERP tag, its customer and the customer's
+ * to KO3): its number in the h1 with the From the ERP lock icon, its customer and the customer's
  * reference beside it, and the tabs General and History with the open one in the URL's tab.
  * General says what the ERP owns, holds the order's facts with its delivering plant, which only a
  * company admin changes, each line with the production order that supplies it, its demand and
@@ -456,7 +456,7 @@ export function CustomerOrderScreen() {
       meta={
         first === undefined ? undefined : (
           <span className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-            <OwnerTag>From the ERP</OwnerTag>
+            <ReadOnlyMark {...fromTheErp} />
             <span>
               <CustomerLink code={first.customerCode} name={customer?.name ?? first.customerCode} />
               {", the customer's reference "}

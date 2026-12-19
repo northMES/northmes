@@ -11,8 +11,8 @@ import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { FilterChip } from '../../../../ui/components/filter-chip/index.ts';
 import { FilterMenu } from '../../../../ui/components/filter-menu/index.ts';
-import { OwnerTag } from '../../../../ui/components/owner-tag/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { fromTheErp, ReadOnlyMark } from '../../../../ui/components/read-only-mark/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -55,7 +55,7 @@ function columnsOf(plant: string): readonly DataTableColumn<CustomerSummary>[] {
           <Link to={pageOf(row)} className={link} data-customer={row.customer.code}>
             {row.customer.name}
           </Link>
-          {row.customer.owner === 'erp' && <OwnerTag>From the ERP</OwnerTag>}
+          {row.customer.owner === 'erp' && <ReadOnlyMark {...fromTheErp} />}
         </span>
       ),
     },
@@ -225,7 +225,7 @@ function plural(count: number, one: string, many: string): string {
 /**
  * The customers register under Master data (design #728, CU1 to CU5): a core code register like
  * the articles, read-only for the planner, because the ERP sends each customer's number and name
- * (ADR 0032). One row per customer with the From the ERP tag, its number, its open customer order
+ * (ADR 0032). One row per customer with the From the ERP lock icon, its number, its open customer order
  * lines, the production orders that supply them, its late and unsupplied lines and its next wanted
  * date, and a link to its lines on the customer orders list. Search, Source, With late lines, With
  * lines not supplied and the sort live in the URL (ADR 0062); the columns stay local. The preview
