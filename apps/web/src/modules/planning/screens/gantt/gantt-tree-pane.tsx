@@ -17,7 +17,6 @@ import {
   ArrowUp,
   ArrowUpDown,
   CalendarClock,
-  ChevronDown,
   ChevronRight,
   Clock,
   Layers,
@@ -97,17 +96,12 @@ function FloatCell({ row }: { readonly row: JobOrderRow }) {
   return (
     <span
       aria-label={label}
-      className={cn(
-        'inline-flex items-center gap-1',
-        float.critical && 'font-semibold text-late-foreground',
-      )}
+      className={cn('inline-flex items-center gap-1', float.critical && 'font-semibold')}
     >
       {float.critical && <Link2 aria-hidden className="size-3" />}
       {free}
       {negative && (
-        <span className="text-xs font-normal text-late-foreground">
-          {formatDuration(float.totalFloatWorkingS)}
-        </span>
+        <span className="text-xs font-normal">{formatDuration(float.totalFloatWorkingS)}</span>
       )}
     </span>
   );
@@ -666,21 +660,27 @@ export function GanttRowHeader({
           }}
           className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent"
         >
-          {expanded ? (
-            <ChevronDown aria-hidden className="size-4" />
-          ) : (
-            <ChevronRight aria-hidden className="size-4" />
-          )}
+          <ChevronRight aria-hidden className={cn('size-4', expanded && 'rotate-90')} />
         </button>
       ) : (
         <span aria-hidden className="size-6 shrink-0" />
       )}
-      <span className="grid min-w-0 leading-4">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 font-mono text-data font-semibold">{title}</span>
-          {badges}
+      <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={subtext}>
+        <span
+          className={cn(
+            'truncate text-data font-medium',
+            original.kind === 'order' && 'shrink-0 font-mono',
+          )}
+        >
+          {title}
         </span>
-        <span className="truncate text-xs text-muted-foreground">{subtext}</span>
+        {original.kind === 'order' && (
+          <span aria-hidden className="truncate text-xs text-muted-foreground">
+            {original.order.article}
+          </span>
+        )}
+        {badges}
+        <span className="sr-only">{subtext}</span>
       </span>
       {(original.kind === 'run' || original.kind === 'order') && <GanttRowMenu row={original} />}
     </>

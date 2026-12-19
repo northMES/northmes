@@ -55,7 +55,7 @@ export function GanttTimeHeader({
           className={`absolute border-s border-border whitespace-nowrap ${
             tick.tier === 'top'
               ? 'top-0 h-6 px-1.5 py-0.5 text-xs font-medium'
-              : 'top-6 h-6 px-1 py-1 font-mono text-tick text-muted-foreground'
+              : 'top-6 h-6 px-1 py-1 text-tick text-muted-foreground tabular-nums'
           }`}
           style={{ left: `${tick.x}px` }}
         >
@@ -69,7 +69,7 @@ export function GanttTimeHeader({
       {nowVisible && (
         <div
           aria-hidden
-          className="absolute top-6.5 -translate-x-1/2 rounded-full bg-now px-1.5 font-mono text-tick whitespace-nowrap text-now-foreground"
+          className="absolute top-6.5 -translate-x-1/2 rounded-full bg-info-subtle px-1.5 text-tick whitespace-nowrap text-info tabular-nums"
           style={{ left: `${scale.x(nowMs)}px` }}
         >
           {formatPlantTime(nowMs, timeZone)}
@@ -81,7 +81,7 @@ export function GanttTimeHeader({
 
 /**
  * The closed time of a row's calendar in the off-time token (plan 18, Shading and the shift
- * strip), each compressed window as a hatched gap when closed time is hidden, over the flat past
+ * strip), each compressed window as a narrow gap when closed time is hidden, over the flat past
  * tone of the time before now (ADR 0089, Time before now). Only closures with a reason have
  * a hover and focus target.
  */
@@ -128,7 +128,7 @@ export function TimeCellShading({
             data-shading={gap ? 'gap' : 'closed'}
             data-from-ms={window.fromMs}
             data-to-ms={window.toMs}
-            className={cn('absolute top-0 bottom-0', gap ? 'gantt-gap' : 'bg-off-time')}
+            className="absolute inset-y-0 bg-off-time"
             style={{ left: `${left}px`, width: `${right - left}px` }}
           >
             {!gap &&
@@ -139,7 +139,7 @@ export function TimeCellShading({
                   data-shading="gap"
                   data-from-ms={part.fromMs}
                   data-to-ms={part.toMs}
-                  className="gantt-gap absolute inset-y-0"
+                  className="absolute inset-y-0 bg-off-time"
                   style={{ left: part.x - left, width: part.widthPx }}
                 />
               ))}
@@ -203,19 +203,15 @@ function ClosureInfo({
 }
 
 /**
- * A summary bar (plan 18, Additions the core needs): one bar from the earliest start to the latest
- * end of a row's children, in the order color at reduced opacity with the 1 px block border, no
- * text, never a move target. The cell that holds it carries its name.
+ * The bracket spans the earliest start to the latest end. Its cell carries the accessible name.
  */
 export function SummaryBar({
   span,
   scale,
-  color,
   run = false,
 }: {
   readonly span: { readonly fromMs: number; readonly toMs: number };
   readonly scale: TimeScale;
-  readonly color: string;
   /** The run cue (plan 18, Runs): a doubled left edge, so a run reads apart from an order in forced colors too. */
   readonly run?: boolean;
 }) {
@@ -227,13 +223,12 @@ export function SummaryBar({
       data-summary-bar
       data-run={run || undefined}
       className={cn(
-        'absolute top-2.5 h-4 border border-block-border opacity-55',
+        'absolute top-4 h-2 border-x-2 border-t-2 border-muted-foreground',
         run && 'border-s-4',
       )}
       style={{
         left: `${left}px`,
         width: `${width}px`,
-        background: `var(--${color})`,
         // Tailwind has no side variant of the border style, so the run cue's double edge is inline.
         ...(run && { borderInlineStartStyle: 'double' }),
       }}

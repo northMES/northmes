@@ -82,8 +82,8 @@ export const rowIds = {
   jobOrder: (jobOrder: GanttJobOrder) => jobOrder.id,
 };
 
-/** The row heights of plan 18, in rem: 36 px for summary rows, 52 px for job order rows. */
-export const rowHeightRem = { run: 2.25, order: 2.25, jobOrder: 3.25 } as const;
+/** One baseline for summaries, jobs and their link endpoints. */
+export const rowHeightRem = { run: 2.5, order: 2.5, jobOrder: 2.5 } as const;
 
 /** The workload lane's height, 40 px, in rem. */
 export const laneHeightRem = 2.5;
@@ -347,13 +347,13 @@ export function quantityText(quantity: number): string {
   return `${quantity} pcs`;
 }
 
-/** The second line of a run's row header: quantity, orders and the deadline date. */
+/** The run's accessible description: quantity, orders and the deadline date. */
 export function runSubtext(row: RunRow, timeZone: string): string {
   const quantity = row.orders.reduce((sum, order) => sum + order.quantity, 0);
   return `${quantityText(quantity)}, orders ${orderNumbersText(row.run.orderNumbers)}, deadline ${formatPlantDate(row.run.deadlineMs, timeZone)}`;
 }
 
-/** The second line of an order's row header: article, quantity, deadline date and status. */
+/** The order's accessible description: article, quantity, deadline date and status. */
 export function orderSubtext(order: GanttOrder, timeZone: string): string {
   return `${order.article}, ${quantityText(order.quantity)}, deadline ${formatPlantDate(order.deadlineMs, timeZone)}, ${statusLabel(order.status)}`;
 }
@@ -364,7 +364,7 @@ export function jobOrderTitle(row: JobOrderRow): string {
   return row.part === undefined ? title : `${title} (${row.part.index} of ${row.part.count})`;
 }
 
-/** The second line of a job order row's header: machine, or "Not placed", quantity and status. */
+/** The job order's accessible description: machine or "Not placed", quantity and status. */
 export function jobOrderSubtext(
   jobOrder: GanttJobOrder,
   machineName: (code: string | undefined) => string,

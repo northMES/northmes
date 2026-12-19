@@ -72,7 +72,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     first.focus();
     gantt.scrollTop = 5000;
     fireEvent.scroll(gantt);
-    await waitFor(() => expect(gantt.querySelector('[aria-rowindex="100"]')).not.toBeNull());
+    await waitFor(() => expect(gantt.querySelector('[aria-rowindex="127"]')).not.toBeNull());
     expect(document.activeElement).toBe(first);
     expect(gantt.querySelector('[aria-rowindex="5"]')).toBeNull();
     fireEvent.keyDown(first, { key: 'End' });
@@ -89,7 +89,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     block.focus();
     gantt.scrollTop = 5000;
     fireEvent.scroll(gantt);
-    await waitFor(() => expect(gantt.querySelector('[aria-rowindex="100"]')).not.toBeNull());
+    await waitFor(() => expect(gantt.querySelector('[aria-rowindex="127"]')).not.toBeNull());
     expect(document.activeElement === block).toBe(true);
   });
 
@@ -129,7 +129,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
 
     failing = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again: orders' }));
-    await waitFor(() => expect(gantt.getAttribute('aria-rowcount')).toBe('402'));
+    await waitFor(() => expect(gantt.getAttribute('aria-rowcount')).toBe('401'));
     expect(gantt.querySelector('[data-more-rows]')).toBeNull();
     expect(gantt.getAttribute('aria-rowcount')).not.toBe('-1');
   }, 60_000);

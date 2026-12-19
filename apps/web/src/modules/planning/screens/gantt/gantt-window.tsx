@@ -38,6 +38,7 @@ const WindowRow = memo(function WindowRow({
 
 /** The scroll subscription stays here so a new window does not redraw the toolbar or the workload. */
 export function GanttWindow({
+  showNotPlaced,
   grid,
   rows,
   focusedId,
@@ -47,6 +48,7 @@ export function GanttWindow({
   children,
 }: {
   readonly grid: RefObject<HTMLElement | null>;
+  readonly showNotPlaced: boolean;
   readonly rows: readonly GanttTableRow[];
   readonly focusedId: string | undefined;
   readonly draw: DrawRow;
@@ -61,7 +63,7 @@ export function GanttWindow({
     [rows, focusedId, moving],
   );
   const rem = remPx();
-  const margin = (timeHeaderHeightRem + notPlacedHeightRem) * rem;
+  const margin = (timeHeaderHeightRem + (showNotPlaced ? notPlacedHeightRem : 0)) * rem;
   const virtual = useVirtualizer<HTMLElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => grid.current,

@@ -124,15 +124,13 @@ test.describe('the time scroller of the planning board', () => {
         client: grid.clientWidth,
         grid: grid.getBoundingClientRect().left + grid.clientLeft,
         header: left('[aria-rowindex="1"] > [role="columnheader"]'),
-        notPlaced: left('[aria-rowindex="2"] > [role="rowheader"]'),
-        group: left('[aria-rowindex="3"] > [role="rowheader"]'),
+        group: left('[aria-rowindex="2"] > [role="rowheader"]'),
         machine: left('[role="row"][data-machine] > [role="rowheader"]'),
       };
     });
     // The position passed a row as wide as the grid, where the bug showed.
     expect(edges.scrolled).toBeGreaterThan(edges.client);
     expect(edges.header).toBeCloseTo(edges.grid, 0);
-    expect(edges.notPlaced).toBeCloseTo(edges.grid, 0);
     expect(edges.group).toBeCloseTo(edges.grid, 0);
     expect(edges.machine).toBeCloseTo(edges.grid, 0);
   });

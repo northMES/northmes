@@ -144,6 +144,14 @@ describe('the links of the order Gantt (plan 18, Blocks, links and the selection
     expect(gantt.querySelector('[data-block="jo-1003-20"]')?.getAttribute('data-states')).toContain(
       'conflict',
     );
+    const block = gantt.querySelector<HTMLElement>('[data-block="jo-1003-20"]');
+    const edge = block?.querySelector<HTMLElement>('[data-conflict-edge]');
+    // At coarse zoom the entire job can be narrower than the conflict edge.
+    // The lane must show through, with a contrasting stroke on both surfaces.
+    expect(edge?.style.backgroundColor).toBe('');
+    expect(edge?.style.backgroundImage).toContain('transparent');
+    expect(edge?.style.backgroundImage).toContain('var(--foreground)');
+    expect(edge?.style.backgroundImage.toLowerCase()).toContain('currentcolor');
   });
 
   // Seventy orders with their menus render for seconds under the full suite's load, so the test

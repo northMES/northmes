@@ -101,8 +101,59 @@ test.describe('the board fields page', () => {
     await expect(treegrid.locator('[data-block="jo-1001-10"] [data-block-trailing]')).toHaveText(
       'ERP change',
     );
+    const fits = await treegrid.locator('[data-block="jo-1001-10"]').evaluate((block) => {
+      const label = block.querySelector('[data-block-line="1"]') as HTMLElement;
+      const field = block.querySelector('[data-block-trailing]') as HTMLElement;
+      const original = [...label.childNodes];
+      const originalField = field.textContent;
+      const style = (block as HTMLElement).style;
+      const originalWidth = style.width;
+      style.width = '120px';
+      field.textContent = 'Awaiting ERP synchronization';
+      const number = label.querySelector('span') as HTMLElement;
+      const readable =
+        number.getBoundingClientRect().right <= label.getBoundingClientRect().right &&
+        label.clientWidth > 0 &&
+        field.scrollWidth > field.clientWidth;
+      field.textContent = originalField;
+      style.width = originalWidth;
+      label.append('Long article name '.repeat(20));
+      const inside = field.getBoundingClientRect().right <= block.getBoundingClientRect().right;
+      label.replaceChildren(...original);
+      return inside && readable;
+    });
+    expect(fits).toBe(true);
     await treegrid.locator('[data-block="jo-1001-10"]').hover();
     await expect(page.getByRole('tooltip')).toBeVisible();
     await checkA11y('the Gantt hover card with the saved board fields');
+    await page.evaluate(
+      (href) => {
+        window.history.pushState({}, '', href);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      },
+      `${planningLinks.board({ plant }).href}?zoom=day&from=2026-11-03`,
+    );
+    const job = page.locator('[data-job-order="1001.10"]');
+    await expect(job.locator('[data-block-trailing]')).toHaveText('ERP change');
+    expect(
+      await job.evaluate((cell) => {
+        const number = cell.querySelector<HTMLElement>('[id$="-number"]');
+        const field = cell.querySelector<HTMLElement>('[data-block-trailing]');
+        if (!number || !field) return false;
+        const style = (cell as HTMLElement).style;
+        const originalWidth = style.width;
+        const originalText = field.textContent;
+        style.width = '120px';
+        field.textContent = 'Awaiting ERP synchronization';
+        const fits =
+          number.clientWidth >= number.scrollWidth &&
+          number.clientWidth > 0 &&
+          field.clientWidth < field.scrollWidth;
+        field.textContent = originalText;
+        style.width = originalWidth;
+        return fits;
+      }),
+    ).toBe(true);
+    await checkA11y('the board with saved module fields');
   });
 });

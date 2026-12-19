@@ -304,7 +304,7 @@ test.describe('the design rules from computed style', () => {
     await expect(page.getByRole('menu')).toHaveCount(0);
   });
 
-  test('plan 18 the Gantt draws block text in pure black in both themes, the 3 px selection bar, the chain outline dashed and further in than the locked one, and keeps its header, its Not placed row and its tree pane sticky', async ({
+  test('plan 18 the Gantt draws block text in pure black in both themes, the 3 px selection bar, the chain outline dashed and further in than the locked one, and keeps its header and tree pane sticky', async ({
     page,
     signIn,
     checkA11y,
@@ -327,12 +327,12 @@ test.describe('the design rules from computed style', () => {
       '1px',
     );
 
-    // The time header (row 1), the Not placed row (row 2) and the tree pane stay in view while
+    // The time header (row 1) and the tree pane stay in view while
     // the grid scrolls. Read before any screenshot: the Argos full-page capture turns sticky
     // elements static (e2e/snapshot.ts).
     const header = gantt.locator('[role="row"][aria-rowindex="1"]');
     await expect(header).toHaveCSS('position', 'sticky');
-    await expect(gantt.locator('[role="row"][aria-rowindex="2"]')).toHaveCSS('position', 'sticky');
+    await expect(gantt.getByRole('row', { name: /^Not placed/ })).toHaveCount(0);
     await expect(header.locator('[data-tree-pane]')).toHaveCSS('position', 'sticky');
 
     // D1: block text in pure black on the order color, in the light and the dark theme.
@@ -343,18 +343,14 @@ test.describe('the design rules from computed style', () => {
     await checkA11y('the Gantt in the dark theme');
     // #882: a block's text lines carry the order color behind them, as wide as the text, so they
     // read over a hollow segment in the dark theme and the hollow shows beside them; the locked
-    // outline stays above the text; the deadline label sits on a plain background over the late
-    // band's hatch, in the dark theme too.
+    // outline stays above the text; the deadline label has a plain background in the dark theme too.
     const text = gantt.locator('[data-block="jo-1001-10"] [data-block-text]').first();
     const blockBackground = (await styleOf(block('jo-1001-10'), ['background-color']))[
       'background-color'
     ];
     expect((await styleOf(text, ['background-color']))['background-color']).toBe(blockBackground);
     expect(blockBackground).not.toBe(transparent);
-    const hollowed = block('jo-1006-10');
-    const textBox = await hollowed.locator('[data-block-text]').first().boundingBox();
-    const hollowedBox = await hollowed.boundingBox();
-    expect(textBox?.width ?? 0).toBeLessThan(hollowedBox?.width ?? 0);
+    await expect(gantt.locator('[data-outside-label="jo-1006-10"]')).toContainText('1006.10');
     await block('jo-1002-10').scrollIntoViewIfNeeded();
     const lockedOnTop = await block('jo-1002-10').evaluate((element) => {
       const outline = element.querySelector<HTMLElement>('[data-locked-outline]');
@@ -369,6 +365,12 @@ test.describe('the design rules from computed style', () => {
       return hit === outline;
     });
     expect(lockedOnTop).toBe(true);
+    await page.goto(planningHref('gantt', { zoom: 'day', from: '2026-11-06' }));
+    await setTheme(gantt, 'dark');
+    const hollowed = block('jo-1006-10');
+    const textBox = await hollowed.locator('[data-block-text]').first().boundingBox();
+    const hollowedBox = await hollowed.boundingBox();
+    expect(textBox?.width ?? 0).toBeLessThan(hollowedBox?.width ?? 0);
     await setTheme(gantt, 'light');
     await page.goto(planningHref('gantt', { zoom: 'day', from: '2026-11-04' }));
     await setTheme(gantt, 'dark');
@@ -387,6 +389,12 @@ test.describe('the design rules from computed style', () => {
     await expect(drawer).toBeVisible();
     // The modal drawer keeps the grid behind it out of the role query; its styles are computed still.
     const grid = page.locator('[role="treegrid"]');
+    await setTheme(grid, 'dark');
+    await expect(grid.locator('[data-block="jo-1003-10"] [data-chain-outline]')).not.toHaveCSS(
+      'filter',
+      'none',
+    );
+    await setTheme(grid, 'light');
     const outlines = await grid.evaluate((element) => {
       const outlineOf = (blockId: string, kind: string) => {
         const block = element.querySelector(`[data-block="${blockId}"]`);

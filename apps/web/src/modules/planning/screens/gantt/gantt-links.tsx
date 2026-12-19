@@ -97,25 +97,24 @@ export function linksOf(
   return { links: shown, limited };
 }
 
-/** The path of a link's solid part: down from the release instant, then across to the start. */
+/** Turn between rows so even consecutive jobs leave room for the arrow before the successor. */
 function solidPath(link: GanttLink): string {
-  const forward = link.x3 >= link.x2;
-  const end = forward ? link.x3 - 6 : link.x3 + 6;
-  return `M${link.x2} ${link.y1} L${link.x2} ${link.y2} L${end} ${link.y2}`;
+  const middle = (link.y1 + link.y2) / 2;
+  const elbow = Math.min(link.x2, link.x3 - 16);
+  return `M${link.x2} ${link.y1} V${middle} H${elbow} V${link.y2} H${link.x3 - 9}`;
 }
 
 /** The arrowhead at the successor's start, pointing the way the link runs. */
 function arrow(link: GanttLink): string {
-  const forward = link.x3 >= link.x2;
-  const tip = link.x3;
-  const back = forward ? tip - 7 : tip + 7;
+  const tip = link.x3 - 3;
+  const back = tip - 7;
   return `${tip},${link.y2} ${back},${link.y2 - 4} ${back},${link.y2 + 4}`;
 }
 
 /**
  * The SVG link overlay over the time area (plan 18, Shared pieces): a 1.5 px line in the
  * foreground token, the lead time dashed, an arrowhead at the successor's start; a broken link in
- * the late-foreground token with the striped head; the selected order's links on top at full
+ * the warning token with the striped head; the selected order's links on top at full
  * opacity. Links are not focusable: the relation lives in the successor row's name.
  */
 export function GanttLinks({
@@ -154,7 +153,7 @@ export function GanttLinks({
           data-link={link.id}
           data-broken={link.broken || undefined}
           data-selected={link.selected || undefined}
-          style={{ color: link.broken ? 'var(--late-foreground)' : 'var(--foreground)' }}
+          style={{ color: link.broken ? 'var(--warning)' : 'var(--foreground)' }}
           opacity={link.selected || link.broken ? 1 : 0.6}
         >
           {link.dashed && (

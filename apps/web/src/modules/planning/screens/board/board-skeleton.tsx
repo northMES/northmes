@@ -17,7 +17,7 @@ const skeletonRows = [
 
 /**
  * The board while it loads (design D3, DR17): the grid named after the plant and the range and
- * marked busy, with the time header, the Not placed row and skeleton rows in the populated layout.
+ * marked busy, with the time header and skeleton rows in the populated layout.
  * The skeletons are hidden from assistive technology, and the busy grid itself holds the Tab stop
  * until its rows arrive (D3, DR17 and DR25).
  */
@@ -50,17 +50,6 @@ export function BoardSkeleton({
           <span className="text-xs font-medium">Machines</span>
         </div>
         <div />
-      </div>
-      <div
-        aria-hidden
-        className="grid border-b border-border bg-lane-alt"
-        style={{ gridTemplateColumns: columns, height: `${boardRowRem.notPlaced}rem` }}
-      >
-        <div className="flex items-center border-e border-border px-3">Not placed</div>
-        <div className="flex items-center gap-2 px-2">
-          <Skeleton data-skeleton className="h-7 w-24" />
-          <Skeleton data-skeleton className="h-7 w-24" />
-        </div>
       </div>
       {skeletonRows.map((kind, index) => (
         <div
