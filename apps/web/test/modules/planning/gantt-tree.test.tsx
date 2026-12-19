@@ -308,8 +308,8 @@ describe('the order Gantt tree (plan 18, Rows and the tree)', () => {
       'ResizeObserver',
       class {
         constructor(private readonly report: ResizeObserverCallback) {}
-        observe() {
-          this.report([{ contentRect: { width: 900 } } as ResizeObserverEntry], this);
+        observe(target: Element) {
+          this.report([{ target, contentRect: { width: 900 } } as ResizeObserverEntry], this);
         }
         disconnect() {}
         unobserve() {}
