@@ -21,6 +21,7 @@ import {
   type GanttDraft,
   runSummary,
 } from '../../gantt-draft.ts';
+import type { DraftHistory } from '../../planning-draft.tsx';
 
 /** Why Save is drawn disabled until the plan server exists (plan 18, phase 2). */
 export const saveReason = 'Saving needs the plan server.';
@@ -37,7 +38,7 @@ export interface GanttDraftDrawerProps {
   readonly onDiscardChange: (jobOrderId: string) => void;
   /** Split run on a run of the draft: the run and its moves go (ADR 0083 rule 7). */
   readonly onSplitRun: (runId: string) => void;
-  readonly onDiscardDraft: () => void;
+  readonly history: DraftHistory;
   /** The element that takes focus once the drawer has closed. */
   readonly finalFocus: () => HTMLElement | null;
 }
@@ -165,7 +166,7 @@ export function GanttDraftDrawer({
   onMoveBack,
   onDiscardChange,
   onSplitRun,
-  onDiscardDraft,
+  history,
   finalFocus,
 }: GanttDraftDrawerProps) {
   const reasonId = useId();
@@ -201,9 +202,27 @@ export function GanttDraftDrawer({
             {count === 0 ? 'My draft' : `My draft, ${changesText(count)}`}
           </SheetTitle>
           <SheetDescription className="text-data">
-            Moves on the Gantt go into your draft. Save writes them to the plan.
+            The board and Gantt share your draft. Save writes it to the plan.
           </SheetDescription>
         </SheetHeader>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            className="min-h-(--nm-target-min) min-w-(--nm-target-min) aria-disabled:opacity-50"
+            aria-disabled={!history.undo}
+            onClick={history.undo}
+          >
+            Undo
+          </Button>
+          <Button
+            variant="outline"
+            className="min-h-(--nm-target-min) min-w-(--nm-target-min) aria-disabled:opacity-50"
+            aria-disabled={!history.redo}
+            onClick={history.redo}
+          >
+            Redo
+          </Button>
+        </div>
         {count === 0 ? (
           <p className="text-[0.8125rem]">No changes in your draft</p>
         ) : (
@@ -268,7 +287,7 @@ export function GanttDraftDrawer({
                 description="Every move in your draft is undone and the plan shows the committed rows again."
                 confirmLabel={`Discard ${changesText(count)}`}
                 destructive
-                onConfirm={async () => onDiscardDraft()}
+                onConfirm={async () => history.clear()}
               />
             </div>
             <p id={reasonId} className="text-xs text-muted-foreground">
