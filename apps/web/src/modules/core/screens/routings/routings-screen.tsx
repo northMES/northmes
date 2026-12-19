@@ -4,9 +4,10 @@ import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useSearch } from '@tanstack/react-router';
 import { Lock, Route } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { type RoutingPageSearch, routingPageSearch } from '../../routing-search.ts';
 import { type Routing, type RoutingRow, RoutingsForbidden } from '../../routings-data.ts';
@@ -94,6 +95,13 @@ function Register({ plant, preview }: RoutingPageSearch & { plant: string }) {
     () => columnsOf(plant, preview === 'g1', snapshot?.persisted === true),
     [plant, preview, snapshot?.persisted],
   );
+  const page = history.length + 1;
+  const lastPage = useRef(1);
+  useEffect(() => {
+    if (!snapshot || page === lastPage.current) return;
+    lastPage.current = page;
+    announce(`Page ${page}. ${rows.length} routing${rows.length === 1 ? '' : 's'}.`);
+  }, [page, rows.length, snapshot]);
   let state: PageState = { status: 'ready' };
   if (snapshot === undefined && error instanceof RoutingsForbidden) {
     state = {

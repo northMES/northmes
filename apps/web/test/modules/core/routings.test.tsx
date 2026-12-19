@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipment.graphql.ts';
@@ -11,7 +11,7 @@ import { CoreRoutings } from '../../../src/modules/core/routings.graphql.ts';
 // Load the lazy module before the first assertion's timeout starts on a cold build.
 import '../../../src/modules/core/screens.ts';
 import { viewerQuery } from './access-fixtures.ts';
-import { article, articleQuery, plant, renderCoreAt } from './core-app.tsx';
+import { article, articleQuery, plant, renderCoreAt, spoken } from './core-app.tsx';
 
 afterEach(cleanup);
 
@@ -150,9 +150,11 @@ describe('#68 persisted plant routings', () => {
     );
     await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
     await screen.findByText(/0 routings on this page/);
+    await waitFor(() => expect(spoken()).toBe('Page 2. 0 routings.'));
     expect(screen.queryByText('No routings yet')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Previous page' }));
     await screen.findByRole('link', { name: 'BOARD' });
+    await waitFor(() => expect(spoken()).toBe('Page 1. 1 routing.'));
   });
   it('#68 follows separate operation and machine cursors to a zero override on the second operation', async () => {
     const saw = operations.result.data.coreRoutingOperations.edges[0]?.node;
