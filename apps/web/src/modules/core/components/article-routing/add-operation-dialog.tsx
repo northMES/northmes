@@ -16,7 +16,21 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../../../ui/primitives/dialog.tsx';
+import type { CoreCreateRoutingOperationInput } from './create-operation.graphql.gen.ts';
 import { CoreCreateRoutingOperation } from './create-operation.graphql.ts';
+
+const units = [
+  { value: 'SECOND', label: 'Seconds per cycle' },
+  { value: 'MINUTE', label: 'Minutes per cycle' },
+  { value: 'PIECES_PER_MINUTE', label: 'Pieces per minute' },
+  { value: 'PIECES_PER_HOUR', label: 'Pieces per hour' },
+];
+
+// ADR 0061: use spaceComma until the plant exposes presentation settings.
+function cycleValue(text: string) {
+  if (!/^(?:\d+|\d{1,3}(?:[ \u00a0]\d{3})+)(?:[,.]\d+)?$/.test(text)) return Number.NaN;
+  return Number(text.replaceAll(/[ \u00a0]/g, '').replace(',', '.'));
+}
 
 interface Props {
   readonly articleId: string;
@@ -28,26 +42,35 @@ interface Props {
 export function AddOperationDialog({ articleId, code, first, refresh }: Props) {
   const [id, setId] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
+  const [unit, setUnit] = useState('SECOND');
+  const [retry, setRetry] = useState<CoreCreateRoutingOperationInput>();
   const [create, { loading }] = useMutation(CoreCreateRoutingOperation);
+  const locked = loading || retry !== undefined;
   async function submit(form: FormData) {
     if (!id || loading) return;
+    if (retry) return save(retry);
+    const number = String(form.get('operationNumber')).trim();
     const parsed = createRoutingOperation.input.safeParse({
       id,
       articleId,
       name: form.get('name'),
-      operationNumber: Number(form.get('operationNumber')),
-      cycleTime: { value: Number(form.get('cycleTime')), unit: form.get('unit') },
+      operationNumber: /^\d+$/.test(number) ? Number(number) : Number.NaN,
+      cycleTime: { value: cycleValue(String(form.get('cycleTime')).trim()), unit },
     });
     if (!parsed.success) {
       setFailure(
-        'Enter a name, a positive whole operation number and a cycle time or rate greater than zero.',
+        'Enter a name, a positive whole operation number and a positive cycle time or rate, for example 1 234,5.',
       );
       return;
     }
+    await save(parsed.data);
+  }
+  async function save(input: CoreCreateRoutingOperationInput) {
     setFailure('');
     try {
-      await create({ variables: { input: parsed.data } });
+      await create({ variables: { input } });
     } catch (error) {
+      if (!CombinedGraphQLErrors.is(error)) setRetry(input);
       setFailure(
         CombinedGraphQLErrors.is(error)
           ? error.message
@@ -63,6 +86,8 @@ export function AddOperationDialog({ articleId, code, first, refresh }: Props) {
       open={id !== null}
       onOpenChange={(open) => {
         if (loading) return;
+        setRetry(undefined);
+        setUnit('SECOND');
         setFailure('');
         setId(open ? crypto.randomUUID() : null);
       }}
@@ -91,34 +116,31 @@ export function AddOperationDialog({ articleId, code, first, refresh }: Props) {
             inputMode="numeric"
             defaultValue={first ? '10' : ''}
             required
-            disabled={loading}
+            disabled={locked}
           />
           <TextField
             name="name"
             label="Operation name"
             maxLength={200}
             required
-            disabled={loading}
+            disabled={locked}
           />
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField
               name="cycleTime"
-              label="Cycle time or rate"
+              label={`Cycle time or rate: ${units.find((option) => option.value === unit)?.label}`}
               inputMode="decimal"
               required
-              disabled={loading}
+              disabled={locked}
             />
             <SelectField
               name="unit"
               label="Cycle unit"
               required
-              disabled={loading}
-              options={[
-                { value: 'SECOND', label: 'Seconds per cycle' },
-                { value: 'MINUTE', label: 'Minutes per cycle' },
-                { value: 'PIECES_PER_MINUTE', label: 'Pieces per minute' },
-                { value: 'PIECES_PER_HOUR', label: 'Pieces per hour' },
-              ]}
+              disabled={locked}
+              value={unit}
+              onChange={(event) => setUnit(event.currentTarget.value)}
+              options={units}
             />
           </div>
           {failure && (
