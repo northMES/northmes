@@ -40,13 +40,14 @@ function checked(rule: HTMLElement, name: string | RegExp): boolean {
 }
 
 describe('the planning rules page in plant settings (plan 07, Settings; #766, PS1 to PS7)', () => {
-  it("PS1 lists the eight rules with the company value, Plant A's choice, the default and the ADR that records it", async () => {
+  it("PS1 lists the rules with the company value, Plant A's choice, the default and the ADR that records it", async () => {
     renderRules();
     expect(await screen.findByRole('heading', { level: 1, name: 'Planning rules' })).toBeTruthy();
 
     const names = [
       'What divides run time',
       'Planning factor',
+      'Tool may override cycle time',
       'Frozen window',
       'Lead time counts',
       'Setup may run during the lead time',
