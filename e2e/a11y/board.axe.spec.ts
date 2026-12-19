@@ -14,6 +14,15 @@ function boardHref(search: Record<string, string>): string {
   return `${planningLinks.board({ plant }).href}?${new URLSearchParams(search).toString()}`;
 }
 
+function heightAtSmallRoot(cell: Element): number {
+  const root = document.documentElement.style;
+  const original = root.fontSize;
+  root.fontSize = '12px';
+  const height = cell.getBoundingClientRect().height;
+  root.fontSize = original;
+  return height;
+}
+
 test.describe('the planning board', () => {
   test('ADR0021 each state of the planning board passes the WCAG 2.2 AA rules', async ({
     page,
@@ -34,6 +43,7 @@ test.describe('the planning board', () => {
 
     const late = board.locator('[data-job-order="1003.20"]');
     await expect(late.locator('[data-state-icon="late"]')).toBeVisible();
+    expect.soft(await late.evaluate(heightAtSmallRoot)).toBeGreaterThanOrEqual(24);
     const compact = await late.evaluate((cell) => {
       const number = cell.querySelector<HTMLElement>('[id$="-number"]');
       const icon = cell.querySelector('[data-state-icon="late"]');
@@ -141,6 +151,7 @@ test.describe('the planning board', () => {
     await page.goto(boardHref({ zoom: '0.15', from: '2026-11-02' }));
     await expect(board).not.toHaveAttribute('aria-busy', 'true');
     const cluster = board.locator('[role="gridcell"][aria-haspopup="dialog"]').first();
+    expect.soft(await cluster.evaluate(heightAtSmallRoot)).toBeGreaterThanOrEqual(24);
     await cluster.focus();
     await page.keyboard.press('Enter');
     await expect(cluster).toHaveAttribute('aria-expanded', 'true');

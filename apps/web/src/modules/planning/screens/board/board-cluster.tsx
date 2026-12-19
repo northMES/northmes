@@ -114,7 +114,7 @@ export function BoardCluster({
             aria-haspopup="dialog"
             aria-selected={selected}
             onFocus={onFocus}
-            className="absolute top-1.5 flex h-7 items-center justify-center gap-1 rounded-sm border border-block-border bg-card text-xs font-medium focus-visible:z-10"
+            className="absolute top-1.5 flex h-7 min-h-(--nm-target-min) items-center justify-center gap-1 rounded-sm border border-block-border bg-card text-xs font-medium focus-visible:z-10"
             style={{ left: `${left}px`, width: `${width}px` }}
           />
         }

@@ -313,7 +313,7 @@ export function BoardBlock({
               if (inMoveMode) move?.cancel({ refocus: false });
             }}
             className={cn(
-              'absolute top-1.5 flex h-7 touch-none items-center overflow-hidden rounded-sm border select-none border-block-border px-1.5 text-start text-xs leading-4 text-palette-foreground focus-visible:z-10',
+              'absolute top-1.5 flex h-7 min-h-(--nm-target-min) touch-none items-center overflow-hidden rounded-sm border select-none border-block-border px-1.5 text-start text-xs leading-4 text-palette-foreground focus-visible:z-10',
               // The origin of a move keeps its text at full contrast (WCAG 1.4.3): a dashed
               // border marks it, not a dimmed fill (design D3, IN4, the origin slot).
               moving && 'border-2 border-dashed border-foreground',
