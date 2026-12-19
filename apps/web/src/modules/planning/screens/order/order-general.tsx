@@ -276,6 +276,9 @@ function OperationsSection({
 }) {
   const machineName = machineNamer(snapshot);
   const version = order.origin?.routingVersion;
+  const plannable = new Set(
+    snapshot.equipment.filter((machine) => machine.isPlannable).map((machine) => machine.code),
+  );
   const operations = [...order.operations].sort((a, b) => a.sequence - b.sequence);
   return (
     <PageSection
@@ -312,6 +315,12 @@ function OperationsSection({
                 <TableCell className={cell}>{operation.name}</TableCell>
                 <TableCell className={cell}>
                   {operation.allowedEquipment.map(machineName).join(', ')}
+                  {!operation.allowedEquipment.some((code) => plannable.has(code)) && (
+                    <p className="text-sm">
+                      No allowed machine is plannable. Check the machines in plant settings before
+                      planning this operation.
+                    </p>
+                  )}
                 </TableCell>
                 <TableCell className={cell}>{machineName(operation.allowedEquipment[0])}</TableCell>
                 <TableCell className={cn(cell, 'font-mono')}>
@@ -455,8 +464,19 @@ export function OrderGeneral({
     <Fragment>
       <OrderSection snapshot={snapshot} order={order} analysis={analysis} />
       <DemandSection snapshot={snapshot} order={order} />
-      <OperationsSection snapshot={snapshot} order={order} />
-      <JobOrdersSection snapshot={snapshot} order={order} />
+      {order.status === 'released' && !order.operations.length && !order.jobOrders.length ? (
+        <PageSection id="order-operations" title="Operations">
+          <p>
+            This order has no saved operations. Recover the original routing from the release
+            records before planning this order. The current routing may differ.
+          </p>
+        </PageSection>
+      ) : (
+        <>
+          <OperationsSection snapshot={snapshot} order={order} />
+          <JobOrdersSection snapshot={snapshot} order={order} />
+        </>
+      )}
     </Fragment>
   );
 }

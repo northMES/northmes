@@ -480,10 +480,12 @@ function clockFormats(clock: string): readonly string[] {
 interface Anchor {
   readonly ms: number;
   readonly x: number;
+  /** Only the start anchor of a compressed segment owns its gap. */
+  readonly gap?: ScaleGap;
 }
 
 /** The index of the last anchor at or before a value, by binary search over `key`. */
-function lastAtOrBefore(anchors: readonly Anchor[], value: number, key: keyof Anchor): number {
+function lastAtOrBefore(anchors: readonly Anchor[], value: number, key: 'ms' | 'x'): number {
   let low = 0;
   let high = anchors.length - 1;
   while (low < high) {
@@ -522,8 +524,9 @@ export function createTimeScale({
   let cursorX = 0;
   for (const window of windows) {
     cursorX += (window.fromMs - cursorMs) * pxPerMs;
-    anchors.push({ ms: window.fromMs, x: cursorX });
-    gaps.push({ ...window, x: cursorX, widthPx: gapPx });
+    const gap = { ...window, x: cursorX, widthPx: gapPx };
+    anchors.push({ ms: window.fromMs, x: cursorX, gap });
+    gaps.push(gap);
     cursorX += gapPx;
     cursorMs = window.toMs;
     anchors.push({ ms: window.toMs, x: cursorX });
@@ -535,7 +538,7 @@ export function createTimeScale({
     const index = lastAtOrBefore(anchors, ms, 'ms');
     const anchor = anchors[index] as Anchor;
     const next = anchors[index + 1];
-    const gap = gaps.find((each) => each.fromMs === anchor.ms);
+    const gap = anchor.gap;
     if (next !== undefined && gap !== undefined && ms < next.ms) {
       // Inside a compressed window: spread the gap's pixels over it.
       return anchor.x + ((ms - anchor.ms) / (next.ms - anchor.ms)) * gap.widthPx;
@@ -547,14 +550,18 @@ export function createTimeScale({
     const index = lastAtOrBefore(anchors, px, 'x');
     const anchor = anchors[index] as Anchor;
     const next = anchors[index + 1];
-    const gap = gaps.find((each) => each.fromMs === anchor.ms);
+    const gap = anchor.gap;
     if (next !== undefined && gap !== undefined && px < next.x) {
       return anchor.ms + ((px - anchor.x) / gap.widthPx) * (next.ms - anchor.ms);
     }
     return pxPerMs === 0 ? anchor.ms : anchor.ms + (px - anchor.x) / pxPerMs;
   };
 
-  const inGap = (ms: number): boolean => gaps.some((gap) => ms > gap.fromMs && ms < gap.toMs);
+  const gapAt = (ms: number) => anchors[lastAtOrBefore(anchors, ms, 'ms')]?.gap;
+  const inGap = (ms: number): boolean => {
+    const gap = gapAt(ms);
+    return gap !== undefined && ms > gap.fromMs;
+  };
 
   const snap = (ms: number): number => {
     const zoned = Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone);
@@ -579,9 +586,8 @@ export function createTimeScale({
   const openCell = (fromMs: number, toMs: number) => {
     const startMs = Math.max(fromMs, range.fromMs);
     const endMs = Math.min(toMs, range.toMs);
-    const openFrom =
-      gaps.find((gap) => gap.fromMs <= startMs && startMs < gap.toMs)?.toMs ?? startMs;
-    const openTo = gaps.find((gap) => gap.fromMs < endMs && endMs <= gap.toMs)?.fromMs ?? endMs;
+    const openFrom = gapAt(startMs)?.toMs ?? startMs;
+    const openTo = gapAt(endMs - 1)?.fromMs ?? endMs;
     if (openTo <= openFrom) return undefined;
     return { openFromMs: openFrom, x: x(openFrom), widthPx: x(openTo) - x(openFrom) };
   };

@@ -14,6 +14,17 @@ export class ProductionOrder {
     description: "The quantity to make in the article's unit, as decimal text with six decimals.",
   })
   quantity!: string;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Plant date (YYYY-MM-DD), or null when no deadline was recorded.',
+  })
+  deadlineDate!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Explicit plant time (HH:mm). A date without a time follows the plant deadline rule.',
+  })
+  deadlineTime!: string | null;
   @Field(() => String, { description: 'Where the order stands: planned or released.' })
   status!: string;
   @Field(() => Int, {

@@ -36,6 +36,7 @@ import {
   ganttPageSize,
   type HistoryEntry,
   type OrderOrigin,
+  type Routing,
 } from './gantt-data.ts';
 import { PlanningForbidden, PlanningRefusal } from './planning-preview.ts';
 import { type EffectivePlanningRules, ganttSettingsWith } from './planning-rules.ts';
@@ -169,23 +170,33 @@ function withOrigin(origin: OrderOrigin | undefined): { readonly origin?: OrderO
 }
 
 /** The rates, lead time and send-ahead of an article's operation, as G1's orders of it carry them. */
-function operationRatesOf(fixture: GanttFixture, article: string, sequence: number) {
+function operationRatesOf(fixture: GanttFixture, article: string, sequence: number, name: string) {
   for (const order of fixture.productionOrders) {
     if (order.article !== article) continue;
-    const operation = order.operations.find((each) => each.sequence === sequence);
+    const operation = order.operations.find(
+      (each) => each.sequence === sequence && each.name === name,
+    );
     if (operation !== undefined) return operation;
   }
   return undefined;
 }
 
-const noRates = {
-  cycleSeconds: 0,
-  piecesPerCycle: 1,
-  cyclesPerPiece: 1,
-  planningFactor: 1,
-  retoolSeconds: 0,
-  fixedSeconds: 0,
-};
+/** G1 keeps rates on example orders and has only a routing version. It has no source
+ * operation ids or versions. The persisted release must copy both (ADR 0051, rule 8). */
+function routingOf(fixture: GanttFixture, routing: GanttPagesFixture['routings'][number]): Routing {
+  return {
+    ...routing,
+    operations: routing.operations.map((step) => {
+      const known = operationRatesOf(fixture, routing.article, step.sequence, step.name);
+      return {
+        ...step,
+        ...(known && { rates: known.rates }),
+        leadTimeS: known?.leadTimeS ?? 0,
+        sendAheadQuantity: known?.sendAheadQuantity ?? 0,
+      };
+    }),
+  };
+}
 
 /**
  * A production order entered by hand (#768) as the snapshot holds it: released, with the article's
@@ -196,26 +207,26 @@ const noRates = {
 function enteredOrderOf(
   order: EnteredProductionOrder,
   fixture: GanttFixture,
-  pages: GanttPagesFixture,
   settings: GanttSettings,
 ): GanttOrder {
   const id = orderIdOf(order.number);
-  const routing = pages.routings.find((each) => each.article === order.article);
-  const operations: GanttOperation[] = (routing?.operations ?? []).map((step) => {
-    const known = operationRatesOf(fixture, order.article, step.sequence);
-    return {
+  const routing = order.releasedRouting;
+  const operations: GanttOperation[] = [];
+  for (const step of routing?.operations ?? []) {
+    // Never present a partial routing as the complete released work.
+    if (!step.rates) {
+      operations.length = 0;
+      break;
+    }
+    operations.push({
+      ...step,
+      rates: step.rates,
       id: `${order.number}.${step.sequence}`,
       displayNumber: `${order.number}.${step.sequence}`,
-      sequence: step.sequence,
-      name: step.name,
       quantity: order.quantity,
-      rates: known?.rates ?? noRates,
-      leadTimeS: known?.leadTimeS ?? 0,
-      sendAheadQuantity: known?.sendAheadQuantity ?? 0,
       isLocked: false,
-      allowedEquipment: step.allowedEquipment,
-    };
-  });
+    });
+  }
   const time =
     order.deadlineTime ??
     (settings.deadlineRule === 'startOfDay' ? '00:00' : settings.shiftEndForDeadline);
@@ -328,7 +339,7 @@ function pagesOf(fixture: GanttFixture, pages: GanttPagesFixture) {
           productionOrderId: orderIdOf(line.productionOrder),
         }),
     })),
-    routings: pages.routings,
+    routings: pages.routings.map((routing) => routingOf(fixture, routing)),
     history,
     moduleFields: pages.moduleFields,
   };
@@ -427,12 +438,39 @@ export function g1Snapshot(
       ...fixture.productionOrders.map((order) =>
         orderOf(order, windowsOf, pages, deadlineOf(order)),
       ),
-      ...entered.productionOrders.map((order) => enteredOrderOf(order, fixture, pages, settings)),
+      ...entered.productionOrders.map((order) => enteredOrderOf(order, fixture, settings)),
     ],
     ...withEnteredLines(pagesOf(fixture, pages), fixture, entered),
     stock: stockOf(inventory),
   };
   return { ...base, analysis: analyzeGantt(base, range) };
+}
+
+/** Pilot row volume (plan 18): repeat G1's first three operations with distinct identities. */
+export function pilotSource(): GanttDataSource {
+  const [first, second] = g1.productionOrders;
+  if (!first || !second) throw new Error('Pilot preview needs two G1 orders');
+  const operations = [...first.operations, ...second.operations];
+  const jobs = [...first.jobOrders, ...second.jobOrders];
+  const productionOrders = Array.from({ length: 500 }, (_, index) => {
+    const number = String(2000 + index);
+    return {
+      ...first,
+      number,
+      operations: operations.map((operation, i) => ({
+        ...operation,
+        sequence: (i + 1) * 10,
+        displayNumber: `${number}.${(i + 1) * 10}`,
+      })),
+      jobOrders: jobs.map((job, i) => ({
+        ...job,
+        id: `jo-${number}-${(i + 1) * 10}`,
+        productionOrderOperation: `${number}.${(i + 1) * 10}`,
+      })),
+    };
+  });
+  const snapshot = g1Snapshot({ ...g1, productionOrders });
+  return snapshotSource(async () => snapshot);
 }
 
 /** The snapshot a mock load answers for its page state, or the page state's failure. */

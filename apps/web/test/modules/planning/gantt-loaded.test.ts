@@ -11,6 +11,7 @@ import {
   notPlacedRows,
   summarySpan,
 } from '../../../src/modules/planning/screens/gantt/gantt-rows.ts';
+import { releasedRouting } from './released-routing.ts';
 
 const w45 = { fromMs: Date.UTC(2026, 10, 1, 23), toMs: Date.UTC(2026, 10, 8, 23) };
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -28,6 +29,7 @@ async function rowsWithEntered() {
             plant: 'pyr',
             number: 'N-1007',
             article: 'Gear blank 32',
+            releasedRouting: releasedRouting('Gear blank 32'),
             quantity: 10,
             deadlineDate: '2026-11-20',
             priority: null,
