@@ -13,6 +13,8 @@ export interface ProductionOrderTable {
   quantity: string;
   deadline_date: Date | null;
   deadline_time: string | null;
+  creation_deadline_date: Date | null;
+  creation_deadline_time: string | null;
   status: Generated<'planned' | 'released'>;
 }
 

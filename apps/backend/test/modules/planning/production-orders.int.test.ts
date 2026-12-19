@@ -168,6 +168,40 @@ describe('planningProductionOrders', () => {
       ),
     );
     expect(rows).toEqual([{ revision: '2', quantity: input.quantity, equipment_id: null }]);
+    expect(
+      await client.send(
+        `mutation ($input:PlanningSetProductionOrderDeadlineInput!){
+      planningSetProductionOrderDeadline(input:$input){version}
+    }`,
+        {
+          input: {
+            id: input.id,
+            expectedVersion: 2,
+            deadlineDate: '2028-03-01',
+            deadlineTime: '00:00',
+          },
+        },
+      ),
+    ).toMatchObject({
+      data: { planningSetProductionOrderDeadline: { version: 3 } },
+    });
+    expect(await send()).toMatchObject({
+      data: {
+        planningCreateProductionOrder: {
+          id: input.id,
+          version: 3,
+          deadlineDate: '2028-03-01',
+          deadlineTime: '00:00',
+        },
+      },
+    });
+    expect(await send({ deadlineDate: '2028-03-01', deadlineTime: '00:00' })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    const revision = await db.command(fixtureAt(plant), (tx) =>
+      tx.query('select revision from planning.plant_plan_state'),
+    );
+    expect(revision.rows).toEqual([{ revision: '3' }]);
   });
 
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {

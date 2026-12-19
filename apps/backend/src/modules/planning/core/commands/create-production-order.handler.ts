@@ -45,13 +45,10 @@ export const createProductionOrderHandler = {
       .where('number', '=', number)
       .where('article_id', '=', input.articleId)
       .where('quantity', '=', input.quantity)
+      .where('creation_deadline_date', '=', sql<Date>`${input.deadlineDate}::date`)
+      .where('creation_deadline_time', input.deadlineTime ? '=' : 'is', input.deadlineTime ?? null)
       .executeTakeFirst();
-    if (
-      existing &&
-      existing.deadlineDate === input.deadlineDate &&
-      existing.deadlineTime === (input.deadlineTime ?? null)
-    )
-      return existing;
+    if (existing) return existing;
     if (await orders.select('id').where('number', '=', number).executeTakeFirst())
       throw new ConflictException('This order number is in use at the plant.');
     if (!(await routingForRelease(tx, plantId, input.articleId)).length)
@@ -70,6 +67,8 @@ export const createProductionOrderHandler = {
         quantity: input.quantity,
         deadline_date: sql<Date>`${input.deadlineDate}::date`,
         deadline_time: input.deadlineTime ?? null,
+        creation_deadline_date: sql<Date>`${input.deadlineDate}::date`,
+        creation_deadline_time: input.deadlineTime ?? null,
       })
       .onConflict((c) => c.column('id').doNothing())
       .returning(recordColumns)
