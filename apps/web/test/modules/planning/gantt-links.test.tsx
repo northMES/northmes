@@ -144,6 +144,11 @@ describe('the links of the order Gantt (plan 18, Blocks, links and the selection
     expect(gantt.querySelector('[data-block="jo-1003-20"]')?.getAttribute('data-states')).toContain(
       'conflict',
     );
+    const block = gantt.querySelector<HTMLElement>('[data-block="jo-1003-20"]');
+    const edge = block?.querySelector<HTMLElement>('[data-conflict-edge]');
+    expect(edge?.style.backgroundColor).toBeTruthy();
+    expect(edge?.style.backgroundColor).toBe(block?.style.background);
+    expect(edge?.style.backgroundImage).toContain('repeating-linear-gradient');
   });
 
   // Seventy orders with their menus render for seconds under the full suite's load, so the test

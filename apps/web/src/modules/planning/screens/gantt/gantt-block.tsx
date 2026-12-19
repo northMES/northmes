@@ -423,7 +423,8 @@ export function GanttBlock({
               data-conflict-edge
               className="pointer-events-none absolute inset-y-0 right-0 z-[3] w-1.75"
               style={{
-                background:
+                backgroundColor: color,
+                backgroundImage:
                   'repeating-linear-gradient(135deg, currentColor 0 3px, transparent 3px 6px)',
               }}
             />

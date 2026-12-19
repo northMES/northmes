@@ -32,6 +32,26 @@ test.describe('the planning board', () => {
     await expect(setup).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await checkA11y('the populated board');
 
+    const late = board.locator('[data-job-order="1003.20"]');
+    await expect(late.locator('[data-state-icon="late"]')).toBeVisible();
+    expect(
+      await late.evaluate((cell) => {
+        const number = cell.querySelector<HTMLElement>('[id$="-number"]');
+        const icon = cell.querySelector('[data-state-icon="late"]');
+        if (!number || !icon) return false;
+        const original = cell.style.width;
+        cell.style.width = '66px';
+        const bounds = cell.getBoundingClientRect();
+        const clock = icon.getBoundingClientRect();
+        const fits =
+          number.clientWidth >= 24 &&
+          number.getBoundingClientRect().right <= clock.left &&
+          clock.right <= bounds.right;
+        cell.style.width = original;
+        return fits;
+      }),
+    ).toBe(true);
+
     // A drag of 1001.10, whose operation Turn runs on CNC 1 and CNC 2, greys out Mill 1 (#944).
     const dragged = board.locator('[data-job-order="1001.10"]');
     const box = await dragged.boundingBox();
@@ -142,7 +162,9 @@ test.describe('the planning board', () => {
     // A time chunk still loading and one refused as too large draw their bands over the machines'
     // time cells, with the status line (ADR 0089, Loading by time chunk).
     await page.goto(boardHref({ zoom: 'week', from: '2026-11-02', preview: 'chunks-loading' }));
-    await expect(page.locator('[data-chunk-band="loading"]').first()).toBeVisible();
+    const loading = page.locator('[data-chunk-band="loading"]').first();
+    await expect(loading).toBeVisible();
+    await expect(loading).toHaveCSS('background-image', /repeating-linear-gradient/);
     await expect(page.locator('[data-chunk-status]')).toContainText('Loading the job orders of');
     await checkA11y('the board while its time chunks load', { busy: true });
 

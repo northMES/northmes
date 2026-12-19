@@ -381,7 +381,7 @@ export function BoardBlock({
             conflict && 'pe-2',
           )}
         >
-          <span id={`${id}-number`} className="max-w-full shrink-0 truncate font-mono font-medium">
+          <span id={`${id}-number`} className="min-w-[min(9ch,55%)] truncate font-mono font-medium">
             {jobOrder.displayNumber}
           </span>
           <span id={`${id}-article`} className="sr-only">
