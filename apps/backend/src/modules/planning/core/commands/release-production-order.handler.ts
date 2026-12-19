@@ -6,6 +6,7 @@ import { DomainError } from '@northmes/sdk/errors';
 import type { Selectable, Transaction } from 'kysely';
 import type { z } from 'zod';
 import type { PlanningDatabase, ProductionOrderTable } from '../../infrastructure/database.ts';
+import { advancePlanRevision } from '../plan-revision.ts';
 import { type ProductionOrderRecord, recordColumns } from '../production-order.service.ts';
 import { releasePayload } from './release-payload.ts';
 
@@ -60,6 +61,7 @@ export const releaseProductionOrderHandler = {
         message: `Production order ${order.number} is ${order.status}, and only a planned order can be released`,
       });
     }
+    await advancePlanRevision(tx, order.scope_id);
     // The version trigger of planning.production_order bumps version with the update.
     return tx
       .updateTable('planning.production_order')

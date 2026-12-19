@@ -65,6 +65,7 @@ describe('schemaSdl', () => {
       'coreUser',
       'coreUsers',
       'coreViewer',
+      'planningDeadlineRule',
       'planningProductionOrders',
       'planningSettings',
     ]);
@@ -103,6 +104,7 @@ describe('schemaSdl', () => {
       'coreUpsertArticle',
       'planningReleaseProductionOrder',
       'planningSaveSettings',
+      'planningSetProductionOrderDeadline',
     ]);
     expect(sdl.endsWith('}\n')).toBe(true);
   });

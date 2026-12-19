@@ -6,7 +6,8 @@ import { DataTable, type DataTableColumn } from '../../../../ui/components/data-
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { StatusBadge, type StatusTone } from '../../../../ui/components/status-badge/index.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
-import { type BoardOrder, PlanningBoard } from './board.graphql.ts';
+import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
+import { OrderDeadline } from './order-deadline.tsx';
 import { ReleaseOrderButton } from './release-order-button.tsx';
 
 /**
@@ -44,27 +45,48 @@ function OrderArticle({ article }: { readonly article: BoardOrder['article'] }) 
   );
 }
 
-const columns: readonly DataTableColumn<BoardOrder>[] = [
-  {
-    id: 'order',
-    header: 'Order',
-    cell: (order) => <span className="font-mono">{order.number}</span>,
-  },
-  { id: 'article', header: 'Article', cell: (order) => <OrderArticle article={order.article} /> },
-  {
-    id: 'quantity',
-    header: 'Quantity',
-    numeric: true,
-    cell: (order) => <span className="font-mono">{formatQuantity(order.quantity)}</span>,
-  },
-  { id: 'status', header: 'Status', cell: (order) => <OrderStatus status={order.status} /> },
-  {
-    id: 'actions',
-    header: 'Actions',
-    headerHidden: true,
-    cell: (order) => <ReleaseOrderButton order={order} />,
-  },
-];
+function columns(data: PlanningBoardQuery | undefined): readonly DataTableColumn<BoardOrder>[] {
+  const permissions = data?.coreViewer.plantPermissions ?? [];
+  const rule = data?.planningDeadlineRule;
+  const inherited = rule
+    ? `${rule.value === 'startOfDay' ? 'Start of day, 00:00' : 'End of shift'} (${rule.source})`
+    : 'Deadline rule unavailable';
+  return [
+    {
+      id: 'order',
+      header: 'Order',
+      cell: (order) => <span className="font-mono">{order.number}</span>,
+    },
+    { id: 'article', header: 'Article', cell: (order) => <OrderArticle article={order.article} /> },
+    {
+      id: 'quantity',
+      header: 'Quantity',
+      numeric: true,
+      cell: (order) => <span className="font-mono">{formatQuantity(order.quantity)}</span>,
+    },
+    {
+      id: 'deadline',
+      header: 'Deadline',
+      cell: (order) => (
+        <OrderDeadline
+          order={order}
+          inherited={inherited}
+          editable={permissions.includes('planning.productionOrder:update')}
+        />
+      ),
+    },
+    { id: 'status', header: 'Status', cell: (order) => <OrderStatus status={order.status} /> },
+    {
+      id: 'actions',
+      header: 'Actions',
+      headerHidden: true,
+      cell: (order) =>
+        permissions.includes('planning.productionOrder:release') ? (
+          <ReleaseOrderButton order={order} />
+        ) : null,
+    },
+  ];
+}
 
 /**
  * The list of the walking skeleton (E02), which was the board until the board of design D3 took
@@ -98,7 +120,7 @@ export function ReleaseOrdersScreen() {
     <PageFrame title="Release orders" state={state}>
       <DataTable
         label="Production orders"
-        columns={columns}
+        columns={columns(data)}
         rows={orders ?? []}
         getRowId={(order) => order.id}
         loading={orders === undefined}

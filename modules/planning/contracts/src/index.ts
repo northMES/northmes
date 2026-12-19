@@ -4,4 +4,5 @@
 // plugins and the module screens in apps/web read without Nest or React.
 export { planningLinks } from './links.ts';
 export { releaseProductionOrder } from './release-production-order.ts';
+export { setProductionOrderDeadline } from './set-production-order-deadline.ts';
 export { planningSettings, resolvePlanningSettings, saveSettings } from './settings.ts';

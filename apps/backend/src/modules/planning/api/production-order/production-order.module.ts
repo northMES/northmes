@@ -5,6 +5,7 @@ import { ArticleServiceModule } from '../../../core/public-api.ts';
 import { ProductionOrderServiceModule } from '../../core/production-order-service.module.ts';
 import { ProductionOrderFieldResolver } from './fields/production-order.field.resolver.ts';
 import { ReleaseProductionOrder } from './mutations/release-production-order.mutation.ts';
+import { SetProductionOrderDeadline } from './mutations/set-production-order-deadline.mutation.ts';
 import { ProductionOrderQueryResolver } from './queries/production-order.query.resolver.ts';
 
 /**
@@ -13,6 +14,11 @@ import { ProductionOrderQueryResolver } from './queries/production-order.query.r
  */
 @Module({
   imports: [ProductionOrderServiceModule, ArticleServiceModule],
-  providers: [ProductionOrderQueryResolver, ProductionOrderFieldResolver, ReleaseProductionOrder],
+  providers: [
+    ProductionOrderQueryResolver,
+    ProductionOrderFieldResolver,
+    ReleaseProductionOrder,
+    SetProductionOrderDeadline,
+  ],
 })
 export class ProductionOrderModule {}
