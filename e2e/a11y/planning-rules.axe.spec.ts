@@ -17,12 +17,34 @@ function planningRules(search: Record<string, string> = {}): string {
 }
 
 test.describe('the planning rules page', () => {
+  test('E07-S08 a plant override survives a reload', async ({ page, signIn, checkA11y }) => {
+    await signIn(planningRules());
+    const card = page.getByRole('region', { name: 'Frozen window' });
+    await expect(card).toBeVisible();
+    await checkA11y('Stored planning rules');
+    await card.getByRole('radio', { name: /Set for/ }).click();
+    const hours = card.getByRole('textbox', { name: /Frozen window at/ });
+    await hours.fill('17');
+    const save = page.getByRole('button', { name: 'Save planning rules' });
+    await save.click();
+    await expect(
+      page.getByRole('group', { name: 'Check the planning rules and reason' }),
+    ).toBeFocused();
+    await checkA11y('Planning rules missing the reason');
+    await page.getByRole('textbox', { name: 'Reason' }).fill('Confirm shift coverage');
+    await save.click();
+    await expect(page.locator('form').getByText('Planning rules saved.')).toBeVisible();
+    await checkA11y('Stored planning rules saved');
+    await page.reload();
+    await expect(hours).toHaveValue('17');
+    await checkA11y('Stored planning rules reloaded');
+  });
   test('ADR0021 each state of the planning rules page passes the WCAG 2.2 AA rules', async ({
     page,
     signIn,
     checkA11y,
   }) => {
-    await signIn(planningRules());
+    await signIn(planningRules({ preview: 'g1' }));
     await expect(page.getByRole('heading', { level: 1, name: 'Planning rules' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Frozen window' })).toBeVisible();
     await checkA11y('the planning rules of Plant A');

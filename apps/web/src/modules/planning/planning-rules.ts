@@ -3,10 +3,11 @@
 // The planning rules of plan 07, Settings (#766): what each rule is, its values, its default and
 // the ADR that records it, and how a plant's value goes over the company's. The planning rules
 // page draws them, and the Gantt takes the four rules its analysis reads.
-import type { PlanningRuleValues } from '@northmes/planning-domain';
+import type { planningSettings } from '@northmes/planning-contracts';
+import type { z } from 'zod';
 import type { GanttSettings } from './gantt-data.ts';
 
-export type { PlanningRuleValues };
+export type PlanningRuleValues = z.output<typeof planningSettings>;
 
 export type PlanningRuleKey = keyof Required<PlanningRuleValues>;
 
@@ -77,6 +78,17 @@ export const planningRuleDefinitions: readonly PlanningRuleDefinition[] = [
     defaultText: 'None; required with one factor for the plant',
     adr: 'ADR 0027',
     open: 'open',
+  },
+  {
+    key: 'toolOverridesCycleTime',
+    label: 'Tool may override cycle time',
+    description: 'Allow the tool to supply the cycle time instead of the operation.',
+    kind: 'choice',
+    options: yesNo,
+    defaultValue: false,
+    defaultText: 'No',
+    adr: 'ADR 0027',
+    open: 'productOwner',
   },
   {
     key: 'frozenHours',
