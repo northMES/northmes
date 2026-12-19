@@ -4,6 +4,7 @@ import {
   givenArticle,
   givenCompany,
   hostFactory,
+  queryAsCore,
   signIn,
   signInAt,
   statementsDuring,
@@ -177,6 +178,15 @@ describe('planningProductionOrders', () => {
   it('E07-S01 keeps undated orders, date-only deadlines and explicit midnight distinct through release', async () => {
     const plant = given.plant();
     const article = await writeArticle(plant, 'B', 'Bracket');
+    await queryAsCore(
+      db.ownerUrl,
+      `with route as (
+      insert into core.routing(scope_id,article_id,article_edit_scope_id)
+      select company_id,$2,id from core.plant where id=$1 returning scope_id,id
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+      select scope_id,id,10,'Assembly',1,'MINUTE' from route`,
+      [plant, article],
+    );
     await writeOrder(plant, '6101', article, '1');
     const dated = await db.command(fixtureAt(plant), (tx) =>
       tx.query<{ id: string; number: string }>(

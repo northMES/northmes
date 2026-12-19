@@ -373,6 +373,29 @@ describe('planningReleaseProductionOrder', () => {
     });
   });
 
+  it('denies released jobs to an article reader at the same plant without order access', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const { plants, slugs } = await givenCompany(db.ownerUrl);
+    const [plant = ''] = plants;
+    const [slug = ''] = slugs;
+    const id = await writeOrder(plant, '6602');
+    const admin = await clientAt(plant);
+    expect(await admin.send(releaseMutation, { input: { id, expectedVersion: 1 } })).toMatchObject({
+      data: { planningReleaseProductionOrder: { status: 'released' } },
+    });
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['core.article:read'] },
+    ]);
+    const viewer = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    const jobs = `query ($id: ID!) { planningJobOrders(productionOrderId: $id, first: 1) { totalCount } }`;
+    expect(await viewer.send(jobs, { id })).toMatchObject({
+      data: null,
+      errors: [{ extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
+    });
+  });
+
   it('E05-S06 a user who reads production orders at the plant but holds no release permission gets FORBIDDEN core.forbidden, and the order stays planned', async () => {
     if (!testApp) throw new Error('the test app did not start');
     const { plants, slugs } = await givenCompany(db.ownerUrl);

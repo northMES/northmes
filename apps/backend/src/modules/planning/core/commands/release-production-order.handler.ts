@@ -6,8 +6,8 @@ import { DomainError } from '@northmes/sdk/errors';
 import type { Selectable, Transaction } from 'kysely';
 import type { z } from 'zod';
 import { routingForRelease } from '../../../core/public-api.ts';
-import { advancePlanRevision } from '../plan-revision.ts';
 import type { PlanningDatabase, ProductionOrderTable } from '../../infrastructure/database.ts';
+import { advancePlanRevision } from '../plan-revision.ts';
 import { type ProductionOrderRecord, recordColumns } from '../production-order.service.ts';
 import { releasePayload } from './release-payload.ts';
 
