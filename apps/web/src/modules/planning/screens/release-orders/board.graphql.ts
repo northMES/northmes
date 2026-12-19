@@ -27,6 +27,7 @@ if (false) {
         deadlineDate
         deadlineTime
         status
+        routingSnapshotStatus
         version
         article {
           id

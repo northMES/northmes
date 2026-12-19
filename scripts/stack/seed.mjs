@@ -421,6 +421,17 @@ export async function seed({ appUrl, ownerUrl }) {
          values ($1, $2, $3, $2)`,
         [id, plant, seedCompany.id],
       );
+      // Only new demo articles get a routing. Never replace a local edit on reseed.
+      await client.query(
+        `with route as (
+           insert into core.routing (scope_id, article_id, article_edit_scope_id)
+           values ($1, $2, $3) returning id
+         )
+         insert into core.routing_operation
+           (scope_id, routing_id, operation_number, name, cycle_time_entry_value, cycle_time_entry_unit)
+         select $1, id, 10, 'Assembly', 60, 'SECOND' from route`,
+        [seedCompany.id, id, plant],
+      );
     }
     for (const { id, plant, number, articleId, quantity } of orders) {
       await client.query(

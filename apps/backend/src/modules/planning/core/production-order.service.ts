@@ -20,6 +20,7 @@ export interface ProductionOrderRecord {
   readonly deadlineDate: string | null;
   readonly deadlineTime: string | null;
   readonly status: ProductionOrderStatus;
+  readonly routingSnapshotStatus: 'pending' | 'recorded' | 'missing';
   /** Grows by one with every change to the order. */
   readonly version: number;
 }
@@ -35,6 +36,11 @@ export const recordColumns = [
   sql<string | null>`to_char(deadline_time, 'HH24:MI')`.as('deadlineTime'),
   'status',
   'version',
+  sql<ProductionOrderRecord['routingSnapshotStatus']>`case
+    when status = 'planned' then 'pending'
+    when exists (select 1 from planning.production_order_operation op
+                  where op.production_order_id = production_order.id) then 'recorded'
+    else 'missing' end`.as('routingSnapshotStatus'),
 ] as const;
 
 /**

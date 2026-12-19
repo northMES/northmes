@@ -21,11 +21,78 @@ export interface ProductionOrderTable {
  * hand until generated types arrive (ADR 0006), so they change with every planning migration.
  */
 export interface PlanningDatabase {
+  'planning.job_order_detail': Pick<
+    PlanningDatabase['planning.job_order'],
+    | 'id'
+    | 'scope_id'
+    | 'version'
+    | 'production_order_operation_id'
+    | 'quantity'
+    | 'equipment_id'
+    | 'status'
+  > &
+    Pick<
+      PlanningDatabase['planning.production_order_operation'],
+      | 'production_order_id'
+      | 'source_operation_id'
+      | 'source_operation_version'
+      | 'sequence'
+      | 'display_number'
+      | 'name'
+      | 'cycle_time_s'
+    > & {
+      operation_status: string;
+      cycle_time_entry: { value: number; unit: string };
+      retool_time_entry: { value: number; unit: string } | null;
+      fixed_time_entry: { value: number; unit: string } | null;
+      lead_time_entry: { value: number; unit: string } | null;
+    };
   'planning.plant_plan_state': {
     id: Generated<string>;
     scope_id: string;
     version: Generated<number>;
     revision: Generated<string>;
+  };
+  'planning.production_order_operation': {
+    id: Generated<string>;
+    scope_id: string;
+    production_order_id: string;
+    version: Generated<number>;
+    sequence: number;
+    display_number: string;
+    name: string;
+    source_operation_id: string;
+    source_operation_version: number;
+    quantity: string;
+    cycle_time_s: number;
+    cycle_time_entry_value: number;
+    cycle_time_entry_unit: string;
+    retool_time_entry_value: number | null;
+    retool_time_entry_unit: string | null;
+    fixed_time_entry_value: number | null;
+    fixed_time_entry_unit: string | null;
+    lead_time_entry_value: number | null;
+    lead_time_entry_unit: string | null;
+    retool_time_s: number;
+    fixed_time_s: number;
+    lead_time_s: number;
+    oee_target_ratio: number | null;
+    pieces_per_cycle: string;
+    cycles_per_piece: string;
+    send_ahead_quantity: string;
+    status: Generated<string>;
+  };
+  'planning.job_order': {
+    id: Generated<string>;
+    scope_id: string;
+    version: Generated<number>;
+    production_order_operation_id: string;
+    quantity: string;
+    status: Generated<string>;
+    equipment_id: string | null;
+    setup_start_at: Date | null;
+    run_start_at: Date | null;
+    end_at: Date | null;
   };
   'planning.production_order': ProductionOrderTable;
 }

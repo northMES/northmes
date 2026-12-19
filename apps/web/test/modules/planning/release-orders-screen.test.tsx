@@ -28,6 +28,7 @@ function order(
     deadlineDate: null as string | null,
     deadlineTime: null as string | null,
     status,
+    routingSnapshotStatus: status === 'planned' ? 'pending' : 'recorded',
     version,
     article: article && { __typename: 'Article', id: `article-${number}`, ...article },
   };
@@ -98,6 +99,21 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it('identifies a historical release with no saved operations and offers no second release', async () => {
+    renderBoard([
+      boardQuery({
+        ...order('7100', '5', 'released', bracket, 7),
+        routingSnapshotStatus: 'missing',
+      }),
+    ]);
+    const row = await rowOf('7100');
+    expect(cellOf(row, 'Status').textContent).toContain('Released');
+    expect(
+      within(row).getByText('No saved operations. Check the original order records.'),
+    ).toBeTruthy();
+    expect(within(row).queryByRole('button')).toBeNull();
+  });
+
   it('E07-S01 shows an inherited shift end without guessing a time or allowing edits', async () => {
     renderBoard([
       boardQuery({ ...order('7104', '40', 'planned', bracket), deadlineDate: '2028-02-29' }),
@@ -249,6 +265,7 @@ describe('ReleaseOrdersScreen', () => {
             __typename: 'ProductionOrder',
             id: 'order-7101',
             status: 'released',
+            routingSnapshotStatus: 'recorded',
             version: 2,
           },
         },
@@ -284,6 +301,7 @@ describe('ReleaseOrdersScreen', () => {
               __typename: 'ProductionOrder',
               id: 'order-7101',
               status: 'released',
+              routingSnapshotStatus: 'recorded',
               version: 2,
             },
           },
