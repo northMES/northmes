@@ -106,7 +106,7 @@ describe('planningReleaseProductionOrder', () => {
     expect((await release(2)).data).toMatchObject({
       planningReleaseProductionOrder: { status: 'released', version: 3 },
     });
-    expect((await release(3)).errors?.[0]?.extensions.code).toBe('PRECONDITION');
+    expect((await release(3)).errors?.[0]?.extensions).toMatchObject({ code: 'PRECONDITION' });
     const revision = await db.command(fixtureAt(plant), (tx) =>
       tx.query('select revision from planning.plant_plan_state'),
     );
