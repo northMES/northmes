@@ -7,10 +7,14 @@ import type { Transaction } from 'kysely';
 import { z } from 'zod';
 import { readSettings, requestScope, type SettingsDatabase } from '../../core/public-api.ts';
 
-export function settingsScope() {
-  const { companyId, plantId, principal } = requestScope('planning.settings:manage');
+function plantScope(permission: 'planning.settings:manage' | 'planning.productionOrder:read') {
+  const { companyId, plantId, principal } = requestScope(permission);
   if (!plantId) throw new Error('Planning settings require a plant');
   return { companyId, plantId, actorId: principal.userId };
+}
+
+export function settingsScope() {
+  return plantScope('planning.settings:manage');
 }
 
 // A rollback can encounter fields added by a newer release. Carry them through
@@ -50,6 +54,15 @@ export function settingsRecord({ company, plant }: Awaited<ReturnType<typeof loa
 @Injectable()
 export class SettingsService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<SettingsDatabase>) {}
+  deadlineRule() {
+    const scope = plantScope('planning.productionOrder:read');
+    return this.db.transaction(async (tx) => {
+      const { company, plant } = await loadSettings(tx, scope);
+      const { values, sources } = resolvePlanningSettings(company.overrides, plant.overrides);
+      return { value: values.deadlineRule, source: sources.deadlineRule };
+    });
+  }
+
   read() {
     const scope = settingsScope();
     return this.db.transaction(async (tx) => settingsRecord(await loadSettings(tx, scope)));

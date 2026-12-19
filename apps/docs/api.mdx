@@ -20,7 +20,9 @@ The full schema is in [`schema/api.graphql`](https://github.com/northMES/northme
 
 ## Production order deadlines
 
-On **Release orders**, select **Edit** beside a deadline. Use the plant's local date and time. Leave the time blank to follow the plant rule. **Clear deadline** removes both values.
+On **Release orders**, select **Edit** beside a deadline. Use the plant's local date and time. Leave the time blank to follow the effective rule. The plant override takes precedence over the company rule. The default is start of day (00:00). End of shift depends on the plant calendar. Enter `00:00` to keep midnight even if the rule changes. **Clear deadline** removes both values.
+
+`planningDeadlineRule { value source }` requires `planning.productionOrder:read` at the request plant. It returns `startOfDay` or `endOfShift` and the source (`plant`, `company` or `default`).
 
 Use `planningSetProductionOrderDeadline` with `id`, `expectedVersion` and `deadlineDate` to replace a deadline. It requires `planning.productionOrder:update` at the order's plant. Omit `deadlineTime` to use the plant rule, even if the previous deadline had a time. To remove the deadline, send `clear: true` instead of a date and time. If the order has changed, reload it before editing again.
 

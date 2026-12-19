@@ -64,6 +64,7 @@ describe('schemaSdl', () => {
       'coreUser',
       'coreUsers',
       'coreViewer',
+      'planningDeadlineRule',
       'planningProductionOrders',
       'planningSettings',
     ]);

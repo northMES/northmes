@@ -1682,6 +1682,15 @@ type PermissionResource {
   resource: String!
 }
 
+"""The rule for production order deadlines without an explicit time."""
+type PlanningDeadlineRule {
+  """Where the rule comes from: plant, company or default."""
+  source: String!
+
+  """Effective rule: startOfDay or endOfShift."""
+  value: String!
+}
+
 """The input of planningReleaseProductionOrder."""
 input PlanningReleaseProductionOrderInput {
   """
@@ -2244,6 +2253,11 @@ type Query {
     """
     companyId: ID
   ): Viewer!
+
+  """
+  Deadline rule at the request plant. Needs planning.productionOrder:read.
+  """
+  planningDeadlineRule: PlanningDeadlineRule!
 
   """
   The production orders at the request's plant, by number. Needs planning.productionOrder:read.
