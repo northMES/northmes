@@ -4,6 +4,7 @@ import { Args, Float, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { CycleTimeUnit, DurationUnit } from '@northmes/sdk/graphql';
 import { CycleTimeEntry } from '../types/cycle-time-entry.type.ts';
 import { DurationEntry } from '../types/duration-entry.type.ts';
+import { OperationEquipment } from '../types/operation-equipment.type.ts';
 import { RoutingOperation } from '../types/routing-operation.type.ts';
 
 const durationArg = {
@@ -15,6 +16,57 @@ const secondsPerUnit = { SECOND: 1, MINUTE: 60, HOUR: 3600 };
 
 function entry(value: number | null, unit: string | null) {
   return value === null || unit === null ? null : { value, unit };
+}
+
+function cycleIn(seconds: number, unit: CycleTimeUnit) {
+  switch (unit) {
+    case 'SECOND':
+      return seconds;
+    case 'MINUTE':
+      return seconds / 60;
+    case 'PIECES_PER_MINUTE':
+      return 60 / seconds;
+    case 'PIECES_PER_HOUR':
+      return 3600 / seconds;
+  }
+}
+
+@Resolver(() => OperationEquipment)
+export class OperationEquipmentFieldResolver {
+  @ResolveField(() => CycleTimeEntry, { nullable: true, description: 'Cycle override as entered.' })
+  cycleTimeEntry(@Parent() row: OperationEquipment) {
+    return entry(row.cycleTimeEntryValue, row.cycleTimeEntryUnit);
+  }
+
+  @ResolveField(() => DurationEntry, { nullable: true, description: 'Retool override as entered.' })
+  retoolTimeEntry(@Parent() row: OperationEquipment) {
+    return entry(row.retoolTimeEntryValue, row.retoolTimeEntryUnit);
+  }
+
+  @ResolveField(() => Float, {
+    nullable: true,
+    description: 'Cycle time override, or null to inherit.',
+  })
+  cycleTime(
+    @Parent() row: OperationEquipment,
+    @Args('unit', {
+      type: () => CycleTimeUnit,
+      defaultValue: 'SECOND',
+      description: 'Time or rate unit to return.',
+    })
+    unit: CycleTimeUnit,
+  ) {
+    if (unit === row.cycleTimeEntryUnit) return row.cycleTimeEntryValue;
+    return row.cycleTimeS === null ? null : cycleIn(row.cycleTimeS, unit);
+  }
+
+  @ResolveField(() => Float, {
+    nullable: true,
+    description: 'Retool override, or null to inherit.',
+  })
+  retoolTime(@Parent() row: OperationEquipment, @Args('unit', durationArg) unit: DurationUnit) {
+    return row.retoolTimeS === null ? null : row.retoolTimeS / secondsPerUnit[unit];
+  }
 }
 
 @Resolver(() => RoutingOperation)
@@ -35,16 +87,7 @@ export class RoutingOperationFieldResolver {
     unit: keyof typeof CycleTimeUnit,
   ) {
     if (unit === row.cycleTimeEntryUnit) return row.cycleTimeEntryValue;
-    switch (unit) {
-      case 'SECOND':
-        return row.cycleTimeS;
-      case 'MINUTE':
-        return row.cycleTimeS / 60;
-      case 'PIECES_PER_MINUTE':
-        return 60 / row.cycleTimeS;
-      case 'PIECES_PER_HOUR':
-        return 3600 / row.cycleTimeS;
-    }
+    return cycleIn(row.cycleTimeS, unit);
   }
 
   @ResolveField(() => DurationEntry, {

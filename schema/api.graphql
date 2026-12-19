@@ -243,6 +243,35 @@ type Company {
   plants: [Plant!]!
 }
 
+"""The input of coreAddOperationEquipment."""
+input CoreAddOperationEquipmentInput {
+  """Override the cycle time or production rate."""
+  cycleTime: CycleTimeInput
+
+  """Override cycles per piece as decimal text."""
+  cyclesPerPiece: String
+
+  """Active machine at this plant."""
+  equipmentId: ID!
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Choose this machine by default at this plant."""
+  isDefault: Boolean
+
+  """Override pieces per cycle as decimal text."""
+  piecesPerCycle: String
+
+  """Override retool time."""
+  retoolTime: DurationInput
+
+  """Operation of an assigned article."""
+  routingOperationId: ID!
+}
+
 """The input of coreArchiveArticleGroup."""
 input CoreArchiveArticleGroupInput {
   """
@@ -1489,6 +1518,14 @@ The writes of the NorthMES API. Each mutation sends one command, which checks it
 """
 type Mutation {
   """
+  Allow a machine at this plant to run an operation. Needs core.routing:assignEquipment.
+  """
+  coreAddOperationEquipment(
+    """The input of the command core.addOperationEquipment."""
+    input: CoreAddOperationEquipmentInput!
+  ): OperationEquipment!
+
+  """
   Archives an article: lists hide it, it keeps its code, and it cannot be changed until it is restored. Needs core.article:archive.
   """
   coreArchiveArticle(
@@ -1759,6 +1796,90 @@ type Mutation {
     """The input of the command planning.saveSettings."""
     input: PlanningSaveSettingsInput!
   ): PlanningSettings!
+}
+
+"""
+A machine allowed to run an operation. Null overrides inherit the operation rates.
+"""
+type OperationEquipment {
+  """Cycle time override, or null to inherit."""
+  cycleTime(
+    """Time or rate unit to return."""
+    unit: CycleTimeUnit! = SECOND
+  ): Float
+
+  """Cycle override as entered."""
+  cycleTimeEntry: CycleTimeEntry
+
+  """Cycles per piece override."""
+  cyclesPerPiece: String
+
+  """Local machine id."""
+  equipmentId: ID!
+
+  """Assignment id."""
+  id: ID!
+
+  """Default machine at this plant."""
+  isDefault: Boolean!
+
+  """Pieces per cycle override."""
+  piecesPerCycle: String
+
+  """Retool override, or null to inherit."""
+  retoolTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float
+
+  """Retool override as entered."""
+  retoolTimeEntry: DurationEntry
+
+  """Shared operation id."""
+  routingOperationId: ID!
+
+  """Assignment version."""
+  version: Int!
+}
+
+"""
+One page of the OperationEquipment list, with keyset paging over opaque cursors.
+"""
+type OperationEquipmentConnection {
+  """The items of the page in the list's order."""
+  edges: [OperationEquipmentEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One OperationEquipment of a page, with its cursor."""
+type OperationEquipmentEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The OperationEquipment."""
+  node: OperationEquipment!
+}
+
+"""One entry of the OperationEquipment list's orderBy."""
+input OperationEquipmentOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: OperationEquipmentSortField!
+}
+
+"""The fields the OperationEquipment list sorts by."""
+enum OperationEquipmentSortField {
+  """Sorts by code."""
+  CODE
 }
 
 """
@@ -2267,6 +2388,42 @@ type Query {
     """
     companyId: ID
   ): [IntegrationToken!]!
+
+  """
+  Active machines allowed for this operation at this plant. Needs core.routing:read and core.equipment:read.
+  """
+  coreOperationEquipment(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OperationEquipmentOrderBy!]
+
+    """The operation to run."""
+    routingOperationId: ID!
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): OperationEquipmentConnection!
 
   """
   Every permission of the catalog, installed or not, grouped by module, core first, and by resource. Needs core.role:read.

@@ -32,6 +32,14 @@ Send-ahead quantities use the article's stock unit. An edit or import that chang
 
 `coreUpdateRoutingOperation` takes the operation `id`, `expectedVersion` and `cycleTime`. It keeps omitted values. Set `clearOeeTarget` to `true` to remove a target. Both mutations require `core.routing:manage` at the company because the change affects every plant that uses the article.
 
+## Machines for an operation
+
+`coreOperationEquipment(routingOperationId: ID!)` lists active machines at the current plant in machine code order. It needs `core.routing:read` and `core.equipment:read`. A null rate means the machine inherits that value from the operation.
+
+`coreAddOperationEquipment` also requires `core.routing:assignEquipment`. Supply a new `id`, `routingOperationId` and `equipmentId`. Set `isDefault` on at most one machine per operation at each plant. Supply `cycleTime`, `retoolTime`, `piecesPerCycle` or `cyclesPerPiece` only when the machine needs a different value. A zero retool time overrides the shared setup time.
+
+Archiving a machine hides its assignments. If you add a new default while the previous default is archived, restoring the old machine brings back its rate overrides but leaves the new machine as default. Without a replacement, restoring the machine also restores its default status.
+
 ## Endpoint
 
 Queries and mutations go to `/graphql` on your NorthMES host, as an HTTP `POST` with a JSON body; subscriptions use a WebSocket at the same path. A request from the web app looks like this:

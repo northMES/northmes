@@ -72,6 +72,7 @@ Each entry point, the conduit it sits on and the credential it accepts. A surfac
 |---|---|---|---|
 | Web app: the shell and its static files | built | C1 | none to load; a strict CSP |
 | GraphQL over HTTP, `/graphql` | built | C1 | a five-minute EdDSA JWT as a bearer token (ADR 0070) |
+| Machines for a routing operation | built | C1 | Routing and equipment read permissions limit access to the plant's machines. `core.routing:assignEquipment`, plant-scoped keys and row-level security prevent a plant from assigning a sibling plant's machine. |
 | Planning rules, `planningSettings` and `planningSaveSettings` | built | C1 | the web JWT and `planning.settings:manage` at the plant, also at its company for company writes. The server derives both scopes to prevent cross-company writes. Row-level security limits the append-only change history. A trigger checks dependent plants of the same company under the revision lock and returns no plant names or settings. |
 | Routing operations over GraphQL | built | C1 | Plant assignment and `core.routing:read` limit reads. Company `core.routing:manage` prevents a plant administrator changing rates for other plants. Version checks prevent lost edits. |
 | REST: Better Auth at `/api/auth/*` and `/api/account/password` | built | C1 | the session token (bearer) for auth, the JWT for the rest, and a NorthMES web origin on every POST to auth and password; integration tokens only on the public routes of the next row (ADR 0073) |
