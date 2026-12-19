@@ -106,7 +106,7 @@ function Register({ plant, preview }: RoutingPageSearch & { plant: string }) {
     state = { status: 'error', title: 'Could not load routings', error, onRetry: retry };
   } else if (snapshot === undefined) {
     state = { status: 'loading' };
-  } else if (rows.length === 0) {
+  } else if (rows.length === 0 && history.length === 0) {
     state = {
       status: 'empty',
       icon: Route,

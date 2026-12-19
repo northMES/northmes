@@ -124,7 +124,51 @@ describe('#68 persisted plant routings', () => {
     await screen.findByRole('heading', { name: 'No routings yet' });
     expect(screen.queryByText('Bracket L')).toBeNull();
   });
-  it('#68 pages the register and opens persisted rates with a zero machine override', async () => {
+  it('#68 lets the planner return when the remaining routings disappear between pages', async () => {
+    const first = {
+      request: { query: CoreRoutings },
+      result: {
+        data: {
+          coreRoutings: {
+            edges: [{ node: row }],
+            pageInfo: { hasNextPage: true, endCursor: 'next' },
+          },
+        },
+      },
+    };
+    renderCoreAt(
+      routings,
+      [
+        first,
+        {
+          request: { query: CoreRoutings, variables: { after: 'next' } },
+          result: { data: { coreRoutings: { edges: [], pageInfo } } },
+        },
+        { request: first.request, result: register.result },
+      ],
+      { routingsSource: null },
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+    await screen.findByText(/0 routings on this page/);
+    expect(screen.queryByText('No routings yet')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    await screen.findByRole('link', { name: 'BOARD' });
+  });
+  it('#68 follows separate operation and machine cursors to a zero override on the second operation', async () => {
+    const saw = operations.result.data.coreRoutingOperations.edges[0]?.node;
+    if (!saw) throw new Error('Missing saw operation');
+    const machine = {
+      id: 'local',
+      routingOperationId: 'saw',
+      machineCode: 'S1',
+      machineName: 'Saw 1',
+      isDefault: true,
+      cycleTime: null,
+      cycleTimeEntry: null,
+      retoolTimeEntry: { value: 0, unit: 'SECOND' },
+      piecesPerCycle: null,
+      cyclesPerPiece: '2',
+    };
     renderCoreAt(
       routings,
       [
@@ -141,7 +185,35 @@ describe('#68 persisted plant routings', () => {
         },
         { request: { query: CoreRoutings, variables: { after: 'next' } }, result: register.result },
         register,
-        operations,
+        {
+          request: operations.request,
+          result: {
+            data: {
+              coreRoutingOperations: {
+                edges: [
+                  {
+                    node: {
+                      ...saw,
+                      id: 'prep',
+                      operationNumber: 5,
+                      name: 'Prepare',
+                      cycleTime: 15,
+                      cycleTimeEntry: { value: 15, unit: 'SECOND' },
+                    },
+                  },
+                ],
+                pageInfo: { hasNextPage: true, endCursor: 'more-operations' },
+              },
+            },
+          },
+        },
+        {
+          request: {
+            query: CoreRoutingOperations,
+            variables: { articleId, after: 'more-operations' },
+          },
+          result: operations.result,
+        },
         {
           request: equipment,
           result: {
@@ -150,19 +222,28 @@ describe('#68 persisted plant routings', () => {
                 edges: [
                   {
                     node: {
-                      id: 'local',
-                      routingOperationId: 'saw',
-                      machineCode: 'S1',
-                      machineName: 'Saw 1',
-                      isDefault: true,
-                      cycleTime: null,
-                      cycleTimeEntry: null,
-                      retoolTimeEntry: { value: 0, unit: 'SECOND' },
-                      piecesPerCycle: null,
-                      cyclesPerPiece: '2',
+                      ...machine,
+                      id: 'first',
+                      routingOperationId: 'prep',
+                      machineCode: 'P1',
+                      machineName: 'Press',
                     },
                   },
                 ],
+                pageInfo: { hasNextPage: true, endCursor: 'more-machines' },
+              },
+            },
+          },
+        },
+        {
+          request: {
+            query: CoreRoutingEquipment,
+            variables: { articleId, after: 'more-machines' },
+          },
+          result: {
+            data: {
+              coreRoutingEquipment: {
+                edges: [{ node: machine }],
                 pageInfo,
               },
             },
@@ -175,8 +256,12 @@ describe('#68 persisted plant routings', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'BOARD' }));
     await screen.findByRole('heading', { name: 'Operation 10 Saw' });
     expect(screen.getByText('30 s (entered as 2 pcs/min)')).toBeTruthy();
-    expect(screen.getAllByText('Not set')).toHaveLength(3);
-    expect(bodyRows(screen.getByRole('table'))).toEqual([
+    expect(screen.getByRole('heading', { name: 'Operation 5 Prepare' })).toBeTruthy();
+    expect(screen.getByText('P1 Press')).toBeTruthy();
+    expect(screen.getAllByText('Not set')).toHaveLength(6);
+    const table = screen.getByText('S1 Saw 1').closest('table');
+    if (!table) throw new Error('Missing saw assignment table');
+    expect(bodyRows(table)).toEqual([
       ['S1 Saw 1', 'Yes', 'Inherited: 30 s (entered as 2 pcs/min)', '0 s', 'Inherited: 3', '2'],
     ]);
     expect(screen.queryByText(/ERP/)).toBeNull();

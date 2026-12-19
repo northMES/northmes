@@ -53,6 +53,18 @@ describe('company routing operations', () => {
     return { ...place, input };
   }
 
+  it('#68 refuses register and exact lookup to an article reader without routing access', async () => {
+    const { readerA } = await givenMasterDataPlace(app, db.ownerUrl, 'core.article:read');
+    const query = `query ($number: String) {
+      coreRoutings(articleNumber: $number) { edges { node { operationCount } } }
+    }`;
+    for (const variables of [{}, { number: 'BOARD' }]) {
+      expect(await readerA.send(query, variables)).toMatchObject({
+        errors: [{ extensions: { code: 'FORBIDDEN' } }],
+      });
+    }
+  });
+
   it('#68 pages assigned routings and counts operations without reading each article separately', async () => {
     const { companyAdmin, plantAdminB, readerA, plantA, input } = await setup();
     const page = `query ($after:String,$first:Int,$number:String) {
