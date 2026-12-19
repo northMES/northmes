@@ -44,6 +44,7 @@ export const equipment = defineMasterData({
       .optional(),
   }),
   output: {
+    calendarId: z.uuid().nullable().describe('Calendar override, or null for the plant default.'),
     groupId: z.uuid().describe("The id of the machine's equipment group."),
     isPlannable: z.boolean().describe('True when planners plan job orders on the machine.'),
     isOee: z.boolean().describe("True when the machine's OEE is measured."),

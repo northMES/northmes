@@ -229,6 +229,59 @@ enum ArticleSortField {
   UPDATED_AT
 }
 
+"""A working-time calendar of the request plant."""
+type Calendar {
+  """The calendar id."""
+  id: ID!
+
+  """Machines without an override use this calendar."""
+  isDefault: Boolean!
+
+  """The calendar name."""
+  name: String!
+
+  """Local production day start, HH:mm."""
+  productionDayStart: String!
+
+  """The plant revision after the last calendar change."""
+  revision: Int!
+
+  """The plant IANA time zone."""
+  timeZone: String!
+
+  """Versions in effective date order."""
+  versions: [CalendarVersion!]!
+}
+
+"""A shift pattern in effect from a local date until the next version."""
+type CalendarVersion {
+  """The calendar this version belongs to."""
+  calendarId: ID!
+
+  """Monday of the first week, YYYY-MM-DD."""
+  cycleAnchor: String!
+
+  """First shift start date, YYYY-MM-DD."""
+  effectiveFrom: String!
+
+  """True once the local effective date has arrived."""
+  frozen: Boolean!
+
+  """The version id."""
+  id: ID!
+
+  """Send this as expectedVersion when editing."""
+  version: Int!
+
+  """anchored or isoParity."""
+  weekRule: String!
+
+  """
+  JSON weeks of shifts and breaks, in the same format as the create input.
+  """
+  weeksJson: String!
+}
+
 """The business that uses NorthMES and owns its plants and master data."""
 type Company {
   """The company's id, the id of its node in the scope tree."""
@@ -395,6 +448,40 @@ input CoreCreateArticleInput {
 
   """The translations of the name; an empty list removes them."""
   translations: [TranslationInput!]
+}
+
+"""The input of coreCreateCalendarVersion."""
+input CoreCreateCalendarVersionInput {
+  """Existing calendar. Omit for the default or to create a named calendar."""
+  calendarId: String
+
+  """Name for a new calendar. The first is the plant default."""
+  calendarName: String
+
+  """Confirm a start on a day other than Monday."""
+  confirmed: Boolean
+
+  """First local shift start date, YYYY-MM-DD."""
+  effectiveFrom: String!
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Local production day start, HH:mm, required on first setup."""
+  productionDayStart: String
+
+  """IANA time zone, required on first setup."""
+  timeZone: String
+
+  """anchored by default. isoParity requires two weeks, odd then even."""
+  weekRule: String
+
+  """
+  JSON array of weeks. Each week lists shifts with isoWeekday (1 to 7), start, end, optional label and breaks with start and end. Times are HH:mm.
+  """
+  weeksJson: String!
 }
 
 """The input of coreCreateEquipmentGroup."""
@@ -725,6 +812,20 @@ input CoreSetArticlePlantsInput {
   plants: [String!]!
 }
 
+"""The input of coreSetEquipmentCalendar."""
+input CoreSetEquipmentCalendarInput {
+  """Calendar of this plant. Omit to use the plant default."""
+  calendarId: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
 """The input of coreUnblockUser."""
 input CoreUnblockUserInput {
   """
@@ -794,6 +895,31 @@ input CoreUpdateArticleInput {
 
   """The translations of the name; an empty list removes them."""
   translations: [TranslationInput!]
+}
+
+"""The input of coreUpdateCalendarVersion."""
+input CoreUpdateCalendarVersionInput {
+  """Confirm a start on a day other than Monday."""
+  confirmed: Boolean
+
+  """First local shift start date, YYYY-MM-DD."""
+  effectiveFrom: String!
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """anchored by default. isoParity requires two weeks, odd then even."""
+  weekRule: String
+
+  """
+  JSON array of weeks. Each week lists shifts with isoWeekday (1 to 7), start, end, optional label and breaks with start and end. Times are HH:mm.
+  """
+  weeksJson: String!
 }
 
 """The input of coreUpdateEquipmentGroup."""
@@ -1268,6 +1394,9 @@ type Equipment {
   """
   archivedAt: DateTime
 
+  """Calendar override, or null for the plant default."""
+  calendarId: ID
+
   """The code, unique among the machines of the plant."""
   code: String!
 
@@ -1305,6 +1434,18 @@ type Equipment {
   """
   Grows by one with every change to the machine; an update sends it as expectedVersion.
   """
+  version: Int!
+}
+
+"""The calendar choice of a machine."""
+type EquipmentCalendar {
+  """Calendar override, or null for the plant default."""
+  calendarId: ID
+
+  """Machine id."""
+  id: ID!
+
+  """Machine version after the change."""
   version: Int!
 }
 
@@ -1552,6 +1693,12 @@ type Mutation {
     input: CoreCreateArticleGroupInput!
   ): ArticleGroup!
 
+  """Add a calendar version at this plant. Needs core.calendar:manage."""
+  coreCreateCalendarVersion(
+    """The input of the command core.createCalendarVersion."""
+    input: CoreCreateCalendarVersionInput!
+  ): CalendarVersion!
+
   """
   Creates a machine at the request's plant. Needs core.equipment:create there; a code that another machine the scope sees uses is refused with core.code_taken.
   """
@@ -1681,6 +1828,14 @@ type Mutation {
   ): Article!
 
   """
+  Set or clear a machine calendar override. Needs core.equipment:update at its plant.
+  """
+  coreSetEquipmentCalendar(
+    """The input of the command core.setEquipmentCalendar."""
+    input: CoreSetEquipmentCalendarInput!
+  ): EquipmentCalendar!
+
+  """
   Unblocks a blocked user of the company, who can sign in again. Needs core.user:block at every company the user belongs to.
   """
   coreUnblockUser(
@@ -1703,6 +1858,14 @@ type Mutation {
     """The input of the command core.updateArticleGroup."""
     input: CoreUpdateArticleGroupInput!
   ): ArticleGroup!
+
+  """
+  Replace a future calendar version at this plant. Needs core.calendar:manage.
+  """
+  coreUpdateCalendarVersion(
+    """The input of the command core.updateCalendarVersion."""
+    input: CoreUpdateCalendarVersionInput!
+  ): CalendarVersion!
 
   """
   Changes a machine: its code, its name and the other fields the input sends. Needs core.equipment:update where it sits; an archived machine is refused with core.archived.
@@ -2132,6 +2295,11 @@ type Query {
     """Only the articles assigned to no plant and not to All plants."""
     unassigned: Boolean
   ): ArticleConnection!
+
+  """
+  Calendars of the current plant, default first, then by name. Needs core.calendar:read.
+  """
+  coreCalendars: [Calendar!]!
 
   """
   The companies where the signed-in user holds a role, sorted by name, each with the plants the user may open. The answer is the same with or without x-northmes-plant.

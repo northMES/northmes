@@ -24,6 +24,11 @@ export class Equipment {
   translations!: Translation[];
   @Field(() => ID, { description: "The id of the machine's equipment group." })
   groupId!: string;
+  @Field(() => ID, {
+    nullable: true,
+    description: 'Calendar override, or null for the plant default.',
+  })
+  calendarId!: string | null;
   @Field(() => Boolean, { description: 'True when planners plan job orders on the machine.' })
   isPlannable!: boolean;
   @Field(() => Boolean, { description: "True when the machine's OEE is measured." })
