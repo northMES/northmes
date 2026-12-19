@@ -2098,7 +2098,9 @@ type Query {
     unassigned: Boolean
   ): ArticleConnection!
 
-  """Calendars of the current plant, default first, then by name."""
+  """
+  Calendars of the current plant, default first, then by name. Needs core.calendar:read.
+  """
   coreCalendars: [Calendar!]!
 
   """

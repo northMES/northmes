@@ -9,7 +9,6 @@ import {
 } from '@northmes/core-contracts';
 import { DomainError } from '@northmes/sdk/errors';
 import { sql } from 'kysely';
-import { Temporal } from 'temporal-polyfill';
 import type { z } from 'zod';
 import { readCalendars } from '../calendar.service.ts';
 import type { CoreContext } from './context.ts';

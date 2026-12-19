@@ -77,6 +77,18 @@ describe('E06-S09 calendar versions', () => {
     expect((await client.send(query)).data).toEqual({ coreCalendars: [] });
   });
 
+  it('keeps shift patterns private from unrelated users at the same plant', async () => {
+    const { plant, slug, url, client } = await place();
+    expect(
+      (await client.send(create, { input: { ...setup, id: randomUUID() } })).errors,
+    ).toBeUndefined();
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['core.equipment:read'] },
+    ]);
+    const reader = gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } });
+    expect((await reader.send(query)).errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
   it('uses the plant default unless the machine names another calendar of the same plant', async () => {
     const { client } = await place();
     const other = await place();
@@ -149,6 +161,8 @@ describe('E06-S09 calendar versions', () => {
       reason: 'Check freeze triggers',
     } as const;
     for (const statement of [
+      `insert into core.calendar_version (scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+       select scope_id,calendar_id,effective_from-1,cycle_weeks,week_rule from core.calendar_version where id=$1`,
       'update core.calendar_version set effective_from = current_date + 365 where id = $1',
       'delete from core.calendar_shift where version_id = $1',
       "update core.calendar_break set start_time = time '00:01' where version_id = $1",
@@ -176,6 +190,38 @@ describe('E06-S09 calendar versions', () => {
       ],
     });
     expect((await (await place()).client.send(query)).data).toEqual({ coreCalendars: [] });
+  });
+
+  it('keeps the Saturday night shift and its midnight break on the old version when Sunday changes', async () => {
+    const { client } = await place();
+    const saturday = JSON.stringify([[shift]]);
+    const sunday = JSON.stringify([[{ isoWeekday: 7, start: '08:00', end: '16:00', breaks: [] }]]);
+    expect(
+      (
+        await client.send(create, {
+          input: { ...setup, id: randomUUID(), effectiveFrom: '2026-10-26', weeksJson: saturday },
+        })
+      ).errors,
+    ).toBeUndefined();
+    expect(
+      (
+        await client.send(create, {
+          input: { ...pattern, id: randomUUID(), effectiveFrom: '2026-11-01', weeksJson: sunday },
+        })
+      ).errors,
+    ).toBeUndefined();
+    expect(
+      (await client.send('{coreCalendars {versions {effectiveFrom cycleAnchor weeksJson}}}')).data,
+    ).toEqual({
+      coreCalendars: [
+        {
+          versions: [
+            { effectiveFrom: '2026-10-26', cycleAnchor: '2026-10-26', weeksJson: saturday },
+            { effectiveFrom: '2026-11-01', cycleAnchor: '2026-10-26', weeksJson: sunday },
+          ],
+        },
+      ],
+    });
   });
 
   it('TC13 confirms Thursday and Sunday, accepts Monday and replaces a future pattern once', async () => {

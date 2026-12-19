@@ -10,7 +10,8 @@ export class CalendarQueryResolver {
   constructor(@Inject(CalendarService) private readonly calendars: CalendarService) {}
 
   @Query(() => [Calendar], {
-    description: 'Calendars of the current plant, default first, then by name.',
+    description:
+      'Calendars of the current plant, default first, then by name. Needs core.calendar:read.',
   })
   coreCalendars() {
     return this.calendars.list();

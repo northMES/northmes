@@ -5,6 +5,7 @@ import type { CalendarShift } from '@northmes/core-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { sql, type Transaction } from 'kysely';
 import type { CoreDatabase } from '../infrastructure/database.ts';
+import { forbidden, requestScope } from './access/request-scope.ts';
 
 type Week = CalendarShift[];
 export type CalendarVersionRecord = {
@@ -131,6 +132,8 @@ export class CalendarService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
 
   list(): Promise<CalendarRecord[]> {
+    const { plantId } = requestScope('core.calendar:read');
+    if (!plantId) throw forbidden('Choose a plant to read calendars.');
     return this.db.transaction((tx) => readCalendars(tx));
   }
 }

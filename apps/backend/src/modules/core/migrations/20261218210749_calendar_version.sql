@@ -47,6 +47,21 @@ $$;
 
 create function core.guard_calendar_version() returns trigger language plpgsql as $$
 begin
+  if tg_op = 'INSERT' then
+    -- Serialize concurrent first versions. Only the initial active pattern can start in the past.
+    perform 1 from core.calendar where id = new.calendar_id and scope_id = new.scope_id for update;
+    if not found or core.calendar_frozen(new.scope_id, new.effective_from) is null then
+      raise exception 'Calendar is unavailable';
+    end if;
+    if core.calendar_frozen(new.scope_id, new.effective_from) and exists (
+      select 1 from core.calendar_version
+      where calendar_id = new.calendar_id and core.calendar_frozen(scope_id, effective_from)
+    ) then
+      raise exception 'Calendar version is frozen';
+    end if;
+    new.created_xid := pg_current_xact_id();
+    return new;
+  end if;
   if core.calendar_frozen(old.scope_id, old.effective_from) is not false then
     raise exception 'Calendar version is frozen';
   end if;
@@ -59,5 +74,5 @@ begin
   return new;
 end;
 $$;
-create trigger guard_calendar_version before update or delete on core.calendar_version
+create trigger guard_calendar_version before insert or update or delete on core.calendar_version
   for each row execute function core.guard_calendar_version();
