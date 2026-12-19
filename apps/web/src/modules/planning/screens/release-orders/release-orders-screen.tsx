@@ -6,7 +6,7 @@ import { DataTable, type DataTableColumn } from '../../../../ui/components/data-
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { StatusBadge, type StatusTone } from '../../../../ui/components/status-badge/index.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
-import { type BoardOrder, PlanningBoard } from './board.graphql.ts';
+import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
 import { OrderDeadline } from './order-deadline.tsx';
 import { ReleaseOrderButton } from './release-order-button.tsx';
 
@@ -45,7 +45,12 @@ function OrderArticle({ article }: { readonly article: BoardOrder['article'] }) 
   );
 }
 
-function columns(permissions: readonly string[]): readonly DataTableColumn<BoardOrder>[] {
+function columns(data: PlanningBoardQuery | undefined): readonly DataTableColumn<BoardOrder>[] {
+  const permissions = data?.coreViewer.plantPermissions ?? [];
+  const rule = data?.planningDeadlineRule;
+  const inherited = rule
+    ? `${rule.value === 'startOfDay' ? 'Start of day, 00:00' : 'End of shift'} (${rule.source})`
+    : 'Deadline rule unavailable';
   return [
     {
       id: 'order',
@@ -65,6 +70,7 @@ function columns(permissions: readonly string[]): readonly DataTableColumn<Board
       cell: (order) => (
         <OrderDeadline
           order={order}
+          inherited={inherited}
           editable={permissions.includes('planning.productionOrder:update')}
         />
       ),
@@ -114,7 +120,7 @@ export function ReleaseOrdersScreen() {
     <PageFrame title="Release orders" state={state}>
       <DataTable
         label="Production orders"
-        columns={columns(data?.coreViewer.plantPermissions ?? [])}
+        columns={columns(data)}
         rows={orders ?? []}
         getRowId={(order) => order.id}
         loading={orders === undefined}

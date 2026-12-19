@@ -19,6 +19,7 @@ if (false) {
   gql`
     query PlanningBoard {
       coreViewer { plantPermissions }
+      planningDeadlineRule { value source }
       planningProductionOrders {
         id
         number

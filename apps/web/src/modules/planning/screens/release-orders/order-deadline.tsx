@@ -19,9 +19,11 @@ import { PlanningSetProductionOrderDeadline } from './set-deadline.graphql.ts';
 
 export function OrderDeadline({
   order,
+  inherited,
   editable,
 }: {
   readonly order: BoardOrder;
+  readonly inherited: string;
   readonly editable: boolean;
 }) {
   const [editing, setEditing] = useState<BoardOrder | null>(null);
@@ -30,7 +32,7 @@ export function OrderDeadline({
   const value =
     order.deadlineDate === null
       ? 'No deadline'
-      : `${order.deadlineDate} ${order.deadlineTime ?? '(plant rule)'}`;
+      : `${order.deadlineDate} ${order.deadlineTime ?? inherited}`;
 
   async function submit(fields: FormData | null) {
     if (!editing || loading) return;
@@ -80,8 +82,8 @@ export function OrderDeadline({
             <DialogHeader>
               <DialogTitle>Deadline for order {order.number}</DialogTitle>
               <DialogDescription>
-                Use plant time. Leave the time blank to follow the plant rule. Enter 00:00 for
-                midnight.
+                Use plant time. Leave the time blank to follow this rule: {inherited}. Enter 00:00
+                to keep midnight even if the rule changes.
               </DialogDescription>
             </DialogHeader>
             {editing && (

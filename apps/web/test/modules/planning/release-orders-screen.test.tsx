@@ -46,6 +46,11 @@ function boardQuery(...orders: ReturnType<typeof order>[]): MockLink.MockedRespo
           __typename: 'Viewer',
           plantPermissions: ['planning.productionOrder:release'],
         },
+        planningDeadlineRule: {
+          __typename: 'PlanningDeadlineRule',
+          value: 'endOfShift',
+          source: 'company',
+        },
         planningProductionOrders: orders,
       },
     },
@@ -93,6 +98,15 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it('E07-S01 shows an inherited shift end without guessing a time or allowing edits', async () => {
+    renderBoard([
+      boardQuery({ ...order('7104', '40', 'planned', bracket), deadlineDate: '2028-02-29' }),
+    ]);
+    const row = await rowOf('7104');
+    expect(cellOf(row, 'Deadline').textContent).toBe('2028-02-29 End of shift (company)');
+    expect(within(row).queryByRole('button', { name: /Edit deadline/ })).toBeNull();
+  });
+
   it('lets a planner replace a date-only deadline with midnight on the version they opened', async () => {
     const user = userEvent.setup();
     const original = { ...order('7103', '40', 'planned', bracket, 7), deadlineDate: '2028-02-29' };
@@ -104,6 +118,11 @@ describe('ReleaseOrdersScreen', () => {
             coreViewer: {
               __typename: 'Viewer',
               plantPermissions: ['planning.productionOrder:update'],
+            },
+            planningDeadlineRule: {
+              __typename: 'PlanningDeadlineRule',
+              value: 'startOfDay',
+              source: 'default',
             },
             planningProductionOrders: [original],
           },
@@ -129,9 +148,12 @@ describe('ReleaseOrdersScreen', () => {
       },
     ]);
     const row = await rowOf('7103');
-    expect(cellOf(row, 'Deadline').textContent).toContain('2028-02-29 (plant rule)');
+    expect(cellOf(row, 'Deadline').textContent).toContain(
+      '2028-02-29 Start of day, 00:00 (default)',
+    );
     expect(within(row).queryByRole('button', { name: 'Release order 7103' })).toBeNull();
     await user.click(within(row).getByRole('button', { name: 'Edit deadline for order 7103' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Start of day, 00:00 (default)');
     await user.type(screen.getByLabelText(/Deadline time/), '00:00');
     await user.click(screen.getByRole('button', { name: 'Save deadline' }));
     expect(await within(row).findByText('2028-02-29 00:00')).toBeTruthy();
