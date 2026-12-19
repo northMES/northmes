@@ -104,11 +104,23 @@ test.describe('the board fields page', () => {
     const fits = await treegrid.locator('[data-block="jo-1001-10"]').evaluate((block) => {
       const label = block.querySelector('[data-block-line="1"]') as HTMLElement;
       const field = block.querySelector('[data-block-trailing]') as HTMLElement;
-      const original = label.textContent;
-      label.textContent = `${original} ${'Long article name '.repeat(20)}`;
+      const original = [...label.childNodes];
+      const originalField = field.textContent;
+      const style = (block as HTMLElement).style;
+      const originalWidth = style.width;
+      style.width = '120px';
+      field.textContent = 'Awaiting ERP synchronization';
+      const number = label.querySelector('span') as HTMLElement;
+      const readable =
+        number.getBoundingClientRect().right <= label.getBoundingClientRect().right &&
+        label.clientWidth > 0 &&
+        field.scrollWidth > field.clientWidth;
+      field.textContent = originalField;
+      style.width = originalWidth;
+      label.append('Long article name '.repeat(20));
       const inside = field.getBoundingClientRect().right <= block.getBoundingClientRect().right;
-      label.textContent = original;
-      return inside;
+      label.replaceChildren(...original);
+      return inside && readable;
     });
     expect(fits).toBe(true);
     await treegrid.locator('[data-block="jo-1001-10"]').hover();

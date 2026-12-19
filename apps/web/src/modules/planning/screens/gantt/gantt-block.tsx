@@ -383,7 +383,10 @@ export function GanttBlock({
             <span
               aria-hidden
               data-setup
-              className="pointer-events-none absolute inset-y-0 left-0 bg-setup-overlay"
+              className={cn(
+                'pointer-events-none absolute inset-y-0 left-0',
+                finished ? 'bg-background' : 'bg-setup-overlay',
+              )}
               style={{ width: `${setupWidth}px` }}
             />
           )}
@@ -437,7 +440,7 @@ export function GanttBlock({
           {!outside && (
             <span
               data-block-text
-              className="relative z-[2] flex min-w-0 items-center gap-1 truncate font-medium"
+              className="relative z-[2] flex min-w-[min(100%,9ch)] items-center gap-1 truncate font-medium"
               style={{ background: color }}
             >
               {finished && (
@@ -465,11 +468,11 @@ export function GanttBlock({
               {lines.trailing.length > 0 && (
                 <span
                   data-block-text
-                  className="relative z-[2] ms-auto flex shrink-0 gap-1.5 whitespace-nowrap"
+                  className="relative z-[2] ms-auto flex min-w-0 max-w-1/2 gap-1.5 whitespace-nowrap"
                   style={{ background: color }}
                 >
                   {lines.trailing.map((field) => (
-                    <span key={field.id} data-block-trailing className="font-semibold">
+                    <span key={field.id} data-block-trailing className="truncate font-semibold">
                       {field.text}
                     </span>
                   ))}

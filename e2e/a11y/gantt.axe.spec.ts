@@ -33,18 +33,18 @@ test.describe('the order Gantt', () => {
     const setup = gantt.locator('[data-block="jo-1001-10"] [data-setup]');
     await expect(setup).toBeVisible();
     await expect(setup).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await page.emulateMedia({ forcedColors: 'active' });
-    const late = gantt.locator('[data-row-id="po-1003"] [data-marker="lateBand"]');
-    await expect(late).toHaveCSS('border-top-style', 'solid');
-    await checkA11y('the Gantt in forced colors');
-    await page.emulateMedia({ forcedColors: 'none' });
 
     await page.getByRole('button', { name: 'Collapse order 1001' }).click();
     await expect(page.getByRole('button', { name: 'Expand order 1001' })).toBeVisible();
     await checkA11y('a collapsed order');
     await page.getByRole('button', { name: 'Expand order 1001' }).click();
+    await expect(setup).toBeVisible();
     await expect(gantt.locator('[data-link="jo-1001-10-jo-1001-20"]')).toHaveCount(1);
     await checkA11y('an expanded order with its links');
+    await page.emulateMedia({ forcedColors: 'active' });
+    const late = gantt.locator('[data-row-id="po-1003"] [data-marker="lateBand"]');
+    await expect(late).toHaveCSS('border-top-style', 'solid');
+    await checkA11y('the Gantt in forced colors');
   });
 
   test('ADR0021 the chain highlight and the Details drawer of a job order pass the WCAG 2.2 AA rules', async ({
