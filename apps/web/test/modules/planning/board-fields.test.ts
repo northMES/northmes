@@ -94,6 +94,17 @@ describe('the board fields a plant shows (plan 07, Board settings; #762)', () =>
     expect(lines.extraNames).toEqual(['pending ERP change, quantity 600 to 640 pcs']);
   });
 
+  it('names configured operation, durations and status only where the cell lacks them', () => {
+    const fields = ['operation', 'setupAndRun', 'status', 'quantity'];
+    const job = rowOf('jo-1001-10');
+    expect(blockLines(fields, job, snapshot, machineName, 'board').extraNames).toEqual([
+      'operation 10, Turn',
+      expect.stringMatching(/^setup and run .+, .+/),
+      'status Planned',
+    ]);
+    expect(blockLines(fields, job, snapshot, machineName).extraNames).toEqual([]);
+  });
+
   it('#762 names an ERP field on a block by its key, as the article and quantity need no extra words', () => {
     const lines = blockLines(
       ['erp:DRAWING_REV', 'quantity'],

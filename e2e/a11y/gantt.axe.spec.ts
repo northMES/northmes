@@ -30,6 +30,14 @@ test.describe('the order Gantt', () => {
     await expect(gantt).not.toHaveAttribute('aria-busy', 'true');
     await expect(page.getByText('Showing fixture G1.')).toBeVisible();
     await checkA11y('the populated Gantt');
+    const setup = gantt.locator('[data-block="jo-1001-10"] [data-setup]');
+    await expect(setup).toBeVisible();
+    await expect(setup).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await page.emulateMedia({ forcedColors: 'active' });
+    const late = gantt.locator('[data-row-id="po-1003"] [data-marker="lateBand"]');
+    await expect(late).toHaveCSS('border-top-style', 'solid');
+    await checkA11y('the Gantt in forced colors');
+    await page.emulateMedia({ forcedColors: 'none' });
 
     await page.getByRole('button', { name: 'Collapse order 1001' }).click();
     await expect(page.getByRole('button', { name: 'Expand order 1001' })).toBeVisible();

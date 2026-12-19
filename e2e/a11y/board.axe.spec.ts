@@ -27,6 +27,9 @@ test.describe('the planning board', () => {
     await expect(board).not.toHaveAttribute('aria-busy', 'true');
     await expect(page.getByText('Showing fixture G1.')).toBeVisible();
     await expect(board.locator('[data-job-order="1001.10"]')).toBeVisible();
+    const setup = board.locator('[data-job-order="1001.10"] [data-setup]');
+    await expect(setup).toBeVisible();
+    await expect(setup).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await checkA11y('the populated board');
 
     // A drag of 1001.10, whose operation Turn runs on CNC 1 and CNC 2, greys out Mill 1 (#944).

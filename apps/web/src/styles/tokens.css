@@ -76,6 +76,7 @@
   --status-cancelled-foreground: oklch(0.47 0.01 250);
   --late: oklch(0.955 0.022 27);
   --late-foreground: oklch(0.5 0.17 27);
+  --setup-overlay: oklch(1 0 0 / 40%);
   --lock-owner: oklch(0.955 0.004 250);
   --lock-owner-foreground: oklch(0.22 0.01 250);
   /* Order palette (20) */
@@ -190,6 +191,7 @@
     --status-cancelled-foreground: oklch(0.75 0.008 250);
     --late: oklch(0.29 0.07 25);
     --late-foreground: oklch(0.74 0.14 25);
+    --setup-overlay: oklch(1 0 0 / 40%);
     --lock-owner: oklch(0.28 0.007 250);
     --lock-owner-foreground: oklch(0.96 0.003 250);
     /* Order palette (20) */

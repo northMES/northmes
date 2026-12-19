@@ -95,6 +95,12 @@
 
   /* Forced colors drop the veil and the hatch, so a dashed system-colour edge marks the row. */
   @media (forced-colors: active) {
+    a[data-sidebar][data-active] {
+      --sidebar-primary: Canvas;
+      --sidebar-primary-foreground: LinkText;
+      text-decoration: underline;
+    }
+
     .planning-not-allowed {
       border: 2px dashed GrayText;
     }

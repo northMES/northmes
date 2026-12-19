@@ -383,6 +383,7 @@ export function blockLines(
   row: BoardFieldRow,
   snapshot: GanttSnapshot,
   machineName: MachineName,
+  view: 'gantt' | 'board' = 'gantt',
 ): BlockLines {
   const fields = shownFields(ids.slice(0, maxBlockFields), row, snapshot, machineName);
   const inline = fields.filter((field) => !field.trailing);
@@ -393,8 +394,11 @@ export function blockLines(
       .map((field) => field.text)
       .join(', '),
     trailing: fields.filter((field) => field.trailing),
-    extraNames: fields.flatMap((field) =>
-      field.accessibleText === undefined ? [] : [field.accessibleText],
-    ),
+    extraNames: fields.flatMap((field) => {
+      // Only the Gantt already names these facts at every density.
+      if (view === 'board' && ['operation', 'setupAndRun', 'status'].includes(field.id))
+        return [`${field.label.toLowerCase()} ${field.value}`];
+      return field.accessibleText === undefined ? [] : [field.accessibleText];
+    }),
   };
 }

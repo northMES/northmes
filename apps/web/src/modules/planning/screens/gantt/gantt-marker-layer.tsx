@@ -189,7 +189,7 @@ export function GanttMarkerLayer({
               <span
                 key={key}
                 {...common}
-                className="absolute bottom-2 h-0.5 bg-late-foreground"
+                className="absolute bottom-2 h-0.5 bg-late-foreground forced-colors:border-y forced-colors:border-current"
                 style={{ left: `${marker.x}px`, width: `${marker.widthPx ?? 0}px` }}
               />
             );

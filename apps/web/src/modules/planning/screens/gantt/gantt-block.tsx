@@ -367,7 +367,7 @@ export function GanttBlock({
             <span
               aria-hidden
               data-setup
-              className="pointer-events-none absolute inset-y-0 left-0 bg-white/40"
+              className="pointer-events-none absolute inset-y-0 left-0 bg-setup-overlay"
               style={{ width: `${setupWidth}px` }}
             />
           )}

@@ -255,7 +255,7 @@ export function BoardBlock({
     }
   };
   const id = `board-block-${jobOrder.id}`;
-  const lines = blockLines(boardFields.block, row, snapshot, machineNameOf);
+  const lines = blockLines(boardFields.block, row, snapshot, machineNameOf, 'board');
   const labelLeft = left + width + 6;
   const labelWidth = (labelEnd ?? scale.widthPx) - labelLeft - 6;
   const setupWidth = jobOrder.plannedSetupS > 0 ? scale.x(placement.runStartMs) - left : 0;
@@ -333,7 +333,7 @@ export function BoardBlock({
             data-setup
             className={cn(
               'pointer-events-none absolute inset-y-0 left-0',
-              finished ? 'bg-background' : 'bg-white/40',
+              finished ? 'bg-background' : 'bg-setup-overlay',
             )}
             style={{ width: `${setupWidth}px` }}
           />
