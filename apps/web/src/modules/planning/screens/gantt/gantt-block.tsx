@@ -423,9 +423,9 @@ export function GanttBlock({
               data-conflict-edge
               className="pointer-events-none absolute inset-y-0 right-0 z-[3] w-1.75"
               style={{
-                backgroundColor: color,
+                // Black on the order fill, theme foreground on a hollow. Leave the gap visible.
                 backgroundImage:
-                  'repeating-linear-gradient(135deg, currentColor 0 3px, transparent 3px 6px)',
+                  'repeating-linear-gradient(135deg, currentColor 0 2px, var(--foreground) 2px 4px, transparent 4px 8px)',
               }}
             />
           )}

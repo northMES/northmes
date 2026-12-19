@@ -318,6 +318,10 @@ describe.each(['light', 'dark'] as const)('the D1 tokens in %s', (theme) => {
     ).toEqual([]);
   });
 
+  it('keeps the second conflict stroke visible on a closed-time hollow', () => {
+    expect(ratio(theme, '--foreground', '--lane')).toBeGreaterThanOrEqual(3);
+  });
+
   it('E04-S01 every token lies inside sRGB, and each alias holds the value of its token', () => {
     const outside = [...tokens[theme]]
       .filter(([, value]) => !inGamut('rgb')(parse(value) as Color))
