@@ -241,6 +241,13 @@ export interface DashboardTabTable {
 }
 
 export interface CoreDatabase {
+  'core.routing': {
+    id: Generated<string>;
+    version: Generated<number>;
+    scope_id: string;
+    article_id: string;
+    article_edit_scope_id: string;
+  };
   'core.active_operation_equipment': CoreDatabase['core.operation_equipment'] & {
     code: string;
     name: string;
@@ -264,13 +271,6 @@ export interface CoreDatabase {
     pieces_per_cycle: string | null;
     cycles_per_piece: string | null;
     do_not_update: Generated<boolean>;
-  };
-  'core.routing': {
-    id: Generated<string>;
-    version: Generated<number>;
-    scope_id: string;
-    article_id: string;
-    article_edit_scope_id: string;
   };
   'core.routing_operation': {
     id: string;

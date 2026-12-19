@@ -35,6 +35,27 @@ export const addOperationEquipmentHandler = {
         status: HttpStatus.BAD_REQUEST,
         message: 'Choose an active machine at this plant.',
       });
+    // Keep an archived default for restore until a planner explicitly replaces it.
+    // Lock the machine against restore and preserve the old assignment's overrides.
+    if (input.isDefault) {
+      const archived = await tx
+        .selectFrom('core.operation_equipment as link')
+        .innerJoin('core.equipment as old', 'old.id', 'link.equipment_id')
+        .select('link.id')
+        .where('link.scope_id', '=', plantId)
+        .where('link.routing_operation_id', '=', operation.id)
+        .where('link.is_default', '=', true)
+        .where('old.archived_at', 'is not', null)
+        .forUpdate()
+        .executeTakeFirst();
+      if (archived)
+        await tx
+          .updateTable('core.operation_equipment')
+          .set({ is_default: false })
+          .where('id', '=', archived.id)
+          .where('scope_id', '=', plantId)
+          .execute();
+    }
     await tx
       .insertInto('core.operation_equipment')
       .values({
@@ -63,7 +84,7 @@ export const addOperationEquipmentHandler = {
       .where('equipment_id', '=', machine.id)
       .where('routing_operation_id', '=', operation.id)
       .executeTakeFirst();
-    if (!link)
+    if (!link || link.isDefault !== (input.isDefault ?? false))
       throw new ConflictException('This assignment, id or default machine already exists.');
     return link;
   },
