@@ -3,9 +3,21 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { createG1BoardFieldsStore } from '../../../src/modules/planning/board-fields-store.ts';
+import { labelStarts } from '../../../src/modules/planning/screens/board/board-cells.ts';
 import { plant, renderGanttRoute } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
+
+it('keeps narrow labels past every overlapping earlier cell, even when jobs nest', () => {
+  expect(
+    labelStarts([
+      { left: 0, width: 200 },
+      { left: 20, width: 30 },
+      { left: 60, width: 30 },
+      { left: 300, width: 30 },
+    ]),
+  ).toEqual([206, 206, 206, 336]);
+});
 
 it('BO12 #893 keeps the configured fields beside the job number and shows setup', async () => {
   const store = createG1BoardFieldsStore();

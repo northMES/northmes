@@ -389,6 +389,12 @@ test.describe('the design rules from computed style', () => {
     await expect(drawer).toBeVisible();
     // The modal drawer keeps the grid behind it out of the role query; its styles are computed still.
     const grid = page.locator('[role="treegrid"]');
+    await setTheme(grid, 'dark');
+    await expect(grid.locator('[data-block="jo-1003-10"] [data-chain-outline]')).not.toHaveCSS(
+      'filter',
+      'none',
+    );
+    await setTheme(grid, 'light');
     const outlines = await grid.evaluate((element) => {
       const outlineOf = (blockId: string, kind: string) => {
         const block = element.querySelector(`[data-block="${blockId}"]`);

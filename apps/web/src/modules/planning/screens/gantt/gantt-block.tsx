@@ -414,7 +414,7 @@ export function GanttBlock({
             <span
               aria-hidden
               data-chain-outline
-              className="pointer-events-none absolute inset-x-1.5 inset-y-1 z-[3] border border-dashed border-current"
+              className="pointer-events-none absolute inset-x-1.5 inset-y-1 z-[3] border border-dashed border-current dark:drop-shadow-[1px_1px_0_var(--foreground)]"
             />
           )}
           {conflict && (

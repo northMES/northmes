@@ -45,13 +45,15 @@ function PreviewBlock({
       style={{ width: `${width}px`, background: `var(--${color})` }}
     >
       {first !== undefined && (
-        <span className="truncate font-medium">{first === '' ? number : `${number} ${first}`}</span>
+        <span className="min-w-[min(100%,9ch)] truncate font-medium">
+          {first === '' ? number : `${number} ${first}`}
+        </span>
       )}
       {(second !== undefined || (trailing?.length ?? 0) > 0) && (
         <>
           <span className="min-w-0 flex-1 truncate">{second}</span>
           {trailing?.map((text) => (
-            <span key={text} className="shrink-0 font-semibold">
+            <span key={text} className="max-w-1/2 truncate font-semibold">
               {text}
             </span>
           ))}

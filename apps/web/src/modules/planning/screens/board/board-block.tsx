@@ -71,6 +71,7 @@ export function BoardBlock({
   left,
   width,
   labelEnd,
+  labelStart,
   snapshot,
   machine,
   focusable,
@@ -86,6 +87,7 @@ export function BoardBlock({
   readonly width: number;
   /** The next block or cluster's left edge, or the end of the lane. */
   readonly labelEnd?: number;
+  readonly labelStart?: number;
   readonly snapshot: GanttSnapshot;
   readonly machine: string;
   /** Whether the block holds the grid's one Tab stop. */
@@ -256,7 +258,7 @@ export function BoardBlock({
   };
   const id = `board-block-${jobOrder.id}`;
   const lines = blockLines(boardFields.block, row, snapshot, machineNameOf, 'board');
-  const labelLeft = left + width + 6;
+  const labelLeft = labelStart ?? left + width + 6;
   const labelWidth = (labelEnd ?? scale.widthPx) - labelLeft - 6;
   const setupWidth = jobOrder.plannedSetupS > 0 ? scale.x(placement.runStartMs) - left : 0;
   const facts = [
@@ -379,7 +381,7 @@ export function BoardBlock({
             conflict && 'pe-2',
           )}
         >
-          <span id={`${id}-number`} className="truncate font-mono font-medium">
+          <span id={`${id}-number`} className="max-w-full shrink-0 truncate font-mono font-medium">
             {jobOrder.displayNumber}
           </span>
           <span id={`${id}-article`} className="sr-only">
@@ -403,7 +405,7 @@ export function BoardBlock({
                 key={field.id}
                 aria-hidden
                 data-block-trailing
-                className="shrink-0 font-semibold"
+                className="max-w-1/2 truncate font-semibold"
               >
                 {field.text}
               </span>

@@ -23,7 +23,7 @@ import {
   timeHeaderHeightRem,
 } from '../gantt/gantt-time-area.tsx';
 import { BoardBlock } from './board-block.tsx';
-import type { BoardCellItem } from './board-cells.ts';
+import { type BoardCellItem, labelStarts } from './board-cells.ts';
 import { BoardCluster } from './board-cluster.tsx';
 import type { BoardModel } from './board-rows.ts';
 
@@ -314,6 +314,7 @@ export function BoardGrid({
       bodyRem += boardRowRem.machine;
       const code = machine.equipment.code;
       const cells = cellsOf(code);
+      const starts = labelStarts(cells);
       // A machine the moving job order may not go to is greyed out with a hatch, so the cue does
       // not rest on colour alone, and its row header says so (#944).
       const greyed = notAllowed?.machines.has(code) === true;
@@ -421,6 +422,7 @@ export function BoardGrid({
                     left={cell.left}
                     width={cell.width}
                     labelEnd={cells[index + 1]?.left ?? timeWidth}
+                    labelStart={starts[index] ?? timeWidth}
                     snapshot={snapshot}
                     machine={machine.equipment.name}
                     focusable={tabStop === focusKeys.block(cell.row.jobOrder.id)}
