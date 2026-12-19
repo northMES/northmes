@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { sql } from 'kysely';
 import { readIn, requestScope } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 
@@ -16,6 +17,8 @@ export interface ProductionOrderRecord {
   readonly articleId: string;
   /** The numeric(18,6) quantity as decimal text, such as 12.500000. */
   readonly quantity: string;
+  readonly deadlineDate: string | null;
+  readonly deadlineTime: string | null;
   readonly status: ProductionOrderStatus;
   /** Grows by one with every change to the order. */
   readonly version: number;
@@ -27,6 +30,9 @@ export const recordColumns = [
   'number',
   'article_id as articleId',
   'quantity',
+  // Keep the plant's local calendar values out of the server's time zone.
+  sql<string | null>`to_char(deadline_date, 'YYYY-MM-DD')`.as('deadlineDate'),
+  sql<string | null>`to_char(deadline_time, 'HH24:MI')`.as('deadlineTime'),
   'status',
   'version',
 ] as const;

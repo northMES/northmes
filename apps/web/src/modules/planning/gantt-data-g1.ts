@@ -445,6 +445,33 @@ export function g1Snapshot(
   return { ...base, analysis: analyzeGantt(base, range) };
 }
 
+/** Pilot row volume (plan 18): repeat G1's first three operations with distinct identities. */
+export function pilotSource(): GanttDataSource {
+  const [first, second] = g1.productionOrders;
+  if (!first || !second) throw new Error('Pilot preview needs two G1 orders');
+  const operations = [...first.operations, ...second.operations];
+  const jobs = [...first.jobOrders, ...second.jobOrders];
+  const productionOrders = Array.from({ length: 500 }, (_, index) => {
+    const number = String(2000 + index);
+    return {
+      ...first,
+      number,
+      operations: operations.map((operation, i) => ({
+        ...operation,
+        sequence: (i + 1) * 10,
+        displayNumber: `${number}.${(i + 1) * 10}`,
+      })),
+      jobOrders: jobs.map((job, i) => ({
+        ...job,
+        id: `jo-${number}-${(i + 1) * 10}`,
+        productionOrderOperation: `${number}.${(i + 1) * 10}`,
+      })),
+    };
+  });
+  const snapshot = g1Snapshot({ ...g1, productionOrders });
+  return snapshotSource(async () => snapshot);
+}
+
 /** The snapshot a mock load answers for its page state, or the page state's failure. */
 async function previewedSnapshot(
   range: { readonly fromMs: number; readonly toMs: number },

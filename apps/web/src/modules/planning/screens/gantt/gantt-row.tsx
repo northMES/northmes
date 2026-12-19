@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cn } from 'cn';
-import type { KeyboardEvent } from 'react';
-import { GanttBlock } from './gantt-block.tsx';
-import { blockName } from './gantt-block-states.ts';
+import { type KeyboardEvent, useLayoutEffect, useRef } from 'react';
+import { useMoveOf } from '../../move-store.ts';
+import { blockContent, GanttBlock, GanttMovePreview } from './gantt-block.tsx';
 import { useGanttView } from './gantt-context.ts';
 import { GanttMarkerLayer, rowMarkers } from './gantt-marker-layer.tsx';
 import { rowHeightRem, rowSpan, summaryName } from './gantt-rows.ts';
@@ -24,6 +24,10 @@ export interface GanttRowProps {
   /** The tree pane's width and its columns' tracks (#943). */
   readonly pane: TreePaneLayout;
   readonly rowIndex: number;
+  /** The virtualizer counts only data rows. The accessible index includes pinned rows. */
+  readonly virtualIndex: number;
+  readonly top: number;
+  readonly measure: (node: HTMLDivElement | null) => void;
   readonly setSize: number;
   readonly posInSet: number;
   /** The row that holds the roving tabindex. */
@@ -50,6 +54,9 @@ export function GanttRowView({
   gridTemplateColumns,
   pane,
   rowIndex,
+  virtualIndex,
+  top,
+  measure,
   setSize,
   posInSet,
   focused,
@@ -81,6 +88,20 @@ export function GanttRowView({
   const summary = original.kind !== 'jobOrder';
   const heightRem = rowHeightRem[original.kind];
   const span = summary ? rowSpan(original) : undefined;
+  const placement = original.kind === 'jobOrder' ? original.jobOrder.placement : undefined;
+  const moving = useMoveOf(view.move?.store, (move) => move?.state.jobOrderId === original.id);
+  const showBlock =
+    placement !== undefined &&
+    (moving ||
+      (placement.setupStartMs < scale.range.toMs &&
+        (placement.endMs > scale.range.fromMs || placement.setupStartMs >= scale.range.fromMs)));
+  const timeCell = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const cell = timeCell.current;
+    if (showBlock && cell && document.activeElement === cell) {
+      cell.querySelector<HTMLElement>('[data-block]')?.focus({ preventScroll: true });
+    }
+  }, [showBlock]);
   const shading =
     original.kind === 'jobOrder' ? closedWindowsOf(original.jobOrder.equipment) : closedWindows;
   const onChain = chainRowIds.has(original.id);
@@ -89,6 +110,8 @@ export function GanttRowView({
   return (
     <div
       role="row"
+      ref={measure}
+      data-index={virtualIndex}
       aria-level={level}
       aria-setsize={setSize}
       aria-posinset={posInSet}
@@ -100,7 +123,7 @@ export function GanttRowView({
       data-row-id={original.id}
       data-row-kind={original.kind}
       onFocus={(event) => {
-        if (event.target === event.currentTarget) onFocus();
+        if (event.currentTarget.contains(event.target)) onFocus();
       }}
       onKeyDown={onKeyDown}
       onClick={(event) => onSelect(event.shiftKey)}
@@ -119,12 +142,13 @@ export function GanttRowView({
       className={cn(
         // As wide as its tracks: a sticky cell cannot leave its row, so a row only as wide as the
         // grid would take the tree cells with it once the scroll passes the row's width (#890).
-        'grid w-max min-w-full border-b border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        'absolute grid w-max min-w-full border-b border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         background,
         original.kind === 'run' && 'border-s-4 border-s-foreground/60',
       )}
       // Tailwind has no side variant of the border style, so the run's double start edge is inline.
       style={{
+        top,
         gridTemplateColumns,
         height: `${heightRem}rem`,
         ...(original.kind === 'run' && { borderInlineStartStyle: 'double' }),
@@ -172,33 +196,35 @@ export function GanttRowView({
         >
           <TimeCellShading windows={shading} scale={scale} nowMs={snapshot.nowMs} />
           <GanttMarkerLayer markers={markers} scale={scale} />
-          {span !== undefined && (
-            <SummaryBar span={span} scale={scale} run={original.kind === 'run'} />
-          )}
+          {span !== undefined &&
+            span.fromMs < scale.range.toMs &&
+            (span.toMs > scale.range.fromMs || span.fromMs >= scale.range.fromMs) && (
+              <SummaryBar span={span} scale={scale} run={original.kind === 'run'} />
+            )}
         </div>
       ) : (
         <div
           role="gridcell"
           className="relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          // A job order without a placement has no block, so Right lands on the cell itself,
-          // named as the block would be, with "not placed" or, while its time chunk loads, "time
-          // loading".
-          {...(original.jobOrder.placement === undefined && {
-            tabIndex: -1,
+          ref={timeCell}
+          // Keep the cell focusable while a buffer shift replaces it as the ArrowRight target.
+          tabIndex={-1}
+          {...(!showBlock && {
             'data-cell-focus': true,
-            'aria-label': blockName(original, snapshot, machineName(original.jobOrder.equipment), {
-              material: view.materialShortages?.get(original.operation.displayNumber) ?? [],
-            }),
+            'aria-label': blockContent(original, view, onChain).name,
           })}
         >
           <TimeCellShading windows={shading} scale={scale} nowMs={snapshot.nowMs} />
           <GanttMarkerLayer markers={markers} scale={scale} />
-          <GanttBlock
-            row={original}
-            selected={selected}
-            onChain={onChain}
-            onSelect={() => onSelect()}
-          />
+          {showBlock && (
+            <GanttBlock
+              row={original}
+              selected={selected}
+              onChain={onChain}
+              onSelect={() => onSelect()}
+            />
+          )}
+          <GanttMovePreview row={original} />
         </div>
       )}
     </div>

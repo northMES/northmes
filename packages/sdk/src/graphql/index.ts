@@ -4,5 +4,6 @@
 // types for module GraphQL code.
 export type { RequestContext } from './context.ts';
 export { type BatchLoad, type Loader, loaderFor } from './loader.ts';
+export { CycleTimeUnit, DurationUnit } from './measured.ts';
 export { PLANT_FREE, PlantFree } from './plant-free.ts';
 export { Translation, TranslationInput } from './translation.ts';
