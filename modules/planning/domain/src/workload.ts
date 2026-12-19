@@ -5,7 +5,7 @@
 // utilization and the overload. The browser computes it over the loaded range, the draft included;
 // the server computes the plant-wide table with the same function.
 import { Temporal } from 'temporal-polyfill';
-import type { WorkingCalendar } from './calendar/calendar.ts';
+import { shiftsOn, type WorkingCalendar } from './calendar/calendar.ts';
 import { addWork, type Windows, workBetween } from './calendar/windows.ts';
 import {
   availabilityOn,
@@ -161,8 +161,7 @@ export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: nu
     Temporal.PlainDate.compare(date, last) <= 0;
     date = date.add({ days: 1 })
   ) {
-    for (const shift of calendar.shifts) {
-      if (shift.isoWeekday !== date.dayOfWeek) continue;
+    for (const shift of shiftsOn(calendar, date)) {
       const start = clockOf(shift.start);
       const end = clockOf(shift.end);
       const endDate = Temporal.PlainTime.compare(end, start) <= 0 ? date.add({ days: 1 }) : date;

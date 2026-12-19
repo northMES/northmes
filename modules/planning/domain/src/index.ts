@@ -7,6 +7,7 @@
 export {
   availabilityOf,
   type CalendarDeviation,
+  type CalendarVersion,
   type ClockSpan,
   deadlineMs,
   resolveLocalDateTime,

@@ -59,6 +59,40 @@ function a1Day(day: number) {
 }
 
 describe('availabilityOf (ADR 0025)', () => {
+  it('keeps the Sunday night shift and its Monday break when the new version starts', () => {
+    const calendar = {
+      timeZone: 'Europe/Stockholm',
+      deviations: [],
+      versions: [
+        {
+          effectiveFrom: '2026-11-09',
+          cycleAnchor: '2026-11-09',
+          weeks: [[{ isoWeekday: 1, start: '08:00', end: '10:00', breaks: [] }]],
+        },
+        {
+          effectiveFrom: '2026-11-08',
+          cycleAnchor: '2026-11-02',
+          weeks: [
+            [
+              {
+                isoWeekday: 7,
+                start: '22:00',
+                end: '04:00',
+                breaks: [{ start: '01:00', end: '01:30' }],
+              },
+            ],
+          ],
+        },
+      ],
+    };
+    expect(availabilityOf(calendar, undefined, week45.toMs, Date.UTC(2026, 10, 9, 12))).toEqual([
+      { fromMs: week45.toMs, toMs: Date.UTC(2026, 10, 9) },
+      { fromMs: Date.UTC(2026, 10, 9, 0, 30), toMs: Date.UTC(2026, 10, 9, 3) },
+      { fromMs: Date.UTC(2026, 10, 9, 7), toMs: Date.UTC(2026, 10, 9, 9) },
+    ]);
+    expect(availabilityOf(calendar, undefined, Date.UTC(2026, 10, 1), week45.fromMs)).toEqual([]);
+  });
+
   it('expands the A1 pattern to the shift less its breaks on each working day of week 45', () => {
     const windows = availabilityOf(a1, undefined, week45.fromMs, week45.toMs);
 

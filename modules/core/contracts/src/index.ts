@@ -37,6 +37,14 @@ export {
   getArticleGroup,
 } from './article-group-queries.ts';
 export { article, articleList, findArticles, getArticle } from './article-queries.ts';
+export {
+  type CalendarShift,
+  calendarChanged,
+  calendarWeeks,
+  createCalendarVersion,
+  setEquipmentCalendar,
+  updateCalendarVersion,
+} from './calendar.ts';
 export { customer, customerList } from './customer-queries.ts';
 export {
   type DashboardWidget,

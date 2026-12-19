@@ -89,6 +89,7 @@ export type EquipmentGroupTable = MasterDataTable<{
 
 /** core.equipment: a machine, a register at plant scope only. */
 export type EquipmentTable = MasterDataTable<{
+  calendar_id: string | null;
   /** The machine's group, of its plant or of the company. */
   equipment_group_id: string;
   is_plannable: Generated<boolean>;
@@ -128,6 +129,9 @@ export interface CompanyTable {
 
 /** core.plant: a plant at a plant node, with the slug that names it in URLs (ADR 0007). */
 export interface PlantTable {
+  time_zone: string | null;
+  production_day_start: string | null;
+  calendar_revision: Generated<number>;
   /** The id of the plant's node in core.scope. */
   id: string;
   company_id: string;
@@ -240,7 +244,34 @@ export interface DashboardTabTable {
   updated_at: Generated<Date>;
 }
 
+interface CalendarRow {
+  id: Generated<string>;
+  scope_id: string;
+  version: Generated<number>;
+}
+
+interface CalendarSpan extends CalendarRow {
+  version_id: string;
+  position: number;
+  start_time: string;
+  end_time: string;
+}
+
 export interface CoreDatabase {
+  'core.calendar': CalendarRow & { name: string; is_default: boolean };
+  'core.calendar_version': CalendarRow & {
+    calendar_id: string;
+    effective_from: string;
+    cycle_anchor: GeneratedAlways<string>;
+    cycle_weeks: number;
+    week_rule: 'anchored' | 'isoParity';
+  };
+  'core.calendar_shift': CalendarSpan & {
+    iso_weekday: number;
+    week_index: number;
+    label: string | null;
+  };
+  'core.calendar_break': CalendarSpan & { shift_id: string };
   'core.routing': {
     id: Generated<string>;
     version: Generated<number>;

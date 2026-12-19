@@ -39,6 +39,7 @@ describe('createTestApp', () => {
       'coreArticleGroup',
       'coreArticleGroups',
       'coreArticles',
+      'coreCalendars',
       'coreCompanies',
       'coreCustomers',
       'coreDashboardTabs',
