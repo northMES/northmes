@@ -8,6 +8,7 @@ export {
   availabilityOf,
   type CalendarDeviation,
   type ClockSpan,
+  deadlineMs,
   resolveLocalDateTime,
   resolveWallClock,
   type Shift,
