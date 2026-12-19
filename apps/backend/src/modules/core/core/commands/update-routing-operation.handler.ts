@@ -38,6 +38,18 @@ export const updateRoutingOperationHandler = {
   ) {
     if (input.clearOeeTarget && input.oeeTargetRatio !== undefined)
       throw new BadRequestException('Set or clear the OEE target, not both.');
+    if (input.sendAheadQuantity !== undefined) {
+      await tx
+        .selectFrom('core.article')
+        .select('id')
+        .where(
+          'id',
+          '=',
+          tx.selectFrom('core.routing').select('article_id').where('id', '=', target.routing_id),
+        )
+        .forShare()
+        .executeTakeFirstOrThrow();
+    }
     return tx
       .updateTable('core.routing_operation')
       .where('id', '=', target.id)

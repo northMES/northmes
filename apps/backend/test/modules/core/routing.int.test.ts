@@ -54,6 +54,47 @@ describe('company routing operations', () => {
     });
   });
 
+  it('prevents edits and imports from reinterpreting a send-ahead quantity in another unit', async () => {
+    const { companyAdmin, input } = await setup();
+    const edit = `mutation ($input:CoreUpdateArticleInput!) { coreUpdateArticle(input:$input){ stockUnit version } }`;
+    const upsert = `mutation ($input:CoreUpsertArticleInput!) { coreUpsertArticle(input:$input){ stockUnit version } }`;
+    const article = {
+      id: input.articleId,
+      code: 'BOARD',
+      name: 'Board',
+      stockUnit: 'METRE',
+      expectedVersion: 1,
+    };
+    expect(
+      await companyAdmin.send(create, { input: { ...input, sendAheadQuantity: '0.000001' } }),
+    ).toMatchObject({
+      data: { coreCreateRoutingOperation: { version: 1 } },
+    });
+    for (const [mutation, fields] of [
+      [edit, article],
+      [upsert, { ...article, source: 'Pyramid' }],
+    ] as const) {
+      expect(await companyAdmin.send(mutation, { input: fields })).toMatchObject({
+        errors: [{ extensions: { errorCode: 'core.stock_unit_in_use' } }],
+      });
+    }
+    expect(
+      await companyAdmin.send(update, {
+        input: {
+          id: input.id,
+          expectedVersion: 1,
+          cycleTime: input.cycleTime,
+          sendAheadQuantity: '0',
+        },
+      }),
+    ).toMatchObject({
+      data: { coreUpdateRoutingOperation: { version: 2 } },
+    });
+    expect(await companyAdmin.send(edit, { input: article })).toMatchObject({
+      data: { coreUpdateArticle: { stockUnit: 'METRE', version: 2 } },
+    });
+  });
+
   it('keeps entered durations and reads each metric in the requested unit', async () => {
     const { companyAdmin, input } = await setup();
     const retoolTime = { value: 0.5, unit: 'HOUR' };

@@ -5,7 +5,12 @@ import { registerCommand } from '@northmes/sdk/commands';
 import type { z } from 'zod';
 import { type ArticleRecord, selectArticles } from '../article-record.ts';
 import { requireActiveGroup } from './article-group-target.ts';
-import { type ArticleRow, articleTarget, refuseArchived } from './article-target.ts';
+import {
+  type ArticleRow,
+  articleTarget,
+  checkStockUnitChange,
+  refuseArchived,
+} from './article-target.ts';
 import type { CoreContext } from './context.ts';
 
 /**
@@ -31,6 +36,8 @@ export const updateArticleHandler = {
   ): Promise<ArticleRecord> {
     const { tx, target } = context;
     refuseArchived(target);
+    if (stockUnit !== undefined && stockUnit !== target.stock_unit)
+      await checkStockUnitChange(tx, id);
     // A group the article already has stays, also an archived one; a new pick must be active.
     if (articleGroupId && articleGroupId !== target.article_group_id) {
       await requireActiveGroup(context, articleGroupId, target.companyId);
