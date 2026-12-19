@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
-import { givenArticle, hostFactory } from '@northmes/backend/testing';
-import { createTestApp, type TestApp, useTestDatabase } from '@northmes/testing';
+import { givenArticle, hostFactory, queryAsCore, signIn } from '@northmes/backend/testing';
+import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { givenMasterDataPlace } from '../../fixtures/master-data-place.ts';
 
@@ -30,12 +30,12 @@ describe('company routing operations', () => {
     await app?.app.close();
   });
 
-  async function setup() {
+  async function setup(shared = false) {
     const place = await givenMasterDataPlace(app, db.ownerUrl, 'core.routing:read');
     const articleId = await givenArticle(db.ownerUrl, {
       code: 'BOARD',
       name: 'Board',
-      plants: [place.plantA],
+      plants: shared ? [place.plantA, place.plantB] : [place.plantA],
     });
     const input = {
       id: randomUUID(),
@@ -149,6 +149,178 @@ describe('company routing operations', () => {
     const after = first.data?.coreRoutingOperations.edges[0]?.cursor;
     expect(await companyAdmin.send(page, { article: input.articleId, after })).toMatchObject({
       data: { coreRoutingOperations: { edges: [{ node: { operationNumber: 20 } }] } },
+    });
+  });
+
+  async function equipmentSetup() {
+    const place = await setup(true);
+    const { companyAdmin, plantAdminA, input } = place;
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { version: 1 } },
+    });
+    async function machine(client: typeof plantAdminA, code = 'S1') {
+      const groupId = randomUUID();
+      const id = randomUUID();
+      expect(
+        await client.send(
+          `mutation ($input: CoreCreateEquipmentGroupInput!) {
+        coreCreateEquipmentGroup(input: $input) { id }
+      }`,
+          { input: { id: groupId, code: `SAW-${code}`, name: 'Saws', scope: 'plant' } },
+        ),
+      ).toMatchObject({ data: { coreCreateEquipmentGroup: { id: groupId } } });
+      expect(
+        await client.send(
+          `mutation ($input: CoreCreateEquipmentInput!) {
+        coreCreateEquipment(input: $input) { id }
+      }`,
+          { input: { id, code, name: `Saw ${code}`, groupId } },
+        ),
+      ).toMatchObject({ data: { coreCreateEquipment: { id } } });
+      return id;
+    }
+    const add = `mutation ($input: CoreAddOperationEquipmentInput!) {
+      coreAddOperationEquipment(input:$input) { id version }
+    }`;
+    const assignment = { id: randomUUID(), routingOperationId: input.id, isDefault: true };
+    const machines = `query ($id:ID!) {
+      coreOperationEquipment(routingOperationId:$id) { edges { node {
+        equipmentId isDefault cycleTime cycleTimeEntry {value unit}
+        retoolTime retoolTimeEntry {value unit} piecesPerCycle
+      } } }
+    }`;
+    const local = await machine(plantAdminA);
+    return { ...place, local, add, machines, assignment, machine };
+  }
+
+  it('limits assignments to the plant even when two plants share the routing', async () => {
+    const { plantAdminA, plantAdminB, machine, assignment, local, add, machines, input } =
+      await equipmentSetup();
+    const foreign = await machine(plantAdminB);
+    expect(
+      await plantAdminA.send(add, { input: { ...assignment, equipmentId: foreign } }),
+    ).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.crossScopeReference' } }],
+    });
+    expect(
+      await plantAdminA.send(add, { input: { ...assignment, equipmentId: local } }),
+    ).toMatchObject({
+      data: { coreAddOperationEquipment: { id: assignment.id } },
+    });
+    expect(await plantAdminB.send(read, { articleId: input.articleId })).toMatchObject({
+      data: { coreRoutingOperations: { edges: [{ node: { id: input.id } }] } },
+    });
+    expect(await plantAdminB.send(machines, { id: input.id })).toEqual({
+      status: 200,
+      data: { coreOperationEquipment: { edges: [] } },
+    });
+  });
+
+  it('requires both reads to see overrides and a separate grant to assign a machine', async () => {
+    const { plantA, plantAdminA, readerA, assignment, local, add, machines, input } =
+      await equipmentSetup();
+    if (!app) throw new Error('Test app not started');
+    const { app: host } = app;
+    const [plant] = await queryAsCore<{ slug: string }>(
+      db.ownerUrl,
+      'select slug from core.plant where id = $1',
+      [plantA],
+    );
+    if (!plant) throw new Error('Missing plant');
+    async function reader(permissions: string[]) {
+      const { authorization } = await signIn(host, db.ownerUrl, [{ scopeId: plantA, permissions }]);
+      return gqlClient(await host.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': plant.slug },
+      });
+    }
+    const readOnly = await reader(['core.routing:read', 'core.equipment:read']);
+    const denied = { errors: [{ extensions: { code: 'FORBIDDEN' } }] };
+    expect(
+      await readOnly.send(add, { input: { ...assignment, equipmentId: local } }),
+    ).toMatchObject(denied);
+    expect(
+      await plantAdminA.send(add, {
+        input: {
+          ...assignment,
+          equipmentId: local,
+          piecesPerCycle: '2',
+          retoolTime: { value: 2, unit: 'MINUTE' },
+        },
+      }),
+    ).toMatchObject({
+      data: { coreAddOperationEquipment: { id: assignment.id, version: 1 } },
+    });
+    for (const client of [readerA, await reader(['core.equipment:read'])])
+      expect(await client.send(machines, { id: input.id })).toMatchObject(denied);
+    expect(await readOnly.send(machines, { id: input.id })).toEqual({
+      status: 200,
+      data: {
+        coreOperationEquipment: {
+          edges: [
+            {
+              node: {
+                equipmentId: local,
+                isDefault: true,
+                cycleTime: null,
+                cycleTimeEntry: null,
+                retoolTime: 120,
+                retoolTimeEntry: { value: 2, unit: 'MINUTE' },
+                piecesPerCycle: '2.000000',
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it('replaces an archived default without losing either machine’s rate overrides on restore', async () => {
+    const { plantAdminA, machine, assignment, local, add, machines, input } =
+      await equipmentSetup();
+    expect(
+      await plantAdminA.send(add, {
+        input: { ...assignment, equipmentId: local, retoolTime: { value: 2, unit: 'MINUTE' } },
+      }),
+    ).toMatchObject({
+      data: { coreAddOperationEquipment: { id: assignment.id } },
+    });
+    const replacement = {
+      ...assignment,
+      id: randomUUID(),
+      equipmentId: await machine(plantAdminA, 'S2'),
+      cycleTime: { value: 420, unit: 'PIECES_PER_HOUR' },
+      retoolTime: { value: 0, unit: 'SECOND' },
+    };
+    expect((await plantAdminA.send(add, { input: replacement })).errors).toHaveLength(1);
+    const archive = `mutation($input:CoreArchiveEquipmentInput!){coreArchiveEquipment(input:$input){id}}`;
+    const restore = `mutation($input:CoreRestoreEquipmentInput!){coreRestoreEquipment(input:$input){id}}`;
+    expect(
+      (await plantAdminA.send(archive, { input: { id: local, expectedVersion: 1 } })).errors,
+    ).toBeUndefined();
+    expect(await plantAdminA.send(add, { input: replacement })).toMatchObject({
+      data: { coreAddOperationEquipment: { id: replacement.id } },
+    });
+    expect(
+      (await plantAdminA.send(restore, { input: { id: local, expectedVersion: 2 } })).errors,
+    ).toBeUndefined();
+    expect(await plantAdminA.send(machines, { id: input.id })).toMatchObject({
+      data: {
+        coreOperationEquipment: {
+          edges: [
+            { node: { equipmentId: local, isDefault: false, retoolTime: 120 } },
+            {
+              node: {
+                equipmentId: replacement.equipmentId,
+                isDefault: true,
+                cycleTime: 3600 / 420,
+                cycleTimeEntry: replacement.cycleTime,
+                retoolTime: 0,
+                retoolTimeEntry: replacement.retoolTime,
+              },
+            },
+          ],
+        },
+      },
     });
   });
 

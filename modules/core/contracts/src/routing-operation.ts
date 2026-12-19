@@ -10,14 +10,31 @@ const duration = z.object({
   unit: z.enum(['SECOND', 'MINUTE', 'HOUR']),
 });
 
+const cycleTime = z.object({
+  value: z.number().min(1e-300).max(1e300),
+  unit: z.enum(['SECOND', 'MINUTE', 'PIECES_PER_HOUR', 'PIECES_PER_MINUTE']),
+});
+
+export const addOperationEquipment = defineCommandContract({
+  name: 'core.addOperationEquipment',
+  description:
+    'Allow a machine at this plant to run an operation. Needs core.routing:assignEquipment.',
+  target: 'new',
+  permission: 'core.routing:assignEquipment',
+  fields: z.object({
+    routingOperationId: z.uuid().describe('Operation of an assigned article.'),
+    equipmentId: z.uuid().describe('Active machine at this plant.'),
+    isDefault: z.boolean().describe('Choose this machine by default at this plant.').optional(),
+    cycleTime: cycleTime.describe('Override the cycle time or production rate.').optional(),
+    retoolTime: duration.describe('Override retool time.').optional(),
+    piecesPerCycle: positiveCount.describe('Override pieces per cycle as decimal text.').optional(),
+    cyclesPerPiece: positiveCount.describe('Override cycles per piece as decimal text.').optional(),
+  }),
+});
+
 const operation = z.object({
   name: z.string().trim().min(1).max(200).describe('The operation name.'),
-  cycleTime: z
-    .object({
-      value: z.number().min(1e-300).max(1e300),
-      unit: z.enum(['SECOND', 'MINUTE', 'PIECES_PER_HOUR', 'PIECES_PER_MINUTE']),
-    })
-    .describe('The entered time per cycle or production rate.'),
+  cycleTime: cycleTime.describe('The entered time per cycle or production rate.'),
   retoolTime: duration.describe('Time to retool.').optional(),
   fixedTime: duration.describe('Fixed time per job.').optional(),
   leadTime: duration.describe('Time to wait before this operation.').optional(),

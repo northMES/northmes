@@ -16,7 +16,7 @@ export const corePermissions = {
   'core.integration': ['manage'],
   'core.role': ['read', 'manage'],
   'core.roleAssignment': ['manage'],
-  'core.routing': ['read', 'manage'],
+  'core.routing': ['read', 'manage', 'assignEquipment'],
   'core.user': ['read', 'create', 'block', 'resetPassword'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 

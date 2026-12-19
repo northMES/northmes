@@ -35,6 +35,7 @@ const lines: Readonly<Record<string, string>> = {
   'core.role:manage': 'Create and edit roles',
   'core.roleAssignment:manage': 'Assign and remove roles',
   'core.routing:read': 'Read routings',
+  'core.routing:assignEquipment': 'Assign machines to operations',
   'core.routing:manage': 'Change company routings',
   'core.integration:manage': 'Create and revoke integration tokens',
   'core.audit:read': 'Read the audit log',

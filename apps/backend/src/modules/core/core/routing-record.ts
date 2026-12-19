@@ -50,3 +50,19 @@ export const operationColumns = [
   'cycles_per_piece as cyclesPerPiece',
   'send_ahead_quantity as sendAheadQuantity',
 ] as const;
+
+export const equipmentColumns = [
+  'id',
+  'version',
+  'routing_operation_id as routingOperationId',
+  'equipment_id as equipmentId',
+  'is_default as isDefault',
+  'cycle_time_entry_value as cycleTimeEntryValue',
+  'cycle_time_entry_unit as cycleTimeEntryUnit',
+  'retool_time_entry_value as retoolTimeEntryValue',
+  'retool_time_entry_unit as retoolTimeEntryUnit',
+  'cycle_time_s as cycleTimeS',
+  'retool_time_s as retoolTimeS',
+  'pieces_per_cycle as piecesPerCycle',
+  'cycles_per_piece as cyclesPerPiece',
+] as const;
