@@ -34,23 +34,37 @@ test.describe('the planning board', () => {
 
     const late = board.locator('[data-job-order="1003.20"]');
     await expect(late.locator('[data-state-icon="late"]')).toBeVisible();
-    expect(
-      await late.evaluate((cell) => {
-        const number = cell.querySelector<HTMLElement>('[id$="-number"]');
-        const icon = cell.querySelector('[data-state-icon="late"]');
-        if (!number || !icon) return false;
-        const original = cell.style.width;
-        cell.style.width = '66px';
-        const bounds = cell.getBoundingClientRect();
-        const clock = icon.getBoundingClientRect();
-        const fits =
-          number.clientWidth >= 24 &&
-          number.getBoundingClientRect().right <= clock.left &&
-          clock.right <= bounds.right;
-        cell.style.width = original;
-        return fits;
-      }),
-    ).toBe(true);
+    const compact = await late.evaluate((cell) => {
+      const number = cell.querySelector<HTMLElement>('[id$="-number"]');
+      const icon = cell.querySelector('[data-state-icon="late"]');
+      // G1 has the lock and clock on separate jobs. Measure both on one compact block.
+      const lock = document.querySelector('[data-state-icon="locked"]')?.cloneNode(true);
+      if (!number || !icon || !(lock instanceof SVGElement))
+        throw new Error('Missing number or icons');
+      icon.before(lock);
+      const original = cell.style.width;
+      cell.style.width = '66px';
+      const bounds = cell.getBoundingClientRect();
+      const clock = icon.getBoundingClientRect();
+      const padlock = lock.getBoundingClientRect();
+      const fits = {
+        number: number.clientWidth,
+        lock: padlock.width,
+        clock: clock.width,
+        gap: padlock.left - number.getBoundingClientRect().right,
+        between: clock.left - padlock.right,
+        end: bounds.right - clock.right,
+      };
+      lock.remove();
+      cell.style.width = original;
+      return fits;
+    });
+    expect(compact.number).toBeGreaterThanOrEqual(24);
+    expect(compact.lock).toBeGreaterThanOrEqual(10);
+    expect(compact.clock).toBeGreaterThanOrEqual(10);
+    expect(compact.gap).toBeGreaterThanOrEqual(0);
+    expect(compact.between).toBeGreaterThanOrEqual(0);
+    expect(compact.end).toBeGreaterThanOrEqual(0);
 
     // A drag of 1001.10, whose operation Turn runs on CNC 1 and CNC 2, greys out Mill 1 (#944).
     const dragged = board.locator('[data-job-order="1001.10"]');

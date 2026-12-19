@@ -376,12 +376,12 @@ export function BoardBlock({
         )}
         <span
           className={cn(
-            'relative flex w-full items-center gap-1',
+            'relative flex w-full items-center gap-0.5',
             width < blockDensity.compact && 'sr-only',
             conflict && 'pe-2',
           )}
         >
-          <span id={`${id}-number`} className="min-w-[min(9ch,55%)] truncate font-mono font-medium">
+          <span id={`${id}-number`} className="min-w-[min(9ch,50%)] truncate font-mono font-medium">
             {jobOrder.displayNumber}
           </span>
           <span id={`${id}-article`} className="sr-only">
@@ -393,9 +393,12 @@ export function BoardBlock({
               : lines.first}
           </span>
           {icons.length > 0 && (
-            <span aria-hidden className="ms-auto flex shrink-0 items-center gap-0.5">
+            <span
+              aria-hidden
+              className="ms-auto flex max-w-[calc(50%-0.25rem)] shrink-0 items-center gap-0.5"
+            >
               {icons.map(({ kind, icon: Icon }) => (
-                <Icon key={kind} data-state-icon={kind} className="size-3.5" />
+                <Icon key={kind} data-state-icon={kind} className="size-3.5 min-w-0" />
               ))}
             </span>
           )}
