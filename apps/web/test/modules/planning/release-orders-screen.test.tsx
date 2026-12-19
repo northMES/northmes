@@ -114,6 +114,7 @@ describe('ReleaseOrdersScreen', () => {
       ],
     };
     const articleId = crypto.randomUUID();
+    let retryId: string | undefined;
     const created = {
       ...order('PO-42', '12.500000', 'planned', bracket),
       deadlineDate: '2028-02-29',
@@ -149,9 +150,21 @@ describe('ReleaseOrdersScreen', () => {
         },
       },
       {
+        delay: 300,
+        request: {
+          query: PlanningCreateProductionOrder,
+          variables: ({ input }) => {
+            retryId = input.id;
+            return true;
+          },
+        },
+        error: new Error('Response lost'),
+      },
+      {
         request: {
           query: PlanningCreateProductionOrder,
           variables: ({ input }) =>
+            input.id === retryId &&
             input.articleId === articleId &&
             input.quantity === '12.5' &&
             input.deadlineDate === '2028-02-29' &&
@@ -175,6 +188,9 @@ describe('ReleaseOrdersScreen', () => {
     await user.selectOptions(select, articleId);
     await user.type(screen.getByLabelText('Quantity'), '12.5');
     await user.type(screen.getByLabelText('Deadline date'), '2028-02-29');
+    await user.click(screen.getByRole('button', { name: 'Create order' }));
+    await user.keyboard('{Escape}');
+    expect(await screen.findByText(/Could not confirm creation/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Create order' }));
     expect(await screen.findByRole('button', { name: 'Release order PO-42' })).toBeTruthy();
   });

@@ -21,10 +21,14 @@ import { StockArticles } from './stock-articles.graphql.ts';
 
 function StockOrderForm({
   id,
+  saving,
+  setSaving,
   close,
   created,
 }: {
   readonly id: string;
+  readonly saving: boolean;
+  readonly setSaving: (saving: boolean) => void;
   readonly close: () => void;
   readonly created: () => void;
 }) {
@@ -33,7 +37,7 @@ function StockOrderForm({
     variables: { search },
     fetchPolicy: 'no-cache',
   });
-  const [create, { loading: saving }] = useMutation(PlanningCreateProductionOrder);
+  const [create] = useMutation(PlanningCreateProductionOrder);
   const [failure, setFailure] = useState('');
   const options =
     data?.coreRoutings.edges
@@ -67,6 +71,7 @@ function StockOrderForm({
       return;
     }
     setFailure('');
+    setSaving(true);
     try {
       await create({ variables: { input: parsed.data } });
       created();
@@ -76,6 +81,8 @@ function StockOrderForm({
           ? cause.message
           : 'Could not confirm creation. Retry with the same entries.',
       );
+    } finally {
+      setSaving(false);
     }
   }
   return (
@@ -175,9 +182,15 @@ function StockOrderForm({
 export function StockOrderDialog({ refresh }: { readonly refresh: () => Promise<unknown> }) {
   const [id, setId] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
   return (
     <>
-      <Dialog open={id !== null} onOpenChange={(open) => setId(open ? crypto.randomUUID() : null)}>
+      <Dialog
+        open={id !== null}
+        onOpenChange={(open) => {
+          if (!saving) setId(open ? crypto.randomUUID() : null);
+        }}
+      >
         <DialogTrigger render={<Button />}>New stock order</DialogTrigger>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -190,6 +203,8 @@ export function StockOrderDialog({ refresh }: { readonly refresh: () => Promise<
           {id && (
             <StockOrderForm
               id={id}
+              saving={saving}
+              setSaving={setSaving}
               close={() => setId(null)}
               created={() => {
                 setId(null);
