@@ -54,6 +54,13 @@ test.describe('the routing pages', () => {
       page.getByRole('heading', { level: 1, name: 'Edit operation 20 Mill' }),
     ).toBeVisible();
     await checkA11y('the edit form of a routing operation');
+    const preview = withSearch(bracket, { preview: 'g1' });
+    await expect(page.getByRole('link', { name: 'Cancel' })).toHaveAttribute('href', preview);
+    const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await trail.getByRole('link', { name: 'Bracket L', exact: true }).click();
+    await expect(page).toHaveURL(preview);
+    await trail.getByRole('link', { name: 'Routings', exact: true }).click();
+    await expect(page).toHaveURL(withSearch(coreLinks.routings({ plant }).href, { preview: 'g1' }));
 
     await page.goto(withSearch(bracket, { preview: 'loading' }));
     await expect(page.locator('[aria-busy="true"]').first()).toBeVisible();

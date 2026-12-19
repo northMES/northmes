@@ -52,7 +52,7 @@ export function PageFrameBreadcrumb({
                 <span className="truncate">{crumb.label}</span>
               ) : (
                 <BreadcrumbLink
-                  render={<CrumbLink to={crumb.href} />}
+                  render={<CrumbLink to={crumb.href} search={crumb.search} />}
                   className="inline-flex min-h-(--nm-target-min) min-w-0 items-center rounded-sm"
                 >
                   <span className="truncate">{crumb.label}</span>

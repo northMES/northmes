@@ -421,7 +421,13 @@ export function RoutingScreen() {
   return (
     <PageFrame
       title={row?.articleName ?? 'Routing'}
-      crumbs={[{ label: 'Routings', href: coreLinks.routings({ plant }).href }]}
+      crumbs={[
+        {
+          label: 'Routings',
+          href: coreLinks.routings({ plant }).href,
+          search: search.preview ? { preview: search.preview } : undefined,
+        },
+      ]}
       state={state}
       meta={
         snapshot?.persisted ? (
