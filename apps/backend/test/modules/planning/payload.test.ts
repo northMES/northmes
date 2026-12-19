@@ -18,6 +18,8 @@ describe('the validator payload of planning.releaseProductionOrder', () => {
       number: '6501',
       article_id: ARTICLE_ID,
       quantity: '1250.500000',
+      deadline_date: null,
+      deadline_time: null,
       status: 'planned',
     });
 

@@ -1698,6 +1698,14 @@ type ProductionOrder {
   """
   article: Article
 
+  """Plant date (YYYY-MM-DD), or null when no deadline was recorded."""
+  deadlineDate: String
+
+  """
+  Explicit plant time (HH:mm). A date without a time follows the plant deadline rule.
+  """
+  deadlineTime: String
+
   """The order's id."""
   id: ID!
 

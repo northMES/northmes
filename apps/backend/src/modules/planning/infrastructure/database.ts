@@ -11,6 +11,8 @@ export interface ProductionOrderTable {
   article_id: string;
   /** numeric(18,6), which pg reads as decimal text. */
   quantity: string;
+  deadline_date: Date | null;
+  deadline_time: string | null;
   status: Generated<'planned' | 'released'>;
 }
 

@@ -18,6 +18,10 @@ The full schema is in [`schema/api.graphql`](https://github.com/northMES/northme
 - A mutation takes one argument, `input`. Its fields are described in the schema, and an `expectedVersion` field takes the `version` of the entity you read.
 - Each description names the permission that a query or mutation needs, such as `core.article:read`.
 
+## Production order deadlines
+
+`planningProductionOrders` and `planningReleaseProductionOrder` return the deadline as two plant-local fields. `deadlineDate` is `YYYY-MM-DD`. A null date means the order has no recorded deadline. When the date is present and `deadlineTime` is null, use the plant's deadline rule. An explicit `00:00` means midnight on that date.
+
 ## Endpoint
 
 Queries and mutations go to `/graphql` on your NorthMES host, as an HTTP `POST` with a JSON body; subscriptions use a WebSocket at the same path. A request from the web app looks like this:
