@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { g1 } from '@northmes/planning-domain';
 import { cleanup, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { findGantt, renderGanttRoute } from './gantt-fixtures.tsx';
+import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
+import {
+  axisGaps,
+  rowShading,
+} from '../../../src/modules/planning/timeline/availability-shading.ts';
+import { findGantt, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -15,6 +21,80 @@ function blockOf(gantt: HTMLElement, id: string): HTMLElement {
 }
 
 describe('the block of a job order row (plan 18, Blocks across closed time)', () => {
+  it('GT7 #895 keeps Saturday overtime open only on Mill 1 and shades its maintenance', async () => {
+    const snapshot = g1Snapshot({
+      ...g1,
+      calendar: {
+        ...g1.calendar,
+        deviations: [
+          {
+            kind: 'overtime',
+            startsLocal: '2026-11-07T06:00',
+            endsLocal: '2026-11-07T10:00',
+            equipment: ['MILL1'],
+          },
+          {
+            kind: 'nonWorking',
+            startsLocal: '2026-11-07T06:30',
+            endsLocal: '2026-11-07T07:30',
+            equipment: ['MILL1'],
+            reason: 'Maintenance',
+          },
+        ],
+      },
+    });
+    const range = { fromMs: Date.UTC(2026, 10, 1), toMs: Date.UTC(2026, 10, 16) };
+    const gaps = axisGaps(snapshot.calendar, snapshot.plant.timeZone, range);
+    const closed = rowShading(snapshot.calendar, snapshot.plant.timeZone, range);
+    const jobs = snapshot.productionOrders.flatMap((order) => order.jobOrders);
+    expect(jobs.find((job) => job.id === 'jo-1006-10')?.placement?.segments).toContainEqual({
+      fromMs: Date.UTC(2026, 10, 7, 5),
+      toMs: Date.UTC(2026, 10, 7, 5, 30),
+    });
+    for (const job of jobs) {
+      const blocked = [...gaps, ...closed(job.equipment)];
+      for (const segment of job.placement?.segments ?? []) {
+        expect(
+          blocked.filter((w) => w.fromMs < segment.toMs && w.toMs > segment.fromMs),
+          job.id,
+        ).toEqual([]);
+      }
+    }
+
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, sourceOf(snapshot));
+    const gantt = await findGantt();
+    const shaded = (id: string, hour: number, minute: number) => {
+      const row = blockOf(gantt, id).closest('[role="row"]');
+      if (!row) throw new Error(`Missing row for ${id}`);
+      const at = Date.UTC(2026, 10, 7, hour, minute);
+      return [...row.querySelectorAll<HTMLElement>('[data-shading]')].some(
+        (node) => Number(node.dataset.fromMs) <= at && at < Number(node.dataset.toMs),
+      );
+    };
+    expect(shaded('jo-1006-10', 5, 15)).toBe(false);
+    expect(shaded('jo-1006-10', 6, 0)).toBe(true);
+    expect(shaded('jo-1006-10', 6, 45)).toBe(false);
+    expect(shaded('jo-1001-10', 5, 15)).toBe(true);
+    // At week zoom the half hour before maintenance occupies eight pixels, not
+    // a fraction of the six-pixel weekend gap.
+    const mill = blockOf(gantt, 'jo-1006-10').closest('[role="row"]');
+    const before = mill?.querySelector<HTMLElement>(
+      `[data-to-ms="${Date.UTC(2026, 10, 7, 5)}"][data-shading]`,
+    );
+    const stop = mill?.querySelector<HTMLElement>(
+      `[data-from-ms="${Date.UTC(2026, 10, 7, 5, 30)}"][data-shading]`,
+    );
+    expect(
+      Number.parseFloat(stop?.style.left ?? '') -
+        Number.parseFloat(before?.style.left ?? '') -
+        Number.parseFloat(before?.style.width ?? ''),
+    ).toBeCloseTo(8);
+    const cnc = blockOf(gantt, 'jo-1001-10').closest('[role="row"]');
+    expect(
+      cnc?.querySelector(`[data-shading="gap"][data-to-ms="${Date.UTC(2026, 10, 7, 5)}"]`),
+    ).not.toBeNull();
+  });
+
   it('GT7 draws 1006.10 as one block with one hollow segment from Fri 15:00 to Mon 06:00', async () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
     const gantt = await findGantt();

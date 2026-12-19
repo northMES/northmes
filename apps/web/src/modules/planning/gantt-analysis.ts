@@ -20,15 +20,12 @@ import {
   type Release as RowRelease,
   releaseOf,
   type Windows,
-  type WorkingCalendar,
-  weeklyCalendar,
   workload,
 } from '@northmes/planning-domain';
 import { Temporal } from 'temporal-polyfill';
 import type {
   ConstraintLine,
   GanttAnalysis,
-  GanttCalendar,
   GanttJobOrder,
   GanttOrder,
   GanttPlacement,
@@ -36,6 +33,7 @@ import type {
   JobOrderAnalysis,
   OrderAnalysis,
 } from './gantt-data.ts';
+import { workingCalendarOf } from './timeline/availability-shading.ts';
 
 /** A snapshot before its analysis. */
 export type GanttSnapshotBase = Omit<GanttSnapshot, 'analysis'>;
@@ -47,17 +45,6 @@ export interface AnalysisRange {
 }
 
 const day = 86_400_000;
-
-/** The plant calendar of a snapshot as the domain reads it. */
-export function workingCalendarOf(calendar: GanttCalendar, timeZone: string): WorkingCalendar {
-  return weeklyCalendar({
-    timeZone,
-    weekdays: calendar.weekdays,
-    shift: calendar.shift,
-    breaks: calendar.breaks,
-    deviations: calendar.deviations ?? [],
-  });
-}
 
 /**
  * The horizon the analysis expands availability over: the visible range, every placement and

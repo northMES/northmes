@@ -50,8 +50,14 @@ import { useMoveOf, useNotAllowed } from '../../move-store.ts';
 import { plantTime } from '../../order-facts.ts';
 import { usePlanningDraft } from '../../planning-draft.tsx';
 import { PlanningForbidden } from '../../planning-preview.ts';
-import { closedWindows } from '../../timeline/availability-shading.ts';
-import { plantDateOf, spanLabel, type TimeRange, zoomLevels } from '../../timeline/time-scale.ts';
+import { closedWindows, visibleShading } from '../../timeline/availability-shading.ts';
+import {
+  plantDateOf,
+  spanLabel,
+  type TimeRange,
+  type TimeScale,
+  zoomLevels,
+} from '../../timeline/time-scale.ts';
 import { useTimeBuffer } from '../../timeline/use-time-buffer.ts';
 import { useTimeChunks } from '../../timeline/use-time-chunks.ts';
 import { useTimelineZoom } from '../../timeline/use-timeline-zoom.ts';
@@ -72,6 +78,7 @@ import {
   useMachineColumnWidth,
 } from './board-machine-column.ts';
 import {
+  type BoardCell,
   type BoardLine,
   boardEntry,
   boardFocusAfter,
@@ -85,6 +92,7 @@ function linesOf(
   model: BoardModel,
   cells: ReadonlyMap<string, readonly BoardCellItem[]>,
   collapsed: ReadonlySet<string>,
+  scale: TimeScale,
 ): BoardLine[] {
   const lines: BoardLine[] = [];
   if (model.notPlaced.length > 0) {
@@ -99,26 +107,36 @@ function linesOf(
     for (const machine of group.machines) {
       const code = machine.equipment.code;
       const row = cells.get(code) ?? [];
-      lines.push({
-        kind: 'machine',
-        header: focusKeys.header(code),
-        cells:
-          row.length === 0
-            ? [{ key: focusKeys.empty(code) }]
-            : row.map((cell) => {
-                if (cell.kind === 'cluster') {
-                  return { key: cell.key, fromMs: cell.fromMs, toMs: cell.toMs };
-                }
-                const placement = cell.row.jobOrder.placement;
-                return {
-                  key: focusKeys.block(cell.row.jobOrder.id),
-                  ...(placement !== undefined && {
-                    fromMs: placement.setupStartMs,
-                    toMs: placement.endMs,
-                  }),
-                };
-              }),
-      });
+      const targets: BoardCell[] =
+        row.length === 0
+          ? [{ key: focusKeys.empty(code) }]
+          : row.map((cell) => {
+              if (cell.kind === 'cluster') {
+                return { key: cell.key, fromMs: cell.fromMs, toMs: cell.toMs };
+              }
+              const placement = cell.row.jobOrder.placement;
+              return {
+                key: focusKeys.block(cell.row.jobOrder.id),
+                ...(placement !== undefined && {
+                  fromMs: placement.setupStartMs,
+                  toMs: placement.endMs,
+                }),
+              };
+            });
+      const initialCount = targets.length;
+      for (const window of machine.closed) {
+        if (!window.closures || !visibleShading(window, scale)) continue;
+        targets.push({
+          key: focusKeys.closure(code, window.fromMs),
+          closure: true,
+          fromMs: Math.min(...window.closures.map((reason) => reason.fromMs)),
+          toMs: Math.max(...window.closures.map((reason) => reason.toMs)),
+        });
+      }
+      if (targets.length > initialCount) {
+        targets.sort((a, b) => (a.fromMs ?? -Infinity) - (b.fromMs ?? -Infinity));
+      }
+      lines.push({ kind: 'machine', header: focusKeys.header(code), cells: targets });
     }
   }
   return lines;
@@ -433,8 +451,9 @@ export function BoardScreen() {
     return byMachine;
   }, [model, scale]);
   const lines = useMemo(
-    () => (model === undefined ? [] : linesOf(model, cells, collapsed)),
-    [model, cells, collapsed],
+    () =>
+      model === undefined || scale === undefined ? [] : linesOf(model, cells, collapsed, scale),
+    [model, cells, collapsed, scale],
   );
   const known = (key: string | undefined) =>
     key !== undefined &&

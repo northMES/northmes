@@ -18,7 +18,7 @@ import {
   noEnteredOrders,
   suppliesOf,
 } from './entered-orders.ts';
-import { analyzeGantt, placementWithSegments, workingCalendarOf } from './gantt-analysis.ts';
+import { analyzeGantt, placementWithSegments } from './gantt-analysis.ts';
 import {
   type CustomerOrderLine,
   type GanttDataSource,
@@ -40,6 +40,7 @@ import {
 import { PlanningForbidden, PlanningRefusal } from './planning-preview.ts';
 import { type EffectivePlanningRules, ganttSettingsWith } from './planning-rules.ts';
 import { compareOrders } from './screens/gantt/gantt-rows.ts';
+import { workingCalendarOf } from './timeline/availability-shading.ts';
 
 /** An ISO instant as epoch milliseconds: the one place a snapshot's instants are parsed. */
 function ms(instant: string): number {
@@ -458,6 +459,30 @@ async function previewedSnapshot(
   if (preview === 'loading') return new Promise<never>(() => {});
   if (preview === 'error') throw new Error('The plan could not be loaded');
   if (preview === 'forbidden') throw new PlanningForbidden();
+  // The GT7 block spans the weekend. Its hollow crosses the service interval on Mill 1.
+  if (preview === 'maintenance') {
+    return g1Snapshot(
+      {
+        ...g1,
+        calendar: {
+          ...g1.calendar,
+          deviations: [
+            {
+              equipment: ['MILL1'],
+              kind: 'nonWorking',
+              reason: 'Mill service',
+              startsLocal: '2026-11-07T08:00',
+              endsLocal: '2026-11-07T12:00',
+            },
+          ],
+        },
+      },
+      range,
+      g1Pages,
+      rules,
+      entered,
+    );
+  }
   const snapshot = g1Snapshot(g1, range, g1Pages, rules, entered);
   if (preview !== 'empty') return snapshot;
   return {

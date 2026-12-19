@@ -7,6 +7,8 @@
 /** A focus target of the grid: a job order, an empty cell, a row header or a group button. */
 export interface BoardCell {
   readonly key: string;
+  /** Named closures are arrow targets but never replace a job order as the grid entry. */
+  readonly closure?: boolean;
   /** The span of a job order, which Up and Down match in time; none for an empty cell. */
   readonly fromMs?: number;
   readonly toMs?: number;
@@ -173,8 +175,11 @@ export function boardFocusInView(
  */
 export function boardEntry(lines: readonly BoardLine[], nowMs: number): string | undefined {
   const first = lines.find(
-    (line) => line.kind === 'machine' && line.cells.some((cell) => cell.fromMs !== undefined),
+    (line) =>
+      line.kind === 'machine' &&
+      line.cells.some((cell) => !cell.closure && cell.fromMs !== undefined),
   );
-  if (first !== undefined) return nearestIn(first, nowMs);
+  if (first !== undefined)
+    return nearestIn({ ...first, cells: first.cells.filter((cell) => !cell.closure) }, nowMs);
   return lines.find((line) => line.cells.length > 0)?.cells[0]?.key ?? lines[0]?.header;
 }
