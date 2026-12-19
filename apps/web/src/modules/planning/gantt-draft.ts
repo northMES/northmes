@@ -142,9 +142,22 @@ function withMoves(
       ...((runId ?? existing?.runId) !== undefined && { runId: runId ?? existing?.runId }),
       ...(setupS !== undefined && { setupS }),
     };
+    if (
+      existing !== undefined &&
+      existing.equipment === change.equipment &&
+      existing.to.setupStartMs === change.to.setupStartMs &&
+      existing.to.runStartMs === change.to.runStartMs &&
+      existing.to.endMs === change.to.endMs &&
+      existing.setupS === change.setupS &&
+      existing.runId === change.runId &&
+      existing.reason === change.reason
+    )
+      continue;
     if (index >= 0) changes[index] = change;
     else changes.push(change);
   }
+  // A cascade that leaves every row in place must not replace the redo stack.
+  if (changes.every((change, index) => change === draft.changes[index])) return draft;
   return { changes, runs: draft.runs };
 }
 
@@ -329,6 +342,7 @@ export function moveBack(draft: GanttDraft, conflict: DraftConflict): GanttDraft
 
 /** The draft without one row's change. */
 export function discardChange(draft: GanttDraft, jobOrderId: string): GanttDraft {
+  if (!draft.changes.some((change) => change.jobOrderId === jobOrderId)) return draft;
   return {
     changes: draft.changes.filter((change) => change.jobOrderId !== jobOrderId),
     runs: draft.runs,
@@ -403,6 +417,7 @@ export function combineInDraft(
 
 /** Split run (ADR 0083 rule 7): a run of the draft goes with its moves, so the orders are separate again. */
 export function splitRunInDraft(draft: GanttDraft, runId: string): GanttDraft {
+  if (!draft.runs.some((run) => run.id === runId)) return draft;
   return {
     changes: draft.changes.filter((change) => change.runId !== runId),
     runs: draft.runs.filter((run) => run.id !== runId),
