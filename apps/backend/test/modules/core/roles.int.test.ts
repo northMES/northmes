@@ -174,6 +174,10 @@ describe('the roles of a company and the permission catalog', () => {
             { key: 'planning.productionOrder:release', action: 'release', installed: true },
           ],
         },
+        {
+          resource: 'planning.settings',
+          permissions: [{ key: 'planning.settings:manage', action: 'manage', installed: true }],
+        },
       ],
     });
     expect(modules[0]?.resources.map(({ resource }) => resource)).toEqual([

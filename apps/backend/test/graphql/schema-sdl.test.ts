@@ -65,6 +65,7 @@ describe('schemaSdl', () => {
       'coreUsers',
       'coreViewer',
       'planningProductionOrders',
+      'planningSettings',
     ]);
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {})).toEqual([
       'coreArchiveArticle',
@@ -98,6 +99,7 @@ describe('schemaSdl', () => {
       'coreUpdateRole',
       'coreUpsertArticle',
       'planningReleaseProductionOrder',
+      'planningSaveSettings',
     ]);
     expect(sdl.endsWith('}\n')).toBe(true);
   });

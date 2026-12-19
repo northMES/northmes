@@ -84,6 +84,8 @@ test.describe('the board fields page', () => {
     const dialog = page.getByRole('dialog', { name: 'Add block field' });
     await dialog.getByRole('checkbox', { name: /^ERP change/ }).click();
     await dialog.getByRole('button', { name: 'Add 1 field' }).click();
+    // The picker leaves the accessibility tree before its closing animation clears Save.
+    await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Save board fields' }).click();
     await expect(page.getByText('Board fields saved.', { exact: true }).first()).toBeVisible();
 

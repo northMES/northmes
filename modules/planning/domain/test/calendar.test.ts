@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addWork,
   availabilityOf,
+  deadlineMs,
   nextWorkingInstant,
   subtractWork,
   weeklyCalendar,
@@ -26,6 +27,24 @@ const a1Input = {
   deviations: [],
 } as const;
 const a1 = weeklyCalendar(a1Input);
+
+it('E07-S08 TC10 changes the latest start only for date-only deadlines', () => {
+  const windows = availabilityOf(
+    a1,
+    undefined,
+    Date.UTC(2026, 10, 1, 23),
+    Date.UTC(2026, 10, 15, 23),
+  );
+  const order = { deadlineDate: '2026-11-13' };
+  const settings = { deadlineRule: 'startOfDay', shiftEndForDeadline: '15:00' } as const;
+  const midnight = deadlineMs(order, settings, a1Input.timeZone);
+  const shiftEnd = deadlineMs(order, { ...settings, deadlineRule: 'endOfShift' }, a1Input.timeZone);
+  expect(subtractWork(windows, midnight, 146700)?.startMs).toBe(Date.UTC(2026, 10, 6, 5, 30));
+  expect(subtractWork(windows, shiftEnd, 146700)?.startMs).toBe(Date.UTC(2026, 10, 9, 5, 30));
+  expect(deadlineMs({ ...order, deadlineTime: '15:00' }, settings, a1Input.timeZone)).toBe(
+    shiftEnd,
+  );
+});
 
 /** Week 45 of 2026 in plant time, Mon 2 Nov 00:00 to Mon 9 Nov 00:00. */
 const week45 = { fromMs: Date.UTC(2026, 10, 1, 23), toMs: Date.UTC(2026, 10, 8, 23) };

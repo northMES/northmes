@@ -2,10 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Module } from '@nestjs/common';
 import { ProductionOrderModule } from './api/production-order/production-order.module.ts';
+import { SettingsModule } from './api/settings/settings.module.ts';
 
 /**
  * The planning module's Nest module, which AppModule imports after core's: one module per entity of
  * its GraphQL surface (ADR 0070).
  */
-@Module({ imports: [ProductionOrderModule] })
+@Module({ imports: [ProductionOrderModule, SettingsModule] })
 export class PlanningModule {}
