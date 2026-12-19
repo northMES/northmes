@@ -18,3 +18,9 @@ export {
   requireArticleAssigned,
 } from './core/article.service.ts';
 export { ArticleServiceModule } from './core/article-service.module.ts';
+export {
+  appendSettings,
+  readSettings,
+  type SettingsDatabase,
+  staleSettings,
+} from './core/settings.ts';

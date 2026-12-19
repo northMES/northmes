@@ -87,6 +87,21 @@ export function resolveLocalDateTime(timeZone: string, local: string): number {
   return resolveWallClock(timeZone, plain.toPlainDate(), plain.toPlainTime());
 }
 
+/** ADR 0027: only date-only orders take their deadline time from the plan snapshot. */
+export function deadlineMs(
+  order: { readonly deadlineDate: string; readonly deadlineTime?: string | null | undefined },
+  settings: {
+    readonly deadlineRule: 'startOfDay' | 'endOfShift';
+    readonly shiftEndForDeadline: string;
+  },
+  timeZone: string,
+): number {
+  const time =
+    order.deadlineTime ??
+    (settings.deadlineRule === 'startOfDay' ? '00:00' : settings.shiftEndForDeadline);
+  return resolveLocalDateTime(timeZone, `${order.deadlineDate}T${time}`);
+}
+
 function clockOf(clock: string): Temporal.PlainTime {
   return Temporal.PlainTime.from(clock);
 }

@@ -28,7 +28,6 @@ import {
   draftChangeCount,
   draftConflicts,
   draftRowIds,
-  emptyDraft,
   moveBack,
   moveInDraft,
   orderNumbersText,
@@ -206,7 +205,8 @@ export function BoardScreen() {
   const frame = rowList.frame;
   const loadError = rowList.status === 'failed' ? rowList.error : undefined;
   // The planner's draft, which the Gantt and the job order table share (plan 07, Drafts).
-  const [draft, setDraft] = usePlanningDraft();
+  const [draft, setDraft, history] = usePlanningDraft();
+  const showDraft = history.undo !== undefined || history.redo !== undefined;
   const [draftOpen, setDraftOpen] = useState(false);
   /** The element that opened the My draft drawer, which takes focus back when it closes. */
   const draftOpener = useRef<HTMLElement | undefined>(undefined);
@@ -722,6 +722,7 @@ export function BoardScreen() {
     buffer.goTo(zoomNow, { ms: start, viewportX: machineWidth + (width - machineWidth) / 2 });
   });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (moveStore.get() === undefined && history.onKeyDown(event)) return;
     const key = (event.target as HTMLElement).getAttribute('data-board-focus');
     if (key === null) return;
     // Minus and plus zoom by a factor of 2 at the focused block (ADR 0090); plus may need Shift.
@@ -931,7 +932,7 @@ export function BoardScreen() {
             </Button>
             <OrderFilterField value={query} onChange={setQuery} inputRef={filterInput} />
             <span className="grow" />
-            {gridShown && draftChangeCount(draft) > 0 && (
+            {gridShown && showDraft && (
               <Button
                 variant="outline"
                 className="h-8 px-3"
@@ -1114,11 +1115,9 @@ export function BoardScreen() {
                   );
                 }
               }}
-              onDiscardDraft={() => setDraft(emptyDraft)}
-              // With no changes left, My draft has left the bar, so focus goes to the order filter.
-              finalFocus={() =>
-                draftChangeCount(draft) === 0 ? filterInput.current : (draftOpener.current ?? null)
-              }
+              history={history}
+              // After Discard draft, My draft leaves the bar and focus goes to the filter.
+              finalFocus={() => (showDraft ? (draftOpener.current ?? null) : filterInput.current)}
             />
           </GanttViewProvider>
         )}

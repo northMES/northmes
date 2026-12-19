@@ -35,7 +35,6 @@ import {
   draftChangeCount,
   draftConflicts,
   draftRowIds,
-  emptyDraft,
   moveBack,
   orderNumbersText,
   runPreview,
@@ -161,7 +160,8 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     [navigate],
   );
   // The planner's draft, in memory until the plan server exists, and the move in progress.
-  const [draft, setDraft] = usePlanningDraft();
+  const [draft, setDraft, history] = usePlanningDraft();
+  const showDraft = history.undo !== undefined || history.redo !== undefined;
   const [draftOpen, setDraftOpen] = useState(false);
   // The orders Shift+click or Shift+Space added to the selection, after the one the URL names
   // (plan 18, Runs); a plain selection clears them.
@@ -1060,7 +1060,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
           filterRef={filterInput}
           options={options}
           onOptionsChange={setOptions}
-          draftCount={draftChangeCount(draft)}
+          draftCount={showDraft ? draftChangeCount(draft) : undefined}
           onOpenDraft={() => {
             draftOpener.current = document.activeElement as HTMLElement | undefined;
             setDraftOpen(true);
@@ -1093,6 +1093,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                   undefined
                 }
                 onKeyDown={(event) => {
+                  if (moveStore.get() === undefined && history.onKeyDown(event)) return;
                   // Alt+Page Up and Alt+Page Down move in time, from a row or a header; a move in
                   // progress keeps the view, since the keys and the view belong to it.
                   if (
@@ -1308,11 +1309,9 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
             onMoveBack={(conflict: DraftConflict) => setDraft(moveBack(draft, conflict))}
             onDiscardChange={(jobOrderId) => setDraft(discardChange(draft, jobOrderId))}
             onSplitRun={(runId) => runActions?.split(runId)}
-            onDiscardDraft={() => setDraft(emptyDraft)}
-            // With no changes left, My draft has left the bar, so focus goes to the order filter.
-            finalFocus={() =>
-              draftChangeCount(draft) === 0 ? filterInput.current : (draftOpener.current ?? null)
-            }
+            history={history}
+            // After Discard draft, My draft leaves the bar and focus goes to the filter.
+            finalFocus={() => (showDraft ? (draftOpener.current ?? null) : filterInput.current)}
           />
           <GanttRunDialog
             open={runReview !== undefined}
