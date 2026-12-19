@@ -90,6 +90,29 @@ describe('planningReleaseProductionOrder', () => {
     });
   });
 
+  it('E07-S01 a deadline edit and a release each advance the plant revision once', async () => {
+    const plant = given.plant();
+    const id = await writeOrder(plant, '6510');
+    const client = await clientAt(plant);
+    const edit = await client.send(
+      `mutation ($input: PlanningSetProductionOrderDeadlineInput!) {
+        planningSetProductionOrderDeadline(input: $input) { version }
+      }`,
+      { input: { id, expectedVersion: 1, deadlineDate: '2028-02-29' } },
+    );
+    expect(edit.data).toEqual({ planningSetProductionOrderDeadline: { version: 2 } });
+    const release = (expectedVersion: number) =>
+      client.send(releaseMutation, { input: { id, expectedVersion } });
+    expect((await release(2)).data).toMatchObject({
+      planningReleaseProductionOrder: { status: 'released', version: 3 },
+    });
+    expect((await release(3)).errors?.[0]?.extensions).toMatchObject({ code: 'PRECONDITION' });
+    const revision = await db.command(fixtureAt(plant), (tx) =>
+      tx.query('select revision from planning.plant_plan_state'),
+    );
+    expect(revision.rows).toEqual([{ revision: '2' }]);
+  });
+
   it('E02-S04 releasing an order that is not planned returns a DomainError and changes nothing', async () => {
     const plant = given.plant();
     const id = await writeOrder(plant, '6502');

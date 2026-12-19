@@ -31,6 +31,7 @@ describe('E07-S08 planning settings', () => {
     return {
       userId,
       read: () => client.send(query),
+      deadline: () => client.send('{ planningDeadlineRule { value source } }'),
       save: (changes: object, company = false, version = 0) =>
         client.send(mutation, {
           input: {
@@ -63,6 +64,30 @@ describe('E07-S08 planning settings', () => {
     }
     expect(await manager.read()).toMatchObject({
       data: { planningSettings: { companyVersion: 0, plantVersion: 0 } },
+    });
+  });
+
+  it('exposes the effective deadline rule to order readers without granting settings access', async () => {
+    const {
+      company,
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl, { plants: 1 });
+    if (!plant || !slug) throw new Error('Missing plant');
+    const manager = await at(company, slug);
+    const reader = await at(plant, slug, 'planning.productionOrder:read');
+    expect((await manager.deadline()).errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN' });
+    expect((await reader.read()).errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN' });
+    expect((await reader.deadline()).data).toEqual({
+      planningDeadlineRule: { value: 'startOfDay', source: 'default' },
+    });
+    await manager.save({ deadlineRule: 'endOfShift' }, true);
+    expect((await reader.deadline()).data).toEqual({
+      planningDeadlineRule: { value: 'endOfShift', source: 'company' },
+    });
+    await manager.save({ deadlineRule: 'startOfDay' });
+    expect((await reader.deadline()).data).toEqual({
+      planningDeadlineRule: { value: 'startOfDay', source: 'plant' },
     });
   });
 
