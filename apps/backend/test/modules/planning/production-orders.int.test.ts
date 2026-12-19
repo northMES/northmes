@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   givenArticle,
+  givenAssignment,
   givenCompany,
   hostFactory,
   queryAsCore,
@@ -86,6 +87,69 @@ describe('planningProductionOrders', () => {
       ),
     );
   }
+
+  it('requires all three stock order grants and allows the default planner but not the viewer', async () => {
+    if (!testApp) throw new Error('Missing host');
+    const { app } = testApp;
+    const {
+      company,
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    const articleId = await writeArticle(plant, 'STK-43', 'Plate');
+    await queryAsCore(
+      db.ownerUrl,
+      `with route as (
+      insert into core.routing(scope_id,article_id,article_edit_scope_id)
+      select company_id,$2,id from core.plant where id=$1 returning scope_id,id
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+      select scope_id,id,10,'Assembly',1,'MINUTE' from route`,
+      [plant, articleId],
+    );
+    const grants = [
+      'planning.productionOrder:create',
+      'planning.productionOrder:read',
+      'core.article:read',
+    ];
+    const send = async (permissions: string[], roleKey?: string) => {
+      const { authorization, userId } = await signIn(
+        app,
+        db.ownerUrl,
+        roleKey ? [] : [{ scopeId: plant, permissions }],
+      );
+      if (roleKey) {
+        const [role] = await queryAsCore<{ id: string }>(
+          db.ownerUrl,
+          'select id from core.role where company_id=$1 and key=$2',
+          [company, roleKey],
+        );
+        if (!role) throw new Error('Missing role');
+        await givenAssignment(db.ownerUrl, { userId, roleId: role.id, scopeId: plant });
+      }
+      const client = gqlClient(await app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': slug },
+      });
+      return client.send(
+        `mutation ($input:PlanningCreateProductionOrderInput!){
+        planningCreateProductionOrder(input:$input){status}
+      }`,
+        { input: { id: randomUUID(), articleId, quantity: '1', deadlineDate: '2028-02-29' } },
+      );
+    };
+    const denied = { errors: [{ extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }] };
+    for (const missing of grants)
+      expect(await send(grants.filter((grant) => grant !== missing))).toMatchObject(denied);
+    expect(await send([], 'planning-viewer')).toMatchObject(denied);
+    const state = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(`select (select revision from planning.plant_plan_state) as revision,
+      (select count(*) from planning.production_order) as orders`),
+    );
+    expect(state.rows).toEqual([{ revision: null, orders: '0' }]);
+    expect(await send([], 'planning-planner')).toMatchObject({
+      data: { planningCreateProductionOrder: { status: 'planned' } },
+    });
+  });
 
   it('creates a stock order once after routing setup and releases it without machine setup', async () => {
     const plant = given.plant();
