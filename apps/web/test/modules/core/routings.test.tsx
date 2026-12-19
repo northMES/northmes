@@ -109,6 +109,22 @@ describe('#68 persisted plant routings', () => {
     const section = await screen.findByRole('region', { name: 'Routing' });
     await within(section).findByText('1 operation.');
     expect(within(section).getByRole('link').getAttribute('href')).toBe(board);
+    expect(within(section).queryByRole('button', { name: 'Add operation' })).toBeNull();
+  });
+  it('#68 keeps an archived article read-only even for a company routing manager', async () => {
+    const item = article('BOARD', 'Board', 2, '2026-01-02T10:00:00Z');
+    renderCoreAt(
+      coreLinks.articles.article({ plant, articleId: item.id }).href,
+      [
+        articleQuery(item),
+        viewerQuery(['core.article:read', 'core.routing:read'], ['core.routing:manage']),
+        { request: register.request, result: { data: { coreRoutings: { edges: [], pageInfo } } } },
+      ],
+      { routingsSource: null },
+    );
+    const section = await screen.findByRole('region', { name: 'Routing' });
+    await within(section).findByText(/No routing is available/);
+    expect(within(section).queryByRole('button', { name: 'Add operation' })).toBeNull();
   });
   it('#68 never substitutes the fixture when the plant has no routings', async () => {
     renderCoreAt(
