@@ -82,12 +82,14 @@ export function BoardFieldsPreview({
   if (row === undefined) return null;
   const machineName = (code: string | undefined) =>
     snapshot.equipment.find((machine) => machine.code === code)?.name ?? code ?? '';
-  const lines = blockLines(lists.block, row, snapshot, machineName);
+  const lines = blockLines(lists.block, row, snapshot, machineName, 'gantt');
+  const board = blockLines(lists.block, row, snapshot, machineName, 'board');
   const hover = shownFields(lists.hover, row, snapshot, machineName);
   const { operation, order, jobOrder } = row;
-  // The block's name always says the row, article, quantity, machine, times, durations, status and
-  // states; the block fields add only the words it does not already say.
-  const added = lines.extraNames.join(', ');
+  const summary = (names: readonly string[]) =>
+    names.length > 0
+      ? `screen readers also announce ${names.join(', ')}.`
+      : 'screen readers already announce all selected fields.';
   return (
     <FormSection
       title="Preview"
@@ -152,11 +154,12 @@ export function BoardFieldsPreview({
           </div>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {added === ''
-          ? `The block's name for screen readers needs no more words: it already says ${operation.displayNumber}, the article, quantity, machine and times.`
-          : `The block's name for screen readers adds: ${added}.`}
-      </p>
+      {lists.block.length > 0 && (
+        <div className="text-xs text-muted-foreground">
+          <p>Board: {summary(board.extraNames)}</p>
+          <p>Gantt: {summary(lines.extraNames)}</p>
+        </div>
+      )}
       <p className="text-xs text-muted-foreground">
         {hover.length > 0
           ? `Details lists the same ${hover.length} fields in this order.`

@@ -213,6 +213,19 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     ).toBeTruthy();
   });
 
+  it('#762 previews status as an addition only to the board block’s accessible name', async () => {
+    const store = createG1BoardFieldsStore();
+    store.save(plant, { block: ['status'] });
+    renderBoardFields(store);
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    expect(
+      within(preview).getByText('Board: screen readers also announce status Planned.'),
+    ).toBeTruthy();
+    expect(
+      within(preview).getByText('Gantt: screen readers already announce all selected fields.'),
+    ).toBeTruthy();
+  });
+
   it('#762 shows the loading, could not load and no access states the URL previews', async () => {
     renderBoardFields(undefined, 'loading');
     expect(await screen.findByText('Loading the board fields')).toBeTruthy();
