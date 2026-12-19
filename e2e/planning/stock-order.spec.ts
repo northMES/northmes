@@ -16,7 +16,7 @@ test('ADR0096 a stock order keeps its plant date and midnight edit across releas
   await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
   await checkA11y('Stock order from an assigned article');
   await page.getByRole('button', { name: 'Create order' }).click();
-  const row = page.getByRole('row').filter({ hasText: '2028-02-29 (plant rule)' });
+  const row = page.getByRole('row').filter({ hasText: '2028-02-29 Start of day, 00:00 (default)' });
   await expect(row).toHaveCount(1);
   const number = await row.getByRole('cell').first().innerText();
   await checkA11y('Stock order awaiting release');
