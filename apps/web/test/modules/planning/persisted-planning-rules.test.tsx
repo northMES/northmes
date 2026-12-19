@@ -57,6 +57,52 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('keeps an explicit factor removal when switching to OEE', async () => {
+    const seen = open({
+      PlanningSettings: () => ({
+        planningSettings: {
+          ...settings(3, null),
+          rules: [
+            {
+              __typename: 'PlanningRule',
+              key: 'planningFactor',
+              value: '1',
+              source: 'plant',
+              companyValue: '0.8',
+            },
+            {
+              __typename: 'PlanningRule',
+              key: 'planningFactorSource',
+              value: 'factor',
+              source: 'plant',
+              companyValue: null,
+            },
+          ],
+        },
+      }),
+      PlanningSaveSettings: () => ({ planningSaveSettings: settings(4, null) }),
+    });
+    const factor = within(await screen.findByRole('region', { name: 'Planning factor' }));
+    await userEvent.click(factor.getByRole('radio', { name: 'Use the company value' }));
+    const source = within(screen.getByRole('region', { name: 'What divides run time' }));
+    await userEvent.selectOptions(source.getByRole('combobox'), 'oeeTarget');
+    await userEvent.type(reason(), 'Return to OEE');
+    await save();
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
+      input: { changes: '{"planningFactorSource":"oeeTarget","planningFactor":null}' },
+    });
+  });
+  it('does not save a change in numeric formatting alone', async () => {
+    const seen = open({
+      PlanningSettings: () => ({ planningSettings: settings(3, '8') }),
+      PlanningSaveSettings: () => ({ planningSaveSettings: settings(3, '8') }),
+    });
+    await userEvent.type(await frozen(), '.0');
+    await userEvent.type(reason(), 'Same window');
+    await save();
+    expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
+    expect(await screen.findByText('Change a planning rule before saving.')).toBeTruthy();
+  });
   it('can select one factor at the plant without copying the company factor into the override', async () => {
     const companyFactor = {
       __typename: 'PlanningRule',

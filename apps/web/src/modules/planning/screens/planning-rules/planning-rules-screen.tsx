@@ -252,19 +252,21 @@ function PlanningRulesForm({
     for (const rule of planningRuleDefinitions) {
       const draft = drafts[rule.key];
       const previous = savedDrafts[rule.key];
-      const unchanged =
-        draft.choice === previous.choice &&
-        (draft.choice === 'company' || draft.text === previous.text);
-      const missingFactor = rule.key === 'planningFactor' && needsOwnFactor && draft.text === '';
-      if (api && (!applies(rule.key) || (unchanged && !missingFactor))) continue;
       if (draft.choice === 'company') {
-        change[rule.key] = null;
+        if (!api || previous.choice === 'own') change[rule.key] = null;
         continue;
       }
       const value = parsedValue(rule, draft.text);
+      if (
+        api &&
+        previous.choice === 'own' &&
+        value !== undefined &&
+        value === parsedValue(rule, previous.text)
+      )
+        continue;
       // A rule the plant does not use keeps its own value, as the page says, when it has one.
       if (!applies(rule.key)) {
-        if (value !== undefined) change[rule.key] = value;
+        if (!api && value !== undefined) change[rule.key] = value;
         continue;
       }
       if (value === undefined)
