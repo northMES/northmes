@@ -39,7 +39,7 @@ test('orders entered before and after a planning rule change stay on the Gantt',
   await create('N-1007', '15:00');
   await open(form);
   await create('N-1008', '12:30', '12:30');
-  await open(planningLinks.settings.rules({ plant }).href);
+  await open(`${planningLinks.settings.rules({ plant }).href}?preview=g1`);
   const deadline = page.getByRole('region', {
     name: 'Deadline time when the ERP sends a date only',
   });

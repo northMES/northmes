@@ -15,6 +15,7 @@ export const planningPreviews = [
   'forbidden',
   'range-too-large',
   'chunks-loading',
+  'maintenance',
 ] as const;
 
 export type PlanningPreview = (typeof planningPreviews)[number];

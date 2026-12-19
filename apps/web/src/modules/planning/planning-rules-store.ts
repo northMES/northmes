@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 // The planning rules as saved, in memory (#766): the company's values and each plant's own from
 // the G1 pages fixture, and what the planning rules page saves. The Gantt, the job orders and the
-// order pages load their plan with a plant's rules, so a Save shows on the plan at once. The
-// planning settings API replaces the memory when it exists; the shapes are plan 07's.
+// order pages load their plan with a plant's rules. Only explicit previews edit this store.
 import { g1Pages } from '@northmes/planning-domain';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import {
@@ -55,7 +54,12 @@ export function createG1PlanningRulesStore(): PlanningRulesStore {
   return createPlanningRulesStore(g1Pages.planningRules);
 }
 
-const PlanningRulesStoreContext = createContext<PlanningRulesStore>(createG1PlanningRulesStore());
+const fixtureStore = createG1PlanningRulesStore();
+const PlanningRulesStoreContext = createContext<PlanningRulesStore | undefined>(undefined);
+
+export function usePlanningRulesPreview() {
+  return useContext(PlanningRulesStoreContext) !== undefined;
+}
 
 /**
  * Hands the planning rules page and the plan's pages another store than the app's, as a test does
@@ -64,7 +68,7 @@ const PlanningRulesStoreContext = createContext<PlanningRulesStore>(createG1Plan
 export const PlanningRulesStoreProvider = PlanningRulesStoreContext.Provider;
 
 export function usePlanningRulesStore(): PlanningRulesStore {
-  return useContext(PlanningRulesStoreContext);
+  return useContext(PlanningRulesStoreContext) ?? fixtureStore;
 }
 
 /** The planning rules as saved, kept current when a page saves. */

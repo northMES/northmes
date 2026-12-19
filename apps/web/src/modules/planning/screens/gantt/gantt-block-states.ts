@@ -143,6 +143,7 @@ export function durationsOf(
           snapshot.plant.timeZone,
           placement.setupStartMs,
           placement.endMs,
+          row.jobOrder.equipment,
         ) / 1000;
   const elapsedS = (placement.endMs - placement.setupStartMs) / 1000;
   return {

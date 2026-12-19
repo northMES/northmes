@@ -13,10 +13,11 @@ import {
 } from '../../../src/modules/planning/planning-rules-store.ts';
 
 describe('the planning rules of a plant over its company (plan 07, Settings; #766)', () => {
-  it('lists the eight rules of plan 07 in its order, each with its default and the ADR that records it', () => {
+  it('lists the rules of plan 07 and the ADR that records each default', () => {
     expect(planningRuleDefinitions.map((rule) => [rule.key, rule.adr])).toEqual([
       ['planningFactorSource', 'ADR 0027'],
       ['planningFactor', 'ADR 0027'],
+      ['toolOverridesCycleTime', 'ADR 0027'],
       ['frozenHours', 'ADR 0028'],
       ['leadTimeBasis', 'ADR 0027'],
       ['retoolOverlapsLeadTime', 'ADR 0028'],

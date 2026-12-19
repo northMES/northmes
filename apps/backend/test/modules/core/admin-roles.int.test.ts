@@ -262,6 +262,7 @@ const companyLevel = [
   'core.articleGroup:update',
   'core.integration:manage',
   'core.role:manage',
+  'core.routing:manage',
   'core.user:block',
   'core.user:create',
   'core.user:resetPassword',

@@ -15,6 +15,38 @@ function boardHref(search: Record<string, string>): string {
 }
 
 test.describe('the planning board keyboard', () => {
+  test('#895 a job spanning maintenance leaves its closure reason reachable', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn(boardHref({ zoom: 'week', from: '2026-11-06', preview: 'maintenance' }));
+    const board = page.getByRole('grid', { name: /board/ });
+    const job = board.locator('[role="gridcell"][data-job-order="1006.10"]');
+    await expect(job).toBeVisible();
+    const info = board.getByRole('button', { name: /Mill service/ });
+    const reason = page.getByRole('tooltip', { name: /Mill service/ });
+    await info.hover({ timeout: 5000 });
+    await expect(reason).toBeVisible();
+    await checkA11y('Mill service inside a job spanning the weekend');
+    await page.mouse.move(0, 0);
+    await expect(reason).toBeHidden();
+    await job.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(info).toBeFocused();
+    await expect(info).toHaveAttribute('tabindex', '0');
+    await expect(board.locator('[tabindex="0"]')).toHaveCount(1);
+    await expect(reason).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(reason).toBeHidden();
+    await expect(info).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(job).toBeFocused();
+    await expect(info).toHaveAttribute('tabindex', '-1');
+    await page.keyboard.press('Tab');
+    await expect(board.locator(':focus')).toHaveCount(0);
+  });
+
   test('ADR0021 Tab enters the grid once, the arrow keys move between job orders and rows, and focus stays clear of the sticky axes', async ({
     page,
     signIn,
