@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantTime } from '@northmes/contracts/format';
+import { formatPlantDateTime, formatPlantTime } from '@northmes/contracts/format';
 import { cn } from 'cn';
-import type { ClosedWindow, TimeScale } from '../../timeline/time-scale.ts';
+import { Info } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../ui/primitives/tooltip.tsx';
+import { type ShadedWindow, visibleShading } from '../../timeline/availability-shading.ts';
+import type { TimeScale } from '../../timeline/time-scale.ts';
 import { useGanttView } from './gantt-context.ts';
 
 /** The height of the time header's two tiers, 48 px, in rem. */
@@ -79,15 +82,18 @@ export function GanttTimeHeader({
 /**
  * The closed time of a row's calendar in the off-time token (plan 18, Shading and the shift
  * strip), each compressed window as a hatched gap when closed time is hidden, over the flat past
- * tone of the time before now (ADR 0089, Time before now). Decorative: the row's name and the
- * hover card carry the words, and the now marker names now.
+ * tone of the time before now (ADR 0089, Time before now). Only closures with a reason have
+ * a hover and focus target.
  */
 export function TimeCellShading({
   windows,
   scale,
   nowMs,
+  boardFocus,
 }: {
-  readonly windows: readonly ClosedWindow[];
+  /** The Gantt already wraps shading in a gridcell. The board gives each target its own. */
+  readonly boardFocus?: (fromMs: number) => ClosureFocus;
+  readonly windows: readonly ShadedWindow[];
   readonly scale: TimeScale;
   /** Now, from the snapshot's clock: the time before it takes the past tone. */
   readonly nowMs: number;
@@ -108,28 +114,91 @@ export function TimeCellShading({
         />
       )}
       {windows.map((window) => {
-        const fromMs = Math.max(window.fromMs, scale.range.fromMs);
-        const toMs = Math.min(window.toMs, scale.range.toMs);
-        if (toMs <= fromMs) return null;
-        const left = scale.x(fromMs);
-        const right = scale.x(toMs);
-        // A window under a pixel at the level, a break at Quarter, is not drawn (ADR 0089).
-        if (right - left < 1) return null;
-        // The gaps are clipped to the range, so the window is compared as the range cuts it.
-        const gap = scale.gaps.some((each) => each.fromMs <= fromMs && each.toMs >= toMs);
+        const visible = visibleShading(window, scale);
+        if (!visible) return null;
+        const { fromMs, toMs, left, right } = visible;
+        // Overtime on another machine can split this row's night into several axis gaps.
+        const gaps = scale.gaps.filter((each) => each.fromMs < toMs && each.toMs > fromMs);
+        const gap = gaps.some((each) => each.fromMs <= fromMs && each.toMs >= toMs);
         return (
           <div
             key={window.fromMs}
-            aria-hidden
+            role={boardFocus && window.closures ? 'gridcell' : undefined}
+            aria-hidden={window.closures === undefined}
             data-shading={gap ? 'gap' : 'closed'}
             data-from-ms={window.fromMs}
             data-to-ms={window.toMs}
             className={cn('absolute top-0 bottom-0', gap ? 'gantt-gap' : 'bg-off-time')}
             style={{ left: `${left}px`, width: `${right - left}px` }}
-          />
+          >
+            {!gap &&
+              gaps.map((part) => (
+                <span
+                  key={part.fromMs}
+                  aria-hidden
+                  data-shading="gap"
+                  data-from-ms={part.fromMs}
+                  data-to-ms={part.toMs}
+                  className="gantt-gap absolute inset-y-0"
+                  style={{ left: part.x - left, width: part.widthPx }}
+                />
+              ))}
+            {window.closures && (
+              <ClosureInfo
+                closures={window.closures}
+                scale={scale}
+                left={left}
+                focus={boardFocus?.(window.fromMs)}
+              />
+            )}
+          </div>
         );
       })}
     </>
+  );
+}
+
+interface ClosureFocus {
+  readonly 'data-board-focus': string;
+  readonly tabIndex: number;
+  readonly onFocus: () => void;
+}
+
+// One target per continuous closure, so overlapping reasons never cover one another.
+// The target can grow beyond a compressed gap without changing the shaded interval.
+function ClosureInfo({
+  closures,
+  scale,
+  left,
+  focus,
+}: {
+  focus: ClosureFocus | undefined;
+  closures: NonNullable<ShadedWindow['closures']>;
+  scale: TimeScale;
+  left: number;
+}) {
+  const start = scale.x(Math.min(...closures.map((c) => c.fromMs)));
+  const end = scale.x(Math.max(...closures.map((c) => c.toMs)));
+  const label = closures
+    .map(
+      ({ fromMs, toMs, reason }) =>
+        `Non-working: ${reason}, ${formatPlantDateTime(fromMs, scale.timeZone)} to ${formatPlantDateTime(toMs, scale.timeZone)}`,
+    )
+    .join('; ');
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        {...focus}
+        type="button"
+        onClick={(event) => event.stopPropagation()}
+        aria-label={label}
+        className="absolute top-1/2 z-[11] flex min-h-(--nm-target-min) min-w-(--nm-target-min) -translate-x-1/2 -translate-y-1/2 cursor-help items-center justify-center"
+        style={{ left: (start + end) / 2 - left, width: end - start }}
+      >
+        <Info aria-hidden className="size-4 rounded-full bg-card text-foreground" />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
