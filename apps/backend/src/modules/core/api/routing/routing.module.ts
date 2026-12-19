@@ -10,6 +10,7 @@ import { AddOperationEquipment } from './mutations/add-operation-equipment.mutat
 import { CreateRoutingOperation } from './mutations/create-routing-operation.mutation.ts';
 import { UpdateRoutingOperation } from './mutations/update-routing-operation.mutation.ts';
 import { operationEquipmentList } from './queries/operation-equipment.list.ts';
+import { routingList } from './queries/routing.list.ts';
 import { RoutingQueryResolver } from './queries/routing.query.resolver.ts';
 import { routingOperationList } from './queries/routing-operation.list.ts';
 
@@ -17,6 +18,7 @@ import { routingOperationList } from './queries/routing-operation.list.ts';
   imports: [RoutingServiceModule],
   providers: [
     RoutingQueryResolver,
+    routingList.ConnectionResolver,
     RoutingOperationFieldResolver,
     OperationEquipmentFieldResolver,
     operationEquipmentList.ConnectionResolver,

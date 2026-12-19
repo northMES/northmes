@@ -8,7 +8,10 @@ export interface RoutingPageSearch {
   readonly preview?: RoutingsPreview;
 }
 
-const preview = z.enum(['loading', 'empty', 'error', 'forbidden']).optional().catch(undefined);
+const preview = z
+  .enum(['g1', 'loading', 'empty', 'error', 'forbidden'])
+  .optional()
+  .catch(undefined);
 
 export function routingPageSearch(raw: Record<string, unknown>): RoutingPageSearch {
   const parsed = preview.parse(raw.preview);

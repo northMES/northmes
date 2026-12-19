@@ -99,7 +99,7 @@ export function renderCoreAt(
     readonly plantSettingsSource?: PlantSettingsSource;
     readonly customersSource?: CustomersSource;
     readonly warehousesSource?: WarehousesSource;
-    readonly routingsSource?: RoutingsSource;
+    readonly routingsSource?: RoutingsSource | null;
     readonly toolsSource?: ToolsSource;
     readonly readsAtPlant?: boolean;
   } = {},

@@ -11,15 +11,14 @@ import { useRoutings } from '../../routings-source-context.ts';
 /**
  * The Routing section of an article's page (design #729, RO1 and RO6): the active routing of the
  * article by its number, with the count of its operations and the way to it, or that the article
- * has none and what that means. It reads the routings through their own seam, the fixture G1
- * until core's routing API.
+ * has none.
  */
 export function ArticleRouting({ code, name }: { readonly code: string; readonly name: string }) {
   const { plant } = useShell();
   const id = useId();
-  const { snapshot, error } = useRoutings(undefined);
+  const { snapshot, error } = useRoutings(undefined, { articleNumber: code });
   const routing = snapshot?.routings.find((each) => each.articleNumber === code);
-  const fixture = snapshot?.fixture === undefined ? '' : ` Showing fixture ${snapshot.fixture}.`;
+  const fixture = snapshot?.persisted ? undefined : snapshot?.fixture;
   return (
     <section
       aria-labelledby={id}
@@ -40,14 +39,16 @@ export function ArticleRouting({ code, name }: { readonly code: string; readonly
         <p className="text-sm text-muted-foreground">Loading the routing.</p>
       ) : routing === undefined ? (
         <p className="text-sm text-muted-foreground">
-          {snapshot.fixture === undefined
-            ? `${name} has no routing. Routings come from the ERP with the article's operations; without one an order of ${name} cannot be released or planned.`
-            : `The fixture ${snapshot.fixture} has no routing for ${name}. Routings read the fixture until the routing API exists.`}
+          {fixture === undefined
+            ? `No routing is available for ${name} at this plant.`
+            : `The fixture ${fixture} has no routing for ${name}.`}
         </p>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            {`ERP routing version ${routing.erpVersion}, ${routing.operations.length} operation${routing.operations.length === 1 ? '' : 's'}.${fixture}`}
+            {'operationCount' in routing
+              ? `${routing.operationCount} operation${routing.operationCount === 1 ? '' : 's'}.`
+              : `ERP routing version ${routing.erpVersion}, ${routing.operations.length} operation${routing.operations.length === 1 ? '' : 's'}.`}
           </p>
           <Link
             to={coreLinks.routings.routing({ plant, articleNumber: routing.articleNumber }).href}

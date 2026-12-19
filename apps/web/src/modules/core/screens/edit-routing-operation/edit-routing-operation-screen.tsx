@@ -49,10 +49,13 @@ export function EditRoutingOperationScreen() {
   const { plant } = useShell();
   const { articleNumber = '', sequence = '' } = useParams({ strict: false });
   const search = routingPageSearch(useSearch({ strict: false }));
-  const { snapshot, error, retry } = useRoutings(search.preview);
-  const routing = snapshot?.routings.find((each) => each.articleNumber === articleNumber);
+  const { snapshot, error, retry } = useRoutings(search.preview, { articleNumber });
+  const routing = snapshot?.persisted
+    ? undefined
+    : snapshot?.routings.find((each) => each.articleNumber === articleNumber);
   const operation = routing?.operations.find((each) => String(each.sequence) === sequence);
   const back = coreLinks.routings.routing({ plant, articleNumber }).href;
+  const previewSearch = search.preview ? { preview: search.preview } : undefined;
 
   let state: PageState = { status: 'ready' };
   if (snapshot === undefined && error instanceof RoutingsForbidden) {
@@ -69,10 +72,13 @@ export function EditRoutingOperationScreen() {
   } else if (operation === undefined) {
     state = {
       status: 'empty',
-      title: 'This operation does not exist or you cannot see it',
-      description: 'The link may be out of date, or the routing changed with the last import.',
+      title:
+        snapshot.persisted && snapshot.routings.length
+          ? 'Routing operations are read-only here'
+          : 'This operation does not exist or you cannot see it',
+      description: 'Open the routing to see its current operations.',
       action: (
-        <Link to={back} className={buttonVariants({ variant: 'outline' })}>
+        <Link to={back} search={previewSearch} className={buttonVariants({ variant: 'outline' })}>
           Back to the routing
         </Link>
       ),
@@ -86,8 +92,10 @@ export function EditRoutingOperationScreen() {
           : `Edit operation ${operation.sequence} ${operation.name}`
       }
       crumbs={[
-        { label: 'Routings', href: coreLinks.routings({ plant }).href },
-        ...(routing === undefined ? [] : [{ label: routing.articleName, href: back }]),
+        { label: 'Routings', href: coreLinks.routings({ plant }).href, search: previewSearch },
+        ...(routing === undefined
+          ? []
+          : [{ label: routing.articleName, href: back, search: previewSearch }]),
       ]}
       state={state}
     >
@@ -96,6 +104,7 @@ export function EditRoutingOperationScreen() {
           key={`${routing.articleNumber}-${operation.sequence}`}
           operation={operation}
           back={back}
+          search={previewSearch}
         />
       )}
     </PageFrame>
@@ -105,9 +114,11 @@ export function EditRoutingOperationScreen() {
 function OperationForm({
   operation,
   back,
+  search,
 }: {
   readonly operation: RoutingOperation;
   readonly back: string;
+  readonly search?: { preview: string };
 }) {
   const keepId = useId();
   const [keep, setKeep] = useState(operation.kept !== undefined);
@@ -315,7 +326,7 @@ function OperationForm({
         <Button type="submit" disabled>
           Save operation
         </Button>
-        <Link to={back} className={buttonVariants({ variant: 'outline' })}>
+        <Link to={back} search={search} className={buttonVariants({ variant: 'outline' })}>
           Cancel
         </Link>
         <p id="edit-routing-reason" className="text-xs text-muted-foreground">

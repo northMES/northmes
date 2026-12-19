@@ -1,21 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
+import { useApolloClient } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { RoutingsPreview, RoutingsSnapshot, RoutingsSource } from './routings-data.ts';
+import { routingsApi } from './routings-api.ts';
+import type {
+  PlantRoutings,
+  RoutingsPreview,
+  RoutingsSnapshot,
+  RoutingsSource,
+} from './routings-data.ts';
 import { g1RoutingsSource } from './routings-data-g1.ts';
 
-const RoutingsSourceContext = createContext<RoutingsSource>(g1RoutingsSource);
+const RoutingsSourceContext = createContext<RoutingsSource | null>(null);
 
-/**
- * Hands the routing pages another data source than the fixture G1, as a test does with a
- * changed snapshot; the app renders none and the pages read the fixture.
- */
+/** Tests can supply a source without replacing the plant's Apollo client. */
 export const RoutingsSourceProvider = RoutingsSourceContext.Provider;
 
 /** What a routing page has of its data. */
 export interface RoutingsState {
-  readonly snapshot: RoutingsSnapshot | undefined;
+  readonly snapshot: RoutingsSnapshot | PlantRoutings | undefined;
   /** The error of a failed load, while no snapshot is shown. */
   readonly error: unknown;
   /** Loads again; the page's Try again, which stays busy until the load has settled. */
@@ -27,25 +32,42 @@ export interface RoutingsState {
  * preview asks the mock source for. A change of the preview loads again. The fixture holds one
  * plant's routings, so another plant than the snapshot's reads none of them.
  */
-export function useRoutings(preview: RoutingsPreview | undefined): RoutingsState {
-  const source = useContext(RoutingsSourceContext);
+export function useRoutings(
+  preview: RoutingsPreview | undefined,
+  {
+    articleNumber,
+    detail,
+    after,
+  }: { articleNumber?: string; detail?: boolean; after?: string } = {},
+): RoutingsState {
+  const supplied = useContext(RoutingsSourceContext);
   const { plant } = useShell();
-  const [snapshot, setSnapshot] = useState<RoutingsSnapshot | undefined>(undefined);
-  const [error, setError] = useState<unknown>(undefined);
+  const client = useApolloClient();
+  const api = useMemo(() => routingsApi(client, plant), [client, plant]);
+  const source = supplied ?? (preview ? g1RoutingsSource : api);
   const [attempt, setAttempt] = useState(0);
+  const request = useMemo(
+    () => () => source.load({ preview, articleNumber, detail, after }),
+    [source, preview, articleNumber, detail, after],
+  );
+  const [result, setResult] = useState<{
+    request: typeof request;
+    snapshot?: RoutingsState['snapshot'];
+    error?: unknown;
+  }>();
+  const snapshot = result?.request === request ? result.snapshot : undefined;
   /** Settles the promise of Try again once the load it started has settled. */
   const retryDone = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
-    setSnapshot(undefined);
-    setError(undefined);
-    source
-      .load({ preview })
+    setResult(undefined);
+    request()
       .then((loaded) => {
-        if (!cancelled) setSnapshot(loaded);
+        if (!cancelled) setResult({ request, snapshot: loaded });
       })
       .catch((failure: unknown) => {
-        if (!cancelled) setError(failure ?? new Error('The routings could not be loaded'));
+        if (!cancelled)
+          setResult({ request, error: failure ?? new Error('The routings could not be loaded') });
       })
       .finally(() => {
         if (cancelled) return;
@@ -55,7 +77,7 @@ export function useRoutings(preview: RoutingsPreview | undefined): RoutingsState
     return () => {
       cancelled = true;
     };
-  }, [source, preview, attempt]);
+  }, [request, attempt]);
   const ofPlant = useMemo(
     () =>
       snapshot === undefined || snapshot.plant.slug === plant
@@ -65,7 +87,7 @@ export function useRoutings(preview: RoutingsPreview | undefined): RoutingsState
   );
   return {
     snapshot: ofPlant,
-    error,
+    error: result?.request === request ? result.error : undefined,
     retry: () =>
       new Promise<void>((resolve) => {
         retryDone.current = resolve;

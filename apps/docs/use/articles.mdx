@@ -31,14 +31,23 @@ The search, the sort, the filters, the grouping and the page are part of the add
 
 ![The page of article BR-140 with its Identity, Classification, Note and Origin](/images/use/article.png)
 
-The page shows the article in four sections:
+The page shows these sections:
 
 - **Identity**: the article number, the name and the translations of the name.
 - **Classification**: the article group and the stock unit.
 - **Note**.
 - **Origin**: the plants, the source, and when the article was created and last changed. The source is NorthMES for an article created in the web app, or the name of the integration that sent it.
+- **Routing**: the number of operations and a link to the routing if one is available at this plant.
 
 **Edit** and **Archive** are at the top of the page, for a user who may use them.
+
+## Read a routing
+
+Open **Master data > Routings** and choose an article number. The list includes active articles assigned to this plant that have a routing. You need permission to read both articles and routings.
+
+Operations appear in number order. Cycle time shows seconds per cycle and the original rate if entered in another unit. **Not set** means no value was entered. An explicit zero, such as a retool time of 0 seconds, appears as zero.
+
+With permission to read machines, you can see which active machines may run each operation at this plant. **Inherited** means the machine uses the operation's value. A machine can override each rate separately.
 
 ## Create an article
 

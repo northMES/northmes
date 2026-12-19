@@ -6,6 +6,7 @@ import { createContext, useContext } from 'react';
 export interface Crumb {
   readonly label: string;
   readonly href?: string;
+  readonly search?: Readonly<Record<string, string>>;
 }
 
 /**
