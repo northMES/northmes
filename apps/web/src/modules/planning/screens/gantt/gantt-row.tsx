@@ -173,7 +173,7 @@ export function GanttRowView({
               key={column.id}
               role="gridcell"
               className={cn(
-                'flex min-w-0 items-center overflow-hidden border-e border-border px-2 font-mono text-xs whitespace-nowrap',
+                'flex min-w-0 items-center overflow-hidden border-e border-border px-2 text-xs whitespace-nowrap',
                 background,
                 column.numeric && 'justify-end tabular-nums',
               )}
@@ -199,12 +199,7 @@ export function GanttRowView({
           {span !== undefined &&
             span.fromMs < scale.range.toMs &&
             (span.toMs > scale.range.fromMs || span.fromMs >= scale.range.fromMs) && (
-              <SummaryBar
-                span={span}
-                scale={scale}
-                color={original.order.color}
-                run={original.kind === 'run'}
-              />
+              <SummaryBar span={span} scale={scale} run={original.kind === 'run'} />
             )}
         </div>
       ) : (

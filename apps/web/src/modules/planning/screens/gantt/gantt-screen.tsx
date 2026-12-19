@@ -1008,7 +1008,10 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     ...(buffer.settled === undefined ? [] : [spanLabel(buffer.settled, zoom, timeZone)]),
   ].join(', ');
   // The row count is unknown while pages of the row list are still to load (WAI-ARIA: -1).
-  const rowCount = drawnList.next === 'done' ? flatRows.length + 2 : -1;
+  const showNotPlaced = unplaced.length > 0;
+  const pinnedRows = showNotPlaced ? 2 : 1;
+  const pinnedHeight = `${timeHeaderHeightRem + (showNotPlaced ? notPlacedHeightRem : 0)}rem`;
+  const rowCount = drawnList.next === 'done' ? flatRows.length + pinnedRows : -1;
   // The chunks of the buffer without their job orders, which the bands and the status line show.
   const unloaded = unloadedChunks(chunks.chunks, range);
   // The bands also cover the time a zoom gesture shows before its chunks are requested.
@@ -1136,7 +1139,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                 }}
                 className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-lg border border-border bg-card text-sm"
                 style={{
-                  scrollPaddingTop: `${timeHeaderHeightRem + notPlacedHeightRem}rem`,
+                  scrollPaddingTop: pinnedHeight,
                   scrollPaddingInlineStart: `${paneWidth}px`,
                   // The zoom buttons sit over the lower right corner, and the pane's scrollbar
                   // sticks at the bottom, so focus stays clear of both (WCAG 2.4.11).
@@ -1162,8 +1165,11 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                   />
                   <GanttTimeHeader scale={scale} nowMs={snapshot.nowMs} />
                 </div>
-                <GanttNotPlacedRow rows={unplaced} gridTemplateColumns={gridTemplateColumns} />
+                {showNotPlaced && (
+                  <GanttNotPlacedRow rows={unplaced} gridTemplateColumns={gridTemplateColumns} />
+                )}
                 <GanttWindow
+                  showNotPlaced={showNotPlaced}
                   grid={gridElement}
                   rows={flatRows}
                   focusedId={focusedId}
@@ -1183,7 +1189,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                         columns={columns}
                         gridTemplateColumns={gridTemplateColumns}
                         pane={pane}
-                        rowIndex={index + 3}
+                        rowIndex={pinnedRows + index + 1}
                         virtualIndex={index}
                         top={top}
                         measure={measure}
@@ -1205,15 +1211,11 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                     );
                   }}
                 >
-                  <ChunkBands
-                    chunks={banded}
-                    scale={scale}
-                    labelTop={`${timeHeaderHeightRem + notPlacedHeightRem}rem`}
-                  />
+                  <ChunkBands chunks={banded} scale={scale} labelTop={pinnedHeight} />
                 </GanttWindow>
                 {drawnList.next !== 'done' && drawnList.status === 'ready' && (
                   <GanttMoreRows
-                    rowIndex={flatRows.length + 3}
+                    rowIndex={pinnedRows + flatRows.length + 1}
                     state={drawnList.next}
                     loaded={drawnList.orders.length}
                     total={drawnList.totalCount}

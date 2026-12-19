@@ -276,9 +276,9 @@ const aliases = [
 ] as const;
 
 describe.each(['light', 'dark'] as const)('the D1 tokens in %s', (theme) => {
-  it('E04-S01 tokens.css holds every D1 color token, the shift tokens of #770 and the palette text token', () => {
+  it('E04-S01 tokens.css holds the D1, shift, palette text and setup overlay tokens', () => {
     expect([...tokens[theme].keys()].sort()).toEqual(
-      [...d1Tokens, ...shiftTokens, ...fillTextTokens].sort(),
+      [...d1Tokens, ...shiftTokens, ...fillTextTokens, '--setup-overlay'].sort(),
     );
   });
 
@@ -316,6 +316,10 @@ describe.each(['light', 'dark'] as const)('the D1 tokens in %s', (theme) => {
         4.58,
       ),
     ).toEqual([]);
+  });
+
+  it('keeps the second conflict stroke visible on a closed-time hollow', () => {
+    expect(ratio(theme, '--foreground', '--lane')).toBeGreaterThanOrEqual(3);
   });
 
   it('E04-S01 every token lies inside sRGB, and each alias holds the value of its token', () => {

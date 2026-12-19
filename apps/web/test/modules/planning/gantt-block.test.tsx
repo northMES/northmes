@@ -110,8 +110,8 @@ describe('the block of a job order row (plan 18, Blocks across closed time)', ()
     expect(blockOf(gantt, 'jo-1002-10').querySelectorAll('[data-hollow]')).toHaveLength(0);
   });
 
-  it('GT7 #882 keeps the block text readable over a hollow segment: each text line sits on the order color, palette 6 for 1006', async () => {
-    renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
+  it('GT7 #882 keeps inline text readable over a hollow segment on the order color, palette 6 for 1006', async () => {
+    renderGanttRoute({ zoom: 'day', from: '2026-11-06' });
     const gantt = await findGantt();
 
     const block = blockOf(gantt, 'jo-1006-10');
@@ -125,25 +125,27 @@ describe('the block of a job order row (plan 18, Blocks across closed time)', ()
     expect(block.querySelector('[data-block-text]')?.textContent).toBe('1006.10 Shaft 8');
   });
 
-  it('GT1 hatches the setup part of a block that is at least 66 px wide and names setup and run', async () => {
+  it('GT1 #893 shows the setup segment and names setup and run', async () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
     const gantt = await findGantt();
 
     const withSetup = blockOf(gantt, 'jo-1004-10');
-    const hatch = withSetup.querySelector<HTMLElement>('[data-setup-hatch]');
-    expect(hatch).not.toBeNull();
-    expect(Number.parseFloat(hatch?.style.width ?? '0')).toBeGreaterThan(0);
+    const setup = withSetup.querySelector<HTMLElement>('[data-setup]');
+    expect(Number.parseFloat(setup?.style.width ?? '0')).toBeGreaterThan(0);
+    expect(withSetup.querySelector('[data-setup-hatch]')).toBeNull();
     expect(withSetup.getAttribute('aria-label')).toContain('setup 30 min, run 10 h');
-    expect(blockOf(gantt, 'jo-1001-20').querySelector('[data-setup-hatch]')).toBeNull();
+    expect(blockOf(gantt, 'jo-1006-10').querySelector('[data-setup]')).toBeNull();
   });
 
-  it('GT1 draws no setup hatch on a block narrower than 66 px', async () => {
+  it('GT1 #893 labels a narrow job outside its span at four weeks', async () => {
     renderGanttRoute({ zoom: '4weeks', from: '2026-11-02' });
     const gantt = await findGantt();
 
     const block = blockOf(gantt, 'jo-1001-10');
     expect(Number.parseFloat(block.style.width)).toBeLessThan(66);
-    expect(block.querySelector('[data-setup-hatch]')).toBeNull();
+    const label = gantt.querySelector<HTMLElement>('[data-outside-label="jo-1001-10"]');
+    expect(label?.textContent).toContain('1001.10 Bracket L');
+    expect(block.contains(label ?? null)).toBe(false);
   });
 
   it('GT7 opens the hover card on hover with both durations, "3 h working" and "66 h elapsed"', async () => {

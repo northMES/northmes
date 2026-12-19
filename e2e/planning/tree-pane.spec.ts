@@ -154,11 +154,11 @@ test.describe('the left pane of the timelines', () => {
     await expect(board).toBeVisible();
     await expect(board).not.toHaveAttribute('aria-busy', 'true');
 
-    // A machine row and the first group band, the row after the pinned Not placed row.
+    // With all jobs placed the first group band follows the time header.
     for (const [marker, row] of [
       ['[data-marker="now"]', '[role="row"][data-machine]'],
       ['[data-marker="frozen"]', '[role="row"][data-machine]'],
-      ['[data-marker="now"]', '[aria-rowindex="3"]'],
+      ['[data-marker="now"]', '[aria-rowindex="2"]'],
     ] as const) {
       const cover = await coverOf(board, marker, row);
       expect(cover, `${marker} ${row}`).toEqual({

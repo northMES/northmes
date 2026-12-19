@@ -362,11 +362,14 @@ export function shownFields(
   });
 }
 
+/** Minimum widths in pixels for an inline job number and for additional fields. */
+export const blockDensity = { compact: 66, full: 120 } as const;
+
 /** What a block draws of its fields (D3 block density; #762, BF2). */
 export interface BlockLines {
-  /** The first field, beside the job number on the first line; compact blocks show it alone. */
+  /** The first field, beside the job number. */
   readonly first: string | undefined;
-  /** The other fields on the second line, joined by commas. */
+  /** The other fields on full blocks, joined by commas. */
   readonly second: string;
   /** The module fields, drawn at the trailing edge after the state icons. */
   readonly trailing: readonly ShownField[];
@@ -380,6 +383,7 @@ export function blockLines(
   row: BoardFieldRow,
   snapshot: GanttSnapshot,
   machineName: MachineName,
+  view: 'gantt' | 'board' = 'gantt',
 ): BlockLines {
   const fields = shownFields(ids.slice(0, maxBlockFields), row, snapshot, machineName);
   const inline = fields.filter((field) => !field.trailing);
@@ -390,8 +394,11 @@ export function blockLines(
       .map((field) => field.text)
       .join(', '),
     trailing: fields.filter((field) => field.trailing),
-    extraNames: fields.flatMap((field) =>
-      field.accessibleText === undefined ? [] : [field.accessibleText],
-    ),
+    extraNames: fields.flatMap((field) => {
+      // Only the Gantt already names these facts at every density.
+      if (view === 'board' && ['operation', 'setupAndRun', 'status'].includes(field.id))
+        return [`${field.label.toLowerCase()} ${field.value}`];
+      return field.accessibleText === undefined ? [] : [field.accessibleText];
+    }),
   };
 }

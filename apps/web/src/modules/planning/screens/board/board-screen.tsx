@@ -69,10 +69,9 @@ import { GanttDetailDrawer } from '../gantt/gantt-detail-panel.tsx';
 import { changesText, GanttDraftDrawer } from '../gantt/gantt-draft-drawer.tsx';
 import { movedMessage, previewOf, refusalMessage, staysOverdue } from '../gantt/gantt-move.ts';
 import type { JobOrderRow } from '../gantt/gantt-rows.ts';
-import { timeHeaderHeightRem } from '../gantt/gantt-time-area.tsx';
 import { BlockMenu } from './board-block-menu.tsx';
 import { type BoardCellItem, cellsOf } from './board-cells.ts';
-import { BoardGrid, boardRowRem, focusKeys } from './board-grid.tsx';
+import { BoardGrid, boardPinnedHeightRem, focusKeys } from './board-grid.tsx';
 import {
   machineColumnBounds,
   machineColumnWidth,
@@ -95,15 +94,13 @@ function linesOf(
   collapsed: ReadonlySet<string>,
   scale: TimeScale,
 ): BoardLine[] {
-  const lines: BoardLine[] = [
-    {
+  const lines: BoardLine[] = [];
+  if (model.notPlaced.length > 0) {
+    lines.push({
       kind: 'notPlaced',
-      cells:
-        model.notPlaced.length === 0
-          ? [{ key: focusKeys.notPlacedEmpty }]
-          : model.notPlaced.map((row) => ({ key: focusKeys.block(row.jobOrder.id) })),
-    },
-  ];
+      cells: model.notPlaced.map((row) => ({ key: focusKeys.block(row.jobOrder.id) })),
+    });
+  }
   for (const group of model.groups) {
     lines.push({ kind: 'group', header: focusKeys.group(group.code), cells: [] });
     if (collapsed.has(group.code)) continue;
@@ -1012,7 +1009,7 @@ export function BoardScreen() {
                   <ChunkBands
                     chunks={banded}
                     scale={scale}
-                    labelTop={`${timeHeaderHeightRem + boardRowRem.notPlaced}rem`}
+                    labelTop={`${boardPinnedHeightRem(model)}rem`}
                   />
                 }
                 emptyText={emptyText}

@@ -13,7 +13,7 @@ test('#897 scrolls the pilot Gantt at Day zoom with a bounded row window', async
   await signIn(`${planningLinks.gantt({ plant }).href}?zoom=day&from=2026-11-04&volume=pilot`);
   const grid = page.getByRole('treegrid', { name: /order Gantt/ });
   await expect(grid).toBeVisible();
-  // Load all five pages before recording. The two sticky rows precede the 2,000 tree rows.
+  // Load all five pages before recording. Only the time header precedes the 2,000 tree rows.
   await expect
     .poll(
       () =>
@@ -23,11 +23,11 @@ test('#897 scrolls the pilot Gantt at Day zoom with a bounded row window', async
         }),
       { timeout: 20000 },
     )
-    .toBe('2002');
+    .toBe('2001');
   await grid.evaluate((node) => {
     node.scrollTop = 0;
   });
-  const first = grid.locator('[aria-rowindex="3"]');
+  const first = grid.locator('[aria-rowindex="2"]');
   await first.focus();
   await expect(grid.locator('[data-link]').first()).toBeVisible();
   await checkA11y('pilot Gantt at Day zoom');
@@ -59,10 +59,10 @@ test('#897 scrolls the pilot Gantt at Day zoom with a bounded row window', async
   expect(measurements.peak).toBeLessThan(60);
   await expect(first).toBeFocused();
   await expect(grid.locator('[aria-rowindex="4"]')).toHaveCount(0);
-  await expect(grid.locator('[aria-rowindex="130"]')).toBeVisible();
+  await expect(grid.locator('[aria-rowindex="150"]')).toBeVisible();
   await page.keyboard.press('End');
-  await expect(grid.locator('[aria-rowindex="2002"]')).toBeFocused();
-  await expect(grid.locator('[aria-rowindex="2002"]')).toBeInViewport();
+  await expect(grid.locator('[aria-rowindex="2001"]')).toBeFocused();
+  await expect(grid.locator('[aria-rowindex="2001"]')).toBeInViewport();
   await checkA11y('last row of the pilot Gantt');
   // As for zoom gestures, the frame budget is meaningful only on the planner PC class.
   if (process.env.NORTHMES_PERF === '1') {
@@ -79,7 +79,7 @@ test('#897 links follow measured row heights', async ({ page, signIn, checkA11y 
   const lead = grid.locator('[data-link="jo-2000-10-jo-2000-20"] [data-lead]');
   const origin = () => lead.evaluate((path) => path.getBoundingClientRect().top);
   const before = await origin();
-  await grid.locator('[aria-rowindex="3"]').evaluate((row) => {
+  await grid.locator('[aria-rowindex="2"]').evaluate((row) => {
     row.style.height = `${row.offsetHeight + 20}px`;
   });
   await expect.poll(origin).toBeCloseTo(before + 20, 0);
@@ -100,7 +100,7 @@ test('#897 a drag survives vertical scrolling', async ({ page, signIn, checkA11y
   await page.mouse.move(x + 50, box.y + 10, { steps: 4 });
   const preview = grid.locator('[data-move-preview="jo-2000-10"]');
   await expect(preview).toBeAttached();
-  await grid.locator('[aria-rowindex="3"]').focus();
+  await grid.locator('[aria-rowindex="2"]').focus();
   await grid.evaluate((node) => {
     node.scrollTop = 5000;
   });

@@ -81,7 +81,7 @@ const pendingText = {
 
 /** The pattern of a bucket without its sum, which tells it from closed time besides its tone. */
 const pendingClass = {
-  loading: 'gantt-gap motion-safe:animate-pulse',
+  loading: 'overflow-hidden border-y border-dashed border-current bg-off-time text-center text-xs',
   failed: 'bg-destructive-subtle border border-dashed border-destructive',
   refused: 'bg-warning-subtle border border-dashed border-foreground',
 } as const;
@@ -312,7 +312,9 @@ function WorkloadLane({
                 data-pending={pending}
                 className={cn('absolute inset-y-0', pendingClass[pending])}
                 style={{ left: `${left}px`, width: `${width}px` }}
-              />
+              >
+                {pending === 'loading' && 'Loading'}
+              </span>
             );
           }
           if (bucket.availableS === 0) {

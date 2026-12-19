@@ -14,6 +14,15 @@ function boardHref(search: Record<string, string>): string {
   return `${planningLinks.board({ plant }).href}?${new URLSearchParams(search).toString()}`;
 }
 
+function heightAtSmallRoot(cell: Element): number {
+  const root = document.documentElement.style;
+  const original = root.fontSize;
+  root.fontSize = '12px';
+  const height = cell.getBoundingClientRect().height;
+  root.fontSize = original;
+  return height;
+}
+
 test.describe('the planning board', () => {
   test('ADR0021 each state of the planning board passes the WCAG 2.2 AA rules', async ({
     page,
@@ -27,7 +36,45 @@ test.describe('the planning board', () => {
     await expect(board).not.toHaveAttribute('aria-busy', 'true');
     await expect(page.getByText('Showing fixture G1.')).toBeVisible();
     await expect(board.locator('[data-job-order="1001.10"]')).toBeVisible();
+    const setup = board.locator('[data-job-order="1001.10"] [data-setup]');
+    await expect(setup).toBeVisible();
+    await expect(setup).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await checkA11y('the populated board');
+
+    const late = board.locator('[data-job-order="1003.20"]');
+    await expect(late.locator('[data-state-icon="late"]')).toBeVisible();
+    expect.soft(await late.evaluate(heightAtSmallRoot)).toBeGreaterThanOrEqual(24);
+    const compact = await late.evaluate((cell) => {
+      const number = cell.querySelector<HTMLElement>('[id$="-number"]');
+      const icon = cell.querySelector('[data-state-icon="late"]');
+      // G1 has the lock and clock on separate jobs. Measure both on one compact block.
+      const lock = document.querySelector('[data-state-icon="locked"]')?.cloneNode(true);
+      if (!number || !icon || !(lock instanceof SVGElement))
+        throw new Error('Missing number or icons');
+      icon.before(lock);
+      const original = cell.style.width;
+      cell.style.width = '66px';
+      const bounds = cell.getBoundingClientRect();
+      const clock = icon.getBoundingClientRect();
+      const padlock = lock.getBoundingClientRect();
+      const fits = {
+        number: number.clientWidth,
+        lock: padlock.width,
+        clock: clock.width,
+        gap: padlock.left - number.getBoundingClientRect().right,
+        between: clock.left - padlock.right,
+        end: bounds.right - clock.right,
+      };
+      lock.remove();
+      cell.style.width = original;
+      return fits;
+    });
+    expect(compact.number).toBeGreaterThanOrEqual(24);
+    expect(compact.lock).toBeGreaterThanOrEqual(10);
+    expect(compact.clock).toBeGreaterThanOrEqual(10);
+    expect(compact.gap).toBeGreaterThanOrEqual(0);
+    expect(compact.between).toBeGreaterThanOrEqual(0);
+    expect(compact.end).toBeGreaterThanOrEqual(0);
 
     // A drag of 1001.10, whose operation Turn runs on CNC 1 and CNC 2, greys out Mill 1 (#944).
     const dragged = board.locator('[data-job-order="1001.10"]');
@@ -104,6 +151,7 @@ test.describe('the planning board', () => {
     await page.goto(boardHref({ zoom: '0.15', from: '2026-11-02' }));
     await expect(board).not.toHaveAttribute('aria-busy', 'true');
     const cluster = board.locator('[role="gridcell"][aria-haspopup="dialog"]').first();
+    expect.soft(await cluster.evaluate(heightAtSmallRoot)).toBeGreaterThanOrEqual(24);
     await cluster.focus();
     await page.keyboard.press('Enter');
     await expect(cluster).toHaveAttribute('aria-expanded', 'true');
@@ -139,7 +187,9 @@ test.describe('the planning board', () => {
     // A time chunk still loading and one refused as too large draw their bands over the machines'
     // time cells, with the status line (ADR 0089, Loading by time chunk).
     await page.goto(boardHref({ zoom: 'week', from: '2026-11-02', preview: 'chunks-loading' }));
-    await expect(page.locator('[data-chunk-band="loading"]').first()).toBeVisible();
+    const loading = page.locator('[data-chunk-band="loading"]').first();
+    await expect(loading).toBeVisible();
+    await expect(loading).toHaveCSS('background-image', /repeating-linear-gradient/);
     await expect(page.locator('[data-chunk-status]')).toContainText('Loading the job orders of');
     await checkA11y('the board while its time chunks load', { busy: true });
 
