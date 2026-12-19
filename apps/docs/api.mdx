@@ -22,6 +22,16 @@ The full schema is in [`schema/api.graphql`](https://github.com/northMES/northme
 
 `planningProductionOrders` and `planningReleaseProductionOrder` return the deadline as two plant-local fields. `deadlineDate` is `YYYY-MM-DD`. A null date means the order has no recorded deadline. When the date is present and `deadlineTime` is null, use the plant's deadline rule. An explicit `00:00` means midnight on that date.
 
+## Routing operations
+
+Send-ahead quantities use the article's stock unit. An edit or import that changes that unit fails with `core.stock_unit_in_use` while a routing operation has a positive send-ahead quantity. Record those quantities, clear them, change the unit, then enter the converted values.
+
+`coreRoutingOperations(articleId: ID!)` pages through operations in number order. The plant must have the article assigned to it and the caller needs `core.routing:read`. An empty first page without a search means no operations are available at that plant.
+
+`coreCreateRoutingOperation` adds an operation to the company's routing. Supply a new `id`, `articleId`, positive `operationNumber`, `name` and `cycleTime`, for example `cycleTime: {value: 420, unit: PIECES_PER_HOUR}`. Read `cycleTimeEntry { value unit }` for the original rate or `cycleTime` for 3600 / 420 seconds per cycle. Use `SECOND`, `MINUTE`, `PIECES_PER_HOUR` or `PIECES_PER_MINUTE`. Pieces per cycle and cycles per piece default to one. Retool, fixed and lead times accept seconds, minutes or hours and default to zero, as does the send-ahead quantity.
+
+`coreUpdateRoutingOperation` takes the operation `id`, `expectedVersion` and `cycleTime`. It keeps omitted values. Set `clearOeeTarget` to `true` to remove a target. Both mutations require `core.routing:manage` at the company because the change affects every plant that uses the article.
+
 ## Endpoint
 
 Queries and mutations go to `/graphql` on your NorthMES host, as an HTTP `POST` with a JSON body; subscriptions use a WebSocket at the same path. A request from the web app looks like this:

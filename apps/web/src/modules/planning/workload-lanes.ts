@@ -12,9 +12,10 @@ import {
   type WorkloadBucket,
   workload,
 } from '@northmes/planning-domain';
-import { planContextOf, workingCalendarOf } from './gantt-analysis.ts';
+import { planContextOf } from './gantt-analysis.ts';
 import type { GanttSnapshot, ZoomLevel } from './gantt-data.ts';
 import type { MovePreview } from './screens/gantt/gantt-move.ts';
+import { workingCalendarOf } from './timeline/availability-shading.ts';
 import { type BucketKind, type TimeRange, zoomLevels } from './timeline/time-scale.ts';
 
 const day = 86_400_000;

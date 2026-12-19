@@ -12,6 +12,23 @@ import type { CoreContext } from './context.ts';
  */
 export type ArticleRow = Selectable<ArticleTable> & { readonly companyId: string };
 
+/** Call after locking the article. Quantity writers take a shared lock on the same row. */
+export async function checkStockUnitChange(tx: CoreContext['tx'], articleId: string) {
+  const dependent = await tx
+    .selectFrom('core.routing as r')
+    .innerJoin('core.routing_operation as op', 'op.routing_id', 'r.id')
+    .select('op.id')
+    .where('r.article_id', '=', articleId)
+    .where('op.send_ahead_quantity', '>', '0')
+    .executeTakeFirst();
+  if (dependent)
+    throw new DomainError({
+      code: 'core.stock_unit_in_use',
+      status: HttpStatus.PRECONDITION_FAILED,
+      message: 'Clear the routing send-ahead quantities before changing the stock unit.',
+    });
+}
+
 /** Reads an article with this id and locks it until the command's transaction ends. */
 async function lockArticle(id: string, { tx }: Pick<CoreContext, 'tx'>) {
   return tx

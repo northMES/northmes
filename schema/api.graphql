@@ -612,6 +612,47 @@ input CoreCreateRoleInput {
   reason: String
 }
 
+"""The input of coreCreateRoutingOperation."""
+input CoreCreateRoutingOperationInput {
+  """The article to make."""
+  articleId: ID!
+
+  """The entered time per cycle or production rate."""
+  cycleTime: CycleTimeInput!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String
+
+  """Fixed time per job."""
+  fixedTime: DurationInput
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Time to wait before this operation."""
+  leadTime: DurationInput
+
+  """The operation name."""
+  name: String!
+
+  """OEE target as a decimal fraction above zero and at most one."""
+  oeeTargetRatio: String
+
+  """The operation number within the routing."""
+  operationNumber: Int!
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String
+
+  """Time to retool."""
+  retoolTime: DurationInput
+
+  """Quantity to complete before the next operation can start."""
+  sendAheadQuantity: String
+}
+
 """The input of coreCreateUser."""
 input CoreCreateUserInput {
   """
@@ -972,6 +1013,47 @@ input CoreUpdateRoleInput {
   reason: String
 }
 
+"""The input of coreUpdateRoutingOperation."""
+input CoreUpdateRoutingOperationInput {
+  """Clear the OEE target to inherit it again."""
+  clearOeeTarget: Boolean
+
+  """The entered time per cycle or production rate."""
+  cycleTime: CycleTimeInput!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """Fixed time per job."""
+  fixedTime: DurationInput
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Time to wait before this operation."""
+  leadTime: DurationInput
+
+  """The operation name."""
+  name: String
+
+  """OEE target as a decimal fraction above zero and at most one."""
+  oeeTargetRatio: String
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String
+
+  """Time to retool."""
+  retoolTime: DurationInput
+
+  """Quantity to complete before the next operation can start."""
+  sendAheadQuantity: String
+}
+
 """The input of coreUpsertArticle."""
 input CoreUpsertArticleInput {
   """
@@ -1119,6 +1201,39 @@ enum CustomerSortField {
   UPDATED_AT
 }
 
+"""Cycle time or rate as entered."""
+type CycleTimeEntry {
+  """Entered time or rate unit."""
+  unit: CycleTimeUnit!
+
+  """Entered value."""
+  value: Float!
+}
+
+"""A cycle time as entered, in time or rate units."""
+input CycleTimeInput {
+  """The unit of the cycle time or rate."""
+  unit: CycleTimeUnit!
+
+  """The value in the given unit."""
+  value: Float!
+}
+
+"""A unit of cycle time or the corresponding production rate."""
+enum CycleTimeUnit {
+  """Minutes."""
+  MINUTE
+
+  """Pieces per hour."""
+  PIECES_PER_HOUR
+
+  """Pieces per minute."""
+  PIECES_PER_MINUTE
+
+  """Seconds."""
+  SECOND
+}
+
 """A tab of the dashboard, with the widgets of its layout."""
 type DashboardTab {
   """
@@ -1226,6 +1341,36 @@ enum DashboardWidgetType {
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
 scalar DateTime
+
+"""A duration as entered."""
+type DurationEntry {
+  """Entered duration unit."""
+  unit: DurationUnit!
+
+  """Entered value."""
+  value: Float!
+}
+
+"""A duration as entered."""
+input DurationInput {
+  """The unit of the duration."""
+  unit: DurationUnit!
+
+  """The value in the given unit."""
+  value: Float!
+}
+
+"""A unit of elapsed time."""
+enum DurationUnit {
+  """Hours."""
+  HOUR
+
+  """Minutes."""
+  MINUTE
+
+  """Seconds."""
+  SECOND
+}
 
 """
 What a user may do at the request's plant: one permission and the assignments that grant it.
@@ -1587,6 +1732,14 @@ type Mutation {
   ): Role!
 
   """
+  Add an operation to the shared routing of an article assigned to this plant. Needs core.routing:manage at the company.
+  """
+  coreCreateRoutingOperation(
+    """The input of the command core.createRoutingOperation."""
+    input: CoreCreateRoutingOperationInput!
+  ): RoutingOperation!
+
+  """
   Creates a user of the company with a temporary password, which the answer shows once. Needs core.user:create at the company; with roleId and scopeId the user also gets that role there, as coreAssignRole gives it.
   """
   coreCreateUser(
@@ -1737,6 +1890,14 @@ type Mutation {
     """The input of the command core.updateRole."""
     input: CoreUpdateRoleInput!
   ): Role!
+
+  """
+  Change a shared operation at its expected version. Send the time and unit together. Omitted overrides keep their values. Needs core.routing:manage at the company.
+  """
+  coreUpdateRoutingOperation(
+    """The input of the command core.updateRoutingOperation."""
+    input: CoreUpdateRoutingOperationInput!
+  ): RoutingOperation!
 
   """
   Creates or changes the article with this article number in the company, for an ERP that pushes its articles. Needs core.article:create, and core.article:update or core.article:assign for the changes it makes to an existing article.
@@ -2312,6 +2473,42 @@ type Query {
   ): [Role!]!
 
   """
+  Operations in number order for an article assigned to this plant. Needs core.routing:read.
+  """
+  coreRoutingOperations(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """The article to make."""
+    articleId: ID!
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [RoutingOperationOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): RoutingOperationConnection!
+
+  """
   The user with this id among the users of the company, or null. Needs core.user:read.
   """
   coreUser(
@@ -2453,6 +2650,112 @@ enum RoleOrigin {
 
   """A module's default role, which cannot be edited."""
   MODULE
+}
+
+"""One operation of a company routing."""
+type RoutingOperation {
+  """Time per cycle or equivalent rate."""
+  cycleTime(
+    """Time or rate unit to return."""
+    unit: CycleTimeUnit! = SECOND
+  ): Float!
+
+  """Original cycle time or rate."""
+  cycleTimeEntry: CycleTimeEntry!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String!
+
+  """Fixed time per job."""
+  fixedTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float!
+
+  """Fixed time as entered, if set."""
+  fixedTimeEntry: DurationEntry
+
+  """Stable operation id."""
+  id: ID!
+
+  """Time to wait before starting."""
+  leadTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float!
+
+  """Lead time as entered, if set."""
+  leadTimeEntry: DurationEntry
+
+  """Operation name."""
+  name: String!
+
+  """OEE target as a fraction, or null to inherit."""
+  oeeTargetRatio: Float
+
+  """Position in the routing."""
+  operationNumber: Int!
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String!
+
+  """Time to retool."""
+  retoolTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float!
+
+  """Retool time as entered, if set."""
+  retoolTimeEntry: DurationEntry
+
+  """Send-ahead quantity as decimal text."""
+  sendAheadQuantity: String!
+
+  """Version for edits and release snapshots."""
+  version: Int!
+}
+
+"""
+One page of the RoutingOperation list, with keyset paging over opaque cursors.
+"""
+type RoutingOperationConnection {
+  """The items of the page in the list's order."""
+  edges: [RoutingOperationEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One RoutingOperation of a page, with its cursor."""
+type RoutingOperationEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The RoutingOperation."""
+  node: RoutingOperation!
+}
+
+"""One entry of the RoutingOperation list's orderBy."""
+input RoutingOperationOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: RoutingOperationSortField!
+}
+
+"""The fields the RoutingOperation list sorts by."""
+enum RoutingOperationSortField {
+  """Sorts by name."""
+  NAME
+
+  """Sorts by operationNumber."""
+  OPERATION_NUMBER
 }
 
 """The kind of a scope where a role is held."""

@@ -191,6 +191,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.integration',
       'core.role',
       'core.roleAssignment',
+      'core.routing',
       'core.user',
     ]);
   });

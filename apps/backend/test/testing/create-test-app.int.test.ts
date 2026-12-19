@@ -52,6 +52,7 @@ describe('createTestApp', () => {
       'corePlantRoleAssignments',
       'coreRole',
       'coreRoles',
+      'coreRoutingOperations',
       'coreUser',
       'coreUsers',
       'coreViewer',

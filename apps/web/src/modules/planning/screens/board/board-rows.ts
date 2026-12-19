@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { availabilityOf, subtractWindows } from '@northmes/planning-domain';
-import { workingCalendarOf } from '../../gantt-analysis.ts';
+
 import type { GanttEquipment, GanttSnapshot } from '../../gantt-data.ts';
 import { isNotPlaced } from '../../gantt-loaded.ts';
-import type { ClosedWindow, TimeRange } from '../../timeline/time-scale.ts';
+import { rowShading, type ShadedWindow } from '../../timeline/availability-shading.ts';
+import type { TimeRange } from '../../timeline/time-scale.ts';
 import {
   buildGanttRows,
   type JobOrderRow,
@@ -17,7 +17,7 @@ export interface BoardMachine {
   readonly equipment: GanttEquipment;
   readonly blocks: readonly JobOrderRow[];
   /** The machine's closed time inside the range, from its availability (ADR 0025). */
-  readonly closed: readonly ClosedWindow[];
+  readonly closed: readonly ShadedWindow[];
 }
 
 /** An equipment group band and its machine rows (plan 07, Planning board in release 1). */
@@ -51,9 +51,8 @@ function byStart(a: JobOrderRow, b: JobOrderRow): number {
  */
 export function boardModelOf(snapshot: GanttSnapshot, range: TimeRange): BoardModel {
   const rows = buildGanttRows(snapshot).flatMap((row) => jobOrderRowsOf(row));
-  const calendar = workingCalendarOf(snapshot.calendar, snapshot.plant.timeZone);
+  const closedOf = rowShading(snapshot.calendar, snapshot.plant.timeZone, range);
   const machineOf = (equipment: GanttEquipment): BoardMachine => {
-    const open = availabilityOf(calendar, equipment.code, range.fromMs, range.toMs);
     return {
       equipment,
       blocks: rows
@@ -67,7 +66,7 @@ export function boardModelOf(snapshot: GanttSnapshot, range: TimeRange): BoardMo
           );
         })
         .sort(byStart),
-      closed: subtractWindows([{ fromMs: range.fromMs, toMs: range.toMs }], open),
+      closed: closedOf(equipment.code),
     };
   };
   const groups = snapshot.equipmentGroups.flatMap((group) => {
