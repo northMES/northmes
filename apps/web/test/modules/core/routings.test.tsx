@@ -5,6 +5,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CoreCreateRoutingOperation } from '../../../src/modules/core/components/article-routing/create-operation.graphql.ts';
 import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipment.graphql.ts';
 import { CoreRoutingOperations } from '../../../src/modules/core/routing-operations.graphql.ts';
 import { CoreRoutings } from '../../../src/modules/core/routings.graphql.ts';
@@ -109,6 +110,65 @@ describe('#68 persisted plant routings', () => {
     const section = await screen.findByRole('region', { name: 'Routing' });
     await within(section).findByText('1 operation.');
     expect(within(section).getByRole('link').getAttribute('href')).toBe(board);
+    expect(within(section).queryByRole('button', { name: 'Add operation' })).toBeNull();
+  });
+  it('#68 keeps an archived article read-only even for a company routing manager', async () => {
+    const item = article('BOARD', 'Board', 2, '2026-01-02T10:00:00Z');
+    renderCoreAt(
+      coreLinks.articles.article({ plant, articleId: item.id }).href,
+      [
+        articleQuery(item),
+        viewerQuery(['core.article:read', 'core.routing:read'], ['core.routing:manage']),
+        { request: register.request, result: { data: { coreRoutings: { edges: [], pageInfo } } } },
+      ],
+      { routingsSource: null },
+    );
+    const section = await screen.findByRole('region', { name: 'Routing' });
+    await within(section).findByText(/No routing is available/);
+    expect(within(section).queryByRole('button', { name: 'Add operation' })).toBeNull();
+  });
+  it('#68 names the selected unit and retries only the submitted rate after a lost response', async () => {
+    const item = article('BOARD', 'Board');
+    const sent: unknown[] = [];
+    const request = {
+      query: CoreCreateRoutingOperation,
+      variables: ({ input }: { input: unknown }) => {
+        sent.push(input);
+        return true;
+      },
+    };
+    renderCoreAt(
+      coreLinks.articles.article({ plant, articleId: item.id }).href,
+      [
+        articleQuery(item),
+        viewerQuery(['core.article:read', 'core.routing:read'], ['core.routing:manage']),
+        { request: register.request, result: { data: { coreRoutings: { edges: [], pageInfo } } } },
+        { request, error: new Error('Failed to fetch') },
+        { request, result: { data: { coreCreateRoutingOperation: { id: 'saw', version: 1 } } } },
+        register,
+      ],
+      { routingsSource: null },
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Add operation' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.type(dialog.getByLabelText('Operation name'), 'Saw');
+    const rate = dialog.getByRole('textbox', { name: /Seconds per cycle/ });
+    await userEvent.selectOptions(dialog.getByLabelText('Cycle unit'), 'PIECES_PER_HOUR');
+    expect(dialog.getByRole('textbox', { name: /Pieces per hour/ })).toBe(rate);
+    await userEvent.type(rate, '12 34,5');
+    const save = dialog.getByRole('button', { name: 'Save operation' });
+    await userEvent.click(save);
+    await dialog.findByText(/1 234,5/);
+    expect(sent).toHaveLength(0);
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '1 234,5');
+    await userEvent.click(save);
+    await dialog.findByText(/Could not confirm/);
+    expect(sent[0]).toMatchObject({ cycleTime: { value: 1234.5, unit: 'PIECES_PER_HOUR' } });
+    expect(rate.hasAttribute('disabled')).toBe(true);
+    await userEvent.click(save);
+    await screen.findByText('1 operation.');
+    expect(sent).toEqual([sent[0], sent[0]]);
   });
   it('#68 never substitutes the fixture when the plant has no routings', async () => {
     renderCoreAt(
