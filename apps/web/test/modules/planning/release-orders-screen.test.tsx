@@ -6,9 +6,11 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PlanningBoard } from '../../../src/modules/planning/screens/release-orders/board.graphql.ts';
+import { PlanningCreateProductionOrder } from '../../../src/modules/planning/screens/release-orders/create-stock-order.graphql.ts';
 import { ReleaseOrdersScreen } from '../../../src/modules/planning/screens/release-orders/index.ts';
 import { PlanningReleaseProductionOrder } from '../../../src/modules/planning/screens/release-orders/release.graphql.ts';
 import { PlanningSetProductionOrderDeadline } from '../../../src/modules/planning/screens/release-orders/set-deadline.graphql.ts';
+import { StockArticles } from '../../../src/modules/planning/screens/release-orders/stock-articles.graphql.ts';
 
 afterEach(cleanup);
 
@@ -99,6 +101,99 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it('creates the first stock order using just an article, quantity and deadline date', async () => {
+    const user = userEvent.setup();
+    const coreViewer = {
+      __typename: 'Viewer',
+      plantPermissions: [
+        'core.article:read',
+        'core.routing:read',
+        'planning.productionOrder:read',
+        'planning.productionOrder:create',
+        'planning.productionOrder:release',
+      ],
+    };
+    const articleId = crypto.randomUUID();
+    let retryId: string | undefined;
+    const created = {
+      ...order('PO-42', '12.500000', 'planned', bracket),
+      deadlineDate: '2028-02-29',
+    };
+    renderBoard([
+      {
+        request: { query: PlanningBoard },
+        result: { data: { coreViewer, planningProductionOrders: [] } },
+      },
+      {
+        request: { query: StockArticles, variables: { search: '' } },
+        result: { data: { coreRoutings: { edges: [], pageInfo: { hasNextPage: false } } } },
+      },
+      {
+        request: { query: StockArticles, variables: { search: '' } },
+        result: {
+          data: {
+            coreRoutings: {
+              edges: [
+                {
+                  node: {
+                    id: articleId,
+                    articleId,
+                    articleNumber: bracket.code,
+                    articleName: bracket.name,
+                    operationCount: 1,
+                  },
+                },
+              ],
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        },
+      },
+      {
+        delay: 300,
+        request: {
+          query: PlanningCreateProductionOrder,
+          variables: ({ input }) => {
+            retryId = input.id;
+            return true;
+          },
+        },
+        error: new Error('Response lost'),
+      },
+      {
+        request: {
+          query: PlanningCreateProductionOrder,
+          variables: ({ input }) =>
+            input.id === retryId &&
+            input.articleId === articleId &&
+            input.quantity === '12.5' &&
+            input.deadlineDate === '2028-02-29' &&
+            input.deadlineTime === undefined &&
+            input.number === undefined &&
+            Boolean(input.id),
+        },
+        result: { data: { planningCreateProductionOrder: created } },
+      },
+      {
+        request: { query: PlanningBoard },
+        result: { data: { coreViewer, planningProductionOrders: [created] } },
+      },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'New stock order' }));
+    expect(await screen.findByText(/Assign an article to this plant/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    // A company administrator adds the first routing while the planner stays signed in.
+    await user.click(await screen.findByRole('button', { name: 'New stock order' }));
+    const select = await screen.findByRole('combobox', { name: 'Article' });
+    await user.selectOptions(select, articleId);
+    await user.type(screen.getByLabelText('Quantity'), '12.5');
+    await user.type(screen.getByLabelText('Deadline date'), '2028-02-29');
+    await user.click(screen.getByRole('button', { name: 'Create order' }));
+    await user.keyboard('{Escape}');
+    expect(await screen.findByText(/Could not confirm creation/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Create order' }));
+    expect(await screen.findByRole('button', { name: 'Release order PO-42' })).toBeTruthy();
+  });
   it('identifies a historical release with no saved operations and offers no second release', async () => {
     renderBoard([
       boardQuery({

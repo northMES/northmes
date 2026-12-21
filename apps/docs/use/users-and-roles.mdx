@@ -15,7 +15,7 @@ Each company has the default roles of its modules. A default role cannot be edit
 |---|---|---|
 | Company admin | Core | Every installed permission. |
 | Plant admin | Core | Every installed permission except the company-level ones in the table below. |
-| Planner | Planning | Read articles and production orders, set or clear deadlines and release production orders. |
+| Planner | Planning | Read articles and routings, create and read production orders, set or clear deadlines and release production orders. |
 | Viewer | Planning | Read articles and read production orders. |
 
 ## Permissions
@@ -56,6 +56,7 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `core.user:create` | Create users | Company only |
 | `core.user:block` | Block and unblock users | Company only |
 | `core.user:resetPassword` | Reset passwords | Company only |
+| `planning.productionOrder:create` | Create stock orders | At the plant or the company |
 | `planning.productionOrder:read` | Read production orders | At the plant or the company |
 | `planning.productionOrder:release` | Release production orders | At the plant or the company |
 | `planning.productionOrder:update` | Set or clear a production order deadline | At the plant or the company |
