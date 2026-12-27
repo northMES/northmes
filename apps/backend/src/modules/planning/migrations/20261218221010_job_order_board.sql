@@ -1,4 +1,8 @@
 -- migration: expand
+-- Skip completed history when loading a recent chunk. Unplaced jobs have no end.
+create index job_order_board_end_idx on planning.job_order (scope_id, end_at, setup_start_at)
+  where end_at is not null;
+
 -- Keep the placement and release fields in one scoped read for both time chunks and lists.
 create or replace view planning.job_order_detail with (security_invoker = true) as
   select job.id, job.scope_id, job.version, job.production_order_operation_id,
