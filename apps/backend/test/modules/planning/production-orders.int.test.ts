@@ -384,6 +384,55 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('pages unplaced jobs with identical sequence numbers exactly once', async () => {
+    const plant = given.plant();
+    const article = await writeArticle(plant, 'CURSOR', 'Plate');
+    const client = await clientAt(plant);
+    await queryAsCore(
+      db.ownerUrl,
+      `with route as (
+      insert into core.routing(scope_id,article_id,article_edit_scope_id)
+      select company_id,$2,id from core.plant where id=$1 returning scope_id,id
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+      select scope_id,id,10,'Assembly',1,'MINUTE' from route`,
+      [plant, article],
+    );
+    for (const number of ['A', 'B', 'C']) await writeOrder(plant, number, article, '1');
+    const { rows } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query<{ id: string }>('select id from planning.production_order'),
+    );
+    for (const { id } of rows)
+      expect(
+        await client.send(
+          `mutation($input:PlanningReleaseProductionOrderInput!){
+      planningReleaseProductionOrder(input:$input){status}
+    }`,
+          { input: { id, expectedVersion: 1 } },
+        ),
+      ).toMatchObject({ data: { planningReleaseProductionOrder: { status: 'released' } } });
+    const page = (after?: string) =>
+      client.send<{
+        planningUnplacedJobOrders: {
+          edges: { node: { displayNumber: string } }[];
+          pageInfo: { endCursor: string; hasNextPage: boolean };
+        };
+      }>(
+        `query($after:String){
+      planningUnplacedJobOrders(first:2,after:$after){edges{node{displayNumber}} pageInfo{endCursor hasNextPage}}
+    }`,
+        { after },
+      );
+    const first = (await page()).data?.planningUnplacedJobOrders;
+    expect(first?.pageInfo.hasNextPage).toBe(true);
+    const last = (await page(first?.pageInfo.endCursor)).data?.planningUnplacedJobOrders;
+    expect(last?.pageInfo.hasNextPage).toBe(false);
+    expect(
+      [...(first?.edges ?? []), ...(last?.edges ?? [])]
+        .map(({ node }) => node.displayNumber)
+        .sort(),
+    ).toEqual(['A.10', 'B.10', 'C.10']);
+  });
+
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {
     if (!testApp) throw new Error('Missing host');
     const {
