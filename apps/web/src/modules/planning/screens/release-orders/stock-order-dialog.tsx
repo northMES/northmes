@@ -3,7 +3,7 @@
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { createProductionOrder } from '@northmes/planning-contracts';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
@@ -86,11 +86,18 @@ function StockOrderForm({
       await create({ variables: { input: parsed.data } });
       created();
     } catch (cause) {
-      if (CombinedGraphQLErrors.is(cause)) rejected();
+      const definite =
+        CombinedGraphQLErrors.is(cause) &&
+        cause.errors.length > 0 &&
+        cause.errors.every(
+          ({ extensions }) =>
+            ['BAD_USER_INPUT', 'FORBIDDEN', 'CONFLICT', 'PRECONDITION_FAILED'].includes(
+              String(extensions?.code),
+            ) && extensions?.errorCode !== 'core.internal',
+        );
+      if (definite) rejected();
       setFailure(
-        CombinedGraphQLErrors.is(cause)
-          ? cause.message
-          : 'Could not confirm creation. Retry with the same entries.',
+        definite ? cause.message : 'Could not confirm creation. Retry with the same entries.',
       );
     } finally {
       setSaving(false);
@@ -209,7 +216,10 @@ export function StockOrderDialog({
     }
   });
   const [id, setId] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState('');
+  const dismiss = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
   const [saving, setSaving] = useState(false);
   function clear() {
     try {
@@ -221,14 +231,34 @@ export function StockOrderDialog({
   }
   function close() {
     setId(null);
-    if (pending) void refresh().catch(() => setFailed(true));
+    if (pending) {
+      restoreFocus.current = true;
+      void refresh().catch(() =>
+        setFailure('Could not refresh the order list. Reload before trying again.'),
+      );
+    }
   }
   const recovered = pending && orders.find((order) => order.id === pending);
+  useEffect(() => {
+    if (!restoreFocus.current || id) return;
+    if (recovered) dismiss.current?.focus();
+    else if (!pending) trigger.current?.focus();
+    else return;
+    restoreFocus.current = false;
+  }, [id, pending, recovered]);
   if (recovered && !id)
     return (
       <>
         <span role="status">Order {recovered.number} was created.</span>
-        <Button variant="outline" onClick={clear}>
+        <Button
+          ref={dismiss}
+          variant="outline"
+          onClick={() => {
+            restoreFocus.current = true;
+            clear();
+            setFailure('');
+          }}
+        >
           Dismiss confirmation
         </Button>
       </>
@@ -243,7 +273,7 @@ export function StockOrderDialog({
           else close();
         }}
       >
-        <DialogTrigger render={<Button />}>
+        <DialogTrigger render={<Button ref={trigger} />}>
           {pending && !id ? 'Retry stock order' : 'New stock order'}
         </DialogTrigger>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
@@ -280,14 +310,14 @@ export function StockOrderDialog({
               created={() => {
                 clear();
                 setId(null);
-                setFailed(false);
-                void refresh().catch(() => setFailed(true));
+                setFailure('');
+                void refresh().catch(() => setFailure('Order created. Reload to see it.'));
               }}
             />
           )}
         </DialogContent>
       </Dialog>
-      {failed && <p role="alert">Could not refresh the order list. Reload before trying again.</p>}
+      {failure && <p role="alert">{failure}</p>}
     </>
   );
 }

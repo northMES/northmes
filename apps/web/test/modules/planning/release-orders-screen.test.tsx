@@ -103,6 +103,39 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it.each([
+    ['other', 'plant'],
+    ['planner', 'other'],
+  ])('isolates pending creation from viewer %s at plant %s', async (userId, plantId) => {
+    const key = 'northmes.stock-order:planner:plant';
+    const id = crypto.randomUUID();
+    sessionStorage.setItem(key, id);
+    try {
+      renderBoard([
+        {
+          request: { query: PlanningBoard },
+          result: {
+            data: {
+              coreViewer: {
+                userId,
+                plants: [{ plantId }],
+                plantPermissions: [
+                  'core.article:read',
+                  'core.routing:read',
+                  'planning.productionOrder:create',
+                ],
+              },
+              planningProductionOrders: [{ ...order('PO-42', '1', 'planned', bracket), id }],
+            },
+          },
+        },
+      ]);
+      await screen.findByRole('button', { name: 'New stock order' });
+      expect(sessionStorage.getItem(key)).toBe(id);
+    } finally {
+      sessionStorage.removeItem(key);
+    }
+  });
   it('creates the first stock order using just an article, quantity and deadline date', async () => {
     const user = userEvent.setup();
     const coreViewer = {

@@ -3,7 +3,7 @@
 import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test } from '../fixtures.ts';
 
-test('#1068 reconcile a lost creation response after closing and reloading the tab', async ({
+test('#1068 reconcile an internal error after commit on close and reload', async ({
   page,
   signIn,
   checkA11y,
@@ -15,7 +15,16 @@ test('#1068 reconcile a lost creation response after closing and reloading the t
       return route.fallback();
     const response = await route.fetch();
     number = (await response.json()).data.planningCreateProductionOrder.number;
-    await route.abort();
+    await route.fulfill({
+      json: {
+        errors: [
+          {
+            message: 'Internal error',
+            extensions: { code: 'INTERNAL_SERVER_ERROR', errorCode: 'core.internal' },
+          },
+        ],
+      },
+    });
   });
   await page.getByRole('button', { name: 'New stock order' }).click();
   const dialog = page.getByRole('dialog');
@@ -27,14 +36,15 @@ test('#1068 reconcile a lost creation response after closing and reloading the t
   await dialog.getByRole('button', { name: 'Create order' }).click();
   await expect(dialog.getByText(/Could not confirm creation/)).toBeVisible();
   await checkA11y('Unconfirmed stock order');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).press('Enter');
   await expect(page.getByText(`Order ${number} was created.`)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Dismiss confirmation' })).toBeFocused();
   await page.reload();
   await expect(page.getByText(`Order ${number} was created.`)).toBeVisible();
   await expect(page.getByRole('button', { name: 'New stock order' })).toHaveCount(0);
   await checkA11y('Recovered stock order');
-  await page.getByRole('button', { name: 'Dismiss confirmation' }).click();
-  await expect(page.getByRole('button', { name: 'New stock order' })).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss confirmation' }).press('Enter');
+  await expect(page.getByRole('button', { name: 'New stock order' })).toBeFocused();
   await expect(page.getByRole('row').filter({ hasText: number })).toHaveCount(1);
 });
 
