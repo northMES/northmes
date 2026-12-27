@@ -6,7 +6,7 @@ import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { JobOrderService } from '../../../core/job-order.service.ts';
 import type { ProductionOrderRecord } from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
-import { GanttRow } from '../types/gantt-row.type.ts';
+import { GanttRow, GanttSpan } from '../types/gantt-row.type.ts';
 import { JobOrder } from '../types/job-order.type.ts';
 import { type GanttRowArgs, ganttRowList } from './gantt-row.list.ts';
 
@@ -27,6 +27,16 @@ export class GanttRowQueryResolver {
   })
   order(@Parent() row: ProductionOrderRecord) {
     return row;
+  }
+
+  @ResolveField(() => GanttSpan, {
+    nullable: true,
+    description: 'First setup through last end across all dates, or null without placed jobs.',
+  })
+  span(@Parent() row: GanttRow, @Context() context: RequestContext) {
+    return loaderFor(context, 'planning.ganttSpans', (ids: readonly string[]) =>
+      this.service.spans(ids),
+    ).load(row.id);
   }
 
   @ResolveField(() => [JobOrder], {

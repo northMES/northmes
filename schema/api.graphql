@@ -1625,6 +1625,11 @@ type GanttRow {
 
   """The production order, including its recorded deadline."""
   order: ProductionOrder!
+
+  """
+  First setup through last end across all dates, or null without placed jobs.
+  """
+  span: GanttSpan
 }
 
 """One page of the GanttRow list, with keyset paging over opaque cursors."""
@@ -1663,6 +1668,15 @@ input GanttRowOrderBy {
 enum GanttRowSortField {
   """Sorts by number."""
   NUMBER
+}
+
+"""The span of the placed jobs for one production order."""
+type GanttSpan {
+  """Last exclusive end."""
+  endAt: DateTime!
+
+  """First setup start."""
+  setupStartAt: DateTime!
 }
 
 """

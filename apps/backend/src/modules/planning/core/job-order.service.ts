@@ -88,6 +88,32 @@ export class JobOrderService {
     });
   }
 
+  async spans(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const spans = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.job_order_detail')
+          .select(['production_order_id'])
+          .select(({ fn }) => [
+            fn.min('setup_start_at').as('setupStartAt'),
+            fn.max('end_at').as('endAt'),
+          ])
+          .where('scope_id', '=', plant)
+          .where('production_order_id', 'in', ids)
+          .where('status', '!=', 'cancelled')
+          .where('setup_start_at', 'is not', null)
+          .where('end_at', 'is not', null)
+          .groupBy('production_order_id')
+          .execute(),
+      ),
+    );
+    const byOrder = new Map(spans.map((span) => [span.production_order_id, span]));
+    return ids.map((id) => byOrder.get(id) ?? null);
+  }
+
   async forOrders(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');
     const plant = scope.plantId;

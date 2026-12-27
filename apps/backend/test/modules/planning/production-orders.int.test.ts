@@ -278,6 +278,7 @@ describe('planningProductionOrders', () => {
         totalCount pageInfo { hasNextPage }
         edges { node {
           order { number deadlineDate article { code } }
+          span { setupStartAt endAt }
           jobs { displayNumber sequence equipmentId }
         } }
       }
@@ -294,12 +295,14 @@ describe('planningProductionOrders', () => {
             {
               node: {
                 order: { number: 'A-legacy', deadlineDate: null, article: { code: 'STK-42' } },
+                span: null,
                 jobs: [],
               },
             },
             {
               node: {
                 order: { number, deadlineDate: input.deadlineDate, article: { code: 'STK-42' } },
+                span: null,
                 jobs: [{ displayNumber: `${number}.10`, sequence: 10, equipmentId: null }],
               },
             },
@@ -309,7 +312,7 @@ describe('planningProductionOrders', () => {
     });
     expect(statements.filter((statement) => onArticleTable.test(statement))).toHaveLength(1);
     expect(statements.filter((statement) => statement.includes('job_order_detail'))).toHaveLength(
-      1,
+      2,
     );
     expect(
       await client.send(
