@@ -60,7 +60,11 @@ export function useRoutings(
   const retryDone = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
-    setResult(undefined);
+    // Keep the current routing mounted while a save refreshes its assignments. The dialog
+    // returns focus to its trigger. A changed request still hides the previous snapshot.
+    setResult((previous) =>
+      previous?.request === request && previous.snapshot ? previous : undefined,
+    );
     request()
       .then((loaded) => {
         if (!cancelled) setResult({ request, snapshot: loaded });

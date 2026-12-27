@@ -110,13 +110,22 @@ function AssignmentForm({
 
 export function AssignMachineDialog({ operation, assigned, refresh }: Props) {
   const [open, setOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  async function reload() {
+    setRefreshing(true);
+    try {
+      await refresh();
+    } finally {
+      setRefreshing(false);
+    }
+  }
   const [failure, setFailure] = useState('');
   const [retry, setRetry] = useState<CoreAddOperationEquipmentMutationVariables['input']>();
   const [assign, { loading }] = useMutation(CoreAddOperationEquipment);
   function change(next: boolean) {
-    if (loading) return;
+    if (loading || refreshing) return;
     setOpen(next);
-    if (!next && failure) void refresh();
+    if (!next && failure) void reload();
     setFailure('');
     setRetry(undefined);
   }
@@ -147,7 +156,7 @@ export function AssignMachineDialog({ operation, assigned, refresh }: Props) {
       return;
     }
     setOpen(false);
-    await refresh();
+    await reload();
   }
   return (
     <Dialog open={open} onOpenChange={change}>
@@ -155,6 +164,7 @@ export function AssignMachineDialog({ operation, assigned, refresh }: Props) {
         render={
           <Button
             variant="outline"
+            aria-disabled={refreshing}
             aria-label={`Assign machine to operation ${operation.operationNumber}`}
           />
         }
@@ -165,7 +175,8 @@ export function AssignMachineDialog({ operation, assigned, refresh }: Props) {
         <DialogHeader>
           <DialogTitle>Assign machine to operation {operation.operationNumber}</DialogTitle>
           <DialogDescription>
-            {operation.name} uses the operation rates on this machine at this plant.
+            The machine inherits the rates for {operation.name}. This assignment applies only at
+            this plant.
           </DialogDescription>
         </DialogHeader>
         {failure && (
