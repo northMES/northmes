@@ -70,7 +70,7 @@ export function AddOperationDialog({ articleId, code, first, refresh }: Props) {
     try {
       await create({ variables: { input } });
     } catch (error) {
-      if (!CombinedGraphQLErrors.is(error)) setRetry(input);
+      setRetry(CombinedGraphQLErrors.is(error) ? undefined : input);
       setFailure(
         CombinedGraphQLErrors.is(error)
           ? error.message
@@ -104,6 +104,7 @@ export function AddOperationDialog({ articleId, code, first, refresh }: Props) {
           </DialogDescription>
         </DialogHeader>
         <form
+          key={id}
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();

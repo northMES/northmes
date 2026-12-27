@@ -144,6 +144,7 @@ describe('#68 persisted plant routings', () => {
         viewerQuery(['core.article:read', 'core.routing:read'], ['core.routing:manage']),
         { request: register.request, result: { data: { coreRoutings: { edges: [], pageInfo } } } },
         { request, error: new Error('Failed to fetch') },
+        { request, result: { errors: [{ message: 'Operation id or number already in use.' }] } },
         { request, result: { data: { coreCreateRoutingOperation: { id: 'saw', version: 1 } } } },
         register,
       ],
@@ -167,8 +168,18 @@ describe('#68 persisted plant routings', () => {
     expect(sent[0]).toMatchObject({ cycleTime: { value: 1234.5, unit: 'PIECES_PER_HOUR' } });
     expect(rate.hasAttribute('disabled')).toBe(true);
     await userEvent.click(save);
-    await screen.findByText('1 operation.');
+    await dialog.findByText(/number already in use/);
     expect(sent).toEqual([sent[0], sent[0]]);
+    const number = dialog.getByLabelText('Operation number');
+    expect(number.hasAttribute('disabled')).toBe(false);
+    await userEvent.clear(number);
+    await userEvent.type(number, '20');
+    await userEvent.click(save);
+    await screen.findByText('1 operation.');
+    expect(sent[2]).toMatchObject({
+      operationNumber: 20,
+      cycleTime: { value: 1234.5, unit: 'PIECES_PER_HOUR' },
+    });
   });
   it('#68 never substitutes the fixture when the plant has no routings', async () => {
     renderCoreAt(

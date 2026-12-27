@@ -13,6 +13,13 @@ test('ADR0096 add the first operation after article setup and read its entered r
   await checkA11y('Article without routing');
   await panel.getByRole('button', { name: 'Add operation' }).click();
   const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Cycle unit').selectOption({ label: 'Pieces per hour' });
+  await dialog.getByLabel('Cycle time or rate').fill('420');
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await checkA11y('Operation before cancellation');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await panel.getByRole('button', { name: 'Add operation' }).click();
+  await expect(dialog.getByLabel(/Seconds per cycle/)).toHaveValue('');
   await dialog.getByLabel('Operation name').fill('Drill');
   await dialog.getByLabel('Cycle time or rate').fill('420');
   await dialog.getByLabel('Cycle unit').selectOption({ label: 'Pieces per hour' });
