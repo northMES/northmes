@@ -6,8 +6,8 @@ import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { JobOrderService } from '../../../core/job-order.service.ts';
 import type { ProductionOrderRecord } from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
+import { GanttJob } from '../types/gantt-job.type.ts';
 import { GanttRow, GanttSpan } from '../types/gantt-row.type.ts';
-import { JobOrder } from '../types/job-order.type.ts';
 import { type GanttRowArgs, ganttRowList } from './gantt-row.list.ts';
 
 @Resolver(() => GanttRow)
@@ -39,7 +39,7 @@ export class GanttRowQueryResolver {
     ).load(row.id);
   }
 
-  @ResolveField(() => [JobOrder], {
+  @ResolveField(() => [GanttJob], {
     description: 'Jobs in operation sequence, including those without a placement.',
   })
   jobs(@Parent() row: GanttRow, @Context() context: RequestContext) {

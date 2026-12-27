@@ -1615,13 +1615,43 @@ enum EquipmentSortField {
   UPDATED_AT
 }
 
+"""A released job on an order row. Placement times load by time chunk."""
+type GanttJob {
+  """Order and operation number."""
+  displayNumber: String!
+
+  """Assigned machine, or null before placement."""
+  equipmentId: ID
+
+  """Stable job order ID."""
+  id: ID!
+
+  """Operation name at release."""
+  name: String!
+
+  """Production order ID."""
+  productionOrderId: ID!
+
+  """Quantity in stock units as decimal text."""
+  quantity: String!
+
+  """Operation sequence at release."""
+  sequence: Int!
+
+  """Production status."""
+  status: String!
+
+  """Current job version."""
+  version: Int!
+}
+
 """A production order row independent of the visible time chunks."""
 type GanttRow {
   """Production order ID."""
   id: ID!
 
   """Jobs in operation sequence, including those without a placement."""
-  jobs: [JobOrder!]!
+  jobs: [GanttJob!]!
 
   """The production order, including its recorded deadline."""
   order: ProductionOrder!

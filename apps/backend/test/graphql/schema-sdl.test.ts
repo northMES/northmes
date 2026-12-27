@@ -39,6 +39,28 @@ function undescribed(schema: GraphQLSchema): string[] {
 }
 
 describe('schemaSdl', () => {
+  it('ADR0089 keeps placement timestamps off the job summaries in Gantt rows', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const row = schema.getType('GanttRow');
+    const summary = schema.getType('GanttJob');
+    if (!isObjectType(row) || !isObjectType(summary))
+      throw new Error('Missing Gantt row or job summary');
+    expect(String(row.getFields().jobs?.type)).toBe('[GanttJob!]!');
+    const fields = Object.keys(summary.getFields());
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        'id',
+        'sequence',
+        'displayNumber',
+        'equipmentId',
+        'quantity',
+        'status',
+      ]),
+    );
+    for (const field of ['setupStartAt', 'runStartAt', 'endAt'])
+      expect(fields).not.toContain(field);
+  });
+
   it('prints the one schema of the in-repo modules without a database or an environment', async () => {
     const sdl = await schemaSdl();
     const schema = buildSchema(sdl);

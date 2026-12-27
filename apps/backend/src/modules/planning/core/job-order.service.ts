@@ -120,7 +120,20 @@ export class JobOrderService {
     if (!plant) throw new BadRequestException('Choose a plant.');
     const jobs = await readIn(scope, () =>
       this.db.transaction((tx) =>
-        jobsAt(tx, plant)
+        tx
+          .selectFrom('planning.job_order_detail')
+          .select([
+            'id',
+            'version',
+            'production_order_id as productionOrderId',
+            'sequence',
+            'display_number as displayNumber',
+            'name',
+            'quantity',
+            'status',
+            'equipment_id as equipmentId',
+          ])
+          .where('scope_id', '=', plant)
           .where('production_order_id', 'in', ids)
           .orderBy('production_order_id')
           .orderBy('sequence')
