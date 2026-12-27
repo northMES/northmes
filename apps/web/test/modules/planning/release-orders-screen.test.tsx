@@ -46,6 +46,8 @@ function boardQuery(...orders: ReturnType<typeof order>[]): MockLink.MockedRespo
     result: {
       data: {
         coreViewer: {
+          userId: 'planner',
+          plants: [{ plantId: 'plant' }],
           __typename: 'Viewer',
           plantPermissions: ['planning.productionOrder:release'],
         },
@@ -104,6 +106,8 @@ describe('ReleaseOrdersScreen', () => {
   it('creates the first stock order using just an article, quantity and deadline date', async () => {
     const user = userEvent.setup();
     const coreViewer = {
+      userId: 'planner',
+      plants: [{ plantId: 'plant' }],
       __typename: 'Viewer',
       plantPermissions: [
         'core.article:read',
@@ -227,6 +231,8 @@ describe('ReleaseOrdersScreen', () => {
         result: {
           data: {
             coreViewer: {
+              userId: 'planner',
+              plants: [{ plantId: 'plant' }],
               __typename: 'Viewer',
               plantPermissions: ['planning.productionOrder:update'],
             },
