@@ -144,6 +144,7 @@ describe('#68 persisted plant routings', () => {
         viewerQuery(['core.article:read', 'core.routing:read'], ['core.routing:manage']),
         { request: register.request, result: { data: { coreRoutings: { edges: [], pageInfo } } } },
         { request, error: new Error('Failed to fetch') },
+        register,
         { request, result: { errors: [{ message: 'Operation id or number already in use.' }] } },
         { request, result: { data: { coreCreateRoutingOperation: { id: 'saw', version: 1 } } } },
         register,
@@ -160,11 +161,16 @@ describe('#68 persisted plant routings', () => {
     const save = dialog.getByRole('button', { name: 'Save operation' });
     await userEvent.click(save);
     await dialog.findByText(/1 234,5/);
+    await waitFor(() => expect(spoken()).toContain('1 234,5'));
+    await userEvent.click(save);
+    await waitFor(() => expect(spoken()).toContain('1 234,5'));
     expect(sent).toHaveLength(0);
     await userEvent.clear(rate);
     await userEvent.type(rate, '1 234,5');
     await userEvent.click(save);
     await dialog.findByText(/Could not confirm/);
+    await screen.findByText('1 operation.');
+    await waitFor(() => expect(spoken()).toContain('Could not confirm'));
     expect(sent[0]).toMatchObject({ cycleTime: { value: 1234.5, unit: 'PIECES_PER_HOUR' } });
     expect(rate.hasAttribute('disabled')).toBe(true);
     await userEvent.click(save);
@@ -175,7 +181,7 @@ describe('#68 persisted plant routings', () => {
     await userEvent.clear(number);
     await userEvent.type(number, '20');
     await userEvent.click(save);
-    await screen.findByText('1 operation.');
+    await waitFor(() => expect(spoken()).toBe('Operation 20 saved.'));
     expect(sent[2]).toMatchObject({
       operationNumber: 20,
       cycleTime: { value: 1234.5, unit: 'PIECES_PER_HOUR' },

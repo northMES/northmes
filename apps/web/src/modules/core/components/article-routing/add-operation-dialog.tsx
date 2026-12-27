@@ -6,6 +6,7 @@ import { createRoutingOperation } from '@northmes/core-contracts';
 import { useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -46,6 +47,10 @@ export function AddOperationDialog({ articleId, code, first, refresh }: Props) {
   const [retry, setRetry] = useState<CoreCreateRoutingOperationInput>();
   const [create, { loading }] = useMutation(CoreCreateRoutingOperation);
   const locked = loading || retry !== undefined;
+  function report(message: string) {
+    setFailure(message);
+    announce(message);
+  }
   async function submit(form: FormData) {
     if (!id || loading) return;
     if (retry) return save(retry);
@@ -58,7 +63,7 @@ export function AddOperationDialog({ articleId, code, first, refresh }: Props) {
       cycleTime: { value: cycleValue(String(form.get('cycleTime')).trim()), unit },
     });
     if (!parsed.success) {
-      setFailure(
+      report(
         'Enter a name, a positive whole operation number and a positive cycle time or rate, for example 1 234,5.',
       );
       return;
@@ -70,15 +75,27 @@ export function AddOperationDialog({ articleId, code, first, refresh }: Props) {
     try {
       await create({ variables: { input } });
     } catch (error) {
-      setRetry(CombinedGraphQLErrors.is(error) ? undefined : input);
-      setFailure(
-        CombinedGraphQLErrors.is(error)
-          ? error.message
-          : 'Could not confirm the save. Retry with the same entries.',
-      );
+      if (
+        CombinedGraphQLErrors.is(error) &&
+        !error.errors.some(
+          ({ extensions }) =>
+            extensions?.errorCode === 'core.internal' ||
+            extensions?.code === 'INTERNAL_SERVER_ERROR',
+        )
+      ) {
+        setRetry(undefined);
+        report(error.message);
+      } else {
+        setRetry(input);
+        report(
+          'Could not confirm the save. Retry with the same entries or check the routing before adding another operation.',
+        );
+        await refresh();
+      }
       return;
     }
     setId(null);
+    announce(`Operation ${input.operationNumber} saved.`);
     await refresh();
   }
   return (
@@ -144,11 +161,7 @@ export function AddOperationDialog({ articleId, code, first, refresh }: Props) {
               options={units}
             />
           </div>
-          {failure && (
-            <p role="alert" className="text-sm text-destructive">
-              {failure}
-            </p>
-          )}
+          {failure && <p className="text-sm text-destructive">{failure}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={loading} onClick={() => setId(null)}>
               Cancel
