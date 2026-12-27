@@ -60,6 +60,8 @@ For a stock order, send `planningCreateProductionOrder` a client-generated `id`,
 
 An identical retry returns the current order, including any later deadline edits. It does not reset the deadline or advance the plan revision. A different deadline with the same creation ID conflicts.
 
+`ProductionOrder.stockUnit` records the article unit at creation. Release refuses a different unit with `planning.production_order.stock_unit_changed`. Check the original quantity before correcting the article. The order stays planned and no jobs are created. Older orders without a recorded unit return null. Stock orders created before unit tracking require review and cannot be released through this command (`planning.production_order.stock_unit_unknown`). Never use the current article unit to infer a missing historical unit.
+
 Creation leaves the order pending release. Send `planningReleaseProductionOrder` its `id` and `expectedVersion` separately so that any installed release validators run. If a validator refuses release, correct the existing order rather than creating another one.
 
 `planningReleaseProductionOrder` copies the current routing, including its operation IDs, versions and rates. It creates one unplaced job per operation. Changing the routing later does not change those copies. A missing active routing returns `planning.production_order.routing_required` and leaves the order planned. Assign the article to the plant and add an operation before trying again.

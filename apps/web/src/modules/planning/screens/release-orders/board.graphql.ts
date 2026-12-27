@@ -24,6 +24,7 @@ if (false) {
         id
         number
         quantity
+        stockUnit
         deadlineDate
         deadlineTime
         status

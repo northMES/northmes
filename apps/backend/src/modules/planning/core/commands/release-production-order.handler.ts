@@ -72,6 +72,20 @@ export const releaseProductionOrderHandler = {
         message:
           'Ask a routing administrator to assign the active article to this plant and add a routing operation before release.',
       });
+    if (order.creation_deadline_date !== null && order.stock_unit === null)
+      throw new DomainError({
+        code: 'planning.production_order.stock_unit_unknown',
+        status: HttpStatus.PRECONDITION_FAILED,
+        message:
+          'This stock order predates unit tracking. Verify its original unit with an administrator before release.',
+      });
+    if (order.stock_unit !== null && order.stock_unit !== routing[0]?.stockUnit)
+      throw new DomainError({
+        code: 'planning.production_order.stock_unit_changed',
+        status: HttpStatus.PRECONDITION_FAILED,
+        message:
+          'The article stock unit changed after order creation. Check the original quantity and unit before release.',
+      });
     const operations = await tx
       .insertInto('planning.production_order_operation')
       .values(

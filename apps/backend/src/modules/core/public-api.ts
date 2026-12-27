@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 // What other modules may import from core. The module boundary check refuses any other file.
-export { Article } from './api/article/types/article.type.ts';
+export { Article, StockUnit } from './api/article/types/article.type.ts';
 export { CycleTimeEntry } from './api/routing/types/cycle-time-entry.type.ts';
 export { DurationEntry } from './api/routing/types/duration-entry.type.ts';
 export { readIn, requestScope } from './core/access/request-scope.ts';

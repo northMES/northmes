@@ -51,7 +51,8 @@ export const createProductionOrderHandler = {
     if (existing) return existing;
     if (await orders.select('id').where('number', '=', number).executeTakeFirst())
       throw new ConflictException('This order number is in use at the plant.');
-    if (!(await routingForRelease(tx, plantId, input.articleId)).length)
+    const [operation] = await routingForRelease(tx, plantId, input.articleId);
+    if (!operation?.stockUnit)
       throw new DomainError({
         code: 'planning.production_order.routing_required',
         status: HttpStatus.PRECONDITION_FAILED,
@@ -65,6 +66,7 @@ export const createProductionOrderHandler = {
         number,
         article_id: input.articleId,
         quantity: input.quantity,
+        stock_unit: operation.stockUnit,
         deadline_date: sql<Date>`${input.deadlineDate}::date`,
         deadline_time: input.deadlineTime ?? null,
         creation_deadline_date: sql<Date>`${input.deadlineDate}::date`,

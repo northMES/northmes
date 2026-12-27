@@ -27,6 +27,7 @@ function order(
     id: `order-${number}`,
     number,
     quantity,
+    stockUnit: null,
     deadlineDate: null as string | null,
     deadlineTime: null as string | null,
     status,
@@ -101,6 +102,12 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it('ADR0023 shows the unit recorded on the production order even when the article is hidden', async () => {
+    renderBoard([
+      boardQuery({ ...order('SKU1', '12.500000', 'planned', null), stockUnit: 'METRE' }),
+    ]);
+    expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12.5 m');
+  });
   it('creates the first stock order using just an article, quantity and deadline date', async () => {
     const user = userEvent.setup();
     const coreViewer = {
