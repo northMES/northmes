@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { BadRequestException, HttpStatus, NotFoundException } from '@nestjs/common';
+import { resolvePlanningSettings } from '@northmes/planning-contracts';
+import {
+  addWork,
+  availabilityOf,
+  runSecondsFor,
+  type WorkingCalendar,
+} from '@northmes/planning-domain';
+import { DomainError, type DomainErrorStatus } from '@northmes/sdk/errors';
+import { sql, type Transaction } from 'kysely';
+import { z } from 'zod';
+import {
+  assignmentsForPlanning,
+  calendarForPlanning,
+  type SettingsDatabase,
+} from '../../core/public-api.ts';
+import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { loadSettings } from './settings.service.ts';
+
+interface PlacementMove {
+  jobOrderId: string;
+  equipmentId: string;
+  setupStartAt: string;
+  baseVersion: number;
+}
+
+function refusal(
+  jobOrderId: string,
+  code: string,
+  message: string,
+  status: DomainErrorStatus = HttpStatus.PRECONDITION_FAILED,
+) {
+  return new DomainError({ code, status, message, details: { jobOrderId } });
+}
+
+function stale(id: string) {
+  return refusal(
+    id,
+    'core.version_conflict',
+    'The job changed. Reload the plan.',
+    HttpStatus.CONFLICT,
+  );
+}
+
+const cycleUnit = z.enum(['SECOND', 'MINUTE', 'PIECES_PER_HOUR', 'PIECES_PER_MINUTE']);
+
+function span(calendar: WorkingCalendar, code: string, start: number, setup: number, run: number) {
+  const fourWeeks = 28 * 86400000;
+  const windows = [];
+  // Extend by four weeks at a time, up to two years (ADR 0025).
+  for (let i = 0; i < 26; i++) {
+    const from = start + i * fourWeeks;
+    windows.push(...availabilityOf(calendar, code, from, from + fourWeeks));
+    const whole = addWork(windows, start, setup + run);
+    const setupWork = whole && addWork(windows, start, setup);
+    if (whole && setupWork)
+      return {
+        setupStartAt: new Date(whole.startMs),
+        runStartAt: new Date(setupWork.endMs),
+        endAt: new Date(whole.endMs),
+      };
+  }
+}
+
+export async function preparePlacement(
+  tx: Transaction<PlanningDatabase>,
+  plantId: string,
+  move: PlacementMove,
+) {
+  const { jobOrderId, equipmentId, baseVersion } = move;
+  const start = Date.parse(move.setupStartAt);
+  if (!Number.isFinite(start)) throw new BadRequestException('Choose a valid setup start.');
+  const job = await tx
+    .selectFrom('planning.job_order as j')
+    .innerJoin(
+      'planning.production_order_operation as op',
+      'op.id',
+      'j.production_order_operation_id',
+    )
+    .selectAll('op')
+    .select([
+      'j.status as jobStatus',
+      'j.quantity as jobQuantity',
+      'j.version as jobVersion',
+      'j.setup_start_at',
+    ])
+    .where('j.scope_id', '=', plantId)
+    .where('j.id', '=', move.jobOrderId)
+    .executeTakeFirst();
+  if (!job) throw new NotFoundException('Job order not found.');
+  if (job.jobStatus !== 'planned')
+    throw refusal(jobOrderId, 'planning.job_order.not_planned', 'Only planned jobs can move.');
+  if (job.jobVersion !== baseVersion) throw stale(jobOrderId);
+  const assignments = await assignmentsForPlanning(tx, plantId, [job.source_operation_id]);
+  const override = assignments.find((a) => a.equipmentId === equipmentId);
+  const machine = override && (await calendarForPlanning(tx, plantId, equipmentId));
+  if (!override || !machine)
+    throw refusal(
+      jobOrderId,
+      'planning.job_order.machine_unavailable',
+      'Choose a plannable machine assigned to the operation.',
+    );
+  const { company, plant } = await loadSettings(tx as unknown as Transaction<SettingsDatabase>, {
+    companyId: machine.companyId,
+    plantId,
+  });
+  const { values } = resolvePlanningSettings(company.overrides, plant.overrides);
+  const planningFactor =
+    values.planningFactorSource === 'factor'
+      ? values.planningFactor
+      : values.planningFactorSource === 'oeeTarget'
+        ? (job.oee_target_ratio ?? 1)
+        : 1;
+  const unit = cycleUnit.safeParse(override.cycleTimeEntryUnit ?? job.cycle_time_entry_unit);
+  const piecesPerCycle = override.piecesPerCycle ?? job.pieces_per_cycle;
+  const cyclesPerPiece = override.cyclesPerPiece ?? job.cycles_per_piece;
+  if (
+    !unit.success ||
+    !planningFactor ||
+    planningFactor <= 0 ||
+    planningFactor > 2 ||
+    !(Number(piecesPerCycle) > 0) ||
+    !(Number(cyclesPerPiece) > 0)
+  )
+    throw refusal(
+      jobOrderId,
+      'planning.job_order.invalid_rates',
+      'Check the operation rates and planning factor.',
+    );
+  const rates = {
+    cycleSeconds: override.cycleTimeS ?? job.cycle_time_s,
+    cycleTimeEntry: {
+      unit: unit.data,
+      value: override.cycleTimeEntryValue ?? job.cycle_time_entry_value,
+    },
+    piecesPerCycle,
+    cyclesPerPiece,
+    planningFactor,
+    retoolSeconds: override.retoolTimeS ?? job.retool_time_s,
+    fixedSeconds: job.fixed_time_s,
+  };
+  const plannedSetupS = rates.retoolSeconds + rates.fixedSeconds;
+  const plannedRunS = runSecondsFor(job.jobQuantity, rates);
+  const times =
+    machine.calendar &&
+    span(machine.calendar, override.machineCode, start, plannedSetupS, plannedRunS);
+  if (!times)
+    throw refusal(
+      jobOrderId,
+      'planning.job_order.no_capacity',
+      'The machine has insufficient working time in the next two years.',
+    );
+  const now = machine.now.getTime();
+  const until = now + (values.frozenHours ?? 0) * 3600000;
+  const frozenWindow = [job.setup_start_at, times.setupStartAt].some(
+    (date) => date !== null && date.getTime() >= now && date.getTime() < until,
+  );
+  return {
+    jobOrderId,
+    productionOrderId: job.production_order_id,
+    equipmentId,
+    baseVersion,
+    ...times,
+    rates: { ...rates, plannedSetupS, plannedRunS },
+    frozenWindow,
+  };
+}
+
+export type PreparedPlacement = Awaited<ReturnType<typeof preparePlacement>>;
+
+/** The caller owns the plant revision lock. A no-op keeps the version and frozen rates. */
+export async function persistPlacement(
+  tx: Transaction<PlanningDatabase>,
+  plantId: string,
+  p: PreparedPlacement,
+) {
+  const { jobOrderId, equipmentId, setupStartAt, runStartAt, endAt, baseVersion, rates } = p;
+  const result = await sql`update planning.job_order set
+      equipment_id=${equipmentId},setup_start_at=${setupStartAt},run_start_at=${runStartAt},end_at=${endAt},
+      cycle_time_s=${rates.cycleSeconds},pieces_per_cycle=${rates.piecesPerCycle},
+      cycles_per_piece=${rates.cyclesPerPiece},retool_time_s=${rates.retoolSeconds},
+      fixed_time_s=${rates.fixedSeconds},planning_factor=${rates.planningFactor},planned_run_s=${rates.plannedRunS}
+    where id=${jobOrderId} and scope_id=${plantId} and version=${baseVersion} and status='planned'
+      and (equipment_id,setup_start_at,run_start_at,end_at) is distinct from
+          (${equipmentId}::uuid,${setupStartAt}::timestamptz,${runStartAt}::timestamptz,${endAt}::timestamptz)
+    returning id`.execute(tx);
+  if (result.rows.length) return true;
+  const current = await tx
+    .selectFrom('planning.job_order')
+    .select('id')
+    .where('id', '=', jobOrderId)
+    .where('scope_id', '=', plantId)
+    .where('version', '=', baseVersion)
+    .where('status', '=', 'planned')
+    .forUpdate()
+    .executeTakeFirst();
+  if (!current) throw stale(jobOrderId);
+  return false;
+}
