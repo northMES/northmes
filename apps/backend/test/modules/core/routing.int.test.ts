@@ -65,6 +65,31 @@ describe('company routing operations', () => {
     }
   });
 
+  it('filters empty routings before paging stock order articles', async () => {
+    const { companyAdmin, plantA, input } = await setup();
+    const empty = await givenArticle(db.ownerUrl, { code: 'AXLE', name: 'Axle', plants: [plantA] });
+    await queryAsCore(
+      db.ownerUrl,
+      `insert into core.routing(scope_id,article_id,article_edit_scope_id)
+      select company_id,$2,id from core.plant where id=$1`,
+      [plantA, empty],
+    );
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    const page = `query ($required:Boolean) {
+      coreRoutings(first:1,withOperations:$required) { edges {node {articleNumber}} }
+    }`;
+    for (const [required, articleNumber] of [
+      [false, 'AXLE'],
+      [true, 'BOARD'],
+    ] as const) {
+      expect(await companyAdmin.send(page, { required })).toMatchObject({
+        data: { coreRoutings: { edges: [{ node: { articleNumber } }] } },
+      });
+    }
+  });
+
   it('#68 pages assigned routings and counts operations without reading each article separately', async () => {
     const { companyAdmin, plantAdminB, readerA, plantA, input } = await setup();
     const page = `query ($after:String,$first:Int,$number:String) {

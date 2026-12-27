@@ -30,6 +30,8 @@ Use `planningSetProductionOrderDeadline` with `id`, `expectedVersion` and `deadl
 
 ## Routing operations
 
+Use `coreRoutings(withOperations: true)` to list articles eligible for stock orders. The server excludes empty routings before it pages the results.
+
 Send-ahead quantities use the article's stock unit. An edit or import that changes that unit fails with `core.stock_unit_in_use` while a routing operation has a positive send-ahead quantity. Record those quantities, clear them, change the unit, then enter the converted values.
 
 `coreRoutings(first: 50, after: $cursor)` lists the routings of active articles assigned to this plant in article number order. Read `articleId`, `articleNumber`, `articleName` and `operationCount` on each node. Set `articleNumber` for an exact match. The caller needs both `core.routing:read` and `core.article:read`.
@@ -51,6 +53,14 @@ Send-ahead quantities use the article's stock unit. An edit or import that chang
 Archiving a machine hides its assignments. If you add a new default while the previous default is archived, restoring the old machine brings back its rate overrides but leaves the new machine as default. Without a replacement, restoring the machine also restores its default status.
 
 ## Release a production order
+
+On **Release orders**, select **New stock order**. Choose an article with a routing, enter the quantity in stock units and enter the plant date. The article list requires `core.routing:read` and `core.article:read`. Choose **Release** on the saved row when the order is ready.
+
+For a stock order, send `planningCreateProductionOrder` a client-generated `id`, an `articleId`, a positive `quantity` as decimal text and a `deadlineDate`. The article must have a routing at the plant. Omit `number` for a number based on the ID. Reuse the same ID and values on retry. The quantity can have up to six decimal places.
+
+An identical retry returns the current order, including any later deadline edits. It does not reset the deadline or advance the plan revision. A different deadline with the same creation ID conflicts.
+
+Creation leaves the order pending release. Send `planningReleaseProductionOrder` its `id` and `expectedVersion` separately so that any installed release validators run. If a validator refuses release, correct the existing order rather than creating another one.
 
 `planningReleaseProductionOrder` copies the current routing, including its operation IDs, versions and rates. It creates one unplaced job per operation. Changing the routing later does not change those copies. A missing active routing returns `planning.production_order.routing_required` and leaves the order planned. Assign the article to the plant and add an operation before trying again.
 

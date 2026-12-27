@@ -26,19 +26,27 @@ import {
 export class RoutingService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
 
-  register(args: RegisterArgs, articleNumber?: string | null) {
+  register(args: RegisterArgs, articleNumber?: string | null, withOperations?: boolean | null) {
     const { plantId } = requestScope('core.routing:read');
     requestScope('core.article:read');
     const number = z.string().min(1).nullish().safeParse(articleNumber);
-    if (!plantId || !number.success)
+    const required = z.boolean().nullish().safeParse(withOperations);
+    if (!plantId || !number.success || !required.success)
       throw new BadRequestException('Choose a plant and a valid article number.');
     return routingList.page(
       this.db,
       (tx) => {
         let articles = assignedArticles(tx, plantId);
         if (number.data != null) articles = articles.where('code', '=', number.data);
+        let routes = tx.selectFrom('core.routing').select('article_id');
+        if (required.data)
+          routes = routes.where(
+            'id',
+            'in',
+            tx.selectFrom('core.routing_operation').select('routing_id'),
+          );
         return articles
-          .where('id', 'in', tx.selectFrom('core.routing').select('article_id'))
+          .where('id', 'in', routes)
           .select(['id', 'id as articleId', 'code as articleNumber', 'name as articleName'])
           .select(
             sql<number>`(select count(*)::int from core.routing_operation op

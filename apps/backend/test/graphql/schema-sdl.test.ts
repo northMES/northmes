@@ -111,6 +111,7 @@ describe('schemaSdl', () => {
       'coreUpdateRole',
       'coreUpdateRoutingOperation',
       'coreUpsertArticle',
+      'planningCreateProductionOrder',
       'planningReleaseProductionOrder',
       'planningSaveSettings',
       'planningSetProductionOrderDeadline',

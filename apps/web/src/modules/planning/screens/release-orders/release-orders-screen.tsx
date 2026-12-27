@@ -9,6 +9,7 @@ import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
 import { OrderDeadline } from './order-deadline.tsx';
 import { ReleaseOrderButton } from './release-order-button.tsx';
+import { StockOrderDialog } from './stock-order-dialog.tsx';
 
 /**
  * The words and tone of each status the API returns: Planned as the job table of planning-221
@@ -112,6 +113,11 @@ function columns(data: PlanningBoardQuery | undefined): readonly DataTableColumn
 export function ReleaseOrdersScreen() {
   const { data, error, refetch } = useQuery(PlanningBoard);
   const orders = data?.planningProductionOrders;
+  const canCreate = [
+    'planning.productionOrder:create',
+    'core.routing:read',
+    'core.article:read',
+  ].every((key) => data?.coreViewer.plantPermissions.includes(key));
   let state: PageState = { status: 'ready' };
   if (orders === undefined && error !== undefined) {
     state = {
@@ -130,7 +136,11 @@ export function ReleaseOrdersScreen() {
     };
   }
   return (
-    <PageFrame title="Release orders" state={state}>
+    <PageFrame
+      title="Release orders"
+      state={state}
+      actions={canCreate ? <StockOrderDialog refresh={refetch} /> : undefined}
+    >
       <DataTable
         label="Production orders"
         columns={columns(data)}
