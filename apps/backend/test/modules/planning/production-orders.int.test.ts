@@ -151,6 +151,29 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('ADR0089 limits matching orders even when the first Gantt page omits counts and jobs', async () => {
+    const plant = given.plant();
+    const client = await clientAt(plant);
+    const article = await writeArticle(plant, 'LIMIT', 'Order limit');
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.production_order (scope_id, number, article_id, quantity)
+         select $1, 'MATCH-' || i, $2, 1 from generate_series(1, 1250) i`,
+        [plant, article],
+      ),
+    );
+    await writeOrder(plant, 'OTHER', article, '1');
+    const query = `query($search:String) {
+      planningGanttRows(first:1,search:$search){pageInfo{hasNextPage}}
+    }`;
+    expect(await client.send(query, { search: 'MATCH-' })).toMatchObject({
+      data: { planningGanttRows: { pageInfo: { hasNextPage: true } } },
+    });
+    expect(await client.send(query)).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.gantt.too_many_orders' } }],
+    });
+  });
+
   it('E07-S09 refuses inverted and oversized board chunks before reading jobs', async () => {
     const client = await clientAt(given.plant());
     const chunk = `query($to: DateTime!) {
