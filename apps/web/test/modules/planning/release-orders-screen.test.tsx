@@ -27,7 +27,7 @@ function order(
     id: `order-${number}`,
     number,
     quantity,
-    stockUnit: null,
+    stockUnit: null as string | null,
     deadlineDate: null as string | null,
     deadlineTime: null as string | null,
     status,
@@ -102,6 +102,46 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it('asks for an original unit only when release reports an older stock order', async () => {
+    const old = order('OLD', '4', 'planned', bracket);
+    renderBoard([
+      boardQuery(old),
+      releaseOf(old.id, {
+        errors: [
+          {
+            message: 'Verify the unit.',
+            extensions: { errorCode: 'planning.production_order.stock_unit_unknown' },
+          },
+        ],
+      }),
+      {
+        request: {
+          query: PlanningReleaseProductionOrder,
+          variables: { input: { id: old.id, expectedVersion: 1, verifiedStockUnit: 'METRE' } },
+        },
+        result: {
+          data: {
+            planningReleaseProductionOrder: {
+              ...old,
+              status: 'released',
+              stockUnit: 'METRE',
+              version: 2,
+              routingSnapshotStatus: 'recorded',
+            },
+          },
+        },
+      },
+    ]);
+    const row = await rowOf('OLD');
+    const button = within(row).getByRole('button', { name: 'Release order OLD' });
+    await userEvent.click(button);
+    const select = await within(row).findByLabelText('Original stock unit');
+    expect(button.hasAttribute('disabled')).toBe(true);
+    await userEvent.selectOptions(select, 'METRE');
+    await userEvent.click(button);
+    await within(row).findByText('Released');
+    expect(cellOf(row, 'Quantity').textContent).toBe('4 m');
+  });
   it('ADR0023 shows the unit recorded on the production order even when the article is hidden', async () => {
     renderBoard([
       boardQuery({ ...order('SKU1', '12.500000', 'planned', null), stockUnit: 'METRE' }),

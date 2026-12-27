@@ -185,6 +185,29 @@ describe('planningProductionOrders', () => {
     ).toMatchObject({
       errors: [{ extensions: { errorCode: 'planning.production_order.stock_unit_unknown' } }],
     });
+    const verify = (verifiedStockUnit: string) =>
+      client.send(
+        `mutation($input:PlanningReleaseProductionOrderInput!){
+        planningReleaseProductionOrder(input:$input){status version stockUnit}
+      }`,
+        { input: { id, expectedVersion: 1, verifiedStockUnit } },
+      );
+    expect(await verify('METRE')).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.production_order.stock_unit_changed' } }],
+    });
+    expect(await verify('PIECE')).toMatchObject({
+      data: {
+        planningReleaseProductionOrder: { status: 'released', version: 2, stockUnit: 'PIECE' },
+      },
+    });
+    const verified = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `select stock_unit_verified_by is not null and stock_unit_verified_at is not null as recorded
+        from planning.production_order where id=$1`,
+        [id],
+      ),
+    );
+    expect(verified.rows).toEqual([{ recorded: true }]);
   });
 
   it('ADR0023 refuses to release an existing stock quantity in a different unit', async () => {

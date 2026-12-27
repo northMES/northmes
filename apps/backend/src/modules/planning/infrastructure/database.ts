@@ -13,6 +13,8 @@ export interface ProductionOrderTable {
   /** numeric(18,6), which pg reads as decimal text. */
   quantity: string;
   stock_unit: StockUnitCode | null;
+  stock_unit_verified_by: string | null;
+  stock_unit_verified_at: Date | null;
   deadline_date: Date | null;
   deadline_time: string | null;
   creation_deadline_date: Date | null;

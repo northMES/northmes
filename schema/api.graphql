@@ -2280,6 +2280,11 @@ input PlanningReleaseProductionOrderInput {
 
   """The id of the entity the command changes."""
   id: ID!
+
+  """
+  Original unit verified against the source record for a stock order created before unit tracking.
+  """
+  verifiedStockUnit: String
 }
 
 """A planning rule at the request plant."""

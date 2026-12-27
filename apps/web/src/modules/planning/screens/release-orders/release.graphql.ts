@@ -18,6 +18,7 @@ if (false) {
       planningReleaseProductionOrder(input: $input) {
         id
         status
+        stockUnit
         routingSnapshotStatus
         version
       }
