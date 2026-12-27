@@ -589,6 +589,16 @@ describe('planningProductionOrders', () => {
     });
 
     const answer = await outsider.send('{ planningProductionOrders { number } }');
+    for (const query of [
+      '{planningGanttRows(first:1){edges{node{id span{endAt} jobs{id}}}}}',
+      '{planningUnplacedJobOrders(first:1){totalCount}}',
+      '{planningBoard(from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}}',
+    ]) {
+      expect(await outsider.send(query)).toMatchObject({
+        data: null,
+        errors: [{ extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
+      });
+    }
 
     expect(answer).toMatchObject({
       status: 200,
