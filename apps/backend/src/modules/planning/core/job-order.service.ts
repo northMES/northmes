@@ -14,6 +14,7 @@ import { recordColumns } from './production-order.service.ts';
 // A calendar quarter may include a fall clock change. Allow one extra day.
 const maxChunkMs = 93 * 86_400_000;
 const maxJobs = 5000;
+const ganttMaxOrders = 1250;
 const chunkInput = z.object({
   from: z.date(),
   to: z.date(),
@@ -65,8 +66,8 @@ export class JobOrderService {
     const scope = requestScope('planning.productionOrder:read');
     const plant = scope.plantId;
     if (!plant) throw new BadRequestException('Choose a plant.');
-    return readIn(scope, () =>
-      ganttRowList.page(
+    return readIn(scope, async () => {
+      const page = await ganttRowList.page(
         this.db,
         (tx) =>
           tx
@@ -74,8 +75,17 @@ export class JobOrderService {
             .select(recordColumns)
             .where('scope_id', '=', plant),
         args,
-      ),
-    );
+      );
+      if (args.after != null || args.before != null) return page;
+      const count = await page.count();
+      if (count > ganttMaxOrders)
+        throw new DomainError({
+          code: 'planning.gantt.too_many_orders',
+          status: HttpStatus.BAD_REQUEST,
+          message: 'Narrow the order search to 1,250 orders or fewer.',
+        });
+      return { ...page, count: async () => count };
+    });
   }
 
   async forOrders(ids: readonly string[]) {
