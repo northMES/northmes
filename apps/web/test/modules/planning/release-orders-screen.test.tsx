@@ -187,6 +187,20 @@ describe('ReleaseOrdersScreen', () => {
         },
       },
       {
+        request: { query: PlanningCreateProductionOrder, variables: () => true },
+        result: {
+          errors: [
+            {
+              message: 'Routing removed.',
+              extensions: {
+                code: 'PRECONDITION',
+                errorCode: 'planning.production_order.routing_required',
+              },
+            },
+          ],
+        },
+      },
+      {
         delay: 300,
         request: {
           query: PlanningCreateProductionOrder,
@@ -225,6 +239,9 @@ describe('ReleaseOrdersScreen', () => {
     await user.selectOptions(select, articleId);
     await user.type(screen.getByLabelText('Quantity'), '12.5');
     await user.type(screen.getByLabelText('Deadline date'), '2028-02-29');
+    await user.click(screen.getByRole('button', { name: 'Create order' }));
+    await screen.findByText('Routing removed.');
+    expect(sessionStorage.getItem('northmes.stock-order:planner:plant')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Create order' }));
     await user.keyboard('{Escape}');
     expect(await screen.findByText(/Could not confirm creation/)).toBeTruthy();

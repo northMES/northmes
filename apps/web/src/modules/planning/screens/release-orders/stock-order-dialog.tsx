@@ -91,7 +91,7 @@ function StockOrderForm({
         cause.errors.length > 0 &&
         cause.errors.every(
           ({ extensions }) =>
-            ['BAD_USER_INPUT', 'FORBIDDEN', 'CONFLICT', 'PRECONDITION_FAILED'].includes(
+            ['BAD_USER_INPUT', 'FORBIDDEN', 'CONFLICT', 'PRECONDITION'].includes(
               String(extensions?.code),
             ) && extensions?.errorCode !== 'core.internal',
         );
