@@ -117,6 +117,20 @@ describe('ReleaseOrdersScreen', () => {
       {
         request: {
           query: PlanningReleaseProductionOrder,
+          variables: { input: { id: old.id, expectedVersion: 1, verifiedStockUnit: 'PIECE' } },
+        },
+        result: {
+          errors: [
+            {
+              message: 'Unit mismatch.',
+              extensions: { errorCode: 'planning.production_order.stock_unit_changed' },
+            },
+          ],
+        },
+      },
+      {
+        request: {
+          query: PlanningReleaseProductionOrder,
           variables: { input: { id: old.id, expectedVersion: 1, verifiedStockUnit: 'METRE' } },
         },
         result: {
@@ -137,6 +151,11 @@ describe('ReleaseOrdersScreen', () => {
     await userEvent.click(button);
     const select = await within(row).findByLabelText('Original stock unit');
     expect(button.hasAttribute('disabled')).toBe(true);
+    await userEvent.selectOptions(select, 'PIECE');
+    await userEvent.click(button);
+    await within(row).findByText(/Unit mismatch/);
+    expect(within(row).getByLabelText('Original stock unit')).toBe(select);
+    expect((select as HTMLSelectElement).value).toBe('PIECE');
     await userEvent.selectOptions(select, 'METRE');
     await userEvent.click(button);
     await within(row).findByText('Released');
