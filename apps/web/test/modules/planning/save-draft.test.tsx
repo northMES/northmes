@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { CombinedGraphQLErrors } from '@apollo/client';
+import { cleanup, render, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
+import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
+
+afterEach(cleanup);
+function drawer(errorCode: string, canSave = true) {
+  const save = vi.fn(async () => true);
+  render(
+    <GanttDraftDrawer
+      open
+      onClose={vi.fn()}
+      finalFocus={() => null}
+      timeZone="UTC"
+      machineName={() => 'Press'}
+      draft={{
+        runs: [],
+        changes: [
+          {
+            jobOrderId: 'j',
+            orderId: 'o',
+            displayNumber: '42.10',
+            equipment: 'press',
+            to: { setupStartMs: 1, runStartMs: 2, endMs: 3 },
+            reason: 'moved',
+          },
+        ],
+      }}
+      history={{
+        undo: undefined,
+        redo: undefined,
+        clear: vi.fn(),
+        onKeyDown: () => false,
+        canEdit: true,
+        server: {
+          phase: errorCode ? 'refused' : 'ready',
+          canSave,
+          save,
+          reload: vi.fn(),
+          retry: vi.fn(),
+          error: !errorCode
+            ? undefined
+            : new CombinedGraphQLErrors({
+                errors: [
+                  {
+                    message: 'Conflict',
+                    extensions: {
+                      errorCode,
+                      details:
+                        errorCode === 'planning.confirm_conflicts'
+                          ? { conflicts: [{ jobOrderId: 'j', kind: 'FROZEN', otherId: null }] }
+                          : {
+                              jobOrderIds: ['j'],
+                              conflicts: [
+                                {
+                                  jobOrderId: 'j',
+                                  reason: 'planning.job_order.machine_unavailable',
+                                },
+                              ],
+                            },
+                    },
+                  },
+                ],
+              }),
+        },
+      }}
+      conflicts={[]}
+      onCascadeFromHere={vi.fn()}
+      onMoveBack={vi.fn()}
+      onDiscardChange={vi.fn()}
+      onSplitRun={vi.fn()}
+    />,
+  );
+  return save;
+}
+
+it('DR2 permits a confirmed conflict only with a reason', async () => {
+  const save = drawer('planning.confirm_conflicts');
+  const button = await screen.findByRole('button', { name: 'Save changes' });
+  expect(screen.getByRole('alert').textContent).toContain('42.10: FROZEN');
+  await userEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.type(screen.getByLabelText('Reason'), 'Rush order');
+  await userEvent.click(button);
+  expect(save).toHaveBeenCalledWith('Rush order');
+});
+
+it('DR4 warns before expiry and only extends the lock on request', async () => {
+  const retry = vi.fn();
+  render(
+    <DraftNotice
+      draft={{
+        runs: [],
+        changes: [
+          {
+            jobOrderId: 'j',
+            orderId: 'o',
+            displayNumber: '42.10',
+            equipment: 'press',
+            to: { setupStartMs: 1, runStartMs: 2, endMs: 3 },
+            reason: 'moved',
+            status: 'OK',
+            expiresAt: new Date(Date.now() + 30000).toISOString(),
+          },
+        ],
+      }}
+      history={{
+        undo: undefined,
+        redo: undefined,
+        clear: vi.fn(),
+        onKeyDown: () => false,
+        canEdit: true,
+        server: {
+          phase: 'ready',
+          canSave: true,
+          save: vi.fn(),
+          reload: vi.fn(),
+          retry,
+          error: undefined,
+        },
+      }}
+    />,
+  );
+  expect(screen.getByRole('alert').textContent).toContain('expires');
+  expect(retry).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Extend lock' }));
+  expect(retry).toHaveBeenCalledTimes(1);
+});
+
+it('DR2 identifies the conflicting job without offering to override it', async () => {
+  const save = drawer('planning.schedule_conflict');
+  expect((await screen.findByRole('alert')).textContent).toContain('42.10: Machine unavailable');
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('Reason')).toBeNull();
+});
+
+it('requires a reload before saving when the reviewed conflicts disappeared', async () => {
+  const save = drawer('planning.review_changed');
+  expect((await screen.findByRole('alert')).textContent).toContain('Reload the draft');
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('Reason')).toBeNull();
+});
+
+it('DR1 a planner with lock permission alone cannot commit the draft', async () => {
+  const save = drawer('', false);
+  const button = await screen.findByRole('button', { name: 'Save changes' });
+  await userEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByText('You need permission to schedule job orders.')).toBeTruthy();
+});

@@ -83,11 +83,14 @@ const nextRequest = (state: RowsState): PageRequest => ({
 export function useGanttRows({
   load,
   all = false,
+  batchRemaining = false,
   resetKey,
   enabled = true,
 }: {
   readonly load: LoadRows;
   readonly all?: boolean;
+  /** Keep the initial board visible while collecting later pages for one analysis pass. */
+  readonly batchRemaining?: boolean;
   /** A key whose change drops the rows shown, as the board's preview of a page state does. */
   readonly resetKey?: string;
   /** Whether the list loads at all, as the rows of the order filter only while there is one. */
@@ -139,7 +142,11 @@ export function useGanttRows({
           const orders =
             request.kind === 'first' ? answer.orders : [...previous.orders, ...answer.orders];
           const frame = request.kind === 'first' ? answer.frame : (previous.frame ?? answer.frame);
-          if (more && orders.length < current.orders.length) {
+          if (
+            more &&
+            (orders.length < current.orders.length ||
+              (batchRemaining && current.frame !== undefined))
+          ) {
             const loading = { ...current, replacement: { frame, orders }, endCursor: cursor };
             return { ...loading, request: nextRequest(loading) };
           }
@@ -169,7 +176,7 @@ export function useGanttRows({
     return () => {
       cancelled = true;
     };
-  }, [load, request, enabled]);
+  }, [load, request, enabled, batchRemaining]);
 
   const loadNext = useCallback(
     () =>

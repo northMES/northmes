@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-// The planner's draft on the order Gantt, in memory (plan 18, Moves on the order Gantt; Resolving
+// The planner's draft on the order Gantt (plan 18, Moves on the order Gantt; Resolving
 // a break in the draft): the moves a planner made, each through the domain's cascade, the snapshot
-// with them applied, and the conflicts the draft creates with the actions that fit each one. The
-// server's draft of ADR 0029 replaces the memory when the plan server exists; the shapes are its.
+// with them applied, and the conflicts the draft creates with the actions that fit each one.
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
 import {
   type CascadeOptions,
@@ -30,6 +29,11 @@ import type { ConstraintCode, GanttOrder, GanttSnapshot } from './gantt-data.ts'
 
 /** One draft change: a job order from its committed span to its draft span (plan 07, Drafts). */
 export interface DraftChange {
+  readonly baseVersion?: number;
+  readonly equipmentId?: string;
+  readonly status?: string;
+  readonly expiresAt?: string | null;
+  readonly holderId?: string | null;
   readonly jobOrderId: string;
   readonly displayNumber: string;
   readonly orderId: string;
@@ -42,6 +46,7 @@ export interface DraftChange {
   readonly runId?: string;
   /** The planned setup the change sets: zero for a setup the run saves (ADR 0083). */
   readonly setupS?: number;
+  readonly runS?: number;
 }
 
 export interface GanttDraft {
@@ -100,12 +105,14 @@ export function applyDraft(
       const change = byRow.get(row.id);
       if (change === undefined) return row;
       const plannedSetupS = change.setupS ?? row.plannedSetupS;
+      const plannedRunS = change.runS ?? row.plannedRunS;
       return {
         ...row,
         equipment: change.equipment,
         plannedSetupS,
+        plannedRunS,
         placement: placementWithSegments(
-          { plannedSetupS, plannedRunS: row.plannedRunS },
+          { plannedSetupS, plannedRunS },
           change.to,
           context.availability[change.equipment] ?? [],
         ),
@@ -128,6 +135,7 @@ function withMoves(
     const index = changes.findIndex((change) => change.jobOrderId === move.jobOrderId);
     const existing = changes[index];
     const setupS = move.setupS ?? existing?.setupS;
+    const runS = existing?.equipment === move.equipment ? existing.runS : undefined;
     const change: DraftChange = {
       jobOrderId: move.jobOrderId,
       displayNumber: move.displayNumber,
@@ -141,6 +149,7 @@ function withMoves(
           : move.reason,
       ...((runId ?? existing?.runId) !== undefined && { runId: runId ?? existing?.runId }),
       ...(setupS !== undefined && { setupS }),
+      ...(runS !== undefined && { runS }),
     };
     if (
       existing !== undefined &&

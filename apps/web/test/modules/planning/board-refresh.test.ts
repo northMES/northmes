@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { afterEach, expect, it, vi } from 'vitest';
+import { watchBoard } from '../../../src/modules/planning/board-refresh.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it('pauses edits on a failed cursor read and refreshes once on recovery even without new events', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn();
+  const connected = vi.fn();
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValue({ cursor: 'next', changedJobOrderIds: [] });
+  const stop = watchBoard(read, () => ({ loaded: new Set(), refresh }), 'saved', connected);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(connected.mock.calls).toEqual([[false]]);
+  expect(refresh).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(read).toHaveBeenNthCalledWith(3, 'saved');
+  expect(connected.mock.calls).toEqual([[false], [true]]);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+it('catches a placement published between reading the frame and mounting the board', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn();
+  const read = vi.fn(async (after?: string) => ({
+    cursor: 'now',
+    changedJobOrderIds: after === 'frame' ? ['placed'] : [],
+  }));
+  const stop = watchBoard(read, () => ({ loaded: new Set(['placed']), refresh }), 'frame');
+  await vi.advanceTimersByTimeAsync(251);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(read).toHaveBeenLastCalledWith('now');
+  expect(refresh).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+it('refreshes an expired reservation once even when the plant has no new events', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn();
+  const loaded = new Set(['a']);
+  const expires = new Map([['a', Date.now() + 1500]]);
+  const stop = watchBoard(
+    async () => ({ cursor: 'start', changedJobOrderIds: [] }),
+    () => ({ loaded, refresh, expires }),
+  );
+  await vi.advanceTimersByTimeAsync(1400);
+  expect(refresh).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+it('refreshes a partial board when an unseen job could have entered its range', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn();
+  const stop = watchBoard(
+    async () => ({ cursor: 'next', changedJobOrderIds: ['incoming'] }),
+    () => ({ loaded: new Set(['a']), refresh, partial: true }),
+  );
+  await vi.advanceTimersByTimeAsync(251);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+it('E07-S09 refreshes once for loaded jobs and skips unrelated jobs, even across a retry', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn();
+  const loaded = new Set(['a']);
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ cursor: 'first', changedJobOrderIds: [] })
+    .mockResolvedValueOnce({ cursor: 'second', changedJobOrderIds: ['b'] })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ cursor: 'third', changedJobOrderIds: ['b', 'c'] })
+    .mockResolvedValueOnce({ cursor: 'fourth', changedJobOrderIds: null });
+  const stop = watchBoard(read, () => ({ loaded, refresh }));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(read).toHaveBeenLastCalledWith('second');
+  expect(refresh).not.toHaveBeenCalled();
+  loaded.add('b');
+  await vi.advanceTimersByTimeAsync(1249);
+  expect(read).toHaveBeenLastCalledWith('second');
+  expect(refresh).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(refresh).toHaveBeenCalledTimes(2);
+  stop();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(read).toHaveBeenCalledTimes(5);
+});

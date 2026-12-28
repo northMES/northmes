@@ -127,7 +127,9 @@ function MoveForm({
   const frozen = chosen?.conflicts.some((conflict) => conflict.kind === 'FROZEN_WINDOW') === true;
   // A start before now is refused with PAST as a drag's would be (ADR 0089): Move keeps the
   // dialog open with the refusal on the field.
-  const past = parsed !== undefined && chosen?.refused === 'PAST';
+  const past =
+    parsed !== undefined &&
+    (chosen?.refused === 'PAST' || (placement === undefined && parsed < snapshot.nowMs));
   const showError = submits > 0 && (parsed === undefined || past);
   const fieldError = past
     ? `${refusalMessage(row.jobOrder.displayNumber, 'PAST')} Enter a start at or after ${formatPlantDateTime(firstMinuteFrom(snapshot.nowMs), timeZone)}.`

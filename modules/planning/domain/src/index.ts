@@ -13,6 +13,7 @@ export {
   resolveLocalDateTime,
   resolveWallClock,
   type Shift,
+  shiftsOn,
   type WeeklyCalendarInput,
   type WorkingCalendar,
   weeklyCalendar,

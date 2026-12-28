@@ -68,17 +68,15 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
 /**
  * The plan context of a snapshot: its orders as they are (the snapshot's shapes are the domain's),
  * availability per machine from the plant calendar over the horizon, now, the fence, the settings
- * and the machines. A machine's own calendar comes with core's availability query; until then
- * every machine shares the plant calendar, with its own deviations applied.
+ * and the machines. Machines inherit the plant calendar unless they have an override.
  */
 export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): PlanContext {
-  const calendar = workingCalendarOf(base.calendar, base.plant.timeZone);
   const horizon = horizonOf(base, range);
   const availability: Record<string, Windows> = {};
   const equipment: Record<string, PlanEquipment> = {};
   for (const machine of base.equipment) {
     availability[machine.code] = availabilityOf(
-      calendar,
+      workingCalendarOf(base.calendar, base.plant.timeZone, machine.code),
       machine.code,
       horizon.fromMs,
       horizon.toMs,

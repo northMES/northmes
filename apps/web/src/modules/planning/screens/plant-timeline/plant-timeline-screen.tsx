@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
+import { useShell } from '@northmes/web-sdk';
+import { useSearch } from '@tanstack/react-router';
+import { type ReactNode, useMemo, useState } from 'react';
+import { Temporal } from 'temporal-polyfill';
+import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
+import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { Button } from '../../../../ui/primitives/button.tsx';
+import { FirstCalendar } from '../../first-calendar.graphql.ts';
+import { ganttSearch } from '../../gantt-search.ts';
+import { GanttSourceProvider } from '../../gantt-source-context.ts';
+import { PlantDraft } from '../../plant-draft.tsx';
+import { plantTimeline } from '../../plant-timeline.ts';
+import { TimelineFrame } from '../../timeline-frame.graphql.ts';
+import { BoardScreen } from '../board/index.ts';
+import { GanttScreen } from '../gantt/index.ts';
+
+function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }) {
+  const [id] = useState(() => crypto.randomUUID());
+  const [save, { loading, error }] = useMutation(FirstCalendar);
+  const [message, setMessage] = useState('');
+  const today = Temporal.Now.plainDateISO();
+  async function submit(form: FormData) {
+    const start = String(form.get('start'));
+    const end = String(form.get('end'));
+    const effectiveFrom = String(form.get('effectiveFrom'));
+    const timeZone = String(form.get('timeZone')).trim();
+    const productionDayStart = String(form.get('productionDayStart'));
+    const weekdays = form.getAll('weekday').map(Number);
+    if (!weekdays.length || start === end) {
+      setMessage('Choose working days and different start and end times.');
+      return;
+    }
+    setMessage('');
+    try {
+      await save({
+        variables: {
+          input: {
+            id,
+            timeZone,
+            productionDayStart,
+            effectiveFrom,
+            weeksJson: JSON.stringify([
+              weekdays.map((isoWeekday) => ({ isoWeekday, start, end, breaks: [] })),
+            ]),
+          },
+        },
+      });
+      await reload();
+    } catch {
+      setMessage('Check the plant clock and shift times, then try again.');
+    }
+  }
+  return (
+    <PageFrame title="Confirm plant working hours">
+      <form
+        className="grid max-w-xl gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit(new FormData(event.currentTarget));
+        }}
+      >
+        <p>
+          Check the proposed shift before saving. Machines use this calendar unless they have their
+          own. The plant time zone and production day start become fixed when you save.
+        </p>
+        <TextField
+          name="timeZone"
+          label="Time zone"
+          defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}
+          required
+        />
+        <TextField
+          name="productionDayStart"
+          label="Production day start"
+          defaultValue="06:00"
+          required
+        />
+        <TextField
+          name="effectiveFrom"
+          label="First Monday"
+          defaultValue={today.subtract({ days: today.dayOfWeek - 1 }).toString()}
+          required
+        />
+        <fieldset>
+          <legend className="text-sm font-medium">Working days</legend>
+          <div className="flex flex-wrap gap-3">
+            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => (
+              <label key={day} className="flex min-h-8 items-center gap-1">
+                <input type="checkbox" name="weekday" value={i + 1} defaultChecked={i < 5} />
+                {day}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField name="start" label="Shift start" defaultValue="06:00" required />
+          <TextField name="end" label="Shift end" defaultValue="15:00" required />
+        </div>
+        <p className="text-sm">
+          This shift has no breaks. A shift that ends earlier than it starts runs overnight. Once
+          the pattern takes effect, corrections require a new version.
+        </p>
+        {(message || error) && <p role="alert">{error?.message ?? message}</p>}
+        <Button type="submit" loading={loading}>
+          Save plant calendar
+        </Button>
+      </form>
+    </PageFrame>
+  );
+}
+
+function PlantTimeline({ children }: { readonly children: ReactNode }) {
+  const { plant } = useShell();
+  const client = useApolloClient();
+  const { data, error, refetch } = useQuery(TimelineFrame, { fetchPolicy: 'no-cache' });
+  const [revision, setRevision] = useState(0);
+  const source = useMemo(
+    () => data && { ...plantTimeline(client, plant, data), revision },
+    [data, plant, client, revision],
+  );
+  if (error)
+    return (
+      <PageFrame
+        title="Plant plan"
+        state={{
+          status: 'error',
+          title: 'Could not load plant settings',
+          error,
+          onRetry: () => refetch(),
+        }}
+      >
+        {null}
+      </PageFrame>
+    );
+  if (!data || !source)
+    return (
+      <PageFrame title="Plant plan" state={{ status: 'loading' }}>
+        {null}
+      </PageFrame>
+    );
+  if (!data.coreCalendars.length) {
+    return data.coreViewer.plantPermissions.includes('core.calendar:manage') ? (
+      <ConfirmCalendar reload={refetch} />
+    ) : (
+      <PageFrame title="Plant calendar required">
+        <p>Ask a plant administrator to confirm the plant time zone and working hours.</p>
+      </PageFrame>
+    );
+  }
+  return (
+    <PlantDraft
+      initialCursor={data.planningBoardChanges.cursor}
+      permissions={data.coreViewer.plantPermissions}
+      loadedJobIds={source.loadedJobIds}
+      reservations={source.reservations}
+      isPartial={source.isPartial}
+      refresh={() => setRevision((n) => n + 1)}
+    >
+      <GanttSourceProvider value={source}>{children}</GanttSourceProvider>
+    </PlantDraft>
+  );
+}
+
+export function PlantTimelineScreen({ children }: { readonly children: ReactNode }) {
+  const { plant } = useShell();
+  const { source } = ganttSearch(useSearch({ strict: false }));
+  return source === 'plant' ? <PlantTimeline key={plant}>{children}</PlantTimeline> : children;
+}
+
+export function BoardRouteScreen() {
+  return (
+    <PlantTimelineScreen>
+      <BoardScreen />
+    </PlantTimelineScreen>
+  );
+}
+export function GanttRouteScreen() {
+  return (
+    <PlantTimelineScreen>
+      <GanttScreen />
+    </PlantTimelineScreen>
+  );
+}

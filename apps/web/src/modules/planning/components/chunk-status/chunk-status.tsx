@@ -151,12 +151,14 @@ export function RowsStatus({
   loaded,
   total,
   onRetry,
+  matching = false,
 }: {
   readonly loaded: number;
   readonly total: number | undefined;
   readonly onRetry: () => void;
+  readonly matching?: boolean;
 }) {
-  const text = `Orders could not be loaded: ${loaded} of ${total ?? 'all'} loaded.`;
+  const text = `${matching ? 'Matching orders' : 'Orders'} could not be loaded: ${loaded} of ${total ?? 'all'} loaded.`;
   useEffect(() => {
     announce(text);
   }, [text]);
@@ -165,7 +167,11 @@ export function RowsStatus({
       <p data-rows-status className="text-xs text-muted-foreground">
         {text}
       </p>
-      <Button variant="outline" aria-label="Try again: orders" onClick={onRetry}>
+      <Button
+        variant="outline"
+        aria-label={matching ? 'Try again: matching orders' : 'Try again: orders'}
+        onClick={onRetry}
+      >
         Try again
       </Button>
     </div>

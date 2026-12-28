@@ -23,6 +23,31 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
 
+  it('keeps the restored machine run time when a planner changes only the start', () => {
+    const jobOrderId = 'jo-1003-10';
+    const first = moveInDraft(
+      committed,
+      emptyDraft,
+      { jobOrderId, setupStartMs: wed(8) },
+      { cascade: false },
+    ).draft;
+    const restored = {
+      ...first,
+      changes: first.changes.map((change) => ({ ...change, runS: 900 })),
+    };
+    const next = moveInDraft(
+      committed,
+      restored,
+      { jobOrderId, setupStartMs: wed(9) },
+      { cascade: false },
+    ).draft;
+    const job = applyDraft(committed, next)
+      .productionOrders.flatMap((order) => order.jobOrders)
+      .find((row) => row.id === jobOrderId);
+    expect(job?.plannedRunS).toBe(900);
+    expect(job?.placement?.endMs).toBe(wed(9, 15));
+  });
+
   it('#900 undo and redo restore both rows of a cascade over an earlier move', () => {
     const store = createDraftStore();
     const first = moveInDraft(committed, emptyDraft, {

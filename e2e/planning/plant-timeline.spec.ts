@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { coreLinks } from '@northmes/core-contracts';
+import { planningLinks } from '@northmes/planning-contracts';
+import { devUsers } from '../../scripts/stack/seed.mjs';
+import { checkA11y as checkObserver } from '../a11y.ts';
+import { confirm as confirmMachine, newGroup, newMachine } from '../equipment.ts';
+import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+
+test('DR1 place a released stock order, restore the plant draft and save it to the plan', async ({
+  page,
+  browser,
+  baseURL,
+  signIn,
+  newArticle,
+  checkA11y,
+}, testInfo) => {
+  test.slow();
+  const { code } = await newArticle();
+  const panel = page.getByRole('region', { name: 'Routing' });
+  await panel.getByRole('button', { name: 'Add operation' }).click();
+  const operation = page.getByRole('dialog');
+  await operation.getByLabel('Operation name').fill('Press');
+  await operation.getByLabel('Cycle time or rate').fill('30');
+  await operation.getByRole('button', { name: 'Save operation' }).click();
+  await expect(panel).toContainText('1 operation.');
+  await page.goto(planningLinks.release({ plant }).href);
+  await page.getByRole('button', { name: 'New stock order' }).click();
+  await page
+    .getByLabel('Article', { exact: true })
+    .selectOption({ label: `${code}, Mounting plate` });
+  await page.getByLabel('Quantity', { exact: true }).fill('120');
+  await page.getByLabel('Deadline date', { exact: true }).fill('2028-04-04');
+  await page.getByLabel('Order number', { exact: false }).fill('LIVE-42');
+  await page.getByRole('button', { name: 'Create order' }).click();
+  const row = page.getByRole('row').filter({ hasText: 'LIVE-42' });
+  await expect(row).toContainText('Planned');
+  await checkA11y('Stock order before the first calendar');
+  await row.getByRole('button', { name: 'Release order LIVE-42' }).click();
+  await expect(row).toContainText('Released');
+  await checkA11y('Released order before the first calendar');
+  // Put LIVE-42 beyond the first 20 orders. The board must still find its unplaced
+  // job, and the Gantt must restore the private move before that page is loaded.
+  for (let index = 0; index < 20; index++) {
+    await page.getByRole('button', { name: 'New stock order' }).click();
+    const form = page.getByRole('dialog');
+    await form
+      .getByLabel('Article', { exact: true })
+      .selectOption({ label: `${code}, Mounting plate` });
+    await form.getByLabel('Quantity', { exact: true }).fill('1');
+    await form.getByLabel('Deadline date', { exact: true }).fill('2028-04-04');
+    await form.getByLabel('Order number', { exact: false }).fill(`EARLY-${index}`);
+    await form.getByRole('button', { name: 'Create order' }).click();
+    await expect(form).toBeHidden();
+  }
+  await page.getByRole('link', { name: 'Plant order Gantt' }).click();
+  await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeVisible();
+  await checkA11y('Confirm the first plant shift');
+  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await page.getByRole('button', { name: 'Save plant calendar' }).click();
+  const filter = page.getByRole('searchbox', { name: 'Filter orders' });
+  await filter.fill('LIVE-42');
+  await expect(page.getByText('LIVE-42', { exact: true }).first()).toBeVisible();
+  await checkA11y('Persisted order on the Gantt');
+  await page.goto(planningLinks.release({ plant }).href);
+  await page.getByRole('link', { name: 'Plant planning board' }).click();
+  const unplaced = page.getByRole('row', { name: /^Not placed/ });
+  await expect(unplaced.getByRole('gridcell', { name: `LIVE-42.10 ${code}` })).toBeVisible();
+  await checkA11y('Persisted job on the board');
+
+  const group = uniqueCode('GROUP');
+  const machine = uniqueCode('PRESS');
+  await newGroup(page, plant, { code: group, name: 'Assembly', scope: /^Plant A$/ });
+  await newMachine(page, plant, { code: machine, name: 'Bench', group: `Assembly (${group})` });
+  const machinePage = page.url();
+  await page.goto(coreLinks.routings.routing({ plant, articleNumber: code }).href);
+  await page.getByRole('button', { name: 'Assign machine to operation 10' }).click();
+  const assignment = page.getByRole('dialog');
+  await assignment
+    .getByLabel('Machine', { exact: true })
+    .selectOption({ label: `${machine}, Bench` });
+  await assignment.getByRole('button', { name: 'Assign machine' }).click();
+  await expect(page.getByRole('row').filter({ hasText: machine })).toContainText('Inherited:');
+  await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
+  const job = unplaced.getByRole('gridcell', { name: `LIVE-42.10 ${code}` });
+  await job.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Move' }).click();
+  const move = page.getByRole('dialog', { name: /Move LIVE-42/ });
+  await move.getByRole('button', { name: /Start .* later/ }).click();
+  await expect(move).toHaveCSS('opacity', '1');
+  await checkA11y('Place an unscheduled job');
+  await move.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(move).toBeHidden();
+  const scheduled = page.locator(`[data-machine="${machine}"] [data-job-order="LIVE-42.10"]`);
+  await expect(scheduled).toBeFocused();
+  const open = page.getByRole('button', { name: 'My draft, 1 change' });
+  // The title row changes width when autosave finishes. Click after it settles.
+  await expect(page.getByText('Saving draft…', { exact: true })).toBeHidden();
+  await open.click();
+  const save = page.getByRole('button', { name: 'Save changes' });
+  await expect(save).toBeEnabled();
+  await page.goto(planningLinks.board({ plant }).href);
+  await expect(page.getByText('Showing fixture G1.')).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await page.goto(planningLinks.gantt({ plant }, { source: 'plant' }).href);
+  await open.click();
+  const drawer = page.getByRole('dialog', { name: /My draft/ });
+  await expect(drawer).toContainText('LIVE-42.10');
+  await expect(drawer).toHaveCSS('opacity', '1');
+  await checkA11y('Restored server draft');
+  let disconnected = true;
+  await page.route('**/graphql', async (route) => {
+    if (disconnected && route.request().postDataJSON().operationName === 'PlanningBoardChanges')
+      return route.abort();
+    return route.fallback();
+  });
+  const paused = drawer.getByText(/Live updates paused/);
+  await expect(paused).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(drawer.getByRole('button', { name: 'Discard', exact: true })).toBeDisabled();
+  await checkA11y('Private draft while live updates are paused');
+  disconnected = false;
+  await expect(paused).toBeHidden();
+  await expect(save).toBeEnabled();
+  await expect(drawer).toContainText('LIVE-42.10');
+  // Keep a different planner signed in through Save. They see only the committed placement.
+  const observer = await browser.newContext({
+    baseURL,
+    extraHTTPHeaders: {
+      'x-forwarded-for': `10.201.${testInfo.repeatEachIndex % 256}.${testInfo.retry + 1}`,
+    },
+  });
+  try {
+    const other = await observer.newPage();
+    await other.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
+    await other.getByLabel('Email').fill(devUsers.planner.email);
+    await other.getByLabel('Password', { exact: true }).fill(devUsers.planner.password);
+    await other.getByRole('button', { name: 'Sign in' }).click();
+    const waiting = other
+      .getByRole('row', { name: /^Not placed/ })
+      .getByRole('gridcell', { name: `LIVE-42.10 ${code}` });
+    const committed = other.locator(`[data-machine="${machine}"] [data-job-order="LIVE-42.10"]`);
+    await expect(waiting).toBeVisible();
+    await expect(committed).toHaveCount(0);
+    await checkObserver(
+      other,
+      testInfo,
+      'Another planner sees the unplaced job during a private move',
+    );
+    await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
+    await open.click();
+    await save.click();
+    await expect(drawer).toBeHidden();
+    await expect(scheduled).toBeVisible();
+    await expect(committed).toBeVisible({ timeout: 10000 });
+    await expect(waiting).toHaveCount(0);
+    await checkObserver(
+      other,
+      testInfo,
+      'Another planner sees the committed placement without a reload',
+    );
+  } finally {
+    await observer.close();
+  }
+  await page.reload();
+  await expect(scheduled).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await checkA11y('Committed job after reload');
+  await scheduled.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Open order' }).click();
+  await expect(page.getByRole('heading', { name: 'Order LIVE-42', exact: true })).toBeVisible();
+  const savedJob = page
+    .getByRole('table', { name: 'Released jobs' })
+    .getByRole('row')
+    .filter({ hasText: 'LIVE-42.10' });
+  await expect(savedJob.getByRole('cell', { name: 'Placed', exact: true })).toBeVisible();
+  await expect(savedJob.getByRole('cell', { name: 'planned', exact: true })).toHaveCount(2);
+  await checkA11y('Saved placement opened from the board');
+  await page.goto(machinePage);
+  await confirmMachine(page, 'Archive', 'machine');
+  await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
+  await expect(scheduled).toBeVisible();
+  await expect(page.getByText('Bench (archived)', { exact: true })).toBeVisible();
+  await checkA11y('Committed job on an archived machine');
+  await page.goto(machinePage);
+  await confirmMachine(page, 'Restore', 'machine');
+
+  const signOut = async () => {
+    await page.getByRole('button', { name: /, account$/ }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await expect(page.getByLabel('Email')).toBeVisible();
+  };
+  await signOut();
+  const board = planningLinks.board({ plant }, { source: 'plant' }).href;
+  await signIn(board, devUsers.planner);
+  await expect(scheduled).toBeVisible();
+  await scheduled.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Break soft lock' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Move' }).click();
+  await move.getByRole('button', { name: /Start .* later/ }).click();
+  await move.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(open).toBeVisible();
+  await expect(page.getByText('Saving draft…', { exact: true })).toBeHidden();
+  await checkA11y('Planner holding a private order reservation');
+  await signOut();
+  await signIn(planningLinks.gantt({ plant }, { source: 'plant' }).href);
+  await filter.fill('LIVE-42');
+  await page.getByRole('button', { name: 'Actions for order LIVE-42' }).click();
+  await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
+  const transfer = page.getByRole('dialog', { name: 'Break soft lock on LIVE-42' });
+  await transfer.getByLabel('Reason').fill('Do not transfer yet');
+  await transfer.getByRole('button', { name: 'Cancel' }).click();
+  await expect(transfer).toBeHidden();
+  await page.goto(board);
+  await scheduled.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Move' })).toBeDisabled();
+  await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
+  const confirm = transfer.getByRole('button', { name: 'Transfer reservation' });
+  await expect(confirm).toBeDisabled();
+  await expect(transfer).toHaveCSS('opacity', '1');
+  await checkA11y('Transfer an order reservation');
+  await transfer.getByLabel('Reason').fill('Shift handover');
+  await confirm.click();
+  await expect(transfer).toBeHidden();
+  await expect(open).toHaveCount(0);
+  await page.reload();
+  await scheduled.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Move' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await signOut();
+  await signIn(board, devUsers.planner);
+  await expect(open).toBeVisible();
+  await expect(page.getByText(/Order lock expired or lost/)).toBeVisible();
+  await scheduled.press('Shift+F10');
+  await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
+  await expect(page.getByRole('menuitem', { name: 'Break soft lock' })).toHaveCount(0);
+  await checkA11y('Original planner retains the private move after transfer');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
+  await checkA11y('Held job details after reservation transfer');
+});

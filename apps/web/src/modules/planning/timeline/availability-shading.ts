@@ -24,7 +24,11 @@ export function visibleShading(window: ShadedWindow, scale: TimeScale) {
 }
 
 /** Placements and the timeline use the same shift expansion and deviation precedence (ADR 0025). */
-export function workingCalendarOf(calendar: GanttCalendar, timeZone: string) {
+export function workingCalendarOf(calendar: GanttCalendar, timeZone: string, equipment?: string) {
+  const override = equipment === undefined ? undefined : calendar.machineVersions?.get(equipment);
+  if (override) return { timeZone, versions: override, deviations: calendar.deviations ?? [] };
+  if ('versions' in calendar)
+    return { timeZone, versions: calendar.versions, deviations: calendar.deviations ?? [] };
   return weeklyCalendar({ ...calendar, timeZone });
 }
 
@@ -34,7 +38,12 @@ export function openWindows(
   range: TimeRange,
   equipment?: string,
 ) {
-  return availabilityOf(workingCalendarOf(calendar, timeZone), equipment, range.fromMs, range.toMs);
+  return availabilityOf(
+    workingCalendarOf(calendar, timeZone, equipment),
+    equipment,
+    range.fromMs,
+    range.toMs,
+  );
 }
 
 export function closedWindows(
@@ -46,13 +55,21 @@ export function closedWindows(
   return subtractWindows([range], openWindows(calendar, timeZone, range, equipment));
 }
 
-/** A gap is shared by every row. Only machine overtime can open time the plant closes.
- * Ask the domain for those machines' windows so a closure within overtime still wins. */
+/** A machine shift or overtime can open time the plant closes. */
 export function axisGaps(calendar: GanttCalendar, timeZone: string, range: TimeRange) {
-  const plant = closedWindows(calendar, timeZone, range);
+  // Compress only known closures. Otherwise the buffer searches indefinitely
+  // for another working day before the first calendar took effect.
+  const first = 'versions' in calendar ? calendar.versions[0] : undefined;
+  if ('versions' in calendar && !first) return [];
+  const fromMs = first
+    ? Math.max(range.fromMs, resolveLocalDateTime(timeZone, `${first.effectiveFrom}T00:00`))
+    : range.fromMs;
+  if (fromMs >= range.toMs) return [];
+  const plant = closedWindows(calendar, timeZone, { fromMs, toMs: range.toMs });
   const codes = new Set(
     calendar.deviations?.flatMap((d) => (d.kind === 'overtime' ? (d.equipment ?? []) : [])),
   );
+  for (const code of calendar.machineVersions?.keys() ?? []) codes.add(code);
   if (!codes.size) return plant;
   return subtractWindows(
     plant,
@@ -92,10 +109,11 @@ function shadedWindows(
   });
 }
 
-/** Machines without their own deviations share the summary rows' windows. */
+/** Machines without overrides or deviations share the summary rows' windows. */
 export function rowShading(calendar: GanttCalendar, timeZone: string, range: TimeRange) {
   const plant = shadedWindows(calendar, timeZone, range);
   const codes = new Set(calendar.deviations?.flatMap((d) => d.equipment ?? []));
+  for (const code of calendar.machineVersions?.keys() ?? []) codes.add(code);
   const machines = new Map(
     [...codes].map((code) => [code, shadedWindows(calendar, timeZone, range, code)]),
   );

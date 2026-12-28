@@ -19,6 +19,7 @@ import { Button } from '../../../../ui/primitives/button.tsx';
 import { useBoardFields } from '../../board-fields-store.ts';
 import { ChunkBands, ChunkStatus, unloadedChunks } from '../../components/chunk-status/index.ts';
 import { ZoomOverlay, zoomOverlayReserve } from '../../components/range-controls/index.ts';
+import { DraftNotice } from '../../draft-notice.tsx';
 import {
   type GanttCalendar,
   type GanttDataSource,
@@ -159,9 +160,6 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
       navigate({ to: '.', search: next as Record<string, unknown>, replace: true }),
     [navigate],
   );
-  // The planner's draft, in memory until the plan server exists, and the move in progress.
-  const [draft, setDraft, history] = usePlanningDraft();
-  const showDraft = history.undo !== undefined || history.redo !== undefined;
   const [draftOpen, setDraftOpen] = useState(false);
   // The orders Shift+click or Shift+Space added to the selection, after the one the URL names
   // (plan 18, Runs); a plain selection clears them.
@@ -326,6 +324,12 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
         : loadedSnapshot(frame, loadedOrders, chunks.jobOrders, range),
     [frame, loadedOrders, chunks.jobOrders, range],
   );
+  const [draft, setDraft, history] = usePlanningDraft(committed);
+  const showDraft =
+    draft.changes.length > 0 ||
+    history.server?.phase === 'failed' ||
+    history.undo !== undefined ||
+    history.redo !== undefined;
   // Everything the view draws reads the plan with the draft applied, analysed over the buffer
   // (plan 18, Resolving a break in the draft).
   const snapshot = useMemo(
@@ -539,7 +543,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
   // list, and a refused or failed one leaves the view to look at (ADR 0090).
   const rulesComplete = query === '' || (rowList.status === 'ready' && rowList.next === 'done');
   const { actions: moveActions, store: moveStore } = useMoveActions({
-    committed: rulesComplete ? committed : undefined,
+    committed: rulesComplete && history.canEdit ? committed : undefined,
     snapshot,
     draft,
     setDraft,
@@ -618,7 +622,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     [selectedOrderIds],
   );
   const runActions = useMemo<GanttRunActions | undefined>(() => {
-    if (snapshot === undefined || committed === undefined) return undefined;
+    if (snapshot === undefined || committed === undefined || history.server) return undefined;
     const orderOf = (id: string) => snapshot.productionOrders.find((order) => order.id === id);
     return {
       canCombine: (orderId) => {
@@ -665,6 +669,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     snapshot,
     committed,
     rulesComplete,
+    history.server,
     draft,
     setDraft,
     detailRowId,
@@ -1048,7 +1053,16 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
             chunks={unloaded}
             timeZone={timeZone}
             onRetry={chunks.retry}
-            leading={notes}
+            leading={
+              history.server ? (
+                <>
+                  {notes}
+                  {!draftOpen && <DraftNotice history={history} draft={draft} />}
+                </>
+              ) : (
+                notes
+              )
+            }
           />
         ) : (
           notes

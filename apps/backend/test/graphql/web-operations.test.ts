@@ -35,6 +35,27 @@ function webOperations(): { file: string; source: string }[] {
 const largestPages: Record<string, unknown> = new Proxy({}, { get: () => 100 });
 
 describe('the web operations under the request limits (B4)', () => {
+  it.each([20, 100])(
+    'can read 1,250 timeline orders in pages of %i within one rate window',
+    async (first) => {
+      const schema = buildSchema(await schemaSdl());
+      const requests = webOperations().filter(({ file }) =>
+        /timeline-(rows|jobs)\.graphql\.ts$/.test(file),
+      );
+      expect(requests).toHaveLength(2);
+      const cost = requests.reduce(
+        (total, { source }) =>
+          total +
+          graphqlLimits.operationBaseCost +
+          operationCost(schema, parse(source), {
+            variables: { first, jobLimit: first * 5, showAssignments: true, showArticle: true },
+            defaultListSize: graphqlLimits.defaultListSize,
+          }),
+        0,
+      );
+      expect(cost * Math.ceil(1250 / first)).toBeLessThan(graphqlLimits.rateBudget);
+    },
+  );
   it('charges the declared timeline bounds for aliases, variables and omitted limits', async () => {
     const schema = buildSchema(await schemaSdl());
     const cost = (source: string, variables = {}) =>

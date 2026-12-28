@@ -72,4 +72,10 @@ it('shows unknown deadline and lateness on the board', () => {
   const fields = boardHoverFields(job, snapshot, 'CNC 1');
   expect(fields.find((field) => field.id === 'orderDeadline')?.value).toBe('Unknown');
   expect(fields.find((field) => field.id === 'lateBy')?.value).toBe('Unknown');
+  const mine = boardHoverFields(
+    { ...job, jobOrder: { ...job.jobOrder, reservedByMe: true } },
+    snapshot,
+    'CNC 1',
+  );
+  expect(mine.find((field) => field.id === 'board:softLock')?.value).toBe('You');
 });

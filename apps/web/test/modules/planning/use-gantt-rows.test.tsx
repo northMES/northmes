@@ -55,6 +55,22 @@ async function pagedRows(
 }
 
 describe('ADR0089 useGanttRows (the row list by page)', () => {
+  it('shows the first board page then publishes the remaining rows together, including after retry', async () => {
+    let offline = true;
+    const source = await pagedRows(350, (after) =>
+      offline && after === '199' ? new Error('Offline') : undefined,
+    );
+    const { result } = renderHook(() =>
+      useGanttRows({ load: source.load, all: true, batchRemaining: true }),
+    );
+    await waitFor(() => expect(result.current.next).toBe('failed'));
+    expect(result.current.orders).toHaveLength(100);
+    offline = false;
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.next).toBe('done'));
+    expect(result.current.orders).toHaveLength(350);
+    expect(source.pages).toEqual([undefined, '99', '199', '199', '299']);
+  });
   it('stops at a repeated page cursor and retries from the last good page', async () => {
     const source = await pagedRows(250, () => undefined);
     let repeat = true;

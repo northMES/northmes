@@ -7,11 +7,14 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from 'react';
 import { announce } from '../../ui/lib/announce.ts';
+import type { GanttSnapshot } from './gantt-data.ts';
 import { draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import type { ServerDraft } from './server-draft.ts';
 
 interface DraftSnapshot {
   readonly draft: GanttDraft;
@@ -22,11 +25,10 @@ interface DraftSnapshot {
 const initial: DraftSnapshot = { draft: emptyDraft, canUndo: false, canRedo: false };
 
 /**
- * The planner's drafts, one per plant, in memory until the plan server keeps them (plan 07,
- * Drafts; ADR 0029): the board, the order Gantt and the job order table read and write the same
- * draft, so a move on one page shows on the others.
+ * The undo and redo stacks for each plant. The example and server timelines use separate stores.
  */
 export interface DraftStore {
+  readonly accept: (plant: string, draft: GanttDraft, reset: boolean) => void;
   readonly get: (plant: string) => DraftSnapshot;
   readonly set: (plant: string, draft: GanttDraft) => void;
   readonly undo: (plant: string) => boolean;
@@ -61,6 +63,12 @@ export function createDraftStore(): DraftStore {
     return true;
   };
   return {
+    accept(plant, draft, reset) {
+      const history = reset ? undefined : drafts.get(plant);
+      if (history) history.current = { ...history.current, draft };
+      else drafts.set(plant, { current: { ...initial, draft }, undo: [], redo: [] });
+      notify();
+    },
     get: (plant) => drafts.get(plant)?.current ?? initial,
     undo: (plant) => step(plant, 'undo'),
     redo: (plant) => step(plant, 'redo'),
@@ -84,6 +92,24 @@ export function createDraftStore(): DraftStore {
 }
 
 const DraftStoreContext = createContext<DraftStore | undefined>(undefined);
+export interface ReservationTarget {
+  readonly productionOrderId: string;
+  readonly number: string;
+  readonly expectedHolderId: string;
+  readonly expectedReservationId: string;
+  readonly anchor: HTMLElement;
+}
+
+export const PlantDraftContext = createContext<
+  | {
+      session: ServerDraft | undefined;
+      connected: boolean;
+      canSave: boolean;
+      requestTransfer?: (target: ReservationTarget) => void;
+      refresh: () => void;
+    }
+  | undefined
+>(undefined);
 
 /** The planning routes' draft store, which every planning page under it shares. */
 export function PlanningDraftProvider({
@@ -97,6 +123,18 @@ export function PlanningDraftProvider({
 }
 
 export interface DraftHistory {
+  readonly canEdit: boolean;
+  readonly server?: {
+    paused?: boolean;
+    phase: ReturnType<ServerDraft['get']>['phase'];
+    error: unknown;
+    canSave: boolean;
+    save: (reason?: string) => Promise<boolean>;
+    retry: () => void;
+    retryWrite?: boolean;
+    rebase?: (id: string) => void;
+    reload: () => void;
+  };
   readonly undo: (() => void) | undefined;
   readonly redo: (() => void) | undefined;
   readonly clear: () => void;
@@ -107,23 +145,44 @@ export interface DraftHistory {
  * The planner's draft at the current plant and the function that replaces it. Under the planning
  * routes every page shares one draft per plant; a page rendered without them keeps its own.
  */
-export function usePlanningDraft(): readonly [
-  GanttDraft,
-  (draft: GanttDraft) => void,
-  DraftHistory,
-] {
+export function usePlanningDraft(
+  plan?: GanttSnapshot,
+): readonly [GanttDraft, (draft: GanttDraft) => void, DraftHistory] {
   const [local] = useState(createDraftStore);
-  const store = useContext(DraftStoreContext) ?? local;
+  const live = useContext(PlantDraftContext);
+  const session = live?.session;
+  const shared = useContext(DraftStoreContext);
+  const store = live ? local : (shared ?? local);
   const { plant } = useShell();
-  const { draft, canUndo, canRedo } = useSyncExternalStore(store.subscribe, () => store.get(plant));
-  // A stable setter, as useState's is, so the actions that write the draft keep their identity.
-  const setDraft = useCallback((next: GanttDraft) => store.set(plant, next), [store, plant]);
+  const state = useSyncExternalStore(
+    session?.subscribe ?? store.subscribe,
+    session?.get ?? (() => store.get(plant)),
+  );
+  const { canUndo, canRedo } = state;
+  const draft = useMemo(
+    () => (session && plan ? session.view(plan) : state.draft),
+    [session, plan, state],
+  );
+  const phase = session?.get().phase ?? 'ready';
+  const canEdit =
+    !live ||
+    (live.connected &&
+      !!session &&
+      (phase === 'ready' || phase === 'writing' || phase === 'refused'));
+  const setDraft = useCallback(
+    (next: GanttDraft) => {
+      if (!canEdit) return;
+      if (!live) store.set(plant, next);
+      else if (plan && draft !== next) void session?.set(next, plan);
+    },
+    [store, plant, live, plan, draft, session, canEdit],
+  );
   const step = (direction: 'undo' | 'redo') => {
-    if (!store[direction](plant)) {
+    if (!(session ? session.step(direction) : store[direction](plant))) {
       announce(`Nothing to ${direction}.`);
       return;
     }
-    const count = draftChangeCount(store.get(plant).draft);
+    const count = draftChangeCount(session?.get().draft ?? store.get(plant).draft);
     announce(
       `${direction === 'undo' ? 'Undone' : 'Redone'}. ${count === 1 ? '1 change' : `${count} changes`} in your draft.`,
     );
@@ -132,13 +191,40 @@ export function usePlanningDraft(): readonly [
     draft,
     setDraft,
     {
-      undo: canUndo ? () => step('undo') : undefined,
-      redo: canRedo ? () => step('redo') : undefined,
-      clear: () => store.clear(plant),
+      canEdit,
+      ...(live && {
+        server: {
+          paused: !live.connected,
+          phase,
+          error: session?.get().error,
+          canSave: !!session && live.canSave,
+          save: async (reason?: string) => {
+            if (!canEdit || !live.canSave || !(await session?.save(reason))) return false;
+            live.refresh();
+            announce('Changes saved to the plan.');
+            return true;
+          },
+          retry: () => void session?.retry(),
+          retryWrite: !!session?.get().retryWrite,
+          ...(canEdit &&
+            plan &&
+            session && { rebase: (id: string) => void session.rebase(id, plan) }),
+          reload: () => {
+            void session?.load(true);
+            live.refresh();
+          },
+        },
+      }),
+      undo: canUndo && canEdit ? () => step('undo') : undefined,
+      redo: canRedo && canEdit ? () => step('redo') : undefined,
+      clear: () => {
+        if (canEdit) return session ? session.clear() : store.clear(plant);
+      },
       onKeyDown(event) {
         const grid = event.currentTarget;
         const target = event.target as HTMLElement;
         if (
+          !canEdit ||
           event.defaultPrevented ||
           event.altKey ||
           event.ctrlKey === event.metaKey ||

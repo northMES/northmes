@@ -109,6 +109,29 @@ describe('ADR0089 the plan of the loaded rows and chunks', () => {
         ?.value,
     ).toBe('Unknown');
   });
+  it('keeps saved blocks on unavailable plant machines and hides their empty rows', async () => {
+    const rows = await rowsWithEntered();
+    const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
+    const snapshot = loadedSnapshot(rows.frame, rows.orders, chunk.jobOrders, w45);
+    const equipment = snapshot.equipment.map((machine) => ({
+      ...machine,
+      isPlannable: false,
+      unavailableReason: 'archived' as const,
+    }));
+    const model = boardModelOf({ ...snapshot, equipment }, w45);
+    const machines = model.groups.flatMap((group) => group.machines);
+    expect(machines.length).toBeGreaterThan(0);
+    expect(machines.every((machine) => machine.blocks.length > 0)).toBe(true);
+    expect(
+      machines.flatMap((machine) => machine.blocks.map((row) => row.jobOrder.id)).sort(),
+    ).toEqual(
+      boardModelOf(snapshot, w45)
+        .groups.flatMap((group) =>
+          group.machines.flatMap((machine) => machine.blocks.map((row) => row.jobOrder.id)),
+        )
+        .sort(),
+    );
+  });
   it('ADR0089 takes each placement from the loaded chunks and marks a placed job order whose chunk is not loaded as awaiting it', async () => {
     const rows = await rowsWithEntered();
     const w45Chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});

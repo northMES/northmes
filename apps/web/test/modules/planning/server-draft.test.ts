@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { expect, it } from 'vitest';
+import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
+import { applyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
+import { createServerDraft } from '../../../src/modules/planning/server-draft.ts';
+
+const g1 = g1Snapshot();
+const plan = {
+  ...g1,
+  equipment: g1.equipment.map((machine) => ({ ...machine, id: `id-${machine.code}` })),
+  productionOrders: g1.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((job) => ({ ...job, version: 17 })),
+  })),
+};
+const row = {
+  __typename: 'DraftChange' as const,
+  jobOrderId: 'jo-1003-10',
+  displayNumber: '1003.10',
+  productionOrderId: 'po-1003',
+  baseVersion: 12,
+  equipmentId: plan.equipment[0]?.id ?? '',
+  status: 'OK',
+  plannedRunS: 6600,
+  plannedSetupS: 600,
+  setupStartAt: '2026-11-04T08:00:00.000Z',
+  runStartAt: '2026-11-04T08:10:00.000Z',
+  endAt: '2026-11-04T10:00:00.000Z',
+  expiresAt: null,
+  holderId: null,
+  takenAt: null,
+};
+const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
+
+it('names a restored move before its order page loads', async () => {
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async () => restored,
+    commit: async () => restored,
+  });
+  await session.load();
+  expect(session.view({ ...plan, productionOrders: [] }).changes[0]?.displayNumber).toBe('1003.10');
+});
+
+it('DR4 transfers only the reviewed reservation and uses the returned draft version on the next save', async () => {
+  const sent: unknown[] = [];
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async () => restored,
+    transfer: async (input) => {
+      sent.push(input);
+      return { ...restored, version: 4 };
+    },
+    commit: async (input) => {
+      sent.push(input);
+      return { ...restored, version: 5, changes: [] };
+    },
+  });
+  const target = {
+    productionOrderId: crypto.randomUUID(),
+    expectedHolderId: crypto.randomUUID(),
+    expectedReservationId: crypto.randomUUID(),
+  };
+  await session.load();
+  expect(await session.transfer({ ...target, reason: '  ' })).toBe(false);
+  const first = session.transfer({ ...target, reason: '  Shift handover  ' });
+  expect(await session.transfer({ ...target, reason: 'Duplicate' })).toBe(false);
+  expect(await first).toBe(true);
+  expect(session.get().draft.changes[0]?.jobOrderId).toBe(row.jobOrderId);
+  expect(await session.save()).toBe(true);
+  expect(sent).toEqual([{ ...target, version: 3, reason: 'Shift handover' }, { version: 4 }]);
+});
+
+it('DR4 keeps private changes and requires a reload if the reservation changed', async () => {
+  let writes = 0;
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async () => {
+      writes++;
+      return restored;
+    },
+    commit: async () => restored,
+    transfer: async () => {
+      throw new Error('Changed holder');
+    },
+  });
+  await session.load();
+  expect(
+    await session.transfer({
+      productionOrderId: crypto.randomUUID(),
+      expectedHolderId: crypto.randomUUID(),
+      expectedReservationId: crypto.randomUUID(),
+      reason: 'Shift handover',
+    }),
+  ).toBe(false);
+  expect(session.get().phase).toBe('failed');
+  await session.retry();
+  expect(writes).toBe(0);
+  expect(session.get().draft.changes[0]?.jobOrderId).toBe(row.jobOrderId);
+  expect(await session.save()).toBe(false);
+  await session.load(true);
+  expect(session.get().phase).toBe('ready');
+});
+
+it('uses the server machine durations for restored draft work', async () => {
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async () => restored,
+    commit: async () => restored,
+  });
+  await session.load();
+  const preview = applyDraft(plan, session.view(plan));
+  expect(
+    preview.productionOrders
+      .flatMap((order) => order.jobOrders)
+      .find((job) => job.id === row.jobOrderId),
+  ).toMatchObject({ plannedRunS: 6600, plannedSetupS: 600 });
+});
+
+it('DR1 an undo during autosave sends the restored draft with the acknowledged version, then Save clears history', async () => {
+  const first = Promise.withResolvers<typeof restored>();
+  const versions: number[] = [];
+  const commits: number[] = [];
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async (input) => {
+      versions.push(input.version);
+      return versions.length === 1 ? first.promise : { ...restored, version: 5 };
+    },
+    commit: async (input) => {
+      commits.push(input.version);
+      return { ...restored, version: 6, changes: [] };
+    },
+  });
+  await session.load();
+  const pending = session.set({ runs: [], changes: [] }, plan);
+  expect(session.step('undo')).toBe(true);
+  expect(session.get().draft.changes).toHaveLength(1);
+  await session.save();
+  expect(commits).toEqual([]);
+  expect(versions).toEqual([3]);
+  first.resolve({ ...restored, version: 4, changes: [] });
+  await pending;
+  expect(versions).toEqual([3, 4]);
+  expect(session.view(plan).changes).toHaveLength(1);
+  expect(session.get().canRedo).toBe(true);
+  await session.save();
+  expect(commits).toEqual([5]);
+  expect(session.get()).toMatchObject({ canUndo: false, canRedo: false, draft: { changes: [] } });
+});
+
+it('rebases a stale move only on explicit request, keeping the proposed machine and time', async () => {
+  const writes: string[] = [];
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [{ ...row, status: 'STALE' }] }),
+    replace: async (input) => {
+      writes.push(input.moves);
+      return { ...restored, version: 4, changes: [{ ...row, baseVersion: 17 }] };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  expect(writes).toEqual([]);
+  await session.rebase(row.jobOrderId, plan);
+  expect(JSON.parse(writes[0] ?? '[]')).toEqual([
+    {
+      jobOrderId: row.jobOrderId,
+      baseVersion: 17,
+      equipmentId: row.equipmentId,
+      setupStartAt: row.setupStartAt,
+    },
+  ]);
+  expect(session.get().canUndo).toBe(false);
+});
+
+it('DR2 a refused write preserves local work, blocks Save and reloads explicitly', async () => {
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async () => {
+      throw new Error('conflict');
+    },
+    commit: async () => {
+      throw new Error('Unexpected save');
+    },
+  });
+  await session.load();
+  await session.set({ runs: [], changes: [] }, plan);
+  expect(session.get().phase).toBe('failed');
+  expect(await session.save()).toBe(false);
+  expect(session.view(plan).changes).toHaveLength(0);
+  await session.load(true);
+  expect(session.view(plan).changes).toHaveLength(1);
+  expect(session.get().canUndo).toBe(false);
+});
+
+it('DR1 restores the draft without creating undo history and keeps its base across a plan refresh', async () => {
+  const writes: string[] = [];
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async (input) => {
+      writes.push(input.moves);
+      return { ...restored, version: 4 };
+    },
+    commit: async () => {
+      throw new Error('Unexpected save');
+    },
+  });
+  await session.load();
+  const draft = session.view(plan);
+  expect(draft.changes[0]).toMatchObject({
+    displayNumber: '1003.10',
+    equipment: plan.equipment[0]?.code,
+    to: { endMs: Date.parse(row.endAt) },
+  });
+  expect(session.get().canUndo).toBe(false);
+  const next = moveInDraft(
+    plan,
+    draft,
+    { jobOrderId: row.jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, 9) },
+    { cascade: false },
+  ).draft;
+  await session.set(next, plan);
+  expect(JSON.parse(writes[0] ?? '[]')).toEqual([
+    {
+      jobOrderId: row.jobOrderId,
+      baseVersion: 12,
+      equipmentId: row.equipmentId,
+      setupStartAt: '2026-11-04T09:00:00.000Z',
+    },
+  ]);
+});

@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { breakSoftLock } from '@northmes/planning-contracts';
+import { detailsOf } from '../../ui/lib/graphql-errors.ts';
+import type { PlanningBreakSoftLockMutationVariables } from './break-soft-lock.graphql.ts';
+import type { PlanningCommitScheduleChangesMutationVariables } from './commit-schedule-changes.graphql.ts';
+import type { GanttSnapshot } from './gantt-data.ts';
+import { emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import type { PlanningMyDraftQuery } from './my-draft.graphql.ts';
+import { createDraftStore } from './planning-draft.tsx';
+import type { PlanningReplaceDraftMutationVariables } from './replace-draft.graphql.ts';
+
+type Saved = PlanningMyDraftQuery['planningMyDraft'];
+interface Transport {
+  read(): Promise<Saved>;
+  transfer?(input: PlanningBreakSoftLockMutationVariables['input']): Promise<Saved>;
+  replace(input: PlanningReplaceDraftMutationVariables['input']): Promise<Saved>;
+  commit(
+    input: PlanningCommitScheduleChangesMutationVariables['input'],
+  ): Promise<Pick<Saved, 'version'>>;
+}
+
+function restored(saved: Saved, previous: GanttDraft): GanttDraft {
+  const before = new Map(previous.changes.map((change) => [change.jobOrderId, change]));
+  return {
+    runs: [],
+    changes: saved.changes.map((row) => {
+      const local = before.get(row.jobOrderId);
+      return {
+        reason: 'moved',
+        ...local,
+        displayNumber: row.displayNumber ?? local?.displayNumber ?? row.jobOrderId,
+        jobOrderId: row.jobOrderId,
+        orderId: row.productionOrderId,
+        equipment: row.equipmentId,
+        equipmentId: row.equipmentId,
+        baseVersion: row.baseVersion,
+        setupS: row.plannedSetupS,
+        runS: row.plannedRunS,
+        status: row.status,
+        expiresAt: row.expiresAt ?? null,
+        holderId: row.holderId ?? null,
+        to: {
+          setupStartMs: Date.parse(row.setupStartAt),
+          runStartMs: Date.parse(row.runStartAt),
+          endMs: Date.parse(row.endAt),
+        },
+      };
+    }),
+  };
+}
+
+function jobsOf(plan: GanttSnapshot) {
+  return new Map(
+    plan.productionOrders.flatMap((order) => order.jobOrders.map((job) => [job.id, job] as const)),
+  );
+}
+
+/** A page may only have loaded some orders. Retain every other move in the replacement too. */
+function identify(next: GanttDraft, current: GanttDraft, plan: GanttSnapshot): GanttDraft {
+  const jobs = jobsOf(plan);
+  const machines = new Map(plan.equipment.map((machine) => [machine.code, machine.id]));
+  const bases = new Map(current.changes.map((change) => [change.jobOrderId, change.baseVersion]));
+  return {
+    runs: [],
+    changes: next.changes.map((change) => {
+      const baseVersion = bases.get(change.jobOrderId) ?? jobs.get(change.jobOrderId)?.version;
+      const equipmentId = change.equipmentId ?? machines.get(change.equipment);
+      if (baseVersion === undefined || !equipmentId) throw new Error('Missing job or machine.');
+      return { ...change, baseVersion, equipmentId };
+    }),
+  };
+}
+
+function movesOf(draft: GanttDraft) {
+  return JSON.stringify(
+    draft.changes.map(({ jobOrderId, equipmentId, baseVersion, to }) => ({
+      jobOrderId,
+      equipmentId,
+      baseVersion,
+      setupStartAt: new Date(to.setupStartMs).toISOString(),
+    })),
+  );
+}
+
+type Phase = 'loading' | 'ready' | 'writing' | 'saving' | 'failed' | 'refused';
+export type ServerDraft = ReturnType<typeof createServerDraft>;
+
+/** One writer per authenticated plant client, shared across both timeline routes. */
+export function createServerDraft(api: Transport, plant = '') {
+  const history = createDraftStore();
+  const current = () => history.get(plant).draft;
+  let version: number | undefined;
+  const listeners = new Set<() => void>();
+  const snapshot = (phase: Phase, error?: unknown, retryWrite = false) => ({
+    ...history.get(plant),
+    phase,
+    error,
+    retryWrite,
+  });
+  let state = snapshot('loading');
+  const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
+    state = snapshot(phase, error, retryWrite);
+    for (const listener of listeners) listener();
+  };
+  const editable = () =>
+    state.phase === 'ready' || state.phase === 'writing' || state.phase === 'refused';
+  // Keep the latest full replacement while a request is in flight. A response for an
+  // intermediate action advances the version but never replaces the planner's later edits.
+  let generation = 0;
+  async function write() {
+    generation++;
+    if (state.phase === 'writing') return publish('writing');
+    if (version === undefined) return;
+    publish('writing');
+    try {
+      for (;;) {
+        const sent = current();
+        const saved = await api.replace({ version, moves: movesOf(sent) });
+        version = saved.version;
+        if (current() !== sent) continue;
+        history.accept(plant, restored(saved, sent), false);
+        publish('ready');
+        return;
+      }
+    } catch (error) {
+      publish('failed', error, true);
+    }
+  }
+  return {
+    get: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    view(plan: GanttSnapshot) {
+      const jobs = jobsOf(plan);
+      const machines = new Map(plan.equipment.map((machine) => [machine.id, machine.code]));
+      return {
+        runs: [],
+        changes: current().changes.map((change) => {
+          const job = jobs.get(change.jobOrderId);
+          return {
+            ...change,
+            displayNumber: job?.displayNumber ?? change.displayNumber,
+            equipment: machines.get(change.equipmentId) ?? change.equipment,
+            ...(job?.placement && { from: job.placement }),
+          };
+        }),
+      };
+    },
+    async load(force = false) {
+      if (
+        state.phase === 'writing' ||
+        state.phase === 'saving' ||
+        (!force && (state.phase === 'failed' || state.phase === 'refused'))
+      )
+        return;
+      const request = ++generation;
+      if (force) publish('loading');
+      try {
+        const saved = await api.read();
+        if (request !== generation) return;
+        const reset = force || version !== saved.version;
+        history.accept(plant, restored(saved, reset ? emptyDraft : current()), reset);
+        version = saved.version;
+        publish('ready');
+      } catch (error) {
+        if (request === generation) publish('failed', error);
+      }
+    },
+    async set(next: GanttDraft, plan: GanttSnapshot) {
+      if (!editable()) return;
+      try {
+        history.set(plant, identify(next, current(), plan));
+        await write();
+      } catch (error) {
+        publish('failed', error);
+      }
+    },
+    rebase(jobOrderId: string, plan: GanttSnapshot) {
+      if (state.phase !== 'ready' && state.phase !== 'refused') return;
+      const job = jobsOf(plan).get(jobOrderId);
+      if (job?.status !== 'planned' || job.version === undefined) return;
+      const baseVersion = job.version;
+      const draft = current();
+      const row = draft.changes.find((change) => change.jobOrderId === jobOrderId);
+      if (row?.status !== 'STALE' || row.baseVersion === baseVersion) return;
+      history.accept(
+        plant,
+        {
+          ...draft,
+          changes: draft.changes.map((change) =>
+            change === row ? { ...row, baseVersion } : change,
+          ),
+        },
+        true,
+      );
+      return write();
+    },
+    step(direction: 'undo' | 'redo') {
+      if (!editable() || !history[direction](plant)) return false;
+      void write();
+      return true;
+    },
+    clear() {
+      if (!editable()) return;
+      history.clear(plant);
+      return write();
+    },
+    retry() {
+      if (version !== undefined && (state.retryWrite || state.phase === 'ready')) return write();
+    },
+    async transfer(target: Omit<PlanningBreakSoftLockMutationVariables['input'], 'version'>) {
+      if (version === undefined || !api.transfer || state.phase !== 'ready') return false;
+      const input = breakSoftLock.input.safeParse({ ...target, version });
+      if (!input.success) return false;
+      generation++;
+      publish('saving');
+      try {
+        const saved = await api.transfer(input.data);
+        version = saved.version;
+        history.accept(plant, restored(saved, current()), false);
+        publish('ready');
+        return true;
+      } catch (error) {
+        publish('failed', error);
+        return false;
+      }
+    },
+    async save(reason?: string) {
+      if (
+        version === undefined ||
+        !current().changes.length ||
+        (state.phase !== 'ready' && state.phase !== 'refused')
+      )
+        return false;
+      generation++;
+      const review = detailsOf(state.error, 'planning.confirm_conflicts')?.review;
+      publish('saving');
+      try {
+        const saved = await api.commit({
+          version,
+          ...(reason && { reason }),
+          ...(typeof review === 'string' && { review }),
+        });
+        version = saved.version;
+        history.clear(plant);
+        publish('ready');
+        return true;
+      } catch (error) {
+        publish('refused', error);
+        return false;
+      }
+    },
+  };
+}
