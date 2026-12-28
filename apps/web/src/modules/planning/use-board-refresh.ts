@@ -1,9 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient } from '@apollo/client/react';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { PlanningBoardChanges } from './board-changes.graphql.ts';
-import { watchBoard } from './board-refresh.ts';
+import { type boardRefresh, watchBoard } from './board-refresh.ts';
+
+const BoardChangeContext = createContext<ReturnType<typeof boardRefresh>['publish'] | undefined>(
+  undefined,
+);
+export const BoardChangeProvider = BoardChangeContext.Provider;
+
+export async function readChanges(client: ReturnType<typeof useApolloClient>, after?: string) {
+  const { data } = await client.query({
+    query: PlanningBoardChanges,
+    variables: { after: after ?? null },
+    fetchPolicy: 'no-cache',
+  });
+  if (!data) throw new Error('Missing board changes.');
+  return data.planningBoardChanges;
+}
 
 export function useBoardRefresh(
   initialCursor: string,
@@ -13,6 +28,7 @@ export function useBoardRefresh(
   isPartial?: () => boolean,
 ) {
   const client = useApolloClient();
+  const publish = useContext(BoardChangeContext);
   const [connected, setConnected] = useState(true);
   const current = useRef({ loaded, refresh, expires, isPartial });
   useEffect(() => {
@@ -22,19 +38,18 @@ export function useBoardRefresh(
   useEffect(() => {
     if (!enabled) return;
     return watchBoard(
-      async (after) => {
-        const { data } = await client.query({
-          query: PlanningBoardChanges,
-          variables: { after: after ?? null },
-          fetchPolicy: 'no-cache',
-        });
-        if (!data) throw new Error('Missing board changes.');
-        return data.planningBoardChanges;
-      },
-      () => ({ ...current.current, partial: current.current.isPartial?.() ?? false }),
+      (after) => readChanges(client, after),
+      () => ({
+        ...current.current,
+        partial: current.current.isPartial?.() ?? false,
+        refresh(ids, cursor) {
+          publish?.(ids, cursor);
+          current.current.refresh();
+        },
+      }),
       initialCursor,
       setConnected,
     );
-  }, [client, enabled, initialCursor]);
+  }, [client, enabled, initialCursor, publish]);
   return connected;
 }

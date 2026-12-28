@@ -5,13 +5,44 @@ export interface Change {
   readonly changedJobOrderIds: readonly string[] | null;
 }
 
+/** Draft actions and polling share the same refresh callback. Local saves and
+ * transfers have no ID list, so read their delta from the last applied cursor. */
+export function boardRefresh(
+  initial: string,
+  read: (after: string) => Promise<Change>,
+  apply: (ids: Change['changedJobOrderIds']) => void,
+) {
+  let cursor = initial;
+  let published: Change | undefined;
+  return {
+    publish(changedJobOrderIds: Change['changedJobOrderIds'], cursor: string) {
+      published = { changedJobOrderIds, cursor };
+    },
+    async refresh() {
+      if (published) {
+        const change = published;
+        published = undefined;
+        cursor = change.cursor;
+        apply(change.changedJobOrderIds);
+        return;
+      }
+      const after = cursor;
+      const change = await read(after).catch(() => undefined);
+      if (cursor !== after) return;
+      if (change) cursor = change.cursor;
+      const ids = change?.changedJobOrderIds;
+      apply(ids?.length ? ids : null);
+    },
+  };
+}
+
 /** Follow the event cursor through the plant's authenticated HTTP client. A failed read leaves
  * the cursor where it was, so the next request also covers events missed during the outage. */
 export function watchBoard(
   read: (after?: string) => Promise<Change>,
   current: () => {
     loaded: ReadonlySet<string> | undefined;
-    refresh: (ids: Change['changedJobOrderIds']) => void;
+    refresh: (ids: Change['changedJobOrderIds'], cursor: string) => void;
     expires?: Map<string, number> | undefined;
     partial?: boolean;
   },
@@ -50,10 +81,11 @@ export function watchBoard(
         pending = setTimeout(() => {
           const { loaded, refresh, partial } = current();
           if (loaded) {
-            if (reconnect || ids === null) refresh(null);
+            if (reconnect || ids === null) refresh(null, change.cursor);
             else {
               const affected = ids.filter((id) => partial || loaded.has(id));
-              if (affected.length || expired.length) refresh([...new Set([...affected, ...expired])]);
+              if (affected.length || expired.length)
+                refresh([...new Set([...affected, ...expired])], change.cursor);
             }
           }
           if (reconnect) {

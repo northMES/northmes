@@ -1,7 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { afterEach, expect, it, vi } from 'vitest';
-import { watchBoard } from '../../../src/modules/planning/board-refresh.ts';
+import { boardRefresh, watchBoard } from '../../../src/modules/planning/board-refresh.ts';
+
+it('uses the last published cursor for local saves and refreshes everything on explicit reload', async () => {
+  const apply = vi.fn();
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: ['b'] })
+    .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: [] });
+  const board = boardRefresh('frame', read, apply);
+  board.publish(['a'], 'first');
+  await board.refresh();
+  expect(read).not.toHaveBeenCalled();
+  await board.refresh();
+  expect(read).toHaveBeenCalledWith('first');
+  await board.refresh();
+  expect(read).toHaveBeenLastCalledWith('saved');
+  expect(apply.mock.calls).toEqual([[['a']], [['b']], [null]]);
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -23,7 +40,7 @@ it('pauses edits on a failed cursor read and refreshes once on recovery even wit
   await vi.advanceTimersByTimeAsync(2000);
   expect(read).toHaveBeenNthCalledWith(3, 'saved');
   expect(connected.mock.calls).toEqual([[false], [true]]);
-  expect(refresh).toHaveBeenCalledWith(null);
+  expect(refresh).toHaveBeenCalledWith(null, 'next');
   expect(refresh).toHaveBeenCalledTimes(1);
   stop();
 });
@@ -37,7 +54,7 @@ it('catches a placement published between reading the frame and mounting the boa
   }));
   const stop = watchBoard(read, () => ({ loaded: new Set(['placed']), refresh }), 'frame');
   await vi.advanceTimersByTimeAsync(251);
-  expect(refresh).toHaveBeenCalledWith(['placed']);
+  expect(refresh).toHaveBeenCalledWith(['placed'], 'now');
   await vi.advanceTimersByTimeAsync(1000);
   expect(read).toHaveBeenLastCalledWith('now');
   expect(refresh).toHaveBeenCalledTimes(1);
@@ -56,7 +73,7 @@ it('refreshes an expired reservation once even when the plant has no new events'
   await vi.advanceTimersByTimeAsync(1400);
   expect(refresh).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(3000);
-  expect(refresh).toHaveBeenCalledWith(['a']);
+  expect(refresh).toHaveBeenCalledWith(['a'], 'start');
   expect(refresh).toHaveBeenCalledTimes(1);
   stop();
 });
@@ -69,7 +86,7 @@ it('refreshes a partial board when an unseen job could have entered its range', 
     () => ({ loaded: new Set(['a']), refresh, partial: true }),
   );
   await vi.advanceTimersByTimeAsync(251);
-  expect(refresh).toHaveBeenCalledWith(['incoming']);
+  expect(refresh).toHaveBeenCalledWith(['incoming'], 'next');
   expect(refresh).toHaveBeenCalledTimes(1);
   stop();
 });

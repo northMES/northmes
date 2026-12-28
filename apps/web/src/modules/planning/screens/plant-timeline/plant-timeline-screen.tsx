@@ -8,12 +8,14 @@ import { Temporal } from 'temporal-polyfill';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
+import { boardRefresh } from '../../board-refresh.ts';
 import { FirstCalendar } from '../../first-calendar.graphql.ts';
 import { ganttSearch } from '../../gantt-search.ts';
 import { GanttSourceProvider } from '../../gantt-source-context.ts';
 import { PlantDraft } from '../../plant-draft.tsx';
 import { plantTimeline } from '../../plant-timeline.ts';
 import { TimelineFrame } from '../../timeline-frame.graphql.ts';
+import { BoardChangeProvider, readChanges } from '../../use-board-refresh.ts';
 import { BoardScreen } from '../board/index.ts';
 import { GanttScreen } from '../gantt/index.ts';
 
@@ -117,10 +119,20 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
   const client = useApolloClient();
   const { data, error, refetch } = useQuery(TimelineFrame, { fetchPolicy: 'no-cache' });
   const [revision, setRevision] = useState(0);
-  const source = useMemo(
-    () => data && { ...plantTimeline(client, plant, data), revision },
-    [data, plant, client, revision],
-  );
+  const timeline = useMemo(() => {
+    if (!data) return;
+    const source = plantTimeline(client, plant, data);
+    const changes = boardRefresh(
+      data.planningBoardChanges.cursor,
+      (after) => readChanges(client, after),
+      (ids) => {
+        source.invalidate(ids);
+        setRevision((n) => n + 1);
+      },
+    );
+    return { source, changes };
+  }, [client, plant, data]);
+  const source = useMemo(() => timeline && { ...timeline.source, revision }, [timeline, revision]);
   if (error)
     return (
       <PageFrame
@@ -135,7 +147,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
         {null}
       </PageFrame>
     );
-  if (!data || !source)
+  if (!data || !source || !timeline)
     return (
       <PageFrame title="Plant plan" state={{ status: 'loading' }}>
         {null}
@@ -151,16 +163,18 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
     );
   }
   return (
-    <PlantDraft
-      initialCursor={data.planningBoardChanges.cursor}
-      permissions={data.coreViewer.plantPermissions}
-      loadedJobIds={source.loadedJobIds}
-      reservations={source.reservations}
-      isPartial={source.isPartial}
-      refresh={() => setRevision((n) => n + 1)}
-    >
-      <GanttSourceProvider value={source}>{children}</GanttSourceProvider>
-    </PlantDraft>
+    <BoardChangeProvider value={timeline.changes.publish}>
+      <PlantDraft
+        initialCursor={data.planningBoardChanges.cursor}
+        permissions={data.coreViewer.plantPermissions}
+        loadedJobIds={source.loadedJobIds}
+        reservations={source.reservations}
+        isPartial={source.isPartial}
+        refresh={timeline.changes.refresh}
+      >
+        <GanttSourceProvider value={source}>{children}</GanttSourceProvider>
+      </PlantDraft>
+    </BoardChangeProvider>
   );
 }
 

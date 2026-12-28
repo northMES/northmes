@@ -114,6 +114,93 @@ function savedTimeline(overflow = false, plantPermissions: string[] = []) {
   return { timeline, batches, job, limits, selections };
 }
 
+it('refreshes only affected orders across successive events on a 5,000-job board', async () => {
+  const reads: string[][] = [];
+  const pages: number[] = [];
+  let version = 1;
+  const client = {
+    async query({
+      variables,
+    }: {
+      variables: { after?: string; orderIds?: string[]; showArticle?: boolean };
+    }) {
+      if (variables.orderIds) {
+        reads.push(variables.orderIds);
+        return {
+          data: {
+            planningGanttJobs: variables.orderIds.flatMap((id) =>
+              Array.from({ length: 4 }, (_, n) => ({
+                ...savedJob(),
+                id: `${id}.${n}`,
+                productionOrderId: id,
+                equipmentId: null,
+                version,
+                softLock: version === 2 ? savedJob().softLock : null,
+              })),
+            ),
+          },
+        };
+      }
+      if (variables.showArticle !== undefined) {
+        const start = Number(variables.after ?? 0);
+        pages.push(start);
+        const end = Math.min(start + 100, 1250);
+        return {
+          data: {
+            planningGanttRows: {
+              edges: Array.from({ length: end - start }, (_, n) => {
+                const id = String(start + n);
+                return {
+                  node: { id, order: { id, number: id, status: 'released', quantity: '10' } },
+                };
+              }),
+              pageInfo: { hasNextPage: end < 1250, endCursor: String(end) },
+              totalCount: 1250,
+            },
+          },
+        };
+      }
+      return { data: { coreEquipmentList: { edges: [], pageInfo: {} } } };
+    },
+  };
+  const timeline = plantTimeline(
+    client as unknown as Parameters<typeof plantTimeline>[0],
+    'plant',
+    {
+      coreViewer: { plantPermissions: [] },
+      coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
+      planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
+    } as unknown as Parameters<typeof plantTimeline>[2],
+  );
+  async function board() {
+    let page = await timeline.loadRows({}, { first: 100 }, { fullPages: true });
+    const orders = [...page.orders];
+    while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
+      page = await timeline.loadRows(
+        {},
+        { first: 100, after: page.pageInfo.endCursor },
+        { fullPages: true },
+      );
+      orders.push(...page.orders);
+    }
+    return orders;
+  }
+  expect((await board()).flatMap((order) => order.jobOrders)).toHaveLength(5000);
+  expect(timeline.isPartial()).toBe(false);
+  reads.length = pages.length = 0;
+  version = 2;
+  timeline.invalidate(['1249.2', '1249.3']);
+  expect((await board())[1249]?.jobOrders[2]).toMatchObject({ version: 2, reservedByMe: true });
+  version = 3;
+  timeline.invalidate(['1249.2', '501.1']);
+  const orders = await board();
+  expect(orders[1249]?.jobOrders[2]?.reservedByMe).toBeUndefined();
+  expect(orders[501]?.jobOrders[1]?.version).toBe(3);
+  expect(orders[0]?.jobOrders[0]?.version).toBe(1);
+  expect(reads).toEqual([['1249'], ['501'], ['1249']]);
+  expect(pages).toEqual([1200, 500, 1200]);
+});
+
 it.each([
   { permissions: ['core.routing:read'], article: false, assignments: false },
   { permissions: ['core.equipment:read', 'core.article:read'], article: true, assignments: false },
@@ -149,6 +236,16 @@ it('loads board filter matches without fetching released jobs twice', async () =
   expect(batches).toEqual([]);
   await timeline.loadRows({ search: '1' }, { first: 2 });
   expect(batches).toEqual([['o']]);
+  expect(timeline.isPartial()).toBe(true);
+  timeline.invalidate(['unseen']);
+  await timeline.loadRows({}, { first: 2 });
+  expect(batches).toEqual([['o'], ['o']]);
+  expect(timeline.isPartial()).toBe(false);
+  timeline.invalidate(null);
+  expect(timeline.isPartial()).toBe(true);
+  expect(timeline.loadedJobIds.size).toBe(0);
+  await timeline.loadRows({}, { first: 2 });
+  expect(batches).toEqual([['o'], ['o'], ['o']]);
 });
 
 it('refreshes my reservation at expiry even after a transfer with no draft moves', async () => {

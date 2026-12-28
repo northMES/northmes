@@ -273,14 +273,46 @@ export function plantTimeline(
   readonly loadedJobIds: ReadonlySet<string>;
   readonly reservations: Map<string, number>;
   readonly isPartial: () => boolean;
+  readonly invalidate: (ids: readonly string[] | null) => void;
 } {
   const knownOrders = new Set<string>();
   const permissions = data.coreViewer.plantPermissions;
   let orderCount: number | undefined;
   const loadedJobIds = new Set<string>();
   const reservations = new Map<string, number>();
-  function remember(job: Pick<Job, 'id' | 'softLock'>) {
+  const orderOf = new Map<string, string>();
+  const details = new Map<string, Pick<GanttOrder, 'operations' | 'jobOrders'>>();
+  type Page = Awaited<ReturnType<GanttDataSource['loadRows']>>;
+  const pages = new Map<string, Page>();
+  const matches = new Map<string, Page>();
+  let search: string | undefined;
+  let generation = 0;
+  function invalidate(ids: readonly string[] | null) {
+    generation++;
+    // Unknown jobs may have entered a partially loaded range. A reconnect or a
+    // structural change can also move orders across cursor boundaries.
+    if (!ids || ids.some((id) => !orderOf.has(id))) {
+      pages.clear();
+      matches.clear();
+      details.clear();
+      knownOrders.clear();
+      orderCount = undefined;
+      loadedJobIds.clear();
+      reservations.clear();
+      orderOf.clear();
+      pending = undefined;
+      return;
+    }
+    const changed = new Set(ids.map((id) => orderOf.get(id)));
+    for (const id of changed) if (id) details.delete(id);
+    for (const cache of [pages, matches]) {
+      for (const [key, page] of cache)
+        if (page.orders.some((order) => changed.has(order.id))) cache.delete(key);
+    }
+  }
+  function remember(job: Pick<Job, 'id' | 'softLock' | 'productionOrderId'>) {
     loadedJobIds.add(job.id);
+    orderOf.set(job.id, job.productionOrderId);
     if (job.softLock)
       reservations.set(job.id, Math.max(Date.now() + 5000, Date.parse(job.softLock.expiresAt)));
     else reservations.delete(job.id);
@@ -296,7 +328,16 @@ export function plantTimeline(
     return pending;
   }
   const loadRows: GanttDataSource['loadRows'] = async (filter, page, options) => {
+    const revision = generation;
     const pageSize = options?.fullPages || options?.summariesOnly ? ganttPageSize : 20;
+    const cache = filter.search ? matches : pages;
+    if (filter.search && search !== filter.search) {
+      matches.clear();
+      search = filter.search;
+    }
+    const key = JSON.stringify([filter, page, pageSize, options?.summariesOnly]);
+    const cached = cache.get(key);
+    if (cached) return cached;
     const [{ frame, machines }, result] = await Promise.all([
       context(),
       client.query({
@@ -317,22 +358,25 @@ export function plantTimeline(
     const { edges, pageInfo, totalCount } = result.data.planningGanttRows;
     if (totalCount > ganttMaxOrders) throw new PlanningRefusal('planning.gantt.too_many_orders');
     const orderIds = edges.flatMap(({ node: { order } }) =>
-      order.status === 'released' ? [order.id] : [],
+      order.status === 'released' && !details.has(order.id) ? [order.id] : [],
     );
     const byOrder = new Map<string, Job[]>();
     if (!options?.summariesOnly && orderIds.length) {
-      const batch = await boundedRead(pageSize * 5, 2000, (jobLimit) =>
-        client.query({
-          query: TimelineJobs,
-          variables: {
-            orderIds,
-            jobLimit,
-            showAssignments:
-              permissions.includes('core.routing:read') &&
-              permissions.includes('core.equipment:read'),
-          },
-          fetchPolicy: 'no-cache',
-        }),
+      const batch = await boundedRead(
+        Math.min(pageSize * 5, Math.max(100, orderIds.length * 5)),
+        2000,
+        (jobLimit) =>
+          client.query({
+            query: TimelineJobs,
+            variables: {
+              orderIds,
+              jobLimit,
+              showAssignments:
+                permissions.includes('core.routing:read') &&
+                permissions.includes('core.equipment:read'),
+            },
+            fetchPolicy: 'no-cache',
+          }),
       );
       if (!batch.data) throw new Error('Missing order jobs.');
       for (const job of batch.data.planningGanttJobs) {
@@ -341,15 +385,17 @@ export function plantTimeline(
         byOrder.set(job.productionOrderId, jobs);
       }
     }
-    if (!filter.search && !filter.lateOnly) {
+    if (revision !== generation) throw new Error('Superseded order page.');
+    if (!filter.search && !filter.lateOnly && !options?.summariesOnly) {
       orderCount = totalCount;
-      for (const { node } of edges) knownOrders.add(node.id);
+      for (const { node } of edges) knownOrders.add(node.order.id);
     }
-    const orders = edges.map(({ node: { order, span } }): GanttOrder => {
-      if (order.status !== 'planned' && order.status !== 'released')
-        throw new Error('Unknown order status.');
+    function jobsOf(id: string) {
+      if (options?.summariesOnly) return { operations: [], jobOrders: [] };
+      const saved = details.get(id);
+      if (saved) return saved;
       const operations = new Map<string, GanttOperation>();
-      const jobOrders = (byOrder.get(order.id) ?? [])
+      const jobOrders = (byOrder.get(id) ?? [])
         .filter((j) => j.status !== 'cancelled')
         .map((job) => {
           remember(job);
@@ -357,6 +403,13 @@ export function plantTimeline(
           operations.set(step.id, step);
           return row.equipment ? { ...row, awaitingPlacement: true as const } : row;
         });
+      const value = { operations: [...operations.values()], jobOrders };
+      details.set(id, value);
+      return value;
+    }
+    const orders = edges.map(({ node: { order, span } }): GanttOrder => {
+      if (order.status !== 'planned' && order.status !== 'released')
+        throw new Error('Unknown order status.');
       return {
         id: order.id,
         ...(span && {
@@ -370,13 +423,12 @@ export function plantTimeline(
         priority: null,
         color: 'palette-1',
         owner: 'northmes',
-        operations: [...operations.values()],
-        jobOrders,
+        ...jobsOf(order.id),
         ...deadline(order, frame),
       };
     });
     const { startCursor, endCursor, hasNextPage, hasPreviousPage } = pageInfo;
-    return {
+    const answer = {
       frame,
       orders,
       totalCount,
@@ -387,8 +439,11 @@ export function plantTimeline(
         ...(endCursor && { endCursor }),
       },
     };
+    if (!filter.search || search === filter.search) cache.set(key, answer);
+    return answer;
   };
   const loadChunk: GanttDataSource['loadChunk'] = async (from, to) => {
+    const revision = generation;
     const [{ frame, machines }, result] = await Promise.all([
       context(),
       boundedRead(250, 5000, (jobLimit) =>
@@ -399,6 +454,7 @@ export function plantTimeline(
         }),
       ),
     ]);
+    if (revision !== generation) throw new Error('Superseded timeline chunk.');
     if (!result.data) throw new Error('Missing timeline chunk.');
     return {
       jobOrders: result.data.planningBoard.map((job) => {
@@ -431,6 +487,7 @@ export function plantTimeline(
     };
   };
   return {
+    invalidate,
     loadedJobIds,
     isPartial: () => orderCount === undefined || knownOrders.size < orderCount,
     reservations,
