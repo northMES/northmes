@@ -82,9 +82,13 @@ Read `routingSnapshotStatus` on the order. `pending` means it has not been relea
 
 Load the order list separately with `planningGanttRows(first: 20)`. If more than 1,250 orders match, the first page returns `planning.gantt.too_many_orders`. Narrow `search` by order number. Each `edges.node` has the `order` and its `jobs` in operation sequence. A planned order or a historical release with no saved operations has an empty `jobs` list. Use `order.routingSnapshotStatus` to distinguish them. Narrow the order search or reduce the page size if the page exceeds 5,000 jobs.
 
+For a large timeline, omit nested `jobs` and send the IDs of released orders on each page to `planningGanttJobs(orderIds: ...)`. Pass 1 to 100 order IDs and group the returned summaries by `productionOrderId`. The query ignores duplicate IDs and orders outside the selected plant. It requires `planning.productionOrder:read` and returns at most 5,000 jobs.
+
 Read `span { setupStartAt endAt }` for the first setup and last end across all dates. The span is null until at least one job is placed. Job summaries omit individual placement times.
 
-`planningBoard(from: DateTime!, to: DateTime!, equipmentIds: [ID!])` returns placed jobs whose setup starts before `to` and whose end falls after `from`. Send instants with a UTC offset. Omit the machine filter for all machines at the request plant. An empty list selects none. Until the placement migration is installed, released jobs stay unplaced and board chunks are empty.
+`planningBoard(from: DateTime!, to: DateTime!, equipmentIds: [ID!], first: Int! = 5000)` returns placed jobs whose setup starts before `to` and whose end falls after `from`. Send instants with a UTC offset. Omit the machine filter for all machines at the request plant. An empty list selects none. Until the placement migration is installed, released jobs stay unplaced and board chunks are empty.
+
+Set `first` to the number of jobs you expect to need, from 1 to 5,000. The API charges this limit against the request budget. It defaults to 5,000 for `planningBoard` and `planningGanttJobs`, and 100 per order for `GanttRow.jobs`. If more jobs match, the request fails with `planning.board.range_too_large`. Increase `first` or narrow the request. These lists always return the complete selection on success.
 
 The server refuses more than 93 days or 5,000 jobs with `planning.board.range_too_large`. Request a shorter time span or fewer machines. Load unplaced jobs separately. A release alone creates no placement.
 

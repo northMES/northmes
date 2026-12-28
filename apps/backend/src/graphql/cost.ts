@@ -16,11 +16,12 @@ import {
   isObjectType,
   Kind,
   type SelectionSetNode,
+  type ValueNode,
   valueFromAST,
 } from 'graphql';
 
 /** The arguments that set how many items a list or connection field returns (ADR 0016). */
-const slicingArguments = ['first', 'last'] as const;
+const slicingArguments = ['last', 'before', 'first'] as const;
 
 /** The field of a connection that holds its items, sized by the connection's first or last. */
 const sizedField = 'edges';
@@ -29,6 +30,7 @@ interface CostWalk {
   readonly schema: GraphQLSchema;
   readonly fragments: ReadonlyMap<string, FragmentDefinitionNode>;
   readonly variables: Readonly<Record<string, unknown>>;
+  readonly defaults: ReadonlyMap<string, ValueNode>;
   readonly defaultListSize: number;
 }
 
@@ -52,9 +54,14 @@ function sliceOf(
     const definition = field.args.find((arg) => arg.name === name);
     if (!definition) continue;
     const given = node.arguments?.find((arg) => arg.name.value === name);
-    const value = given
-      ? valueFromAST(given.value, definition.type, walk.variables)
+    let input = given?.value;
+    if (input?.kind === Kind.VARIABLE && walk.variables[input.name.value] === undefined)
+      input = walk.defaults.get(input.name.value);
+    const value = input
+      ? valueFromAST(input, definition.type, walk.variables)
       : definition.defaultValue;
+    // A before cursor selects backward paging even when first is present.
+    if (name === 'before' && value != null) return walk.defaultListSize;
     if (typeof value === 'number') return Math.max(0, value);
   }
   return undefined;
@@ -133,6 +140,11 @@ export function operationCost(
     schema,
     fragments,
     variables: options.variables ?? {},
+    defaults: new Map(
+      operation.variableDefinitions?.flatMap(({ variable, defaultValue }) =>
+        defaultValue ? [[variable.name.value, defaultValue] as const] : [],
+      ),
+    ),
     defaultListSize: options.defaultListSize,
   };
   const root = schema.getRootType(operation.operation) ?? undefined;

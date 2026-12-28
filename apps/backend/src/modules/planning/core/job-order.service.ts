@@ -3,7 +3,7 @@
 import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
-import type { Transaction } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { readIn, requestScope } from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
@@ -14,8 +14,10 @@ import { recordColumns } from './production-order.service.ts';
 // A calendar quarter may include a fall clock change. Allow one extra day.
 const maxChunkMs = 93 * 86_400_000;
 const maxJobs = 5000;
+const jobLimit = z.number().int().min(1).max(maxJobs);
 const ganttMaxOrders = 1250;
 const chunkInput = z.object({
+  first: jobLimit,
   from: z.date(),
   to: z.date(),
   equipmentIds: z.array(z.uuid()).max(2000).nullish(),
@@ -114,8 +116,18 @@ export class JobOrderService {
     return ids.map((id) => byOrder.get(id) ?? null);
   }
 
-  async forOrders(ids: readonly string[]) {
+  async pageJobs(ids: readonly string[], first: number) {
+    const parsed = z.array(z.uuid()).min(1).max(100).safeParse(ids);
+    if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
+    const orders = new Set(parsed.data.map((id) => id.toLowerCase()));
+    return (await this.forOrders([...orders], first, true)).flat();
+  }
+
+  async forOrders(ids: readonly string[], first: number, shared = false) {
     const scope = requestScope('planning.productionOrder:read');
+    if (!jobLimit.safeParse(first).success)
+      throw new BadRequestException('Choose 1 to 5,000 jobs.');
+    const limit = shared ? first : Math.min(maxJobs, ids.length * first);
     const plant = scope.plantId;
     if (!plant) throw new BadRequestException('Choose a plant.');
     const jobs = await readIn(scope, () =>
@@ -138,17 +150,17 @@ export class JobOrderService {
           .orderBy('production_order_id')
           .orderBy('sequence')
           .orderBy('id')
-          .limit(maxJobs + 1)
+          .limit(limit + 1)
           .execute(),
       ),
     );
-    if (jobs.length > maxJobs)
+    const grouped = Map.groupBy(jobs, (job) => job.productionOrderId);
+    if (jobs.length > limit || ids.some((id) => (grouped.get(id)?.length ?? 0) > first))
       throw new DomainError({
         code: 'planning.board.range_too_large',
         status: HttpStatus.BAD_REQUEST,
-        message: 'Request fewer production orders per page or narrow the order search.',
+        message: 'Increase the job limit or request fewer production orders per page.',
       });
-    const grouped = Map.groupBy(jobs, (job) => job.productionOrderId);
     return ids.map((id) => grouped.get(id) ?? []);
   }
 
@@ -158,19 +170,21 @@ export class JobOrderService {
     const parsed = chunkInput.safeParse(input);
     if (!plant || !parsed.success || parsed.data.to <= parsed.data.from)
       throw new BadRequestException('Choose a plant and a valid time range.');
-    const { from, to, equipmentIds } = parsed.data;
+    const { from, to, equipmentIds, first } = parsed.data;
     if (to.getTime() - from.getTime() > maxChunkMs) throw oversized();
     if (equipmentIds?.length === 0) return [];
     return readIn(scope, () =>
       this.db.transaction(async (tx) => {
-        let jobs = jobsAt(tx, plant).where('setup_start_at', '<', to).where('end_at', '>', from);
+        let jobs = jobsAt(tx, plant)
+          .where('setup_start_at', '<', sql<Date>`${to.toISOString()}::timestamptz`)
+          .where('end_at', '>', sql<Date>`${from.toISOString()}::timestamptz`);
         if (equipmentIds) jobs = jobs.where('equipment_id', 'in', equipmentIds);
         const rows = await jobs
           .orderBy('setup_start_at')
           .orderBy('id')
-          .limit(maxJobs + 1)
+          .limit(first + 1)
           .execute();
-        if (rows.length > maxJobs) throw oversized();
+        if (rows.length > first) throw oversized();
         return rows;
       }),
     );
