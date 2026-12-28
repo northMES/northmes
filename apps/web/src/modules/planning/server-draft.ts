@@ -12,6 +12,10 @@ import type { PlanningReplaceDraftMutationVariables } from './replace-draft.grap
 
 type Saved = PlanningMyDraftQuery['planningMyDraft'];
 interface Transport {
+  currentJob?(
+    orderId: string,
+    jobOrderId: string,
+  ): Promise<{ version: number; status: string } | undefined>;
   read(): Promise<Saved>;
   transfer?(input: PlanningBreakSoftLockMutationVariables['input']): Promise<Saved>;
   replace(input: PlanningReplaceDraftMutationVariables['input']): Promise<Saved>;
@@ -178,14 +182,32 @@ export function createServerDraft(api: Transport, plant = '') {
         publish('failed', error);
       }
     },
-    rebase(jobOrderId: string, plan: GanttSnapshot) {
+    async rebase(jobOrderId: string, plan: GanttSnapshot) {
       if (state.phase !== 'ready' && state.phase !== 'refused') return;
-      const job = jobsOf(plan).get(jobOrderId);
-      if (job?.status !== 'planned' || job.version === undefined) return;
-      const baseVersion = job.version;
       const draft = current();
       const row = draft.changes.find((change) => change.jobOrderId === jobOrderId);
-      if (row?.status !== 'STALE' || row.baseVersion === baseVersion) return;
+      if (row?.status !== 'STALE') return;
+      const request = ++generation;
+      publish('loading');
+      let job: { version?: number; status: string } | undefined;
+      try {
+        job = api.currentJob
+          ? await api.currentJob(row.orderId, jobOrderId)
+          : jobsOf(plan).get(jobOrderId);
+      } catch (error) {
+        if (request === generation) publish('failed', error);
+        return;
+      }
+      if (request !== generation) return;
+      if (
+        job?.status !== 'planned' ||
+        job.version === undefined ||
+        job.version === row.baseVersion
+      ) {
+        publish('failed', 'reapply-unavailable');
+        return;
+      }
+      const baseVersion = job.version;
       history.accept(
         plant,
         {

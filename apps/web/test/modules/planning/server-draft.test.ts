@@ -150,6 +150,45 @@ it('DR1 an undo during autosave sends the restored draft with the acknowledged v
   expect(session.get()).toMatchObject({ canUndo: false, canRedo: false, draft: { changes: [] } });
 });
 
+it('loads the latest job before reapplying a stale move outside the loaded orders', async () => {
+  const writes: string[] = [];
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [{ ...row, status: 'STALE' }] }),
+    currentJob: async (orderId: string, jobOrderId: string) => {
+      expect([orderId, jobOrderId]).toEqual([row.productionOrderId, row.jobOrderId]);
+      return { version: 23, status: 'planned' };
+    },
+    replace: async (input) => {
+      writes.push(input.moves);
+      return { ...restored, version: 4 };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  await session.rebase(row.jobOrderId, { ...plan, productionOrders: [] });
+  expect(JSON.parse(writes[0] ?? '[]')).toMatchObject([
+    { jobOrderId: row.jobOrderId, baseVersion: 23 },
+  ]);
+});
+
+it('keeps the move and reports a failed reapply when the job has started', async () => {
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [{ ...row, status: 'STALE' }] }),
+    currentJob: async () => ({ version: 23, status: 'started' }),
+    replace: async () => {
+      throw new Error('Unexpected replacement');
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  await session.rebase(row.jobOrderId, { ...plan, productionOrders: [] });
+  expect(session.get()).toMatchObject({
+    phase: 'failed',
+    retryWrite: false,
+    draft: { changes: [{ baseVersion: 12 }] },
+  });
+});
+
 it('rebases a stale move only on explicit request, keeping the proposed machine and time', async () => {
   const writes: string[] = [];
   const session = createServerDraft({

@@ -19,6 +19,8 @@ const reasons = new Map([
 ]);
 
 function failure(error: unknown, draft: GanttDraft) {
+  if (error === 'reapply-unavailable')
+    return 'The job is no longer available for this move. Reload the draft to check its status.';
   const labels = new Map(draft.changes.map((change) => [change.jobOrderId, change.displayNumber]));
   const label = (id: string) => labels.get(id) ?? id;
   if (hasErrorCode(error, 'planning.draft_stale'))

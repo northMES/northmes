@@ -19,6 +19,7 @@ import { PlanningBreakSoftLock } from './break-soft-lock.graphql.ts';
 import { PlanningCommitScheduleChanges } from './commit-schedule-changes.graphql.ts';
 import { PlanningMyDraft } from './my-draft.graphql.ts';
 import { PlantDraftContext, type ReservationTarget } from './planning-draft.tsx';
+import { ReapplyJob } from './reapply-job.graphql.ts';
 import { PlanningReplaceDraft } from './replace-draft.graphql.ts';
 import { createServerDraft, type ServerDraft } from './server-draft.ts';
 import { useBoardRefresh } from './use-board-refresh.ts';
@@ -30,6 +31,14 @@ function sessionFor(client: ApolloClient, plant: string) {
   if (existing) return existing;
   const session = createServerDraft(
     {
+      async currentJob(orderId, jobOrderId) {
+        const { data } = await client.query({
+          query: ReapplyJob,
+          variables: { orderId },
+          fetchPolicy: 'no-cache',
+        });
+        return data?.planningGanttJobs.find((job) => job.id === jobOrderId);
+      },
       async read() {
         const { data } = await client.query({ query: PlanningMyDraft, fetchPolicy: 'no-cache' });
         if (!data) throw new Error('Missing draft.');
