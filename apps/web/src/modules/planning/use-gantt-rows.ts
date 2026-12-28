@@ -50,8 +50,8 @@ interface RowsState {
   readonly next: GanttRows['next'];
   /** The latest request, a new object each time, so each loads its page once. */
   readonly request: PageRequest;
-  /** How many orders a reload loads again before it waits for the view to ask for more. */
-  readonly target?: number;
+  /** Keep replacement pages separate until they cover the rows still on screen. */
+  readonly replacement?: Pick<GanttRowsPage, 'frame' | 'orders'>;
   /** The reset key the rows belong to. */
   readonly resetKey?: string;
 }
@@ -113,42 +113,45 @@ export function useGanttRows({
             ...(previous.totalCount !== undefined && { totalCount: previous.totalCount }),
             status: 'ready',
             next: 'loading',
-            target: previous.orders.length,
           };
     setState(state);
   }
 
-  const { request } = state;
+  const request =
+    state.status === 'loading' || state.next === 'loading' ? state.request : undefined;
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !request) return;
     let cancelled = false;
     load(request.page)
       .then((answer) => {
         if (cancelled) return;
+        const cursor = answer.pageInfo.endCursor;
+        if (
+          answer.pageInfo.hasNextPage &&
+          (!cursor || ('first' in request.page && cursor === request.page.after))
+        )
+          throw new Error('The order page did not advance.');
         setState((current) => {
           if (current.load !== load || current.request !== request) return current;
           const more = answer.pageInfo.hasNextPage;
+          const { replacement, ...settled } = current;
+          const previous = replacement ?? current;
           const orders =
-            request.kind === 'first' ? answer.orders : [...current.orders, ...answer.orders];
-          // A reload loads on until it holds as many orders as were loaded before it.
-          const onward = more && (all || orders.length < (current.target ?? 0));
-          const { target: _, ...settled } = current;
-          const loaded: RowsState = {
-            ...(onward ? current : settled),
-            // The frame comes with the first page; a later page's frame is the same plant.
-            frame:
-              request.kind === 'first' || current.frame === undefined
-                ? answer.frame
-                : current.frame,
+            request.kind === 'first' ? answer.orders : [...previous.orders, ...answer.orders];
+          const frame = request.kind === 'first' ? answer.frame : (previous.frame ?? answer.frame);
+          if (more && orders.length < current.orders.length) {
+            const loading = { ...current, replacement: { frame, orders }, endCursor: cursor };
+            return { ...loading, request: nextRequest(loading) };
+          }
+          return {
+            ...settled,
+            frame,
             orders,
             totalCount: answer.totalCount,
-            ...(answer.pageInfo.endCursor !== undefined && {
-              endCursor: answer.pageInfo.endCursor,
-            }),
+            endCursor: cursor,
             status: 'ready',
-            next: more ? (onward ? 'loading' : 'idle') : 'done',
+            next: more ? 'idle' : 'done',
           };
-          return onward ? { ...loaded, request: nextRequest(loaded) } : loaded;
         });
       })
       .catch((error: unknown) => {
@@ -166,7 +169,7 @@ export function useGanttRows({
     return () => {
       cancelled = true;
     };
-  }, [load, request, all, enabled]);
+  }, [load, request, enabled]);
 
   const loadNext = useCallback(
     () =>
@@ -177,6 +180,10 @@ export function useGanttRows({
       ),
     [],
   );
+  // Workload and search need all rows. Toggling them must not replay the last request.
+  useEffect(() => {
+    if (enabled && all && state.status === 'ready' && state.next === 'idle') loadNext();
+  }, [all, enabled, state.status, state.next, loadNext]);
   const retry = useCallback(
     () =>
       setState((current) => {
