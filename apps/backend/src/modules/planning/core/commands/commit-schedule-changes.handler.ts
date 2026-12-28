@@ -7,7 +7,7 @@ import { type commitScheduleChanges, jobScheduled } from '@northmes/planning-con
 import { DomainError } from '@northmes/sdk/errors';
 import { sql } from 'kysely';
 import type { z } from 'zod';
-import { conflict, draftScope, lockDraft, readDraft } from '../draft.service.ts';
+import { draftScope, lockDraft, readDraft } from '../draft.service.ts';
 import { persistPlacement, preparePlacement } from '../placement.ts';
 import { advancePlanRevision } from '../plan-revision.ts';
 import { scheduleConflicts } from '../schedule-conflicts.ts';
@@ -21,29 +21,49 @@ async function load(input: Input, { tx }: DraftContext) {
     (row) => row.status !== 'OK' && !(row.status === 'LOCK_LOST' && row.holderId === scope.owner),
   );
   if (conflicts.length)
-    throw conflict(
-      'schedule_conflict',
-      conflicts.map((c) => c.jobOrderId),
+    throw new DomainError({
+      code: 'planning.schedule_conflict',
+      status: HttpStatus.CONFLICT,
+      message: 'Reload your draft and review the affected jobs.',
+      details: {
+        jobOrderIds: conflicts.map((c) => c.jobOrderId),
+        conflicts: conflicts.map(({ jobOrderId, status }) => ({ jobOrderId, reason: status })),
+      },
+    });
+  const prepared = [];
+  for (const { jobOrderId, equipmentId, baseVersion, setupStartAt } of current.changes) {
+    prepared.push(
+      await preparePlacement(tx, scope.plantId, {
+        jobOrderId,
+        equipmentId,
+        baseVersion,
+        setupStartAt: setupStartAt.toISOString(),
+      }),
     );
-  const moves = current.changes.map(({ jobOrderId, equipmentId, baseVersion, setupStartAt }) => ({
-    jobOrderId,
-    equipmentId,
-    baseVersion,
-    setupStartAt: setupStartAt.toISOString(),
-  }));
-  return { scope, current, moves };
+  }
+  return { scope, current, prepared };
 }
+// The bus shares one context between payload construction and execution. Keep
+// the exact placements checked by validators, even if a calendar changes.
+const validated = new WeakMap<DraftContext, Awaited<ReturnType<typeof load>>>();
 export const commitScheduleChangesHandler = {
   async buildPayload(input: Input, context: DraftContext) {
-    const { scope, moves } = await load(input, context);
+    const plan = await load(input, context);
+    validated.set(context, plan);
+    const { scope, prepared } = plan;
+    const moves = prepared.map(({ jobOrderId, equipmentId, baseVersion, setupStartAt }) => ({
+      jobOrderId,
+      equipmentId,
+      baseVersion,
+      setupStartAt: setupStartAt.toISOString(),
+    }));
     return { plantId: scope.plantId, source: 'draft' as const, moves };
   },
   async handle(input: Input, context: DraftContext) {
     const { tx } = context;
-    const { scope, current, moves } = await load(input, context);
-    if (!moves.length) return current;
-    const prepared = [];
-    for (const move of moves) prepared.push(await preparePlacement(tx, scope.plantId, move));
+    const { scope, current, prepared } = validated.get(context) ?? (await load(input, context));
+    validated.delete(context);
+    if (!prepared.length) return current;
     const conflicts = await scheduleConflicts(tx, scope.plantId, prepared);
     if (conflicts.length) {
       const { revision } = await tx

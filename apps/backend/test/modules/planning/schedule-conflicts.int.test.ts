@@ -141,6 +141,46 @@ describe('E07-S05 precedence after a move', () => {
     };
   }
 
+  it('requires review for a setup before the database clock', async () => {
+    const { check, move, first } = await fixture();
+    const past = {
+      ...move(first, '08:00', '08:40'),
+      setupStartAt: new Date('2000-01-01T00:00:00Z'),
+    };
+    expect(await check(past)).toContainEqual({ jobOrderId: first, otherId: null, kind: 'PAST' });
+  });
+
+  it('reports one new overlap when the pair moves together to another machine', async () => {
+    const { check, move, run, first, second, plant } = await fixture();
+    const a = move(first, '08:00', '08:40');
+    const b = move(second, '08:30', '09:10');
+    await run((tx) => persistPlacement(tx, plant, { ...b, equipmentId: a.equipmentId }));
+    const conflicts = await check({ ...a, equipmentId: b.equipmentId }, b);
+    expect(conflicts.filter((c) => c.kind === 'OVERLAP')).toHaveLength(1);
+  });
+
+  it('refuses more than 200 conflicts instead of returning a partial review', async () => {
+    const { check, move, run, first } = await fixture();
+    await run((tx) =>
+      sql`insert into planning.job_order(scope_id,production_order_operation_id,quantity,
+      equipment_id,setup_start_at,run_start_at,end_at,cycle_time_entry_value,cycle_time_entry_unit,
+      cycle_time_s,pieces_per_cycle,cycles_per_piece,retool_time_s,fixed_time_s,planning_factor,planned_run_s)
+      select scope_id,production_order_operation_id,quantity,equipment_id,setup_start_at,run_start_at,end_at,
+      cycle_time_entry_value,cycle_time_entry_unit,cycle_time_s,pieces_per_cycle,cycles_per_piece,retool_time_s,
+      fixed_time_s,planning_factor,planned_run_s from planning.job_order cross join generate_series(1,201)
+      where id=${first}`.execute(tx),
+    );
+    await run((tx) =>
+      sql`update planning.job_order set setup_start_at=setup_start_at+interval '2 hours',
+      run_start_at=run_start_at+interval '2 hours',end_at=end_at+interval '2 hours' where id=${first}`.execute(
+        tx,
+      ),
+    );
+    await expect(check(move(first, '08:00', '08:40'))).rejects.toMatchObject({
+      code: 'planning.too_many_conflicts',
+    });
+  });
+
   it('uses the successor lead and lets setup overlap it by default', async () => {
     const { check, move, second, conflict } = await fixture({ previousLead: 3600, lead: 600 });
     expect(await check(move(second, '08:50', '09:30', '08:40'))).toEqual([]);

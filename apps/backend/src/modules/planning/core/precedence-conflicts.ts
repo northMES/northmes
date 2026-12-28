@@ -189,6 +189,7 @@ export async function precedenceConflicts(
   tx: DraftTx,
   plantId: string,
   moves: PreparedPlacement[],
+  limit: number,
 ) {
   const conflicts: { kind: string; jobOrderId: string; otherId: string }[] = [];
   const initial = moves[0];
@@ -228,6 +229,7 @@ export async function precedenceConflicts(
             jobOrderId: target,
             otherId: move ? blocker : job.id,
           });
+        if (conflicts.length >= limit) return conflicts;
       }
     }
   }

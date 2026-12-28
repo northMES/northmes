@@ -534,6 +534,32 @@ describe('E07-S03 planner drafts', () => {
       data: { planningMyDraft: { version: 0, changes: [] } },
     });
   });
+  it('validates the start after a new calendar shifts the draft into maintenance', async () => {
+    const { client, first } = await plan();
+    expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
+    const calendar = await client.send(
+      `mutation($input:CoreCreateCalendarVersionInput!){coreCreateCalendarVersion(input:$input){id}}`,
+      {
+        input: {
+          id: randomUUID(),
+          effectiveFrom: '2030-01-07',
+          weeksJson: JSON.stringify([
+            [{ isoWeekday: 1, start: '12:00', end: '16:00', breaks: [] }],
+          ]),
+        },
+      },
+    );
+    expect(calendar.errors).toBeUndefined();
+    expect(
+      (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions,
+    ).toMatchObject({
+      errorCode: 'core.command_rejected',
+      details: { rejectedBy: 'maintenance-window' },
+    });
+    expect(await client.send(read)).toMatchObject({
+      data: { planningMyDraft: { version: 1, changes: [first] } },
+    });
+  });
   it('keeps both moves private and the reservation intact when a validator vetoes Save', async () => {
     const { client, first, second, planner } = await plan();
     const blocked = { ...second, setupStartAt: '2030-01-07T12:00:00.000Z' };
@@ -563,10 +589,83 @@ describe('E07-S03 planner drafts', () => {
     expect((await client.send(save, { input: { version: 2 } })).errors).toBeUndefined();
   });
   it('refuses schedule save without scheduling permission', async () => {
-    const { viewer } = await setup();
+    const { plant, slug, first } = await plan();
+    const { authorization } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read', 'planning.jobOrder:lock'] },
+    ]);
+    const viewer = gqlClient(await app.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    expect((await viewer.send(replace, input(0, first))).errors).toBeUndefined();
     expect(
-      (await viewer.send(save, { input: { version: 0 } })).errors?.[0]?.extensions,
+      (await viewer.send(save, { input: { version: 1 } })).errors?.[0]?.extensions,
     ).toMatchObject({ code: 'FORBIDDEN' });
+    expect(await viewer.send(read)).toMatchObject({
+      data: { planningMyDraft: { version: 1, changes: [first] } },
+    });
+  });
+  it('serializes overlapping saves from two hosts and asks the second planner to review', async () => {
+    const { client, first, release, plant } = await plan();
+    const next = await release();
+    const replica = await createTestApp({
+      modules: ['core', 'planning'],
+      hostFactory: hostFactoryWithPlugins([{ manifest: maintenanceWindow, migrationsDir: '' }]),
+      database: db,
+    });
+    try {
+      await replica.app.listen(0, '127.0.0.1');
+      const other = gqlClient(await replica.app.getUrl(), {
+        headers: await signInAt(replica.app, db.ownerUrl, plant),
+      });
+      expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
+      expect((await other.send(replace, input(0, next.first))).errors).toBeUndefined();
+      const replies = await Promise.all(
+        [client, other].map((c) => c.send(save, { input: { version: 1 } })),
+      );
+      expect(replies.filter((r) => !r.errors)).toHaveLength(1);
+      expect(replies.find((r) => r.errors)?.errors?.[0]?.extensions).toMatchObject({
+        errorCode: 'planning.confirm_conflicts',
+        details: { conflicts: [{ kind: 'OVERLAP' }] },
+      });
+    } finally {
+      await replica.app.close();
+    }
+  });
+  it('rolls back placements, events and draft cleanup if the final schedule record fails', async () => {
+    const { client, first, second, plant } = await plan();
+    expect((await client.send(replace, input(0, first, second))).errors).toBeUndefined();
+    await withClient({ connectionString: db.ownerUrl }, async (tx) => {
+      await tx.query('set role nm_mod_planning');
+      await tx.query(
+        'alter table planning.schedule_commit add constraint reject_test_save check (false) not valid',
+      );
+      try {
+        expect((await client.send(save, { input: { version: 1 } })).errors).toHaveLength(1);
+        expect(await client.send(read)).toMatchObject({
+          data: { planningMyDraft: { version: 1, changes: [{ status: 'OK' }, { status: 'OK' }] } },
+        });
+        const jobs = await tx.query(
+          'select equipment_id,version from planning.job_order where scope_id=$1',
+          [plant],
+        );
+        expect(jobs.rows).toEqual([
+          { equipment_id: null, version: 1 },
+          { equipment_id: null, version: 1 },
+        ]);
+        const events = await db.command(
+          { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
+          (writer) =>
+            writer.query(
+              "select id from core.event where scope_id=$1 and event='planning.job_order.scheduled'",
+              [plant],
+            ),
+        );
+        expect(events.rows).toEqual([]);
+      } finally {
+        await tx.query('alter table planning.schedule_commit drop constraint reject_test_save');
+      }
+    });
+    expect((await client.send(save, { input: { version: 1 } })).errors).toBeUndefined();
   });
   it('commits against the latest job version after an update leaves planning fields unchanged', async () => {
     const { client, first } = await plan();
@@ -634,7 +733,10 @@ describe('E07-S03 planner drafts', () => {
     });
     expect(
       (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions,
-    ).toMatchObject({ errorCode: 'planning.schedule_conflict' });
+    ).toMatchObject({
+      errorCode: 'planning.schedule_conflict',
+      details: { conflicts: [{ jobOrderId: second.jobOrderId, reason: 'STARTED' }] },
+    });
     const board = `{planningBoard(from:"2030-01-07T06:00:00Z",to:"2030-01-07T16:00:00Z"){id equipmentId endAt}}`;
     expect(await client.send(board)).toMatchObject({ data: { planningBoard: [] } });
     // A started job must not prevent changes to the remaining draft or lose its warning.
