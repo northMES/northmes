@@ -108,10 +108,13 @@ export function applyDraft(
     jobOrders: order.jobOrders.map((row) => {
       const change = byRow.get(row.id);
       if (change === undefined) return row;
-      const plannedSetupS = change.setupS ?? row.plannedSetupS;
-      const plannedRunS = change.runS ?? row.plannedRunS;
+      const times =
+        change.equipment !== row.equipment ? row.machineTimes?.get(change.equipment) : undefined;
+      const plannedSetupS = change.setupS ?? times?.plannedSetupS ?? row.plannedSetupS;
+      const plannedRunS = change.runS ?? times?.plannedRunS ?? row.plannedRunS;
       return {
         ...row,
+        rates: times?.rates ?? row.rates,
         equipment: change.equipment,
         plannedSetupS,
         plannedRunS,
@@ -138,7 +141,8 @@ function withMoves(
   for (const move of moves) {
     const index = changes.findIndex((change) => change.jobOrderId === move.jobOrderId);
     const existing = changes[index];
-    const setupS = move.setupS ?? existing?.setupS;
+    const setupS =
+      move.setupS ?? (existing?.equipment === move.equipment ? existing.setupS : undefined);
     const runS = existing?.equipment === move.equipment ? existing.runS : undefined;
     const change: DraftChange = {
       jobOrderId: move.jobOrderId,

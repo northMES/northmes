@@ -255,7 +255,12 @@ export function cascade(
 ): CascadeResult {
   const cascadeOn = options.cascade ?? true;
   const operations = operationsInSequence(order);
-  const moved = order.jobOrders.find((row) => row.id === move.jobOrderId);
+  const original = order.jobOrders.find((row) => row.id === move.jobOrderId);
+  const times =
+    move.equipment && move.equipment !== original?.equipment
+      ? original?.machineTimes?.get(move.equipment)
+      : undefined;
+  const moved = original && times ? { ...original, ...times } : original;
   const movedOperation = operations.find((each) => each.id === moved?.operationId);
   if (moved === undefined || movedOperation === undefined) {
     return { moves: [], conflicts: [], order };
@@ -273,7 +278,9 @@ export function cascade(
   const windows = availabilityOn(context, equipment);
   const moves: PlacedMove[] = [];
   const conflicts: Conflict[] = [];
-  let working = order;
+  let working = times
+    ? { ...order, jobOrders: order.jobOrders.map((row) => (row === original ? moved : row)) }
+    : order;
 
   // The moved row: the forward snap, then with cascade on its own release and last-piece bound.
   let setupStartMs = nextWorkingInstant(windows, move.setupStartMs) ?? move.setupStartMs;

@@ -144,6 +144,10 @@ export interface GanttPlacement {
 export type JobOrderStatus = 'planned' | 'started' | 'finished';
 
 export interface GanttJobOrder {
+  readonly machineTimes?: ReadonlyMap<
+    string,
+    Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
+  >;
   readonly version?: number;
   readonly id: string;
   readonly orderId: string;

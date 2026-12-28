@@ -23,7 +23,8 @@ export function loadedSnapshot(
     ...order,
     jobOrders: order.jobOrders.map((row): GanttJobOrder => {
       const loaded = placed.get(row.id);
-      if (loaded !== undefined) return loaded;
+      if (loaded !== undefined)
+        return row.machineTimes ? { ...loaded, machineTimes: row.machineTimes } : loaded;
       return row.equipment === undefined ? row : { ...row, awaitingPlacement: true };
     }),
   }));

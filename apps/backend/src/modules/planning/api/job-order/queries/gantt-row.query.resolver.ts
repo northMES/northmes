@@ -3,6 +3,7 @@
 import { Inject } from '@nestjs/common';
 import { Args, Context, ID, Int, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
+import { OperationEquipment } from '../../../../core/public-api.ts';
 import { JobOrderService } from '../../../core/job-order.service.ts';
 import type { ProductionOrderRecord } from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
@@ -44,6 +45,22 @@ export class GanttRowQueryResolver {
     first: number,
   ) {
     return this.service.pageJobs(ids, first);
+  }
+
+  @Query(() => [OperationEquipment], {
+    description:
+      'Current machine rates for released operations on one order page. Requires order, routing and equipment read permissions.',
+  })
+  planningGanttAssignments(
+    @Args('orderIds', { type: () => [ID], description: 'One to 100 production order IDs.' })
+    ids: string[],
+    @Args('first', {
+      type: () => Int,
+      description: 'Maximum assignments, from 1 to 5,000. Refuses larger results.',
+    })
+    first: number,
+  ) {
+    return this.service.pageAssignments(ids, first);
   }
 
   @ResolveField(() => ProductionOrder, {

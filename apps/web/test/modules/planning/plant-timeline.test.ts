@@ -44,6 +44,32 @@ function savedJob() {
   };
 }
 
+it('resolves cycle and zero setup overrides for the destination without changing saved times', () => {
+  const job = {
+    ...savedJob(),
+    assignments: [
+      {
+        equipmentId: 'new',
+        cycleTime: 120,
+        cycleTimeEntry: { value: 120, unit: 'SECOND' },
+        retoolTime: 0,
+        piecesPerCycle: '2',
+      },
+    ],
+  };
+  const { row, step } = releasedJob(
+    job as unknown as Parameters<typeof releasedJob>[0],
+    { planningFactorSource: 'factor', planningFactor: 0.5 } as Parameters<typeof releasedJob>[1],
+    new Map([
+      ['m', { code: 'M' }],
+      ['new', { code: 'N', isPlannable: true }],
+    ]) as Parameters<typeof releasedJob>[2],
+  );
+  expect(step.allowedEquipment).toEqual(['N']);
+  expect(row.plannedRunS).toBe(150);
+  expect(row.machineTimes.get('N')).toMatchObject({ plannedRunS: 1200, plannedSetupS: 0 });
+});
+
 function savedTimeline(overflow = false, plantPermissions: string[] = []) {
   const job = savedJob();
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();

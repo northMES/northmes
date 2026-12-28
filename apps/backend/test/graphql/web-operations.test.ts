@@ -48,7 +48,13 @@ describe('the web operations under the request limits (B4)', () => {
           total +
           graphqlLimits.operationBaseCost +
           operationCost(schema, parse(source), {
-            variables: { first, jobLimit: first * 5, showAssignments: true, showArticle: true },
+            variables: {
+              first,
+              jobLimit: first * 5,
+              assignmentLimit: first * 10,
+              showAssignments: true,
+              showArticle: true,
+            },
             defaultListSize: graphqlLimits.defaultListSize,
           }),
         0,

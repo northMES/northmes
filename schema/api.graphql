@@ -1749,6 +1749,9 @@ type GanttJob {
   """Active order reservation, without draft contents."""
   softLock: OrderReservation
 
+  """Original routing operation id."""
+  sourceOperationId: ID!
+
   """Production status, independent of placement."""
   status: String!
 
@@ -3389,6 +3392,17 @@ type Query {
   Deadline rule at the request plant. Needs planning.productionOrder:read.
   """
   planningDeadlineRule: PlanningDeadlineRule!
+
+  """
+  Current machine rates for released operations on one order page. Requires order, routing and equipment read permissions.
+  """
+  planningGanttAssignments(
+    """Maximum assignments, from 1 to 5,000. Refuses larger results."""
+    first: Int!
+
+    """One to 100 production order IDs."""
+    orderIds: [ID!]!
+  ): [OperationEquipment!]!
 
   """
   Up to 5,000 job summaries for one page of orders at this plant. Needs planning.productionOrder:read.

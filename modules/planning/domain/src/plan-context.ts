@@ -50,6 +50,10 @@ export interface JobOrderSpan {
 export type JobOrderStatus = 'planned' | 'started' | 'finished';
 
 export interface PlanJobOrder {
+  readonly machineTimes?: ReadonlyMap<
+    string,
+    Pick<PlanJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
+  >;
   readonly id: string;
   readonly operationId: string;
   readonly displayNumber: string;

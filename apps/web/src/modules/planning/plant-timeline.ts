@@ -30,7 +30,10 @@ import { TimelineMachines, type TimelineMachinesQuery } from './timeline-machine
 import { TimelineRows, type TimelineRowsQuery } from './timeline-rows.graphql.ts';
 
 type Row = TimelineRowsQuery['planningGanttRows']['edges'][number]['node'];
-type Job = Omit<TimelineJobsQuery['planningGanttJobs'][number], '__typename'>;
+type Assignment = NonNullable<TimelineJobsQuery['planningGanttAssignments']>[number];
+type Job = Omit<TimelineJobsQuery['planningGanttJobs'][number], '__typename'> & {
+  assignments?: readonly Assignment[];
+};
 type Machine = TimelineMachinesQuery['coreEquipmentList']['edges'][number]['node'];
 type Calendar = TimelineFrameQuery['coreCalendars'][number];
 
@@ -168,6 +171,31 @@ export function releasedJob(
     fixedSeconds: seconds(job.fixedTimeEntry),
     retoolSeconds: seconds(job.retoolTimeEntry),
   };
+  const machineTimes = new Map<
+    string,
+    Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
+  >();
+  for (const assignment of job.assignments ?? []) {
+    const machine = machines.get(assignment.equipmentId);
+    if (!machine?.isPlannable || machine.archivedAt) continue;
+    const effective = {
+      ...rates,
+      cycleSeconds: assignment.cycleTime ?? rates.cycleSeconds,
+      cycleTimeEntry: assignment.cycleTimeEntry ?? rates.cycleTimeEntry,
+      retoolSeconds: assignment.retoolTime ?? rates.retoolSeconds,
+      piecesPerCycle: assignment.piecesPerCycle ?? operation.piecesPerCycle,
+      cyclesPerPiece: assignment.cyclesPerPiece ?? operation.cyclesPerPiece,
+    };
+    machineTimes.set(machine.code, {
+      plannedRunS: runSecondsFor(job.quantity, effective),
+      plannedSetupS: effective.retoolSeconds + effective.fixedSeconds,
+      rates: {
+        ...effective,
+        piecesPerCycle: Number(effective.piecesPerCycle),
+        cyclesPerPiece: Number(effective.cyclesPerPiece),
+      },
+    });
+  }
   const step: GanttOperation = {
     id: operation.id,
     displayNumber: job.displayNumber,
@@ -178,10 +206,7 @@ export function releasedJob(
     leadTimeS: seconds(job.leadTimeEntry),
     sendAheadQuantity: Number(operation.sendAheadQuantity),
     isLocked: false,
-    allowedEquipment: (job.eligibleEquipmentIds ?? []).flatMap((equipmentId) => {
-      const machine = machines.get(equipmentId);
-      return machine?.isPlannable && !machine.archivedAt ? [machine.code] : [];
-    }),
+    allowedEquipment: [...machineTimes.keys()],
   };
   const row = timelineRow(
     job,
@@ -196,7 +221,7 @@ export function releasedJob(
       }),
     job.plannedSetupS ?? setupSeconds(rates),
   );
-  return { step, row };
+  return { step, row: { ...row, machineTimes } };
 }
 
 function timelineRow(
@@ -371,6 +396,7 @@ export function plantTimeline(
             variables: {
               orderIds,
               jobLimit,
+              assignmentLimit: Math.min(1000, jobLimit * 2),
               showAssignments:
                 permissions.includes('core.routing:read') &&
                 permissions.includes('core.equipment:read'),
@@ -379,9 +405,13 @@ export function plantTimeline(
           }),
       );
       if (!batch.data) throw new Error('Missing order jobs.');
+      const assignments = Map.groupBy(
+        batch.data.planningGanttAssignments ?? [],
+        (assignment) => assignment.routingOperationId,
+      );
       for (const job of batch.data.planningGanttJobs) {
         const jobs = byOrder.get(job.productionOrderId) ?? [];
-        jobs.push(job);
+        jobs.push({ ...job, assignments: assignments.get(job.sourceOperationId) ?? [] });
         byOrder.set(job.productionOrderId, jobs);
       }
     }
@@ -507,7 +537,7 @@ export function plantTimeline(
         ...page.frame,
         productionOrders: orders.map((order) => ({
           ...order,
-          jobOrders: order.jobOrders.map((job) => placed.get(job.id) ?? job),
+          jobOrders: order.jobOrders.map((job) => ({ ...job, ...placed.get(job.id) })),
         })),
       };
       return {

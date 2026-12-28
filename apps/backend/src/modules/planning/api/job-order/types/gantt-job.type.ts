@@ -8,6 +8,7 @@ export class GanttJob extends PickType(JobOrder, [
   'id',
   'version',
   'productionOrderId',
+  'sourceOperationId',
   'sequence',
   'displayNumber',
   'name',
@@ -23,6 +24,5 @@ export class GanttJob extends PickType(JobOrder, [
   'leadTimeEntry',
 ] as const) {
   @Field(() => Float, { description: 'Base cycle time in seconds at release.' }) cycleTime!: number;
-  sourceOperationId!: string;
   productionOrderOperationId!: string;
 }

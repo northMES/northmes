@@ -72,9 +72,10 @@ export function assignmentsForPlanning<DB>(
   transaction: Transaction<DB>,
   plant: string,
   ids: readonly string[],
+  limit?: number,
 ) {
   const tx = transaction as unknown as Transaction<CoreDatabase>;
-  return tx
+  const query = tx
     .selectFrom('core.active_operation_equipment')
     .select(equipmentColumns)
     .select(['code as machineCode', 'name as machineName'])
@@ -94,8 +95,8 @@ export function assignmentsForPlanning<DB>(
       assignedOperations(tx, plant).select('id').where('id', 'in', ids),
     )
     .orderBy('is_default', 'desc')
-    .orderBy('code')
-    .execute();
+    .orderBy('code');
+  return (limit === undefined ? query : query.limit(limit)).execute();
 }
 
 /** Read the complete routing in one statement inside the caller's release transaction. */
