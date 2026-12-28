@@ -23,6 +23,7 @@ import {
 } from './gantt-data.ts';
 import { isPlanningRefusal, PlanningRefusal } from './planning-preview.ts';
 import { openWindows, workingCalendarOf } from './timeline/availability-shading.ts';
+import { TimelineAssignments } from './timeline-assignments.graphql.ts';
 import { TimelineChunk } from './timeline-chunk.graphql.ts';
 import type { TimelineFrameQuery } from './timeline-frame.graphql.ts';
 import { TimelineJobs, type TimelineJobsQuery } from './timeline-jobs.graphql.ts';
@@ -390,27 +391,40 @@ export function plantTimeline(
     );
     const byOrder = new Map<string, Job[]>();
     if (!options?.summariesOnly && orderIds.length) {
-      const batch = await boundedRead(
-        Math.min(pageSize * 5, Math.max(100, orderIds.length * 5)),
-        2000,
-        (jobLimit) =>
-          client.query({
-            query: TimelineJobs,
+      const allowed =
+        permissions.includes('core.routing:read') && permissions.includes('core.equipment:read');
+      const readJobs = (jobLimit: number, showAssignments: boolean) =>
+        client.query({
+          query: TimelineJobs,
+          context: { queryDeduplication: revision === 0 },
+          variables: {
+            orderIds,
+            jobLimit,
+            assignmentLimit: showAssignments ? jobLimit * 2 : 1,
+            showAssignments,
+          },
+          fetchPolicy: 'no-cache',
+        });
+      const initial = Math.min(pageSize * 5, Math.max(100, orderIds.length * 5));
+      let overrides: readonly Assignment[] | undefined;
+      const batch = await readJobs(initial, allowed).catch(async (error: unknown) => {
+        if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+        // The largest job and assignment selections exceed the cost limit together.
+        if (allowed) {
+          const result = await client.query({
+            query: TimelineAssignments,
             context: { queryDeduplication: revision === 0 },
-            variables: {
-              orderIds,
-              jobLimit,
-              assignmentLimit: Math.min(1000, jobLimit * 2),
-              showAssignments:
-                permissions.includes('core.routing:read') &&
-                permissions.includes('core.equipment:read'),
-            },
+            variables: { orderIds, assignmentLimit: 5000 },
             fetchPolicy: 'no-cache',
-          }),
-      );
+          });
+          if (!result.data) throw new Error('Missing machine assignments.');
+          overrides = result.data.planningGanttAssignments;
+        }
+        return readJobs(2000, false);
+      });
       if (!batch.data) throw new Error('Missing order jobs.');
       const assignments = Map.groupBy(
-        batch.data.planningGanttAssignments ?? [],
+        overrides ?? batch.data.planningGanttAssignments ?? [],
         (assignment) => assignment.routingOperationId,
       );
       for (const job of batch.data.planningGanttJobs) {

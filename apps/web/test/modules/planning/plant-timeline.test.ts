@@ -86,12 +86,15 @@ function savedTimeline(overflow = false, plantPermissions: string[] = []) {
       variables?: {
         orderIds?: string[];
         jobLimit?: number;
+        assignmentLimit?: number;
         first?: number;
         showArticle?: boolean;
         showAssignments?: boolean;
       };
     }) => {
       if (variables?.first || variables?.orderIds) selections.push(variables);
+      if (overflow && variables?.showAssignments && (variables.assignmentLimit ?? 0) < 1200)
+        throw new PlanningRefusal('planning.board.range_too_large');
       if (variables?.jobLimit) {
         limits.push(variables.jobLimit);
         if (overflow && variables.jobLimit < 1000)
@@ -241,6 +244,15 @@ it.each([
     if (!article) expect(page.orders[1]?.article).toBe('Article unavailable');
   },
 );
+
+it('can load a page with 1200 assignments without exceeding the single request limit', async () => {
+  const { timeline, selections } = savedTimeline(true, [
+    'core.routing:read',
+    'core.equipment:read',
+  ]);
+  await timeline.loadRows({}, { first: 100 }, { fullPages: true });
+  expect(selections).toContainEqual(expect.objectContaining({ assignmentLimit: 5000 }));
+});
 
 it('retries dense pages and chunks with higher bounds and reads the frozen placement', async () => {
   const { timeline, limits } = savedTimeline(true);
