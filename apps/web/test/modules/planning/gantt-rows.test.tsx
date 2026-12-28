@@ -109,6 +109,23 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     expect(pages[1]).toEqual({ first: 100, after: '99' });
   }, 60_000);
 
+  it('retries the unfiltered orders needed for move checks without clearing the search', async () => {
+    let failing = true;
+    const { source, pages } = countingRows(150, (page) =>
+      failing && 'after' in page && page.after === '99' ? new Error('Offline') : undefined,
+    );
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02', q: '1001-0' }, source);
+    await findGantt();
+    const retry = await screen.findByRole('button', { name: 'Retry all orders' });
+    failing = false;
+    await userEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retry all orders' })).toBeNull(),
+    );
+    expect(pages.filter((page) => 'after' in page && page.after === '99')).toHaveLength(2);
+    expect(screen.getByDisplayValue('1001-0')).toBeDefined();
+  });
+
   it('ADR0089 shows a page that fails as an error row with Try again, and loads it again', async () => {
     let failing = true;
     const { source } = countingRows(150, (page) =>

@@ -1079,6 +1079,19 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
             className="flex min-w-0 flex-col gap-3"
             style={fillHeight === undefined ? undefined : { height: `${fillHeight}px` }}
           >
+            {query !== '' &&
+              (rowList.status === 'failed' ||
+                rowList.next === 'failed' ||
+                rowList.status === 'refused') && (
+                <div role="alert" className="flex items-center gap-2 text-sm">
+                  {rowList.status === 'refused'
+                    ? 'Too many orders to check moves or calculate workload.'
+                    : 'Could not load all orders for move checks and workload.'}
+                  <Button variant="outline" onClick={rowList.retry}>
+                    Retry all orders
+                  </Button>
+                </div>
+              )}
             {/* The splitter sits over the grid's edge, outside the treegrid (#943). */}
             <div className="relative flex min-h-0 flex-1 flex-col">
               <div
