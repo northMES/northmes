@@ -4,6 +4,8 @@ import { Field, GraphQLISODateTime, ID, ObjectType } from '@nestjs/graphql';
 
 @ObjectType({ description: 'Current reservation of the whole production order.' })
 export class OrderReservation {
+  @Field(() => ID, { description: 'Identity of this reservation, stable across renewals.' })
+  reservationId!: string;
   @Field(() => ID, { description: 'User holding the reservation.' }) holderId!: string;
   @Field(() => Boolean, { description: 'Whether this reservation belongs to the current user.' })
   mine!: boolean;

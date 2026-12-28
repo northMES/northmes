@@ -28,6 +28,9 @@ export const breakSoftLock = defineCommandContract({
     version,
     productionOrderId: z.uuid().describe('Reserved order.'),
     expectedHolderId: z.uuid().describe('Current holder, as shown on the board.'),
+    expectedReservationId: z
+      .uuid()
+      .describe('Reservation observed before requesting the transfer.'),
     reason: z.string().trim().min(3).max(500).describe('Why the reservation must be transferred.'),
   }),
 });

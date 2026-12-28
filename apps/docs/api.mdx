@@ -139,7 +139,7 @@ Send `planningReplaceDraft` the current `version` and `moves`, a JSON string con
 
 The first move reserves the whole production order. `softLock` on a job shows the holder and expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your moves. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
 
-With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId` and a `reason` of 3 to 500 characters. The transfer fails if the holder changed or the reservation expired. The previous holder keeps their draft.
+With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
 
 ## Board changes
 

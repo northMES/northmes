@@ -2440,6 +2440,9 @@ type OrderReservation {
   """Whether this reservation belongs to the current user."""
   mine: Boolean!
 
+  """Identity of this reservation, stable across renewals."""
+  reservationId: ID!
+
   """When the current holder reserved the order."""
   takenAt: DateTime!
 }
@@ -2531,6 +2534,9 @@ type PlanningBoardChange {
 input PlanningBreakSoftLockInput {
   """Current holder, as shown on the board."""
   expectedHolderId: ID!
+
+  """Reservation observed before requesting the transfer."""
+  expectedReservationId: ID!
 
   """Reserved order."""
   productionOrderId: ID!

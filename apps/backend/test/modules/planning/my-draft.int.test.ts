@@ -151,8 +151,8 @@ describe('E07-S03 planner drafts', () => {
           'select revision from planning.plant_plan_state where scope_id=$1 for update',
           [plant],
         );
-        const { rows } = await tx.query<{ holder_user_id: string }>(
-          'select holder_user_id from planning.soft_lock where production_order_id=$1',
+        const { rows } = await tx.query<{ id: string; holder_user_id: string }>(
+          'select id,holder_user_id from planning.soft_lock where production_order_id=$1',
           [orderId],
         );
         const pending = other.send(
@@ -162,6 +162,7 @@ describe('E07-S03 planner drafts', () => {
               version: 0,
               productionOrderId: orderId,
               expectedHolderId: rows[0]?.holder_user_id,
+              expectedReservationId: rows[0]?.id,
               reason: 'Urgent repair',
             },
           },
@@ -235,6 +236,50 @@ describe('E07-S03 planner drafts', () => {
     expect((await other.send(replace, input(0, second))).errors).toBeUndefined();
   });
 
+  async function reservation(client: Awaited<ReturnType<typeof setup>>['client'], id: string) {
+    const result = await client.send<{
+      planningJobOrders: {
+        edges: { node: { softLock: { reservationId: string; holderId: string } } }[];
+      };
+    }>(
+      `query($id:ID!){planningJobOrders(productionOrderId:$id,first:2){edges{node{softLock{reservationId holderId}}}}}`,
+      { id },
+    );
+    const lock = result.data?.planningJobOrders.edges[0]?.node.softLock;
+    if (!lock) throw new Error('Missing reservation');
+    return lock;
+  }
+  it('rejects a stale transfer after the same planner reacquires the order', async () => {
+    const { client, first, planner, plant, orderId } = await plan();
+    const other = await planner();
+    expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
+    const seen = await reservation(other, orderId);
+    expect((await client.send(replace, input(1, first))).errors).toBeUndefined();
+    expect(await reservation(other, orderId)).toEqual(seen);
+    await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
+      (tx) =>
+        tx.query(
+          `update planning.soft_lock set taken_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' where production_order_id=$1`,
+          [orderId],
+        ),
+    );
+    expect((await client.send(replace, input(2, first))).errors).toBeUndefined();
+    expect((await reservation(other, orderId)).reservationId).not.toBe(seen.reservationId);
+    const reply = await other.send(
+      `mutation($input:PlanningBreakSoftLockInput!){planningBreakSoftLock(input:$input){version}}`,
+      {
+        input: {
+          version: 0,
+          productionOrderId: orderId,
+          expectedHolderId: seen.holderId,
+          expectedReservationId: seen.reservationId,
+          reason: 'Urgent repair',
+        },
+      },
+    );
+    expect(reply.errors?.[0]?.extensions).toMatchObject({ errorCode: 'planning.lock_changed' });
+  });
   it('keeps a transferred move blocked while autosaving another order', async () => {
     const { client, planner, first, orderId, release } = await plan();
     const next = await release();
@@ -250,11 +295,17 @@ describe('E07-S03 planner drafts', () => {
           version: 0,
           productionOrderId: orderId,
           expectedHolderId: state.data?.planningMyDraft.changes[0]?.holderId,
+          expectedReservationId: (await reservation(other, orderId)).reservationId,
           reason: 'Urgent repair',
         },
       },
     );
     expect(transfer.errors).toBeUndefined();
+    const unrelated = await release();
+    expect((await other.send(replace, input(1, unrelated.first))).errors).toBeUndefined();
+    expect((await reservation(client, orderId)).holderId).not.toBe(
+      state.data?.planningMyDraft.changes[0]?.holderId,
+    );
     expect(
       (
         await client.send(
@@ -275,10 +326,10 @@ describe('E07-S03 planner drafts', () => {
       },
     });
     expect((await client.send(replace, input(2, next.first))).errors).toBeUndefined();
-    expect((await other.send(replace, input(1, first))).errors).toBeUndefined();
+    expect((await other.send(replace, input(2, first))).errors).toBeUndefined();
   });
   it('permits one concurrent reservation and checks holder and reason before transfer', async () => {
-    const { client, planner, viewer, first, orderId, plant } = await plan();
+    const { client, planner, viewer, first, orderId, plant, slug } = await plan();
     const clients = [client, await planner()];
     const replies = await Promise.all(clients.map((c) => c.send(replace, input(0, first))));
     expect(replies.filter((r) => r.errors)).toHaveLength(1);
@@ -301,12 +352,30 @@ describe('E07-S03 planner drafts', () => {
     const transfer = {
       productionOrderId: orderId,
       expectedHolderId,
+      expectedReservationId: (await reservation(other, orderId)).reservationId,
       reason: 'Urgent repair',
       version: 0,
     };
     expect(
       (await viewer.send(mutation, { input: transfer })).errors?.[0]?.extensions,
     ).toMatchObject({ code: 'FORBIDDEN' });
+    const required = [
+      'planning.productionOrder:read',
+      'planning.jobOrder:lock',
+      'planning.jobOrder:breakLock',
+    ];
+    for (const missing of required) {
+      const { authorization } = await signIn(app.app, db.ownerUrl, [
+        { scopeId: plant, permissions: required.filter((key) => key !== missing) },
+      ]);
+      const limited = gqlClient(await app.app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': slug },
+      });
+      expect(
+        (await limited.send(mutation, { input: transfer })).errors?.[0]?.extensions,
+        missing,
+      ).toMatchObject({ code: 'FORBIDDEN' });
+    }
     expect(
       (await other.send(mutation, { input: { ...transfer, reason: ' ' } })).errors,
     ).toBeDefined();
@@ -403,11 +472,15 @@ describe('E07-S03 planner drafts', () => {
       { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
       (tx) =>
         tx.query(
-          `select data from core.event where scope_id=$1 and event='planning.production_order.soft_lock_changed' order by seq`,
+          `select e.data,e.entity_version=o.version as current from core.event e join planning.production_order o on o.id=e.entity_id where e.scope_id=$1 and e.event in ('planning.production_order.soft_lock_changed','planning.production_order.soft_lock_renewed') order by e.seq`,
           [plant],
         ),
     );
-    expect(history.rows).toEqual([{ data: { held: true } }, { data: { held: false } }]);
+    expect(history.rows).toEqual([
+      { data: { held: true }, current: true },
+      { data: {}, current: true },
+      { data: { held: false }, current: true },
+    ]);
   });
 
   it('publishes the new order and its release, never private move targets', async () => {

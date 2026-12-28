@@ -97,25 +97,29 @@ export async function writeDraft(
     if (!reserved.has(p.productionOrderId)) {
       const acquired = await sql<{
         taken: boolean;
+        order_version: number;
       }>`insert into planning.soft_lock as l(scope_id,production_order_id,draft_id,holder_user_id,taken_at,expires_at)
     values (${plantId},${p.productionOrderId},${draft.id},${owner},statement_timestamp(),statement_timestamp()+${idle}::int * interval '1 second')
     on conflict(production_order_id) do update set draft_id=excluded.draft_id,holder_user_id=excluded.holder_user_id,
+     id=case when l.expires_at>excluded.taken_at then l.id else excluded.id end,
      taken_at=case when l.draft_id=excluded.draft_id and l.expires_at>excluded.taken_at then l.taken_at else excluded.taken_at end,expires_at=excluded.expires_at
-    where l.draft_id=excluded.draft_id or l.expires_at<=excluded.taken_at returning taken_at=statement_timestamp() as taken`.execute(
+     where l.draft_id=excluded.draft_id or l.expires_at<=excluded.taken_at returning taken_at=statement_timestamp() as taken,
+       (select o.version from planning.production_order o where o.id=l.production_order_id) as order_version`.execute(
         tx,
       );
-      if (!acquired.rows.length) throw conflict('order_locked', [move.jobOrderId]);
-      if (acquired.rows[0]?.taken) {
+      const lock = acquired.rows[0];
+      if (!lock) throw conflict('order_locked', [move.jobOrderId]);
+      if (lock.taken) {
         acquiredLock = true;
         await publish(
           lockChanged,
-          { id: p.productionOrderId, version: draft.version, scopeId: plantId },
+          { id: p.productionOrderId, version: lock.order_version, scopeId: plantId },
           { held: true },
         );
       } else {
         await publish(
           lockRenewed,
-          { id: p.productionOrderId, version: draft.version, scopeId: plantId },
+          { id: p.productionOrderId, version: lock.order_version, scopeId: plantId },
           {},
         );
       }
@@ -124,20 +128,27 @@ export async function writeDraft(
     await sql`insert into planning.draft_change(scope_id,draft_id,owner_user_id,job_order_id,production_order_id,
      base_version,equipment_id,setup_start_at,run_start_at,end_at,planned_setup_s,planned_run_s)
      values(${plantId},${draft.id},${owner},${move.jobOrderId},${p.productionOrderId},${move.baseVersion},
-       ${move.equipmentId},${p.setupStartAt},${p.runStartAt},${p.endAt},${p.rates.plannedSetupS},${p.rates.plannedRunS})`.execute(
+        ${move.equipmentId},${p.setupStartAt.toISOString()},${p.runStartAt.toISOString()},${p.endAt.toISOString()},${p.rates.plannedSetupS},${p.rates.plannedRunS})`.execute(
       tx,
     );
   }
+  // A transfer can precede the recipient's first move. Only an explicit discard
+  // or removal of the last existing move should release the order.
+  const previousOrders = [...new Set(previous.map((row) => row.productionOrderId))];
   const released = await sql<{
     production_order_id: string;
+    order_version: number;
   }>`delete from planning.soft_lock l where l.draft_id=${draft.id}
+   and (${moves.length === 0} or l.production_order_id=any(${previousOrders}::uuid[]))
    and not exists (select 1 from planning.draft_change c
      where c.draft_id=l.draft_id and c.production_order_id=l.production_order_id)
-   returning l.production_order_id`.execute(tx);
+   returning l.production_order_id,(select o.version from planning.production_order o where o.id=l.production_order_id) as order_version`.execute(
+    tx,
+  );
   for (const row of released.rows)
     await publish(
       lockChanged,
-      { id: row.production_order_id, version: draft.version, scopeId: plantId },
+      { id: row.production_order_id, version: row.order_version, scopeId: plantId },
       { held: false },
     );
   await publish(
