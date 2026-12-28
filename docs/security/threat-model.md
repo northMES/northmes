@@ -70,7 +70,7 @@ Each entry point, the conduit it sits on and the credential it accepts. A surfac
 
 | Surface | Status | Conduit | Credential |
 |---|---|---|---|
-| `planningDeadlineRule` | built | C1 | `planning.productionOrder:read` at the request plant. Only the effective deadline rule and its source are visible. Other settings and overridden company values require `planning.settings:manage`. |
+| `planningDeadlineRule` | built | C1 | `planning.productionOrder:read` at the request plant exposes the effective deadline rule and its source. Settings outside `planningTimelineSettings` and overridden company values require `planning.settings:manage`. |
 | Web app: the shell and its static files | built | C1 | none to load; a strict CSP |
 | GraphQL over HTTP, `/graphql` | built | C1 | a five-minute EdDSA JWT as a bearer token (ADR 0070) |
 | `planningTimelineSettings` | built | C1 | Order readers see only the effective timeline fields at the request plant. A field allowlist excludes unused factors, other settings, override history and company values superseded at the plant. |

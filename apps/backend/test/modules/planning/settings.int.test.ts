@@ -61,7 +61,8 @@ describe('E07-S08 planning settings', () => {
       { planningFactorSource: 'factor', planningFactor: 0.85, frozenHours: 8 },
       true,
     );
-    await (await at(plant, slug)).save({ frozenHours: 2 });
+    const plantManager = await at(plant, slug);
+    await plantManager.save({ frozenHours: 2 });
     const reader = await at(plant, slug, 'planning.productionOrder:read');
     expect(await reader.timeline()).toMatchObject({
       data: {
@@ -76,6 +77,10 @@ describe('E07-S08 planning settings', () => {
       },
     });
     expect((await reader.read()).errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN' });
+    await plantManager.save({ planningFactorSource: 'none' }, false, 1);
+    expect(await reader.timeline()).toMatchObject({
+      data: { planningTimelineSettings: { planningFactorSource: 'none', planningFactor: null } },
+    });
   });
 
   it('refuses a reader at the plant and a plant manager at the company', async () => {
