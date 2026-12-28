@@ -1,10 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Field, GraphQLISODateTime, ID, Int, ObjectType } from '@nestjs/graphql';
+import { Field, Float, GraphQLISODateTime, ID, Int, ObjectType } from '@nestjs/graphql';
 import { CycleTimeEntry, DurationEntry } from '../../../../core/public-api.ts';
+import { FrozenRates } from './frozen-rates.type.ts';
 
 @ObjectType({ description: 'A quantity of one released production order operation.' })
 export class JobOrder {
+  @Field(() => FrozenRates, {
+    nullable: true,
+    description: 'Rates saved on the job, or null before placement.',
+  })
+  frozenRates!: FrozenRates | null;
+  @Field(() => Float, {
+    nullable: true,
+    description: 'Saved setup in working seconds, excluding closures.',
+  })
+  plannedSetupS!: number | null;
+  @Field(() => Int, {
+    nullable: true,
+    description: 'Saved run time in working seconds, excluding closures.',
+  })
+  plannedRunS!: number | null;
   @Field(() => Int, { description: 'Operation sequence at release.' }) sequence!: number;
   @Field(() => GraphQLISODateTime, {
     nullable: true,

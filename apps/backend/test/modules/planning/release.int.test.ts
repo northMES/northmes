@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { randomUUID } from 'node:crypto';
 import {
   givenArticle,
   givenCompany,
@@ -216,6 +217,103 @@ describe('planningReleaseProductionOrder', () => {
     expect(rows).toEqual([{ revision: '1' }]);
   });
 
+  it('shows machines added after release only to readers with routing and equipment access', async () => {
+    if (!testApp) throw new Error('Missing host');
+    const {
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    const id = await writeOrder(plant, '6704');
+    const client = await clientAt(plant);
+    await client.send(releaseMutation, { input: { id, expectedVersion: 1 } });
+    const query = `query ($id:ID!){planningJobOrders(productionOrderId:$id,first:10){
+      edges{node{sourceOperationId cycleTime eligibleEquipmentIds assignments{equipmentId piecesPerCycle}}}
+    }}`;
+    const gantt = `query ($id:ID!){planningGanttJobs(orderIds:[$id],first:10){
+      eligibleEquipmentIds operation{piecesPerCycle}
+    }}`;
+    for (const key of ['core.routing:read', 'core.equipment:read']) {
+      const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+        { scopeId: plant, permissions: ['planning.productionOrder:read', key] },
+      ]);
+      const reader = gqlClient(await testApp.app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': slug },
+      });
+      expect((await reader.send(query, { id })).errors?.[0]?.extensions).toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect((await reader.send(gantt, { id })).errors?.[0]?.extensions).toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect(await reader.send(gantt.replace('eligibleEquipmentIds', ''), { id })).toMatchObject({
+        data: { planningGanttJobs: [{ operation: { piecesPerCycle: '1.000000' } }, {}] },
+      });
+    }
+    const before = await client.send<{
+      planningJobOrders: { edges: { node: { sourceOperationId: string } }[] };
+    }>(query, { id });
+    expect(before).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [{ node: { assignments: [] } }, { node: { assignments: [] } }],
+        },
+      },
+    });
+    const routingOperationId = before.data?.planningJobOrders.edges[0]?.node.sourceOperationId;
+    const groupId = randomUUID();
+    const equipmentId = randomUUID();
+    await client.send(
+      `mutation($input:CoreCreateEquipmentGroupInput!){coreCreateEquipmentGroup(input:$input){id}}`,
+      { input: { id: groupId, code: 'SAW', name: 'Saws', scope: 'plant' } },
+    );
+    await client.send(
+      `mutation($input:CoreCreateEquipmentInput!){coreCreateEquipment(input:$input){id}}`,
+      { input: { id: equipmentId, groupId, code: 'S1', name: 'Saw 1' } },
+    );
+    expect(
+      await client.send(
+        `mutation($input:CoreAddOperationEquipmentInput!){coreAddOperationEquipment(input:$input){id}}`,
+        {
+          input: {
+            id: randomUUID(),
+            routingOperationId,
+            equipmentId,
+            isDefault: true,
+            piecesPerCycle: '2',
+          },
+        },
+      ),
+    ).toMatchObject({ data: { coreAddOperationEquipment: { id: expect.any(String) } } });
+    expect(await client.send(query, { id })).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [
+            {
+              node: {
+                cycleTime: 3600 / 420,
+                eligibleEquipmentIds: [equipmentId],
+                assignments: [{ equipmentId, piecesPerCycle: '2.000000' }],
+              },
+            },
+            { node: { assignments: [] } },
+          ],
+        },
+      },
+    });
+    expect(await client.send(gantt, { id })).toMatchObject({
+      data: {
+        planningGanttJobs: [{ eligibleEquipmentIds: [equipmentId] }, { eligibleEquipmentIds: [] }],
+      },
+    });
+    await queryAsCore(db.ownerUrl, 'update core.equipment set is_plannable=false where id=$1', [
+      equipmentId,
+    ]);
+    expect(await client.send(gantt, { id })).toMatchObject({
+      data: { planningGanttJobs: [{ eligibleEquipmentIds: [] }, { eligibleEquipmentIds: [] }] },
+    });
+  });
+
   it('keeps the release rates and one unplaced job per operation after the company edits its routing', async () => {
     const plant = given.plant();
     const id = await writeOrder(plant, '6702');
@@ -227,7 +325,7 @@ describe('planningReleaseProductionOrder', () => {
     );
     const changed = await queryAsCore<{ id: string; operation_number: number }>(
       db.ownerUrl,
-      `update core.routing_operation set cycle_time_entry_value=840
+      `update core.routing_operation set cycle_time_entry_value=840,pieces_per_cycle=3,oee_target_ratio=0.8
        where routing_id in (select r.id from core.routing r join core.article_plant ap on ap.article_id=r.article_id where ap.plant_id=$1)
        returning id,operation_number`,
       [plant],
@@ -238,6 +336,7 @@ describe('planningReleaseProductionOrder', () => {
         totalCount edges { node {
           displayNumber name status equipmentId quantity sourceOperationVersion cycleTime
           operationStatus cycleTimeEntry {value unit} retoolTimeEntry {value unit}
+          operation { quantity piecesPerCycle cyclesPerPiece oeeTargetRatio sendAheadQuantity }
         } }
       }
     }`;
@@ -254,6 +353,13 @@ describe('planningReleaseProductionOrder', () => {
               equipmentId: null,
               quantity: '40.000000',
               sourceOperationVersion: 3,
+              operation: {
+                quantity: '40.000000',
+                piecesPerCycle: '1.000000',
+                cyclesPerPiece: '1.000000',
+                oeeTargetRatio: null,
+                sendAheadQuantity: '0.000000',
+              },
               cycleTime: 3600 / 420,
               operationStatus: 'registered',
               cycleTimeEntry: { value: 420, unit: 'PIECES_PER_HOUR' },

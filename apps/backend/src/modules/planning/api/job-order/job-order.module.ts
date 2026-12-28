@@ -3,6 +3,7 @@
 import { Module } from '@nestjs/common';
 import { JobOrderService } from '../../core/job-order.service.ts';
 import { ProductionOrderServiceModule } from '../../core/production-order-service.module.ts';
+import { GanttJobQueryResolver } from './queries/gantt-job.query.resolver.ts';
 import { ganttRowList } from './queries/gantt-row.list.ts';
 import { GanttRowQueryResolver } from './queries/gantt-row.query.resolver.ts';
 import { jobOrderList } from './queries/job-order.list.ts';
@@ -15,6 +16,7 @@ import { JobOrderQueryResolver } from './queries/job-order.query.resolver.ts';
     JobOrderQueryResolver,
     jobOrderList.ConnectionResolver,
     GanttRowQueryResolver,
+    GanttJobQueryResolver,
     ganttRowList.ConnectionResolver,
   ],
 })
