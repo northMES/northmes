@@ -169,6 +169,22 @@ it('DR1 an undo during autosave sends the restored draft with the acknowledged v
   expect(session.get()).toMatchObject({ canUndo: false, canRedo: false, draft: { changes: [] } });
 });
 
+it('finishes Reapply when polling refreshes the draft during the job lookup', async () => {
+  const lookup = Promise.withResolvers<{ version: number; status: string }>();
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [{ ...row, status: 'STALE' }] }),
+    currentJob: () => lookup.promise,
+    replace: async () => ({ ...restored, version: 4, changes: [{ ...row, baseVersion: 23 }] }),
+    commit: async () => restored,
+  });
+  await session.load();
+  const pending = session.rebase(row.jobOrderId, plan);
+  await session.load();
+  lookup.resolve({ version: 23, status: 'planned' });
+  await pending;
+  expect(session.get().draft.changes[0]?.baseVersion).toBe(23);
+});
+
 it('loads the latest job before reapplying a stale move outside the loaded orders', async () => {
   const writes: string[] = [];
   const session = createServerDraft({

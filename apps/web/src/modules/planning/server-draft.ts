@@ -167,6 +167,7 @@ export function createServerDraft(api: Transport, plant = '') {
     async load(force = false) {
       if (
         state.phase === 'writing' ||
+        (state.phase === 'loading' && version !== undefined && !force) ||
         state.phase === 'saving' ||
         (!force && (state.phase === 'failed' || state.phase === 'refused'))
       )
