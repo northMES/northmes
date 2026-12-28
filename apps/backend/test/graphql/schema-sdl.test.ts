@@ -97,6 +97,7 @@ describe('schemaSdl', () => {
       'planningGanttJobs',
       'planningGanttRows',
       'planningJobOrders',
+      'planningMyDraft',
       'planningProductionOrder',
       'planningProductionOrders',
       'planningSettings',
@@ -140,8 +141,10 @@ describe('schemaSdl', () => {
       'coreUpdateRole',
       'coreUpdateRoutingOperation',
       'coreUpsertArticle',
+      'planningBreakSoftLock',
       'planningCreateProductionOrder',
       'planningReleaseProductionOrder',
+      'planningReplaceDraft',
       'planningSaveSettings',
       'planningSetProductionOrderDeadline',
     ]);

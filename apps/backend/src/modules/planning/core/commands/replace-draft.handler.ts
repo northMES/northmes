@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { BadRequestException } from '@nestjs/common';
+import {
+  draftChanged,
+  draftMoves,
+  lockChanged,
+  lockRenewed,
+  type replaceDraft,
+  resolvePlanningSettings,
+} from '@northmes/planning-contracts';
+import type { HandlerContext } from '@northmes/sdk/commands';
+import { sql, type Transaction } from 'kysely';
+import type { z } from 'zod';
+import type { SettingsDatabase } from '../../../core/public-api.ts';
+import {
+  conflict,
+  type DraftScope,
+  type DraftTx,
+  draftScope,
+  lockDraft,
+  readDraft,
+} from '../draft.service.ts';
+import { preparePlacement } from '../placement.ts';
+import { advancePlanRevision } from '../plan-revision.ts';
+import { loadSettings } from '../settings.service.ts';
+
+export type DraftContext = { tx: DraftTx; publish: HandlerContext['publish'] };
+type Input = z.output<typeof replaceDraft.input>;
+function decode(text: string) {
+  try {
+    return draftMoves.parse(JSON.parse(text)).map((move) => ({
+      ...move,
+      jobOrderId: move.jobOrderId.toLowerCase(),
+      equipmentId: move.equipmentId.toLowerCase(),
+    }));
+  } catch {
+    throw new BadRequestException(
+      'Provide one move per job with its version, machine and UTC setup start.',
+    );
+  }
+}
+
+export async function beginEdit(tx: DraftTx, scope: DraftScope) {
+  const { plantId, owner } = scope;
+  const {
+    rows: [draft],
+  } = await sql<{ id: string; version: number }>`insert into planning.draft(scope_id,owner_user_id)
+   values (${plantId},${owner}) on conflict(scope_id,owner_user_id) do update set owner_user_id=excluded.owner_user_id
+   returning id,version`.execute(tx);
+  if (!draft) throw conflict('draft_stale');
+  const { plant, company } = await loadSettings(
+    tx as unknown as Transaction<SettingsDatabase>,
+    scope,
+  );
+  const idle =
+    resolvePlanningSettings(company.overrides, plant.overrides).values.softLockIdleExpiry ?? 900;
+  return { draft, idle };
+}
+
+export async function writeDraft(
+  { tx, publish }: DraftContext,
+  scope: DraftScope,
+  moves: z.output<typeof draftMoves>,
+  previous: Awaited<ReturnType<typeof readDraft>>['changes'] = [],
+) {
+  const { plantId, owner } = scope;
+  const { draft, idle } = await beginEdit(tx, scope);
+  const reserved = new Set<string>();
+  const blocked = new Map(
+    previous
+      // An unchanged move can stay in the draft during a transfer. Only try to
+      // retake a lost reservation when no other planner still holds it.
+      .filter((row) => row.status !== 'OK' && (row.status !== 'LOCK_LOST' || row.heldByOther))
+      .map((row) => [row.jobOrderId, row]),
+  );
+  const retained = new Set(
+    moves
+      .filter((move) => {
+        const row = blocked.get(move.jobOrderId);
+        return (
+          row &&
+          row.baseVersion === move.baseVersion &&
+          row.equipmentId === move.equipmentId &&
+          row.setupStartAt.getTime() === Date.parse(move.setupStartAt)
+        );
+      })
+      .map((move) => move.jobOrderId),
+  );
+  await sql`delete from planning.draft_change where draft_id=${draft.id} and not(job_order_id=any(${[...retained]}::uuid[]))`.execute(
+    tx,
+  );
+  let acquiredLock = false;
+  for (const move of moves) {
+    if (retained.has(move.jobOrderId)) continue;
+    const p = await preparePlacement(tx, plantId, move);
+    if (!reserved.has(p.productionOrderId)) {
+      const acquired = await sql<{
+        taken: boolean;
+        order_version: number;
+      }>`insert into planning.soft_lock as l(scope_id,production_order_id,draft_id,holder_user_id,taken_at,expires_at)
+    values (${plantId},${p.productionOrderId},${draft.id},${owner},statement_timestamp(),statement_timestamp()+${idle}::int * interval '1 second')
+    on conflict(production_order_id) do update set draft_id=excluded.draft_id,holder_user_id=excluded.holder_user_id,
+     id=case when l.expires_at>excluded.taken_at then l.id else excluded.id end,
+     taken_at=case when l.draft_id=excluded.draft_id and l.expires_at>excluded.taken_at then l.taken_at else excluded.taken_at end,expires_at=excluded.expires_at
+     where l.draft_id=excluded.draft_id or l.expires_at<=excluded.taken_at returning taken_at=statement_timestamp() as taken,
+       (select o.version from planning.production_order o where o.id=l.production_order_id) as order_version`.execute(
+        tx,
+      );
+      const lock = acquired.rows[0];
+      if (!lock) throw conflict('order_locked', [move.jobOrderId]);
+      if (lock.taken) {
+        acquiredLock = true;
+        await publish(
+          lockChanged,
+          { id: p.productionOrderId, version: lock.order_version, scopeId: plantId },
+          { held: true },
+        );
+      } else {
+        await publish(
+          lockRenewed,
+          { id: p.productionOrderId, version: lock.order_version, scopeId: plantId },
+          {},
+        );
+      }
+      reserved.add(p.productionOrderId);
+    }
+    await sql`insert into planning.draft_change(scope_id,draft_id,owner_user_id,job_order_id,production_order_id,
+     base_version,equipment_id,setup_start_at,run_start_at,end_at,planned_setup_s,planned_run_s)
+     values(${plantId},${draft.id},${owner},${move.jobOrderId},${p.productionOrderId},${move.baseVersion},
+        ${move.equipmentId},${p.setupStartAt.toISOString()},${p.runStartAt.toISOString()},${p.endAt.toISOString()},${p.rates.plannedSetupS},${p.rates.plannedRunS})`.execute(
+      tx,
+    );
+  }
+  // A transfer can precede the recipient's first move. Only an explicit discard
+  // or removal of the last existing move should release the order.
+  const previousOrders = [...new Set(previous.map((row) => row.productionOrderId))];
+  const released = await sql<{
+    production_order_id: string;
+    order_version: number;
+  }>`delete from planning.soft_lock l where l.draft_id=${draft.id}
+   and (${moves.length === 0} or l.production_order_id=any(${previousOrders}::uuid[]))
+   and not exists (select 1 from planning.draft_change c
+     where c.draft_id=l.draft_id and c.production_order_id=l.production_order_id)
+   returning l.production_order_id,(select o.version from planning.production_order o where o.id=l.production_order_id) as order_version`.execute(
+    tx,
+  );
+  for (const row of released.rows)
+    await publish(
+      lockChanged,
+      { id: row.production_order_id, version: row.order_version, scopeId: plantId },
+      { held: false },
+    );
+  await publish(
+    draftChanged,
+    { id: draft.id, version: draft.version, scopeId: plantId },
+    { plantId },
+  );
+  return acquiredLock || released.rows.length > 0;
+}
+
+export const replaceDraftHandler = {
+  async handle(input: Input, context: DraftContext) {
+    const scope = draftScope();
+    const moves = decode(input.moves);
+    const current = await lockDraft(context.tx, scope, input.version);
+    if (!moves.length && !current.id) return current;
+    const locksChanged = await writeDraft(context, scope, moves, current.changes);
+    const next = await readDraft(context.tx, scope);
+    if (locksChanged) await advancePlanRevision(context.tx, scope.plantId);
+    return next;
+  },
+};

@@ -131,11 +131,21 @@ Most fields work at one plant. Name it by its slug in the `x-northmes-plant` hea
 
 A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, and the queries and mutations on articles, article groups, equipment groups, roles and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
 
+## Private drafts and reservations
+
+Select a plant and query `planningMyDraft { version changes { jobOrderId equipmentId baseVersion setupStartAt status } }`. You need `planning.productionOrder:read` and `planning.jobOrder:lock`. An empty draft starts at version 0.
+
+Send `planningReplaceDraft` the current `version` and `moves`, a JSON string containing the complete array of moves, including those outside the visible range. Each move specifies a unique `jobOrderId`, its `baseVersion`, the target `equipmentId` and a UTC `setupStartAt`. Send `[]` to discard the draft. Reload after a stale version error.
+
+The first move reserves the whole production order. `softLock` on a job shows the holder and expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your moves. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
+
+With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
+
 ## Board changes
 
 Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the board. It requires `planning.productionOrder:read` at the selected plant. The first call returns the current cursor and an empty list. Pass the cursor as `after` on the next call, including after a reconnect. Keep a separate cursor for each plant.
 
-Each call reads up to 100 published plan revisions. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order and changing its deadline request this full refresh. Keep the previous cursor until the refresh succeeds. If the server rejects an unknown cursor, capture a new one and reload the board.
+Each call reads up to 100 published plan revisions and reservation changes. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order and changing its deadline request this full refresh. Keep the previous cursor until the refresh succeeds. If the server rejects an unknown cursor, capture a new one and reload the board.
 
 ## Planning rules
 

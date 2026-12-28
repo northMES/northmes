@@ -99,6 +99,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.equipment:read',
       'core.equipmentGroup:read',
       'core.routing:read',
+      'planning.jobOrder:lock',
       'planning.productionOrder:create',
       'planning.productionOrder:read',
       'planning.productionOrder:release',
@@ -179,6 +180,13 @@ describe('the roles of a company and the permission catalog', () => {
     expect(modules[1]).toEqual({
       moduleId: 'planning',
       resources: [
+        {
+          resource: 'planning.jobOrder',
+          permissions: [
+            { key: 'planning.jobOrder:breakLock', action: 'breakLock', installed: true },
+            { key: 'planning.jobOrder:lock', action: 'lock', installed: true },
+          ],
+        },
         {
           resource: 'planning.productionOrder',
           permissions: [

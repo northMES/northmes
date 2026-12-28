@@ -10,7 +10,8 @@ import type { PlanningDatabase } from '../infrastructure/database.ts';
 export async function advancePlanRevision(
   tx: Transaction<PlanningDatabase>,
   plant: string,
-  publish: HandlerContext['publish'],
+  publish?: HandlerContext['publish'],
+  ids: string[] | null = null,
 ) {
   const { revision } = await tx
     .insertInto('planning.plant_plan_state')
@@ -22,9 +23,11 @@ export async function advancePlanRevision(
     )
     .returning('revision')
     .executeTakeFirstOrThrow();
-  await publish(
-    planRevised,
-    { id: plant, version: Number(revision), scopeId: plant },
-    { changedJobOrderIds: null },
-  );
+  if (publish)
+    await publish(
+      planRevised,
+      { id: plant, version: Number(revision), scopeId: plant },
+      { changedJobOrderIds: ids && ids.length <= 200 ? ids : null },
+    );
+  return revision;
 }
