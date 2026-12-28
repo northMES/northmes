@@ -1651,7 +1651,10 @@ type GanttRow {
   id: ID!
 
   """Jobs in operation sequence, including those without a placement."""
-  jobs: [GanttJob!]!
+  jobs(
+    """Maximum jobs per order. Refuses larger results."""
+    first: Int! = 100
+  ): [GanttJob!]!
 
   """The production order, including its recorded deadline."""
   order: ProductionOrder!
@@ -3124,6 +3127,9 @@ type Query {
     """Machine IDs. Omit for all machines."""
     equipmentIds: [ID!]
 
+    """Maximum jobs in the chunk. Refuses larger results."""
+    first: Int! = 5000
+
     """Inclusive start instant."""
     from: DateTime!
 
@@ -3148,6 +3154,9 @@ type Query {
   Up to 5,000 job summaries for one page of orders at this plant. Needs planning.productionOrder:read.
   """
   planningGanttJobs(
+    """Maximum jobs across all orders. Refuses larger results."""
+    first: Int! = 5000
+
     """One to 100 production order IDs."""
     orderIds: [ID!]!
   ): [GanttJob!]!

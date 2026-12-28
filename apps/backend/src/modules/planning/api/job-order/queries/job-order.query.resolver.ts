@@ -7,6 +7,7 @@ import {
   Float,
   GraphQLISODateTime,
   ID,
+  Int,
   Parent,
   Query,
   ResolveField,
@@ -34,6 +35,12 @@ export class JobOrderQueryResolver {
     @Args('from', { type: () => GraphQLISODateTime, description: 'Inclusive start instant.' })
     from: Date,
     @Args('to', { type: () => GraphQLISODateTime, description: 'Exclusive end instant.' }) to: Date,
+    @Args('first', {
+      type: () => Int,
+      defaultValue: 5000,
+      description: 'Maximum jobs in the chunk. Refuses larger results.',
+    })
+    first: number,
     @Args('equipmentIds', {
       type: () => [ID],
       nullable: true,
@@ -41,7 +48,7 @@ export class JobOrderQueryResolver {
     })
     equipmentIds?: string[] | null,
   ) {
-    return this.jobs.chunk({ from, to, equipmentIds });
+    return this.jobs.chunk({ from, to, equipmentIds, first });
   }
 
   @Query(() => jobOrderList.Connection, {

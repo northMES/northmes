@@ -351,6 +351,17 @@ describe('planningProductionOrders', () => {
     if (!testApp) throw new Error('Missing host');
     await writeOrder(plant, 'A-legacy', articleId, '1');
     const batch = `query($ids:[ID!]!){planningGanttJobs(orderIds:$ids){productionOrderId displayNumber sequence equipmentId}}`;
+    for (const query of [
+      `query($n:Int!){planningGanttJobs(orderIds:["${input.id}"],first:$n){id}}`,
+      `query($n:Int!){planningGanttRows(first:1){edges{node{jobs(first:$n){id}}}}}`,
+      `query($n:Int!){planningBoard(first:$n,from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}}`,
+    ]) {
+      for (const n of [0, 5001]) {
+        expect((await client.send(query, { n })).errors?.[0]?.extensions).toMatchObject({
+          code: 'BAD_USER_INPUT',
+        });
+      }
+    }
     expect(await other.send(batch, { ids: [input.id] })).toMatchObject({
       data: { planningGanttJobs: [] },
     });
@@ -557,6 +568,15 @@ describe('planningProductionOrders', () => {
           { input: { id, expectedVersion: 1 } },
         ),
       ).toMatchObject({ data: { planningReleaseProductionOrder: { status: 'released' } } });
+    const batch = `query($ids:[ID!]!,$n:Int!){planningGanttJobs(orderIds:$ids,first:$n){id}}`;
+    const ids = rows.map(({ id }) => id);
+    expect(await client.send(batch, { ids, n: 2 })).toMatchObject({
+      data: null,
+      errors: [{ extensions: { errorCode: 'planning.board.range_too_large' } }],
+    });
+    expect(await client.send(batch, { ids, n: 3 })).toMatchObject({
+      data: { planningGanttJobs: [{}, {}, {}] },
+    });
     const page = (after?: string) =>
       client.send<{
         planningUnplacedJobOrders: {

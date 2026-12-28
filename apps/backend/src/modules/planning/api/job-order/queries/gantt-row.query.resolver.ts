@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Args, Context, ID, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
+import { Args, Context, ID, Int, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { JobOrderService } from '../../../core/job-order.service.ts';
 import type { ProductionOrderRecord } from '../../../core/production-order.service.ts';
@@ -30,8 +30,14 @@ export class GanttRowQueryResolver {
   planningGanttJobs(
     @Args('orderIds', { type: () => [ID], description: 'One to 100 production order IDs.' })
     ids: string[],
+    @Args('first', {
+      type: () => Int,
+      defaultValue: 5000,
+      description: 'Maximum jobs across all orders. Refuses larger results.',
+    })
+    first: number,
   ) {
-    return this.service.pageJobs(ids);
+    return this.service.pageJobs(ids, first);
   }
 
   @ResolveField(() => ProductionOrder, {
@@ -54,9 +60,18 @@ export class GanttRowQueryResolver {
   @ResolveField(() => [GanttJob], {
     description: 'Jobs in operation sequence, including those without a placement.',
   })
-  jobs(@Parent() row: GanttRow, @Context() context: RequestContext) {
-    return loaderFor(context, 'planning.ganttJobs', (ids: readonly string[]) =>
-      this.service.forOrders(ids),
+  jobs(
+    @Parent() row: GanttRow,
+    @Context() context: RequestContext,
+    @Args('first', {
+      type: () => Int,
+      defaultValue: 100,
+      description: 'Maximum jobs per order. Refuses larger results.',
+    })
+    first: number,
+  ) {
+    return loaderFor(context, `planning.ganttJobs:${first}`, (ids: readonly string[]) =>
+      this.service.forOrders(ids, first),
     ).load(row.id);
   }
 }
