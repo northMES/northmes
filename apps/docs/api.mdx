@@ -62,7 +62,9 @@ For a stock order, send `planningCreateProductionOrder` a client-generated `id`,
 
 An identical retry returns the current order, including any later deadline edits. It does not reset the deadline or advance the plan revision. A different deadline with the same creation ID conflicts.
 
-Creation leaves the order pending release. Send `planningReleaseProductionOrder` its `id` and `expectedVersion` separately so that any installed release validators run. If a validator refuses release, correct the existing order rather than creating another one.
+If creation is unconfirmed, keep the same browser tab open. Cancel the form to refresh the list or reload the tab. The page shows the saved order number if the order exists. Otherwise choose **Retry stock order** and enter the original details. The tab remembers the order ID for this user and plant until confirmation. Closing the tab ends recovery. Check the order list before starting over in another tab.
+
+Creation leaves the order pending release. Send `planningReleaseProductionOrder` its `id` and `expectedVersion` separately so that any installed release validators run. If a validator refuses release, the order stays planned. Check the reason before retrying. You can edit the deadline, but the article and quantity are fixed.
 
 `planningReleaseProductionOrder` copies the current routing, including its operation IDs, versions and rates. It creates one unplaced job per operation. Changing the routing later does not change those copies. A missing active routing returns `planning.production_order.routing_required` and leaves the order planned. Assign the article to the plant and add an operation before trying again.
 
