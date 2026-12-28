@@ -48,6 +48,8 @@ describe('the web operations under the request limits (B4)', () => {
     expect(cost(`query($n:Int){${jobs}}`, { n: 80 })).toBe(80);
     expect(cost(`query($n:Int){${jobs}}`)).toBe(5000);
     expect(cost(`query($n:Int=400){${jobs}}`)).toBe(400);
+    expect(cost(`query($n:Int=400){${jobs}}`, { n: 120 })).toBe(120);
+    expect(cost('{planningGanttRows(first:1,before:"cursor"){edges{node{id}}}}')).toBe(51);
     expect(cost('{planningGanttRows(last:50){edges{node{jobs{id}}}}}')).toBe(1 + 50 * 102);
     const page = cost('{planningGanttRows(first:20){edges{node{id span{endAt}}}}}');
     const batch = cost(`query($n:Int){${jobs}}`, { n: 80 });

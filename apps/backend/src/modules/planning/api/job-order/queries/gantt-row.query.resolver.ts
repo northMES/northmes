@@ -19,8 +19,14 @@ export class GanttRowQueryResolver {
     description:
       'Order rows at this plant, including undated and unplaced orders. Needs planning.productionOrder:read.',
   })
-  planningGanttRows(@Args({ type: () => ganttRowList.Args }) args: GanttRowArgs) {
-    return this.service.rows(args);
+  async planningGanttRows(@Args({ type: () => ganttRowList.Args }) args: GanttRowArgs) {
+    const page = await this.service.rows(args);
+    // Aliased pages have independent job limits even if their loads run in the same tick.
+    const pageKey = page.edges.map(({ node }) => node.id).join(',');
+    return {
+      ...page,
+      edges: page.edges.map((edge) => ({ ...edge, node: { ...edge.node, pageKey } })),
+    };
   }
 
   @Query(() => [GanttJob], {
@@ -61,7 +67,7 @@ export class GanttRowQueryResolver {
     description: 'Jobs in operation sequence, including those without a placement.',
   })
   jobs(
-    @Parent() row: GanttRow,
+    @Parent() row: GanttRow & { pageKey: string },
     @Context() context: RequestContext,
     @Args('first', {
       type: () => Int,
@@ -70,8 +76,10 @@ export class GanttRowQueryResolver {
     })
     first: number,
   ) {
-    return loaderFor(context, `planning.ganttJobs:${first}`, (ids: readonly string[]) =>
-      this.service.forOrders(ids, first),
+    return loaderFor(
+      context,
+      `planning.ganttJobs:${first}:${row.pageKey}`,
+      (ids: readonly string[]) => this.service.forOrders(ids, first),
     ).load(row.id);
   }
 }

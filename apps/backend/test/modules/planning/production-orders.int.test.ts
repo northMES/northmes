@@ -365,7 +365,12 @@ describe('planningProductionOrders', () => {
     expect(await other.send(batch, { ids: [input.id] })).toMatchObject({
       data: { planningGanttJobs: [] },
     });
-    expect(await client.send(batch, { ids: [input.id, input.id, randomUUID()] })).toMatchObject({
+    expect(await client.send(batch, { ids: [input.id.toUpperCase()] })).toMatchObject({
+      data: { planningGanttJobs: [{ productionOrderId: input.id }] },
+    });
+    expect(
+      await client.send(batch, { ids: [input.id, input.id.toUpperCase(), randomUUID()] }),
+    ).toMatchObject({
       data: {
         planningGanttJobs: [
           {
@@ -598,6 +603,30 @@ describe('planningProductionOrders', () => {
         .map(({ node }) => node.displayNumber)
         .sort(),
     ).toEqual(['A.10', 'B.10', 'C.10']);
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity)
+        select scope_id,production_order_operation_id,1 from planning.job_order
+        cross join generate_series(1,2500) where scope_id=$1`,
+        [plant],
+      ),
+    );
+    const aliased = await client.send<{
+      a: { edges: { node: { jobs: unknown[] } }[] };
+      b: { edges: { node: { jobs: unknown[] } }[] };
+    }>(`{
+      a: planningGanttRows(first:1){edges{node{jobs(first:2501){id}}}}
+      b: planningGanttRows(last:1){edges{node{jobs(first:2501){id}}}}
+    }`);
+    expect(aliased.errors).toBeUndefined();
+    expect(aliased.data?.a.edges[0]?.node.jobs).toHaveLength(2501);
+    expect(aliased.data?.b.edges[0]?.node.jobs).toHaveLength(2501);
+    expect(
+      await client.send('{planningGanttRows(first:1){edges{node{jobs(first:2500){id}}}}}'),
+    ).toMatchObject({
+      data: null,
+      errors: [{ extensions: { errorCode: 'planning.board.range_too_large' } }],
+    });
   });
 
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {

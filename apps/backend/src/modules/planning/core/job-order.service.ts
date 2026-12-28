@@ -119,7 +119,8 @@ export class JobOrderService {
   async pageJobs(ids: readonly string[], first: number) {
     const parsed = z.array(z.uuid()).min(1).max(100).safeParse(ids);
     if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
-    return (await this.forOrders([...new Set(parsed.data)], first, true)).flat();
+    const orders = new Set(parsed.data.map((id) => id.toLowerCase()));
+    return (await this.forOrders([...orders], first, true)).flat();
   }
 
   async forOrders(ids: readonly string[], first: number, shared = false) {
