@@ -7,7 +7,8 @@ import { JobOrderService } from '../../../core/job-order.service.ts';
 import type { ProductionOrderRecord } from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
 import { GanttJob } from '../types/gantt-job.type.ts';
-import { GanttRow, GanttSpan } from '../types/gantt-row.type.ts';
+import { GanttRow } from '../types/gantt-row.type.ts';
+import { GanttSpan } from '../types/gantt-span.type.ts';
 import { type GanttRowArgs, ganttRowList } from './gantt-row.list.ts';
 
 @Resolver(() => GanttRow)

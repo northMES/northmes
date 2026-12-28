@@ -3,7 +3,7 @@
 import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
-import type { Transaction } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { readIn, requestScope } from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
@@ -169,7 +169,9 @@ export class JobOrderService {
     if (equipmentIds?.length === 0) return [];
     return readIn(scope, () =>
       this.db.transaction(async (tx) => {
-        let jobs = jobsAt(tx, plant).where('setup_start_at', '<', to).where('end_at', '>', from);
+        let jobs = jobsAt(tx, plant)
+          .where('setup_start_at', '<', sql<Date>`${to.toISOString()}::timestamptz`)
+          .where('end_at', '>', sql<Date>`${from.toISOString()}::timestamptz`);
         if (equipmentIds) jobs = jobs.where('equipment_id', 'in', equipmentIds);
         const rows = await jobs
           .orderBy('setup_start_at')
