@@ -105,6 +105,12 @@ Most fields work at one plant. Name it by its slug in the `x-northmes-plant` hea
 
 A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, and the queries and mutations on articles, article groups, equipment groups, roles and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
 
+## Board changes
+
+Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the board. It requires `planning.productionOrder:read` at the selected plant. The first call returns the current cursor and an empty list. Pass the cursor as `after` on the next call, including after a reconnect. Keep a separate cursor for each plant.
+
+Each call reads up to 100 published plan revisions. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order and changing its deadline request this full refresh. Keep the previous cursor until the refresh succeeds. If the server rejects an unknown cursor, capture a new one and reload the board.
+
 ## Planning rules
 
 Send the plant header even when editing company rules. `planningSettings` needs `planning.settings:manage` at the plant. Each rule has a `key`, an effective `value` as text, its `source` (`plant`, `company` or `default`) and the `companyValue` before plant overrides. Both value and source are null when no scope sets a rule without a default, such as `frozenHours`.

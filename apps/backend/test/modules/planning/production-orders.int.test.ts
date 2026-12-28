@@ -266,6 +266,16 @@ describe('planningProductionOrders', () => {
       tx.query('select revision from planning.plant_plan_state'),
     );
     expect(revision.rows).toEqual([{ revision: '3' }]);
+    const revisions = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(`select entity_version, data from core.event
+        where event = 'planning.plan.revised' and entity_id = scope_id order by entity_version`),
+    );
+    expect(revisions.rows).toEqual(
+      ['1', '2', '3'].map((version) => ({
+        entity_version: version,
+        data: { changedJobOrderIds: null },
+      })),
+    );
   });
 
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {

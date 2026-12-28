@@ -73,6 +73,7 @@ Each entry point, the conduit it sits on and the credential it accepts. A surfac
 | `planningDeadlineRule` | built | C1 | `planning.productionOrder:read` at the request plant. Only the effective deadline rule and its source are visible. Other settings and overridden company values require `planning.settings:manage`. |
 | Web app: the shell and its static files | built | C1 | none to load; a strict CSP |
 | GraphQL over HTTP, `/graphql` | built | C1 | a five-minute EdDSA JWT as a bearer token (ADR 0070) |
+| Planning board change reads | built | C1 | Each request checks `planning.productionOrder:read`. Plant-scoped cursor lookup and row-level security prevent reading another plant's changes. Responses contain job IDs or a reload signal and hide global event positions. |
 | Routing register and exact article lookup | built | C1 | `core.routing:read` and `core.article:read` protect article names and operation counts. Row-level security and the active article assignment filter apply before paging and counting, including lookup by code. |
 | Machine assignments by routing | built | C1 | `core.routing:read` and `core.equipment:read` protect machine names and rates. The assigned article filter, plant scope and active machine view exclude sibling plants and archived machines. |
 | `planningCreateProductionOrder` | built | C1 | The server checks create and read permissions at the request plant and requires an assigned article with a routing. The plant revision lock serializes number reservations. Release validators still run through the separate release command. |
