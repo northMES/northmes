@@ -27,6 +27,7 @@ describe('devPlan', () => {
       'apps/backend/tsconfig.build.json',
       'modules/core/contracts/tsconfig.build.json',
       'modules/planning/contracts/tsconfig.build.json',
+      'modules/planning/domain/tsconfig.build.json',
       'packages/contracts/tsconfig.build.json',
       'packages/sdk/tsconfig.build.json',
     ]);
