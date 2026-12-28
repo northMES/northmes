@@ -125,6 +125,12 @@ export function useGanttRows({
     load(request.page)
       .then((answer) => {
         if (cancelled) return;
+        const cursor = answer.pageInfo.endCursor;
+        if (
+          answer.pageInfo.hasNextPage &&
+          (!cursor || ('first' in request.page && cursor === request.page.after))
+        )
+          throw new Error('The order page did not advance.');
         setState((current) => {
           if (current.load !== load || current.request !== request) return current;
           const more = answer.pageInfo.hasNextPage;
@@ -133,7 +139,6 @@ export function useGanttRows({
           const orders =
             request.kind === 'first' ? answer.orders : [...previous.orders, ...answer.orders];
           const frame = request.kind === 'first' ? answer.frame : (previous.frame ?? answer.frame);
-          const cursor = answer.pageInfo.endCursor;
           if (more && orders.length < current.orders.length) {
             const loading = { ...current, replacement: { frame, orders }, endCursor: cursor };
             return { ...loading, request: nextRequest(loading) };

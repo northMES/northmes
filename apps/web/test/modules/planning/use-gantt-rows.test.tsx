@@ -51,6 +51,23 @@ async function pagedRows(count: number, fail: (after: string | undefined) => Err
 }
 
 describe('ADR0089 useGanttRows (the row list by page)', () => {
+  it('stops at a repeated page cursor and retries from the last good page', async () => {
+    const source = await pagedRows(250, () => undefined);
+    let repeat = true;
+    const load: LoadRows = async (page) => {
+      const answer = await source.load(page);
+      if (!repeat || !('after' in page) || page.after !== '99') return answer;
+      repeat = false;
+      return { ...answer, pageInfo: { ...answer.pageInfo, endCursor: page.after } };
+    };
+    const { result } = renderHook(() => useGanttRows({ load, all: true }));
+    await waitFor(() => expect(result.current.next).toBe('failed'));
+    expect(result.current.orders).toHaveLength(100);
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.next).toBe('done'));
+    expect(result.current.orders).toHaveLength(250);
+    expect(source.pages).toEqual([undefined, '99', '99', '199']);
+  });
   it('keeps the previous rows through a failed second page of a refresh and retries that page', async () => {
     const first = await pagedRows(250, () => undefined);
     let fail = true;
