@@ -23,7 +23,7 @@ import type { TimeScale } from '../../timeline/time-scale.ts';
  * now (ADR 0089, Time before now). `PAST` refuses the move itself and does not join judgeMove, so
  * Save lists a start that passed in the draft as a conflict instead.
  */
-export type GanttMoveRefusal = MoveRefusal | 'PAST';
+export type GanttMoveRefusal = MoveRefusal | 'PAST' | 'UNAVAILABLE';
 
 export interface MoveState {
   readonly jobOrderId: string;
@@ -109,6 +109,7 @@ export function refusalMessage(displayNumber: string, refused: GanttMoveRefusal)
     LOCKED: 'held by another planner',
     NOT_ALLOWED: 'the machine is not allowed for its operation',
     PAST: 'it would start before now',
+    UNAVAILABLE: 'no working time was found in the checked range',
   }[refused];
   return `Cannot move ${displayNumber}: ${why}.`;
 }
@@ -247,7 +248,7 @@ export function previewOf(
           ghosts: new Map(),
           count: 0,
           conflicts: result.conflicts,
-          ...(result.refused !== undefined && { refused: result.refused }),
+          refused: result.refused ?? 'UNAVAILABLE',
         };
   }
   return {

@@ -52,7 +52,7 @@ function overlapsOf(
   preview: MovePreview | undefined,
   equipment: string,
 ): string {
-  if (preview === undefined) return 'none';
+  if (preview === undefined || preview.refused === 'UNAVAILABLE') return 'unknown';
   const { setupStartMs, endMs } = preview.span;
   const timeZone = snapshot.plant.timeZone;
   const names = snapshot.productionOrders.flatMap((order) =>
@@ -130,10 +130,17 @@ function MoveForm({
   const past =
     parsed !== undefined &&
     (chosen?.refused === 'PAST' || (placement === undefined && parsed < snapshot.nowMs));
-  const showError = submits > 0 && (parsed === undefined || past);
-  const fieldError = past
-    ? `${refusalMessage(row.jobOrder.displayNumber, 'PAST')} Enter a start at or after ${formatPlantDateTime(firstMinuteFrom(snapshot.nowMs), timeZone)}.`
-    : 'Enter a date and time like 2026-11-03 11:30.';
+  const refusal = chosen === undefined ? 'UNAVAILABLE' : chosen.refused;
+  const startError = () => {
+    if (parsed === undefined) return 'Enter a date and time like 2026-11-03 11:30.';
+    if (past)
+      return `${refusalMessage(row.jobOrder.displayNumber, 'PAST')} Enter a start at or after ${formatPlantDateTime(firstMinuteFrom(snapshot.nowMs), timeZone)}.`;
+    if (refusal === undefined) return undefined;
+    const message = refusalMessage(row.jobOrder.displayNumber, refusal);
+    return refusal === 'UNAVAILABLE' ? `${message} Try another start or machine.` : message;
+  };
+  const fieldError = startError();
+  const showError = submits > 0 && fieldError !== undefined;
   const stepText = formatDuration(stepMs / 1000);
   // A step moves the start one snap from the snapped start the preview shows and writes the
   // snapped start. Backwards, the forward snap of the calendar can land on the same instant again,
@@ -174,7 +181,7 @@ function MoveForm({
         onSubmit={(event) => {
           event.preventDefault();
           setSubmits((count) => count + 1);
-          if (parsed !== undefined && !past) onMove(equipment, parsed);
+          if (parsed !== undefined && fieldError === undefined) onMove(equipment, parsed);
         }}
       >
         <ErrorSummary
@@ -236,7 +243,7 @@ function MoveForm({
                       </th>
                       <td id={`${rowId}-ends`} className="px-2 py-1.5 font-mono text-xs">
                         <span className="sr-only">Ends </span>
-                        {preview === undefined
+                        {preview === undefined || preview.refused === 'UNAVAILABLE'
                           ? 'unknown'
                           : formatPlantDateTime(preview.span.endMs, timeZone)}
                       </td>
