@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { sql } from 'kysely';
+import { z } from 'zod';
 import { readIn, requestScope } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 
@@ -67,6 +68,24 @@ export class ProductionOrderService {
     );
     const byId = new Map(orders.map((order) => [order.id, order]));
     return ids.map((id) => byId.get(id) ?? null);
+  }
+
+  async one(id: string): Promise<ProductionOrderRecord | null> {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant || !z.uuid().safeParse(id).success)
+      throw new BadRequestException('Choose a plant and a valid production order.');
+    const order = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.production_order')
+          .select(recordColumns)
+          .where('scope_id', '=', plant)
+          .where('id', '=', id)
+          .executeTakeFirst(),
+      ),
+    );
+    return order ?? null;
   }
 
   /**

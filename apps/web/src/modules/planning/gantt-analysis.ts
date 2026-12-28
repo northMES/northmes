@@ -55,7 +55,7 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
   let fromMs = Math.min(range.fromMs, base.nowMs);
   let toMs = Math.max(range.toMs, base.fenceMs);
   for (const order of base.productionOrders) {
-    toMs = Math.max(toMs, order.deadlineMs);
+    if (order.deadlineMs !== undefined) toMs = Math.max(toMs, order.deadlineMs);
     for (const row of order.jobOrders) {
       if (row.placement === undefined) continue;
       fromMs = Math.min(fromMs, row.placement.setupStartMs);
@@ -279,8 +279,9 @@ export function analyzeGantt(base: GanttSnapshotBase, range: AnalysisRange): Gan
     const float = floatOf(order, context);
     const chain = criticalChain(order, context);
     orders[order.id] = {
-      late: float.late,
-      slackElapsedS: float.slackElapsedS,
+      ...(float.slackElapsedS === undefined
+        ? { late: false as const, slackElapsedS: undefined }
+        : { late: float.late, slackElapsedS: float.slackElapsedS }),
       ...(float.lateByWorking !== undefined && { lateByWorking: float.lateByWorking }),
       ...(float.plannedStartMs !== undefined && { plannedStartMs: float.plannedStartMs }),
       ...(float.plannedEndMs !== undefined && { plannedEndMs: float.plannedEndMs }),

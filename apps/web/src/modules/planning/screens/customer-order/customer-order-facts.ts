@@ -64,5 +64,9 @@ export function supplyCandidates(
       return { order, free: order.quantity - used, stock: used === 0 };
     })
     .filter((candidate) => candidate.free > 0)
-    .sort((a, b) => a.order.deadlineMs - b.order.deadlineMs);
+    .sort((a, b) =>
+      a.order.deadlineMs === b.order.deadlineMs
+        ? 0
+        : (a.order.deadlineMs ?? Infinity) - (b.order.deadlineMs ?? Infinity),
+    );
 }

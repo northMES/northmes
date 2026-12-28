@@ -12,6 +12,8 @@ import {
 } from '../../../../ui/primitives/table.tsx';
 import { ScrollTable } from '../../components/scroll-table/index.ts';
 import type { MeasuredOperation, PlantRoutings } from '../../routings-data.ts';
+import { useViewer } from '../../use-viewer.ts';
+import { AssignMachineDialog } from './assign-machine-dialog.tsx';
 
 const units = {
   SECOND: 's',
@@ -48,7 +50,16 @@ function values(operation: MeasuredOperation) {
   };
 }
 
-export function RoutingDetails({ operations, machines }: NonNullable<PlantRoutings['detail']>) {
+export function RoutingDetails({
+  operations,
+  machines,
+  refresh,
+}: NonNullable<PlantRoutings['detail']> & { refresh: () => Promise<void> }) {
+  const viewer = useViewer();
+  const canAssign =
+    viewer.can('core.routing:assignEquipment') &&
+    viewer.can('core.routing:read') &&
+    viewer.can('core.equipment:read');
   if (!operations.length) return <p>No operations are available for this routing.</p>;
   const grouped =
     machines === 'forbidden' ? undefined : Map.groupBy(machines, (m) => m.routingOperationId);
@@ -128,6 +139,13 @@ export function RoutingDetails({ operations, machines }: NonNullable<PlantRoutin
                   </ScrollTable>
                 </>
               ))}
+            {grouped && canAssign && (
+              <AssignMachineDialog
+                operation={operation}
+                assigned={allowed ?? []}
+                refresh={refresh}
+              />
+            )}
           </PageSection>
         );
       })}

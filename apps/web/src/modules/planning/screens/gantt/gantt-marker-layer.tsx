@@ -47,6 +47,7 @@ export function rowMarkers(
     }
   } else if (row.kind === 'order') {
     const { order } = row;
+    if (order.deadlineMs === undefined) return markers;
     const analysis: OrderAnalysis | undefined = row.analysis;
     markers.push({
       kind: 'deadline',

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { HttpStatus } from '@nestjs/common';
 import type { releaseProductionOrder } from '@northmes/planning-contracts';
+import type { HandlerContext } from '@northmes/sdk/commands';
 import { DomainError } from '@northmes/sdk/errors';
 import type { Selectable, Transaction } from 'kysely';
 import type { z } from 'zod';
@@ -16,6 +17,7 @@ import { releasePayload } from './release-payload.ts';
  * command, here with planning's table types, and the order it loaded and locked.
  */
 interface ReleaseContext {
+  publish: HandlerContext['publish'];
   readonly tx: Transaction<PlanningDatabase>;
   readonly target: Selectable<ProductionOrderTable>;
 }
@@ -53,7 +55,7 @@ export const releaseProductionOrderHandler = {
   },
   async handle(
     { id }: z.output<typeof releaseProductionOrder.input>,
-    { tx, target: order }: ReleaseContext,
+    { tx, target: order, publish }: ReleaseContext,
   ): Promise<ProductionOrderRecord> {
     if (order.status !== 'planned') {
       throw new DomainError({
@@ -63,7 +65,7 @@ export const releaseProductionOrderHandler = {
       });
     }
     const plant = order.scope_id;
-    await advancePlanRevision(tx, plant);
+    await advancePlanRevision(tx, plant, publish);
     const routing = await routingForRelease(tx, plant, order.article_id);
     if (!routing.length)
       throw new DomainError({

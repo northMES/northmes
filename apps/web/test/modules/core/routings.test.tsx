@@ -68,6 +68,26 @@ describe('#68 persisted plant routings', () => {
   };
   const equipment = { query: CoreRoutingEquipment, variables: { articleId } };
   const board = coreLinks.routings.routing({ plant, articleNumber: 'BOARD' }).href;
+  it.each([true, false])('#68 checks plant assignment permission, granted: %s', async (granted) => {
+    renderCoreAt(
+      board,
+      [
+        register,
+        operations,
+        { request: equipment, result: { data: { coreRoutingEquipment: { edges: [], pageInfo } } } },
+        viewerQuery([
+          'core.routing:read',
+          'core.equipment:read',
+          ...(granted ? ['core.routing:assignEquipment'] : []),
+        ]),
+      ],
+      { routingsSource: null },
+    );
+    await screen.findByText('No active machines assigned at this plant.');
+    const action = { name: 'Assign machine to operation 10' };
+    if (granted) await screen.findByRole('button', action);
+    else expect(screen.queryByRole('button', action)).toBeNull();
+  });
   it('#68 keeps the G1 register and its routing links in explicit preview mode', async () => {
     renderCoreAt(withSearch(routings, { preview: 'g1' }), [], { routingsSource: null });
     const link = await screen.findByRole('link', { name: '20-1001' });

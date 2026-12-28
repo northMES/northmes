@@ -445,7 +445,9 @@ export function RoutingScreen() {
         )
       }
     >
-      {snapshot?.persisted && row && snapshot.detail && <RoutingDetails {...snapshot.detail} />}
+      {snapshot?.persisted && row && snapshot.detail && (
+        <RoutingDetails {...snapshot.detail} refresh={retry} />
+      )}
       {snapshot !== undefined && !snapshot.persisted && routing !== undefined && (
         <>
           <p className="text-sm text-muted-foreground">

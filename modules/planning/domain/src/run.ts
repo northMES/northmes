@@ -81,7 +81,7 @@ export interface Run {
  * article), an order without a placed row, or an order with a fixed row (ADR 0083, working
  * default: a started, held or hard-locked order joins no run).
  */
-export type RunRefusal = 'ONE_ORDER' | 'DIFFERENT_ARTICLES' | 'UNPLACED' | 'FIXED';
+export type RunRefusal = 'ONE_ORDER' | 'DIFFERENT_ARTICLES' | 'UNPLACED' | 'FIXED' | 'NO_DEADLINE';
 
 export interface RunResult {
   readonly run?: Run;
@@ -120,7 +120,7 @@ function firstPlacedStart(order: PlanOrder): number | undefined {
 
 /** The autoplan order of orders (plan 18): deadline, priority with null last, number, id. */
 function compareAutoplan(a: PlanOrder, b: PlanOrder): number {
-  if (a.deadlineMs !== b.deadlineMs) return a.deadlineMs - b.deadlineMs;
+  if (a.deadlineMs !== b.deadlineMs) return (a.deadlineMs ?? Infinity) - (b.deadlineMs ?? Infinity);
   if (a.priority !== b.priority) {
     if (a.priority === null) return 1;
     if (b.priority === null) return -1;
@@ -256,8 +256,12 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
     if (fixed !== undefined) return refusal(ranked, 'FIXED', fixed.displayNumber);
   }
 
-  const deadlineMs = Math.min(...ranked.map((order) => order.deadlineMs));
-  const early: EarlyOrder[] = ranked
+  const dated = ranked.filter(
+    (order): order is PlanOrder & { deadlineMs: number } => order.deadlineMs !== undefined,
+  );
+  if (dated.length === 0) return refusal(ranked, 'NO_DEADLINE');
+  const deadlineMs = Math.min(...dated.map((order) => order.deadlineMs));
+  const early: EarlyOrder[] = dated
     .filter((order) => order.deadlineMs > deadlineMs)
     .map((order) => ({
       orderId: order.id,

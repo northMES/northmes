@@ -37,7 +37,7 @@ export function JobOrderLateFacts({
   readonly snapshot: GanttSnapshot;
   readonly orderNumber: string;
   readonly deadlineMs: number;
-  readonly analysis: OrderAnalysis;
+  readonly analysis: OrderAnalysis & { readonly slackElapsedS: number };
 }) {
   const { timeZone } = snapshot.plant;
   const machineName = (code: string) =>

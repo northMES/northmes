@@ -44,6 +44,8 @@ Send-ahead quantities use the article's stock unit. An edit or import that chang
 
 ## Machines for an operation
 
+Open **Routings**, select the article and choose **Assign machine** under the operation. Select an active machine at this plant. If the operation has no active default, you can make this machine the default. The machine inherits the operation rates. You can assign it after release, before placing the job.
+
 `coreOperationEquipment(routingOperationId: ID!)` lists active machines at the current plant in machine code order. It needs `core.routing:read` and `core.equipment:read`. A null rate means the machine inherits that value from the operation.
 
 `coreRoutingEquipment(articleId: ID!)` pages through the same assignments for all operations of one routing with the same permissions. Match `routingOperationId` to the operation's `id`. Both lists return `machineCode` and `machineName` for active machines.
@@ -60,7 +62,11 @@ For a stock order, send `planningCreateProductionOrder` a client-generated `id`,
 
 An identical retry returns the current order, including any later deadline edits. It does not reset the deadline or advance the plan revision. A different deadline with the same creation ID conflicts.
 
-Creation leaves the order pending release. Send `planningReleaseProductionOrder` its `id` and `expectedVersion` separately so that any installed release validators run. If a validator refuses release, correct the existing order rather than creating another one.
+If creation is unconfirmed, keep the same browser tab open. Cancel the form to refresh the list or reload the tab. The page shows the saved order number if the order exists. Otherwise choose **Retry stock order** and enter the original details. The tab remembers the order ID for this user and plant until confirmation. Closing the tab ends recovery. Check the order list before starting over in another tab.
+
+Creation leaves the order pending release. Send `planningReleaseProductionOrder` its `id` and `expectedVersion` separately so that any installed release validators run. If a validator refuses release, the order stays planned. Check the reason before retrying. You can edit the deadline, but the article and quantity are fixed.
+
+Select an order number in **Release orders** to see its saved deadline and released jobs. The cycle entry comes from the operation copied at release. `planningProductionOrder(id: ID!)` needs `planning.productionOrder:read` and returns null for an unknown order or one outside the current plant. Read the article with `core.article:read`.
 
 `planningReleaseProductionOrder` copies the current routing, including its operation IDs, versions and rates. It creates one unplaced job per operation. Changing the routing later does not change those copies. A missing active routing returns `planning.production_order.routing_required` and leaves the order planned. Assign the article to the plant and add an operation before trying again.
 
@@ -112,6 +118,12 @@ A request carries a short-lived JWT of the signed-in person as a bearer token. T
 Most fields work at one plant. Name it by its slug in the `x-northmes-plant` header. The user must be able to open the plant, else the request fails with `FORBIDDEN` and `core.plant_forbidden`, and no field runs.
 
 A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, and the queries and mutations on articles, article groups, equipment groups, roles and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
+
+## Board changes
+
+Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the board. It requires `planning.productionOrder:read` at the selected plant. The first call returns the current cursor and an empty list. Pass the cursor as `after` on the next call, including after a reconnect. Keep a separate cursor for each plant.
+
+Each call reads up to 100 published plan revisions. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order and changing its deadline request this full refresh. Keep the previous cursor until the refresh succeeds. If the server rejects an unknown cursor, capture a new one and reload the board.
 
 ## Planning rules
 

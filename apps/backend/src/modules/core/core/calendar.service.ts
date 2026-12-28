@@ -30,7 +30,11 @@ export interface CalendarRecord {
 }
 
 /** Read the complete pattern in one statement so an edit cannot split the snapshot. */
-export async function readCalendars(tx: Transaction<CoreDatabase>, versionId?: string) {
+export async function readCalendars(
+  tx: Transaction<CoreDatabase>,
+  versionId?: string,
+  machine?: { scope_id: string; calendar_id: string | null },
+) {
   let query = tx
     .selectFrom('core.calendar as c')
     .innerJoin('core.plant as p', 'p.id', 'c.scope_id')
@@ -67,6 +71,12 @@ export async function readCalendars(tx: Transaction<CoreDatabase>, versionId?: s
     .orderBy('s.position')
     .orderBy('b.position');
   if (versionId) query = query.where('v.id', '=', versionId);
+  if (machine) {
+    query = query.where('c.scope_id', '=', machine.scope_id);
+    query = machine.calendar_id
+      ? query.where('c.id', '=', machine.calendar_id)
+      : query.where('c.is_default', '=', true);
+  }
   const calendars = new Map<string, CalendarRecord>();
   const versions = new Map<string, CalendarVersionRecord>();
   const shifts = new Map<string, CalendarShift>();
@@ -125,6 +135,26 @@ export async function readCalendars(tx: Transaction<CoreDatabase>, versionId?: s
   }
   for (const version of versions.values()) version.weeksJson = JSON.stringify(version.weeks);
   return [...calendars.values()];
+}
+
+/** A machine without its own pattern inherits its plant's default calendar. */
+export async function calendarForPlanning<DB>(
+  transaction: Transaction<DB>,
+  plantId: string,
+  equipmentId: string,
+) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  const machine = await tx
+    .selectFrom('core.equipment')
+    .select(['scope_id', 'company_id', 'calendar_id', sql<Date>`core.clock_now()`.as('now')])
+    .where('id', '=', equipmentId)
+    .where('scope_id', '=', plantId)
+    .where('archived_at', 'is', null)
+    .where('is_plannable', '=', true)
+    .executeTakeFirst();
+  if (!machine) return;
+  const [calendar] = await readCalendars(tx, undefined, machine);
+  return { calendar, companyId: machine.company_id, now: machine.now };
 }
 
 @Injectable()

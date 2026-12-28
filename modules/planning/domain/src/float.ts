@@ -61,7 +61,7 @@ export interface FloatResult {
   readonly rows: Readonly<Record<string, RowFloat>>;
   readonly late: boolean;
   /** Elapsed seconds from the planned end to the deadline, negative when late (plan 18, Slack). */
-  readonly slackElapsedS: number;
+  readonly slackElapsedS: number | undefined;
   readonly plannedStartMs?: number;
   readonly plannedEndMs?: number;
   /** When late, the working time on the last row's machine that the order is late by. */
@@ -213,6 +213,15 @@ export function floatOf(order: PlanOrder, context: PlanContext): FloatResult {
       : Math.min(...placed.map((row) => row.placement?.setupStartMs ?? 0));
   const plannedEndMs =
     placed.length === 0 ? undefined : Math.max(...placed.map((row) => row.placement?.endMs ?? 0));
+  if (order.deadlineMs === undefined) {
+    return {
+      rows,
+      late: false,
+      slackElapsedS: undefined,
+      ...(plannedStartMs !== undefined && { plannedStartMs }),
+      ...(plannedEndMs !== undefined && { plannedEndMs }),
+    };
+  }
   const slackElapsedS = plannedEndMs === undefined ? 0 : (order.deadlineMs - plannedEndMs) / 1000;
   const late = slackElapsedS < 0;
 

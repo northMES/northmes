@@ -47,6 +47,15 @@ function rowOf(result: RunResult, displayNumber: string) {
 describe('combineIntoRun (ADR 0083, plan 18 Runs)', () => {
   const combined = combineIntoRun([orderOf('1005'), orderOf('1001')], context);
 
+  it('uses the earliest known deadline and cannot date a run with none', () => {
+    const { deadlineMs: _first, ...first } = orderOf('1001');
+    const { deadlineMs: _second, ...second } = orderOf('1005');
+    const mixed = combineIntoRun([first, orderOf('1005')], context);
+    expect(mixed.run?.deadlineMs).toBe(Date.UTC(2026, 10, 13, 14));
+    expect(mixed.run?.early).toEqual([]);
+    expect(combineIntoRun([first, second], context).refused).toBe('NO_DEADLINE');
+  });
+
   it('GT10 ranks 1001 first, takes its deadline and flags 1005 early by 7 days', () => {
     expect(combined.refused).toBeUndefined();
     expect(combined.run).toEqual({
@@ -319,7 +328,9 @@ describe('combineIntoRun (ADR 0083, plan 18 Runs)', () => {
         expect(result.refused).toBeUndefined();
         const run = result.run;
         if (run === undefined) throw new Error('no run');
-        expect(run.deadlineMs).toBe(Math.min(...members.map((order) => order.deadlineMs)));
+        expect(run.deadlineMs).toBe(
+          Math.min(...members.flatMap((order) => order.deadlineMs ?? [])),
+        );
         const first = result.orders[0];
         expect(first).toEqual(members.find((order) => order.id === first?.id));
         const after = {

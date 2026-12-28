@@ -157,8 +157,8 @@ const coreFields: readonly CoreField[] = [
     id: 'orderDeadline',
     label: 'Order deadline',
     description: 'The deadline of the production order',
-    value: ({ order }, snapshot) => at(order.deadlineMs, snapshot),
-    block: ({ order }, snapshot) => `due ${at(order.deadlineMs, snapshot)}`,
+    value: ({ order }, snapshot) => at(order.deadlineMs, snapshot) ?? 'Unknown',
+    block: ({ order }, snapshot) => `due ${at(order.deadlineMs, snapshot) ?? 'unknown'}`,
   },
   {
     id: 'lateBy',
@@ -166,6 +166,7 @@ const coreFields: readonly CoreField[] = [
     description: 'How late the order ends, in elapsed time',
     value: ({ order }, snapshot) => {
       const analysis = snapshot.analysis.orders[order.id];
+      if (order.deadlineMs === undefined) return 'Unknown';
       if (analysis === undefined) return undefined;
       return analysis.late ? formatDuration(-analysis.slackElapsedS) : 'Not late';
     },

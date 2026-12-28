@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { MockLink } from '@apollo/client/testing';
 import { MockedProvider } from '@apollo/client/testing/react';
+import { ShellProvider } from '@northmes/web-sdk';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -46,6 +47,8 @@ function boardQuery(...orders: ReturnType<typeof order>[]): MockLink.MockedRespo
     result: {
       data: {
         coreViewer: {
+          userId: 'planner',
+          plants: [{ plantId: 'plant' }],
           __typename: 'Viewer',
           plantPermissions: ['planning.productionOrder:release'],
         },
@@ -75,7 +78,9 @@ function releaseOf(id: string, result: MockLink.MockedResponse['result']): MockL
 function renderBoard(mocks: MockLink.MockedResponse[]) {
   render(
     <MockedProvider mocks={mocks}>
-      <ReleaseOrdersScreen />
+      <ShellProvider value={{ plant: 'pyr' }}>
+        <ReleaseOrdersScreen />
+      </ShellProvider>
     </MockedProvider>,
   );
 }
@@ -101,9 +106,44 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it.each([
+    ['other', 'plant'],
+    ['planner', 'other'],
+  ])('isolates pending creation from viewer %s at plant %s', async (userId, plantId) => {
+    const key = 'northmes.stock-order:planner:plant';
+    const id = crypto.randomUUID();
+    sessionStorage.setItem(key, id);
+    try {
+      renderBoard([
+        {
+          request: { query: PlanningBoard },
+          result: {
+            data: {
+              coreViewer: {
+                userId,
+                plants: [{ plantId }],
+                plantPermissions: [
+                  'core.article:read',
+                  'core.routing:read',
+                  'planning.productionOrder:create',
+                ],
+              },
+              planningProductionOrders: [{ ...order('PO-42', '1', 'planned', bracket), id }],
+            },
+          },
+        },
+      ]);
+      await screen.findByRole('button', { name: 'New stock order' });
+      expect(sessionStorage.getItem(key)).toBe(id);
+    } finally {
+      sessionStorage.removeItem(key);
+    }
+  });
   it('creates the first stock order using just an article, quantity and deadline date', async () => {
     const user = userEvent.setup();
     const coreViewer = {
+      userId: 'planner',
+      plants: [{ plantId: 'plant' }],
       __typename: 'Viewer',
       plantPermissions: [
         'core.article:read',
@@ -150,6 +190,20 @@ describe('ReleaseOrdersScreen', () => {
         },
       },
       {
+        request: { query: PlanningCreateProductionOrder, variables: () => true },
+        result: {
+          errors: [
+            {
+              message: 'Routing removed.',
+              extensions: {
+                code: 'PRECONDITION',
+                errorCode: 'planning.production_order.routing_required',
+              },
+            },
+          ],
+        },
+      },
+      {
         delay: 300,
         request: {
           query: PlanningCreateProductionOrder,
@@ -189,6 +243,9 @@ describe('ReleaseOrdersScreen', () => {
     await user.type(screen.getByLabelText('Quantity'), '12.5');
     await user.type(screen.getByLabelText('Deadline date'), '2028-02-29');
     await user.click(screen.getByRole('button', { name: 'Create order' }));
+    await screen.findByText('Routing removed.');
+    expect(sessionStorage.getItem('northmes.stock-order:planner:plant')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Create order' }));
     await user.keyboard('{Escape}');
     expect(await screen.findByText(/Could not confirm creation/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Create order' }));
@@ -227,6 +284,8 @@ describe('ReleaseOrdersScreen', () => {
         result: {
           data: {
             coreViewer: {
+              userId: 'planner',
+              plants: [{ plantId: 'plant' }],
               __typename: 'Viewer',
               plantPermissions: ['planning.productionOrder:update'],
             },

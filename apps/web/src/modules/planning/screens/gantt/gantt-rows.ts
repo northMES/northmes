@@ -93,7 +93,7 @@ export const laneHeightRem = 2.5;
  * number by code units, then id.
  */
 export function compareOrders(a: GanttOrder, b: GanttOrder): number {
-  if (a.deadlineMs !== b.deadlineMs) return a.deadlineMs - b.deadlineMs;
+  if (a.deadlineMs !== b.deadlineMs) return (a.deadlineMs ?? Infinity) - (b.deadlineMs ?? Infinity);
   if (a.priority !== b.priority) {
     if (a.priority === null) return 1;
     if (b.priority === null) return -1;
@@ -160,7 +160,7 @@ function runAnalysisOf(run: Run, orders: readonly OrderRow[]): RunAnalysis {
 /** The autoplan order over level 1 rows: a run sorts by its deadline and its first order's priority, number and id. */
 function compareLevel1(a: Level1Row, b: Level1Row): number {
   const deadline = (row: Level1Row) =>
-    row.kind === 'run' ? row.run.deadlineMs : row.order.deadlineMs;
+    row.kind === 'run' ? row.run.deadlineMs : (row.order.deadlineMs ?? Infinity);
   if (deadline(a) !== deadline(b)) return deadline(a) - deadline(b);
   return compareOrders(a.order, b.order);
 }
@@ -319,7 +319,7 @@ export function workingSecondsOf(row: GanttRow): number {
 
 /** "late by 15 h 15 min" for a late order, "on time" otherwise. */
 export function latenessText(analysis: OrderAnalysis | undefined): string {
-  if (analysis === undefined) return 'on time';
+  if (analysis?.slackElapsedS === undefined) return 'deadline unknown';
   return analysis.late ? `late by ${formatDuration(-analysis.slackElapsedS)}` : 'on time';
 }
 
@@ -355,7 +355,9 @@ export function runSubtext(row: RunRow, timeZone: string): string {
 
 /** The order's accessible description: article, quantity, deadline date and status. */
 export function orderSubtext(order: GanttOrder, timeZone: string): string {
-  return `${order.article}, ${quantityText(order.quantity)}, deadline ${formatPlantDate(order.deadlineMs, timeZone)}, ${statusLabel(order.status)}`;
+  const date =
+    order.deadlineMs === undefined ? 'unknown' : formatPlantDate(order.deadlineMs, timeZone);
+  return `${order.article}, ${quantityText(order.quantity)}, deadline ${date}, ${statusLabel(order.status)}`;
 }
 
 /** The title of a job order row: its operation's number and name, and its part when split, "1003.10 Turn (1 of 2)". */

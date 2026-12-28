@@ -151,45 +151,6 @@ describe('planningProductionOrders', () => {
     });
   });
 
-  it('ADR0089 limits matching orders even when the first Gantt page omits counts and jobs', async () => {
-    const plant = given.plant();
-    const client = await clientAt(plant);
-    const article = await writeArticle(plant, 'LIMIT', 'Order limit');
-    await db.command(fixtureAt(plant), (tx) =>
-      tx.query(
-        `insert into planning.production_order (scope_id, number, article_id, quantity)
-         select $1, 'MATCH-' || i, $2, 1 from generate_series(1, 1250) i`,
-        [plant, article],
-      ),
-    );
-    await writeOrder(plant, 'OTHER', article, '1');
-    const query = `query($search:String) {
-      planningGanttRows(first:1,search:$search){pageInfo{hasNextPage}}
-    }`;
-    expect(await client.send(query, { search: 'MATCH-' })).toMatchObject({
-      data: { planningGanttRows: { pageInfo: { hasNextPage: true } } },
-    });
-    expect(await client.send(query)).toMatchObject({
-      errors: [{ extensions: { errorCode: 'planning.gantt.too_many_orders' } }],
-    });
-  });
-
-  it('E07-S09 refuses inverted and oversized board chunks before reading jobs', async () => {
-    const client = await clientAt(given.plant());
-    const chunk = `query($to: DateTime!) {
-      planningBoard(from:"2026-01-01T00:00:00Z",to:$to) { id setupStartAt runStartAt endAt }
-    }`;
-    expect(await client.send(chunk, { to: '2027-01-01T00:00:00Z' })).toMatchObject({
-      errors: [{ extensions: { errorCode: 'planning.board.range_too_large' } }],
-    });
-    expect(await client.send(chunk, { to: '2025-12-31T23:59:59Z' })).toMatchObject({
-      errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
-    });
-    expect(await client.send(chunk, { to: '2026-04-01T00:00:00Z' })).toMatchObject({
-      data: { planningBoard: [] },
-    });
-  });
-
   it('creates a stock order once after routing setup and releases it without machine setup', async () => {
     const plant = given.plant();
     const articleId = await writeArticle(plant, 'STK-42', 'Plate');
@@ -348,6 +309,16 @@ describe('planningProductionOrders', () => {
       tx.query('select revision from planning.plant_plan_state'),
     );
     expect(revision.rows).toEqual([{ revision: '3' }]);
+    const revisions = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(`select entity_version, data from core.event
+        where event = 'planning.plan.revised' and entity_id = scope_id order by entity_version`),
+    );
+    expect(revisions.rows).toEqual(
+      ['1', '2', '3'].map((version) => ({
+        entity_version: version,
+        data: { changedJobOrderIds: null },
+      })),
+    );
     expect(
       await client.send(`{
       planningBoard(from:"2028-02-01T00:00:00Z",to:"2028-03-01T00:00:00Z"){id}
@@ -381,6 +352,45 @@ describe('planningProductionOrders', () => {
           ],
         },
       },
+    });
+  });
+
+  it('ADR0089 limits matching orders even when the first Gantt page omits counts and jobs', async () => {
+    const plant = given.plant();
+    const client = await clientAt(plant);
+    const article = await writeArticle(plant, 'LIMIT', 'Order limit');
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.production_order (scope_id, number, article_id, quantity)
+         select $1, 'MATCH-' || i, $2, 1 from generate_series(1, 1250) i`,
+        [plant, article],
+      ),
+    );
+    await writeOrder(plant, 'OTHER', article, '1');
+    const query = `query($search:String) {
+      planningGanttRows(first:1,search:$search){pageInfo{hasNextPage}}
+    }`;
+    expect(await client.send(query, { search: 'MATCH-' })).toMatchObject({
+      data: { planningGanttRows: { pageInfo: { hasNextPage: true } } },
+    });
+    expect(await client.send(query)).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.gantt.too_many_orders' } }],
+    });
+  });
+
+  it('E07-S09 refuses inverted and oversized board chunks before reading jobs', async () => {
+    const client = await clientAt(given.plant());
+    const chunk = `query($to: DateTime!) {
+      planningBoard(from:"2026-01-01T00:00:00Z",to:$to) { id setupStartAt runStartAt endAt }
+    }`;
+    expect(await client.send(chunk, { to: '2027-01-01T00:00:00Z' })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.board.range_too_large' } }],
+    });
+    expect(await client.send(chunk, { to: '2025-12-31T23:59:59Z' })).toMatchObject({
+      errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+    });
+    expect(await client.send(chunk, { to: '2026-04-01T00:00:00Z' })).toMatchObject({
+      data: { planningBoard: [] },
     });
   });
 
@@ -624,6 +634,36 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('#77 reads one production order at its plant and hides it elsewhere', async () => {
+    const plant = given.plant();
+    await writeOrder(plant, 'DETAIL', await writeArticle(plant, 'DETAIL', 'Plate'), '12');
+    const {
+      rows: [order],
+    } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query<{ id: string }>('select id from planning.production_order'),
+    );
+    if (!order) throw new Error('Missing order');
+    const local = await clientAt(plant);
+    const other = await clientAt(given.plant());
+    const query = `query($id:ID!){planningProductionOrder(id:$id){number quantity status article{code}}}`;
+    expect(await other.send(query, order)).toMatchObject({
+      data: { planningProductionOrder: null },
+    });
+    expect(await local.send(query, { id: randomUUID() })).toMatchObject({
+      data: { planningProductionOrder: null },
+    });
+    expect(await local.send(query, order)).toMatchObject({
+      data: {
+        planningProductionOrder: {
+          number: 'DETAIL',
+          quantity: '12.000000',
+          status: 'planned',
+          article: { code: 'DETAIL' },
+        },
+      },
+    });
+  });
+
   it('E02-S04 a user whose roles at the plant lack planning.productionOrder:read gets core.forbidden', async () => {
     if (!testApp) throw new Error('the test app did not start');
     const { plants, slugs } = await givenCompany(db.ownerUrl);
@@ -648,6 +688,11 @@ describe('planningProductionOrders', () => {
         errors: [{ extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
       });
     }
+    expect(
+      await outsider.send(`{planningProductionOrder(id:"${randomUUID()}"){number}}`),
+    ).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.forbidden' } }],
+    });
 
     expect(answer).toMatchObject({
       status: 200,
