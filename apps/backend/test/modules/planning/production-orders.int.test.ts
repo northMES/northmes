@@ -151,6 +151,122 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('ADR0023 does not guess the original unit for an older stock order', async () => {
+    const plant = given.plant();
+    const articleId = await writeArticle(plant, 'UNIT-OLD', 'Plate');
+    const client = await clientAt(plant);
+    const id = randomUUID();
+    await queryAsCore(
+      db.ownerUrl,
+      `with route as (
+      insert into core.routing(scope_id,article_id,article_edit_scope_id)
+      select company_id,$2,id from core.plant where id=$1 returning scope_id,id
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+      select scope_id,id,10,'Assembly',1,'MINUTE' from route`,
+      [plant, articleId],
+    );
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.production_order (id,scope_id,number,article_id,quantity,creation_deadline_date)
+       values ($1,$2,'OLD',$3,4,'2028-02-29')`,
+        [id, plant, articleId],
+      ),
+    );
+    expect(await client.send('{planningProductionOrders{stockUnit status}}')).toMatchObject({
+      data: { planningProductionOrders: [{ stockUnit: null, status: 'planned' }] },
+    });
+    expect(
+      await client.send(
+        `mutation($input:PlanningReleaseProductionOrderInput!){
+      planningReleaseProductionOrder(input:$input){status}
+    }`,
+        { input: { id, expectedVersion: 1 } },
+      ),
+    ).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.production_order.stock_unit_unknown' } }],
+    });
+    const verify = (verifiedStockUnit: string) =>
+      client.send(
+        `mutation($input:PlanningReleaseProductionOrderInput!){
+        planningReleaseProductionOrder(input:$input){status version stockUnit}
+      }`,
+        { input: { id, expectedVersion: 1, verifiedStockUnit } },
+      );
+    expect(await verify('METRE')).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.production_order.stock_unit_changed' } }],
+    });
+    expect(await verify('PIECE')).toMatchObject({
+      data: {
+        planningReleaseProductionOrder: { status: 'released', version: 2, stockUnit: 'PIECE' },
+      },
+    });
+    const verified = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `select stock_unit_verified_by is not null and stock_unit_verified_at is not null as recorded
+        from planning.production_order where id=$1`,
+        [id],
+      ),
+    );
+    expect(verified.rows).toEqual([{ recorded: true }]);
+  });
+
+  it('ADR0023 refuses to release an existing stock quantity in a different unit', async () => {
+    const plant = given.plant();
+    const articleId = await writeArticle(plant, 'UNIT-42', 'Plate');
+    const client = await clientAt(plant);
+    await queryAsCore(
+      db.ownerUrl,
+      `with route as (
+      insert into core.routing(scope_id,article_id,article_edit_scope_id)
+      select company_id,$2,id from core.plant where id=$1 returning scope_id,id
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+      select scope_id,id,10,'Assembly',1,'MINUTE' from route`,
+      [plant, articleId],
+    );
+    const input = { id: randomUUID(), articleId, quantity: '4', deadlineDate: '2028-02-29' };
+    const create = () =>
+      client.send(
+        `mutation ($input:PlanningCreateProductionOrderInput!){
+      planningCreateProductionOrder(input:$input){id stockUnit}
+    }`,
+        { input },
+      );
+    const original = {
+      data: { planningCreateProductionOrder: { id: input.id, stockUnit: 'PIECE' } },
+    };
+    expect(await create()).toMatchObject(original);
+    const unit = async (stockUnit: string, expectedVersion: number) =>
+      expect(
+        await client.send(
+          `mutation ($input:CoreUpdateArticleInput!){coreUpdateArticle(input:$input){stockUnit}}`,
+          { input: { id: articleId, code: 'UNIT-42', name: 'Plate', stockUnit, expectedVersion } },
+        ),
+      ).toMatchObject({ data: { coreUpdateArticle: { stockUnit } } });
+    await unit('METRE', 1);
+    expect(await create()).toMatchObject(original);
+    const release = () =>
+      client.send(
+        `mutation($input:PlanningReleaseProductionOrderInput!){
+      planningReleaseProductionOrder(input:$input){status}
+    }`,
+        { input: { id: input.id, expectedVersion: 1 } },
+      );
+    expect(await release()).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.production_order.stock_unit_changed' } }],
+    });
+    const state = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `select status,version,(select revision from planning.plant_plan_state) as revision,
+       (select count(*) from planning.job_order) as jobs from planning.production_order`,
+      ),
+    );
+    expect(state.rows).toEqual([{ status: 'planned', version: 1, revision: '1', jobs: '0' }]);
+    await unit('PIECE', 2);
+    expect(await release()).toMatchObject({
+      data: { planningReleaseProductionOrder: { status: 'released' } },
+    });
+  });
+
   it('creates a stock order once after routing setup and releases it without machine setup', async () => {
     const plant = given.plant();
     const articleId = await writeArticle(plant, 'STK-42', 'Plate');

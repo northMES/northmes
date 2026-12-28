@@ -21,6 +21,9 @@ describe('the validator payload of planning.releaseProductionOrder', () => {
       deadline_date: null,
       deadline_time: null,
       creation_deadline_date: null,
+      stock_unit: null,
+      stock_unit_verified_by: null,
+      stock_unit_verified_at: null,
       creation_deadline_time: null,
       status: 'planned',
     });

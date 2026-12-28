@@ -4,9 +4,9 @@ import { HttpStatus } from '@nestjs/common';
 import type { releaseProductionOrder } from '@northmes/planning-contracts';
 import type { HandlerContext } from '@northmes/sdk/commands';
 import { DomainError } from '@northmes/sdk/errors';
-import type { Selectable, Transaction } from 'kysely';
+import { type Selectable, sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
-import { routingForRelease } from '../../../core/public-api.ts';
+import { requestScope, routingForRelease } from '../../../core/public-api.ts';
 import type { PlanningDatabase, ProductionOrderTable } from '../../infrastructure/database.ts';
 import { advancePlanRevision } from '../plan-revision.ts';
 import { type ProductionOrderRecord, recordColumns } from '../production-order.service.ts';
@@ -54,7 +54,7 @@ export const releaseProductionOrderHandler = {
     return releasePayload(target);
   },
   async handle(
-    { id }: z.output<typeof releaseProductionOrder.input>,
+    { id, verifiedStockUnit }: z.output<typeof releaseProductionOrder.input>,
     { tx, target: order, publish }: ReleaseContext,
   ): Promise<ProductionOrderRecord> {
     if (order.status !== 'planned') {
@@ -73,6 +73,23 @@ export const releaseProductionOrderHandler = {
         status: HttpStatus.PRECONDITION_FAILED,
         message:
           'Ask a routing administrator to assign the active article to this plant and add a routing operation before release.',
+      });
+    const needsUnit = order.creation_deadline_date !== null && order.stock_unit === null;
+    if (needsUnit && !verifiedStockUnit)
+      throw new DomainError({
+        code: 'planning.production_order.stock_unit_unknown',
+        status: HttpStatus.PRECONDITION_FAILED,
+        message: 'Check the original stock order and select its recorded unit before release.',
+      });
+    if (
+      (order.stock_unit !== null && order.stock_unit !== routing[0]?.stockUnit) ||
+      (verifiedStockUnit && (!needsUnit || verifiedStockUnit !== routing[0]?.stockUnit))
+    )
+      throw new DomainError({
+        code: 'planning.production_order.stock_unit_changed',
+        status: HttpStatus.PRECONDITION_FAILED,
+        message:
+          'The article stock unit changed after order creation. Check the original quantity and unit before release.',
       });
     const operations = await tx
       .insertInto('planning.production_order_operation')
@@ -119,7 +136,17 @@ export const releaseProductionOrderHandler = {
     // The version trigger of planning.production_order bumps version with the update.
     return tx
       .updateTable('planning.production_order')
-      .set({ status: 'released' })
+      .set({
+        status: 'released',
+        ...(needsUnit && verifiedStockUnit
+          ? {
+              stock_unit: verifiedStockUnit,
+              stock_unit_verified_by: requestScope('planning.productionOrder:release').principal
+                .userId,
+              stock_unit_verified_at: sql<Date>`clock_timestamp()`,
+            }
+          : {}),
+      })
       .where('id', '=', id)
       .returning(recordColumns)
       .executeTakeFirstOrThrow();

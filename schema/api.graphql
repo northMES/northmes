@@ -2289,6 +2289,11 @@ input PlanningReleaseProductionOrderInput {
 
   """The id of the entity the command changes."""
   id: ID!
+
+  """
+  Original unit verified against the source record for a stock order created before unit tracking.
+  """
+  verifiedStockUnit: String
 }
 
 """A planning rule at the request plant."""
@@ -2400,6 +2405,9 @@ type ProductionOrder {
 
   """Where the order stands: planned or released."""
   status: String!
+
+  """Unit of the quantity at creation, or null if not recorded."""
+  stockUnit: StockUnit
 
   """
   Grows by one with every change to the order; planningReleaseProductionOrder sends it as expectedVersion.

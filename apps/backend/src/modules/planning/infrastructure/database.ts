@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import type { StockUnitCode } from '@northmes/contracts';
 import type { Generated } from 'kysely';
 
 /** planning.production_order, as its migration creates it. */
@@ -11,6 +12,9 @@ export interface ProductionOrderTable {
   article_id: string;
   /** numeric(18,6), which pg reads as decimal text. */
   quantity: string;
+  stock_unit: StockUnitCode | null;
+  stock_unit_verified_by: string | null;
+  stock_unit_verified_at: Date | null;
   deadline_date: Date | null;
   deadline_time: string | null;
   creation_deadline_date: Date | null;

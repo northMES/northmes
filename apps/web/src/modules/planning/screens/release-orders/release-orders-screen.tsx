@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
+import { unitOf } from '@northmes/contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { EyeOff } from 'lucide-react';
@@ -76,7 +77,12 @@ function columns(
       id: 'quantity',
       header: 'Quantity',
       numeric: true,
-      cell: (order) => <span className="font-mono">{formatQuantity(order.quantity)}</span>,
+      cell: (order) => (
+        <span className="font-mono">
+          {formatQuantity(order.quantity)}
+          {order.stockUnit ? ` ${unitOf(order.stockUnit).symbol}` : ''}
+        </span>
+      ),
     },
     {
       id: 'deadline',

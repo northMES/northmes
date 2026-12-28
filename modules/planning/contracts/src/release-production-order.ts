@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { defineCommandContract } from '@northmes/contracts';
+import { defineCommandContract, stockUnit } from '@northmes/contracts';
 import { z } from 'zod';
 
 /**
@@ -13,7 +13,13 @@ export const releaseProductionOrder = defineCommandContract({
   description:
     'Releases a planned production order. Needs planning.productionOrder:release; command validators of other modules and plugins may veto it.',
   target: 'existing',
-  fields: z.object({}),
+  fields: z.object({
+    verifiedStockUnit: stockUnit
+      .describe(
+        'Original unit verified against the source record for a stock order created before unit tracking.',
+      )
+      .optional(),
+  }),
   permission: 'planning.productionOrder:release',
   validatable: true,
   payload: z.object({

@@ -95,8 +95,15 @@ export function routingForRelease<DB>(
   plantId: string,
   articleId: string,
 ) {
-  return assignedOperations(transaction as unknown as Transaction<CoreDatabase>, plantId, articleId)
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  return assignedOperations(tx, plantId, articleId)
     .select(operationColumns)
+    .select(
+      assignedArticles(tx, plantId)
+        .select('stock_unit')
+        .where('id', '=', articleId)
+        .as('stockUnit'),
+    )
     .orderBy('operation_number')
     .execute();
 }
