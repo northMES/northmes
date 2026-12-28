@@ -2239,6 +2239,15 @@ type PermissionResource {
   resource: String!
 }
 
+"""Job orders changed in one batch of published plan revisions."""
+type PlanningBoardChange {
+  """Changed job order ids, or null to reload the entire range."""
+  changedJobOrderIds: [ID!]
+
+  """Resume after this event at the same plant."""
+  cursor: ID!
+}
+
 """The input of planningCreateProductionOrder."""
 input PlanningCreateProductionOrderInput {
   """Article to produce at this plant."""
@@ -2990,6 +2999,14 @@ type Query {
     """
     companyId: ID
   ): Viewer!
+
+  """
+  Published board changes at this plant. Needs planning.productionOrder:read.
+  """
+  planningBoardChanges(
+    """Last cursor seen. Omit to get the current cursor."""
+    after: ID
+  ): PlanningBoardChange!
 
   """
   Deadline rule at the request plant. Needs planning.productionOrder:read.

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, ConflictException, HttpStatus } from '@nestjs/common';
 import type { createProductionOrder } from '@northmes/planning-contracts';
+import type { HandlerContext } from '@northmes/sdk/commands';
 import { DomainError } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
@@ -11,6 +12,7 @@ import { advancePlanRevision } from '../plan-revision.ts';
 import { recordColumns } from '../production-order.service.ts';
 
 interface CreateContext {
+  publish: HandlerContext['publish'];
   tx: Transaction<PlanningDatabase>;
   plantId: string | undefined;
   require(permission: string, scopeId: string): void;
@@ -19,7 +21,7 @@ interface CreateContext {
 export const createProductionOrderHandler = {
   async handle(
     input: z.output<typeof createProductionOrder.input>,
-    { tx, plantId, require }: CreateContext,
+    { tx, plantId, require, publish }: CreateContext,
   ) {
     if (!plantId) throw new BadRequestException('Choose a plant.');
     require('planning.productionOrder:read', plantId);
@@ -74,7 +76,7 @@ export const createProductionOrderHandler = {
       .returning(recordColumns)
       .executeTakeFirst();
     if (!order) throw new ConflictException('This order ID is in use.');
-    await advancePlanRevision(tx, plantId);
+    await advancePlanRevision(tx, plantId, publish);
     return order;
   },
 };
