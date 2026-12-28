@@ -75,7 +75,7 @@ function position(job: Job, proposed: PreparedPlacement | undefined) {
   const run = move?.runStartAt ?? job.run_start_at;
   const end = move?.endAt ?? job.end_at;
   if (!rates || !equipment || !start || !run || !end) return;
-  return {
+  const placed = {
     id: job.id,
     operationId: job.operationId,
     displayNumber: job.display_number,
@@ -92,6 +92,14 @@ function position(job: Job, proposed: PreparedPlacement | undefined) {
       cyclesPerPiece: Number(rates.cyclesPerPiece),
     },
   } satisfies PlanJobOrder;
+  return {
+    ...placed,
+    counts: {
+      quantity: job.quantity,
+      piecesPerCycle: rates.piecesPerCycle,
+      cyclesPerPiece: rates.cyclesPerPiece,
+    },
+  };
 }
 
 type Placed = NonNullable<ReturnType<typeof position>>;
@@ -188,7 +196,13 @@ async function blockingJob(
   const start = base.settings.retoolOverlapsLeadTime
     ? next.placement.runStartMs
     : next.placement.setupStartMs;
-  if (!releaseBy(order, next.operationId, start, context)) return latest.id;
+  if (
+    !releaseBy(order, next.operationId, start, context, {
+      sendAheadQuantity: first.send_ahead_quantity,
+      rows: new Map(predecessors.map((row) => [row.id, row.counts])),
+    })
+  )
+    return latest.id;
   const last = lastPieceMinEnd(order, next, context);
   if (last === undefined || end < last) return latest.id;
 }

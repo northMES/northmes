@@ -31,7 +31,8 @@ describe('E07-S05 precedence after a move', () => {
   });
 
   async function fixture({
-    send = 0,
+    send = 0 as number | string,
+    quantity = 4,
     lead = 0,
     previousLead = 0,
     working = false,
@@ -85,16 +86,16 @@ describe('E07-S05 precedence after a move', () => {
         tx,
       );
       await sql`insert into planning.production_order(id,scope_id,number,article_id,quantity,status)
-        values (${order},${plant},'PO',${article},4,'released')`.execute(tx);
+        values (${order},${plant},'PO',${article},${quantity},'released')`.execute(tx);
       await sql`with op as (
         insert into planning.production_order_operation(scope_id,production_order_id,sequence,display_number,
           name,source_operation_id,source_operation_version,quantity,cycle_time_s,cycle_time_entry_value,
           cycle_time_entry_unit,retool_time_s,fixed_time_s,lead_time_s,pieces_per_cycle,cycles_per_piece,send_ahead_quantity)
-        select ${plant},${order},n,n::text,'Step',uuidv7(),1,4,600,600,'SECOND',0,0,
+        select ${plant},${order},n,n::text,'Step',uuidv7(),1,${quantity},600,600,'SECOND',0,0,
           case when n=1 then ${previousLead}::float8 else ${lead}::float8 end,1,1,case when n=1 then ${send}::numeric else 0 end
         from generate_series(1,2) n returning id,sequence
       ) insert into planning.job_order(id,scope_id,production_order_operation_id,quantity)
-        select case when sequence=1 then ${first}::uuid else ${second}::uuid end,${plant},id,4 from op`.execute(
+        select case when sequence=1 then ${first}::uuid else ${second}::uuid end,${plant},id,${quantity} from op`.execute(
         tx,
       );
       await sql`update planning.job_order set equipment_id=${saw},setup_start_at=${at('08:00')},run_start_at=${at('08:00')},
@@ -150,6 +151,18 @@ describe('E07-S05 precedence after a move', () => {
       jobOrderId: second,
       otherId: first,
     });
+  });
+  it('keeps the sixth decimal when send-ahead exceeds one large cycle by a millionth', async () => {
+    const { check, run, first, second, move, conflict } = await fixture({
+      send: '100000000000.000001',
+      quantity: 200000000000,
+    });
+    await run(async (tx) => {
+      await sql`update planning.job_order set pieces_per_cycle=100000000000,
+        cycle_time_entry_value=1200,cycle_time_s=1200 where id=${first}`.execute(tx);
+    });
+    expect(await check(move(second, '08:30', '09:30'))).toEqual(conflict);
+    expect(await check(move(second, '08:40', '09:40'))).toEqual([]);
   });
   it('requires review for a setup before the database clock', async () => {
     const { check, move, first } = await fixture();
