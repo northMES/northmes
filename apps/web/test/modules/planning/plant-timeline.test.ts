@@ -70,7 +70,11 @@ it('resolves cycle and zero setup overrides for the destination without changing
   expect(row.machineTimes.get('N')).toMatchObject({ plannedRunS: 1200, plannedSetupS: 0 });
 });
 
-function savedTimeline(overflow = false, plantPermissions: string[] = []) {
+function savedTimeline(
+  overflow = false,
+  plantPermissions: string[] = [],
+  readOrder?: Parameters<typeof plantTimeline>[3],
+) {
   const job = savedJob();
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
   const node = {
@@ -85,6 +89,7 @@ function savedTimeline(overflow = false, plantPermissions: string[] = []) {
     }: {
       variables?: {
         orderIds?: string[];
+        from?: string;
         jobLimit?: number;
         assignmentLimit?: number;
         first?: number;
@@ -101,6 +106,15 @@ function savedTimeline(overflow = false, plantPermissions: string[] = []) {
           throw new PlanningRefusal('planning.board.range_too_large');
       }
       if (variables?.orderIds) batches.push(variables.orderIds);
+      const placement = {
+        ...job,
+        operation: undefined,
+        productionOrderOperationId: 'op',
+        setupStartAt: '2030-01-01T08:00:00Z',
+        runStartAt: '2030-01-01T08:00:12Z',
+        endAt: '2030-01-01T08:02:42Z',
+      };
+      const day = variables?.from?.slice(0, 10);
       return {
         data: {
           coreEquipmentList: {
@@ -117,14 +131,15 @@ function savedTimeline(overflow = false, plantPermissions: string[] = []) {
           },
           planningGanttJobs: [job],
           planningBoard: [
-            {
-              ...job,
-              operation: undefined,
-              productionOrderOperationId: 'op',
-              setupStartAt: '2030-01-01T08:00:00Z',
-              runStartAt: '2030-01-01T08:00:12Z',
-              endAt: '2030-01-01T08:02:42Z',
-            },
+            ...(day === '2030-01-01' ? [placement] : []),
+            ...Array.from({ length: overflow && readOrder && day ? 251 : 0 }, (_, n) => ({
+              ...placement,
+              id: `${day}.${n}`,
+              productionOrderId: `other-${n}`,
+              setupStartAt: `${day}T08:00:00Z`,
+              runStartAt: `${day}T08:00:12Z`,
+              endAt: `${day}T08:02:42Z`,
+            })),
           ],
         },
       };
@@ -139,6 +154,7 @@ function savedTimeline(overflow = false, plantPermissions: string[] = []) {
     client as unknown as Parameters<typeof plantTimeline>[0],
     'plant',
     data as unknown as Parameters<typeof plantTimeline>[2],
+    readOrder,
   );
   return { timeline, batches, job, limits, selections };
 }
@@ -265,6 +281,60 @@ it('retries dense pages and chunks with higher bounds and reads the frozen place
     plannedSetupS: 12,
     plannedRunS: 150,
   });
+});
+
+it('patches two dense chunks once per order as jobs enter and leave their ranges', async () => {
+  const reads: string[] = [];
+  let start = '2030-01-02T00:00:00Z';
+  let end = '2030-01-02T01:00:00Z';
+  const { timeline, limits } = savedTimeline(true, [], async (id) => {
+    reads.push(id);
+    return [
+      {
+        ...savedJob(),
+        productionOrderOperationId: 'op',
+        setupStartAt: start,
+        runStartAt: start,
+        endAt: end,
+      },
+    ] as unknown as Awaited<ReturnType<NonNullable<Parameters<typeof plantTimeline>[3]>>>;
+  });
+  const both = () =>
+    Promise.all([
+      timeline.loadChunk('2030-01-01T00:00:00Z', '2030-01-02T00:00:00Z', {}),
+      timeline.loadChunk('2030-01-02T00:00:00Z', '2030-01-03T00:00:00Z', {}),
+    ]);
+  expect((await both()).map((chunk) => chunk.jobOrders.length)).toEqual([252, 251]);
+  timeline.invalidate(['j']);
+  const moved = await both();
+  expect(moved.map((chunk) => chunk.jobOrders.length)).toEqual([251, 252]);
+  expect(moved[1].jobOrders[0]?.placement?.setupStartMs).toBe(Date.parse('2030-01-02T00:00:00Z'));
+  start = '2030-01-01T23:00:00Z';
+  timeline.invalidate(['j']);
+  expect((await both()).map((chunk) => chunk.jobOrders.length)).toEqual([252, 252]);
+  start = '2030-01-03T01:00:00Z';
+  end = '2030-01-03T02:00:00Z';
+  timeline.invalidate(['j']);
+  expect((await both()).map((chunk) => chunk.jobOrders.length)).toEqual([251, 251]);
+  expect(reads).toEqual(['o', 'o', 'o']);
+  expect(limits).toEqual([250, 250, 5000, 5000]);
+});
+
+it('retries a failed incremental read and removes jobs that are no longer placed', async () => {
+  let attempts = 0;
+  const { timeline, limits } = savedTimeline(false, [], async () => {
+    if (++attempts === 1) throw new Error('offline');
+    return [];
+  });
+  const load = () => timeline.loadChunk('2030-01-01T00:00:00Z', '2030-01-02T00:00:00Z', {});
+  expect((await load()).jobOrders.some((job) => job.id === 'j')).toBe(true);
+  timeline.invalidate(['j']);
+  await expect(load()).rejects.toThrow('offline');
+  expect((await load()).jobOrders.some((job) => job.id === 'j')).toBe(false);
+  expect(limits).toEqual([250]);
+  timeline.invalidate(null);
+  expect((await load()).jobOrders.some((job) => job.id === 'j')).toBe(true);
+  expect(limits).toEqual([250, 250]);
 });
 
 it('loads board filter matches without fetching released jobs twice', async () => {

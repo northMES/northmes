@@ -15,6 +15,7 @@ import { GanttSourceProvider } from '../../gantt-source-context.ts';
 import { PlantDraft } from '../../plant-draft.tsx';
 import { plantTimeline } from '../../plant-timeline.ts';
 import { TimelineFrame } from '../../timeline-frame.graphql.ts';
+import { TimelinePlacements } from '../../timeline-placements.graphql.ts';
 import { BoardChangeProvider, readChanges } from '../../use-board-refresh.ts';
 import { BoardScreen } from '../board/index.ts';
 import { GanttScreen } from '../gantt/index.ts';
@@ -121,7 +122,29 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
   const [revision, setRevision] = useState(0);
   const timeline = useMemo(() => {
     if (!data) return;
-    const source = plantTimeline(client, plant, data);
+    const source = plantTimeline(client, plant, data, async (orderId) => {
+      const jobs = [];
+      let after: string | null = null;
+      const seen = new Set<string>();
+      const readPage = (after: string | null) =>
+        client.query({
+          query: TimelinePlacements,
+          variables: { orderId, after },
+          context: { queryDeduplication: false },
+          fetchPolicy: 'no-cache',
+        });
+      for (;;) {
+        const result = await readPage(after);
+        if (!result.data) throw new Error('Missing order placements.');
+        const { edges, pageInfo } = result.data.planningJobOrders;
+        jobs.push(...edges.map(({ node }) => node));
+        if (!pageInfo.hasNextPage) return jobs;
+        after = pageInfo.endCursor;
+        if (!after || seen.has(after) || !edges.length || jobs.length >= 5000)
+          throw new Error('Invalid placement page.');
+        seen.add(after);
+      }
+    });
     const changes = boardRefresh(
       data.planningBoardChanges.cursor,
       (after) => readChanges(client, after),

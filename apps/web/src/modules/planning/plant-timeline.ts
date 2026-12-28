@@ -291,10 +291,13 @@ async function boundedRead<T>(
   }
 }
 
+type Placements = import('./timeline-chunk.graphql.ts').TimelineChunkQuery['planningBoard'];
+
 export function plantTimeline(
   client: ApolloClient,
   plant: string,
   data: TimelineFrameQuery,
+  readOrder?: (orderId: string) => Promise<Placements>,
 ): GanttDataSource & {
   readonly loadedJobIds: ReadonlySet<string>;
   readonly reservations: Map<string, number>;
@@ -311,15 +314,21 @@ export function plantTimeline(
   type Page = Awaited<ReturnType<GanttDataSource['loadRows']>>;
   const pages = new Map<string, Page>();
   const matches = new Map<string, Page>();
+  const chunks = new Map<string, { from: number; to: number; jobs: readonly GanttJobOrder[] }>();
+  const dirtyOrders = new Set<string>();
+  let patching: Promise<void> | undefined;
   let search: string | undefined;
   let generation = 0;
   function invalidate(ids: readonly string[] | null) {
     generation++;
+    patching = undefined;
     // Unknown jobs may have entered a partially loaded range. A reconnect or a
     // structural change can also move orders across cursor boundaries.
     if (!ids || ids.some((id) => !orderOf.has(id))) {
       pages.clear();
       matches.clear();
+      chunks.clear();
+      dirtyOrders.clear();
       details.clear();
       knownOrders.clear();
       orderCount = undefined;
@@ -330,7 +339,12 @@ export function plantTimeline(
       return;
     }
     const changed = new Set(ids.map((id) => orderOf.get(id)));
-    for (const id of changed) if (id) details.delete(id);
+    if (!readOrder) chunks.clear();
+    for (const id of changed) {
+      if (!id) continue;
+      details.delete(id);
+      if (chunks.size) dirtyOrders.add(id);
+    }
     for (const cache of [pages, matches]) {
       for (const [key, page] of cache)
         if (page.orders.some((order) => changed.has(order.id))) cache.delete(key);
@@ -490,50 +504,102 @@ export function plantTimeline(
     if (!filter.search || search === filter.search) cache.set(key, answer);
     return answer;
   };
+  function placed(job: Placements[number], frame: GanttFrame, machines: Map<string, Machine>) {
+    remember(job);
+    if (job.plannedRunS == null || job.plannedSetupS == null)
+      throw new Error('Missing placement durations.');
+    const row = timelineRow(
+      job,
+      machines,
+      job.productionOrderOperationId,
+      undefined,
+      job.plannedRunS,
+      job.plannedSetupS,
+    );
+    if (!job.setupStartAt || !job.runStartAt || !job.endAt || !row.equipment)
+      throw new Error('Incomplete placement.');
+    const span = {
+      setupStartMs: Date.parse(job.setupStartAt),
+      runStartMs: Date.parse(job.runStartAt),
+      endMs: Date.parse(job.endAt),
+    };
+    const windows = openWindows(
+      frame.calendar,
+      frame.plant.timeZone,
+      { fromMs: span.setupStartMs, toMs: span.endMs },
+      row.equipment,
+    );
+    return { ...row, placement: placementWithSegments(row, span, windows) };
+  }
+  // One read per changed order covers both the old and new ranges. Publish
+  // every cached chunk together, including chunks the job just entered.
+  async function patchChunks(revision: number) {
+    if (!readOrder) return;
+    const { frame, machines } = await context();
+    const updates: GanttJobOrder[] = [];
+    for (const id of [...dirtyOrders]) {
+      if (revision !== generation) throw new Error('Superseded timeline chunk.');
+      const jobs = await readOrder(id);
+      if (revision !== generation) throw new Error('Superseded timeline chunk.');
+      for (const job of jobs) {
+        if (job.productionOrderId !== id) throw new Error('Unexpected placement order.');
+        if (job.setupStartAt === null && job.endAt === null && !job.equipmentId) continue;
+        updates.push(placed(job, frame, machines));
+      }
+    }
+    for (const chunk of chunks.values()) {
+      const jobs = chunk.jobs.filter((job) => !dirtyOrders.has(job.orderId));
+      for (const job of updates) {
+        const span = job.placement;
+        if (span && span.setupStartMs < chunk.to && span.endMs > chunk.from) jobs.push(job);
+      }
+      chunk.jobs = jobs.sort(
+        (a, b) =>
+          (a.placement?.setupStartMs ?? 0) - (b.placement?.setupStartMs ?? 0) ||
+          a.id.localeCompare(b.id),
+      );
+    }
+    dirtyOrders.clear();
+  }
   const loadChunk: GanttDataSource['loadChunk'] = async (from, to) => {
     const revision = generation;
-    const [{ frame, machines }, result] = await Promise.all([
-      context(),
-      boundedRead(250, 5000, (jobLimit) =>
-        client.query({
-          query: TimelineChunk,
-          context: { queryDeduplication: revision === 0 },
-          variables: { from, to, jobLimit },
-          fetchPolicy: 'no-cache',
-        }),
-      ),
-    ]);
-    if (revision !== generation) throw new Error('Superseded timeline chunk.');
-    if (!result.data) throw new Error('Missing timeline chunk.');
-    return {
-      jobOrders: result.data.planningBoard.map((job) => {
-        remember(job);
-        if (job.plannedRunS == null || job.plannedSetupS == null)
-          throw new Error('Missing placement durations.');
-        const row = timelineRow(
-          job,
-          machines,
-          job.productionOrderOperationId,
-          undefined,
-          job.plannedRunS,
-          job.plannedSetupS,
-        );
-        if (!job.setupStartAt || !job.runStartAt || !job.endAt || !row.equipment)
-          throw new Error('Incomplete placement.');
-        const span = {
-          setupStartMs: Date.parse(job.setupStartAt),
-          runStartMs: Date.parse(job.runStartAt),
-          endMs: Date.parse(job.endAt),
-        };
-        const windows = openWindows(
-          frame.calendar,
-          frame.plant.timeZone,
-          { fromMs: span.setupStartMs, toMs: span.endMs },
-          row.equipment,
-        );
-        return { ...row, placement: placementWithSegments(row, span, windows) };
-      }),
-    };
+    const key = `${from}/${to}`;
+    let chunk = chunks.get(key);
+    if (!chunk) {
+      const [{ frame, machines }, result] = await Promise.all([
+        context(),
+        boundedRead(250, 5000, (jobLimit) =>
+          client.query({
+            query: TimelineChunk,
+            context: { queryDeduplication: revision === 0 },
+            variables: { from, to, jobLimit },
+            fetchPolicy: 'no-cache',
+          }),
+        ),
+      ]);
+      if (revision !== generation) throw new Error('Superseded timeline chunk.');
+      if (!result.data) throw new Error('Missing timeline chunk.');
+      chunk = {
+        from: Date.parse(from),
+        to: Date.parse(to),
+        jobs: result.data.planningBoard.map((job) => placed(job, frame, machines)),
+      };
+    } else if (dirtyOrders.size) {
+      patching ??= patchChunks(revision).finally(() => {
+        if (revision === generation) patching = undefined;
+      });
+      await patching;
+      if (revision !== generation) throw new Error('Superseded timeline chunk.');
+    }
+    // Retain a bounded working set even when scrolling indefinitely.
+    chunks.delete(key);
+    chunks.set(key, chunk);
+    if (chunks.size > 32) {
+      const oldest = chunks.keys().next().value;
+      if (oldest) chunks.delete(oldest);
+    }
+    if (chunk.jobs.length > 5000) throw new PlanningRefusal('planning.board.range_too_large');
+    return { jobOrders: chunk.jobs };
   };
   return {
     invalidate,

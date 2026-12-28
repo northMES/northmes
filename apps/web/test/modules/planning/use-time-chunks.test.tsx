@@ -82,6 +82,19 @@ function renderChunks(
 }
 
 describe('ADR0089 useTimeChunks (Loading by time chunk)', () => {
+  it('removes a moved job from a retained chunk outside the current buffer', async () => {
+    const first = countingLoad();
+    const kept = `jo-${w45 + 2 * day}`;
+    const { view, base } = renderChunks({ load: first.load, keep: new Set([kept]) });
+    await waitFor(() => expect(view.result.current.jobOrders.map((job) => job.id)).toContain(kept));
+    view.rerender({ ...base, ...at(42) });
+    await waitFor(() =>
+      expect(view.result.current.jobOrders.map((job) => job.id)).toContain(`jo-${w45 + 42 * day}`),
+    );
+    view.rerender({ ...base, ...at(42), load: async () => ({ jobOrders: [] }) });
+    await waitFor(() => expect(view.result.current.jobOrders).toHaveLength(0));
+  });
+
   it('ADR0089 loads the chunks the buffer touches and one ahead on each side, the chunk in view first, and merges their job orders', async () => {
     const { load, loads } = countingLoad();
     const { view } = renderChunks({ load, ...at(2) });

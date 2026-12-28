@@ -214,9 +214,6 @@ export function useTimeChunks({
 
   // Each update changes only the chunks it names, so an answer queued meanwhile is kept.
   useEffect(() => {
-    const missing = wanted.filter(
-      (chunk) => !cache.entries.has(chunk.key) || cache.stale.has(chunk.key),
-    );
     // A chunk the view wants is never far, also one ahead of a buffer shorter than a chunk.
     const wantedKeys = new Set(wanted.map((chunk) => chunk.key));
     const far =
@@ -228,6 +225,17 @@ export function useTimeChunks({
               isFarChunk(entry, buffer) &&
               !entry.jobOrders.some((row) => keep?.has(row.id) === true),
           );
+    // Retained chunks also contribute to the merged job list. A stale copy
+    // outside the buffer could otherwise put a moved job back at its old time.
+    const missing = wanted.filter(
+      (chunk) => !cache.entries.has(chunk.key) || cache.stale.has(chunk.key),
+    );
+    if (buffer && !paused) {
+      for (const key of cache.stale) {
+        const entry = cache.entries.get(key);
+        if (entry && !wantedKeys.has(key) && !far.includes(entry)) missing.push(entry);
+      }
+    }
     if (missing.length === 0 && far.length === 0) {
       // Nothing is left to load at the new chunk length, so what it carried goes.
       const loading = [...cache.entries.values()].some((entry) => entry.status === 'loading');
@@ -260,7 +268,7 @@ export function useTimeChunks({
       return { ...current, entries, stale, refreshing };
     });
     for (const chunk of missing) start(cache, chunk);
-  }, [cache, wanted, buffer, keep, start]);
+  }, [cache, wanted, buffer, keep, start, paused]);
 
   const retry = useCallback(
     (keys: readonly string[]) => {

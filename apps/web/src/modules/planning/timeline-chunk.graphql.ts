@@ -2,7 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { gql } from '@apollo/client';
 
-export { TimelineChunkDocument as TimelineChunk } from './timeline-chunk.graphql.gen.ts';
+export {
+  TimelineChunkDocument as TimelineChunk,
+  type TimelineChunkQuery,
+} from './timeline-chunk.graphql.gen.ts';
 
 if (false) {
   gql`
