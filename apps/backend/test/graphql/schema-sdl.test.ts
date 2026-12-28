@@ -99,6 +99,7 @@ describe('schemaSdl', () => {
       'planningProductionOrder',
       'planningProductionOrders',
       'planningSettings',
+      'planningTimelineSettings',
       'planningUnplacedJobOrders',
     ]);
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {})).toEqual([

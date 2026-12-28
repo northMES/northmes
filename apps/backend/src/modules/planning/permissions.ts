@@ -18,6 +18,9 @@ export const planningPermissions = {
 export const planningRoles = {
   planner: [
     'core.article:read',
+    'core.calendar:read',
+    'core.equipment:read',
+    'core.equipmentGroup:read',
     'core.routing:read',
     'planning.productionOrder:create',
     'planning.productionOrder:read',
