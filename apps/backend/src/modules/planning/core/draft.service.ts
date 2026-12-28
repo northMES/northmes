@@ -46,18 +46,19 @@ interface Row {
 // Read the version and changes together so a second tab cannot pair old moves with a new version.
 export async function readDraft(tx: DraftTx, { plantId, owner }: DraftScope) {
   const { rows } = await sql<Row>`select d.id,d.version,c.job_order_id as "jobOrderId",
-    j.display_number as "displayNumber",c.production_order_id as "productionOrderId",c.equipment_id as "equipmentId",
+    op.display_number as "displayNumber",c.production_order_id as "productionOrderId",c.equipment_id as "equipmentId",
     c.planned_setup_s as "plannedSetupS",c.planned_run_s as "plannedRunS",
     c.setup_start_at as "setupStartAt",c.run_start_at as "runStartAt",c.end_at as "endAt",
     c.base_version as "baseVersion",l.holder_user_id as "holderId",l.taken_at as "takenAt",l.expires_at as "expiresAt",
-    l.draft_id is not null and l.draft_id<>d.id and l.expires_at>now() as "heldByOther",
+    l.draft_id is not null and l.draft_id<>d.id and l.expires_at>statement_timestamp() as "heldByOther",
     case when j.id is null or j.status='cancelled' then 'ROW_GONE'
          when j.status<>'planned' then 'STARTED'
-         when j.version<>c.base_version then 'STALE'
-         when l.draft_id is distinct from d.id or l.expires_at<=now() then 'LOCK_LOST'
+         when coalesce(j.planning_version,j.version)>c.base_version or j.version<c.base_version then 'STALE'
+         when l.draft_id is distinct from d.id or l.expires_at<=statement_timestamp() then 'LOCK_LOST'
          else 'OK' end as status
     from planning.draft d left join planning.draft_change c on c.draft_id=d.id
-    left join planning.job_order_detail j on j.id=c.job_order_id and j.scope_id=d.scope_id
+    left join planning.job_order j on j.id=c.job_order_id and j.scope_id=d.scope_id
+    left join planning.production_order_operation op on op.id=j.production_order_operation_id and op.scope_id=d.scope_id
     left join planning.soft_lock l on l.production_order_id=c.production_order_id and l.scope_id=d.scope_id
     where d.scope_id=${plantId} and d.owner_user_id=${owner} order by c.job_order_id`.execute(tx);
   return {

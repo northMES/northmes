@@ -5,6 +5,7 @@ import {
   draftChanged,
   draftMoves,
   lockChanged,
+  lockRenewed,
   type replaceDraft,
   resolvePlanningSettings,
 } from '@northmes/planning-contracts';
@@ -96,11 +97,11 @@ export async function writeDraft(
     if (!reserved.has(p.productionOrderId)) {
       const acquired = await sql<{
         taken: boolean;
-      }>`insert into planning.soft_lock as l(scope_id,production_order_id,draft_id,holder_user_id,expires_at)
-    values (${plantId},${p.productionOrderId},${draft.id},${owner},now()+${idle}::int * interval '1 second')
+      }>`insert into planning.soft_lock as l(scope_id,production_order_id,draft_id,holder_user_id,taken_at,expires_at)
+    values (${plantId},${p.productionOrderId},${draft.id},${owner},statement_timestamp(),statement_timestamp()+${idle}::int * interval '1 second')
     on conflict(production_order_id) do update set draft_id=excluded.draft_id,holder_user_id=excluded.holder_user_id,
-     taken_at=case when l.draft_id=excluded.draft_id and l.expires_at>now() then l.taken_at else now() end,expires_at=excluded.expires_at
-    where l.draft_id=excluded.draft_id or l.expires_at<=now() returning taken_at=now() as taken`.execute(
+     taken_at=case when l.draft_id=excluded.draft_id and l.expires_at>excluded.taken_at then l.taken_at else excluded.taken_at end,expires_at=excluded.expires_at
+    where l.draft_id=excluded.draft_id or l.expires_at<=excluded.taken_at returning taken_at=statement_timestamp() as taken`.execute(
         tx,
       );
       if (!acquired.rows.length) throw conflict('order_locked', [move.jobOrderId]);
@@ -110,6 +111,12 @@ export async function writeDraft(
           lockChanged,
           { id: p.productionOrderId, version: draft.version, scopeId: plantId },
           { held: true },
+        );
+      } else {
+        await publish(
+          lockRenewed,
+          { id: p.productionOrderId, version: draft.version, scopeId: plantId },
+          {},
         );
       }
       reserved.add(p.productionOrderId);
@@ -123,10 +130,10 @@ export async function writeDraft(
   }
   const released = await sql<{
     production_order_id: string;
-  }>`delete from planning.soft_lock where draft_id=${draft.id}
-   and not (production_order_id=any(${[...reserved]}::uuid[])) returning production_order_id`.execute(
-    tx,
-  );
+  }>`delete from planning.soft_lock l where l.draft_id=${draft.id}
+   and not exists (select 1 from planning.draft_change c
+     where c.draft_id=l.draft_id and c.production_order_id=l.production_order_id)
+   returning l.production_order_id`.execute(tx);
   for (const row of released.rows)
     await publish(
       lockChanged,

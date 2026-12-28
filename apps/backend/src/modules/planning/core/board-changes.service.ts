@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { lockChanged, planRevised } from '@northmes/planning-contracts';
+import { lockChanged, lockRenewed, planRevised } from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { z } from 'zod';
 import { requestScope } from '../../core/public-api.ts';
@@ -36,7 +36,7 @@ export class BoardChangesService {
         .where('scope_id', '=', plantId)
         .where((eb) =>
           eb.or(
-            [planRevised, lockChanged].map((contract) =>
+            [planRevised, lockChanged, lockRenewed].map((contract) =>
               eb.and([
                 eb('event', '=', contract.name),
                 eb('schema_version', '=', contract.version),
@@ -64,7 +64,7 @@ export class BoardChangesService {
       const jobs = new Set<string>();
       const orders = new Set<string>();
       for (const row of rows) {
-        if (row.event === lockChanged.name) {
+        if (row.event === lockChanged.name || row.event === lockRenewed.name) {
           orders.add(row.entity_id);
           continue;
         }

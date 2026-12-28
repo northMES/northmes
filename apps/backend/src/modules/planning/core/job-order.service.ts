@@ -76,7 +76,7 @@ export class JobOrderService {
         sql<{ id: string; holderId: string; takenAt: Date; expiresAt: Date; mine: boolean }>`
       select production_order_id as id,holder_user_id as "holderId",taken_at as "takenAt",
         expires_at as "expiresAt",holder_user_id=${scope.principal.userId} as mine
-      from planning.soft_lock where scope_id=${plant} and expires_at>now() and production_order_id=any(${ids}::uuid[])`.execute(
+      from planning.soft_lock where scope_id=${plant} and expires_at>statement_timestamp() and production_order_id=any(${ids}::uuid[])`.execute(
           tx,
         ),
       ),

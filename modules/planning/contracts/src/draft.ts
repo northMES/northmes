@@ -59,3 +59,9 @@ export const lockChanged = defineEventContract({
   version: 1,
   data: z.object({ held: z.boolean() }),
 });
+export const lockRenewed = defineEventContract({
+  name: 'planning.production_order.soft_lock_renewed',
+  entity: 'planning.production_order',
+  version: 1,
+  data: z.object({}),
+});

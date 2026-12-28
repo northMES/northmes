@@ -84,6 +84,7 @@ export async function preparePlacement(
       'j.status as jobStatus',
       'j.quantity as jobQuantity',
       'j.version as jobVersion',
+      'j.planning_version as planningVersion',
       'j.setup_start_at',
     ])
     .where('j.scope_id', '=', plantId)
@@ -92,7 +93,8 @@ export async function preparePlacement(
   if (!job) throw new NotFoundException('Job order not found.');
   if (job.jobStatus !== 'planned')
     throw refusal(jobOrderId, 'planning.job_order.not_planned', 'Only planned jobs can move.');
-  if (job.jobVersion !== baseVersion) throw stale(jobOrderId);
+  if (baseVersion > job.jobVersion || baseVersion < (job.planningVersion ?? job.jobVersion))
+    throw stale(jobOrderId);
   const assignments = await assignmentsForPlanning(tx, plantId, [job.source_operation_id]);
   const override = assignments.find((a) => a.equipmentId === equipmentId);
   const machine = override && (await calendarForPlanning(tx, plantId, equipmentId));
@@ -166,7 +168,7 @@ export async function preparePlacement(
     jobOrderId,
     productionOrderId: job.production_order_id,
     equipmentId,
-    baseVersion,
+    baseVersion: job.jobVersion,
     ...times,
     rates: { ...rates, plannedSetupS, plannedRunS },
     frozenWindow,

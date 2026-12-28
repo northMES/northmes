@@ -18,9 +18,9 @@ export const breakSoftLockHandler = {
     const { draft, idle } = await beginEdit(tx, scope);
     const transfer =
       await sql`update planning.soft_lock set holder_user_id=${owner},draft_id=${draft.id},
-   taken_at=now(),expires_at=now()+${idle}::int * interval '1 second'
+   taken_at=statement_timestamp(),expires_at=statement_timestamp()+${idle}::int * interval '1 second'
    where scope_id=${plantId} and production_order_id=${productionOrderId} and holder_user_id=${expectedHolderId}
-     and holder_user_id<>${owner} and expires_at>now() returning id`.execute(tx);
+     and holder_user_id<>${owner} and expires_at>statement_timestamp() returning id`.execute(tx);
     if (!transfer.rows.length) throw conflict('lock_changed');
     await sql`insert into planning.lock_transfer(scope_id,production_order_id,previous_holder_id,actor_id,reason)
     values(${plantId},${productionOrderId},${expectedHolderId},${owner},${reason})`.execute(tx);

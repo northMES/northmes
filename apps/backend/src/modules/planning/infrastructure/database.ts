@@ -107,6 +107,7 @@ export interface PlanningDatabase {
     status: Generated<string>;
   };
   'planning.job_order': {
+    planning_version: number | null;
     id: Generated<string>;
     scope_id: string;
     version: Generated<number>;

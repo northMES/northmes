@@ -9,6 +9,7 @@ export {
   draftChanged,
   draftMoves,
   lockChanged,
+  lockRenewed,
   replaceDraft,
 } from './draft.ts';
 export { planningLinks } from './links.ts';

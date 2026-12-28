@@ -107,13 +107,20 @@ describe('E07-S09 board changes', () => {
     await revise(plantId, job);
     await revise(plantId, job);
     await query(db.appUrl, 'select * from core.publish_events(500)');
-    await revise(plantId, randomUUID());
-    expect(await client.send(changes, { after: foreign })).toMatchObject({
-      errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
-    });
-    expect(await client.send(changes, { after })).toMatchObject({
-      data: { planningBoardChanges: { changedJobOrderIds: [job] } },
-    });
+    await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plantId], reason: 'fixture' },
+      async (tx) => {
+        // Keep the committed tail unpublished while the two HTTP requests run.
+        await tx.query("select pg_advisory_xact_lock(hashtextextended('core.publish_events', 0))");
+        await revise(plantId, randomUUID());
+        expect(await client.send(changes, { after: foreign })).toMatchObject({
+          errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+        });
+        expect(await client.send(changes, { after })).toMatchObject({
+          data: { planningBoardChanges: { changedJobOrderIds: [job] } },
+        });
+      },
+    );
     await queryAsCore(db.ownerUrl, 'delete from core.role_assignment where scope_id = $1', [
       plantId,
     ]);
