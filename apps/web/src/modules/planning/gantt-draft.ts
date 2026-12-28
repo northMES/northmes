@@ -108,8 +108,7 @@ export function applyDraft(
     jobOrders: order.jobOrders.map((row) => {
       const change = byRow.get(row.id);
       if (change === undefined) return row;
-      const times =
-        change.equipment !== row.equipment ? row.machineTimes?.get(change.equipment) : undefined;
+      const times = row.machineTimes?.get(change.equipment);
       const plannedSetupS = change.setupS ?? times?.plannedSetupS ?? row.plannedSetupS;
       const plannedRunS = change.runS ?? times?.plannedRunS ?? row.plannedRunS;
       return {
@@ -143,7 +142,7 @@ function withMoves(
     const existing = changes[index];
     const setupS =
       move.setupS ?? (existing?.equipment === move.equipment ? existing.setupS : undefined);
-    const runS = existing?.equipment === move.equipment ? existing.runS : undefined;
+    const runS = move.runS ?? (existing?.equipment === move.equipment ? existing.runS : undefined);
     const change: DraftChange = {
       jobOrderId: move.jobOrderId,
       displayNumber: move.displayNumber,
@@ -166,6 +165,7 @@ function withMoves(
       existing.to.runStartMs === change.to.runStartMs &&
       existing.to.endMs === change.to.endMs &&
       existing.setupS === change.setupS &&
+      existing.runS === change.runS &&
       existing.runId === change.runId &&
       existing.reason === change.reason
     )

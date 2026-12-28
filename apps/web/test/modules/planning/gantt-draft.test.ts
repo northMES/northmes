@@ -23,55 +23,59 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
 
-  it('uses the destination machine run time before cascading into the next operation', () => {
-    const jobOrderId = 'jo-1003-10';
-    const equipment = committed.equipment.find(
-      (machine) =>
-        machine.code !==
-        committed.productionOrders
-          .flatMap((order) => order.jobOrders)
-          .find((row) => row.id === jobOrderId)?.equipment,
-    )?.code;
-    if (!equipment) throw new Error('Expected another machine');
-    const plan = {
-      ...committed,
-      productionOrders: committed.productionOrders.map((order) => ({
-        ...order,
-        operations: order.operations.map((op) => ({
-          ...op,
-          allowedEquipment: [...op.allowedEquipment, equipment],
+  it.each([true, false])(
+    'uses current machine rates before cascading, same machine: %s',
+    (same) => {
+      const jobOrderId = 'jo-1003-10';
+      const equipment = committed.equipment.find(
+        (machine) =>
+          same ===
+          (machine.code ===
+            committed.productionOrders
+              .flatMap((order) => order.jobOrders)
+              .find((row) => row.id === jobOrderId)?.equipment),
+      )?.code;
+      if (!equipment) throw new Error('Expected another machine');
+      const plan = {
+        ...committed,
+        productionOrders: committed.productionOrders.map((order) => ({
+          ...order,
+          operations: order.operations.map((op) => ({
+            ...op,
+            allowedEquipment: [...op.allowedEquipment, equipment],
+          })),
+          jobOrders: order.jobOrders.map((row) =>
+            row.id === jobOrderId
+              ? {
+                  ...row,
+                  machineTimes: new Map([
+                    [
+                      equipment,
+                      {
+                        plannedSetupS: 0,
+                        plannedRunS: 18000,
+                        rates: { ...row.rates, cycleSeconds: row.rates.cycleSeconds * 1.25 },
+                      },
+                    ],
+                  ]),
+                }
+              : row,
+          ),
         })),
-        jobOrders: order.jobOrders.map((row) =>
-          row.id === jobOrderId
-            ? {
-                ...row,
-                machineTimes: new Map([
-                  [
-                    equipment,
-                    {
-                      plannedSetupS: 0,
-                      plannedRunS: 18000,
-                      rates: { ...row.rates, cycleSeconds: row.rates.cycleSeconds * 1.25 },
-                    },
-                  ],
-                ]),
-              }
-            : row,
-        ),
-      })),
-    };
-    const { draft } = moveInDraft(plan, emptyDraft, {
-      jobOrderId,
-      equipment,
-      setupStartMs: wed(8),
-    });
-    expect(draft.changes.map((change) => change.to.setupStartMs)).toEqual([wed(8), wed(13, 30)]);
-    expect(
-      applyDraft(plan, draft)
-        .productionOrders.flatMap((order) => order.jobOrders)
-        .find((row) => row.id === jobOrderId)?.plannedRunS,
-    ).toBe(18000);
-  });
+      };
+      const { draft } = moveInDraft(plan, emptyDraft, {
+        jobOrderId,
+        equipment,
+        setupStartMs: wed(8),
+      });
+      expect(draft.changes.map((change) => change.to.setupStartMs)).toEqual([wed(8), wed(13, 30)]);
+      expect(
+        applyDraft(plan, draft)
+          .productionOrders.flatMap((order) => order.jobOrders)
+          .find((row) => row.id === jobOrderId)?.plannedRunS,
+      ).toBe(18000);
+    },
+  );
 
   it('keeps the restored machine run time when a planner changes only the start', () => {
     const jobOrderId = 'jo-1003-10';
