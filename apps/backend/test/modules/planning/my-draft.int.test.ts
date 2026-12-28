@@ -604,9 +604,10 @@ describe('E07-S03 planner drafts', () => {
       data: { planningMyDraft: { version: 1, changes: [first] } },
     });
   });
-  it('serializes overlapping saves from two hosts and asks the second planner to review', async () => {
+  it('serializes overlapping saves from two hosts and asks the second planner to review', {
+    timeout: 60000,
+  }, async () => {
     const { client, first, release, plant } = await plan();
-    const next = await release();
     const replica = await createTestApp({
       modules: ['core', 'planning'],
       hostFactory: hostFactoryWithPlugins([{ manifest: maintenanceWindow, migrationsDir: '' }]),
@@ -617,16 +618,41 @@ describe('E07-S03 planner drafts', () => {
       const other = gqlClient(await replica.app.getUrl(), {
         headers: await signInAt(replica.app, db.ownerUrl, plant),
       });
-      expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
-      expect((await other.send(replace, input(0, next.first))).errors).toBeUndefined();
-      const replies = await Promise.all(
-        [client, other].map((c) => c.send(save, { input: { version: 1 } })),
-      );
-      expect(replies.filter((r) => !r.errors)).toHaveLength(1);
-      expect(replies.find((r) => r.errors)?.errors?.[0]?.extensions).toMatchObject({
-        errorCode: 'planning.confirm_conflicts',
-        details: { conflicts: [{ kind: 'OVERLAP' }] },
-      });
+      for (let round = 0; round < 20; round++) {
+        const a = round === 0 ? first : (await release()).first;
+        const b = (await release()).first;
+        const setupStartAt = new Date(
+          Date.parse(first.setupStartAt) + round * 7 * 86400000,
+        ).toISOString();
+        const version = round * 2;
+        expect(
+          (await client.send(replace, input(version, { ...a, setupStartAt }))).errors,
+        ).toBeUndefined();
+        expect(
+          (await other.send(replace, input(version, { ...b, setupStartAt }))).errors,
+        ).toBeUndefined();
+        const replies = await Promise.all(
+          [client, other].map((c) => c.send(save, { input: { version: version + 1 } })),
+        );
+        expect(replies.filter((r) => !r.errors)).toHaveLength(1);
+        expect(replies.find((r) => r.errors)?.errors?.[0]?.extensions).toMatchObject({
+          errorCode: 'planning.confirm_conflicts',
+          details: { conflicts: [{ kind: 'OVERLAP' }] },
+        });
+        const refused = replies[0]?.errors ? client : other;
+        expect((await refused.send(replace, input(version + 1))).errors).toBeUndefined();
+        const pairs = await db.command(
+          { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
+          (tx) =>
+            tx.query(
+              `select a.id from planning.job_order a join planning.job_order b
+          on a.scope_id=b.scope_id and a.id<b.id and a.equipment_id=b.equipment_id
+          and a.setup_start_at<b.end_at and b.setup_start_at<a.end_at where a.scope_id=$1`,
+              [plant],
+            ),
+        );
+        expect(pairs.rows).toEqual([]);
+      }
     } finally {
       await replica.app.close();
     }
