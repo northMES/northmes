@@ -3,8 +3,8 @@
 import { commitScheduleChanges } from '@northmes/planning-contracts';
 import { defineCommand } from '@northmes/sdk/commands';
 import { commitScheduleChangesHandler } from '../../../core/commands/commit-schedule-changes.handler.ts';
-import { ScheduleDraft } from '../types/schedule-draft.type.ts';
+import { ScheduleSaveResult } from '../types/schedule-save-result.type.ts';
 export const CommitScheduleChanges = defineCommand(commitScheduleChanges, {
-  returns: () => ScheduleDraft,
+  returns: () => ScheduleSaveResult,
   ...commitScheduleChangesHandler,
 });

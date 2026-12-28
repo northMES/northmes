@@ -102,5 +102,16 @@ export const commitScheduleChanges = defineCommandContract({
       .optional(),
   }),
   validatable: true,
-  payload: z.object({ plantId: z.uuid(), source: z.literal('draft'), moves: draftMoves }),
+  payload: z.object({
+    plantId: z.uuid(),
+    source: z.literal('draft'),
+    moves: z
+      .array(
+        draftMoves.element.extend({
+          runStartAt: z.iso.datetime(),
+          endAt: z.iso.datetime(),
+        }),
+      )
+      .max(5000),
+  }),
 });

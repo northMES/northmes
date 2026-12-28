@@ -8,7 +8,10 @@ import { CommandValidator } from '@northmes/sdk/commands';
 const maintenance = CommandValidator(commitScheduleChanges, {
   name: 'maintenance',
   async check({ moves }) {
-    return moves.some((move) => move.setupStartAt === '2030-01-07T12:00:00.000Z')
+    return moves.some(
+      (move) =>
+        move.setupStartAt < '2030-01-07T13:00:00.000Z' && move.endAt > '2030-01-07T12:00:00.000Z',
+    )
       ? { verdict: 'veto', message: 'Machine reserved for maintenance.' }
       : { verdict: 'pass' };
   },

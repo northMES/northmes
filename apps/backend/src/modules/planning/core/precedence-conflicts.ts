@@ -60,7 +60,15 @@ function affectedJobs(tx: DraftTx, plant: string, orderIds: string[]) {
 
 type Job = Awaited<ReturnType<typeof affectedJobs>>[number];
 
-function position(job: Job, move: PreparedPlacement | undefined) {
+function position(job: Job, proposed: PreparedPlacement | undefined) {
+  // persistPlacement keeps frozen rates for an unchanged machine and interval.
+  const unchanged =
+    proposed &&
+    proposed.equipmentId === job.equipment_id &&
+    proposed.setupStartAt.getTime() === job.setup_start_at?.getTime() &&
+    proposed.runStartAt.getTime() === job.run_start_at?.getTime() &&
+    proposed.endAt.getTime() === job.end_at?.getTime();
+  const move = unchanged ? undefined : proposed;
   const rates = move?.rates ?? job.frozen_rates;
   const equipment = move?.equipmentId ?? job.equipment_id;
   const start = move?.setupStartAt ?? job.setup_start_at;

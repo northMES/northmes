@@ -141,6 +141,16 @@ describe('E07-S05 precedence after a move', () => {
     };
   }
 
+  it('uses frozen send-ahead rates when the predecessor placement stays unchanged', async () => {
+    const { check, move, first, second } = await fixture({ send: 3 });
+    const same = move(first, '08:00', '08:40');
+    const faster = { ...same, rates: { ...same.rates, planningFactor: 2 } };
+    expect(await check(faster, move(second, '08:20', '09:20'))).toContainEqual({
+      kind: 'PRECEDENCE',
+      jobOrderId: second,
+      otherId: first,
+    });
+  });
   it('requires review for a setup before the database clock', async () => {
     const { check, move, first } = await fixture();
     const past = {

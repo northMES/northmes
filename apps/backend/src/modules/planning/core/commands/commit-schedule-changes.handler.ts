@@ -17,9 +17,34 @@ type Input = z.output<typeof commitScheduleChanges.input>;
 async function load(input: Input, { tx }: DraftContext) {
   const scope = draftScope();
   const current = await lockDraft(tx, scope, input.version);
-  const conflicts = current.changes.filter(
-    (row) => row.status !== 'OK' && !(row.status === 'LOCK_LOST' && row.holderId === scope.owner),
-  );
+  const conflicts: { jobOrderId: string; reason: string }[] = [];
+  const prepared = [];
+  for (const {
+    jobOrderId,
+    equipmentId,
+    baseVersion,
+    setupStartAt,
+    status,
+    holderId,
+  } of current.changes) {
+    if (status !== 'OK' && !(status === 'LOCK_LOST' && holderId === scope.owner)) {
+      conflicts.push({ jobOrderId, reason: status });
+      continue;
+    }
+    try {
+      prepared.push(
+        await preparePlacement(tx, scope.plantId, {
+          jobOrderId,
+          equipmentId,
+          baseVersion,
+          setupStartAt: setupStartAt.toISOString(),
+        }),
+      );
+    } catch (error) {
+      if (!(error instanceof DomainError) || error.details?.jobOrderId !== jobOrderId) throw error;
+      conflicts.push({ jobOrderId, reason: error.code });
+    }
+  }
   if (conflicts.length)
     throw new DomainError({
       code: 'planning.schedule_conflict',
@@ -27,20 +52,9 @@ async function load(input: Input, { tx }: DraftContext) {
       message: 'Reload your draft and review the affected jobs.',
       details: {
         jobOrderIds: conflicts.map((c) => c.jobOrderId),
-        conflicts: conflicts.map(({ jobOrderId, status }) => ({ jobOrderId, reason: status })),
+        conflicts,
       },
     });
-  const prepared = [];
-  for (const { jobOrderId, equipmentId, baseVersion, setupStartAt } of current.changes) {
-    prepared.push(
-      await preparePlacement(tx, scope.plantId, {
-        jobOrderId,
-        equipmentId,
-        baseVersion,
-        setupStartAt: setupStartAt.toISOString(),
-      }),
-    );
-  }
   return { scope, current, prepared };
 }
 // The bus shares one context between payload construction and execution. Keep
@@ -51,20 +65,30 @@ export const commitScheduleChangesHandler = {
     const plan = await load(input, context);
     validated.set(context, plan);
     const { scope, prepared } = plan;
-    const moves = prepared.map(({ jobOrderId, equipmentId, baseVersion, setupStartAt }) => ({
-      jobOrderId,
-      equipmentId,
-      baseVersion,
-      setupStartAt: setupStartAt.toISOString(),
-    }));
+    const moves = prepared.map(
+      ({ jobOrderId, equipmentId, baseVersion, setupStartAt, runStartAt, endAt }) => ({
+        jobOrderId,
+        equipmentId,
+        baseVersion,
+        setupStartAt: setupStartAt.toISOString(),
+        runStartAt: runStartAt.toISOString(),
+        endAt: endAt.toISOString(),
+      }),
+    );
     return { plantId: scope.plantId, source: 'draft' as const, moves };
   },
   async handle(input: Input, context: DraftContext) {
     const { tx } = context;
     const { scope, current, prepared } = validated.get(context) ?? (await load(input, context));
     validated.delete(context);
-    if (!prepared.length) return current;
-    const conflicts = await scheduleConflicts(tx, scope.plantId, prepared);
+    const conflicts = prepared.length ? await scheduleConflicts(tx, scope.plantId, prepared) : [];
+    if (!conflicts.length && (input.review || input.reason))
+      throw new DomainError({
+        code: 'planning.review_changed',
+        status: HttpStatus.CONFLICT,
+        message: 'The reviewed conflicts no longer apply. Refresh the plan before saving again.',
+      });
+    if (!prepared.length) return { ...current, revision: null, placements: [] };
     if (conflicts.length) {
       const { revision } = await tx
         .selectFrom('planning.plant_plan_state')
@@ -114,12 +138,12 @@ export const commitScheduleChangesHandler = {
         },
       );
     }
-    await writeDraft(context, scope, []);
+    await writeDraft(context, scope, [], current.changes, 'commit');
     const revision = await advancePlanRevision(tx, scope.plantId, context.publish, changed);
     await sql`insert into planning.schedule_commit(scope_id,actor_id,revision,source,job_order_ids,conflicts,reason)
     values(${scope.plantId},${scope.owner},${revision},'draft',${changed}::uuid[],${JSON.stringify(conflicts)}::jsonb,${input.reason ?? null})`.execute(
       tx,
     );
-    return readDraft(tx, scope);
+    return { ...(await readDraft(tx, scope)), revision, placements: prepared };
   },
 };

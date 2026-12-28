@@ -143,7 +143,9 @@ With the additional `planning.jobOrder:breakLock` permission, use `planningBreak
 
 ## Save a plant schedule
 
-Call `planningCommitScheduleChanges` with the latest draft `version`. Save requires `planning.jobOrder:schedule` in addition to the draft permissions. The server runs installed validators and checks all moves together. A successful save clears the draft and releases its reservations. A refusal leaves the draft and the saved schedule unchanged.
+Call `planningCommitScheduleChanges` with the latest draft `version`. Save requires `planning.jobOrder:schedule` in addition to the draft permissions. Validators receive the final setup start, run start and end for each move. Save releases reservations for the orders it commits. Transfers without moves stay reserved. A refusal leaves the draft and the saved schedule unchanged.
+
+Request `revision` and `placements { jobOrderId equipmentId setupStartAt runStartAt endAt }` to see the intervals at the revision this command saved. An empty draft returns a null revision and no placements. If `planning.review_changed` reports that the conflicts disappeared, reload the plan and check the new times before saving without the old review and reason.
 
 If Save returns `planning.confirm_conflicts`, review `details.conflicts`. To accept them, repeat the command with the same version, `details.review` as `review` and a `reason` of 3 to 500 characters. A changed plan can require another review. The server records the reason with the schedule revision.
 

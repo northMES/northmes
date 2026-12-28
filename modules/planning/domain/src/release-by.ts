@@ -24,24 +24,29 @@ export function releaseBy(
   const pair = predecessorOf(order, operationId);
   if (!pair) return true;
   const { operation, predecessor } = pair;
-  let remaining = predecessor.sendAheadQuantity;
-  if (remaining <= 0) {
+  if (predecessor.sendAheadQuantity <= 0) {
     const release = releaseOf(order, operationId, context);
     return release !== undefined && release.atMs <= startMs;
   }
   const rows = rowsOfOperation(order, predecessor);
+  // Stock quantities have six decimal places. Search in those units so a
+  // split can contribute part of a unit without floating point subtraction.
+  const units = (quantity: number) => BigInt(quantity.toFixed(6).replace('.', ''));
+  let remaining = units(predecessor.sendAheadQuantity);
   const later = availabilityOn(context, rowsOfOperation(order, operation)[0]?.equipment);
   for (const row of rows) {
     if (!row.placement) return false;
     const windows = availabilityOn(context, row.equipment);
-    let low = 0;
-    let high = Math.min(Math.floor(row.quantity), Math.ceil(remaining));
+    let low = 0n;
+    const available = units(row.quantity);
+    let high = available < remaining ? available : remaining;
     while (low < high) {
-      const count = Math.ceil((low + high) / 2);
-      const piece = addWork(windows, row.placement.runStartMs, runSecondsFor(count, row.rates));
+      const count = (low + high + 1n) / 2n;
+      const quantity = `${count / 1000000n}.${String(count % 1000000n).padStart(6, '0')}`;
+      const piece = addWork(windows, row.placement.runStartMs, runSecondsFor(quantity, row.rates));
       const release = piece && leadForward(operation.leadTimeS, piece.endMs, later, context);
       if (release !== null && release <= startMs) low = count;
-      else high = count - 1;
+      else high = count - 1n;
     }
     remaining -= low;
   }

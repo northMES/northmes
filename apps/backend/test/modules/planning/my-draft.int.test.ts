@@ -311,6 +311,9 @@ describe('E07-S03 planner drafts', () => {
     expect(transfer.errors).toBeUndefined();
     const unrelated = await release();
     expect((await other.send(replace, input(1, unrelated.first))).errors).toBeUndefined();
+    const transferred = await reservation(client, orderId);
+    expect((await other.send(save, { input: { version: 2 } })).errors).toBeUndefined();
+    expect(await reservation(client, orderId)).toEqual(transferred);
     expect((await reservation(client, orderId)).holderId).not.toBe(
       state.data?.planningMyDraft.changes[0]?.holderId,
     );
@@ -334,7 +337,7 @@ describe('E07-S03 planner drafts', () => {
       },
     });
     expect((await client.send(replace, input(2, next.first))).errors).toBeUndefined();
-    expect((await other.send(replace, input(2, first))).errors).toBeUndefined();
+    expect((await other.send(replace, input(3, first))).errors).toBeUndefined();
   });
   it('permits one concurrent reservation and checks holder and reason before transfer', async () => {
     const { client, planner, viewer, first, orderId, plant, slug } = await plan();
@@ -532,6 +535,98 @@ describe('E07-S03 planner drafts', () => {
     });
     expect(await client.send(read)).toMatchObject({
       data: { planningMyDraft: { version: 0, changes: [] } },
+    });
+  });
+  it('reports every job whose machine became unavailable', async () => {
+    const { client, first, second, plant } = await plan();
+    expect((await client.send(replace, input(0, first, second))).errors).toBeUndefined();
+    await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
+      (tx) =>
+        tx.query('update core.equipment set is_plannable=false where id=$1', [first.equipmentId]),
+    );
+    expect(
+      (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions,
+    ).toMatchObject({
+      errorCode: 'planning.schedule_conflict',
+      details: {
+        conflicts: expect.arrayContaining(
+          [first, second].map(({ jobOrderId }) => ({
+            jobOrderId,
+            reason: 'planning.job_order.machine_unavailable',
+          })),
+        ),
+      },
+    });
+  });
+  it('rejects confirmation when the reviewed overlap disappeared', async () => {
+    const { client, first, planner, release } = await plan();
+    const other = await planner();
+    const competing = (await release()).first;
+    expect((await other.send(replace, input(0, competing))).errors).toBeUndefined();
+    expect((await other.send(save, { input: { version: 1 } })).errors).toBeUndefined();
+    expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
+    const refusal = (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions;
+    expect(refusal).toMatchObject({
+      errorCode: 'planning.confirm_conflicts',
+      details: { conflicts: [{ kind: 'OVERLAP' }] },
+    });
+    if (!refusal) throw new Error('Expected schedule conflicts');
+    const { review } = refusal.details as { review: string };
+    expect(
+      (
+        await other.send(
+          replace,
+          input(2, { ...competing, baseVersion: 2, setupStartAt: '2030-01-07T09:00:00.000Z' }),
+        )
+      ).errors,
+    ).toBeUndefined();
+    expect((await other.send(save, { input: { version: 3 } })).errors).toBeUndefined();
+    const reply = await client.send(save, {
+      input: { version: 1, review, reason: 'Original overlap' },
+    });
+    expect(reply.errors?.[0]?.extensions).toMatchObject({ errorCode: 'planning.review_changed' });
+    expect(await client.send(read)).toMatchObject({
+      data: { planningMyDraft: { version: 1, changes: [first] } },
+    });
+  });
+  it('lets validators veto a run that crosses into maintenance', async () => {
+    const { client, first } = await plan();
+    expect(
+      (await client.send(replace, input(0, { ...first, setupStartAt: '2030-01-07T11:55:00.000Z' })))
+        .errors,
+    ).toBeUndefined();
+    expect(
+      (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions,
+    ).toMatchObject({
+      errorCode: 'core.command_rejected',
+      details: { rejectedBy: 'maintenance-window' },
+    });
+  });
+  it('returns the saved revision and exact job interval', async () => {
+    const { client, first, plant } = await plan();
+    expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
+    const result = await client.send(
+      `mutation{planningCommitScheduleChanges(input:{version:1}){revision placements{jobOrderId equipmentId setupStartAt runStartAt endAt}}}`,
+    );
+    expect(result.errors).toBeUndefined();
+    const history = await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
+      (tx) => tx.query('select revision from planning.schedule_commit where scope_id=$1', [plant]),
+    );
+    expect(result.data).toMatchObject({
+      planningCommitScheduleChanges: {
+        revision: history.rows[0]?.revision,
+        placements: [
+          {
+            jobOrderId: first.jobOrderId,
+            equipmentId: first.equipmentId,
+            setupStartAt: first.setupStartAt,
+            runStartAt: first.setupStartAt,
+            endAt: '2030-01-07T07:10:00.000Z',
+          },
+        ],
+      },
     });
   });
   it('validates the start after a new calendar shifts the draft into maintenance', async () => {

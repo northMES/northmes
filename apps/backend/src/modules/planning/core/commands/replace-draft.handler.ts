@@ -62,7 +62,8 @@ export async function writeDraft(
   { tx, publish }: DraftContext,
   scope: DraftScope,
   moves: z.output<typeof draftMoves>,
-  previous: Awaited<ReturnType<typeof readDraft>>['changes'] = [],
+  previous: Awaited<ReturnType<typeof readDraft>>['changes'],
+  action: 'replace' | 'commit' = 'replace',
 ) {
   const { plantId, owner } = scope;
   const { draft, idle } = await beginEdit(tx, scope);
@@ -139,7 +140,7 @@ export async function writeDraft(
     production_order_id: string;
     order_version: number;
   }>`delete from planning.soft_lock l where l.draft_id=${draft.id}
-   and (${moves.length === 0} or l.production_order_id=any(${previousOrders}::uuid[]))
+   and (${action === 'replace' && moves.length === 0} or l.production_order_id=any(${previousOrders}::uuid[]))
    and not exists (select 1 from planning.draft_change c
      where c.draft_id=l.draft_id and c.production_order_id=l.production_order_id)
    returning l.production_order_id,(select o.version from planning.production_order o where o.id=l.production_order_id) as order_version`.execute(

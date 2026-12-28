@@ -4,6 +4,23 @@ import { describe, expect, it } from 'vitest';
 import { g1PlanContext, releaseBy, releaseOf } from '../src/index.ts';
 
 describe('E07-S05 release by a proposed start', () => {
+  it.each([0.5, 2.5, 0.000001])('counts a fractional final quantity of %s', (quantity) => {
+    const context = g1PlanContext();
+    const order = context.orders.find((row) => row.number === '1004');
+    const first = order?.jobOrders.find((row) => row.operationId === '1004.10');
+    if (!order || !first?.placement) throw new Error('Missing fixture order');
+    const fractional = {
+      ...order,
+      operations: order.operations.map((op) => ({
+        ...op,
+        leadTimeS: 0,
+        sendAheadQuantity: quantity,
+      })),
+      jobOrders: order.jobOrders.map((row) => (row === first ? { ...row, quantity } : row)),
+    };
+    expect(releaseBy(fractional, '1004.20', first.placement.runStartMs, context)).toBe(false);
+    expect(releaseBy(fractional, '1004.20', first.placement.endMs, context)).toBe(true);
+  });
   it('agrees with releaseOf across a break and counts a large split without enumerating pieces', () => {
     const context = g1PlanContext();
     const order = context.orders.find((row) => row.number === '1004');
