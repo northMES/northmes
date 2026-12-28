@@ -51,6 +51,20 @@ async function pagedRows(count: number, fail: (after: string | undefined) => Err
 }
 
 describe('ADR0089 useGanttRows (the row list by page)', () => {
+  it('continues after the last page when workload opens and keeps each order once when it closes', async () => {
+    const { load, pages } = await pagedRows(250, () => undefined);
+    const view = renderHook((all: boolean) => useGanttRows({ load, all }), { initialProps: false });
+    await waitFor(() => expect(view.result.current.orders).toHaveLength(100));
+    act(() => view.result.current.loadNext());
+    await waitFor(() => expect(view.result.current.orders).toHaveLength(200));
+    view.rerender(true);
+    await waitFor(() => expect(view.result.current.next).toBe('done'));
+    view.rerender(false);
+    expect(pages).toEqual([undefined, '99', '199']);
+    expect(view.result.current.orders.map((order) => order.id)).toEqual(
+      Array.from({ length: 250 }, (_, index) => `po-${index}`),
+    );
+  });
   it('ADR0089 loads the first page of 100 orders, and the next one when asked', async () => {
     const { load, pages } = await pagedRows(500, () => undefined);
     const { result } = renderHook(() => useGanttRows({ load }));

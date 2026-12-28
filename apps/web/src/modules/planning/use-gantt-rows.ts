@@ -118,9 +118,10 @@ export function useGanttRows({
     setState(state);
   }
 
-  const { request } = state;
+  const request =
+    state.status === 'loading' || state.next === 'loading' ? state.request : undefined;
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !request) return;
     let cancelled = false;
     load(request.page)
       .then((answer) => {
@@ -131,7 +132,7 @@ export function useGanttRows({
           const orders =
             request.kind === 'first' ? answer.orders : [...current.orders, ...answer.orders];
           // A reload loads on until it holds as many orders as were loaded before it.
-          const onward = more && (all || orders.length < (current.target ?? 0));
+          const onward = more && orders.length < (current.target ?? 0);
           const { target: _, ...settled } = current;
           const loaded: RowsState = {
             ...(onward ? current : settled),
@@ -166,7 +167,7 @@ export function useGanttRows({
     return () => {
       cancelled = true;
     };
-  }, [load, request, all, enabled]);
+  }, [load, request, enabled]);
 
   const loadNext = useCallback(
     () =>
@@ -177,6 +178,10 @@ export function useGanttRows({
       ),
     [],
   );
+  // Workload and search need all rows. Toggling them must not replay the last request.
+  useEffect(() => {
+    if (enabled && all && state.status === 'ready' && state.next === 'idle') loadNext();
+  }, [all, enabled, state.status, state.next, loadNext]);
   const retry = useCallback(
     () =>
       setState((current) => {
