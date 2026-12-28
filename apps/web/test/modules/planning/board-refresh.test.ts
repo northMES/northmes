@@ -23,6 +23,7 @@ it('pauses edits on a failed cursor read and refreshes once on recovery even wit
   await vi.advanceTimersByTimeAsync(2000);
   expect(read).toHaveBeenNthCalledWith(3, 'saved');
   expect(connected.mock.calls).toEqual([[false], [true]]);
+  expect(refresh).toHaveBeenCalledWith(null);
   expect(refresh).toHaveBeenCalledTimes(1);
   stop();
 });
@@ -36,7 +37,7 @@ it('catches a placement published between reading the frame and mounting the boa
   }));
   const stop = watchBoard(read, () => ({ loaded: new Set(['placed']), refresh }), 'frame');
   await vi.advanceTimersByTimeAsync(251);
-  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledWith(['placed']);
   await vi.advanceTimersByTimeAsync(1000);
   expect(read).toHaveBeenLastCalledWith('now');
   expect(refresh).toHaveBeenCalledTimes(1);
@@ -55,6 +56,7 @@ it('refreshes an expired reservation once even when the plant has no new events'
   await vi.advanceTimersByTimeAsync(1400);
   expect(refresh).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(3000);
+  expect(refresh).toHaveBeenCalledWith(['a']);
   expect(refresh).toHaveBeenCalledTimes(1);
   stop();
 });
@@ -67,6 +69,7 @@ it('refreshes a partial board when an unseen job could have entered its range', 
     () => ({ loaded: new Set(['a']), refresh, partial: true }),
   );
   await vi.advanceTimersByTimeAsync(251);
+  expect(refresh).toHaveBeenCalledWith(['incoming']);
   expect(refresh).toHaveBeenCalledTimes(1);
   stop();
 });

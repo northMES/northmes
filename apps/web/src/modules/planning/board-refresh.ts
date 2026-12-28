@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-interface Change {
+export interface Change {
   readonly cursor: string;
   readonly changedJobOrderIds: readonly string[] | null;
 }
@@ -11,7 +11,7 @@ export function watchBoard(
   read: (after?: string) => Promise<Change>,
   current: () => {
     loaded: ReadonlySet<string> | undefined;
-    refresh: () => void;
+    refresh: (ids: Change['changedJobOrderIds']) => void;
     expires?: Map<string, number> | undefined;
     partial?: boolean;
   },
@@ -36,24 +36,26 @@ export function watchBoard(
       cursor = change.cursor;
       const ids = change.changedJobOrderIds;
       const { expires } = current();
-      let expired = false;
+      const expired: string[] = [];
       if (expires?.size) {
         const now = Date.now();
         for (const [id, until] of expires)
           if (until <= now) {
             expires.delete(id);
-            expired = true;
+            expired.push(id);
           }
       }
       const reconnect = !connected;
-      if (reconnect || expired || ids?.length !== 0) {
+      if (reconnect || expired.length || ids?.length !== 0) {
         pending = setTimeout(() => {
           const { loaded, refresh, partial } = current();
-          if (
-            loaded &&
-            (reconnect || expired || partial || ids === null || ids.some((id) => loaded.has(id)))
-          )
-            refresh();
+          if (loaded) {
+            if (reconnect || ids === null) refresh(null);
+            else {
+              const affected = ids.filter((id) => partial || loaded.has(id));
+              if (affected.length || expired.length) refresh([...new Set([...affected, ...expired])]);
+            }
+          }
           if (reconnect) {
             connected = true;
             connectionChanged?.(true);
