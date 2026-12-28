@@ -38,6 +38,50 @@ describe('E07-S09 board changes', () => {
     expect(await client.send(changes)).toMatchObject(refusal);
   });
 
+  it('resumes after 100 revisions and requests a full reload above 200 IDs or for a changed order', async () => {
+    const { client, plantId } = await subscriber('planning.productionOrder:read');
+    const jobs = Array.from({ length: 200 }, () => randomUUID());
+    const tail = randomUUID();
+    const events = [
+      ...Array.from({ length: 100 }, (_, i) => jobs.slice(2 * i, 2 * i + 2)),
+      jobs,
+      [randomUUID()],
+    ];
+    async function publish(pages: (string[] | null)[]) {
+      await db.command(
+        { principal: { type: 'system', id: 'fixture' }, scopes: [plantId], reason: 'fixture' },
+        (tx) =>
+          tx.query(
+            `insert into core.event (id,event,entity_type,entity_id,entity_version,scope_id,data,context)
+             select gen_random_uuid(),'planning.plan.revised','planning.plan',$1,n,$1,
+               jsonb_build_object('changedJobOrderIds',ids),'{}'
+             from jsonb_array_elements($2::jsonb) with ordinality as changes(ids,n) order by n`,
+            [plantId, JSON.stringify(pages)],
+          ),
+      );
+      await query(db.appUrl, 'select * from core.publish_events(500)');
+    }
+    let after = 'start';
+    async function read(expected: string[] | null) {
+      const result = await client.send<{ planningBoardChanges: { cursor: string } }>(changes, {
+        after,
+      });
+      expect(result).toMatchObject({
+        data: { planningBoardChanges: { changedJobOrderIds: expected } },
+      });
+      const cursor = result.data?.planningBoardChanges.cursor;
+      if (!cursor || cursor === after) throw new Error('Board cursor did not advance');
+      after = cursor;
+    }
+    await publish(events);
+    await read(jobs);
+    await read(null);
+    await publish([null]);
+    await read(null);
+    await publish([[tail]]);
+    await read([tail]);
+  });
+
   it('delivers only newly published job ids at the selected plant and stops on revocation', async () => {
     const { client, plantId, other } = await subscriber('planning.productionOrder:read');
     async function revise(scope: string, job: string) {
