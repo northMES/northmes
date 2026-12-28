@@ -112,10 +112,9 @@ export function constraintsOf(
   const machine = row.equipment === undefined ? undefined : context.equipment?.[row.equipment];
   const lines: ConstraintLine[] = [];
 
-  if (order.deadlineMs !== undefined) {
-    const last = lastRowOf(order);
-    const plannedEndMs = last?.placement?.endMs;
-    const slackElapsedS = plannedEndMs === undefined ? 0 : (order.deadlineMs - plannedEndMs) / 1000;
+  const plannedEndMs = lastRowOf(order)?.placement?.endMs;
+  if (order.deadlineMs !== undefined && plannedEndMs !== undefined) {
+    const slackElapsedS = (order.deadlineMs - plannedEndMs) / 1000;
     // A late order is a warning, never a conflict (plan 07, Conflicts), so the line carries no code.
     lines.push(
       slackElapsedS < 0

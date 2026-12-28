@@ -3,12 +3,15 @@
 import { describe, expect, it } from 'vitest';
 import { noEnteredOrders } from '../../../src/modules/planning/entered-orders.ts';
 import { g1DataSource, ganttPageSize } from '../../../src/modules/planning/gantt-data.ts';
+import { applyDraft } from '../../../src/modules/planning/gantt-draft.ts';
 import { loadedSnapshot } from '../../../src/modules/planning/gantt-loaded.ts';
+import { boardHoverFields } from '../../../src/modules/planning/screens/board/board-hover-card.tsx';
 import { boardModelOf } from '../../../src/modules/planning/screens/board/board-rows.ts';
 import {
   buildGanttRows,
   jobOrderRowsOf,
   notPlacedRows,
+  summaryName,
   summarySpan,
 } from '../../../src/modules/planning/screens/gantt/gantt-rows.ts';
 import { releasedRouting } from './released-routing.ts';
@@ -45,6 +48,61 @@ async function rowsWithEntered() {
 }
 
 describe('ADR0089 the plan of the loaded rows and chunks', () => {
+  it('uses the entire saved order span for lateness when its final job is outside loaded chunks', async () => {
+    const rows = await rowsWithEntered();
+    const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
+    const jobs = chunk.jobOrders.filter((job) => job.displayNumber !== '1003.20');
+    const snapshot = loadedSnapshot(rows.frame, rows.orders, jobs, w45);
+    expect(snapshot.analysis.orders['po-1003']).toMatchObject({
+      plannedEndMs: Date.UTC(2026, 10, 5, 5, 15),
+      slackElapsedS: -54900,
+      late: true,
+    });
+    const first = jobs.find((job) => job.displayNumber === '1003.10');
+    if (!first?.placement || !first.equipment) throw new Error('Missing first placement');
+    const draft = applyDraft(
+      snapshot,
+      {
+        runs: [],
+        changes: [
+          {
+            jobOrderId: first.id,
+            orderId: first.orderId,
+            displayNumber: first.displayNumber,
+            equipment: first.equipment,
+            reason: 'moved',
+            to: { ...first.placement, endMs: first.placement.endMs + 60000 },
+          },
+        ],
+      },
+      w45,
+    );
+    expect(draft.analysis.orders['po-1003']?.slackElapsedS).toBeUndefined();
+  });
+  it('shows unknown lateness for a dated order with an unplaced job, even with a partial span', async () => {
+    const rows = await rowsWithEntered();
+    const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
+    const jobs = chunk.jobOrders.filter((job) => job.displayNumber !== '1003.20');
+    const orders = rows.orders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((job) => {
+        if (job.displayNumber !== '1003.20') return job;
+        const { equipment, ...unplaced } = job;
+        return unplaced;
+      }),
+    }));
+    const snapshot = loadedSnapshot(rows.frame, orders, jobs, w45);
+    const row = buildGanttRows(snapshot).find(
+      (row) => row.kind === 'order' && row.order.number === '1003',
+    );
+    if (row?.kind !== 'order' || !row.subRows[0]) throw new Error('Missing order 1003');
+    expect(row.analysis?.slackElapsedS).toBeUndefined();
+    expect(summaryName(row, snapshot.plant.timeZone)).toContain('planned end unknown');
+    expect(
+      boardHoverFields(row.subRows[0], snapshot, 'CNC 1').find((field) => field.id === 'lateBy')
+        ?.value,
+    ).toBe('Unknown');
+  });
   it('ADR0089 takes each placement from the loaded chunks and marks a placed job order whose chunk is not loaded as awaiting it', async () => {
     const rows = await rowsWithEntered();
     const w45Chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});

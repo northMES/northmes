@@ -334,7 +334,11 @@ export function summaryName(row: RunRow | OrderRow, timeZone: string): string {
   if (row.kind === 'run') {
     return `${runTitle(row.run)}, ${orderNumbersText(row.run.orderNumbers)}, ${spanText}, ${runLatenessText(row.analysis)}`;
   }
-  return `Order ${row.order.number}, ${spanText}, ${latenessText(row.analysis)}`;
+  const timing =
+    row.order.deadlineMs !== undefined && row.analysis?.plannedEndMs === undefined
+      ? 'planned end unknown'
+      : latenessText(row.analysis);
+  return `Order ${row.order.number}, ${spanText}, ${timing}`;
 }
 
 /** The words of a status, as the board draws them. */
