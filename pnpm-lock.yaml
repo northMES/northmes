@@ -391,6 +391,9 @@ importers:
       '@northmes/planning-contracts':
         specifier: workspace:*
         version: link:../../modules/planning/contracts
+      '@northmes/planning-domain':
+        specifier: workspace:*
+        version: link:../../modules/planning/domain
       '@northmes/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
