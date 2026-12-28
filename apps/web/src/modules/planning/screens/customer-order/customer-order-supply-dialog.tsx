@@ -78,7 +78,10 @@ function outcomeText(
 ): OutcomeText {
   const { order } = candidate;
   const analysis = snapshot.analysis.orders[order.id];
-  const days = Temporal.PlainDate.from(order.deadlineDate).until(line.wantedDate).days;
+  const days =
+    order.deadlineDate === undefined
+      ? undefined
+      : Temporal.PlainDate.from(order.deadlineDate).until(line.wantedDate).days;
   const deadline = plantTime(snapshot, order.deadlineMs);
   const rest = candidate.free - quantity;
   // A line is late when the order that supplies it is late, the rule of every list (#728).
@@ -86,9 +89,11 @@ function outcomeText(
     ? `Order ${order.number} is late by ${formatDuration(-analysis.slackElapsedS)}: it ends ${
         analysis.plannedEndMs === undefined ? 'later' : plantTime(snapshot, analysis.plannedEndMs)
       }, after its deadline ${deadline}, so the line is late too. Nothing moves on the plan.`
-    : days >= 0
-      ? `Its deadline stays ${deadline}, ${daysText(days)} before the wanted date, so nothing moves on the plan.`
-      : `Its deadline stays ${deadline}, ${daysText(-days)} after the wanted date. Nothing moves on the plan.`;
+    : days === undefined
+      ? 'The order deadline is unknown. Nothing moves on the plan.'
+      : days >= 0
+        ? `Its deadline stays ${deadline}, ${daysText(days)} before the wanted date, so nothing moves on the plan.`
+        : `Its deadline stays ${deadline}, ${daysText(-days)} after the wanted date. Nothing moves on the plan.`;
   return {
     supplies: `Order ${order.number} then supplies ${quantityText(quantity)} to this line${
       rest > 0 ? ` and ${quantityText(rest)} to stock` : ''

@@ -86,7 +86,10 @@ function SuppliedBy({ row, view }: { readonly row: LineListRow; readonly view: C
         </StatusBadge>
       )}
       <span className="text-xs text-muted-foreground">
-        deadline {formatPlantDate(order.deadlineMs, view.snapshot.plant.timeZone)}
+        deadline{' '}
+        {order.deadlineMs === undefined
+          ? 'unknown'
+          : formatPlantDate(order.deadlineMs, view.snapshot.plant.timeZone)}
       </span>
     </span>
   );

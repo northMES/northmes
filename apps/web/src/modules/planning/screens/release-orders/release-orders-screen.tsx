@@ -2,11 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
 import { unitOf } from '@northmes/contracts';
+import { planningLinks } from '@northmes/planning-contracts';
+import { useShell } from '@northmes/web-sdk';
 import { EyeOff } from 'lucide-react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { StatusBadge, type StatusTone } from '../../../../ui/components/status-badge/index.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
+import { onlyArticleDenied } from '../../order-read-error.ts';
 import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
 import { OrderDeadline } from './order-deadline.tsx';
 import { ReleaseOrderButton } from './release-order-button.tsx';
@@ -47,7 +50,10 @@ function OrderArticle({ article }: { readonly article: BoardOrder['article'] }) 
   );
 }
 
-function columns(data: PlanningBoardQuery | undefined): readonly DataTableColumn<BoardOrder>[] {
+function columns(
+  data: PlanningBoardQuery | undefined,
+  plant: string,
+): readonly DataTableColumn<BoardOrder>[] {
   const permissions = data?.coreViewer.plantPermissions ?? [];
   const rule = data?.planningDeadlineRule;
   const inherited = rule
@@ -57,7 +63,14 @@ function columns(data: PlanningBoardQuery | undefined): readonly DataTableColumn
     {
       id: 'order',
       header: 'Order',
-      cell: (order) => <span className="font-mono">{order.number}</span>,
+      cell: (order) => (
+        <a
+          className="font-mono text-link underline underline-offset-2"
+          href={planningLinks.orders.order({ plant, orderId: order.id }, { source: 'plant' }).href}
+        >
+          {order.number}
+        </a>
+      ),
     },
     { id: 'article', header: 'Article', cell: (order) => <OrderArticle article={order.article} /> },
     {
@@ -117,7 +130,8 @@ function columns(data: PlanningBoardQuery | undefined): readonly DataTableColumn
  * until the board's backend stories wire the board (Krister, 2026-10-21).
  */
 export function ReleaseOrdersScreen() {
-  const { data, error, refetch } = useQuery(PlanningBoard);
+  const { plant } = useShell();
+  const { data, error, refetch } = useQuery(PlanningBoard, { errorPolicy: 'all' });
   const orders = data?.planningProductionOrders;
   const plantId = data?.coreViewer.plants[0]?.plantId;
   const recoveryKey = `northmes.stock-order:${data?.coreViewer.userId}:${plantId}`;
@@ -127,7 +141,7 @@ export function ReleaseOrdersScreen() {
     'core.article:read',
   ].every((key) => data?.coreViewer.plantPermissions.includes(key));
   let state: PageState = { status: 'ready' };
-  if (orders === undefined && error !== undefined) {
+  if (error !== undefined && (orders === undefined || !onlyArticleDenied(error))) {
     state = {
       status: 'error',
       title: 'Could not load the production orders',
@@ -160,7 +174,7 @@ export function ReleaseOrdersScreen() {
     >
       <DataTable
         label="Production orders"
-        columns={columns(data)}
+        columns={columns(data, plant)}
         rows={orders ?? []}
         getRowId={(order) => order.id}
         loading={orders === undefined}

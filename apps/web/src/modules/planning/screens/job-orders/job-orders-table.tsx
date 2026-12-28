@@ -243,7 +243,9 @@ function cellOf(column: string, row: JobOrderTableRow, view: CellView): ReactNod
     case 'softLock':
       return row.jobOrder.held ? 'Another planner' : '';
     case 'deadline':
-      return formatPlantDateTime(row.order.deadlineMs, timeZone);
+      return row.order.deadlineMs === undefined
+        ? 'Unknown'
+        : formatPlantDateTime(row.order.deadlineMs, timeZone);
     case 'plannedEnd':
       return row.analysis?.plannedEndMs === undefined
         ? ''
@@ -382,7 +384,12 @@ export function JobOrdersTable({
         {menuCell}
       </TableRow>
     );
-    if (!expanded.has(row.id) || original.analysis?.late !== true) return [cells];
+    if (
+      !expanded.has(row.id) ||
+      original.analysis?.late !== true ||
+      original.order.deadlineMs === undefined
+    )
+      return [cells];
     return [
       cells,
       <TableRow key={`${row.id}-facts`} className="border-border bg-muted hover:bg-muted">

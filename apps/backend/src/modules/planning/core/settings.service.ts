@@ -23,7 +23,7 @@ export const storedSettings = z.looseObject(planningSettings.shape);
 
 export async function loadSettings(
   tx: Transaction<SettingsDatabase>,
-  { companyId, plantId }: ReturnType<typeof settingsScope>,
+  { companyId, plantId }: Pick<ReturnType<typeof settingsScope>, 'companyId' | 'plantId'>,
 ) {
   const rows = await readSettings(tx, 'planning', [companyId, plantId]);
   function at(id: string) {

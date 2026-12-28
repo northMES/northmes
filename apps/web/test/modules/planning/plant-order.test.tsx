@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { planningLinks } from '@northmes/planning-contracts';
+import { cleanup, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, expect, it } from 'vitest';
+import { shellModules } from '../../../src/modules.ts';
+import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
+
+afterEach(cleanup);
+const href = planningLinks.orders.order(
+  { plant: 'plant-a', orderId: crypto.randomUUID() },
+  { source: 'plant' },
+).href;
+function open(path: string, errorCode?: string) {
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => viewer(['planning.productionOrder:read'], []),
+  });
+  return renderShellAt(path, shellModules, {
+    fetch: async (url, init) => {
+      const { operationName, variables } = JSON.parse(String(init?.body));
+      if (operationName !== 'PlantOrderDetails') return api.fetch(url, init);
+      const second = variables.after === 'cursor-one';
+      const data = {
+        planningProductionOrder: {
+          id: variables.id,
+          number: 'LIVE',
+          quantity: '3',
+          article: null,
+          status: 'released',
+          deadlineDate: null,
+          deadlineTime: null,
+          routingSnapshotStatus: 'recorded',
+        },
+        planningDeadlineRule: { value: 'startOfDay', source: 'default' },
+        planningJobOrders: {
+          edges: [
+            {
+              node: {
+                id: 'job',
+                displayNumber: second ? 'LIVE.26' : 'LIVE.1',
+                name: 'Saw',
+                quantity: '3',
+                operationStatus: 'registered',
+                status: 'planned',
+                equipmentId: null,
+                cycleTimeEntry: { value: 1, unit: 'SECOND' },
+              },
+            },
+          ],
+          pageInfo: {
+            endCursor: 'cursor-one',
+            startCursor: 'cursor-two',
+            hasNextPage: !second,
+            hasPreviousPage: second,
+          },
+        },
+      };
+      const errors = errorCode
+        ? [
+            {
+              path: ['planningProductionOrder', 'article'],
+              message: 'Article unavailable',
+              extensions: { errorCode },
+            },
+          ]
+        : undefined;
+      return new Response(JSON.stringify({ data, errors }), {
+        headers: { 'content-type': 'application/graphql-response+json' },
+      });
+    },
+  });
+}
+it('keeps the released jobs page when reopening a copied link', async () => {
+  const user = userEvent.setup();
+  const router = open(href);
+  await user.click(await screen.findByRole('button', { name: 'Next jobs' }));
+  await screen.findByText('LIVE.26');
+  const copied = router.state.location.href;
+  cleanup();
+  open(copied);
+  await screen.findByText('Page 2');
+  await screen.findByText('LIVE.26');
+  await user.click(screen.getByRole('button', { name: 'Previous jobs' }));
+  await screen.findByText('LIVE.1');
+});
+it('keeps the jobs visible when article permission is missing', async () => {
+  open(href, 'core.forbidden');
+  await screen.findByText('Article not available to you');
+  await screen.findByText('LIVE.1');
+});
+it('offers a retry when resolving the article fails unexpectedly', async () => {
+  open(href, 'core.internal');
+  await screen.findByText('Could not load the order');
+  expect(screen.queryByText('Article not available to you')).toBeNull();
+});

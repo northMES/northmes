@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { setProductionOrderDeadline } from '@northmes/planning-contracts';
+import type { HandlerContext } from '@northmes/sdk/commands';
 import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import type { PlanningDatabase } from '../../infrastructure/database.ts';
@@ -12,7 +13,7 @@ export const setProductionOrderDeadlineHandler = {
   target: releaseProductionOrderHandler.target,
   async handle(
     { id, deadlineDate, deadlineTime }: z.output<typeof setProductionOrderDeadline.input>,
-    { tx }: { tx: Transaction<PlanningDatabase> },
+    { tx, publish }: { tx: Transaction<PlanningDatabase>; publish: HandlerContext['publish'] },
   ) {
     const { scope_id: plant, ...current } = await tx
       .selectFrom('planning.production_order')
@@ -25,7 +26,7 @@ export const setProductionOrderDeadlineHandler = {
       current.deadlineTime === (deadlineTime ?? null)
     )
       return current;
-    await advancePlanRevision(tx, plant);
+    await advancePlanRevision(tx, plant, publish);
     return tx
       .updateTable('planning.production_order')
       .set({

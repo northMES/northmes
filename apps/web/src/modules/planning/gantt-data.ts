@@ -171,9 +171,9 @@ export interface GanttOrder {
   readonly article: string;
   readonly quantity: number;
   /** The deadline as a plant date, "2026-11-06". */
-  readonly deadlineDate: string;
+  readonly deadlineDate?: string;
   /** The deadline instant the server computed with the plant's deadline rule (plan 18). */
-  readonly deadlineMs: number;
+  readonly deadlineMs?: number;
   readonly priority: number | null;
   /** The order color, a palette token name such as palette-1. */
   readonly color: string;
@@ -338,16 +338,16 @@ export interface OrderChain {
   readonly continues: boolean;
 }
 
-export interface OrderAnalysis {
-  readonly late: boolean;
-  /** Elapsed seconds from the planned end to the deadline, negative when late (plan 18, Slack). */
-  readonly slackElapsedS: number;
+export type OrderAnalysis = (
+  | { readonly late: boolean; readonly slackElapsedS: number }
+  | { readonly late: false; readonly slackElapsedS: undefined }
+) & {
   /** When late, the working time on the last row's machine that the order is late by. */
   readonly lateByWorking?: { readonly seconds: number; readonly equipment: string };
   readonly plannedStartMs?: number;
   readonly plannedEndMs?: number;
   readonly chain?: OrderChain;
-}
+};
 
 export interface GanttAnalysis {
   /** By job order id. */

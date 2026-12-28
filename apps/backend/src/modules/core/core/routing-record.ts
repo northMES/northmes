@@ -67,6 +67,28 @@ export const equipmentColumns = [
   'cycles_per_piece as cyclesPerPiece',
 ] as const;
 
+/** Placements use today's plant assignments, even for an older release. */
+export function assignmentsForPlanning<DB>(
+  transaction: Transaction<DB>,
+  plant: string,
+  ids: readonly string[],
+) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  return tx
+    .selectFrom('core.active_operation_equipment')
+    .select(equipmentColumns)
+    .select(['code as machineCode', 'name as machineName'])
+    .where('scope_id', '=', plant)
+    .where(
+      'routing_operation_id',
+      'in',
+      assignedOperations(tx, plant).select('id').where('id', 'in', ids),
+    )
+    .orderBy('is_default', 'desc')
+    .orderBy('code')
+    .execute();
+}
+
 /** Read the complete routing in one statement inside the caller's release transaction. */
 export function routingForRelease<DB>(
   transaction: Transaction<DB>,

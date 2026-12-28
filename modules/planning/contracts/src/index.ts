@@ -5,6 +5,7 @@
 
 export { createProductionOrder } from './create-production-order.ts';
 export { planningLinks } from './links.ts';
+export { planRevised } from './plan-events.ts';
 export { releaseProductionOrder } from './release-production-order.ts';
 export { setProductionOrderDeadline } from './set-production-order-deadline.ts';
 export { planningSettings, resolvePlanningSettings, saveSettings } from './settings.ts';
