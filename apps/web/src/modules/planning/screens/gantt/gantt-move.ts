@@ -174,6 +174,11 @@ export function pointerStart(
   return startMs;
 }
 
+/** A plant plan can stay open for hours. Only a fixture has a fixed clock. */
+export function moveNowMs(snapshot: GanttSnapshot): number {
+  return snapshot.fixture === undefined ? Date.now() : snapshot.nowMs;
+}
+
 /** Whether the move holds the row at its own start on its own machine, so it moves nothing. */
 function heldInPlace(
   row: { readonly placement?: { readonly setupStartMs: number }; readonly equipment?: string },
@@ -188,7 +193,7 @@ function heldInPlace(
  * PAST conflict for a row the planner did not move.
  */
 export function staysOverdue(applied: GanttSnapshot, move: MoveState): boolean {
-  if (move.setupStartMs >= applied.nowMs) return false;
+  if (move.setupStartMs >= moveNowMs(applied)) return false;
   const row = orderOfRow(applied.productionOrders, move.jobOrderId)?.jobOrders.find(
     (each) => each.id === move.jobOrderId,
   );
@@ -210,7 +215,7 @@ export function previewOf(
   // later.
   if (
     row?.placement !== undefined &&
-    move.setupStartMs < applied.nowMs &&
+    move.setupStartMs < moveNowMs(applied) &&
     !heldInPlace(row, move)
   ) {
     const shift = move.setupStartMs - row.placement.setupStartMs;

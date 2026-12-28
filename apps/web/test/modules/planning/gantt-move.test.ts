@@ -42,6 +42,13 @@ it('previews and drafts an undated job six weeks away, keeping the break in its 
 });
 
 describe('a move before now is refused with PAST (ADR 0089, Time before now)', () => {
+  it('refuses a plant move whose start passed since the plan loaded', () => {
+    const { fixture, ...plant } = committed;
+    const now = Date.now();
+    const snapshot = { ...plant, nowMs: now - 2 * minute, fenceMs: now };
+    expect(previewOf(snapshot, move(now - minute), true)?.refused).toBe('PAST');
+  });
+
   it('ADR0089 a setup start exactly at now is no refusal', () => {
     const preview = previewOf(committed, move(nowMs), true);
 
