@@ -3,7 +3,8 @@
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { createProductionOrder } from '@northmes/planning-contracts';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { z } from 'zod';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
@@ -16,6 +17,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../../../ui/primitives/dialog.tsx';
+import type { BoardOrder } from './board.graphql.ts';
 import { PlanningCreateProductionOrder } from './create-stock-order.graphql.ts';
 import { StockArticles } from './stock-articles.graphql.ts';
 
@@ -25,12 +27,16 @@ function StockOrderForm({
   setSaving,
   close,
   created,
+  remember,
+  rejected,
 }: {
   readonly id: string;
   readonly saving: boolean;
   readonly setSaving: (saving: boolean) => void;
   readonly close: () => void;
   readonly created: () => void;
+  readonly remember: () => boolean;
+  readonly rejected: () => void;
 }) {
   const [search, setSearch] = useState('');
   const { data, loading, error, refetch } = useQuery(StockArticles, {
@@ -69,15 +75,29 @@ function StockOrderForm({
       return;
     }
     setFailure('');
+    if (!remember()) {
+      setFailure(
+        'This tab cannot remember the order ID. Enable session storage before creating an order.',
+      );
+      return;
+    }
     setSaving(true);
     try {
       await create({ variables: { input: parsed.data } });
       created();
     } catch (cause) {
+      const definite =
+        CombinedGraphQLErrors.is(cause) &&
+        cause.errors.length > 0 &&
+        cause.errors.every(
+          ({ extensions }) =>
+            ['BAD_USER_INPUT', 'FORBIDDEN', 'CONFLICT', 'PRECONDITION'].includes(
+              String(extensions?.code),
+            ) && extensions?.errorCode !== 'core.internal',
+        );
+      if (definite) rejected();
       setFailure(
-        CombinedGraphQLErrors.is(cause)
-          ? cause.message
-          : 'Could not confirm creation. Retry with the same entries.',
+        definite ? cause.message : 'Could not confirm creation. Retry with the same entries.',
       );
     } finally {
       setSaving(false);
@@ -177,25 +197,94 @@ function StockOrderForm({
   );
 }
 
-export function StockOrderDialog({ refresh }: { readonly refresh: () => Promise<unknown> }) {
+export function StockOrderDialog({
+  refresh,
+  recoveryKey,
+  orders,
+}: {
+  readonly refresh: () => Promise<unknown>;
+  recoveryKey: string;
+  orders: readonly BoardOrder[];
+}) {
+  // Persist only the command ID, scoped to this viewer and plant. An interrupted submission
+  // can be reconciled against the order list without retaining any order details in storage.
+  const [pending, setPending] = useState<string | null>(() => {
+    try {
+      return z.uuid().safeParse(sessionStorage.getItem(recoveryKey)).data ?? null;
+    } catch {
+      return null;
+    }
+  });
   const [id, setId] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState('');
+  const dismiss = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
   const [saving, setSaving] = useState(false);
+  function clear() {
+    try {
+      sessionStorage.removeItem(recoveryKey);
+    } catch {
+      /* The tab can still reconcile in memory. */
+    }
+    setPending(null);
+  }
+  function close() {
+    setId(null);
+    if (pending) {
+      restoreFocus.current = true;
+      void refresh().catch(() =>
+        setFailure('Could not refresh the order list. Reload before trying again.'),
+      );
+    }
+  }
+  const recovered = pending && orders.find((order) => order.id === pending);
+  useEffect(() => {
+    if (!restoreFocus.current || id) return;
+    if (recovered) dismiss.current?.focus();
+    else if (!pending) trigger.current?.focus();
+    else return;
+    restoreFocus.current = false;
+  }, [id, pending, recovered]);
+  if (recovered && !id)
+    return (
+      <>
+        <span role="status">Order {recovered.number} was created.</span>
+        <Button
+          ref={dismiss}
+          variant="outline"
+          onClick={() => {
+            restoreFocus.current = true;
+            clear();
+            setFailure('');
+          }}
+        >
+          Dismiss confirmation
+        </Button>
+      </>
+    );
   return (
     <>
       <Dialog
         open={id !== null}
         onOpenChange={(open) => {
-          if (!saving) setId(open ? crypto.randomUUID() : null);
+          if (saving) return;
+          if (open) setId(pending ?? crypto.randomUUID());
+          else close();
         }}
       >
-        <DialogTrigger render={<Button />}>New stock order</DialogTrigger>
+        <DialogTrigger render={<Button ref={trigger} />}>
+          {pending && !id ? 'Retry stock order' : 'New stock order'}
+        </DialogTrigger>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>New stock order</DialogTitle>
             <DialogDescription>
               Use plant time. Leave the time blank to follow the plant rule. Release the order from
               the list when ready.
+              {pending &&
+                !saving &&
+                ' A previous attempt is unconfirmed. Reuse its original details. This tab will send the same order ID.'}
             </DialogDescription>
           </DialogHeader>
           {id && (
@@ -203,17 +292,32 @@ export function StockOrderDialog({ refresh }: { readonly refresh: () => Promise<
               id={id}
               saving={saving}
               setSaving={setSaving}
-              close={() => setId(null)}
+              close={close}
+              remember={() => {
+                try {
+                  sessionStorage.setItem(recoveryKey, id);
+                } catch {
+                  return false;
+                }
+                setPending(id);
+                return true;
+              }}
+              rejected={() => {
+                // A rejected retry says nothing about the first request. Reconcile that
+                // request on close before allowing another order ID.
+                if (!pending) clear();
+              }}
               created={() => {
+                clear();
                 setId(null);
-                setFailed(false);
-                void refresh().catch(() => setFailed(true));
+                setFailure('');
+                void refresh().catch(() => setFailure('Order created. Reload to see it.'));
               }}
             />
           )}
         </DialogContent>
       </Dialog>
-      {failed && <p role="alert">Order created. Reload to see it.</p>}
+      {failure && <p role="alert">{failure}</p>}
     </>
   );
 }

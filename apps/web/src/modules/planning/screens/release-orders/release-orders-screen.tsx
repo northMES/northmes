@@ -127,6 +127,8 @@ export function ReleaseOrdersScreen() {
   const { plant } = useShell();
   const { data, error, refetch } = useQuery(PlanningBoard, { errorPolicy: 'all' });
   const orders = data?.planningProductionOrders;
+  const plantId = data?.coreViewer.plants[0]?.plantId;
+  const recoveryKey = `northmes.stock-order:${data?.coreViewer.userId}:${plantId}`;
   const canCreate = [
     'planning.productionOrder:create',
     'core.routing:read',
@@ -153,7 +155,16 @@ export function ReleaseOrdersScreen() {
     <PageFrame
       title="Release orders"
       state={state}
-      actions={canCreate ? <StockOrderDialog refresh={refetch} /> : undefined}
+      actions={
+        canCreate && plantId && orders ? (
+          <StockOrderDialog
+            key={recoveryKey}
+            recoveryKey={recoveryKey}
+            orders={orders}
+            refresh={refetch}
+          />
+        ) : undefined
+      }
     >
       <DataTable
         label="Production orders"
