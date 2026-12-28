@@ -183,7 +183,15 @@ export function ArticleScreen() {
         </p>
       )}
       <ArticleSections article={article} />
-      {article !== undefined && <ArticleRouting code={article.code} name={article.name} />}
+      {article !== undefined && (
+        <ArticleRouting
+          key={article.id}
+          articleId={article.id}
+          code={article.code}
+          name={article.name}
+          canManage={article.archivedAt === null && viewer.canAtCompany('core.routing:manage')}
+        />
+      )}
     </PageFrame>
   );
 }

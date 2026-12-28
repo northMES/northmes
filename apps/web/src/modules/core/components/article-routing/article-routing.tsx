@@ -7,16 +7,27 @@ import { useId } from 'react';
 import { buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { RoutingsForbidden } from '../../routings-data.ts';
 import { useRoutings } from '../../routings-source-context.ts';
+import { AddOperationDialog } from './add-operation-dialog.tsx';
 
 /**
  * The Routing section of an article's page (design #729, RO1 and RO6): the active routing of the
  * article by its number, with the count of its operations and the way to it, or that the article
  * has none.
  */
-export function ArticleRouting({ code, name }: { readonly code: string; readonly name: string }) {
+export function ArticleRouting({
+  articleId,
+  code,
+  name,
+  canManage,
+}: {
+  readonly articleId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly canManage: boolean;
+}) {
   const { plant } = useShell();
   const id = useId();
-  const { snapshot, error } = useRoutings(undefined, { articleNumber: code });
+  const { snapshot, error, retry } = useRoutings(undefined, { articleNumber: code });
   const routing = snapshot?.routings.find((each) => each.articleNumber === code);
   const fixture = snapshot?.persisted ? undefined : snapshot?.fixture;
   return (
@@ -57,6 +68,14 @@ export function ArticleRouting({ code, name }: { readonly code: string; readonly
             Open the routing of {routing.articleName}
           </Link>
         </>
+      )}
+      {snapshot?.persisted && canManage && (
+        <AddOperationDialog
+          articleId={articleId}
+          code={code}
+          first={routing === undefined}
+          refresh={retry}
+        />
       )}
     </section>
   );
