@@ -14,7 +14,7 @@ import {
   type PlanContext,
   type Windows,
 } from '@northmes/planning-domain';
-import { orderOfRow, planContextOf } from '../../gantt-analysis.ts';
+import { moveRangeOf, orderOfRow, planContextOf } from '../../gantt-analysis.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 
@@ -113,18 +113,18 @@ export function refusalMessage(displayNumber: string, refused: GanttMoveRefusal)
   return `Cannot move ${displayNumber}: ${why}.`;
 }
 
-const moveContexts = new WeakMap<GanttSnapshot, PlanContext>();
+const moveContexts = new WeakMap<GanttSnapshot, { toMs: number; context: PlanContext }>();
 
 /**
- * The plan context a move's cascade runs over, built once per plan with the draft applied: a new
- * draft revision is a new snapshot, so a pointer move during a drag runs the cascade only (#898).
+ * Keep the last preview's calendar for the current snapshot and week (#898). A step back
+ * without an explicit start reads the same calendar as the preview.
  */
-export function moveContextOf(applied: GanttSnapshot): PlanContext {
-  let context = moveContexts.get(applied);
-  if (context === undefined) {
-    context = planContextOf(applied, { fromMs: applied.nowMs, toMs: applied.fenceMs });
-    moveContexts.set(applied, context);
-  }
+export function moveContextOf(applied: GanttSnapshot, startMs?: number): PlanContext {
+  const cached = moveContexts.get(applied);
+  const range = moveRangeOf(applied, startMs ?? applied.nowMs);
+  if (cached && (startMs === undefined || cached.toMs === range.toMs)) return cached.context;
+  const context = planContextOf(applied, range);
+  moveContexts.set(applied, { toMs: range.toMs, context });
   return context;
 }
 
@@ -228,7 +228,7 @@ export function previewOf(
       refused: 'PAST',
     };
   }
-  const context = moveContextOf(applied);
+  const context = moveContextOf(applied, move.setupStartMs);
   const result = cascade(
     order,
     { jobOrderId: move.jobOrderId, setupStartMs: move.setupStartMs, equipment: move.equipment },

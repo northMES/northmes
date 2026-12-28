@@ -46,6 +46,17 @@ export interface AnalysisRange {
 
 const day = 86_400_000;
 
+/** Reuse a week's calendar during a drag. A typed year must not expand thousands of years
+ * of shifts, so extend the plan by at most a year from now, plus the usual cascade margin. */
+export function moveRangeOf(base: GanttSnapshotBase, startMs: number): AnalysisRange {
+  const week = 7 * day;
+  const weeks = Math.ceil((startMs - base.nowMs) / week);
+  return {
+    fromMs: base.nowMs,
+    toMs: Math.max(base.fenceMs, base.nowMs + Math.min(weeks, 53) * week),
+  };
+}
+
 /**
  * The horizon the analysis expands availability over: the visible range, every placement and
  * every deadline of the snapshot, with a day before and four weeks after, so a latest placement

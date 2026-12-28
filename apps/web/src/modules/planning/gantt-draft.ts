@@ -22,6 +22,7 @@ import {
 import {
   analyzeGantt,
   type GanttSnapshotBase,
+  moveRangeOf,
   placementWithSegments,
   planContextOf,
 } from './gantt-analysis.ts';
@@ -97,7 +98,10 @@ export function applyDraft(
   },
 ): GanttSnapshot {
   if (draft.changes.length === 0 && draft.runs.length === 0) return committed;
-  const context = planContextOf(committed, range);
+  const context = planContextOf(committed, {
+    fromMs: range.fromMs,
+    toMs: draft.changes.reduce((end, change) => Math.max(end, change.to.endMs), range.toMs),
+  });
   const byRow = new Map(draft.changes.map((change) => [change.jobOrderId, change]));
   const productionOrders: GanttOrder[] = committed.productionOrders.map((order) => ({
     ...order,
@@ -188,7 +192,7 @@ export function moveInDraft(
   if (order === undefined) {
     throw new Error(`No job order ${move.jobOrderId} in the plan`);
   }
-  const context = planContextOf(applied, { fromMs: applied.nowMs, toMs: applied.fenceMs });
+  const context = planContextOf(applied, moveRangeOf(applied, move.setupStartMs));
   const result = cascade(order, move, context, options);
   if (result.refused !== undefined || result.moves.length === 0) return { draft, result };
   return { draft: withMoves(draft, () => order.id, result.moves), result };
