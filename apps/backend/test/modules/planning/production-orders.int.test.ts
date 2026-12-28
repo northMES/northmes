@@ -348,6 +348,49 @@ describe('planningProductionOrders', () => {
       ),
     );
     expect(rows).toEqual([{ revision: '2', quantity: input.quantity, equipment_id: null }]);
+    if (!testApp) throw new Error('Missing host');
+    await writeOrder(plant, 'A-legacy', articleId, '1');
+    const gantt = `{
+      planningGanttRows(first: 2) {
+        totalCount pageInfo { hasNextPage }
+        edges { node {
+          order { number deadlineDate article { code } }
+          span { setupStartAt endAt }
+          jobs { displayNumber sequence equipmentId }
+        } }
+      }
+    }`;
+    const { result: page, statements } = await statementsDuring(testApp.app, () =>
+      client.send(gantt),
+    );
+    expect(page).toMatchObject({
+      data: {
+        planningGanttRows: {
+          totalCount: 2,
+          pageInfo: { hasNextPage: false },
+          edges: [
+            {
+              node: {
+                order: { number: 'A-legacy', deadlineDate: null, article: { code: 'STK-42' } },
+                span: null,
+                jobs: [],
+              },
+            },
+            {
+              node: {
+                order: { number, deadlineDate: input.deadlineDate, article: { code: 'STK-42' } },
+                span: null,
+                jobs: [{ displayNumber: `${number}.10`, sequence: 10, equipmentId: null }],
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(statements.filter((statement) => onArticleTable.test(statement))).toHaveLength(1);
+    expect(statements.filter((statement) => statement.includes('job_order_detail'))).toHaveLength(
+      2,
+    );
     expect(
       await client.send(
         `mutation ($input:PlanningSetProductionOrderDeadlineInput!){
@@ -392,6 +435,128 @@ describe('planningProductionOrders', () => {
         data: { changedJobOrderIds: null },
       })),
     );
+    expect(
+      await client.send(`{
+      planningBoard(from:"2028-02-01T00:00:00Z",to:"2028-03-01T00:00:00Z"){id}
+    }`),
+    ).toMatchObject({ data: { planningBoard: [] } });
+    const unplaced = `{
+      planningUnplacedJobOrders(first: 10) {
+        totalCount
+        edges { node { displayNumber cycleTime productionOrder { number deadlineDate article { code } } } }
+      }
+    }`;
+    expect(await other.send(unplaced)).toMatchObject({
+      data: { planningUnplacedJobOrders: { totalCount: 0, edges: [] } },
+    });
+    expect(await client.send(unplaced)).toMatchObject({
+      data: {
+        planningUnplacedJobOrders: {
+          totalCount: 1,
+          edges: [
+            {
+              node: {
+                displayNumber: `${number}.10`,
+                cycleTime: 60,
+                productionOrder: {
+                  number,
+                  deadlineDate: '2028-03-01',
+                  article: { code: 'STK-42' },
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it('ADR0089 limits matching orders even when the first Gantt page omits counts and jobs', async () => {
+    const plant = given.plant();
+    const client = await clientAt(plant);
+    const article = await writeArticle(plant, 'LIMIT', 'Order limit');
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.production_order (scope_id, number, article_id, quantity)
+         select $1, 'MATCH-' || i, $2, 1 from generate_series(1, 1250) i`,
+        [plant, article],
+      ),
+    );
+    await writeOrder(plant, 'OTHER', article, '1');
+    const query = `query($search:String) {
+      planningGanttRows(first:1,search:$search){pageInfo{hasNextPage}}
+    }`;
+    expect(await client.send(query, { search: 'MATCH-' })).toMatchObject({
+      data: { planningGanttRows: { pageInfo: { hasNextPage: true } } },
+    });
+    expect(await client.send(query)).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.gantt.too_many_orders' } }],
+    });
+  });
+
+  it('E07-S09 refuses inverted and oversized board chunks before reading jobs', async () => {
+    const client = await clientAt(given.plant());
+    const chunk = `query($to: DateTime!) {
+      planningBoard(from:"2026-01-01T00:00:00Z",to:$to) { id setupStartAt runStartAt endAt }
+    }`;
+    expect(await client.send(chunk, { to: '2027-01-01T00:00:00Z' })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.board.range_too_large' } }],
+    });
+    expect(await client.send(chunk, { to: '2025-12-31T23:59:59Z' })).toMatchObject({
+      errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+    });
+    expect(await client.send(chunk, { to: '2026-04-01T00:00:00Z' })).toMatchObject({
+      data: { planningBoard: [] },
+    });
+  });
+
+  it('pages unplaced jobs with identical sequence numbers exactly once', async () => {
+    const plant = given.plant();
+    const article = await writeArticle(plant, 'CURSOR', 'Plate');
+    const client = await clientAt(plant);
+    await queryAsCore(
+      db.ownerUrl,
+      `with route as (
+      insert into core.routing(scope_id,article_id,article_edit_scope_id)
+      select company_id,$2,id from core.plant where id=$1 returning scope_id,id
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+      select scope_id,id,10,'Assembly',1,'MINUTE' from route`,
+      [plant, article],
+    );
+    for (const number of ['A', 'B', 'C']) await writeOrder(plant, number, article, '1');
+    const { rows } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query<{ id: string }>('select id from planning.production_order'),
+    );
+    for (const { id } of rows)
+      expect(
+        await client.send(
+          `mutation($input:PlanningReleaseProductionOrderInput!){
+      planningReleaseProductionOrder(input:$input){status}
+    }`,
+          { input: { id, expectedVersion: 1 } },
+        ),
+      ).toMatchObject({ data: { planningReleaseProductionOrder: { status: 'released' } } });
+    const page = (after?: string) =>
+      client.send<{
+        planningUnplacedJobOrders: {
+          edges: { node: { displayNumber: string } }[];
+          pageInfo: { endCursor: string; hasNextPage: boolean };
+        };
+      }>(
+        `query($after:String){
+      planningUnplacedJobOrders(first:2,after:$after){edges{node{displayNumber}} pageInfo{endCursor hasNextPage}}
+    }`,
+        { after },
+      );
+    const first = (await page()).data?.planningUnplacedJobOrders;
+    expect(first?.pageInfo.hasNextPage).toBe(true);
+    const last = (await page(first?.pageInfo.endCursor)).data?.planningUnplacedJobOrders;
+    expect(last?.pageInfo.hasNextPage).toBe(false);
+    expect(
+      [...(first?.edges ?? []), ...(last?.edges ?? [])]
+        .map(({ node }) => node.displayNumber)
+        .sort(),
+    ).toEqual(['A.10', 'B.10', 'C.10']);
   });
 
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {
@@ -629,6 +794,16 @@ describe('planningProductionOrders', () => {
     });
 
     const answer = await outsider.send('{ planningProductionOrders { number } }');
+    for (const query of [
+      '{planningGanttRows(first:1){edges{node{id span{endAt} jobs{id}}}}}',
+      '{planningUnplacedJobOrders(first:1){totalCount}}',
+      '{planningBoard(from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}}',
+    ]) {
+      expect(await outsider.send(query)).toMatchObject({
+        data: null,
+        errors: [{ extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
+      });
+    }
     expect(
       await outsider.send(`{planningProductionOrder(id:"${randomUUID()}"){number}}`),
     ).toMatchObject({

@@ -1,10 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Field, ID, Int, ObjectType } from '@nestjs/graphql';
+import { Field, GraphQLISODateTime, ID, Int, ObjectType } from '@nestjs/graphql';
 import { CycleTimeEntry, DurationEntry } from '../../../../core/public-api.ts';
 
 @ObjectType({ description: 'A quantity of one released production order operation.' })
 export class JobOrder {
+  @Field(() => Int, { description: 'Operation sequence at release.' }) sequence!: number;
+  @Field(() => GraphQLISODateTime, {
+    nullable: true,
+    description: 'Setup start, or null before placement.',
+  })
+  setupStartAt!: Date | null;
+  @Field(() => GraphQLISODateTime, {
+    nullable: true,
+    description: 'Run start, or null before placement.',
+  })
+  runStartAt!: Date | null;
+  @Field(() => GraphQLISODateTime, {
+    nullable: true,
+    description: 'Exclusive end, or null before placement.',
+  })
+  endAt!: Date | null;
   @Field(() => ID, { description: 'Stable job order id.' }) id!: string;
   @Field(() => Int, { description: 'Current job version.' }) version!: number;
   @Field(() => ID, { description: 'Production order id.' }) productionOrderId!: string;

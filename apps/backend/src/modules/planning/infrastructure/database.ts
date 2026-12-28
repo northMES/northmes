@@ -35,6 +35,9 @@ export interface PlanningDatabase {
     | 'production_order_operation_id'
     | 'quantity'
     | 'equipment_id'
+    | 'setup_start_at'
+    | 'run_start_at'
+    | 'end_at'
     | 'status'
   > &
     Pick<
