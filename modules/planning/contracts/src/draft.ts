@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { defineCommandContract, defineEventContract } from '@northmes/contracts';
+import { z } from 'zod';
+
+const version = z
+  .int32()
+  .nonnegative()
+  .describe('Last draft version seen by this tab, zero initially.');
+export const draftMoves = z
+  .array(
+    z.strictObject({
+      jobOrderId: z.uuid(),
+      equipmentId: z.uuid(),
+      baseVersion: z.int32().positive(),
+      setupStartAt: z.iso.datetime(),
+    }),
+  )
+  .max(5000)
+  .refine((rows) => new Set(rows.map((row) => row.jobOrderId.toLowerCase())).size === rows.length);
+export const breakSoftLock = defineCommandContract({
+  name: 'planning.breakSoftLock',
+  target: 'none',
+  permission: 'planning.jobOrder:breakLock',
+  description:
+    'Transfer an active order reservation to your draft. Needs planning.jobOrder:breakLock and planning.jobOrder:lock.',
+  fields: z.object({
+    version,
+    productionOrderId: z.uuid().describe('Reserved order.'),
+    expectedHolderId: z.uuid().describe('Current holder, as shown on the board.'),
+    reason: z.string().trim().min(3).max(500).describe('Why the reservation must be transferred.'),
+  }),
+});
+export const replaceDraft = defineCommandContract({
+  name: 'planning.replaceDraft',
+  target: 'none',
+  permission: 'planning.jobOrder:lock',
+  description:
+    'Replace your own draft at this plant and reserve its orders. Needs planning.jobOrder:lock.',
+  fields: z.object({
+    version,
+    moves: z
+      .string()
+      .max(1000000)
+      .describe(
+        'JSON array of jobOrderId, equipmentId, baseVersion and setupStartAt. An empty array discards all moves.',
+      ),
+  }),
+});
+export const draftChanged = defineEventContract({
+  name: 'planning.draft.changed',
+  entity: 'planning.draft',
+  version: 1,
+  data: z.object({ plantId: z.uuid() }),
+});
+export const lockChanged = defineEventContract({
+  name: 'planning.production_order.soft_lock_changed',
+  entity: 'planning.production_order',
+  version: 1,
+  data: z.object({ held: z.boolean() }),
+});

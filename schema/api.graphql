@@ -1371,6 +1371,51 @@ A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date
 """
 scalar DateTime
 
+"""A move visible only to the planner who drafted it."""
+type DraftChange {
+  """Job version at the start of the move."""
+  baseVersion: Int!
+
+  """Order and operation number when the job still exists."""
+  displayNumber: String
+
+  """Exclusive end."""
+  endAt: DateTime!
+
+  """Target machine."""
+  equipmentId: ID!
+
+  """Lock expiry."""
+  expiresAt: DateTime
+
+  """Lock holder."""
+  holderId: ID
+
+  """Job being moved."""
+  jobOrderId: ID!
+
+  """Run work on the proposed machine, in seconds."""
+  plannedRunS: Int!
+
+  """Setup work on the proposed machine, in seconds."""
+  plannedSetupS: Float!
+
+  """Order reserved by this move."""
+  productionOrderId: ID!
+
+  """Run start."""
+  runStartAt: DateTime!
+
+  """Setup start."""
+  setupStartAt: DateTime!
+
+  """OK, LOCK_LOST, STALE, STARTED or ROW_GONE."""
+  status: String!
+
+  """When the order was reserved."""
+  takenAt: DateTime
+}
+
 """A duration as entered."""
 type DurationEntry {
   """Entered duration unit."""
@@ -1701,6 +1746,9 @@ type GanttJob {
   """Operation sequence at release."""
   sequence: Int!
 
+  """Active order reservation, without draft contents."""
+  softLock: OrderReservation
+
   """Production status, independent of placement."""
   status: String!
 
@@ -1894,6 +1942,9 @@ type JobOrder {
 
   """Setup start, or null before placement."""
   setupStartAt: DateTime
+
+  """Active order reservation, without draft contents."""
+  softLock: OrderReservation
 
   """Original routing operation id."""
   sourceOperationId: ID!
@@ -2240,6 +2291,14 @@ type Mutation {
   ): Article!
 
   """
+  Transfer an active order reservation to your draft. Needs planning.jobOrder:breakLock and planning.jobOrder:lock.
+  """
+  planningBreakSoftLock(
+    """The input of the command planning.breakSoftLock."""
+    input: PlanningBreakSoftLockInput!
+  ): ScheduleDraft!
+
+  """
   Create a stock order for an assigned article with a routing. Needs planning.productionOrder:create, planning.productionOrder:read and core.article:read.
   """
   planningCreateProductionOrder(
@@ -2254,6 +2313,14 @@ type Mutation {
     """The input of the command planning.releaseProductionOrder."""
     input: PlanningReleaseProductionOrderInput!
   ): ProductionOrder!
+
+  """
+  Replace your own draft at this plant and reserve its orders. Needs planning.jobOrder:lock.
+  """
+  planningReplaceDraft(
+    """The input of the command planning.replaceDraft."""
+    input: PlanningReplaceDraftInput!
+  ): ScheduleDraft!
 
   """
   Patch planning rules at the current plant or its company. Needs planning.settings:manage at that scope.
@@ -2362,6 +2429,21 @@ enum OperationEquipmentSortField {
   CODE
 }
 
+"""Current reservation of the whole production order."""
+type OrderReservation {
+  """When another planner can take the order."""
+  expiresAt: DateTime!
+
+  """User holding the reservation."""
+  holderId: ID!
+
+  """Whether this reservation belongs to the current user."""
+  mine: Boolean!
+
+  """When the current holder reserved the order."""
+  takenAt: DateTime!
+}
+
 """
 Where a page of a connection sits in its list, per the Relay specification.
 """
@@ -2445,6 +2527,21 @@ type PlanningBoardChange {
   cursor: ID!
 }
 
+"""The input of planningBreakSoftLock."""
+input PlanningBreakSoftLockInput {
+  """Current holder, as shown on the board."""
+  expectedHolderId: ID!
+
+  """Reserved order."""
+  productionOrderId: ID!
+
+  """Why the reservation must be transferred."""
+  reason: String!
+
+  """Last draft version seen by this tab, zero initially."""
+  version: Int!
+}
+
 """The input of planningCreateProductionOrder."""
 input PlanningCreateProductionOrderInput {
   """Article to produce at this plant."""
@@ -2491,6 +2588,17 @@ input PlanningReleaseProductionOrderInput {
   Original unit verified against the source record for a stock order created before unit tracking.
   """
   verifiedStockUnit: String
+}
+
+"""The input of planningReplaceDraft."""
+input PlanningReplaceDraftInput {
+  """
+  JSON array of jobOrderId, equipmentId, baseVersion and setupStartAt. An empty array discards all moves.
+  """
+  moves: String!
+
+  """Last draft version seen by this tab, zero initially."""
+  version: Int!
 }
 
 """A planning rule at the request plant."""
@@ -3337,6 +3445,11 @@ type Query {
   ): JobOrderConnection!
 
   """
+  Current planner draft at the request plant. Needs planning.jobOrder:lock and planning.productionOrder:read.
+  """
+  planningMyDraft: ScheduleDraft!
+
+  """
   One order at the request plant, or null if absent. Needs planning.productionOrder:read.
   """
   planningProductionOrder(
@@ -3610,6 +3723,15 @@ input RoutingOrderBy {
 enum RoutingSortField {
   """Sorts by articleNumber."""
   ARTICLE_NUMBER
+}
+
+"""Your current draft at this plant."""
+type ScheduleDraft {
+  """Uncommitted moves."""
+  changes: [DraftChange!]!
+
+  """Version for the next edit, zero before the first change."""
+  version: Int!
 }
 
 """The kind of a scope where a role is held."""

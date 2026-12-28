@@ -19,6 +19,7 @@ import { JobOrderService } from '../../../core/job-order.service.ts';
 import { ProductionOrderService } from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
 import { JobOrder } from '../types/job-order.type.ts';
+import { OrderReservation } from '../types/order-reservation.type.ts';
 import { ProductionOrderOperation } from '../types/production-order-operation.type.ts';
 import { type JobOrderArgs, jobOrderList } from './job-order.list.ts';
 
@@ -71,6 +72,16 @@ export class JobOrderQueryResolver {
   })
   planningUnplacedJobOrders(@Args({ type: () => jobOrderList.Args }) args: JobOrderArgs) {
     return this.jobs.list('unplaced', args);
+  }
+
+  @ResolveField(() => OrderReservation, {
+    nullable: true,
+    description: 'Active order reservation, without draft contents.',
+  })
+  softLock(@Parent() job: Pick<JobOrder, 'productionOrderId'>, @Context() context: RequestContext) {
+    return loaderFor(context, 'planning.softLock', (ids: readonly string[]) =>
+      this.jobs.reservations(ids),
+    ).load(job.productionOrderId);
   }
 
   @ResolveField(() => [ID], {

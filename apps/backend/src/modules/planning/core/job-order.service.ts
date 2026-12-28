@@ -67,6 +67,24 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
 export class JobOrderService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
 
+  async reservations(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const { rows } = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        sql<{ id: string; holderId: string; takenAt: Date; expiresAt: Date; mine: boolean }>`
+      select production_order_id as id,holder_user_id as "holderId",taken_at as "takenAt",
+        expires_at as "expiresAt",holder_user_id=${scope.principal.userId} as mine
+      from planning.soft_lock where scope_id=${plant} and expires_at>now() and production_order_id=any(${ids}::uuid[])`.execute(
+          tx,
+        ),
+      ),
+    );
+    const active = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => active.get(id) ?? null);
+  }
+
   async assignments(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');
     requestScope('core.routing:read');

@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Module } from '@nestjs/common';
+import { DraftService } from '../../core/draft.service.ts';
 import { JobOrderService } from '../../core/job-order.service.ts';
 import { ProductionOrderServiceModule } from '../../core/production-order-service.module.ts';
+import { BreakSoftLock } from './mutations/break-soft-lock.mutation.ts';
+import { ReplaceDraft } from './mutations/replace-draft.mutation.ts';
+import { DraftQueryResolver } from './queries/draft.query.resolver.ts';
 import { GanttJobQueryResolver } from './queries/gantt-job.query.resolver.ts';
 import { ganttRowList } from './queries/gantt-row.list.ts';
 import { GanttRowQueryResolver } from './queries/gantt-row.query.resolver.ts';
@@ -12,6 +16,10 @@ import { JobOrderQueryResolver } from './queries/job-order.query.resolver.ts';
 @Module({
   imports: [ProductionOrderServiceModule],
   providers: [
+    BreakSoftLock,
+    DraftService,
+    DraftQueryResolver,
+    ReplaceDraft,
     JobOrderService,
     JobOrderQueryResolver,
     jobOrderList.ConnectionResolver,
