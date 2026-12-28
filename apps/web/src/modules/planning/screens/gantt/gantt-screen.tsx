@@ -1087,7 +1087,13 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                   {rowList.status === 'refused'
                     ? 'Too many orders to check moves or calculate workload.'
                     : 'Could not load all orders for move checks and workload.'}
-                  <Button variant="outline" onClick={rowList.retry}>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      filterInput.current?.focus();
+                      rowList.retry();
+                    }}
+                  >
                     Retry all orders
                   </Button>
                 </div>

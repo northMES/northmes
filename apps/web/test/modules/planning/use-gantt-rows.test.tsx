@@ -18,12 +18,16 @@ afterEach(cleanup);
  * A row list of a number of orders made from G1's first order, paged as a Relay connection, that
  * counts its page loads and fails the pages the test names.
  */
-async function pagedRows(count: number, fail: (after: string | undefined) => Error | undefined) {
+async function pagedRows(
+  count: number,
+  fail: (after: string | undefined) => Error | undefined,
+  prefix = 'po',
+) {
   const g1 = await g1DataSource.loadRows({}, { first: ganttPageSize });
   const template = g1.orders[0] as GanttOrder;
   const orders = Array.from({ length: count }, (_, index) => ({
     ...template,
-    id: `po-${index}`,
+    id: `${prefix}-${index}`,
     number: String(10_000 + index),
     jobOrders: [],
   }));
@@ -71,8 +75,10 @@ describe('ADR0089 useGanttRows (the row list by page)', () => {
   it('keeps the previous rows through a failed second page of a refresh and retries that page', async () => {
     const first = await pagedRows(250, () => undefined);
     let fail = true;
-    const second = await pagedRows(230, (after) =>
-      fail && after === '99' ? new Error('Offline') : undefined,
+    const second = await pagedRows(
+      230,
+      (after) => (fail && after === '99' ? new Error('Offline') : undefined),
+      'replacement',
     );
     const view = renderHook((load: LoadRows) => useGanttRows({ load, all: true }), {
       initialProps: first.load,
@@ -86,7 +92,9 @@ describe('ADR0089 useGanttRows (the row list by page)', () => {
     fail = false;
     act(() => view.result.current.retry());
     await waitFor(() => expect(view.result.current.next).toBe('done'));
-    expect(view.result.current.orders).toHaveLength(230);
+    expect(view.result.current.orders.map((order) => order.id)).toEqual(
+      Array.from({ length: 230 }, (_, index) => `replacement-${index}`),
+    );
     expect(view.result.current.totalCount).toBe(230);
     expect(second.pages).toEqual([undefined, '99', '99', '199']);
   });

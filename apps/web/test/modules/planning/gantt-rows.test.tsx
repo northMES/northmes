@@ -115,13 +115,19 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
       failing && 'after' in page && page.after === '99' ? new Error('Offline') : undefined,
     );
     renderGanttRoute({ zoom: 'week', from: '2026-11-02', q: '1001-0' }, source);
-    await findGantt();
+    const gantt = await findGantt();
     const retry = await screen.findByRole('button', { name: 'Retry all orders' });
     failing = false;
-    await userEvent.click(retry);
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Retry all orders' })).toBeNull(),
-    );
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement === screen.getByDisplayValue('1001-0')).toBe(true);
+    const block = gantt.querySelector<HTMLElement>('[data-block]');
+    if (!block) throw new Error('Missing matching job');
+    block.focus();
+    fireEvent.keyDown(block, { key: 'm' });
+    await waitFor(() => expect(block.getAttribute('data-move-mode')).toBe('true'));
+    fireEvent.keyDown(block, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Retry all orders' })).toBeNull();
     expect(pages.filter((page) => 'after' in page && page.after === '99')).toHaveLength(2);
     expect(screen.getByDisplayValue('1001-0')).toBeDefined();
   });
