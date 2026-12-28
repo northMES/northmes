@@ -92,6 +92,17 @@ describe('the roles of a company and the permission catalog', () => {
       { key: 'core-plant-admin', name: 'Plant admin', moduleId: 'core', version: 1 },
       { key: 'planning-viewer', name: 'Viewer', moduleId: 'planning', version: 1 },
     ]);
+    const planner = roles.find(({ key }) => key === 'planning-planner')?.permissions;
+    expect(planner).not.toContain('core.calendar:manage');
+    expect(planner).not.toContain('core.equipment:update');
+    expect(planner).not.toContain('planning.settings:manage');
+    expect(planner).toEqual(
+      expect.arrayContaining([
+        'core.calendar:read',
+        'core.equipment:read',
+        'core.equipmentGroup:read',
+      ]),
+    );
     expect(roles.find(({ key }) => key === 'planning-viewer')?.permissions).toEqual([
       'core.article:read',
       'planning.productionOrder:read',

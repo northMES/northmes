@@ -31,6 +31,10 @@ describe('E07-S08 planning settings', () => {
     return {
       userId,
       read: () => client.send(query),
+      timeline: () =>
+        client.send(
+          `{planningTimelineSettings{deadlineRule frozenHours planningFactorSource planningFactor leadTimeBasis retoolOverlapsLeadTime}}`,
+        ),
       deadline: () => client.send('{ planningDeadlineRule { value source } }'),
       save: (changes: object, company = false, version = 0) =>
         client.send(mutation, {
@@ -43,6 +47,36 @@ describe('E07-S08 planning settings', () => {
         }),
     };
   }
+
+  it('gives order readers only the effective timeline values at their plant', async () => {
+    const {
+      company,
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl, { plants: 1 });
+    if (!plant || !slug) throw new Error('Missing plant');
+    const manager = await at(company, slug);
+    expect((await manager.timeline()).errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN' });
+    await manager.save(
+      { planningFactorSource: 'factor', planningFactor: 0.85, frozenHours: 8 },
+      true,
+    );
+    await (await at(plant, slug)).save({ frozenHours: 2 });
+    const reader = await at(plant, slug, 'planning.productionOrder:read');
+    expect(await reader.timeline()).toMatchObject({
+      data: {
+        planningTimelineSettings: {
+          deadlineRule: 'startOfDay',
+          frozenHours: 2,
+          planningFactorSource: 'factor',
+          planningFactor: 0.85,
+          leadTimeBasis: 'elapsed',
+          retoolOverlapsLeadTime: true,
+        },
+      },
+    });
+    expect((await reader.read()).errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN' });
+  });
 
   it('refuses a reader at the plant and a plant manager at the company', async () => {
     const {

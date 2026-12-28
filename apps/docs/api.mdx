@@ -131,6 +131,8 @@ Each call reads up to 100 published plan revisions. An empty list means no jobs 
 
 ## Planning rules
 
+`planningTimelineSettings` gives readers with `planning.productionOrder:read` the effective deadline, frozen window, lead time and duration rules at their plant. Reading the underlying company and plant overrides requires `planning.settings:manage`.
+
 Send the plant header even when editing company rules. `planningSettings` needs `planning.settings:manage` at the plant. Each rule has a `key`, an effective `value` as text, its `source` (`plant`, `company` or `default`) and the `companyValue` before plant overrides. Both value and source are null when no scope sets a rule without a default, such as `frozenHours`.
 
 ```graphql

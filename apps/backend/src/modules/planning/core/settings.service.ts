@@ -54,6 +54,24 @@ export function settingsRecord({ company, plant }: Awaited<ReturnType<typeof loa
 @Injectable()
 export class SettingsService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<SettingsDatabase>) {}
+
+  timeline() {
+    const scope = plantScope('planning.productionOrder:read');
+    return this.db.transaction(async (tx) => {
+      const { company, plant } = await loadSettings(tx, scope);
+      const { values } = resolvePlanningSettings(company.overrides, plant.overrides);
+      return {
+        deadlineRule: values.deadlineRule,
+        frozenHours: values.frozenHours ?? null,
+        leadTimeBasis: values.leadTimeBasis,
+        retoolOverlapsLeadTime: values.retoolOverlapsLeadTime,
+        planningFactorSource: values.planningFactorSource,
+        planningFactor:
+          values.planningFactorSource === 'factor' ? (values.planningFactor ?? null) : null,
+      };
+    });
+  }
+
   deadlineRule() {
     const scope = plantScope('planning.productionOrder:read');
     return this.db.transaction(async (tx) => {

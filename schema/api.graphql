@@ -3229,6 +3229,9 @@ type Query {
   """Rules at the request plant. Needs planning.settings:manage."""
   planningSettings: PlanningSettings!
 
+  """Effective timeline rules. Needs planning.productionOrder:read."""
+  planningTimelineSettings: TimelineSettings!
+
   """
   Open jobs without a machine at the request plant, independent of the visible dates. Needs planning.productionOrder:read.
   """
@@ -3539,6 +3542,27 @@ type StockUnitCount {
 
   """The stock unit."""
   stockUnit: StockUnit!
+}
+
+"""Effective rules needed to display the plan at the request plant."""
+type TimelineSettings {
+  """Time rule for date-only deadlines."""
+  deadlineRule: String!
+
+  """Frozen hours, or null when unset."""
+  frozenHours: Float
+
+  """Elapsed or working lead time."""
+  leadTimeBasis: String!
+
+  """Effective divisor when the plant uses one factor."""
+  planningFactor: Float
+
+  """Run time divisor source."""
+  planningFactorSource: String!
+
+  """Whether setup may overlap lead time."""
+  retoolOverlapsLeadTime: Boolean!
 }
 
 """
