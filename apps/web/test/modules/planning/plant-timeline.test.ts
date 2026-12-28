@@ -274,6 +274,16 @@ it('loads board filter matches without fetching released jobs twice', async () =
   expect(batches).toEqual([['o'], ['o'], ['o']]);
 });
 
+it('drops an obsolete page before requesting jobs after a newer event', async () => {
+  const { timeline, batches } = savedTimeline();
+  const old = timeline.loadRows({}, { first: 2 });
+  timeline.invalidate(null);
+  const current = timeline.loadRows({}, { first: 2 });
+  await expect(old).rejects.toThrow('Superseded order page.');
+  expect((await current).orders[1]?.jobOrders[0]?.id).toBe('j');
+  expect(batches).toEqual([['o']]);
+});
+
 it('refreshes my reservation at expiry even after a transfer with no draft moves', async () => {
   const { timeline, batches, job } = savedTimeline();
   const page = await timeline.loadRows({}, { first: 2 });

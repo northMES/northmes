@@ -367,6 +367,8 @@ export function plantTimeline(
       context(),
       client.query({
         query: TimelineRows,
+        // A refresh must not join an identical request started before the event.
+        context: { queryDeduplication: revision === 0 },
         variables: {
           // Bound the number of job summaries needed for one page.
           ...page,
@@ -379,6 +381,7 @@ export function plantTimeline(
         fetchPolicy: 'no-cache',
       }),
     ]);
+    if (revision !== generation) throw new Error('Superseded order page.');
     if (!result.data) throw new Error('Missing order rows.');
     const { edges, pageInfo, totalCount } = result.data.planningGanttRows;
     if (totalCount > ganttMaxOrders) throw new PlanningRefusal('planning.gantt.too_many_orders');
@@ -393,6 +396,7 @@ export function plantTimeline(
         (jobLimit) =>
           client.query({
             query: TimelineJobs,
+            context: { queryDeduplication: revision === 0 },
             variables: {
               orderIds,
               jobLimit,
@@ -479,6 +483,7 @@ export function plantTimeline(
       boundedRead(250, 5000, (jobLimit) =>
         client.query({
           query: TimelineChunk,
+          context: { queryDeduplication: revision === 0 },
           variables: { from, to, jobLimit },
           fetchPolicy: 'no-cache',
         }),
