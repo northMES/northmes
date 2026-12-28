@@ -151,6 +151,9 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     await open.click();
     await save.click();
     await expect(drawer).toBeHidden();
+    await page.getByText(/Saved times for revision/).click();
+    await expect(page.getByText(/LIVE-42\.10: setup .*run .*end /)).toBeVisible();
+    await checkA11y('Server-confirmed placement times');
     await expect(scheduled).toBeVisible();
     await expect(committed).toBeVisible({ timeout: 10000 });
     await expect(waiting).toHaveCount(0);

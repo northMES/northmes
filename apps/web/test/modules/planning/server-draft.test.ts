@@ -33,6 +33,25 @@ const row = {
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
 
+it('keeps the committed revision and server times after the draft clears', async () => {
+  const placement = {
+    ...row,
+    __typename: 'SavedPlacement' as const,
+    endAt: '2026-11-04T11:00:00.000Z',
+  };
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async () => restored,
+    commit: async () => ({ version: 4, revision: '81', placements: [placement] }),
+  });
+  await session.load();
+  await session.save();
+  expect(session.get().confirmation).toMatchObject({
+    revision: '81',
+    placements: [{ displayNumber: '1003.10', endAt: placement.endAt }],
+  });
+});
+
 it('names a restored move before its order page loads', async () => {
   const session = createServerDraft({
     read: async () => restored,

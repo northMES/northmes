@@ -132,6 +132,8 @@ export interface DraftHistory {
     save: (reason?: string) => Promise<boolean>;
     retry: () => void;
     retryWrite?: boolean;
+    confirmation?: ReturnType<ServerDraft['get']>['confirmation'];
+    timeZone?: string;
     rebase?: (id: string) => void;
     reload: () => void;
   };
@@ -195,6 +197,8 @@ export function usePlanningDraft(
       ...(live && {
         server: {
           paused: !live.connected,
+          confirmation: session?.get().confirmation,
+          ...(plan && { timeZone: plan.plant.timeZone }),
           phase,
           error: session?.get().error,
           canSave: !!session && live.canSave,

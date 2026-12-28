@@ -3,7 +3,10 @@
 import { breakSoftLock } from '@northmes/planning-contracts';
 import { detailsOf } from '../../ui/lib/graphql-errors.ts';
 import type { PlanningBreakSoftLockMutationVariables } from './break-soft-lock.graphql.ts';
-import type { PlanningCommitScheduleChangesMutationVariables } from './commit-schedule-changes.graphql.ts';
+import type {
+  PlanningCommitScheduleChangesMutation,
+  PlanningCommitScheduleChangesMutationVariables,
+} from './commit-schedule-changes.graphql.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
 import { emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { PlanningMyDraftQuery } from './my-draft.graphql.ts';
@@ -11,6 +14,11 @@ import { createDraftStore } from './planning-draft.tsx';
 import type { PlanningReplaceDraftMutationVariables } from './replace-draft.graphql.ts';
 
 type Saved = PlanningMyDraftQuery['planningMyDraft'];
+type Commit = PlanningCommitScheduleChangesMutation['planningCommitScheduleChanges'];
+type Confirmation = {
+  revision: string;
+  placements: readonly (Commit['placements'][number] & { displayNumber: string })[];
+};
 interface Transport {
   currentJob?(
     orderId: string,
@@ -21,7 +29,7 @@ interface Transport {
   replace(input: PlanningReplaceDraftMutationVariables['input']): Promise<Saved>;
   commit(
     input: PlanningCommitScheduleChangesMutationVariables['input'],
-  ): Promise<Pick<Saved, 'version'>>;
+  ): Promise<Pick<Saved, 'version'> & Partial<Pick<Commit, 'revision' | 'placements'>>>;
 }
 
 function restored(saved: Saved, previous: GanttDraft): GanttDraft {
@@ -95,12 +103,14 @@ export function createServerDraft(api: Transport, plant = '') {
   const history = createDraftStore();
   const current = () => history.get(plant).draft;
   let version: number | undefined;
+  let confirmation: Confirmation | undefined;
   const listeners = new Set<() => void>();
   const snapshot = (phase: Phase, error?: unknown, retryWrite = false) => ({
     ...history.get(plant),
     phase,
     error,
     retryWrite,
+    confirmation,
   });
   let state = snapshot('loading');
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
@@ -113,6 +123,7 @@ export function createServerDraft(api: Transport, plant = '') {
   // intermediate action advances the version but never replaces the planner's later edits.
   let generation = 0;
   async function write() {
+    confirmation = undefined;
     generation++;
     if (state.phase === 'writing') return publish('writing');
     if (version === undefined) return;
@@ -166,6 +177,7 @@ export function createServerDraft(api: Transport, plant = '') {
         const saved = await api.read();
         if (request !== generation) return;
         const reset = force || version !== saved.version;
+        if (reset) confirmation = undefined;
         history.accept(plant, restored(saved, reset ? emptyDraft : current()), reset);
         version = saved.version;
         publish('ready');
@@ -267,6 +279,19 @@ export function createServerDraft(api: Transport, plant = '') {
           ...(typeof review === 'string' && { review }),
         });
         version = saved.version;
+        const names = new Map(
+          current().changes.map((change) => [change.jobOrderId, change.displayNumber]),
+        );
+        confirmation =
+          saved.revision && saved.placements?.length
+            ? {
+                revision: saved.revision,
+                placements: saved.placements.map((placement) => ({
+                  ...placement,
+                  displayNumber: names.get(placement.jobOrderId) ?? placement.jobOrderId,
+                })),
+              }
+            : undefined;
         history.clear(plant);
         publish('ready');
         return true;

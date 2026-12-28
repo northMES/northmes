@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { formatPlantDateTime } from '@northmes/contracts/format';
 import { useEffect, useState } from 'react';
 import { detailsOf, hasErrorCode, refusalMessage } from '../../ui/lib/graphql-errors.ts';
 import { Button } from '../../ui/primitives/button.tsx';
@@ -119,5 +120,25 @@ export function DraftNotice({
         </Button>
       </div>
     );
+  if (server.confirmation && server.timeZone) {
+    const { revision, placements } = server.confirmation;
+    const zone = server.timeZone;
+    const at = (instant: string) => formatPlantDateTime(Date.parse(instant), zone);
+    return (
+      <details className="text-sm">
+        <summary>
+          Saved times for revision {revision} ({placements.length})
+        </summary>
+        <ul className="max-h-48 overflow-auto">
+          {placements.map((row) => (
+            <li key={row.jobOrderId}>
+              {row.displayNumber}: setup {at(row.setupStartAt)}, run {at(row.runStartAt)}, end{' '}
+              {at(row.endAt)} ({zone})
+            </li>
+          ))}
+        </ul>
+      </details>
+    );
+  }
   return null;
 }
