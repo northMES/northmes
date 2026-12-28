@@ -315,7 +315,9 @@ export function analyzeGantt(
       jobOrders[row.id] = {
         ...(rowFloat !== undefined && { float: rowFloat }),
         ...(release !== undefined && { release }),
-        constraints: constraintsOf(order, row, context).map((line) => constraintText(line, text)),
+        constraints: constraintsOf(order, row, context, plannedEndMs).map((line) =>
+          constraintText(line, text),
+        ),
       };
     }
   }

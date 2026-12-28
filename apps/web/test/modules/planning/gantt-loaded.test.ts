@@ -60,6 +60,9 @@ describe('ADR0089 the plan of the loaded rows and chunks', () => {
     });
     const first = jobs.find((job) => job.displayNumber === '1003.10');
     if (!first?.placement || !first.equipment) throw new Error('Missing first placement');
+    expect(snapshot.analysis.jobOrders[first.id]?.constraints).toContainEqual(
+      expect.objectContaining({ kind: 'deadline', holds: false }),
+    );
     const draft = applyDraft(
       snapshot,
       {
@@ -78,6 +81,9 @@ describe('ADR0089 the plan of the loaded rows and chunks', () => {
       w45,
     );
     expect(draft.analysis.orders['po-1003']?.slackElapsedS).toBeUndefined();
+    expect(draft.analysis.jobOrders[first.id]?.constraints.some((c) => c.kind === 'deadline')).toBe(
+      false,
+    );
   });
   it('shows unknown lateness for a dated order with an unplaced job, even with a partial span', async () => {
     const rows = await rowsWithEntered();

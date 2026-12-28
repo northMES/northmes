@@ -803,7 +803,11 @@ function OrderDetails({
         {span !== undefined && (
           <>
             <Field label="Planned start">{formatPlantDateTime(span.fromMs, timeZone)}</Field>
-            <Field label="Planned end">{formatPlantDateTime(span.toMs, timeZone)}</Field>
+            <Field label="Planned end">
+              {analysis?.plannedEndMs === undefined
+                ? 'Unknown'
+                : formatPlantDateTime(analysis.plannedEndMs, timeZone)}
+            </Field>
           </>
         )}
         {analysis?.slackElapsedS !== undefined &&
