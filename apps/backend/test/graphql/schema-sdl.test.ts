@@ -142,6 +142,7 @@ describe('schemaSdl', () => {
       'coreUpdateRoutingOperation',
       'coreUpsertArticle',
       'planningBreakSoftLock',
+      'planningCommitScheduleChanges',
       'planningCreateProductionOrder',
       'planningReleaseProductionOrder',
       'planningReplaceDraft',

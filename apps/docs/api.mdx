@@ -141,6 +141,18 @@ The first move reserves the whole production order. `softLock` on a job shows th
 
 With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
 
+## Save a plant schedule
+
+Call `planningCommitScheduleChanges` with the latest draft `version`. Save requires `planning.jobOrder:schedule` in addition to the draft permissions. Validators receive the final setup start, run start and end for each move. Save releases reservations for the orders it commits. Transfers without moves stay reserved. A refusal leaves the draft and the saved schedule unchanged.
+
+Request `revision` and `placements { jobOrderId equipmentId setupStartAt runStartAt endAt }` to see the intervals at the revision this command saved. An empty draft returns a null revision and no placements. If `planning.review_changed` reports that the conflicts disappeared, reload the plan and check the new times before saving without the old review and reason.
+
+If Save returns `planning.confirm_conflicts`, review `details.conflicts`. To accept them, repeat the command with the same version, `details.review` as `review` and a `reason` of 3 to 500 characters. A changed plan can require another review. The server records the reason with the schedule revision.
+
+Review includes starts in the past, frozen times, new machine overlaps and operation sequence conflicts. If more than 200 conflicts need review, `planning.too_many_conflicts` stops the save. Resolve conflicts or save fewer moves together.
+
+For `planning.schedule_conflict`, check each `jobOrderId` and `reason` in `details.conflicts`, then reload the draft and resolve the affected jobs. A reason cannot override another planner's reservation or move a started job. If a validator returns `core.command_rejected`, check `details.rejectedBy` for the module that refused the save.
+
 ## Board changes
 
 Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the board. It requires `planning.productionOrder:read` at the selected plant. The first call returns the current cursor and an empty list. Pass the cursor as `after` on the next call, including after a reconnect. Keep a separate cursor for each plant.

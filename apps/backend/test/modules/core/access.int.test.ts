@@ -56,6 +56,7 @@ describe('roles, role assignments and the permission catalog', () => {
       { key: 'core.article:update', module_id: 'core', installed: true },
       { key: 'planning.jobOrder:breakLock', module_id: 'planning', installed: true },
       { key: 'planning.jobOrder:lock', module_id: 'planning', installed: true },
+      { key: 'planning.jobOrder:schedule', module_id: 'planning', installed: true },
       { key: 'planning.productionOrder:create', module_id: 'planning', installed: true },
       { key: 'planning.productionOrder:read', module_id: 'planning', installed: true },
       { key: 'planning.productionOrder:release', module_id: 'planning', installed: true },

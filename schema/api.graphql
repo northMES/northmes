@@ -2299,6 +2299,14 @@ type Mutation {
   ): ScheduleDraft!
 
   """
+  Commit all moves in the current draft together. Needs planning.jobOrder:schedule and planning.jobOrder:lock.
+  """
+  planningCommitScheduleChanges(
+    """The input of the command planning.commitScheduleChanges."""
+    input: PlanningCommitScheduleChangesInput!
+  ): ScheduleSaveResult!
+
+  """
   Create a stock order for an assigned article with a routing. Needs planning.productionOrder:create, planning.productionOrder:read and core.article:read.
   """
   planningCreateProductionOrder(
@@ -2543,6 +2551,18 @@ input PlanningBreakSoftLockInput {
 
   """Why the reservation must be transferred."""
   reason: String!
+
+  """Last draft version seen by this tab, zero initially."""
+  version: Int!
+}
+
+"""The input of planningCommitScheduleChanges."""
+input PlanningCommitScheduleChangesInput {
+  """Reason for accepting schedule conflicts."""
+  reason: String
+
+  """Review identifier returned with the conflicts being accepted."""
+  review: String
 
   """Last draft version seen by this tab, zero initially."""
   version: Int!
@@ -3731,10 +3751,43 @@ enum RoutingSortField {
   ARTICLE_NUMBER
 }
 
+"""Final machine and times for one job in this save."""
+type SavedPlacement {
+  """Exclusive end."""
+  endAt: DateTime!
+
+  """Target machine."""
+  equipmentId: ID!
+
+  """Job being moved."""
+  jobOrderId: ID!
+
+  """Run start."""
+  runStartAt: DateTime!
+
+  """Setup start."""
+  setupStartAt: DateTime!
+}
+
 """Your current draft at this plant."""
 type ScheduleDraft {
   """Uncommitted moves."""
   changes: [DraftChange!]!
+
+  """Version for the next edit, zero before the first change."""
+  version: Int!
+}
+
+"""Draft state and the placements accepted by this save."""
+type ScheduleSaveResult {
+  """Uncommitted moves."""
+  changes: [DraftChange!]!
+
+  """Final job intervals at the committed revision."""
+  placements: [SavedPlacement!]!
+
+  """Plant revision committed by this save, or null for an empty draft."""
+  revision: ID
 
   """Version for the next edit, zero before the first change."""
   version: Int!

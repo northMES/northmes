@@ -6,7 +6,7 @@
  * each as `<resource>:<action>` into core.permission.
  */
 export const planningPermissions = {
-  'planning.jobOrder': ['breakLock', 'lock'],
+  'planning.jobOrder': ['breakLock', 'lock', 'schedule'],
   'planning.productionOrder': ['create', 'read', 'release', 'update'],
   'planning.settings': ['manage'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
@@ -24,6 +24,7 @@ export const planningRoles = {
     'core.equipmentGroup:read',
     'core.routing:read',
     'planning.jobOrder:lock',
+    'planning.jobOrder:schedule',
     'planning.productionOrder:create',
     'planning.productionOrder:read',
     'planning.productionOrder:release',
