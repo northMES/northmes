@@ -141,6 +141,14 @@ The first move reserves the whole production order. `softLock` on a job shows th
 
 With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
 
+## Save a plant schedule
+
+Call `planningCommitScheduleChanges` with the latest draft `version`. Save requires `planning.jobOrder:schedule` in addition to the draft permissions. The server runs installed validators and checks all moves together. A successful save clears the draft and releases its reservations. A refusal leaves the draft and the saved schedule unchanged.
+
+If Save returns `planning.confirm_conflicts`, review `details.conflicts`. To accept them, repeat the command with the same version, `details.review` as `review` and a `reason` of 3 to 500 characters. A changed plan can require another review. The server records the reason with the schedule revision.
+
+For `planning.schedule_conflict`, reload the draft and resolve the affected jobs. A reason cannot override another planner's reservation or move a started job. If a validator returns `core.command_rejected`, check `details.rejectedBy` for the module that refused the save.
+
 ## Board changes
 
 Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the board. It requires `planning.productionOrder:read` at the selected plant. The first call returns the current cursor and an empty list. Pass the cursor as `after` on the next call, including after a reconnect. Keep a separate cursor for each plant.

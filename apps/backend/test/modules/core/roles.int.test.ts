@@ -100,6 +100,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.equipmentGroup:read',
       'core.routing:read',
       'planning.jobOrder:lock',
+      'planning.jobOrder:schedule',
       'planning.productionOrder:create',
       'planning.productionOrder:read',
       'planning.productionOrder:release',
@@ -185,6 +186,7 @@ describe('the roles of a company and the permission catalog', () => {
           permissions: [
             { key: 'planning.jobOrder:breakLock', action: 'breakLock', installed: true },
             { key: 'planning.jobOrder:lock', action: 'lock', installed: true },
+            { key: 'planning.jobOrder:schedule', action: 'schedule', installed: true },
           ],
         },
         {

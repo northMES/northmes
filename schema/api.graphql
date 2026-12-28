@@ -2299,6 +2299,14 @@ type Mutation {
   ): ScheduleDraft!
 
   """
+  Commit all moves in the current draft together. Needs planning.jobOrder:schedule and planning.jobOrder:lock.
+  """
+  planningCommitScheduleChanges(
+    """The input of the command planning.commitScheduleChanges."""
+    input: PlanningCommitScheduleChangesInput!
+  ): ScheduleDraft!
+
+  """
   Create a stock order for an assigned article with a routing. Needs planning.productionOrder:create, planning.productionOrder:read and core.article:read.
   """
   planningCreateProductionOrder(
@@ -2543,6 +2551,18 @@ input PlanningBreakSoftLockInput {
 
   """Why the reservation must be transferred."""
   reason: String!
+
+  """Last draft version seen by this tab, zero initially."""
+  version: Int!
+}
+
+"""The input of planningCommitScheduleChanges."""
+input PlanningCommitScheduleChangesInput {
+  """Reason for accepting schedule conflicts."""
+  reason: String
+
+  """Review identifier returned with the conflicts being accepted."""
+  review: String
 
   """Last draft version seen by this tab, zero initially."""
   version: Int!

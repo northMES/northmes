@@ -15,7 +15,7 @@ Each company has the default roles of its modules. A default role cannot be edit
 |---|---|---|
 | Company admin | Core | Every installed permission. |
 | Plant admin | Core | Every installed permission except the company-level ones in the table below. |
-| Planner | Planning | Read articles, routings, calendars, machines and machine groups. Create and read production orders, set or clear deadlines, release orders and reserve them in a private draft. |
+| Planner | Planning | Read articles, routings, calendars, machines and machine groups. Create and read production orders, set or clear deadlines, release orders, reserve them in a private draft and save the schedule. |
 | Viewer | Planning | Read articles and read production orders. |
 
 ## Permissions
@@ -60,6 +60,7 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `planning.productionOrder:read` | Read production orders | At the plant or the company |
 | `planning.productionOrder:release` | Release production orders | At the plant or the company |
 | `planning.jobOrder:lock` | Edit a private draft and reserve its production orders | At the plant or the company |
+| `planning.jobOrder:schedule` | Save the draft to the plant schedule | At the plant or the company |
 | `planning.jobOrder:breakLock` | Transfer another planner's reservation with a reason. The Planner role excludes this permission. | At the plant or the company |
 | `planning.productionOrder:update` | Set or clear a production order deadline | At the plant or the company |
 | `planning.settings:manage` | Read and change planning rules | At the plant for overrides, at the company for inherited values |

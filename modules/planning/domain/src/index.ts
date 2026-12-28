@@ -120,6 +120,7 @@ export {
   rowsOfOperation,
 } from './plan-context.ts';
 export { lastPieceMinEnd, type Release, releaseOf } from './release.ts';
+export { releaseBy } from './release-by.ts';
 export {
   combineIntoRun,
   type EarlyOrder,

@@ -6,8 +6,10 @@
 export { createProductionOrder } from './create-production-order.ts';
 export {
   breakSoftLock,
+  commitScheduleChanges,
   draftChanged,
   draftMoves,
+  jobScheduled,
   lockChanged,
   lockRenewed,
   replaceDraft,
