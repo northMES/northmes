@@ -80,6 +80,15 @@ export function assignmentsForPlanning<DB>(
     .select(['code as machineCode', 'name as machineName'])
     .where('scope_id', '=', plant)
     .where(
+      'equipment_id',
+      'in',
+      tx
+        .selectFrom('core.equipment')
+        .select('id')
+        .where('scope_id', '=', plant)
+        .where('is_plannable', '=', true),
+    )
+    .where(
       'routing_operation_id',
       'in',
       assignedOperations(tx, plant).select('id').where('id', 'in', ids),

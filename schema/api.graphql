@@ -1615,30 +1615,93 @@ enum EquipmentSortField {
   UPDATED_AT
 }
 
+"""
+Rates used to calculate the committed placement, including machine overrides.
+"""
+type FrozenRates {
+  """Seconds per cycle before applying the planning factor."""
+  cycleSeconds: Float!
+
+  """
+  Original cycle entry used at placement, including the machine override.
+  """
+  cycleTimeEntry: CycleTimeEntry!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String!
+
+  """Fixed time in working seconds."""
+  fixedSeconds: Float!
+
+  """Ideal time per piece before applying the planning factor."""
+  idealSecondsPerPiece: Float!
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String!
+
+  """Divisor used for run time."""
+  planningFactor: Float!
+
+  """Retool time in working seconds."""
+  retoolSeconds: Float!
+}
+
 """A released job on an order row. Placement times load by time chunk."""
 type GanttJob {
+  """Base cycle time in seconds at release."""
+  cycleTime: Float!
+
+  """Cycle rate as entered at release."""
+  cycleTimeEntry: CycleTimeEntry!
+
   """Order and operation number."""
   displayNumber: String!
+
+  """
+  Eligible machines at the plant. Needs core.routing:read and core.equipment:read.
+  """
+  eligibleEquipmentIds: [ID!]!
 
   """Assigned machine, or null before placement."""
   equipmentId: ID
 
-  """Stable job order ID."""
+  """Fixed time as entered at release."""
+  fixedTimeEntry: DurationEntry
+
+  """Rates saved on the job, or null before placement."""
+  frozenRates: FrozenRates
+
+  """Stable job order id."""
   id: ID!
+
+  """Lead time as entered at release."""
+  leadTimeEntry: DurationEntry
 
   """Operation name at release."""
   name: String!
 
-  """Production order ID."""
+  """Operation copied at release, if visible."""
+  operation: ProductionOrderOperation
+
+  """Saved run time in working seconds, excluding closures."""
+  plannedRunS: Int
+
+  """Saved setup in working seconds, excluding closures."""
+  plannedSetupS: Float
+
+  """Production order id."""
   productionOrderId: ID!
 
   """Quantity in stock units as decimal text."""
   quantity: String!
 
+  """Retool time as entered at release."""
+  retoolTimeEntry: DurationEntry
+
   """Operation sequence at release."""
   sequence: Int!
 
-  """Production status."""
+  """Production status, independent of placement."""
   status: String!
 
   """Current job version."""
@@ -1753,6 +1816,11 @@ type IntegrationToken {
 
 """A quantity of one released production order operation."""
 type JobOrder {
+  """
+  Current active assignments at this plant. Needs core.routing:read and core.equipment:read.
+  """
+  assignments: [OperationEquipment!]!
+
   """Base cycle time at release, before machine overrides."""
   cycleTime(
     """Time or rate unit to return."""
@@ -1765,6 +1833,11 @@ type JobOrder {
   """Order and operation number."""
   displayNumber: String!
 
+  """
+  Eligible machine IDs for the timeline. Needs core.routing:read and core.equipment:read.
+  """
+  eligibleEquipmentIds: [ID!]!
+
   """Exclusive end, or null before placement."""
   endAt: DateTime
 
@@ -1773,6 +1846,9 @@ type JobOrder {
 
   """Fixed time as entered at release."""
   fixedTimeEntry: DurationEntry
+
+  """Rates saved on the job, or null before placement."""
+  frozenRates: FrozenRates
 
   """Stable job order id."""
   id: ID!
@@ -1783,8 +1859,17 @@ type JobOrder {
   """Operation name at release."""
   name: String!
 
+  """The operation copied at release, if visible."""
+  operation: ProductionOrderOperation
+
   """Operation status. An unplaced operation starts registered."""
   operationStatus: String!
+
+  """Saved run time in working seconds, excluding closures."""
+  plannedRunS: Int
+
+  """Saved setup in working seconds, excluding closures."""
+  plannedSetupS: Float
 
   """The production order at this plant, if visible."""
   productionOrder: ProductionOrder
@@ -2525,6 +2610,27 @@ type ProductionOrder {
   Grows by one with every change to the order; planningReleaseProductionOrder sends it as expectedVersion.
   """
   version: Int!
+}
+
+"""Operation quantities and target copied at release, shared by its jobs."""
+type ProductionOrderOperation {
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String!
+
+  """Operation ID on the released order."""
+  id: ID!
+
+  """OEE target at release, or null when unset."""
+  oeeTargetRatio: Float
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String!
+
+  """Total operation quantity before splitting into jobs."""
+  quantity: String!
+
+  """Quantity before the next operation may start, as decimal text."""
+  sendAheadQuantity: String!
 }
 
 """

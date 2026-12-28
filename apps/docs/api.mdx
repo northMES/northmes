@@ -78,6 +78,10 @@ Read `routingSnapshotStatus` on the order. `pending` means it has not been relea
 
 `planningJobOrders(productionOrderId: ID!)` pages through the order's jobs in operation sequence. It needs `planning.productionOrder:read`. The source ID, version and base cycle time come from the release copy. A null `equipmentId` means the job has no machine yet.
 
+On a job or Gantt summary, `operation` gives the quantities and ratios copied at release. `frozenRates`, `plannedSetupS` and `plannedRunS` describe the saved placement and are null before placement. Later routing edits do not change these values.
+
+Request `eligibleEquipmentIds` for the machines currently available to assign at the selected plant. `JobOrder.assignments` also includes their rate overrides. Both fields require `core.routing:read` and `core.equipment:read`. Omit them when reading only the saved operation. An archived or non-plannable machine can remain on a saved job even though it no longer appears in these lists.
+
 ## Read a board time chunk
 
 Load the order list separately with `planningGanttRows(first: 20)`. If more than 1,250 orders match, the first page returns `planning.gantt.too_many_orders`. Narrow `search` by order number. Each `edges.node` has the `order` and its `jobs` in operation sequence. A planned order or a historical release with no saved operations has an empty `jobs` list. Use `order.routingSnapshotStatus` to distinguish them. Narrow the order search or reduce the page size if the page exceeds 5,000 jobs.

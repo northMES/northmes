@@ -51,6 +51,21 @@ export interface PlanningDatabase {
       | 'cycle_time_s'
     > & {
       operation_status: string;
+      planned_setup_s: number | null;
+      planned_run_s: number | null;
+      frozen_rates: {
+        cycleTimeEntry: {
+          value: number;
+          unit: 'SECOND' | 'MINUTE' | 'PIECES_PER_HOUR' | 'PIECES_PER_MINUTE';
+        };
+        cycleSeconds: number;
+        piecesPerCycle: string;
+        cyclesPerPiece: string;
+        retoolSeconds: number;
+        fixedSeconds: number;
+        planningFactor: number;
+        idealSecondsPerPiece: number;
+      } | null;
       cycle_time_entry: { value: number; unit: string };
       retool_time_entry: { value: number; unit: string } | null;
       fixed_time_entry: { value: number; unit: string } | null;

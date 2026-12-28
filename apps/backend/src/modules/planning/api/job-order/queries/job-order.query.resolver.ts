@@ -14,10 +14,12 @@ import {
   Resolver,
 } from '@nestjs/graphql';
 import { CycleTimeUnit, loaderFor, type RequestContext } from '@northmes/sdk/graphql';
+import { OperationEquipment } from '../../../../core/public-api.ts';
 import { JobOrderService } from '../../../core/job-order.service.ts';
 import { ProductionOrderService } from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
 import { JobOrder } from '../types/job-order.type.ts';
+import { ProductionOrderOperation } from '../types/production-order-operation.type.ts';
 import { type JobOrderArgs, jobOrderList } from './job-order.list.ts';
 
 @Resolver(() => JobOrder)
@@ -69,6 +71,44 @@ export class JobOrderQueryResolver {
   })
   planningUnplacedJobOrders(@Args({ type: () => jobOrderList.Args }) args: JobOrderArgs) {
     return this.jobs.list('unplaced', args);
+  }
+
+  @ResolveField(() => [ID], {
+    description:
+      'Eligible machine IDs for the timeline. Needs core.routing:read and core.equipment:read.',
+  })
+  async eligibleEquipmentIds(
+    @Parent() job: Pick<JobOrder, 'sourceOperationId'>,
+    @Context() context: RequestContext,
+  ) {
+    const assignments = await this.assignments(job, context);
+    return assignments.map((assignment) => assignment.equipmentId);
+  }
+
+  @ResolveField(() => [OperationEquipment], {
+    description:
+      'Current active assignments at this plant. Needs core.routing:read and core.equipment:read.',
+  })
+  assignments(
+    @Parent() job: Pick<JobOrder, 'sourceOperationId'>,
+    @Context() context: RequestContext,
+  ) {
+    return loaderFor(context, 'planning.assignments', (ids: readonly string[]) =>
+      this.jobs.assignments(ids),
+    ).load(job.sourceOperationId);
+  }
+
+  @ResolveField(() => ProductionOrderOperation, {
+    nullable: true,
+    description: 'The operation copied at release, if visible.',
+  })
+  operation(
+    @Parent() job: Pick<JobOrder, 'productionOrderOperationId'>,
+    @Context() context: RequestContext,
+  ) {
+    return loaderFor(context, 'planning.operation', (ids: readonly string[]) =>
+      this.jobs.operations(ids),
+    ).load(job.productionOrderOperationId);
   }
 
   @ResolveField(() => ProductionOrder, {

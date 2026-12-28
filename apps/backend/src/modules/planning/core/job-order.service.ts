@@ -5,7 +5,7 @@ import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
-import { readIn, requestScope } from '../../core/public-api.ts';
+import { assignmentsForPlanning, readIn, requestScope } from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
@@ -45,6 +45,9 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
       'setup_start_at as setupStartAt',
       'run_start_at as runStartAt',
       'end_at as endAt',
+      'frozen_rates as frozenRates',
+      'planned_setup_s as plannedSetupS',
+      'planned_run_s as plannedRunS',
       'display_number as displayNumber',
       'production_order_id as productionOrderId',
       'production_order_operation_id as productionOrderOperationId',
@@ -63,6 +66,44 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
 @Injectable()
 export class JobOrderService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
+
+  async assignments(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    requestScope('core.routing:read');
+    requestScope('core.equipment:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const rows = await readIn(scope, () =>
+      this.db.transaction((tx) => assignmentsForPlanning(tx, plant, ids)),
+    );
+    const groups = Map.groupBy(rows, (row) => row.routingOperationId);
+    return ids.map((id) => groups.get(id) ?? []);
+  }
+
+  async operations(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const records = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.production_order_operation')
+          .select([
+            'id',
+            'quantity',
+            'pieces_per_cycle as piecesPerCycle',
+            'cycles_per_piece as cyclesPerPiece',
+            'send_ahead_quantity as sendAheadQuantity',
+            'oee_target_ratio as oeeTargetRatio',
+          ])
+          .where('scope_id', '=', plant)
+          .where('id', 'in', ids)
+          .execute(),
+      ),
+    );
+    const byId = new Map(records.map((row) => [row.id, row]));
+    return ids.map((id) => byId.get(id) ?? null);
+  }
 
   rows(args: GanttRowArgs) {
     const scope = requestScope('planning.productionOrder:read');
@@ -144,6 +185,16 @@ export class JobOrderService {
             'quantity',
             'status',
             'equipment_id as equipmentId',
+            'source_operation_id as sourceOperationId',
+            'production_order_operation_id as productionOrderOperationId',
+            'frozen_rates as frozenRates',
+            'planned_setup_s as plannedSetupS',
+            'planned_run_s as plannedRunS',
+            'cycle_time_s as cycleTime',
+            'cycle_time_entry as cycleTimeEntry',
+            'retool_time_entry as retoolTimeEntry',
+            'fixed_time_entry as fixedTimeEntry',
+            'lead_time_entry as leadTimeEntry',
           ])
           .where('scope_id', '=', plant)
           .where('production_order_id', 'in', ids)
