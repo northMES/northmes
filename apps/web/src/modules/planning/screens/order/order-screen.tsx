@@ -17,6 +17,7 @@ import { usePlanningSnapshot } from '../../use-planning-snapshot.ts';
 import { quantityText, statusLabel } from '../gantt/gantt-rows.ts';
 import { OrderGeneral } from './order-general.tsx';
 import { OrderHistory } from './order-history.tsx';
+import { PlantOrder } from './plant-order.tsx';
 
 /** The page's actions (PO1): Edit, Plan this order, Zoom to order on the Gantt and Show on board. */
 function OrderActions({
@@ -86,6 +87,12 @@ function OrderBadges({
  * Show on board are links. An order the snapshot does not hold shows the not-found state (ST7).
  */
 export function OrderScreen() {
+  const { orderId = '' } = useParams({ strict: false });
+  const search = orderPageSearch(useSearch({ strict: false }));
+  return search.source === 'plant' ? <PlantOrder key={orderId} id={orderId} /> : <PreviewOrder />;
+}
+
+function PreviewOrder() {
   const { plant } = useShell();
   const { orderId = '' } = useParams({ strict: false });
   const search = orderPageSearch(useSearch({ strict: false }));

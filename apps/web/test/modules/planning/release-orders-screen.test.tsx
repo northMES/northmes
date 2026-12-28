@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { MockLink } from '@apollo/client/testing';
 import { MockedProvider } from '@apollo/client/testing/react';
+import { ShellProvider } from '@northmes/web-sdk';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -75,7 +76,9 @@ function releaseOf(id: string, result: MockLink.MockedResponse['result']): MockL
 function renderBoard(mocks: MockLink.MockedResponse[]) {
   render(
     <MockedProvider mocks={mocks}>
-      <ReleaseOrdersScreen />
+      <ShellProvider value={{ plant: 'pyr' }}>
+        <ReleaseOrdersScreen />
+      </ShellProvider>
     </MockedProvider>,
   );
 }

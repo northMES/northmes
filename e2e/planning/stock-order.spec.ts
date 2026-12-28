@@ -33,4 +33,14 @@ test('ADR0096 a stock order keeps its plant date and midnight edit across releas
   await expect(saved).toContainText('Released');
   await expect(saved).toContainText('2028-02-29 00:00');
   await checkA11y('Reloaded stock order with saved operations');
+  await saved.getByRole('link', { name: number }).click();
+  await expect(page.getByRole('heading', { name: `Order ${number}`, exact: true })).toBeVisible();
+  await expect(page.getByText('2028-02-29 00:00')).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Released jobs' })).toContainText(`${number}.`);
+  await expect(page.getByText(/Showing fixture/)).toHaveCount(0);
+  await checkA11y('Saved production order details');
+  await page.reload();
+  await expect(page.getByRole('table', { name: 'Released jobs' })).toContainText(`${number}.`);
+  await page.getByRole('link', { name: 'Back to Release orders' }).click();
+  await expect(saved).toContainText('Released');
 });

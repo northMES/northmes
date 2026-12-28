@@ -459,6 +459,36 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('#77 reads one production order at its plant and hides it elsewhere', async () => {
+    const plant = given.plant();
+    await writeOrder(plant, 'DETAIL', await writeArticle(plant, 'DETAIL', 'Plate'), '12');
+    const {
+      rows: [order],
+    } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query<{ id: string }>('select id from planning.production_order'),
+    );
+    if (!order) throw new Error('Missing order');
+    const local = await clientAt(plant);
+    const other = await clientAt(given.plant());
+    const query = `query($id:ID!){planningProductionOrder(id:$id){number quantity status article{code}}}`;
+    expect(await other.send(query, order)).toMatchObject({
+      data: { planningProductionOrder: null },
+    });
+    expect(await local.send(query, { id: randomUUID() })).toMatchObject({
+      data: { planningProductionOrder: null },
+    });
+    expect(await local.send(query, order)).toMatchObject({
+      data: {
+        planningProductionOrder: {
+          number: 'DETAIL',
+          quantity: '12.000000',
+          status: 'planned',
+          article: { code: 'DETAIL' },
+        },
+      },
+    });
+  });
+
   it('E02-S04 a user whose roles at the plant lack planning.productionOrder:read gets core.forbidden', async () => {
     if (!testApp) throw new Error('the test app did not start');
     const { plants, slugs } = await givenCompany(db.ownerUrl);
@@ -473,6 +503,11 @@ describe('planningProductionOrders', () => {
     });
 
     const answer = await outsider.send('{ planningProductionOrders { number } }');
+    expect(
+      await outsider.send(`{planningProductionOrder(id:"${randomUUID()}"){number}}`),
+    ).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.forbidden' } }],
+    });
 
     expect(answer).toMatchObject({
       status: 200,

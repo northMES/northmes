@@ -60,6 +60,8 @@ For a stock order, send `planningCreateProductionOrder` a client-generated `id`,
 
 An identical retry returns the current order, including any later deadline edits. It does not reset the deadline or advance the plan revision. A different deadline with the same creation ID conflicts.
 
+Select an order number in **Release orders** to see its saved deadline and released jobs. The cycle entry comes from the operation copied at release. `planningProductionOrder(id: ID!)` needs `planning.productionOrder:read` and returns null for an unknown order or one outside the current plant. Read the article with `core.article:read`.
+
 Creation leaves the order pending release. Send `planningReleaseProductionOrder` its `id` and `expectedVersion` separately so that any installed release validators run. If a validator refuses release, correct the existing order rather than creating another one.
 
 `planningReleaseProductionOrder` copies the current routing, including its operation IDs, versions and rates. It creates one unplaced job per operation. Changing the routing later does not change those copies. A missing active routing returns `planning.production_order.routing_required` and leaves the order planned. Assign the article to the plant and add an operation before trying again.

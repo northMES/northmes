@@ -3033,6 +3033,14 @@ type Query {
   ): JobOrderConnection!
 
   """
+  One order at the request plant, or null if absent. Needs planning.productionOrder:read.
+  """
+  planningProductionOrder(
+    """Production order ID."""
+    id: ID!
+  ): ProductionOrder
+
+  """
   The production orders at the request's plant, by number. Needs planning.productionOrder:read.
   """
   planningProductionOrders: [ProductionOrder!]!
