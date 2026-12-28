@@ -67,7 +67,7 @@ export function boardHoverFields(
       id: 'lateBy',
       label: 'Late by',
       value:
-        order.deadlineMs === undefined
+        analysis?.slackElapsedS === undefined
           ? 'Unknown'
           : analysis?.late
             ? formatDuration(-analysis.slackElapsedS)

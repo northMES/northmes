@@ -66,6 +66,26 @@ function withOverlap(snapshot: GanttSnapshot, movedId: string, ontoId: string): 
 }
 
 describe('the Details drawer leads with the move decision (#917)', () => {
+  it('keeps the planned end unknown when only part of the order is placed', async () => {
+    const snapshot = g1Snapshot();
+    const productionOrders = snapshot.productionOrders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((job) => {
+        if (job.id !== 'jo-1003-20') return job;
+        const { placement: _, equipment: __, ...rest } = job;
+        return rest;
+      }),
+    }));
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02' },
+      sourceOf({ ...snapshot, productionOrders }),
+    );
+    const gantt = await findGantt();
+    gantt.querySelector<HTMLElement>('[data-row-id="po-1003"]')?.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(entriesOf(await findDetails())).toContain('Planned end: Unknown');
+  });
+
   it('#917 gives 1001.20 a header, At a glance and closed sections, with no Hover fields or Actions section', async () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
     const panel = await openDetails(await findGantt(), 'jo-1001-20');

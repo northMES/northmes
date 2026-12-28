@@ -166,8 +166,7 @@ const coreFields: readonly CoreField[] = [
     description: 'How late the order ends, in elapsed time',
     value: ({ order }, snapshot) => {
       const analysis = snapshot.analysis.orders[order.id];
-      if (order.deadlineMs === undefined) return 'Unknown';
-      if (analysis === undefined) return undefined;
+      if (analysis?.slackElapsedS === undefined) return 'Unknown';
       return analysis.late ? formatDuration(-analysis.slackElapsedS) : 'Not late';
     },
     // The block's name already says "late by" among its state cues, and nothing when on time.

@@ -135,7 +135,7 @@ function OrderSection({
               : plantTime(snapshot, analysis.plannedEndMs)
           }
           mono
-          note={slackText(analysis)}
+          note={analysis?.plannedEndMs === undefined ? 'Planned end unknown.' : slackText(analysis)}
         />
         <Definition
           term="Earliest start"

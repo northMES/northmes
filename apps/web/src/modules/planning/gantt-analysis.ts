@@ -265,7 +265,11 @@ export function bindingSentence(
  * every job order, the slack, late-by and chain of every order, and the workload of the production
  * days whose start lies in the range, all from the domain functions.
  */
-export function analyzeGantt(base: GanttSnapshotBase, range: AnalysisRange): GanttAnalysis {
+export function analyzeGantt(
+  base: GanttSnapshotBase,
+  range: AnalysisRange,
+  moved?: ReadonlySet<string>,
+): GanttAnalysis {
   const context = planContextOf(base, range);
   const text: TextContext = {
     timeZone: base.plant.timeZone,
@@ -278,13 +282,29 @@ export function analyzeGantt(base: GanttSnapshotBase, range: AnalysisRange): Gan
   for (const order of base.productionOrders) {
     const float = floatOf(order, context);
     const chain = criticalChain(order, context);
+    // A span covers all saved placements, including unloaded chunks. A draft can move its
+    // endpoint, and an unplaced job can extend it, so neither has a known end from that span.
+    const saved =
+      float.plannedEndMs === undefined &&
+      order.jobOrders.length > 0 &&
+      order.jobOrders.every(
+        (job) => !moved?.has(job.id) && (job.placement || job.awaitingPlacement),
+      )
+        ? order.span
+        : undefined;
+    const plannedStartMs = saved?.fromMs ?? float.plannedStartMs;
+    const plannedEndMs = saved?.toMs ?? float.plannedEndMs;
+    const slackElapsedS =
+      saved && order.deadlineMs !== undefined
+        ? (order.deadlineMs - saved.toMs) / 1000
+        : float.slackElapsedS;
     orders[order.id] = {
-      ...(float.slackElapsedS === undefined
+      ...(slackElapsedS === undefined
         ? { late: false as const, slackElapsedS: undefined }
-        : { late: float.late, slackElapsedS: float.slackElapsedS }),
+        : { late: slackElapsedS < 0, slackElapsedS }),
       ...(float.lateByWorking !== undefined && { lateByWorking: float.lateByWorking }),
-      ...(float.plannedStartMs !== undefined && { plannedStartMs: float.plannedStartMs }),
-      ...(float.plannedEndMs !== undefined && { plannedEndMs: float.plannedEndMs }),
+      ...(plannedStartMs !== undefined && { plannedStartMs }),
+      ...(plannedEndMs !== undefined && { plannedEndMs }),
       ...(chain.rows.length > 0 && {
         chain: { rows: chain.rows, criticalRows: chain.criticalRows, continues: chain.continues },
       }),
@@ -295,7 +315,9 @@ export function analyzeGantt(base: GanttSnapshotBase, range: AnalysisRange): Gan
       jobOrders[row.id] = {
         ...(rowFloat !== undefined && { float: rowFloat }),
         ...(release !== undefined && { release }),
-        constraints: constraintsOf(order, row, context).map((line) => constraintText(line, text)),
+        constraints: constraintsOf(order, row, context, plannedEndMs).map((line) =>
+          constraintText(line, text),
+        ),
       };
     }
   }
