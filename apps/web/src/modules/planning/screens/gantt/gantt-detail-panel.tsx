@@ -605,7 +605,9 @@ function JobOrderDetails({
             )}
           </Field>
           <Field label="Deadline">
-            {formatPlantDateTime(order.deadlineMs, timeZone)}
+            {order.deadlineMs === undefined
+              ? 'Unknown'
+              : formatPlantDateTime(order.deadlineMs, timeZone)}
             {freeFloat !== undefined && `, free float ${freeFloat.value}`}
           </Field>
           {customer !== undefined && <Field label="Customer">{customer.value}</Field>}
@@ -794,8 +796,9 @@ function OrderDetails({
       />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
         <Field label="Deadline">
-          {formatPlantDateTime(order.deadlineMs, timeZone)},{' '}
-          {snapshot.settings.deadlineRule === 'endOfShift' ? 'end of shift' : 'start of day'}
+          {order.deadlineMs === undefined
+            ? 'Unknown'
+            : `${formatPlantDateTime(order.deadlineMs, timeZone)}, ${snapshot.settings.deadlineRule === 'endOfShift' ? 'end of shift' : 'start of day'}`}
         </Field>
         {span !== undefined && (
           <>
@@ -803,7 +806,7 @@ function OrderDetails({
             <Field label="Planned end">{formatPlantDateTime(span.toMs, timeZone)}</Field>
           </>
         )}
-        {analysis !== undefined &&
+        {analysis?.slackElapsedS !== undefined &&
           (analysis.late ? (
             analysis.lateByWorking !== undefined && (
               <Field label="Late by, working">
@@ -897,7 +900,7 @@ function RunDetails({ row }: { readonly row: RunRow }) {
         <ul className="grid gap-1 text-[0.8125rem] leading-[1.125rem]">
           {row.subRows.map((order) => (
             <li key={order.id}>
-              {`${order.order.number}, ${quantityText(order.order.quantity)}, due ${formatPlantDateTime(order.order.deadlineMs, timeZone)}`}
+              {`${order.order.number}, ${quantityText(order.order.quantity)}, due ${order.order.deadlineMs === undefined ? 'unknown' : formatPlantDateTime(order.order.deadlineMs, timeZone)}`}
               {order.early !== undefined && `, ${earlyText(order.early)}`}
             </li>
           ))}

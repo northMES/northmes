@@ -73,7 +73,7 @@ export interface PlanOrder {
   /** The article the order makes; a run holds orders of one article (ADR 0083). */
   readonly article?: string;
   /** The deadline instant the server computed with the plant's deadline rule. */
-  readonly deadlineMs: number;
+  readonly deadlineMs?: number;
   /** The earliest start of the order, when the plant setting enables it (plan 18). */
   readonly earliestStartMs?: number | null;
   readonly priority: number | null;

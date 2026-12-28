@@ -27,6 +27,9 @@ export function g1CustomersSnapshot(
     const plan = context.orders.find((each) => each.id === g1OrderId(order.number));
     if (plan === undefined) continue;
     const float = floatOf(plan, context);
+    if (plan.deadlineMs === undefined || float.slackElapsedS === undefined) {
+      throw new Error('G1 orders must have deadlines');
+    }
     // The planned start falls back on the earliest placement, as planning's timelineLinks does.
     const starts = plan.jobOrders.flatMap((row) =>
       row.placement === undefined ? [] : [row.placement.setupStartMs],

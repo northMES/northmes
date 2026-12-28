@@ -167,6 +167,7 @@ function sortKey(row: JobOrderTableRow, id: JobOrdersSortId): number | string | 
     case 'plannedEnd':
       return row.analysis?.plannedEndMs;
     case 'lateBy':
+      if (row.order.deadlineMs === undefined) return undefined;
       return row.analysis?.late ? -row.analysis.slackElapsedS : 0;
   }
 }

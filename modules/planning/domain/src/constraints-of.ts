@@ -112,21 +112,23 @@ export function constraintsOf(
   const machine = row.equipment === undefined ? undefined : context.equipment?.[row.equipment];
   const lines: ConstraintLine[] = [];
 
-  const last = lastRowOf(order);
-  const plannedEndMs = last?.placement?.endMs;
-  const slackElapsedS = plannedEndMs === undefined ? 0 : (order.deadlineMs - plannedEndMs) / 1000;
-  // A late order is a warning, never a conflict (plan 07, Conflicts), so the line carries no code.
-  lines.push(
-    slackElapsedS < 0
-      ? {
-          kind: 'deadline',
-          holds: false,
-          involves: [order.number],
-          atMs: order.deadlineMs,
-          slackElapsedS,
-        }
-      : { kind: 'deadline', holds: true, atMs: order.deadlineMs, slackElapsedS },
-  );
+  if (order.deadlineMs !== undefined) {
+    const last = lastRowOf(order);
+    const plannedEndMs = last?.placement?.endMs;
+    const slackElapsedS = plannedEndMs === undefined ? 0 : (order.deadlineMs - plannedEndMs) / 1000;
+    // A late order is a warning, never a conflict (plan 07, Conflicts), so the line carries no code.
+    lines.push(
+      slackElapsedS < 0
+        ? {
+            kind: 'deadline',
+            holds: false,
+            involves: [order.number],
+            atMs: order.deadlineMs,
+            slackElapsedS,
+          }
+        : { kind: 'deadline', holds: true, atMs: order.deadlineMs, slackElapsedS },
+    );
+  }
 
   if (context.settings.earliestStartEnabled === true && order.earliestStartMs != null) {
     const holds = span === undefined || span.setupStartMs >= order.earliestStartMs;

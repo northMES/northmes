@@ -193,14 +193,12 @@ export const lineFacets = (
   );
 
 /** The sort key of an order row under a column. */
-function orderSortKey(row: OrderListRow, id: OrderSortId): number | string {
+function orderSortKey(row: OrderListRow, id: Exclude<OrderSortId, 'deadline'>): number | string {
   switch (id) {
     case 'order':
       return row.order.number;
     case 'article':
       return row.order.article;
-    case 'deadline':
-      return row.order.deadlineMs;
     case 'priority':
       return row.order.priority ?? Number.MAX_SAFE_INTEGER;
     case 'plannedEnd':
@@ -222,6 +220,8 @@ export function sortedOrderRows(
       const left = orderSortKey(a, sort.id);
       const right = orderSortKey(b, sort.id);
       if (left !== right) return (left < right ? -1 : 1) * direction;
+    } else if ((a.order.deadlineMs === undefined) !== (b.order.deadlineMs === undefined)) {
+      return a.order.deadlineMs === undefined ? 1 : -1;
     }
     return compareOrders(a.order, b.order) * (sort.id === 'deadline' ? direction : 1);
   });
@@ -287,6 +287,7 @@ function groupValues(
     case 'status':
       return [{ id: row.order.status, label: statusLabel(row.order.status) }];
     case 'deadlineWeek': {
+      if (row.order.deadlineMs === undefined) return [{ id: 'unknown', label: 'Unknown deadline' }];
       const week = isoWeekOf(row.order.deadlineMs, snapshot.plant.timeZone);
       return [
         {
@@ -321,7 +322,7 @@ export function groupedOrderRows(
     }))
     .sort((a, b) =>
       key === 'deadlineWeek'
-        ? (a.rows[0]?.order.deadlineMs ?? 0) - (b.rows[0]?.order.deadlineMs ?? 0)
+        ? (a.rows[0]?.order.deadlineMs ?? Infinity) - (b.rows[0]?.order.deadlineMs ?? Infinity)
         : a.label.localeCompare(b.label),
     );
 }
