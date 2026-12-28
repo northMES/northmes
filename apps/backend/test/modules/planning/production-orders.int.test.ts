@@ -350,6 +350,27 @@ describe('planningProductionOrders', () => {
     expect(rows).toEqual([{ revision: '2', quantity: input.quantity, equipment_id: null }]);
     if (!testApp) throw new Error('Missing host');
     await writeOrder(plant, 'A-legacy', articleId, '1');
+    const batch = `query($ids:[ID!]!){planningGanttJobs(orderIds:$ids){productionOrderId displayNumber sequence equipmentId}}`;
+    expect(await other.send(batch, { ids: [input.id] })).toMatchObject({
+      data: { planningGanttJobs: [] },
+    });
+    expect(await client.send(batch, { ids: [input.id, input.id, randomUUID()] })).toMatchObject({
+      data: {
+        planningGanttJobs: [
+          {
+            productionOrderId: input.id,
+            displayNumber: `${number}.10`,
+            sequence: 10,
+            equipmentId: null,
+          },
+        ],
+      },
+    });
+    for (const ids of [[], ['invalid'], Array.from({ length: 101 }, () => randomUUID())]) {
+      expect((await client.send(batch, { ids })).errors?.[0]?.extensions).toMatchObject({
+        code: 'BAD_USER_INPUT',
+      });
+    }
     const gantt = `{
       planningGanttRows(first: 2) {
         totalCount pageInfo { hasNextPage }
@@ -796,6 +817,7 @@ describe('planningProductionOrders', () => {
     const answer = await outsider.send('{ planningProductionOrders { number } }');
     for (const query of [
       '{planningGanttRows(first:1){edges{node{id span{endAt} jobs{id}}}}}',
+      `{planningGanttJobs(orderIds:["${randomUUID()}"]){id}}`,
       '{planningUnplacedJobOrders(first:1){totalCount}}',
       '{planningBoard(from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}}',
     ]) {

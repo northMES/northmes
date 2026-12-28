@@ -114,6 +114,12 @@ export class JobOrderService {
     return ids.map((id) => byOrder.get(id) ?? null);
   }
 
+  async pageJobs(ids: readonly string[]) {
+    const parsed = z.array(z.uuid()).min(1).max(100).safeParse(ids);
+    if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
+    return (await this.forOrders([...new Set(parsed.data)])).flat();
+  }
+
   async forOrders(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');
     const plant = scope.plantId;

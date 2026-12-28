@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Args, Context, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
+import { Args, Context, ID, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { JobOrderService } from '../../../core/job-order.service.ts';
 import type { ProductionOrderRecord } from '../../../core/production-order.service.ts';
@@ -20,6 +20,17 @@ export class GanttRowQueryResolver {
   })
   planningGanttRows(@Args({ type: () => ganttRowList.Args }) args: GanttRowArgs) {
     return this.service.rows(args);
+  }
+
+  @Query(() => [GanttJob], {
+    description:
+      'Up to 5,000 job summaries for one page of orders at this plant. Needs planning.productionOrder:read.',
+  })
+  planningGanttJobs(
+    @Args('orderIds', { type: () => [ID], description: 'One to 100 production order IDs.' })
+    ids: string[],
+  ) {
+    return this.service.pageJobs(ids);
   }
 
   @ResolveField(() => ProductionOrder, {

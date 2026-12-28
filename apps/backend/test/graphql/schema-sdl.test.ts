@@ -94,6 +94,7 @@ describe('schemaSdl', () => {
       'planningBoard',
       'planningBoardChanges',
       'planningDeadlineRule',
+      'planningGanttJobs',
       'planningGanttRows',
       'planningJobOrders',
       'planningProductionOrder',
