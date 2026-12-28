@@ -39,7 +39,7 @@ export interface ChainResult {
   readonly rows: readonly ChainRow[];
   /** The display numbers of the order's critical rows. */
   readonly criticalRows: readonly string[];
-  /** Whether the chain stopped at the row limit before it reached a root. */
+  /** Whether the chain stopped before it reached a root. */
   readonly continues: boolean;
 }
 
@@ -106,7 +106,10 @@ export function criticalChain(order: PlanOrder, context: PlanContext): ChainResu
   while (current !== undefined) {
     const { order: at, row } = current;
     const values: RowFloat | undefined = floatsOf(at).rows[row.id];
-    if (values === undefined || visited.has(row.id)) break;
+    if (values === undefined || visited.has(row.id)) {
+      continues = rows.length > 0;
+      break;
+    }
     visited.add(row.id);
     const binding = values.binding;
     const next =
