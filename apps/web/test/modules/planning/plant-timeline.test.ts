@@ -167,10 +167,18 @@ it('refreshes only affected orders across successive events on a 5,000-job board
     async query({
       variables,
     }: {
-      variables: { after?: string; orderIds?: string[]; showArticle?: boolean };
+      variables: {
+        after?: string;
+        orderIds?: string[];
+        showArticle?: boolean;
+        assignmentLimit?: number;
+      };
     }) {
       if (variables.orderIds) {
         reads.push(variables.orderIds);
+        // Four distinct operations per order with three eligible machines each.
+        if ((variables.assignmentLimit ?? 0) < variables.orderIds.length * 12)
+          throw new PlanningRefusal('planning.board.range_too_large');
         return {
           data: {
             planningGanttJobs: variables.orderIds.flatMap((id) =>
@@ -212,7 +220,7 @@ it('refreshes only affected orders across successive events on a 5,000-job board
     client as unknown as Parameters<typeof plantTimeline>[0],
     'plant',
     {
-      coreViewer: { plantPermissions: [] },
+      coreViewer: { plantPermissions: ['core.routing:read', 'core.equipment:read'] },
       coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
       planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
     } as unknown as Parameters<typeof plantTimeline>[2],
@@ -231,6 +239,7 @@ it('refreshes only affected orders across successive events on a 5,000-job board
     return orders;
   }
   expect((await board()).flatMap((order) => order.jobOrders)).toHaveLength(5000);
+  expect(reads).toHaveLength(13);
   expect(timeline.isPartial()).toBe(false);
   reads.length = pages.length = 0;
   version = 2;

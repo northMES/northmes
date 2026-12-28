@@ -68,7 +68,7 @@ describe('the web operations under the request limits (B4)', () => {
             variables: {
               first,
               jobLimit: first * 5,
-              assignmentLimit: first * 10,
+              assignmentLimit: first * 15,
               showAssignments: true,
               showArticle: true,
             },

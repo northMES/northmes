@@ -414,7 +414,8 @@ export function plantTimeline(
           variables: {
             orderIds,
             jobLimit,
-            assignmentLimit: showAssignments ? jobLimit * 2 : 1,
+            // Cover three alternative machines per job without a second batch on every page.
+            assignmentLimit: showAssignments ? jobLimit * 3 : 1,
             showAssignments,
           },
           fetchPolicy: 'no-cache',
