@@ -43,7 +43,8 @@ describe('job lookups after a bulk load', () => {
         const plan = result.rows[0]?.['QUERY PLAN'][0]?.Plan;
         expect(plan?.['Actual Rows']).toBe(400);
         // Allow 20 buffer visits per job in the plant, independent of host timing.
-        expect(plan?.['Shared Hit Blocks']).toBeLessThan(100_000);
+        const visits = Number(plan?.['Shared Hit Blocks']) + Number(plan?.['Shared Read Blocks']);
+        expect(visits).toBeLessThan(100_000);
       },
     );
   });
