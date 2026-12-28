@@ -116,13 +116,18 @@ export async function preparePlacement(
   const unit = cycleUnit.safeParse(override.cycleTimeEntryUnit ?? job.cycle_time_entry_unit);
   const piecesPerCycle = override.piecesPerCycle ?? job.pieces_per_cycle;
   const cyclesPerPiece = override.cyclesPerPiece ?? job.cycles_per_piece;
+  const cycleSeconds = override.cycleTimeS ?? job.cycle_time_s;
+  const value = override.cycleTimeEntryValue ?? job.cycle_time_entry_value;
+  const retoolSeconds = override.retoolTimeS ?? job.retool_time_s;
   if (
     !unit.success ||
     !planningFactor ||
     planningFactor <= 0 ||
     planningFactor > 2 ||
-    !(Number(piecesPerCycle) > 0) ||
-    !(Number(cyclesPerPiece) > 0)
+    ![cycleSeconds, value, Number(piecesPerCycle), Number(cyclesPerPiece)].every(
+      (n) => Number.isFinite(n) && n > 0,
+    ) ||
+    ![retoolSeconds, job.fixed_time_s].every((n) => Number.isFinite(n) && n >= 0)
   )
     throw refusal(
       jobOrderId,
@@ -130,15 +135,15 @@ export async function preparePlacement(
       'Check the operation rates and planning factor.',
     );
   const rates = {
-    cycleSeconds: override.cycleTimeS ?? job.cycle_time_s,
+    cycleSeconds,
     cycleTimeEntry: {
       unit: unit.data,
-      value: override.cycleTimeEntryValue ?? job.cycle_time_entry_value,
+      value,
     },
     piecesPerCycle,
     cyclesPerPiece,
     planningFactor,
-    retoolSeconds: override.retoolTimeS ?? job.retool_time_s,
+    retoolSeconds,
     fixedSeconds: job.fixed_time_s,
   };
   const plannedSetupS = rates.retoolSeconds + rates.fixedSeconds;
@@ -177,16 +182,28 @@ export async function persistPlacement(
   p: PreparedPlacement,
 ) {
   const { jobOrderId, equipmentId, setupStartAt, runStartAt, endAt, baseVersion, rates } = p;
-  const result = await sql`update planning.job_order set
+  const result = await sql<{ production_order_operation_id: string }>`update planning.job_order set
       equipment_id=${equipmentId},setup_start_at=${setupStartAt},run_start_at=${runStartAt},end_at=${endAt},
       cycle_time_s=${rates.cycleSeconds},pieces_per_cycle=${rates.piecesPerCycle},
+      cycle_time_entry_value=${rates.cycleTimeEntry.value},cycle_time_entry_unit=${rates.cycleTimeEntry.unit},
       cycles_per_piece=${rates.cyclesPerPiece},retool_time_s=${rates.retoolSeconds},
       fixed_time_s=${rates.fixedSeconds},planning_factor=${rates.planningFactor},planned_run_s=${rates.plannedRunS}
     where id=${jobOrderId} and scope_id=${plantId} and version=${baseVersion} and status='planned'
       and (equipment_id,setup_start_at,run_start_at,end_at) is distinct from
           (${equipmentId}::uuid,${setupStartAt}::timestamptz,${runStartAt}::timestamptz,${endAt}::timestamptz)
-    returning id`.execute(tx);
-  if (result.rows.length) return true;
+    returning production_order_operation_id`.execute(tx);
+  const changed = result.rows[0];
+  if (changed) {
+    // The plant revision lock serializes sibling placements. Keep started operations untouched.
+    await sql`update planning.production_order_operation op set status='planned'
+      where op.id=${changed.production_order_operation_id} and op.scope_id=${plantId}
+        and op.status='registered' and not exists (
+          select 1 from planning.job_order j where j.production_order_operation_id=op.id
+          and j.scope_id=op.scope_id and j.status<>'cancelled'
+          and (j.status<>'planned' or j.equipment_id is null)
+        )`.execute(tx);
+    return true;
+  }
   const current = await tx
     .selectFrom('planning.job_order')
     .select('id')
