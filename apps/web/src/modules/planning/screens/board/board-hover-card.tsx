@@ -77,7 +77,11 @@ export function boardHoverFields(
     {
       id: 'board:softLock',
       label: 'Soft lock',
-      value: jobOrder.held === true ? 'Another planner' : jobOrder.reservedByMe ? 'You' : 'Nobody',
+      value: jobOrder.held
+        ? (jobOrder.holderId ?? 'Another planner')
+        : jobOrder.reservedByMe
+          ? 'You'
+          : 'Nobody',
     },
   );
   return fields;
