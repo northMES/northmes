@@ -51,6 +51,28 @@ async function pagedRows(count: number, fail: (after: string | undefined) => Err
 }
 
 describe('ADR0089 useGanttRows (the row list by page)', () => {
+  it('keeps the previous rows through a failed second page of a refresh and retries that page', async () => {
+    const first = await pagedRows(250, () => undefined);
+    let fail = true;
+    const second = await pagedRows(230, (after) =>
+      fail && after === '99' ? new Error('Offline') : undefined,
+    );
+    const view = renderHook((load: LoadRows) => useGanttRows({ load, all: true }), {
+      initialProps: first.load,
+    });
+    await waitFor(() => expect(view.result.current.next).toBe('done'));
+    const previous = view.result.current.orders;
+    view.rerender(second.load);
+    await waitFor(() => expect(view.result.current.next).toBe('failed'));
+    expect(view.result.current.orders).toBe(previous);
+    expect(view.result.current.totalCount).toBe(250);
+    fail = false;
+    act(() => view.result.current.retry());
+    await waitFor(() => expect(view.result.current.next).toBe('done'));
+    expect(view.result.current.orders).toHaveLength(230);
+    expect(view.result.current.totalCount).toBe(230);
+    expect(second.pages).toEqual([undefined, '99', '99', '199']);
+  });
   it('continues after the last page when workload opens and keeps each order once when it closes', async () => {
     const { load, pages } = await pagedRows(250, () => undefined);
     const view = renderHook((all: boolean) => useGanttRows({ load, all }), { initialProps: false });
