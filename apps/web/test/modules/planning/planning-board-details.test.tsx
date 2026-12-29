@@ -85,7 +85,7 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
     );
   });
 
-  it('E08-S05 links both split rows to the successor with one lead label, only for the selected order', async () => {
+  it('E08-S05 links both split rows with one lead segment and label, only for the selected order', async () => {
     const user = userEvent.setup();
     const board = await renderSplitOrder();
     const links = () =>
@@ -93,6 +93,7 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
     expect(links()).toEqual([]);
     await user.click(block(board, '1001.20'));
     expect(links()).toEqual(['jo-1001-10-jo-1001-20', 'split-jo-1001-20']);
+    expect(board.querySelectorAll('svg [data-lead]')).toHaveLength(1);
     expect(Array.from(board.querySelectorAll('svg text'), (text) => text.textContent)).toEqual([
       '30 min',
     ]);
