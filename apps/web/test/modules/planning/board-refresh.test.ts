@@ -2,6 +2,31 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { afterEach, expect, it, vi } from 'vitest';
 import { boardRefresh, watchBoard } from '../../../src/modules/planning/board-refresh.ts';
+import { readChanges } from '../../../src/modules/planning/use-board-refresh.ts';
+
+it('aborts a stalled read and resumes polling from the last successful cursor', async () => {
+  vi.useFakeTimers();
+  const query = vi
+    .fn()
+    .mockImplementationOnce(() => new Promise(() => {}))
+    .mockResolvedValue({
+      data: { planningBoardChanges: { cursor: 'new', changedJobOrderIds: [] } },
+    });
+  const connected = vi.fn();
+  const stop = watchBoard(
+    (after) => readChanges({ query } as unknown as Parameters<typeof readChanges>[0], after),
+    () => ({ loaded: new Set(), refresh: vi.fn() }),
+    'saved',
+    connected,
+  );
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(connected).toHaveBeenCalledWith(false);
+  expect(query.mock.calls[0]?.[0].context.fetchOptions.signal.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(1300);
+  expect(query.mock.calls[1]?.[0].variables.after).toBe('saved');
+  expect(connected).toHaveBeenLastCalledWith(true);
+  stop();
+});
 
 it('uses the last published cursor for local saves and refreshes everything on explicit reload', async () => {
   const apply = vi.fn();

@@ -11,13 +11,29 @@ const BoardChangeContext = createContext<ReturnType<typeof boardRefresh>['publis
 export const BoardChangeProvider = BoardChangeContext.Provider;
 
 export async function readChanges(client: ReturnType<typeof useApolloClient>, after?: string) {
-  const { data } = await client.query({
-    query: PlanningBoardChanges,
-    variables: { after: after ?? null },
-    fetchPolicy: 'no-cache',
-  });
-  if (!data) throw new Error('Missing board changes.');
-  return data.planningBoardChanges;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const { data } = await Promise.race([
+      client.query({
+        query: PlanningBoardChanges,
+        variables: { after: after ?? null },
+        context: { queryDeduplication: false, fetchOptions: { signal: controller.signal } },
+        fetchPolicy: 'no-cache',
+      }),
+      new Promise<never>((_, reject) =>
+        controller.signal.addEventListener(
+          'abort',
+          () => reject(new Error('Board change read timed out.')),
+          { once: true },
+        ),
+      ),
+    ]);
+    if (!data) throw new Error('Missing board changes.');
+    return data.planningBoardChanges;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export function useBoardRefresh(
