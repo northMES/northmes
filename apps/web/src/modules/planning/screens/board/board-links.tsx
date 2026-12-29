@@ -68,8 +68,8 @@ export function BoardLinks({
       to.placement.setupStartMs < scale.range.fromMs
     )
       continue;
-    const x1 = point === from.placement.endMs ? before.left + before.width : scale.x(point);
-    const x2 = binding ? scale.x(release.atMs) : scale.x(point + leadTimeS * 1000);
+    const x1 = binding ? scale.x(point) : before.left + before.width;
+    const x2 = binding ? scale.x(release.atMs) : x1;
     const x3 = after.left;
     const y1 = source.centerRem * rem;
     const y2 = target.centerRem * rem;
@@ -87,7 +87,7 @@ export function BoardLinks({
       selected: true,
       broken: startsBeforeRelease(after.row, snapshot.settings.retoolOverlapsLeadTime),
     });
-    if (leadTimeS === 0 || labels.has(to.id)) continue;
+    if (!binding || leadTimeS === 0) continue;
     const text = formatDuration(leadTimeS);
     const width = (text.length * 0.46 + 0.75) * rem;
     const left = Math.min(x2, x3 - 16) - width - 4;
