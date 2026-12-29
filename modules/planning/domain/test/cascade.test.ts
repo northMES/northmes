@@ -35,6 +35,25 @@ const thu = (hour: number, minute = 0, second = 0) => Date.UTC(2026, 10, 5, hour
 const fri = (hour: number, minute = 0, second = 0) => Date.UTC(2026, 10, 6, hour, minute, second);
 
 describe('cascade (plan 18, Cascade)', () => {
+  it('stops at the successor when its working lead time exceeds the loaded calendar', () => {
+    const order = orderOf('1003');
+    const longerLead = {
+      ...order,
+      operations: order.operations.map((op) => ({ ...op, leadTimeS: 3600 })),
+    };
+    const result = cascade(
+      longerLead,
+      { jobOrderId: 'jo-1003-10', setupStartMs: wed(8) },
+      {
+        ...withOrder(longerLead),
+        settings: { ...context.settings, leadTimeBasis: 'working' },
+        availability: { ...context.availability, MILL1: [{ fromMs: wed(5), toMs: wed(13) }] },
+      },
+    );
+    expect(result.moves.map((move) => move.displayNumber)).toEqual(['1003.10']);
+    expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+  });
+
   it('counts working lead time on the destination machine after a move', () => {
     const order = orderOf('1003');
     const moved = {

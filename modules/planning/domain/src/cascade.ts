@@ -18,7 +18,7 @@ import {
   reservationsOn,
   rowsOfOperation,
 } from './plan-context.ts';
-import { lastPieceMinEnd, predecessorOf, type Release, releaseOf } from './release.ts';
+import { lastPieceMinEnd, predecessorOf, type Release, releaseForPlacement } from './release.ts';
 
 /** A move of one job order to a setup start, on its machine or on another allowed one. */
 export interface Move {
@@ -285,7 +285,15 @@ export function cascade(
   let setupStartMs = nextWorkingInstant(windows, move.setupStartMs) ?? move.setupStartMs;
   let reason: MoveReason = 'moved';
   let snappedTo: PlacedMove['snappedTo'];
-  const ownRelease = releaseOf(order, movedOperation.id, context, equipment);
+  const ownRelease = releaseForPlacement(order, movedOperation.id, context, equipment);
+  if (ownRelease === null) {
+    return {
+      moves: [],
+      conflicts: [],
+      stop: { row: moved.displayNumber, jobOrderId: moved.id, reason: 'horizon' },
+      order,
+    };
+  }
   if (cascadeOn && ownRelease !== undefined) {
     // A drop before the release is a snap to it, also when the working-time snap of the calendar
     // lands on the release by itself: the reason tells the planner why the row did not go earlier.
@@ -338,17 +346,21 @@ export function cascade(
   // The later operations, each row under its release from the rows as they now lie.
   let stop: CascadeStop | undefined;
   const start = operations.findIndex((each) => each.id === movedOperation.id);
-  for (let index = start + 1; index < operations.length && stop === undefined; index += 1) {
-    const operation = operations[index];
-    if (operation === undefined) continue;
-    const release = releaseOf(working, operation.id, ctx);
-    if (release === undefined) break;
+  successors: for (const operation of operations.slice(start + 1)) {
+    if (stop !== undefined) break;
     const rows = rowsOfOperation(working, operation).sort(
       (a, b) =>
         (a.placement?.setupStartMs ?? Number.POSITIVE_INFINITY) -
           (b.placement?.setupStartMs ?? Number.POSITIVE_INFINITY) || compareRows(a, b),
     );
     for (const row of rows) {
+      if (row.placement === undefined) continue;
+      const release = releaseForPlacement(working, operation.id, ctx, row.equipment);
+      if (release === undefined) break successors;
+      if (release === null) {
+        stop = { row: row.displayNumber, jobOrderId: row.id, reason: 'horizon' };
+        break;
+      }
       const current = working.jobOrders.find((each) => each.id === row.id) ?? row;
       const broken = ruleConflict(working, current, release, ctx);
       if (broken === undefined) continue;
