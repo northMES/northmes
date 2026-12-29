@@ -185,6 +185,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await scheduled.press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Open order' }).click();
   await expect(page.getByRole('heading', { name: 'Order LIVE-42', exact: true })).toBeVisible();
+  await expect(page.getByText('On time', { exact: true })).toBeVisible();
   const savedJob = page
     .getByRole('table', { name: 'Released jobs' })
     .getByRole('row')
