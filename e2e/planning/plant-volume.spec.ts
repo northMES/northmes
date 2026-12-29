@@ -1,9 +1,52 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
+import { devUsers } from '../../scripts/stack/seed.mjs';
 import { expect, plant, test } from '../fixtures.ts';
 
 test.use({ volumeOrders: true });
+
+test('#1112 a viewer can retry the saved list without machine or draft access', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  let first = true;
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/graphql', async (route) => {
+    if (!first || route.request().postDataJSON().operationName !== 'PlantJobPage')
+      return route.fallback();
+    first = false;
+    await gate.promise;
+    return route.fulfill({
+      json: {
+        errors: [
+          {
+            message: 'Internal error',
+            extensions: { code: 'INTERNAL_SERVER_ERROR', errorCode: 'core.internal' },
+          },
+        ],
+      },
+    });
+  });
+  await signIn(planningLinks.jobOrders({ plant }, { source: 'plant' }).href, devUsers.viewer);
+  try {
+    await expect(page.getByRole('searchbox', { name: 'Search job orders' })).toBeVisible();
+    await expect(page.locator('main [aria-busy=true]').first()).toBeVisible();
+    await checkA11y('Loading the plant job list', { busy: true });
+  } finally {
+    gate.resolve();
+  }
+  await expect(page.getByText('Could not load job orders')).toBeVisible();
+  await checkA11y('Plant job list request failed');
+  await page.getByRole('button', { name: 'Try again' }).press('Enter');
+  const table = page.getByRole('table', { name: 'Job orders' });
+  await expect(table.locator('tbody tr')).toHaveCount(25);
+  await expect(table.getByRole('columnheader', { name: 'Proposed placement' })).toHaveCount(0);
+  await expect(table.getByRole('link', { name: /^Move / })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Machine' })).toHaveCount(0);
+  await checkA11y('Read-only plant job list');
+});
 
 test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the reader budget', async ({
   page,
@@ -65,4 +108,30 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   }
   expect(limited).toEqual([]);
   await checkA11y('Full plant board with 5,000 unplaced jobs');
+  await page.getByRole('link', { name: 'Plant job orders' }).click();
+  const table = page.getByRole('table', { name: 'Job orders' });
+  const links = table.getByRole('link');
+  await expect(page.getByText(/5000 matching jobs/)).toBeVisible();
+  await expect(table.locator('tbody tr')).toHaveCount(25);
+  const first = await links.first().innerText();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(links.first()).not.toHaveText(first);
+  await expect(page).toHaveURL(/after=/);
+  await page.reload();
+  await expect(table.locator('tbody tr')).toHaveCount(25);
+  await expect(links.first()).not.toHaveText(first);
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(links.first()).toHaveText(first);
+  await page.getByRole('searchbox', { name: 'Search job orders' }).fill('VOL-1000');
+  await expect(table.locator('tbody tr')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Job', exact: true }).click();
+  await expect(table.getByRole('columnheader', { name: 'Job', exact: true })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  );
+  await expect(links.first()).toHaveText('VOL-1000.10');
+  await page.getByRole('combobox', { name: 'Machine', exact: true }).selectOption('none');
+  await expect(page).toHaveURL(/equipment=none/);
+  await checkA11y('Search and sort the saved plant job table');
+  expect(limited).toEqual([]);
 });
