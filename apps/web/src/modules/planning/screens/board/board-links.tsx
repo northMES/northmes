@@ -8,11 +8,38 @@ import type { TimeRange, TimeScale } from '../../timeline/time-scale.ts';
 import { remPx } from '../../use-grid-size.ts';
 import { startsBeforeRelease } from '../gantt/gantt-block-states.ts';
 import { type GanttLink, GanttLinks } from '../gantt/gantt-links.tsx';
-import type { BoardCellItem } from './board-cells.ts';
+import { type BoardCellItem, labelStarts, outsideLabelWidth } from './board-cells.ts';
 
 export interface LinkLane {
   readonly cells: readonly BoardCellItem[];
   readonly centerRem: number;
+}
+
+/** Check a candidate against the furthest occupied edge before its right side. */
+function labelSpace(widthPx: number) {
+  const occupied = new Map<LinkLane, number[]>();
+  return (lane: LinkLane, x: number, width: number) => {
+    if (x < 0 || x + width > widthPx) return false;
+    const { cells } = lane;
+    let edges = occupied.get(lane);
+    if (!edges) {
+      edges = labelStarts(cells).map((start, index) => {
+        const cell = cells[index];
+        const end = cells[index + 1]?.left ?? widthPx;
+        const outside = cell?.kind === 'block' ? outsideLabelWidth(cell.width, start, end) : 0;
+        return outside ? start + outside : start - 6;
+      });
+      occupied.set(lane, edges);
+    }
+    let low = 0;
+    let high = cells.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if ((cells[mid]?.left ?? widthPx) < x + width) low = mid + 1;
+      else high = mid;
+    }
+    return (edges[low - 1] ?? 0) <= x;
+  };
 }
 
 /** Skip split groups wholly on one side without constructing their Cartesian product. */
@@ -76,6 +103,7 @@ export function BoardLinks({
   const rem = remPx();
   const links: GanttLink[] = [];
   const labels = new Map<string, { x: number; y: number; width: number; text: string }>();
+  const clear = labelSpace(scale.widthPx);
   const blocks = new Map<string, BoardCellItem>();
   const machines = new Set(order.jobOrders.map((job) => job.equipment));
   for (const machine of machines) {
@@ -137,13 +165,11 @@ export function BoardLinks({
     const width = (text.length * 0.46 + 0.75) * rem;
     const left = Math.min(x2, x3 - 16) - width - 4;
     const right = before.end + 6;
-    const clear = (lane: LinkLane, x: number) =>
-      x >= 0 &&
-      x + width <= scale.widthPx &&
-      lane.cells.every((cell) => cell.left >= x + width || cell.left + cell.width <= x);
-    const fallback = !clear(target, left) && clear(source, right);
-    const x = Math.max(0, Math.min(scale.widthPx - width, fallback ? right : left));
-    labels.set(to.id, { x, y: fallback ? y1 : y2, width, text });
+    if (clear(target, left, width)) {
+      labels.set(to.id, { x: left, y: y2, width, text });
+    } else if (clear(source, right, width)) {
+      labels.set(to.id, { x: right, y: y1, width, text });
+    }
   }
   if (!links.length) return null;
   return (
