@@ -18,6 +18,7 @@ interface SkillsLock {
  */
 const projectSkills: readonly string[] = [
   'db-test',
+  'test-quality',
   'vertical-slice',
   'web-module',
   'dst-test',
