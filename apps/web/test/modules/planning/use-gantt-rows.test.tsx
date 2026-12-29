@@ -102,7 +102,9 @@ describe('ADR0089 useGanttRows (the row list by page)', () => {
     await waitFor(() => expect(view.result.current.next).toBe('done'));
     const previous = view.result.current.orders;
     view.rerender(second.load);
+    expect(view.result.current.refreshing).toBe(true);
     await waitFor(() => expect(view.result.current.next).toBe('failed'));
+    expect(view.result.current.refreshing).toBe(true);
     expect(view.result.current.orders).toBe(previous);
     expect(view.result.current.totalCount).toBe(250);
     fail = false;
@@ -112,6 +114,7 @@ describe('ADR0089 useGanttRows (the row list by page)', () => {
       Array.from({ length: 230 }, (_, index) => `replacement-${index}`),
     );
     expect(view.result.current.totalCount).toBe(230);
+    expect(view.result.current.refreshing).toBe(false);
     expect(second.pages).toEqual([undefined, '99', '99', '199']);
   });
   it('continues after the last page when workload opens and keeps each order once when it closes', async () => {

@@ -542,8 +542,15 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
   // Under a filter the move rules need every order, so moves wait for every page of the full row
   // list, and a refused or failed one leaves the view to look at (ADR 0090).
   const rulesComplete = query === '' || (rowList.status === 'ready' && rowList.next === 'done');
+  const canMove =
+    history.canEdit &&
+    rulesComplete &&
+    committed?.versionsMatch &&
+    !rowList.refreshing &&
+    !drawnList.refreshing &&
+    !chunks.refreshing;
   const { actions: moveActions, store: moveStore } = useMoveActions({
-    committed: rulesComplete && history.canEdit ? committed : undefined,
+    committed: canMove ? committed : undefined,
     snapshot,
     draft,
     setDraft,
@@ -1331,6 +1338,10 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
               // Under a filter the cascade waits for every order, as a move does (ADR 0090).
               if (!rulesComplete) {
                 announce('Cascade from here waits until every order has loaded.');
+                return;
+              }
+              if (!canMove) {
+                announce('Wait for the plan to refresh before cascading.');
                 return;
               }
               const { draft: next, refused } = cascadeFromHere(

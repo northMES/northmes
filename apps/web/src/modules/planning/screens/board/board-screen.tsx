@@ -586,8 +586,13 @@ export function BoardScreen() {
   const [pendingPage, setPendingPage] = useState<
     { readonly from: string; readonly view: TimeRange } | undefined
   >(undefined);
+  const canMove =
+    history.canEdit &&
+    committed?.versionsMatch === true &&
+    !rowList.refreshing &&
+    !chunks.refreshing;
   const { actions: moveActions, store: moveStore } = useMoveActions({
-    committed: history.canEdit ? committed : undefined,
+    committed: canMove ? committed : undefined,
     snapshot,
     draft,
     setDraft,
@@ -611,7 +616,7 @@ export function BoardScreen() {
   // Move in the dialog goes through the same draft move as a drag (plan 07, Moving without
   // dragging), with its announcement, and focus returns to the block by id.
   const moveFromDialog = (jobOrderId: string, equipment: string, setupStartMs: number) => {
-    if (committed === undefined || snapshot === undefined) return;
+    if (!canMove || committed === undefined || snapshot === undefined) return;
     const state = { jobOrderId, setupStartMs, equipment, source: 'keyboard' } as const;
     const preview = previewOf(snapshot, state, true);
     if (preview === undefined) return;
@@ -1051,7 +1056,7 @@ export function BoardScreen() {
               />
             </div>
             <BlockMenu
-              canMove={history.canEdit}
+              canMove={canMove}
               menu={menu}
               open={menuOpen}
               snapshot={snapshot}
@@ -1065,7 +1070,7 @@ export function BoardScreen() {
               }}
             />
             <MoveDialog
-              open={moveDialogOpen && history.canEdit}
+              open={moveDialogOpen && canMove}
               row={moveDialogRow}
               snapshot={snapshot}
               machineName={view.machineName}
@@ -1128,7 +1133,10 @@ export function BoardScreen() {
               timeZone={timeZone}
               machineName={view.machineName}
               onCascadeFromHere={(conflict: DraftConflict) => {
-                if (committed === undefined) return;
+                if (!canMove || committed === undefined) {
+                  announce('Wait for the plan to refresh before cascading.');
+                  return;
+                }
                 const { draft: next, refused } = cascadeFromHere(committed, draft, conflict);
                 if (refused !== undefined) announce(refusalMessage(conflict.rows[0], refused));
                 else setDraft(next);

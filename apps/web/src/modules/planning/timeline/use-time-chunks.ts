@@ -52,6 +52,8 @@ export interface TimeChunksInput {
 }
 
 export interface TimeChunks {
+  /** The view still draws placements from a previous load. */
+  readonly refreshing: boolean;
   /** The chunks in the cache, in time order. */
   readonly chunks: readonly ChunkEntry[];
   /**
@@ -312,5 +314,6 @@ export function useTimeChunks({
     for (const entry of chunks) for (const row of entry.jobOrders) byId.set(row.id, row);
     return [...byId.values()];
   }, [chunks, cache.carried]);
-  return { chunks, pending, jobOrders, retry };
+  const refreshing = cache.stale.size > 0 || cache.refreshing.size > 0 || cache.carried.length > 0;
+  return { chunks, pending, jobOrders, retry, refreshing };
 }

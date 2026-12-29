@@ -227,10 +227,12 @@ describe('ADR0089 useTimeChunks (Loading by time chunk)', () => {
     };
     view.rerender({ ...base, load: slow });
 
+    expect(view.result.current.refreshing).toBe(true);
     expect(view.result.current.jobOrders).toHaveLength(21);
     expect(view.result.current.chunks.every((chunk) => chunk.status === 'loaded')).toBe(true);
     answer();
     await waitFor(() => expect(second.loads).toHaveLength(3));
+    await waitFor(() => expect(view.result.current.refreshing).toBe(false));
   });
 
   it('ADR0089 keeps drawing the job orders of the level before in every render while the chunks of a shorter level load, so a focused block stays', async () => {

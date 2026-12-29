@@ -12,6 +12,8 @@ import { isPlanningRefusal } from './planning-preview.ts';
 export type LoadRows = (page: GanttPageRequest) => Promise<GanttRowsPage>;
 
 export interface GanttRows {
+  /** Rows from the previous source remain on screen until their replacement succeeds. */
+  readonly refreshing: boolean;
   /** The plant, its calendar and its machines, from the first page. */
   readonly frame: GanttFrame | undefined;
   /** The orders of the pages loaded, in the row list's order. */
@@ -40,6 +42,7 @@ interface PageRequest {
 }
 
 interface RowsState {
+  readonly refreshing: boolean;
   readonly load: LoadRows;
   readonly frame?: GanttFrame;
   readonly orders: readonly GanttOrder[];
@@ -59,6 +62,7 @@ interface RowsState {
 const firstRequest = (): PageRequest => ({ kind: 'first', page: { first: ganttPageSize } });
 
 const firstPage = (load: LoadRows, resetKey: string | undefined): RowsState => ({
+  refreshing: false,
   load,
   orders: [],
   status: 'loading',
@@ -111,6 +115,7 @@ export function useGanttRows({
         ? firstPage(load, resetKey)
         : {
             ...firstPage(load, resetKey),
+            refreshing: true,
             frame: previous.frame,
             orders: previous.orders,
             ...(previous.totalCount !== undefined && { totalCount: previous.totalCount }),
@@ -152,6 +157,7 @@ export function useGanttRows({
           }
           return {
             ...settled,
+            refreshing: false,
             frame,
             orders,
             totalCount: answer.totalCount,
@@ -208,6 +214,7 @@ export function useGanttRows({
   );
 
   return {
+    refreshing: state.refreshing,
     frame: state.frame,
     orders: state.orders,
     totalCount: state.totalCount,

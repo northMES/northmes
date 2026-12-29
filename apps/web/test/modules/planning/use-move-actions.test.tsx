@@ -25,11 +25,11 @@ function renderMoveActions(committed: GanttSnapshot = g1Snapshot()) {
     ({
       snapshot,
       cascadeOn,
-      canEdit = true,
+      canEdit,
     }: {
       snapshot: GanttSnapshot;
       cascadeOn: boolean;
-      canEdit?: boolean;
+      canEdit: boolean;
     }) => {
       renders += 1;
       return useMoveActions({
@@ -43,7 +43,7 @@ function renderMoveActions(committed: GanttSnapshot = g1Snapshot()) {
         focusBlock: () => {},
       });
     },
-    { initialProps: { snapshot: committed, cascadeOn: true } },
+    { initialProps: { snapshot: committed, cascadeOn: true, canEdit: true } },
   );
   return { ...hook, renders: () => renders, drafts, committed };
 }
@@ -132,7 +132,7 @@ describe('the move actions during a drag (ADR 0030; #898)', () => {
     });
     expect(result.current.store.get()?.preview?.count).toBe(1);
 
-    rerender({ snapshot: committed, cascadeOn: false });
+    rerender({ snapshot: committed, cascadeOn: false, canEdit: true });
 
     expect(result.current.store.get()?.preview?.count).toBe(0);
   });
@@ -144,7 +144,7 @@ describe('the move actions during a drag (ADR 0030; #898)', () => {
       result.current.actions?.stepTime(1);
     });
 
-    rerender({ snapshot: g1Snapshot(), cascadeOn: true });
+    rerender({ snapshot: g1Snapshot(), cascadeOn: true, canEdit: true });
 
     await waitFor(() => {
       expect(announced()).toContain('Not saved.');
