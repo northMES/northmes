@@ -6,10 +6,11 @@ import { formatPlantDateTime } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { frameRefresh } from '../../board-refresh.ts';
@@ -29,43 +30,12 @@ const label = (status: string) => status.charAt(0).toUpperCase() + status.slice(
 
 /** Capture the event cursor before reading a page, including jobs outside the board's dates. */
 export function PlantJobs() {
-  const { data, error, refetch } = useQuery(PlantJobAccess, {
+  const access = useQuery(PlantJobAccess, {
     fetchPolicy: 'no-cache',
     context: { queryDeduplication: false },
   });
-  if (!data || error)
-    return (
-      <PageFrame
-        title="Job orders"
-        state={
-          error
-            ? {
-                status: 'error',
-                title: 'Could not load job orders',
-                error,
-                onRetry: () => refetch(),
-              }
-            : { status: 'loading' }
-        }
-      >
-        {null}
-      </PageFrame>
-    );
-  return (
-    <PlantJobList
-      permissions={data.coreViewer.plantPermissions}
-      cursor={data.planningBoardChanges.cursor}
-    />
-  );
-}
-
-function PlantJobList({
-  permissions,
-  cursor,
-}: {
-  readonly permissions: readonly string[];
-  readonly cursor: string;
-}) {
+  const permissions: readonly string[] = access.data?.coreViewer.plantPermissions ?? [];
+  const cursor = access.data?.planningBoardChanges.cursor;
   const { plant } = useShell();
   const client = useApolloClient();
   const navigate = useNavigate();
@@ -116,6 +86,7 @@ function PlantJobList({
   const desc = view.sort?.startsWith('-') ?? false;
   const id = view.sort?.replace(/^-/, '') ?? 'start';
   const { data, previousData, error, refetch, loading } = useQuery(PlantJobPage, {
+    skip: cursor === undefined,
     fetchPolicy: 'no-cache',
     context: { queryDeduplication: false },
     variables: {
@@ -159,8 +130,8 @@ function PlantJobList({
     [rows],
   );
   const connected = useBoardRefresh(
-    cursor,
-    loaded,
+    cursor ?? '',
+    cursor === undefined ? undefined : loaded,
     () => {
       void refresh(() => refetch()).catch(() => {
         /* PageFrame displays the query error. */
@@ -169,6 +140,24 @@ function PlantJobList({
     expires,
     () => true,
   );
+  const lastResult = useRef<string | undefined>(undefined);
+  const wasConnected = useRef(connected);
+  useEffect(() => {
+    const messages: string[] = [];
+    if (wasConnected.current !== connected) {
+      messages.push(connected ? 'Live updates resumed.' : 'Live updates paused. Reconnecting…');
+      wasConnected.current = connected;
+    }
+    if (jobs && !loading && !error) {
+      const key = JSON.stringify([view, jobs.totalCount]);
+      if (lastResult.current !== undefined && key !== lastResult.current)
+        messages.push(
+          `${jobs.totalCount} matching ${jobs.totalCount === 1 ? 'job' : 'jobs'}. Page ${page}.`,
+        );
+      lastResult.current = key;
+    }
+    if (messages.length) announce(messages.join(' '));
+  }, [connected, jobs, loading, error, view, page]);
   const zone = result?.coreCalendars?.find((c) => c.isDefault)?.timeZone;
   const canPlan = zone && canReadMachines;
   const columns = useMemo(() => {
@@ -309,7 +298,14 @@ function PlantJobList({
   }, [result, zone, machines, plant, canPlan, draft, permissions, connected, loading, show]);
   const reset = () => void navigate({ to: '.', search: { source: 'plant' }, replace: true });
   let state: PageState = { status: 'ready' };
-  if (error)
+  if (access.error)
+    state = {
+      status: 'error',
+      title: 'Could not load job orders',
+      error: access.error,
+      onRetry: () => access.refetch(),
+    };
+  else if (error)
     state = {
       status: 'error',
       title: 'Could not load job orders',
@@ -344,80 +340,85 @@ function PlantJobList({
       title="Job orders"
       state={state}
       actions={
-        <>
-          <Link
-            className={buttonVariants({ variant: 'outline' })}
-            to={planningLinks.release({ plant }).href}
-          >
-            Release orders
-          </Link>
-          {canPlan && (
+        access.data && (
+          <>
             <Link
               className={buttonVariants({ variant: 'outline' })}
-              to={planningLinks.board({ plant }, { source: 'plant' }).href}
+              to={planningLinks.release({ plant }).href}
             >
-              Plant planning board
+              Release orders
             </Link>
-          )}
-        </>
+            {canPlan && (
+              <Link
+                className={buttonVariants({ variant: 'outline' })}
+                to={planningLinks.board({ plant }, { source: 'plant' }).href}
+              >
+                Plant planning board
+              </Link>
+            )}
+          </>
+        )
       }
       toolbar={
-        <div className="grid gap-2">
-          <div className="flex flex-wrap items-end gap-3">
-            <OrderListToolbar
-              searchId="plant-job-search"
-              searchLabel="Search job orders"
-              q={view.q ?? ''}
-              onSearch={(q) => show({ q })}
-              lateOnly={!!view.late}
-              onLateOnlyChange={(on) => show({ late: on ? 1 : undefined })}
-              fields={[]}
-              onFilterChange={() => {}}
-              onClearFilters={reset}
-            />
-            <SelectField
-              label="Status"
-              value={view.status ?? ''}
-              options={[
-                { value: '', label: 'Open jobs' },
-                ...statuses.map((value) => ({ value, label: label(value) })),
-              ]}
-              onChange={(e) => show({ status: e.target.value })}
-            />
-            {machines && (
-              <SelectField
-                label="Machine"
-                value={view.equipment ?? ''}
-                options={[
-                  { value: '', label: 'All machines' },
-                  { value: 'none', label: 'Not placed' },
-                  ...[...machines.values()].map((m) => ({
-                    value: m.id,
-                    label: `${m.name} (${m.code})`,
-                  })),
-                ]}
-                onChange={(e) => show({ equipment: e.target.value })}
+        access.data && (
+          <div className="grid gap-2">
+            <div className="flex flex-wrap items-end gap-3">
+              <OrderListToolbar
+                searchId="plant-job-search"
+                searchLabel="Search job orders"
+                q={view.q ?? ''}
+                onSearch={(q) => show({ q })}
+                lateOnly={!!view.late}
+                onLateOnlyChange={(on) => show({ late: on ? 1 : undefined })}
+                fields={[]}
+                onFilterChange={() => {}}
+                onClearFilters={reset}
               />
-            )}
-            {view.article && (
-              <Button variant="outline" onClick={() => show({ article: undefined })}>
-                Remove article filter
+              <SelectField
+                label="Status"
+                value={view.status ?? ''}
+                options={[
+                  { value: '', label: 'Open jobs' },
+                  ...statuses.map((value) => ({ value, label: label(value) })),
+                ]}
+                onChange={(e) => show({ status: e.target.value })}
+              />
+              {machines && (
+                <SelectField
+                  label="Machine"
+                  value={view.equipment ?? ''}
+                  options={[
+                    { value: '', label: 'All machines' },
+                    { value: 'none', label: 'Not placed' },
+                    ...[...machines.values()].map((m) => ({
+                      value: m.id,
+                      label: `${m.name} (${m.code})`,
+                    })),
+                  ]}
+                  onChange={(e) => show({ equipment: e.target.value })}
+                />
+              )}
+              {view.article && (
+                <Button variant="outline" onClick={() => show({ article: undefined })}>
+                  Remove article filter
+                </Button>
+              )}
+              <Button variant="outline" onClick={reset}>
+                Reset
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {jobs ? `${jobs.totalCount} matching jobs. ` : ''}Times in {zone ?? 'UTC'}. Filters
+              and sorting use saved placements.
+              {!connected ? ' Live updates paused. Reconnecting…' : ''}
+            </p>
+            {machineError && (
+              <Button variant="link" onClick={() => setReloadMachines((n) => n + 1)}>
+                Retry machine names
               </Button>
             )}
-            <Button variant="outline" onClick={reset}>
-              Reset
-            </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {jobs ? `${jobs.totalCount} matching jobs. ` : ''}Times in {zone ?? 'UTC'}. Filters and
-            sorting use saved placements.{!connected ? ' Live updates paused. Reconnecting…' : ''}
-          </p>
-          {machineError && (
-            <Button variant="link" onClick={() => setReloadMachines((n) => n + 1)}>
-              Retry machine names
-            </Button>
-          )}
-        </div>
+        )
       }
     >
       <DataTable

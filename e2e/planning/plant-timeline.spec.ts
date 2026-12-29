@@ -228,6 +228,24 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(lateOnly).toHaveAttribute('aria-checked', 'true');
   await expect(listedJob).toContainText('Late by');
   await checkA11y('Late placed jobs filtered by machine, article and status');
+  const filteredJobs = page.url();
+  let failChunks = true;
+  await page.route('**/graphql', async (route) => {
+    if (failChunks && route.request().postDataJSON().operationName === 'TimelineChunk')
+      return route.abort();
+    return route.fallback();
+  });
+  await listedJob.getByRole('link', { name: 'Move LIVE-42.10' }).click();
+  const retryChunk = page.getByRole('button', { name: 'Try again: job orders' });
+  await expect(retryChunk).toBeVisible();
+  await checkA11y('Retry the placement for a linked move');
+  await expect(page).toHaveURL(/move=/);
+  failChunks = false;
+  await retryChunk.press('Enter');
+  await expect(move).toBeVisible();
+  await expect(page).not.toHaveURL(/move=/);
+  await move.press('Escape');
+  await page.goto(filteredJobs);
   await listedJob.getByRole('link', { name: 'LIVE-42.10', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Order LIVE-42', exact: true })).toBeVisible();
   await expect(page.getByText(/^Late by /)).toBeVisible();

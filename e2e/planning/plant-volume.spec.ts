@@ -6,6 +6,48 @@ import { expect, plant, test } from '../fixtures.ts';
 
 test.use({ volumeOrders: true });
 
+test('#1112 retry access by keyboard and hear the filtered count', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  let first = true;
+  await page.route('**/graphql', async (route) => {
+    if (!first || route.request().postDataJSON().operationName !== 'PlantJobAccess')
+      return route.fallback();
+    first = false;
+    return route.fulfill({
+      json: {
+        errors: [
+          {
+            message: 'Internal error',
+            extensions: { code: 'INTERNAL_SERVER_ERROR', errorCode: 'core.internal' },
+          },
+        ],
+      },
+    });
+  });
+  await signIn(planningLinks.jobOrders({ plant }, { source: 'plant' }).href, devUsers.viewer);
+  await expect(page.getByText('Could not load job orders')).toBeVisible();
+  await checkA11y('Job list access request failed');
+  await page.getByRole('button', { name: 'Try again' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Job orders', exact: true })).toBeFocused();
+  await page.getByRole('searchbox', { name: 'Search job orders' }).fill('VOL-1000');
+  await expect(page.locator('#announcer-polite')).toContainText('4 matching jobs');
+  await checkA11y('Filtered job orders after access retry');
+  let offline = true;
+  await page.route('**/graphql', async (route) => {
+    if (offline && route.request().postDataJSON().operationName === 'PlanningBoardChanges')
+      return route.abort();
+    return route.fallback();
+  });
+  const spoken = page.locator('#announcer-polite');
+  await expect(spoken).toContainText('Live updates paused');
+  await checkA11y('Job orders while live updates are paused');
+  offline = false;
+  await expect(spoken).toContainText('Live updates resumed');
+});
+
 test('#1112 a viewer can retry the saved list without machine or draft access', async ({
   page,
   signIn,

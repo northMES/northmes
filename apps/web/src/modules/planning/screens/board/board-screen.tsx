@@ -619,7 +619,8 @@ export function BoardScreen() {
     if (!search.move || !snapshot || !canMove || rowList.next !== 'done' || chunksLoading) return;
     const { move, ...rest } = search;
     const row = allRows.find((each) => each.jobOrder.id === move);
-    if (!row && chunks.chunks.length === 0) return;
+    // A missing placement is inconclusive while part of the buffer needs a retry.
+    if (!row && (!chunks.chunks.length || banded.length)) return;
     void setSearch(rest);
     if (!row) {
       announce('This job is no longer in view. Reopen it from Job orders.');
@@ -646,6 +647,7 @@ export function BoardScreen() {
     rowList.next,
     chunksLoading,
     chunks.chunks.length,
+    banded.length,
     allRows,
     setSearch,
   ]);
