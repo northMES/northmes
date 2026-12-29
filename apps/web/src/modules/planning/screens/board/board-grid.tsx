@@ -25,6 +25,7 @@ import {
 import { BoardBlock } from './board-block.tsx';
 import { type BoardCellItem, labelStarts } from './board-cells.ts';
 import { BoardCluster } from './board-cluster.tsx';
+import { BoardLinks, type LinkLane } from './board-links.tsx';
 import type { BoardModel } from './board-rows.ts';
 
 /** The board uses the same single-line rows as the order Gantt. */
@@ -264,6 +265,7 @@ export function BoardGrid({
   const showNotPlaced = model.notPlaced.length > 0;
   let rowIndex = showNotPlaced ? 2 : 1;
   const bodyRows: ReactNode[] = [];
+  const lanes = new Map<string, LinkLane>();
   let bodyRem = 0;
   for (const group of model.groups) {
     rowIndex += 1;
@@ -315,6 +317,9 @@ export function BoardGrid({
       bodyRem += boardRowRem.machine;
       const code = machine.equipment.code;
       const cells = cellsOf(code);
+      if (selectedOrderId !== undefined) {
+        lanes.set(code, { cells, centerRem: bodyRem - boardRowRem.machine / 2 });
+      }
       const starts = labelStarts(cells);
       // A machine the moving job order may not go to is greyed out with a hatch, so the cue does
       // not rest on colour alone, and its row header says so (#944).
@@ -598,6 +603,15 @@ export function BoardGrid({
         >
           {bands}
           <GanttMarkerLayer markers={overlayMarkers(snapshot)} scale={scale} />
+          {selectedOrderId !== undefined && (
+            <BoardLinks
+              orderId={selectedOrderId}
+              lanes={lanes}
+              heightRem={bodyRem}
+              scale={scale}
+              snapshot={snapshot}
+            />
+          )}
         </div>
       </div>
     </div>
