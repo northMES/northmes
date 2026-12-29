@@ -152,8 +152,8 @@ function ChangeLine({
           {change.status && change.status !== 'OK' ? change.status : 'Ready to save'}
         </Badge>
         <span className="grow" />
-        {change.status === 'STALE' && rebase && (
-          <Button variant="outline" onClick={() => rebase(change.jobOrderId)}>
+        {change.status === 'STALE' && (
+          <Button variant="outline" disabled={!rebase} onClick={() => rebase?.(change.jobOrderId)}>
             Reapply to latest job
           </Button>
         )}
@@ -318,7 +318,7 @@ export function GanttDraftDrawer({
                 {ownChanges.map((change) => (
                   <ChangeLine
                     canEdit={history.canEdit}
-                    rebase={server?.rebase}
+                    rebase={server?.phase === 'writing' ? undefined : server?.rebase}
                     key={change.jobOrderId}
                     change={change}
                     timeZone={timeZone}

@@ -8,7 +8,7 @@ import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
 
 afterEach(cleanup);
-function drawer(errorCode: string, canSave = true) {
+function drawer(errorCode: string, canSave = true, writing = false) {
   const save = vi.fn(async () => true);
   render(
     <GanttDraftDrawer
@@ -27,6 +27,7 @@ function drawer(errorCode: string, canSave = true) {
             equipment: 'press',
             to: { setupStartMs: 1, runStartMs: 2, endMs: 3 },
             reason: 'moved',
+            ...(writing && { status: 'STALE' as const }),
           },
         ],
       }}
@@ -37,7 +38,8 @@ function drawer(errorCode: string, canSave = true) {
         onKeyDown: () => false,
         canEdit: true,
         server: {
-          phase: errorCode ? 'refused' : 'ready',
+          phase: writing ? 'writing' : errorCode ? 'refused' : 'ready',
+          rebase: vi.fn(),
           canSave,
           save,
           reload: vi.fn(),
@@ -77,6 +79,12 @@ function drawer(errorCode: string, canSave = true) {
   );
   return save;
 }
+
+it('disables Reapply while autosave writes the draft', async () => {
+  drawer('', true, true);
+  const button = await screen.findByRole('button', { name: 'Reapply to latest job' });
+  expect(button.hasAttribute('disabled')).toBe(true);
+});
 
 it('DR2 permits a confirmed conflict only with a reason', async () => {
   const save = drawer('planning.confirm_conflicts');
