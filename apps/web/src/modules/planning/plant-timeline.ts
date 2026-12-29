@@ -54,6 +54,7 @@ async function machinesAt(client: ApolloClient) {
   do {
     const { data } = await client.query({
       query: TimelineMachines,
+      context: { queryDeduplication: false },
       variables: { after },
       fetchPolicy: 'no-cache',
     });
@@ -359,13 +360,16 @@ export function plantTimeline(
   }
   let pending: Promise<{ frame: GanttFrame; machines: Map<string, Machine> }> | undefined;
   function context() {
-    pending ??= machinesAt(client)
-      .then((machines) => ({ machines, frame: frameOf(plant, data, machines) }))
-      .catch((error) => {
-        pending = undefined;
-        throw error;
-      });
-    return pending;
+    if (pending) return pending;
+    const request = machinesAt(client).then((machines) => ({
+      machines,
+      frame: frameOf(plant, data, machines),
+    }));
+    pending = request;
+    void request.catch(() => {
+      if (pending === request) pending = undefined;
+    });
+    return request;
   }
   const loadRows: GanttDataSource['loadRows'] = async (filter, page, options) => {
     const revision = generation;
@@ -407,7 +411,7 @@ export function plantTimeline(
     if (!options?.summariesOnly && orderIds.length) {
       const allowed =
         permissions.includes('core.routing:read') && permissions.includes('core.equipment:read');
-      const readJobs = (jobLimit: number, showAssignments: boolean) =>
+      const readJobs = (orderIds: string[], jobLimit: number, showAssignments: boolean) =>
         client.query({
           query: TimelineJobs,
           context: { queryDeduplication: revision === 0 },
@@ -421,32 +425,45 @@ export function plantTimeline(
           fetchPolicy: 'no-cache',
         });
       const initial = Math.min(pageSize * 5, Math.max(100, orderIds.length * 5));
-      let overrides: readonly Assignment[] | undefined;
-      const batch = await readJobs(initial, allowed).catch(async (error: unknown) => {
-        if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
-        // The largest job and assignment selections exceed the cost limit together.
-        if (allowed) {
-          const result = await client.query({
-            query: TimelineAssignments,
-            context: { queryDeduplication: revision === 0 },
-            variables: { orderIds, assignmentLimit: 5000 },
-            fetchPolicy: 'no-cache',
-          });
-          if (!result.data) throw new Error('Missing machine assignments.');
-          overrides = result.data.planningGanttAssignments;
+      async function readBatch(ids: string[], retry = false): Promise<void> {
+        if (revision !== generation) throw new Error('Superseded order page.');
+        try {
+          // The largest job and assignment selections exceed the cost limit together.
+          let overrides: readonly Assignment[] | undefined;
+          if (retry && allowed) {
+            const result = await client.query({
+              query: TimelineAssignments,
+              context: { queryDeduplication: revision === 0 },
+              variables: { orderIds: ids, assignmentLimit: 5000 },
+              fetchPolicy: 'no-cache',
+            });
+            if (!result.data) throw new Error('Missing machine assignments.');
+            overrides = result.data.planningGanttAssignments;
+          }
+          if (revision !== generation) throw new Error('Superseded order page.');
+          const batch = await readJobs(ids, retry ? 2000 : initial, !retry && allowed);
+          if (!batch.data) throw new Error('Missing order jobs.');
+          const assignments = Map.groupBy(
+            overrides ?? batch.data.planningGanttAssignments ?? [],
+            (assignment) => assignment.routingOperationId,
+          );
+          for (const job of batch.data.planningGanttJobs) {
+            const jobs = byOrder.get(job.productionOrderId) ?? [];
+            jobs.push({ ...job, assignments: assignments.get(job.sourceOperationId) ?? [] });
+            byOrder.set(job.productionOrderId, jobs);
+          }
+        } catch (error) {
+          if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+          if (ids.length === 1) {
+            if (retry) throw error;
+            return readBatch(ids, true);
+          }
+          const middle = Math.ceil(ids.length / 2);
+          await readBatch(ids.slice(0, middle), true);
+          await readBatch(ids.slice(middle), true);
         }
-        return readJobs(2000, false);
-      });
-      if (!batch.data) throw new Error('Missing order jobs.');
-      const assignments = Map.groupBy(
-        overrides ?? batch.data.planningGanttAssignments ?? [],
-        (assignment) => assignment.routingOperationId,
-      );
-      for (const job of batch.data.planningGanttJobs) {
-        const jobs = byOrder.get(job.productionOrderId) ?? [];
-        jobs.push({ ...job, assignments: assignments.get(job.sourceOperationId) ?? [] });
-        byOrder.set(job.productionOrderId, jobs);
       }
+      await readBatch(orderIds);
     }
     if (revision !== generation) throw new Error('Superseded order page.');
     if (!filter.search && !filter.lateOnly && !options?.summariesOnly) {

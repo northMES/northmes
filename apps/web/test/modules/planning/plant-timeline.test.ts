@@ -47,6 +47,7 @@ function savedJob() {
 it('resolves cycle and zero setup overrides for the destination without changing saved times', () => {
   const job = {
     ...savedJob(),
+    retoolTimeEntry: { value: 60, unit: 'SECOND' },
     assignments: [
       {
         equipmentId: 'new',
@@ -76,6 +77,7 @@ function savedTimeline(
   readOrder?: Parameters<typeof plantTimeline>[3],
 ) {
   const job = savedJob();
+  const machineReads: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
   const node = {
     order: { id: 'o', number: '1', status: 'released', quantity: '10', deadlineDate: null },
@@ -86,7 +88,9 @@ function savedTimeline(
   const client = {
     query: async ({
       variables,
+      context,
     }: {
+      context?: unknown;
       variables?: {
         orderIds?: string[];
         from?: string;
@@ -98,6 +102,7 @@ function savedTimeline(
       };
     }) => {
       if (variables?.first || variables?.orderIds) selections.push(variables);
+      else if (!variables?.from) machineReads.push(context);
       if (overflow && variables?.showAssignments && (variables.assignmentLimit ?? 0) < 1200)
         throw new PlanningRefusal('planning.board.range_too_large');
       if (variables?.jobLimit) {
@@ -118,7 +123,9 @@ function savedTimeline(
       return {
         data: {
           coreEquipmentList: {
-            edges: [{ node: { id: 'm', code: 'M', group: { id: 'g', code: 'G' } } }],
+            edges: [
+              { node: { id: 'm', code: 'M', isPlannable: true, group: { id: 'g', code: 'G' } } },
+            ],
             pageInfo: {},
           },
           planningGanttRows: {
@@ -129,7 +136,14 @@ function savedTimeline(
             pageInfo: {},
             totalCount: 2,
           },
-          planningGanttJobs: [job],
+          planningGanttJobs: [{ ...job, sourceOperationId: 'source' }],
+          ...(variables?.assignmentLimit === 5000 && {
+            planningGanttAssignments: Array.from({ length: 1200 }, (_, i) => ({
+              routingOperationId: i === 1199 ? 'source' : `other-${i}`,
+              equipmentId: 'm',
+              retoolTime: 42,
+            })),
+          }),
           planningBoard: [
             ...(day === '2030-01-01' ? [placement] : []),
             ...Array.from({ length: overflow && readOrder && day ? 251 : 0 }, (_, n) => ({
@@ -156,104 +170,127 @@ function savedTimeline(
     data as unknown as Parameters<typeof plantTimeline>[2],
     readOrder,
   );
-  return { timeline, batches, job, limits, selections };
+  return { timeline, batches, job, limits, selections, machineReads };
 }
 
-it('refreshes only affected orders across successive events on a 5,000-job board', async () => {
-  const reads: string[][] = [];
-  const pages: number[] = [];
-  let version = 1;
-  const client = {
-    async query({
-      variables,
-    }: {
-      variables: {
-        after?: string;
-        orderIds?: string[];
-        showArticle?: boolean;
-        assignmentLimit?: number;
-      };
-    }) {
-      if (variables.orderIds) {
-        reads.push(variables.orderIds);
-        // Four distinct operations per order with three eligible machines each.
-        if ((variables.assignmentLimit ?? 0) < variables.orderIds.length * 12)
-          throw new PlanningRefusal('planning.board.range_too_large');
-        return {
-          data: {
-            planningGanttJobs: variables.orderIds.flatMap((id) =>
-              Array.from({ length: 4 }, (_, n) => ({
-                ...savedJob(),
-                id: `${id}.${n}`,
-                productionOrderId: id,
-                equipmentId: null,
-                version,
-                softLock: version === 2 ? savedJob().softLock : null,
-              })),
-            ),
-          },
-        };
-      }
-      if (variables.showArticle !== undefined) {
-        const start = Number(variables.after ?? 0);
-        pages.push(start);
-        const end = Math.min(start + 100, 1250);
-        return {
-          data: {
-            planningGanttRows: {
-              edges: Array.from({ length: end - start }, (_, n) => {
-                const id = String(start + n);
-                return {
-                  node: { id, order: { id, number: id, status: 'released', quantity: '10' } },
-                };
-              }),
-              pageInfo: { hasNextPage: end < 1250, endCursor: String(end) },
-              totalCount: 1250,
-            },
-          },
-        };
-      }
-      return { data: { coreEquipmentList: { edges: [], pageInfo: {} } } };
-    },
-  };
-  const timeline = plantTimeline(
-    client as unknown as Parameters<typeof plantTimeline>[0],
-    'plant',
-    {
-      coreViewer: { plantPermissions: ['core.routing:read', 'core.equipment:read'] },
-      coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
-      planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
-    } as unknown as Parameters<typeof plantTimeline>[2],
-  );
-  async function board() {
-    let page = await timeline.loadRows({}, { first: 100 }, { fullPages: true });
-    const orders = [...page.orders];
-    while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
-      page = await timeline.loadRows(
-        {},
-        { first: 100, after: page.pageInfo.endCursor },
-        { fullPages: true },
-      );
-      orders.push(...page.orders);
-    }
-    return orders;
-  }
-  expect((await board()).flatMap((order) => order.jobOrders)).toHaveLength(5000);
-  expect(reads).toHaveLength(13);
-  expect(timeline.isPartial()).toBe(false);
-  reads.length = pages.length = 0;
-  version = 2;
-  timeline.invalidate(['1249.2', '1249.3']);
-  expect((await board())[1249]?.jobOrders[2]).toMatchObject({ version: 2, reservedByMe: true });
-  version = 3;
-  timeline.invalidate(['1249.2', '501.1']);
-  const orders = await board();
-  expect(orders[1249]?.jobOrders[2]?.reservedByMe).toBeUndefined();
-  expect(orders[501]?.jobOrders[1]?.version).toBe(3);
-  expect(orders[0]?.jobOrders[0]?.version).toBe(1);
-  expect(reads).toEqual([['1249'], ['501'], ['1249']]);
-  expect(pages).toEqual([1200, 500, 1200]);
+it('does not join machine reads from before a full reset', async () => {
+  const { timeline, machineReads } = savedTimeline();
+  await timeline.loadRows({}, { first: 20 });
+  timeline.invalidate(null);
+  await timeline.loadRows({}, { first: 20 });
+  expect(machineReads[1]).toMatchObject({ queryDeduplication: false });
 });
+
+it.each([4, 21])(
+  'refreshes only affected orders across successive events with %i jobs per order',
+  async (count) => {
+    const total = count === 4 ? 1250 : 100;
+    const reads: string[][] = [];
+    const pages: number[] = [];
+    let version = 1;
+    const client = {
+      async query({
+        variables,
+      }: {
+        variables: {
+          after?: string;
+          orderIds?: string[];
+          showArticle?: boolean;
+          assignmentLimit?: number;
+          jobLimit?: number;
+        };
+      }) {
+        if (variables.orderIds) {
+          reads.push(variables.orderIds);
+          // Four distinct operations per order with three eligible machines each.
+          if (variables.jobLimit && variables.jobLimit < variables.orderIds.length * count)
+            throw new PlanningRefusal('planning.board.range_too_large');
+          if (count === 4 && (variables.assignmentLimit ?? 0) < variables.orderIds.length * 12)
+            throw new PlanningRefusal('planning.board.range_too_large');
+          return {
+            data: {
+              planningGanttJobs: variables.orderIds.flatMap((id) =>
+                Array.from({ length: count }, (_, n) => ({
+                  ...savedJob(),
+                  id: `${id}.${n}`,
+                  productionOrderId: id,
+                  equipmentId: null,
+                  version,
+                  softLock: version === 2 ? savedJob().softLock : null,
+                })),
+              ),
+            },
+          };
+        }
+        if (variables.showArticle !== undefined) {
+          const start = Number(variables.after ?? 0);
+          pages.push(start);
+          const end = Math.min(start + 100, total);
+          return {
+            data: {
+              planningGanttRows: {
+                edges: Array.from({ length: end - start }, (_, n) => {
+                  const id = String(start + n);
+                  return {
+                    node: { id, order: { id, number: id, status: 'released', quantity: '10' } },
+                  };
+                }),
+                pageInfo: { hasNextPage: end < total, endCursor: String(end) },
+                totalCount: total,
+              },
+            },
+          };
+        }
+        return { data: { coreEquipmentList: { edges: [], pageInfo: {} } } };
+      },
+    };
+    const timeline = plantTimeline(
+      client as unknown as Parameters<typeof plantTimeline>[0],
+      'plant',
+      {
+        coreViewer: { plantPermissions: ['core.routing:read', 'core.equipment:read'] },
+        coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
+        planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
+      } as unknown as Parameters<typeof plantTimeline>[2],
+    );
+    async function board() {
+      let page = await timeline.loadRows({}, { first: 100 }, { fullPages: true });
+      const orders = [...page.orders];
+      while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
+        page = await timeline.loadRows(
+          {},
+          { first: 100, after: page.pageInfo.endCursor },
+          { fullPages: true },
+        );
+        orders.push(...page.orders);
+      }
+      return orders;
+    }
+    const rows = await board();
+    expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(total * count);
+    if (count === 21) {
+      expect(rows[99]?.jobOrders[20]?.id).toBe('99.20');
+      timeline.invalidate(['99.20']);
+      version = 2;
+      expect((await board())[99]?.jobOrders[20]?.version).toBe(2);
+      return;
+    }
+    expect(reads).toHaveLength(13);
+    expect(timeline.isPartial()).toBe(false);
+    reads.length = pages.length = 0;
+    version = 2;
+    timeline.invalidate(['1249.2', '1249.3']);
+    expect((await board())[1249]?.jobOrders[2]).toMatchObject({ version: 2, reservedByMe: true });
+    version = 3;
+    timeline.invalidate(['1249.2', '501.1']);
+    const orders = await board();
+    expect(orders[1249]?.jobOrders[2]?.reservedByMe).toBeUndefined();
+    expect(orders[501]?.jobOrders[1]?.version).toBe(3);
+    expect(orders[0]?.jobOrders[0]?.version).toBe(1);
+    expect(reads).toEqual([['1249'], ['501'], ['1249']]);
+    expect(pages).toEqual([1200, 500, 1200]);
+  },
+);
 
 it.each([
   { permissions: ['core.routing:read'], article: false, assignments: false },
@@ -275,8 +312,9 @@ it('can load a page with 1200 assignments without exceeding the single request l
     'core.routing:read',
     'core.equipment:read',
   ]);
-  await timeline.loadRows({}, { first: 100 }, { fullPages: true });
+  const page = await timeline.loadRows({}, { first: 100 }, { fullPages: true });
   expect(selections).toContainEqual(expect.objectContaining({ assignmentLimit: 5000 }));
+  expect(page.orders[1]?.jobOrders[0]?.machineTimes?.get('M')?.plannedSetupS).toBe(42);
 });
 
 it('retries dense pages and chunks with higher bounds and reads the frozen placement', async () => {
