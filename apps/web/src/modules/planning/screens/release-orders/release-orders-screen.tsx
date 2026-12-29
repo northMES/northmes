@@ -186,12 +186,12 @@ export function ReleaseOrdersScreen() {
       actions={
         <>
           {data?.coreViewer.plantPermissions.includes('planning.productionOrder:read') && (
-            <Link
+            <a
               className={buttonVariants({ variant: 'outline' })}
-              to={planningLinks.jobOrders({ plant }, { source: 'plant' }).href}
+              href={planningLinks.jobOrders({ plant }, { source: 'plant' }).href}
             >
               Plant job orders
-            </Link>
+            </a>
           )}
           {['core.calendar:read', 'core.equipment:read', 'core.equipmentGroup:read'].every((key) =>
             data?.coreViewer.plantPermissions.includes(key),
