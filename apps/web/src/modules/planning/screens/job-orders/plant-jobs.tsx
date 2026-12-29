@@ -252,7 +252,6 @@ export function PlantJobs() {
             <span className="inline-flex items-center gap-1">
               <Button
                 variant="ghost"
-                size="icon-sm"
                 aria-label={`Late facts for ${job.displayNumber}`}
                 aria-expanded={open}
                 aria-controls={open ? `late-${job.id}` : undefined}
@@ -266,6 +265,7 @@ export function PlantJobs() {
                 }
               >
                 <ChevronRight aria-hidden className={open ? 'size-4 rotate-90' : 'size-4'} />
+                Late facts
               </Button>
               {text}
             </span>
