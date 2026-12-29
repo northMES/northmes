@@ -88,7 +88,11 @@ Open **Release orders → Plant job orders** to see open jobs across all dates. 
 
 `planningJobOrders` needs `planning.productionOrder:read`. Omit `productionOrderId` for open jobs in start order, with unplaced jobs last. Pass an order ID to include that order's jobs in operation sequence, including finished and cancelled jobs. The source ID, version and base cycle time come from the release copy.
 
-Use `status` to select `planned`, `active`, `paused`, `finished` or `cancelled`. Filter by `equipmentId` (a machine ID or `none` for unplaced jobs) with `core.equipment:read`, or `articleId` with `core.article:read`. `late: true` selects late orders and `late: false` selects on-time orders. Narrow the search first if more than 5,000 orders with deadlines match. The late filter, page, count and order timing use the same database snapshot.
+Use `status` to select `planned`, `active`, `paused`, `finished` or `cancelled`. Filter by `equipmentId` (a machine ID or `none` for unplaced jobs) with `core.equipment:read`, or `articleId` with `core.article:read`. `late: true` selects late orders and `late: false` selects on-time orders. Both exclude orders with unknown lateness.
+
+Use `orderBy: [{field: DELAY, direction: DESC}]` for the longest delay first. `DEADLINE` uses the plant's local deadline rule. `PLANNED_END` uses the last end of the whole saved order, including jobs outside the filters. An unplaced non-cancelled job makes that end unknown. `DELAY` is zero for on-time orders and unknown if either time is missing. Unknown values sort last in both directions. For a single timing sort, job number breaks ties, then job ID.
+
+Timing sorts and the late filter use one database snapshot for the page, count and order timing. Narrow the search or filters to at most 5,000 matching production orders. With `late` set, only orders with a deadline date count toward this limit.
 
 On a job or Gantt summary, `operation` gives the quantities and ratios copied at release. `frozenRates`, `plannedSetupS` and `plannedRunS` describe the saved placement and are null before placement. Later routing edits do not change these values.
 

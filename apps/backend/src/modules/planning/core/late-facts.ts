@@ -62,30 +62,40 @@ function orderEnds(tx: Transaction<PlanningDatabase>, plantId: string) {
     .groupBy('po.id');
 }
 
+function timing(deadlineAt: Date | null, plannedEndAt: Date | null) {
+  const slackS =
+    deadlineAt && plannedEndAt ? (deadlineAt.getTime() - plannedEndAt.getTime()) / 1000 : null;
+  return {
+    deadlineAt,
+    plannedEndAt,
+    slackS,
+    late: slackS === null ? null : slackS < 0,
+    delayS: slackS === null ? null : Math.max(0, -slackS),
+  };
+}
+
 /** Only the order totals cross the database boundary, regardless of jobs per order. */
-export async function ordersMatchingLate(
+export async function orderTimings(
   tx: Transaction<PlanningDatabase>,
   scope: Scope,
   ids: Expression<string>,
-  late: boolean,
+  late: boolean | null | undefined,
 ) {
   const orders = await orderEnds(tx, scope.plantId)
     .where('po.id', 'in', ids)
-    .where('po.deadline_date', 'is not', null)
+    .$if(late != null, (q) => q.where('po.deadline_date', 'is not', null))
     .limit(5001)
     .execute();
   if (orders.length > 5000)
-    throw new BadRequestException('Narrow the late filter to 5,000 orders or fewer.');
+    throw new BadRequestException('Narrow the job list to 5,000 production orders or fewer.');
   if (!orders.length) return [];
   const { clock, deadlineRule } = await deadlines(tx, scope);
   return orders
-    .filter(({ date, time, plannedEndAt }) => {
-      const deadline = resolveDeadline(clock, deadlineRule, date, time);
-      if (!deadline || !plannedEndAt) return false;
-      const isLate = plannedEndAt > deadline;
-      return isLate === late;
-    })
-    .map(({ id }) => id);
+    .map(({ id, date, time, plannedEndAt }) => ({
+      id,
+      ...timing(resolveDeadline(clock, deadlineRule, date, time), plannedEndAt),
+    }))
+    .filter((order) => late == null || order.late === late);
 }
 
 /** Evaluate whole orders, including jobs outside the requested time chunk. */
@@ -114,8 +124,6 @@ export async function lateFactsForOrders(
   const facts = new Map(
     orders.map(({ id, date, time, plannedEndAt, softLocked, fixedJobOrderIds, jobs }) => {
       const deadlineAt = resolveDeadline(clock, deadlineRule, date, time);
-      const slackS =
-        deadlineAt && plannedEndAt ? (deadlineAt.getTime() - plannedEndAt.getTime()) / 1000 : null;
       return [
         id,
         {
@@ -135,11 +143,7 @@ export async function lateFactsForOrders(
           ),
           asOf: clock.asOf,
           deadlineRule: time ? 'explicit' : deadlineRule,
-          deadlineAt,
-          plannedEndAt,
-          slackS,
-          late: slackS === null ? null : slackS < 0,
-          delayS: slackS === null ? null : Math.max(0, -slackS),
+          ...timing(deadlineAt, plannedEndAt),
           // Only manual placements exist today. A missing plan has no fallback result.
           forwardFallback: plannedEndAt ? false : null,
         },
