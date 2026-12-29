@@ -81,7 +81,7 @@ function savedTimeline(
   readOrder?: Parameters<typeof plantTimeline>[3],
   refreshBoard?: () => void,
 ) {
-  const job = savedJob();
+  const job = { ...savedJob(), equipmentId: 'm' as string | null };
   const machineReads: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
   const node = {
@@ -136,10 +136,12 @@ function savedTimeline(
             pageInfo: {},
           },
           planningGanttRows: {
-            edges: variables?.orderIds ? [{ node }] : [
-              { node: { order: { ...node.order, id: 'planned', status: 'planned' } } },
-              { node },
-            ],
+            edges: variables?.orderIds
+              ? [{ node }]
+              : [
+                  { node: { order: { ...node.order, id: 'planned', status: 'planned' } } },
+                  { node },
+                ],
             pageInfo: {},
             totalCount: 2,
           },
@@ -185,35 +187,56 @@ function savedTimeline(
   return { timeline, batches, job, limits, selections, machineReads, contexts };
 }
 
-it('#1116 refreshes stale chunks once before accepting a newly placed job on the board', async () => {
-  const reads: string[] = [];
-  let refreshes = 0;
-  const { timeline, limits, batches } = savedTimeline(false, [], async (id) => {
-    reads.push(id);
-    return [{
-      ...savedJob(),
-      productionOrderOperationId: 'op',
-      setupStartAt: '2030-01-02T23:59:00Z',
-      runStartAt: '2030-01-02T23:59:12Z',
-      endAt: '2030-01-03T00:01:42Z',
-    }] as unknown as Awaited<ReturnType<NonNullable<Parameters<typeof plantTimeline>[3]>>>;
-  }, () => refreshes++);
-  const chunks = () => Promise.all([
-    timeline.loadChunk('2030-01-02T00:00:00Z', '2030-01-03T00:00:00Z', {}),
-    timeline.loadChunk('2030-01-03T00:00:00Z', '2030-01-04T00:00:00Z', {}),
-  ]);
-  expect((await chunks()).map((chunk) => chunk.jobOrders.length)).toEqual([0, 0]);
-  await expect(timeline.loadBoard([])).rejects.toThrow('Superseded board.');
-  expect(refreshes).toBe(1);
-  const refreshed = await chunks();
-  expect(refreshed.map((chunk) => chunk.jobOrders.map((job) => job.id))).toEqual([['j'], ['j']]);
-  expect((await timeline.loadBoard(['o'])).orders.map((order) => order.id)).toEqual(['o']);
-  expect((await timeline.loadBoard([])).orders).toEqual([]);
-  expect(refreshes).toBe(1);
-  expect(reads).toEqual(['o']);
-  expect(limits.filter((limit) => limit === 250)).toHaveLength(2);
-  expect(batches.every((ids) => ids.length === 1 && ids[0] === 'o')).toBe(true);
-});
+it.each(['initial', 'realtime', 'already patched'])(
+  '#1116 reconciles a newly placed job once before accepting the board (%s)',
+  async (scenario) => {
+    const reads: string[] = [];
+    let refreshes = 0;
+    const { timeline, limits, batches, job } = savedTimeline(
+      false,
+      [],
+      async (id) => {
+        reads.push(id);
+        if (scenario === 'realtime' && reads.length === 1) return [];
+        return [
+          {
+            ...savedJob(),
+            productionOrderOperationId: 'op',
+            setupStartAt: '2030-01-02T23:59:00Z',
+            runStartAt: '2030-01-02T23:59:12Z',
+            endAt: '2030-01-03T00:01:42Z',
+          },
+        ] as unknown as Awaited<ReturnType<NonNullable<Parameters<typeof plantTimeline>[3]>>>;
+      },
+      () => refreshes++,
+    );
+    const chunks = () =>
+      Promise.all([
+        timeline.loadChunk('2030-01-02T00:00:00Z', '2030-01-03T00:00:00Z', {}),
+        timeline.loadChunk('2030-01-03T00:00:00Z', '2030-01-04T00:00:00Z', {}),
+      ]);
+    expect((await chunks()).map((chunk) => chunk.jobOrders.length)).toEqual([0, 0]);
+    if (scenario !== 'initial') {
+      job.equipmentId = null;
+      expect((await timeline.loadBoard([])).orders.map((order) => order.id)).toEqual(['o']);
+      timeline.invalidate(['j']);
+      await chunks();
+      job.equipmentId = 'm';
+    }
+    if (scenario !== 'already patched') {
+      await expect(timeline.loadBoard([])).rejects.toThrow('Superseded board.');
+      expect(refreshes).toBe(1);
+    }
+    const refreshed = await chunks();
+    expect(refreshed.map((chunk) => chunk.jobOrders.map((job) => job.id))).toEqual([['j'], ['j']]);
+    expect((await timeline.loadBoard(['o'])).orders.map((order) => order.id)).toEqual(['o']);
+    expect((await timeline.loadBoard([])).orders).toEqual([]);
+    expect(refreshes).toBe(scenario === 'already patched' ? 0 : 1);
+    expect(reads).toEqual(scenario === 'realtime' ? ['o', 'o'] : ['o']);
+    expect(limits.filter((limit) => limit === 250)).toHaveLength(2);
+    expect(batches.every((ids) => ids.length === 1 && ids[0] === 'o')).toBe(true);
+  },
+);
 
 it('#1116 loads only unplaced, visible and draft orders and reuses their metadata across chunks', async () => {
   const reads: string[][] = [];

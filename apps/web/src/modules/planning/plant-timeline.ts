@@ -298,6 +298,7 @@ export function plantTimeline(
   plant: string,
   data: TimelineFrameQuery,
   readOrder?: (orderId: string) => Promise<Placements>,
+  refreshBoard?: () => void,
 ): GanttDataSource & {
   readonly loadBoard: NonNullable<GanttDataSource['loadBoard']>;
   readonly loadedJobIds: ReadonlySet<string>;
@@ -318,7 +319,7 @@ export function plantTimeline(
   const chunks = new Map<string, { from: number; to: number; jobs: readonly GanttJobOrder[] }>();
   const dirtyOrders = new Set<string>();
   const boardOrders = new Map<string, GanttOrder>();
-  let unplaced: Set<string> | undefined;
+  let unplaced: Map<string, Set<string>> | undefined;
   const changedBoardOrders = new Set<string>();
   let patching: Promise<void> | undefined;
   let search: string | undefined;
@@ -550,7 +551,7 @@ export function plantTimeline(
     };
   }
   async function unplacedOrders(revision: number) {
-    const ids = new Set<string>();
+    const ids = new Map<string, Set<string>>();
     const jobs = new Set<string>();
     const seen = new Set<string>();
     let after: string | null = null;
@@ -569,7 +570,9 @@ export function plantTimeline(
       for (const { node } of edges) {
         if (jobs.has(node.id)) throw new Error('Unplaced jobs changed during paging.');
         jobs.add(node.id);
-        ids.add(node.productionOrderId);
+        const waiting = ids.get(node.productionOrderId) ?? new Set<string>();
+        waiting.add(node.id);
+        ids.set(node.productionOrderId, waiting);
       }
       if (ids.size > ganttMaxOrders) throw new PlanningRefusal('planning.gantt.too_many_orders');
       if (jobs.size > 5000 || (jobs.size === 5000 && pageInfo.hasNextPage))
@@ -594,12 +597,13 @@ export function plantTimeline(
       unplaced = waiting;
       // Recheck the whole changed order. Its last unplaced job may have moved
       // away, or a previously placed sibling may now belong in Not placed.
-      const wanted = new Set([...waiting, ...orderIds]);
+      const wanted = new Set([...waiting.keys(), ...orderIds]);
       if (wanted.size > ganttMaxOrders + changedBoardOrders.size)
         throw new PlanningRefusal('planning.gantt.too_many_orders');
       const missing = [...new Set([...changedBoardOrders, ...wanted])].filter(
         (id) => !boardOrders.has(id),
       );
+      const received = new Map<string, GanttOrder>();
       for (let start = 0; start < missing.length; start += ganttPageSize) {
         const batch = missing.slice(start, start + ganttPageSize);
         const page = await loadRows(
@@ -613,20 +617,36 @@ export function plantTimeline(
           page.orders.some((order) => !batch.includes(order.id) || !order.jobOrders.length)
         )
           throw new Error('Board orders changed during loading.');
-        // A cancelled last job removes the order from withJobsOnly. Keep the
-        // private draft in its session so the planner can discard stale moves.
-        for (const id of batch) {
-          if (!page.orders.some((order) => order.id === id)) waiting.delete(id);
+        for (const order of page.orders) received.set(order.id, order);
+      }
+      const newlyPlaced: string[] = [];
+      for (const id of missing) {
+        const order = received.get(id);
+        // A cancelled last job removes the order from withJobsOnly.
+        if (!order) {
+          waiting.delete(id);
+          continue;
         }
-        for (const order of page.orders) {
-          boardOrders.set(order.id, order);
-          if (order.jobOrders.some((job) => !job.equipment && job.status !== 'finished'))
-            waiting.add(order.id);
-          else waiting.delete(order.id);
+        boardOrders.set(id, order);
+        const remaining = new Set<string>();
+        for (const job of order.jobOrders) {
+          if (job.equipment) {
+            if (waiting.get(id)?.has(job.id)) newlyPlaced.push(job.id);
+          } else if (job.status !== 'finished') remaining.add(job.id);
         }
+        if (remaining.size) waiting.set(id, remaining);
+        else waiting.delete(id);
       }
       changedBoardOrders.clear();
-      const selected = new Set([...waiting, ...orderIds]);
+      // The view chose its orders from older chunks. Refresh those chunks and
+      // let the view select again before it can enable edits. Consume each
+      // transition once, even when the new placement is outside the buffer.
+      if (newlyPlaced.length && chunks.size) {
+        invalidate(newlyPlaced);
+        refreshBoard?.();
+        throw new Error('Superseded board.');
+      }
+      const selected = new Set([...waiting.keys(), ...orderIds]);
       if (selected.size > ganttMaxOrders)
         throw new PlanningRefusal('planning.gantt.too_many_orders');
       const orders: GanttOrder[] = [];
@@ -708,6 +728,9 @@ export function plantTimeline(
           a.id.localeCompare(b.id),
       );
     }
+    // A realtime refresh already reconciled these placements. Keep the order
+    // until its metadata tells us which siblings still belong in Not placed.
+    for (const job of updates) unplaced?.get(job.orderId)?.delete(job.id);
     dirtyOrders.clear();
   }
   const loadChunk: GanttDataSource['loadChunk'] = async (from, to) => {
