@@ -166,6 +166,7 @@ function TransferDialog({
 }
 
 export function PlantDraft({
+  refreshingFrame,
   initialCursor,
   permissions,
   refresh,
@@ -175,6 +176,7 @@ export function PlantDraft({
   children,
 }: {
   readonly permissions: readonly string[];
+  readonly refreshingFrame: boolean;
   readonly initialCursor: string;
   readonly refresh: () => void;
   readonly loadedJobIds: ReadonlySet<string>;
@@ -194,7 +196,7 @@ export function PlantDraft({
   useEffect(() => {
     void session?.load();
   }, [session]);
-  const connected = useBoardRefresh(
+  const live = useBoardRefresh(
     initialCursor,
     loadedJobIds,
     () => {
@@ -204,6 +206,7 @@ export function PlantDraft({
     reservations,
     isPartial,
   );
+  const connected = live && !refreshingFrame;
   return (
     <PlantDraftContext.Provider
       value={{

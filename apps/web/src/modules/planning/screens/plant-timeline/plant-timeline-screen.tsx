@@ -118,7 +118,14 @@ function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }
 function PlantTimeline({ children }: { readonly children: ReactNode }) {
   const { plant } = useShell();
   const client = useApolloClient();
-  const { data, error, refetch } = useQuery(TimelineFrame, { fetchPolicy: 'no-cache' });
+  const {
+    data: current,
+    previousData,
+    loading,
+    error,
+    refetch,
+  } = useQuery(TimelineFrame, { fetchPolicy: 'no-cache', context: { queryDeduplication: false } });
+  const data = current ?? previousData;
   const [revision, setRevision] = useState(0);
   const timeline = useMemo(() => {
     if (!data) return;
@@ -150,11 +157,22 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
       (after) => readChanges(client, after),
       (ids) => {
         source.invalidate(ids);
+        if (!ids) {
+          // A reconnect can cross a calendar, permission or planning rule change.
+          // Even an identical frame needs fresh order and machine reads.
+          void refetch().then(
+            () => setRevision((n) => n + 1),
+            () => {
+              /* useQuery renders the retry state. */
+            },
+          );
+          return;
+        }
         setRevision((n) => n + 1);
       },
     );
     return { source, changes };
-  }, [client, plant, data]);
+  }, [client, plant, data, refetch]);
   const source = useMemo(() => timeline && { ...timeline.source, revision }, [timeline, revision]);
   if (error)
     return (
@@ -188,6 +206,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
   return (
     <BoardChangeProvider value={timeline.changes.publish}>
       <PlantDraft
+        refreshingFrame={loading}
         initialCursor={data.planningBoardChanges.cursor}
         permissions={data.coreViewer.plantPermissions}
         loadedJobIds={source.loadedJobIds}

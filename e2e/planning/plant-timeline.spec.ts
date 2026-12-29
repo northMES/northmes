@@ -119,7 +119,15 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(save).toBeDisabled();
   await expect(drawer.getByRole('button', { name: 'Discard', exact: true })).toBeDisabled();
   await checkA11y('Private draft while live updates are paused');
+  const refreshedFrame = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/graphql') &&
+      response.request().postDataJSON().operationName === 'TimelineFrame' &&
+      response.ok(),
+    { timeout: 10000 },
+  );
   disconnected = false;
+  await refreshedFrame;
   await expect(paused).toBeHidden();
   await expect(save).toBeEnabled();
   await expect(drawer).toContainText('LIVE-42.10');
