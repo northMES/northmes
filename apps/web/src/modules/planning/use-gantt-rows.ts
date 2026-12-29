@@ -179,7 +179,7 @@ export function useGanttRows({
             return { ...current, status: refused ? 'refused' : 'failed', next: 'idle', error };
           }
           // A later page, or the first page of a reload while rows are shown, fails beside the rows.
-          if (request.kind === 'next' || current.frame !== undefined) {
+          if (current.status === 'ready') {
             return { ...current, next: 'failed' };
           }
           return { ...current, status: 'failed', error };
@@ -207,7 +207,7 @@ export function useGanttRows({
     () =>
       setState((current) => {
         if (current.status === 'failed' || current.status === 'refused') {
-          return { ...current, status: 'loading', request: firstRequest() };
+          return { ...current, status: 'loading', error: undefined, request: firstRequest() };
         }
         if (current.next === 'failed') {
           // A failed reload starts again from its first page; a failed later page loads again.
