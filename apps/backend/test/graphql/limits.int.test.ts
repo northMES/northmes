@@ -45,6 +45,22 @@ describe('the request limits on the HTTP server (B4)', () => {
     url = `${await app.getUrl()}${GRAPHQL_PATH}`;
   });
 
+  it('B4 refuses malformed JSON without Content-Length before parsing', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{'));
+        controller.close();
+      },
+    });
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+    expect(response.status).toBe(411);
+  });
+
   // Plan 05 specifies 100 kB. The query, JSON envelope and padding are all ASCII.
   for (const [contentType, body] of [
     ['application/json', json],
