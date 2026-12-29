@@ -83,9 +83,16 @@ export class JobOrderQueryResolver {
       description: 'Only jobs with this status, including finished or cancelled.',
     })
     status: string | null,
+    @Args('late', {
+      type: () => Boolean,
+      nullable: true,
+      description:
+        'Match the whole saved order. Both values exclude unknown lateness. Narrow to 5,000 orders with deadlines or fewer.',
+    })
+    late: boolean | null,
     @Args({ type: () => jobOrderList.Args }) args: JobOrderArgs,
   ) {
-    return this.jobs.list({ productionOrderId, equipmentId, articleId, status }, args);
+    return this.jobs.list({ productionOrderId, equipmentId, articleId, status, late }, args);
   }
 
   @Query(() => jobOrderList.Connection, {

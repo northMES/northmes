@@ -3,10 +3,17 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ScopedDatabase } from '@northmes/sdk/data';
-import { type Kysely, sql } from 'kysely';
+import { type Kysely, sql, type Transaction } from 'kysely';
 import { currentPrincipal } from '../principal.ts';
 
 const readOnlyRuns = new AsyncLocalStorage<true>();
+
+export interface SnapshotDatabase<DB> extends ScopedDatabase<DB> {
+  transaction<Result>(
+    fn: (tx: Transaction<DB>) => Promise<Result>,
+    isolation?: 'repeatable read',
+  ): Promise<Result>;
+}
 
 /**
  * Runs fn so that every ScopedDatabase transaction it starts, also after an await, is read only:
@@ -23,9 +30,9 @@ export function readOnly<Result>(fn: () => Promise<Result>): Promise<Result> {
  * so they hold until the transaction ends (ADR 0008, ADR 0078). Without a principal both sets and
  * the user id are empty, so the policies let the transaction read and write nothing. Inside readOnly, the transaction is read only.
  */
-export function scopedDatabase<DB>(db: Kysely<DB>): ScopedDatabase<DB> {
+export function scopedDatabase<DB>(db: Kysely<DB>): SnapshotDatabase<DB> {
   return {
-    async transaction(fn) {
+    async transaction(fn, isolation) {
       const principal = currentPrincipal();
       const readScopes = principal?.readScopes ?? [];
       const writeScopes = principal?.writeScopes ?? [];
@@ -33,7 +40,9 @@ export function scopedDatabase<DB>(db: Kysely<DB>): ScopedDatabase<DB> {
       const readOnlyRun = readOnlyRuns.getStore() === true;
       return await db.transaction().execute(async (tx) => {
         // SET TRANSACTION must come before the transaction's first query.
-        if (readOnlyRun) await sql`set transaction read only`.execute(tx);
+        if (isolation === 'repeatable read')
+          await sql`set transaction isolation level repeatable read, read only`.execute(tx);
+        else if (readOnlyRun) await sql`set transaction read only`.execute(tx);
         // set_config takes bind parameters, which SET LOCAL does not. The cast refuses a scope id
         // that is not a uuid.
         await sql`select set_config('northmes.read_scopes', ${readScopes}::uuid[]::text, true),

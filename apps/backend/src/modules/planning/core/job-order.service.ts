@@ -5,10 +5,12 @@ import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
 import { type InferResult, sql, type Transaction } from 'kysely';
 import { z } from 'zod';
+import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
 import { assignmentsForPlanning, readIn, requestScope } from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { ordersMatchingLate } from './late-facts.ts';
 import { recordColumns } from './production-order.service.ts';
 
 // A calendar quarter may include a fall clock change. Allow one extra day.
@@ -20,6 +22,7 @@ const jobFilters = z.object({
   productionOrderId: z.uuid().nullish(),
   equipmentId: z.union([z.uuid(), z.literal('none')]).nullish(),
   articleId: z.uuid().nullish(),
+  late: z.boolean().nullish(),
   status: z.enum(['planned', 'active', 'paused', 'finished', 'cancelled']).nullish(),
 });
 const chunkInput = z.object({
@@ -71,7 +74,7 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
 
 @Injectable()
 export class JobOrderService {
-  constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
+  constructor(@Inject(DATABASE) private readonly db: SnapshotDatabase<PlanningDatabase>) {}
 
   async reservations(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');
@@ -293,11 +296,11 @@ export class JobOrderService {
     filter: (Omit<z.input<typeof jobFilters>, 'status'> & { status: string | null }) | 'unplaced',
     args: JobOrderArgs,
   ) {
-    const { plantId } = requestScope('planning.productionOrder:read');
+    const { plantId, companyId } = requestScope('planning.productionOrder:read');
     const parsed = jobFilters.safeParse(filter === 'unplaced' ? { equipmentId: 'none' } : filter);
     if (!plantId || !parsed.success)
       throw new BadRequestException('Choose a plant and valid job order filters.');
-    const { productionOrderId, equipmentId, articleId, status } = parsed.data;
+    const { productionOrderId, equipmentId, articleId, status, late } = parsed.data;
     if (articleId) requestScope('core.article:read');
     if (equipmentId && filter !== 'unplaced') requestScope('core.equipment:read');
     const orderBy: JobOrderArgs['orderBy'] = args.orderBy?.length
@@ -337,9 +340,31 @@ export class JobOrderService {
     const db: ScopedDatabase<PlanningDatabase & Derived> = {
       transaction: (fn) => this.db.transaction((tx) => fn(tx.$extendTables<Derived>())),
     };
-    return jobOrderList.page(db, (tx) => tx.selectFrom(filtered(tx).as('jobs')).selectAll(), {
+    const query = (tx: Transaction<PlanningDatabase & Derived>) =>
+      tx.selectFrom(filtered(tx).as('jobs')).selectAll();
+    const paging: JobOrderArgs = {
       ...args,
       orderBy: start && orderBy.length === 1 ? [...orderBy, { field: 'NUMBER' }] : orderBy,
-    });
+    };
+    if (late == null) return jobOrderList.page(db, query, paging);
+
+    return this.db.transaction(async (tx) => {
+      const snapshot = tx.$extendTables<Derived>();
+      const listed = jobOrderList.listed(query, args);
+      const candidates = listed(snapshot).clearSelect().select('productionOrderId').$asScalar();
+      const ids = await ordersMatchingLate(tx, { plantId, companyId }, candidates, late);
+      // The kit normally opens another transaction for totalCount. Keep both reads
+      // on the snapshot that supplied the deadlines and complete order ends.
+      const same: ScopedDatabase<PlanningDatabase & Derived> = {
+        transaction: (fn) => fn(snapshot),
+      };
+      const page = await jobOrderList.page(
+        same,
+        (t) => query(t).where(sql<boolean>`"productionOrderId" = any(${ids}::uuid[])`),
+        paging,
+      );
+      const count = await page.count();
+      return { ...page, count: async () => count };
+    }, 'repeatable read');
   }
 }

@@ -7,6 +7,7 @@ import {
   hostFactory,
   signIn,
   signInAt,
+  statementsDuring,
 } from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -148,6 +149,36 @@ describe('E07-S09 committed order facts', () => {
     expect(await page('first:4')).toMatchObject({ total: 3 });
     expect(await page('status:"finished"')).toMatchObject({ total: 1 });
     expect((await page(`productionOrderId:"${order}"`)).numbers).toEqual(['A', 'A']);
+  });
+
+  it('#86 tests lateness on the complete saved order in the page snapshot', async () => {
+    const { client, context, machine, order } = await fixture();
+    const query = `query($late:Boolean!,$machine:ID!){
+      planningJobOrders(first:1,late:$late,equipmentId:$machine){
+        totalCount edges{node{displayNumber}}
+      }
+    }`;
+    const read = (late: boolean) => client.send(query, { late, machine });
+    const { result, statements } = await statementsDuring(app.app, () => read(true));
+    expect(result).toMatchObject({
+      data: { planningJobOrders: { totalCount: 1, edges: [{ node: { displayNumber: 'A' } }] } },
+    });
+    expect(statements.some((s) => /repeatable read/i.test(s))).toBe(true);
+    expect(await read(false)).toMatchObject({ data: { planningJobOrders: { totalCount: 0 } } });
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity)
+        select scope_id,id,1 from planning.production_order_operation where production_order_id=$1`,
+        [order],
+      );
+      await tx.query(
+        `update planning.production_order set deadline_date='2030-01-07',deadline_time='09:08' where number='B'`,
+      );
+    });
+    expect(await read(true)).toMatchObject({ data: { planningJobOrders: { totalCount: 0 } } });
+    expect(await read(false)).toMatchObject({
+      data: { planningJobOrders: { totalCount: 1, edges: [{ node: { displayNumber: 'B' } }] } },
+    });
   });
 
   const facts = `{planningProductionOrders { number routingSnapshotStatus lateFacts {
