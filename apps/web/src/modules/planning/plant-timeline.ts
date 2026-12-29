@@ -48,8 +48,9 @@ function versionsOf(calendar: Calendar): CalendarVersion[] {
   });
 }
 
-async function machinesAt(client: ApolloClient) {
+export async function machinesAt(client: ApolloClient) {
   const machines = new Map<string, Machine>();
+  const seen = new Set<string>();
   let after: string | undefined;
   do {
     const { data } = await client.query({
@@ -62,8 +63,9 @@ async function machinesAt(client: ApolloClient) {
     const { edges, pageInfo } = data.coreEquipmentList;
     for (const { node } of edges) machines.set(node.id, node);
     if (!pageInfo.hasNextPage) break;
-    if (!pageInfo.endCursor || pageInfo.endCursor === after)
+    if (!pageInfo.endCursor || seen.has(pageInfo.endCursor))
       throw new Error('Missing machine cursor.');
+    seen.add(pageInfo.endCursor);
     after = pageInfo.endCursor;
   } while (after);
   return machines;
@@ -320,6 +322,7 @@ export function plantTimeline(
   let patching: Promise<void> | undefined;
   let search: string | undefined;
   let generation = 0;
+  let jobsPerOrder = 4;
   function invalidate(ids: readonly string[] | null) {
     generation++;
     patching = undefined;
@@ -424,7 +427,8 @@ export function plantTimeline(
           },
           fetchPolicy: 'no-cache',
         });
-      const initial = Math.min(pageSize * 5, Math.max(100, orderIds.length * 5));
+      // Leave room for a reconnect and a job list in the same rate window.
+      let initial = Math.max(100, orderIds.length * jobsPerOrder);
       async function readBatch(ids: string[], retry = false): Promise<void> {
         if (revision !== generation) throw new Error('Superseded order page.');
         try {
@@ -454,6 +458,11 @@ export function plantTimeline(
           }
         } catch (error) {
           if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+          if (!retry && initial < ids.length * 5) {
+            jobsPerOrder = 5;
+            initial = ids.length * jobsPerOrder;
+            return readBatch(ids);
+          }
           if (ids.length === 1) {
             if (retry) throw error;
             return readBatch(ids, true);

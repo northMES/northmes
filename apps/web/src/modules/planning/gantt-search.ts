@@ -111,6 +111,7 @@ export function ganttSearch(raw: Record<string, unknown>): GanttSearch {
 
 /** The board route's search: the Gantt keys, which the board keeps for a link to the Gantt. */
 export interface BoardSearch extends GanttSearch {
+  readonly move?: string;
   /** The page state the mock source answers with (design D3, DR17 to DR22). */
   readonly preview?: PlanningPreview;
 }
@@ -121,8 +122,10 @@ const previewKey = z.enum(planningPreviews).optional().catch(undefined);
 export function boardSearch(raw: Record<string, unknown>): BoardSearch {
   const preview = previewKey.parse(raw.preview);
   const { volume: _, ...shared } = ganttSearch(raw);
+  const move = shared.source === 'plant' ? z.uuid().safeParse(raw.move).data : undefined;
   return {
     ...shared,
+    ...(move && { move }),
     ...(preview !== undefined && { preview }),
   };
 }

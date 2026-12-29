@@ -40,6 +40,19 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await row.getByRole('button', { name: 'Release order LIVE-42' }).click();
   await expect(row).toContainText('Released');
   await checkA11y('Released order before the first calendar');
+  await page.getByRole('link', { name: 'Plant job orders' }).click();
+  const jobsUrl = planningLinks.jobOrders({ plant }, { source: 'plant' }).href;
+  const listedJob = page.getByRole('row').filter({ hasText: 'LIVE-42.10' });
+  await expect(listedJob).toContainText('Not placed');
+  await expect(listedJob).toContainText('Unknown');
+  await checkA11y('Plant jobs before calendar setup');
+  const lateOnly = page.getByRole('checkbox', { name: 'Late only' });
+  await lateOnly.click();
+  await expect(page.getByText('No job orders match these filters')).toBeVisible();
+  await checkA11y('No late plant jobs');
+  await lateOnly.click();
+  await expect(listedJob).toBeVisible();
+  await page.goto(planningLinks.release({ plant }).href);
   // Put LIVE-42 beyond the first 20 orders. The board must still find its unplaced
   // job, and the Gantt must restore the private move before that page is loaded.
   for (let index = 0; index < 20; index++) {
@@ -87,10 +100,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     .selectOption({ label: `${machine}, Bench` });
   await assignment.getByRole('button', { name: 'Assign machine' }).click();
   await expect(page.getByRole('row').filter({ hasText: machine })).toContainText('Inherited:');
-  await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
-  const job = unplaced.getByRole('gridcell', { name: `LIVE-42.10 ${code}` });
-  await job.press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Move' }).click();
+  await page.goto(jobsUrl);
+  await listedJob.getByRole('link', { name: 'Move LIVE-42.10' }).click();
   const move = page.getByRole('dialog', { name: /Move LIVE-42/ });
   await move.getByRole('button', { name: /Start .* later/ }).click();
   await expect(move).toHaveCSS('opacity', '1');
@@ -105,6 +116,10 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await open.click();
   const save = page.getByRole('button', { name: 'Save changes' });
   await expect(save).toBeEnabled();
+  await page.goto(jobsUrl);
+  await expect(listedJob).toContainText('My draft');
+  await expect(listedJob).toContainText('Bench');
+  await checkA11y('Private move alongside the saved job');
   await page.goto(planningLinks.board({ plant }).href);
   await expect(page.getByText('Showing fixture G1.')).toBeVisible();
   await expect(open).toHaveCount(0);
@@ -194,6 +209,29 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(savedJob.getByRole('cell', { name: 'Placed', exact: true })).toBeVisible();
   await expect(savedJob.getByRole('cell', { name: 'planned', exact: true })).toHaveCount(2);
   await checkA11y('Saved placement opened from the board');
+  await page.getByRole('link', { name: 'Back to Release orders' }).click();
+  await row.getByRole('button', { name: 'Edit deadline for order LIVE-42' }).click();
+  await page.getByLabel('Deadline date', { exact: true }).fill('2020-01-01');
+  await page.getByRole('button', { name: 'Save deadline' }).click();
+  await expect(row).toContainText('2020-01-01');
+  await page.getByRole('link', { name: 'Plant job orders' }).click();
+  await lateOnly.click();
+  await expect(page).toHaveURL(/late=1/);
+  await expect(listedJob).toContainText('Late by');
+  await listedJob.getByRole('button', { name: `Filter by article ${code}` }).click();
+  await expect(page).toHaveURL(/article=/);
+  await page
+    .getByRole('combobox', { name: 'Machine', exact: true })
+    .selectOption({ label: `Bench (${machine})` });
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('planned');
+  await page.reload();
+  await expect(lateOnly).toHaveAttribute('aria-checked', 'true');
+  await expect(listedJob).toContainText('Late by');
+  await checkA11y('Late placed jobs filtered by machine, article and status');
+  await listedJob.getByRole('link', { name: 'LIVE-42.10', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Order LIVE-42', exact: true })).toBeVisible();
+  await expect(page.getByText(/^Late by /)).toBeVisible();
+  await checkA11y('Late order opened from the job table');
   await page.goto(machinePage);
   await confirmMachine(page, 'Archive', 'machine');
   await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);

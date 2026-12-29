@@ -3,11 +3,39 @@
 import { describe, expect, it } from 'vitest';
 import {
   jobOrdersSearch,
+  plantJobsSearch,
   sortedBy,
   sortOf,
 } from '../../../src/modules/planning/job-orders-search.ts';
 
 describe('jobOrdersSearch (ADR 0091, URL keys)', () => {
+  it('ADR0091 keeps saved filters and rejects conflicting page cursors', () => {
+    const article = crypto.randomUUID();
+    const filters = {
+      source: 'plant',
+      equipment: 'none',
+      article,
+      status: 'paused',
+      late: 1,
+      sort: '-start',
+      q: '1003',
+    };
+    expect(plantJobsSearch({ ...filters, page: 3, after: 'abc', before: 'def' })).toEqual(filters);
+    expect(plantJobsSearch({ ...filters, page: '3', after: 'abc' })).toEqual({
+      ...filters,
+      page: 3,
+      after: 'abc',
+    });
+    expect(
+      plantJobsSearch({
+        source: 'plant',
+        article: 'bad',
+        equipment: 'bad',
+        status: 'invalid',
+        sort: 'bad',
+      }),
+    ).toEqual({ source: 'plant' });
+  });
   it('ADR0091 reads the search, Late only, the filters as comma lists, the grouping and the sort', () => {
     expect(
       jobOrdersSearch({
