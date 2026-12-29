@@ -11,6 +11,7 @@ import { DataTable, type DataTableColumn } from '../../../../ui/components/data-
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { frameRefresh } from '../../board-refresh.ts';
@@ -309,6 +310,20 @@ export function PlantJobs() {
       title: 'Could not load job orders',
       error: access.error,
       onRetry: () => access.refetch(),
+    };
+  else if (hasErrorCode(error, 'planning.job_order_limit'))
+    state = {
+      status: 'error',
+      title: 'Too many orders to compare',
+      description:
+        'Narrow the search to 5,000 production orders or fewer, add a filter or reset the job list.',
+      error,
+      onRetry: () => refetch(),
+      action: (
+        <Button variant="link" onClick={reset}>
+          Reset job list
+        </Button>
+      ),
     };
   else if (error)
     state = {

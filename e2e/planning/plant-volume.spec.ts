@@ -88,6 +88,30 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
   await expect(table.getByRole('link', { name: /^Move / })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Machine' })).toHaveCount(0);
   await checkA11y('Read-only plant job list');
+  await page.route('**/graphql', async (route) => {
+    const request = route.request().postDataJSON();
+    if (request.operationName !== 'PlantJobPage' || request.variables.sort[0].field !== 'DELAY')
+      return route.fallback();
+    return route.fulfill({
+      json: {
+        errors: [
+          {
+            message: 'Request refused',
+            extensions: {
+              code: 'BAD_USER_INPUT',
+              errorCode: 'planning.job_order_limit',
+            },
+          },
+        ],
+      },
+    });
+  });
+  await table.getByRole('button', { name: 'Saved plan', exact: true }).press('Enter');
+  await expect(page.getByText(/Narrow the search to 5,000 production orders/)).toBeVisible();
+  await checkA11y('Job order timing sort exceeds the order limit');
+  await page.getByRole('button', { name: 'Reset job list' }).press('Enter');
+  await expect(table.locator('tbody tr')).toHaveCount(25);
+  await expect(page).not.toHaveURL(/sort=/);
 });
 
 test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the reader budget', async ({
@@ -164,6 +188,22 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   await expect(links.first()).not.toHaveText(first);
   await page.getByRole('button', { name: 'Previous', exact: true }).click();
   await expect(links.first()).toHaveText(first);
+  const started = Date.now();
+  const timingPage = page.waitForResponse((response) => {
+    if (!response.url().endsWith('/graphql')) return false;
+    const request = response.request().postDataJSON();
+    return request.operationName === 'PlantJobPage' && request.variables.sort[0].field === 'DELAY';
+  });
+  await table.getByRole('button', { name: 'Saved plan', exact: true }).press('Enter');
+  await expect(table.getByRole('columnheader', { name: 'Saved plan' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  );
+  expect((await (await timingPage).json()).data.planningJobOrders.totalCount).toBe(5000);
+  await expect(table).not.toHaveAttribute('aria-busy', 'true');
+  await expect(table.locator('tbody tr')).toHaveCount(25);
+  console.log(`5,000 jobs sorted by saved delay in ${Date.now() - started} ms`);
+  await checkA11y('Full job list sorted by saved delay');
   await page.getByRole('searchbox', { name: 'Search job orders' }).fill('VOL-1000');
   await expect(table.locator('tbody tr')).toHaveCount(4);
   await page.getByRole('button', { name: 'Job', exact: true }).click();
