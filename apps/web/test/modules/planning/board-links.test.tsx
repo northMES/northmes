@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { g1 } from '@northmes/planning-domain';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
@@ -36,6 +37,23 @@ it('E08-S05 keeps the lead across the buffer with both blocks culled and drops i
   expect(crossing.querySelector('[data-lead]')?.getAttribute('d')).toBe('M-60 20 L180 20');
   const outside = draw('2026-11-04T08:01Z', '2026-11-04T08:31Z', 120);
   expect(outside.querySelector('[data-link]')).toBeNull();
+});
+
+it('E08-S05 draws a working hour from the send-ahead point across the night with the successor beyond the buffer', () => {
+  const snapshot = g1Snapshot({
+    ...g1,
+    settings: { ...g1.settings, leadTimeBasis: 'working' },
+    productionOrders: g1.productionOrders.map((order) => ({
+      ...order,
+      operations: order.operations.map((op) =>
+        op.displayNumber === '1001.10' ? { ...op, sendAheadQuantity: 300 } : op,
+      ),
+    })),
+  });
+  // 300 pieces at 30 s from 11:00 UTC finish at 13:30. Work closes at 14:00 and
+  // resumes at 05:00, so the remaining half hour ends at 05:30. The scale is 20 px/h.
+  const board = draw('2026-11-03T13:00Z', '2026-11-04T06:00Z', 340, snapshot);
+  expect(board.querySelector('[data-lead]')?.getAttribute('d')).toBe('M10 20 L330 20');
 });
 
 it('E08-S05 omits the lead label when both candidate lanes have a block in the gap', () => {
