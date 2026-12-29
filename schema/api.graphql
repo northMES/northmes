@@ -2440,6 +2440,62 @@ enum OperationEquipmentSortField {
   CODE
 }
 
+"""Working time saved for one released operation."""
+type OperationTimes {
+  """Total run seconds of the operation, null before every job is placed."""
+  plannedRunS: Float
+
+  """Operation sequence at release."""
+  sequence: Int!
+}
+
+"""
+Deadline comparison for the complete committed order, independent of the visible dates.
+"""
+type OrderLateFacts {
+  """Time at which the server read the plan."""
+  asOf: DateTime!
+
+  """
+  Conflict kinds confirmed at the last save of each placed job. These are historical, not a live check.
+  """
+  confirmedConflictKinds: [String!]!
+
+  """Deadline in the plant time zone, or null if unresolved."""
+  deadlineAt: DateTime
+
+  """
+  Explicit order time (explicit) or the plant rule (startOfDay or endOfShift).
+  """
+  deadlineRule: String!
+
+  """Elapsed seconds late, zero if on time, null without a comparison."""
+  delayS: Float
+
+  """Started, paused and finished jobs that cannot move."""
+  fixedJobOrderIds: [ID!]!
+
+  """
+  Whether planning fell back to forward scheduling. Null without a complete plan.
+  """
+  forwardFallback: Boolean
+
+  """Whether the planned end exceeds the deadline, if both are known."""
+  late: Boolean
+
+  """Saved run times in operation sequence."""
+  operationTimes: [OperationTimes!]!
+
+  """Latest committed end, or null until all jobs are placed."""
+  plannedEndAt: DateTime
+
+  """Elapsed seconds from planned end to deadline. Negative when late."""
+  slackS: Float
+
+  """Whether a live planner lock covers this order."""
+  softLocked: Boolean!
+}
+
 """Current reservation of the whole production order."""
 type OrderReservation {
   """When another planner can take the order."""
@@ -2723,6 +2779,9 @@ type ProductionOrder {
 
   """The order's id."""
   id: ID!
+
+  """Committed order timing at the request plant, if visible."""
+  lateFacts: OrderLateFacts
 
   """The order number."""
   number: String!

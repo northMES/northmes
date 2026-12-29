@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { resolvePlanningSettings } from '@northmes/planning-contracts';
+import { resolveLocalDateTime, shiftsOn } from '@northmes/planning-domain';
+import { sql, type Transaction } from 'kysely';
+import { Temporal } from 'temporal-polyfill';
+import { deadlineClock, type SettingsDatabase } from '../../core/public-api.ts';
+import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { loadSettings } from './settings.service.ts';
+
+type Clock = Awaited<ReturnType<typeof deadlineClock>>;
+type DeadlineRule = 'startOfDay' | 'endOfShift';
+
+function resolveDeadline(
+  clock: Clock,
+  rule: DeadlineRule,
+  date: string | null,
+  time: string | null,
+) {
+  const { calendar, timeZone } = clock;
+  if (!date || !timeZone) return null;
+  if (time || rule === 'startOfDay')
+    return new Date(resolveLocalDateTime(timeZone, `${date}T${time ?? '00:00'}`));
+  if (!calendar) return null;
+  const day = Temporal.PlainDate.from(date);
+  const ends = shiftsOn(calendar, day).map((shift) => {
+    const end = shift.end <= shift.start ? day.add({ days: 1 }) : day;
+    return resolveLocalDateTime(timeZone, `${end.toString()}T${shift.end}`);
+  });
+  return ends.length ? new Date(Math.max(...ends)) : null;
+}
+
+/** Evaluate whole orders, including jobs outside the requested time chunk. */
+export async function lateFactsForOrders(
+  tx: Transaction<PlanningDatabase>,
+  scope: { plantId: string; companyId: string },
+  ids: readonly string[],
+) {
+  const { company, plant } = await loadSettings(
+    tx as unknown as Transaction<SettingsDatabase>,
+    scope,
+  );
+  const {
+    values: { deadlineRule },
+  } = resolvePlanningSettings(company.overrides, plant.overrides);
+  const clock = await deadlineClock(tx, scope.plantId, deadlineRule === 'endOfShift');
+  const orders = await tx
+    .selectFrom('planning.production_order as po')
+    .leftJoin('planning.production_order_operation as op', 'op.production_order_id', 'po.id')
+    .leftJoin('planning.job_order as j', 'j.production_order_operation_id', 'op.id')
+    .where('po.scope_id', '=', scope.plantId)
+    .where('po.id', 'in', ids)
+    .select([
+      'po.id',
+      sql<boolean>`exists (select 1 from planning.soft_lock l
+        where l.production_order_id=po.id and l.scope_id=po.scope_id and l.expires_at>${clock.asOf.toISOString()})`.as(
+        'softLocked',
+      ),
+      sql<string[]>`coalesce(array_agg(j.id order by op.sequence,j.id)
+        filter (where j.status in ('active','paused','finished')), '{}')`.as('fixedJobOrderIds'),
+      sql<{ sequence: number; plannedRunS: number | null }[]>`coalesce(jsonb_agg(
+        jsonb_build_object('sequence',op.sequence,'plannedRunS',j.planned_run_s)
+        order by op.sequence) filter (where op.id is not null and j.status is distinct from 'cancelled'), '[]')`.as(
+        'jobs',
+      ),
+      sql<string | null>`to_char(po.deadline_date,'YYYY-MM-DD')`.as('date'),
+      sql<string | null>`to_char(po.deadline_time,'HH24:MI')`.as('time'),
+      // MAX alone would make a partially placed order look complete.
+      sql<Date | null>`case when bool_and(j.end_at is not null) filter (where j.status is distinct from 'cancelled')
+        then max(j.end_at) filter (where j.status <> 'cancelled') end`.as('plannedEndAt'),
+    ])
+    .groupBy('po.id')
+    .execute();
+  const facts = new Map(
+    orders.map(({ id, date, time, plannedEndAt, softLocked, fixedJobOrderIds, jobs }) => {
+      const deadlineAt = resolveDeadline(clock, deadlineRule, date, time);
+      const slackS =
+        deadlineAt && plannedEndAt ? (deadlineAt.getTime() - plannedEndAt.getTime()) / 1000 : null;
+      return [
+        id,
+        {
+          productionOrderId: id,
+          softLocked,
+          fixedJobOrderIds,
+          operationTimes: Array.from(
+            Map.groupBy(jobs, (job) => job.sequence),
+            ([sequence, rows]) => ({
+              sequence,
+              plannedRunS: rows.reduce<number | null>(
+                (sum, row) =>
+                  sum === null || row.plannedRunS === null ? null : sum + row.plannedRunS,
+                0,
+              ),
+            }),
+          ),
+          asOf: clock.asOf,
+          deadlineRule: time ? 'explicit' : deadlineRule,
+          deadlineAt,
+          plannedEndAt,
+          slackS,
+          late: slackS === null ? null : slackS < 0,
+          delayS: slackS === null ? null : Math.max(0, -slackS),
+          // Only manual placements exist today. A missing plan has no fallback result.
+          forwardFallback: plannedEndAt ? false : null,
+        },
+      ] as const;
+    }),
+  );
+  return ids.map((id) => facts.get(id) ?? null);
+}

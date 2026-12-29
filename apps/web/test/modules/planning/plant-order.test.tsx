@@ -12,7 +12,7 @@ const href = planningLinks.orders.order(
   { plant: 'plant-a', orderId: crypto.randomUUID() },
   { source: 'plant' },
 ).href;
-function open(path: string, errorCode?: string) {
+function open(path: string, errorCode?: string, delayS: number | null = null) {
   const api = fakeApi({
     CoreCompanies: companies,
     CoreViewer: () => viewer(['planning.productionOrder:read'], []),
@@ -26,6 +26,8 @@ function open(path: string, errorCode?: string) {
         planningProductionOrder: {
           id: variables.id,
           number: 'LIVE',
+          stockUnit: 'METRE',
+          lateFacts: { delayS },
           quantity: '3',
           article: null,
           status: 'released',
@@ -89,6 +91,19 @@ it('keeps the jobs visible when article permission is missing', async () => {
   open(href, 'core.forbidden');
   await screen.findByText('Article not available to you');
   await screen.findByText('LIVE.1');
+  expect(screen.getAllByText('3 m')).toHaveLength(2);
+  screen.getByText('Unknown');
+});
+it('distinguishes a late saved plan from an on-time one', async () => {
+  open(href, undefined, 3600);
+  await screen.findByText('Late by 1 h');
+  cleanup();
+  open(href, undefined, 0);
+  await screen.findByText('On time');
+});
+it('#1110 shows a positive delay shorter than one second', async () => {
+  open(href, undefined, 0.001);
+  await screen.findByText('Late by less than 1 second');
 });
 it('offers a retry when resolving the article fails unexpectedly', async () => {
   open(href, 'core.internal');

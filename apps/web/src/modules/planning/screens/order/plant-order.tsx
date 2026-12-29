@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
+import { unitOf } from '@northmes/contracts';
+import { formatDuration } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -19,7 +21,7 @@ const units = {
   PIECES_PER_HOUR: 'pcs/h',
   PIECES_PER_MINUTE: 'pcs/min',
 };
-const columns: readonly DataTableColumn<Job>[] = [
+const columns = (unit: string): readonly DataTableColumn<Job>[] => [
   { id: 'number', header: 'Job', cell: (job) => job.displayNumber },
   { id: 'name', header: 'Operation', cell: (job) => job.name },
   { id: 'operation', header: 'Operation status', cell: (job) => job.operationStatus },
@@ -28,7 +30,7 @@ const columns: readonly DataTableColumn<Job>[] = [
     id: 'quantity',
     header: 'Quantity',
     numeric: true,
-    cell: (job) => formatQuantity(job.quantity),
+    cell: (job) => formatQuantity(job.quantity) + unit,
   },
   {
     id: 'rate',
@@ -52,6 +54,8 @@ export function PlantOrder({ id }: { readonly id: string }) {
     errorPolicy: 'all',
   });
   const order = data?.planningProductionOrder;
+  const unit = order?.stockUnit ? ` ${unitOf(order.stockUnit).symbol}` : '';
+  const delay = order?.lateFacts?.delayS;
   const jobs = data?.planningJobOrders;
   const rule = data?.planningDeadlineRule;
   const inherited = rule
@@ -96,7 +100,10 @@ export function PlantOrder({ id }: { readonly id: string }) {
             </div>
             <div>
               <dt className="text-muted-foreground">Quantity</dt>
-              <dd>{formatQuantity(order.quantity)}</dd>
+              <dd>
+                {formatQuantity(order.quantity)}
+                {unit}
+              </dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Deadline</dt>
@@ -110,6 +117,16 @@ export function PlantOrder({ id }: { readonly id: string }) {
               <dt className="text-muted-foreground">Status</dt>
               <dd>{order.status === 'released' ? 'Released' : 'Planned'}</dd>
             </div>
+            <div>
+              <dt className="text-muted-foreground">Saved plan</dt>
+              <dd>
+                {delay == null
+                  ? 'Unknown'
+                  : delay > 0
+                    ? `Late by ${delay < 1 ? 'less than 1 second' : formatDuration(delay)}`
+                    : 'On time'}
+              </dd>
+            </div>
           </dl>
           {order.routingSnapshotStatus === 'pending' ? (
             <p>Release this order to create its jobs.</p>
@@ -119,7 +136,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
             <>
               <DataTable
                 label="Released jobs"
-                columns={columns}
+                columns={columns(unit)}
                 rows={jobs.edges.map((edge) => edge.node)}
                 getRowId={(job) => job.id}
               />
