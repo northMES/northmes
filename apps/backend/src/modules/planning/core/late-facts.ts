@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import { resolvePlanningSettings } from '@northmes/planning-contracts';
 import { resolveLocalDateTime, shiftsOn } from '@northmes/planning-domain';
+import { DomainError } from '@northmes/sdk/errors';
 import { type Expression, sql, type Transaction } from 'kysely';
 import { Temporal } from 'temporal-polyfill';
 import { deadlineClock, type SettingsDatabase } from '../../core/public-api.ts';
@@ -87,7 +88,11 @@ export async function orderTimings(
     .limit(5001)
     .execute();
   if (orders.length > 5000)
-    throw new BadRequestException('Narrow the job list to 5,000 production orders or fewer.');
+    throw new DomainError({
+      code: 'planning.job_order_limit',
+      status: HttpStatus.BAD_REQUEST,
+      message: 'Narrow the job list to 5,000 production orders or fewer.',
+    });
   if (!orders.length) return [];
   const { clock, deadlineRule } = await deadlines(tx, scope);
   return orders
