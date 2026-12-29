@@ -240,13 +240,14 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   const facts = page.getByRole('region', { name: 'Late facts for LIVE-42.10' });
   await expect(facts).toContainText('Start of day');
   await expect(facts).toContainText('Forward scheduling fallbackNo');
-  await expect(facts).toContainText(/As of.+Europe\/Stockholm/);
-  await expect(facts).toContainText('DeadlineWed 1 Jan 00:00');
+  await expect(facts).toContainText('DeadlineWed 1 Jan 2020 00:00');
+  await expect(facts).toContainText(/As of\w+ \d+ \w+ \d{4} \d{2}:\d{2} \(Europe\/Stockholm\)/);
   const end = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/Stockholm',
     weekday: 'short',
     day: 'numeric',
     month: 'short',
+    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   })
