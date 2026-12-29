@@ -99,14 +99,16 @@ export function linkedJobOrdersOf(
   timeZone: string,
   showAllLinks = false,
 ): LinkedJobOrder[] {
-  const pairs = operationLinks(row.order);
+  const links = operationLinks(row.order);
+  const incoming = links.find(({ operation }) => operation.id === row.operation.id);
+  const outgoing = links.find(({ previous }) => previous.id === row.operation.id);
   const lead = (seconds: number) =>
     showAllLinks && seconds > 0 ? `, lead time ${formatDuration(seconds)}` : '';
   const linked: LinkedJobOrder[] = [];
-  const predecessors = pairs
-    .filter(({ to }) => to.id === row.id)
-    .sort((a, b) => (b.from.placement?.endMs ?? 0) - (a.from.placement?.endMs ?? 0));
-  for (const { from: before, leadTimeS } of predecessors) {
+  const predecessors = incoming?.predecessors.toSorted(
+    (a, b) => (b.placement?.endMs ?? 0) - (a.placement?.endMs ?? 0),
+  );
+  for (const before of predecessors ?? []) {
     linked.push({
       id: before.id,
       label: 'Before',
@@ -116,18 +118,16 @@ export function linkedJobOrdersOf(
           : before.placement === undefined
             ? `${before.displayNumber}, not placed`
             : `${before.displayNumber} on ${machineName(before.equipment)}, ends ${formatPlantDateTime(before.placement.endMs, timeZone)}`) +
-        lead(leadTimeS),
+        lead(row.operation.leadTimeS),
     });
     if (!showAllLinks) break;
   }
-  const successors = pairs
-    .filter(({ from }) => from.id === row.id)
-    .sort(
-      (a, b) =>
-        (a.to.placement?.setupStartMs ?? Number.POSITIVE_INFINITY) -
-        (b.to.placement?.setupStartMs ?? Number.POSITIVE_INFINITY),
-    );
-  for (const { to: after, leadTimeS } of successors) {
+  const successors = outgoing?.successors.toSorted(
+    (a, b) =>
+      (a.placement?.setupStartMs ?? Number.POSITIVE_INFINITY) -
+      (b.placement?.setupStartMs ?? Number.POSITIVE_INFINITY),
+  );
+  for (const after of successors ?? []) {
     linked.push({
       id: after.id,
       label: 'After',
@@ -137,7 +137,7 @@ export function linkedJobOrdersOf(
           : after.placement === undefined
             ? `${after.displayNumber}, not placed`
             : `${after.displayNumber} on ${machineName(after.equipment)}, starts ${formatPlantDateTime(after.placement.setupStartMs, timeZone)}`) +
-        lead(leadTimeS),
+        lead(outgoing?.operation.leadTimeS ?? 0),
     });
     if (!showAllLinks) break;
   }

@@ -33,16 +33,35 @@ export function BoardLinks({
   const rem = remPx();
   const links: GanttLink[] = [];
   const labels = new Map<string, { x: number; y: number; width: number; text: string }>();
-  for (const { from, to, leadTimeS } of operationLinks(order)) {
-    const source = from.equipment && lanes.get(from.equipment);
-    const target = to.equipment && lanes.get(to.equipment);
-    if (!source || !target || !from.placement || !to.placement) continue;
-    const before = source.cells.find((cell) => cell.kind === 'block' && cell.row.id === from.id);
-    const after = target.cells.find((cell) => cell.kind === 'block' && cell.row.id === to.id);
-    if (!before || after?.kind !== 'block') continue;
+  const blocks = new Map<
+    string,
+    { lane: LinkLane; cell: Extract<BoardCellItem, { kind: 'block' }> }
+  >();
+  const machines = new Set(order.jobOrders.map((job) => job.equipment));
+  for (const machine of machines) {
+    const lane = machine && lanes.get(machine);
+    if (!lane) continue;
+    for (const cell of lane.cells) {
+      if (cell.kind === 'block' && cell.row.order.id === orderId)
+        blocks.set(cell.row.id, { lane, cell });
+    }
+  }
+  const jobs = order.jobOrders.filter((job) => blocks.has(job.id));
+  const pairs = operationLinks(order, jobs).flatMap(({ predecessors, successors, operation }) =>
+    predecessors.flatMap((from) =>
+      successors.map((to) => ({ from, to, leadTimeS: operation.leadTimeS })),
+    ),
+  );
+  for (const { from, to, leadTimeS } of pairs) {
+    const start = blocks.get(from.id);
+    const end = blocks.get(to.id);
+    if (!start || !end || !from.placement || !to.placement) continue;
+    const { lane: source, cell: before } = start;
+    const { lane: target, cell: after } = end;
     // Send-ahead can release the successor inside a block. Only the binding row has that point.
     const release = after.row.analysis?.release;
-    const point = release?.fromJobOrderId === from.id ? release.pointMs : from.placement.endMs;
+    const binding = release?.fromJobOrderId === from.id;
+    const point = binding ? release.pointMs : from.placement.endMs;
     if (
       point < scale.range.fromMs ||
       point >= scale.range.toMs ||
@@ -50,7 +69,7 @@ export function BoardLinks({
     )
       continue;
     const x1 = point === from.placement.endMs ? before.left + before.width : scale.x(point);
-    const x2 = scale.x(point + leadTimeS * 1000);
+    const x2 = binding ? scale.x(release.atMs) : scale.x(point + leadTimeS * 1000);
     const x3 = after.left;
     const y1 = source.centerRem * rem;
     const y2 = target.centerRem * rem;
