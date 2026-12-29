@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { fileURLToPath } from 'node:url';
 import type { INestApplication } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { boot } from '../../src/boot/boot.ts';
@@ -10,12 +11,16 @@ import { serverEnvKeys, useServerEnv } from '../fixtures/server-env.ts';
 // The body cap of #477 through the server's own HTTP stack, where Express parses JSON before Yoga
 // and Yoga reads every other content type itself.
 
-const env = useServerEnv();
+const env = {
+  ...useServerEnv(),
+  NORTHMES_CONFIG: fileURLToPath(new URL('../fixtures/graphql/web-origins.json', import.meta.url)),
+};
 
 let app: INestApplication | undefined;
 
 beforeEach(() => {
   for (const key of serverEnvKeys) vi.stubEnv(key, undefined);
+  vi.stubEnv('NORTHMES_CONFIG', undefined);
 });
 
 afterEach(async () => {
@@ -45,21 +50,50 @@ describe('the request limits on the HTTP server (B4)', () => {
     url = `${await app.getUrl()}${GRAPHQL_PATH}`;
   });
 
-  it('B4 refuses malformed JSON without Content-Length before parsing', async () => {
-    const body = new ReadableStream({
+  function withoutLength() {
+    return new ReadableStream({
       start(controller) {
         controller.enqueue(new TextEncoder().encode('{'));
         controller.close();
       },
     });
-    const response = await fetch(url, {
+  }
+
+  function malformed(body: string | ReadableStream, origin?: string) {
+    return fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(origin && { origin }) },
       body,
       duplex: 'half',
     } as RequestInit);
-    expect(response.status).toBe(411);
+  }
+
+  it('B4 refuses malformed JSON without Content-Length before parsing', async () => {
+    expect((await malformed(withoutLength())).status).toBe(411);
   });
+
+  for (const [status, body] of [
+    [411, withoutLength],
+    [413, () => '{'.padEnd(100_001)],
+  ] as const) {
+    it(`B4 lets a configured web origin read the ${status} refusal without credentials`, async () => {
+      const origin = 'https://web.example.com';
+      const response = await malformed(body(), origin);
+      expect(response.status).toBe(status);
+      expect(response.headers.get('access-control-allow-origin')).toBe(origin);
+      expect(response.headers.get('access-control-allow-credentials')).toBeNull();
+    });
+
+    it(`B4 refuses an unlisted origin before returning ${status}`, async () => {
+      const response = await malformed(body(), 'https://other.example.com');
+      expect(response.status).toBe(403);
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      expect(await response.json()).toMatchObject({
+        errorCode: 'core.origin_forbidden',
+        correlationId: expect.any(String),
+      });
+    });
+  }
 
   // Plan 05 specifies 100 kB. The query, JSON envelope and padding are all ASCII.
   for (const [contentType, body] of [
