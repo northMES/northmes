@@ -3507,6 +3507,9 @@ type Query {
     """The order of the list, at most 3 entries; the id breaks ties."""
     orderBy: [GanttRowOrderBy!]
 
+    """Limit rows to one to 100 production order IDs."""
+    orderIds: [ID!]
+
     """
     Only the items whose text contains this, ignoring case; at most 100 characters.
     """

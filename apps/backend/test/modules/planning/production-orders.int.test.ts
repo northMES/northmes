@@ -78,14 +78,16 @@ describe('planningProductionOrders', () => {
     number: string,
     articleId: string,
     quantity: string,
-  ): Promise<void> {
+  ): Promise<string> {
+    const id = randomUUID();
     await db.command(fixtureAt(plant), (tx) =>
       tx.query(
-        `insert into planning.production_order (scope_id, number, article_id, quantity)
-         values ($1, $2, $3, $4)`,
-        [plant, number, articleId, quantity],
+        `insert into planning.production_order (scope_id, number, article_id, quantity, id)
+         values ($1, $2, $3, $4, $5)`,
+        [plant, number, articleId, quantity, id],
       ),
     );
+    return id;
   }
 
   it('requires all three stock order grants and allows the default planner but not the viewer', async () => {
@@ -508,6 +510,47 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('#1116 rejects empty, malformed and oversized Gantt order ID lists and accepts 100 IDs', async () => {
+    const client = await clientAt(given.plant());
+    const query = `query($ids:[ID!]){planningGanttRows(orderIds:$ids){totalCount}}`;
+    const ids = Array.from({ length: 100 }, () => randomUUID());
+    for (const invalid of [[], [randomUUID(), 'invalid'], [...ids, randomUUID()]]) {
+      expect(await client.send(query, { ids: invalid })).toMatchObject({
+        data: null,
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+    expect(await client.send(query, { ids })).toMatchObject({
+      data: { planningGanttRows: { totalCount: 0 } },
+    });
+  });
+
+  it('#1116 counts and pages only requested Gantt orders at the selected plant', async () => {
+    const plant = given.plant();
+    const other = given.plant();
+    const article = await writeArticle(plant, 'LOCAL', 'Plate');
+    await writeOrder(plant, 'A', article, '1');
+    const b = await writeOrder(plant, 'B', article, '1');
+    const c = await writeOrder(plant, 'C', article, '1');
+    const hidden = await writeOrder(other, 'D', await writeArticle(other, 'OTHER', 'Plate'), '1');
+    const client = await clientAt(plant);
+    const query = `query($ids:[ID!]){
+      planningGanttRows(first:1,orderIds:$ids){totalCount edges{node{id}} pageInfo{hasNextPage}}
+    }`;
+    expect(await client.send(query, { ids: [c, hidden, b, b, randomUUID()] })).toMatchObject({
+      data: {
+        planningGanttRows: {
+          totalCount: 2,
+          edges: [{ node: { id: b } }],
+          pageInfo: { hasNextPage: true },
+        },
+      },
+    });
+    expect(await client.send(query, { ids: null })).toMatchObject({
+      data: { planningGanttRows: { totalCount: 3 } },
+    });
+  });
+
   it('ADR0089 limits matching orders even when the first Gantt page omits counts and jobs', async () => {
     const plant = given.plant();
     const client = await clientAt(plant);
@@ -519,7 +562,12 @@ describe('planningProductionOrders', () => {
         [plant, article],
       ),
     );
-    await writeOrder(plant, 'OTHER', article, '1');
+    const other = await writeOrder(plant, 'OTHER', article, '1');
+    expect(
+      await client.send(`{planningGanttRows(orderIds:["${other}"]){totalCount edges{node{id}}}}`),
+    ).toMatchObject({
+      data: { planningGanttRows: { totalCount: 1, edges: [{ node: { id: other } }] } },
+    });
     const query = `query($search:String) {
       planningGanttRows(first:1,search:$search){pageInfo{hasNextPage}}
     }`;
@@ -876,6 +924,7 @@ describe('planningProductionOrders', () => {
     const answer = await outsider.send('{ planningProductionOrders { number } }');
     for (const query of [
       '{planningGanttRows(first:1){edges{node{id span{endAt} jobs{id}}}}}',
+      `{planningGanttRows(orderIds:["${randomUUID()}"]){totalCount}}`,
       `{planningGanttJobs(orderIds:["${randomUUID()}"]){id}}`,
       '{planningUnplacedJobOrders(first:1){totalCount}}',
       '{planningBoard(from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}}',
