@@ -203,7 +203,8 @@ export function usePlanningDraft(
           ...(plan && { timeZone: plan.plant.timeZone }),
           phase,
           error: session?.get().error,
-          canSave: ready && !!session && live.canSave,
+          // The drawer explains missing permission separately from a pending refresh.
+          canSave: !!session && live.canSave,
           save: async (reason?: string) => {
             if (!canEdit || !live.canSave || !(await session?.save(reason))) return false;
             live.refresh();
