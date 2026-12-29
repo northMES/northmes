@@ -316,8 +316,9 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
     expect(table.getAttribute('aria-busy')).toBe('true');
     held.release();
     expect(await screen.findByRole('heading', { level: 2, name: 'No machines yet' })).toBeTruthy();
+    // The list can be empty before the viewer's create permission arrives.
     expect(
-      screen.getByText(
+      await screen.findByText(
         'Create the first machine here. Every machine belongs to an equipment group.',
       ),
     ).toBeTruthy();

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addWork,
   availabilityOf,
+  deadlineMs,
   nextWorkingInstant,
   subtractWork,
   weeklyCalendar,
@@ -27,6 +28,31 @@ const a1Input = {
 } as const;
 const a1 = weeklyCalendar(a1Input);
 
+it('E07-S08 TC10 changes the latest start only for date-only deadlines', () => {
+  const windows = availabilityOf(
+    a1,
+    undefined,
+    Date.UTC(2026, 10, 1, 23),
+    Date.UTC(2026, 10, 15, 23),
+  );
+  const order = { deadlineDate: '2026-11-13' };
+  const settings = { deadlineRule: 'startOfDay', shiftEndForDeadline: '15:00' } as const;
+  const midnight = deadlineMs(order, settings, a1Input.timeZone);
+  const shiftEnd = deadlineMs(order, { ...settings, deadlineRule: 'endOfShift' }, a1Input.timeZone);
+  expect(subtractWork(windows, midnight, 146700)?.startMs).toBe(Date.UTC(2026, 10, 6, 5, 30));
+  expect(subtractWork(windows, shiftEnd, 146700)?.startMs).toBe(Date.UTC(2026, 10, 9, 5, 30));
+  expect(deadlineMs({ ...order, deadlineTime: '15:00' }, settings, a1Input.timeZone)).toBe(
+    shiftEnd,
+  );
+  expect(
+    deadlineMs(
+      { ...order, deadlineTime: '00:00' },
+      { ...settings, deadlineRule: 'endOfShift' },
+      a1Input.timeZone,
+    ),
+  ).toBe(Date.UTC(2026, 10, 12, 23));
+});
+
 /** Week 45 of 2026 in plant time, Mon 2 Nov 00:00 to Mon 9 Nov 00:00. */
 const week45 = { fromMs: Date.UTC(2026, 10, 1, 23), toMs: Date.UTC(2026, 10, 8, 23) };
 
@@ -40,6 +66,40 @@ function a1Day(day: number) {
 }
 
 describe('availabilityOf (ADR 0025)', () => {
+  it('keeps the Sunday night shift and its Monday break when the new version starts', () => {
+    const calendar = {
+      timeZone: 'Europe/Stockholm',
+      deviations: [],
+      versions: [
+        {
+          effectiveFrom: '2026-11-09',
+          cycleAnchor: '2026-11-09',
+          weeks: [[{ isoWeekday: 1, start: '08:00', end: '10:00', breaks: [] }]],
+        },
+        {
+          effectiveFrom: '2026-11-08',
+          cycleAnchor: '2026-11-02',
+          weeks: [
+            [
+              {
+                isoWeekday: 7,
+                start: '22:00',
+                end: '04:00',
+                breaks: [{ start: '01:00', end: '01:30' }],
+              },
+            ],
+          ],
+        },
+      ],
+    };
+    expect(availabilityOf(calendar, undefined, week45.toMs, Date.UTC(2026, 10, 9, 12))).toEqual([
+      { fromMs: week45.toMs, toMs: Date.UTC(2026, 10, 9) },
+      { fromMs: Date.UTC(2026, 10, 9, 0, 30), toMs: Date.UTC(2026, 10, 9, 3) },
+      { fromMs: Date.UTC(2026, 10, 9, 7), toMs: Date.UTC(2026, 10, 9, 9) },
+    ]);
+    expect(availabilityOf(calendar, undefined, Date.UTC(2026, 10, 1), week45.fromMs)).toEqual([]);
+  });
+
   it('expands the A1 pattern to the shift less its breaks on each working day of week 45', () => {
     const windows = availabilityOf(a1, undefined, week45.fromMs, week45.toMs);
 

@@ -22,10 +22,18 @@ function renderMoveActions(committed: GanttSnapshot = g1Snapshot()) {
   let renders = 0;
   const drafts: GanttDraft[] = [];
   const hook = renderHook(
-    ({ snapshot, cascadeOn }: { snapshot: GanttSnapshot; cascadeOn: boolean }) => {
+    ({
+      snapshot,
+      cascadeOn,
+      canEdit,
+    }: {
+      snapshot: GanttSnapshot;
+      cascadeOn: boolean;
+      canEdit: boolean;
+    }) => {
       renders += 1;
       return useMoveActions({
-        committed,
+        committed: canEdit ? committed : undefined,
         snapshot,
         draft: emptyDraft,
         setDraft: (draft) => drafts.push(draft),
@@ -35,7 +43,7 @@ function renderMoveActions(committed: GanttSnapshot = g1Snapshot()) {
         focusBlock: () => {},
       });
     },
-    { initialProps: { snapshot: committed, cascadeOn: true } },
+    { initialProps: { snapshot: committed, cascadeOn: true, canEdit: true } },
   );
   return { ...hook, renders: () => renders, drafts, committed };
 }
@@ -46,6 +54,23 @@ function announced(): string {
 }
 
 describe('the move actions during a drag (ADR 0030; #898)', () => {
+  it.each(['pointer', 'keyboard'] as const)(
+    'ends a %s move when editing stops and ignores a late commit',
+    (source) => {
+      const { result, rerender, committed, drafts } = renderMoveActions();
+      const actions = result.current.actions;
+      act(() => {
+        expect(actions?.begin('jo-1003-10', source)).toBe(true);
+        actions?.stepTime(1);
+      });
+      expect(result.current.store.get()?.state.source).toBe(source);
+      rerender({ snapshot: committed, cascadeOn: true, canEdit: false });
+      expect(result.current.store.get()).toBeUndefined();
+      act(() => actions?.commit());
+      expect(drafts).toEqual([]);
+    },
+  );
+
   it('a pointer move renders the screen that holds the actions no more, and keeps the actions', async () => {
     const { result, renders } = renderMoveActions();
     const actions = result.current.actions;
@@ -107,7 +132,7 @@ describe('the move actions during a drag (ADR 0030; #898)', () => {
     });
     expect(result.current.store.get()?.preview?.count).toBe(1);
 
-    rerender({ snapshot: committed, cascadeOn: false });
+    rerender({ snapshot: committed, cascadeOn: false, canEdit: true });
 
     expect(result.current.store.get()?.preview?.count).toBe(0);
   });
@@ -119,7 +144,7 @@ describe('the move actions during a drag (ADR 0030; #898)', () => {
       result.current.actions?.stepTime(1);
     });
 
-    rerender({ snapshot: g1Snapshot(), cascadeOn: true });
+    rerender({ snapshot: g1Snapshot(), cascadeOn: true, canEdit: true });
 
     await waitFor(() => {
       expect(announced()).toContain('Not saved.');

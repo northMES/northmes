@@ -1,52 +1,145 @@
-import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog';
+import {
+  AlertDialogBackdrop as AlertDialogBackdropPart,
+  AlertDialogClose as AlertDialogClosePart,
+  AlertDialogContent as AlertDialogContentPart,
+  AlertDialogDescription as AlertDialogDescriptionPart,
+  AlertDialog as AlertDialogPart,
+  AlertDialogTitle as AlertDialogTitlePart,
+  AlertDialogTrigger as AlertDialogTriggerPart,
+} from '@ui-sdk/react/alert-dialog';
 import { cn } from 'cn';
 import type * as React from 'react';
+import {
+  type FocusTarget,
+  finalFocusOf,
+  initialFocusOf,
+  stopHandledEscape,
+} from '#ui/lib/dialog.ts';
+import { buttonPart, PartElement } from '#ui/lib/part-element.tsx';
+import { PopupContainer, useContainerRef } from '#ui/lib/popup-container.ts';
+import type { RenderProp } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
 
-function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
-}
+/** Why the dialog opens or closes, such as trigger-press, close-press or escape-key. */
+type OpenChangeDetails = { reason: string };
 
-function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {
-  return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />;
-}
+type AlertDialogProps = {
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean, details: OpenChangeDetails) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  children?: React.ReactNode;
+};
 
-function AlertDialogPortal({ ...props }: AlertDialogPrimitive.Portal.Props) {
-  return <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />;
-}
-
-function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Backdrop.Props) {
+// In the body, as Base UI's portal put the backdrop and the popup. An alert dialog is always modal
+// and a press outside never closes it, as with Base UI.
+function AlertDialog({ onOpenChange, ...props }: AlertDialogProps) {
   return (
-    <AlertDialogPrimitive.Backdrop
-      data-slot="alert-dialog-overlay"
-      className={cn(
-        'fixed inset-0 isolate z-50 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
-        className,
-      )}
+    <AlertDialogPart
+      container={document.body}
+      onOpenChange={
+        onOpenChange && ((open, details) => onOpenChange(open, { reason: details.reason }))
+      }
       {...props}
     />
   );
 }
 
+type ButtonPartProps = Omit<React.ComponentProps<'button'>, 'value'> & {
+  /**
+   * An element to render in place of the button, with the part's props merged in, or a function of
+   * those props that returns the element.
+   */
+  render?: RenderProp;
+  /**
+   * Base UI's hint: false when the render element is no native button, which then gets no
+   * `type="button"`. Default true.
+   */
+  nativeButton?: boolean;
+};
+
+function AlertDialogTrigger({ render, nativeButton = true, ...props }: ButtonPartProps) {
+  return (
+    <AlertDialogTriggerPart
+      {...props}
+      render={buttonPart('alert-dialog-trigger', render, nativeButton)}
+    />
+  );
+}
+
+// Base UI's alert dialog needed a portal part; UI SDK shows it in the top layer, in the body.
+function AlertDialogPortal({ children }: { children?: React.ReactNode }) {
+  return children;
+}
+
+// h-auto and w-auto undo the browser's fit-content size of a popover, as UI SDK's own reset also
+// does for the backdrop's slot, whatever its name.
+function AlertDialogOverlay({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <AlertDialogBackdropPart
+      className={cn(
+        'fixed inset-0 isolate z-50 h-auto w-auto bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
+        className,
+      )}
+      {...props}
+      render={(partProps: Record<string, unknown>) => (
+        <PartElement tag="div" props={{ ...partProps, 'data-slot': 'alert-dialog-overlay' }} />
+      )}
+    />
+  );
+}
+
+type AlertDialogContentProps = React.ComponentProps<'div'> & {
+  size?: 'default' | 'sm';
+  /** Where focus goes as the dialog opens. Default: its first Close part, such as Cancel. */
+  initialFocus?: FocusTarget;
+  /** Where focus goes as the dialog closes. Default: the trigger, or the element focused before. */
+  finalFocus?: FocusTarget;
+};
+
+// A caller's aria-describedby wins over the description's id, as with Base UI: ConfirmDialog adds
+// its details to the description that way. Escape that the alert dialog handled as the top layer
+// goes no further, so the sheet it opened from stays open, as with Base UI's stack of dialogs;
+// Escape meant for a tooltip above it reaches UI SDK's listener on the document.
 function AlertDialogContent({
   className,
   size = 'default',
+  initialFocus,
+  finalFocus,
+  'aria-describedby': describedBy,
+  ref,
+  children,
   ...props
-}: AlertDialogPrimitive.Popup.Props & {
-  size?: 'default' | 'sm';
-}) {
+}: AlertDialogContentProps) {
+  // Menus, selects and popovers inside render into the dialog, so its Tab trap hears their keys.
+  // UI SDK's content hears keys (Tab, Escape) only from inside the element with its own data-slot,
+  // alert-dialog-content.
+  const [node, contentRef, content] = useContainerRef(ref);
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
-      <AlertDialogPrimitive.Popup
+      <AlertDialogContentPart
         data-slot="alert-dialog-content"
         data-size={size}
+        ref={contentRef}
+        initialFocus={initialFocusOf(initialFocus, content)}
+        finalFocus={finalFocusOf(finalFocus, content)}
         className={cn(
           'group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
           className,
         )}
         {...props}
-      />
+        render={(partProps: Record<string, unknown>) => {
+          const own: Record<string, unknown> = {
+            ...partProps,
+            onKeyDown: stopHandledEscape(partProps),
+          };
+          if (describedBy !== undefined) own['aria-describedby'] = describedBy;
+          return <PartElement tag="div" props={own} />;
+        }}
+      >
+        <PopupContainer.Provider value={node}>{children}</PopupContainer.Provider>
+      </AlertDialogContentPart>
     </AlertDialogPortal>
   );
 }
@@ -90,12 +183,9 @@ function AlertDialogMedia({ className, ...props }: React.ComponentProps<'div'>) 
   );
 }
 
-function AlertDialogTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Title>) {
+function AlertDialogTitle({ className, ...props }: React.ComponentProps<'h2'>) {
   return (
-    <AlertDialogPrimitive.Title
+    <AlertDialogTitlePart
       data-slot="alert-dialog-title"
       className={cn(
         'text-base font-medium sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2',
@@ -106,12 +196,9 @@ function AlertDialogTitle({
   );
 }
 
-function AlertDialogDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Description>) {
+function AlertDialogDescription({ className, ...props }: React.ComponentProps<'p'>) {
   return (
-    <AlertDialogPrimitive.Description
+    <AlertDialogDescriptionPart
       data-slot="alert-dialog-description"
       className={cn(
         'text-sm text-balance text-muted-foreground md:text-pretty *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground',
@@ -131,14 +218,13 @@ function AlertDialogCancel({
   variant = 'outline',
   size = 'default',
   ...props
-}: AlertDialogPrimitive.Close.Props &
+}: Omit<ButtonPartProps, 'render' | 'nativeButton'> &
   Pick<React.ComponentProps<typeof Button>, 'variant' | 'size'>) {
   return (
-    <AlertDialogPrimitive.Close
-      data-slot="alert-dialog-cancel"
+    <AlertDialogClosePart
       className={cn(className)}
-      render={<Button variant={variant} size={size} />}
       {...props}
+      render={buttonPart('alert-dialog-cancel', <Button variant={variant} size={size} />, true)}
     />
   );
 }

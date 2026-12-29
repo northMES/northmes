@@ -124,8 +124,7 @@ export function coreRoutes(plantRoute: PlantRoute) {
     validateSearch: customerPageSearch,
     component: lazyScreen('CustomerScreen'),
   });
-  // The routings register under Master data (design #729), on the fixture G1 until core's
-  // routing API.
+  // The routings register under Master data (design #729).
   const routingsRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.routings).path,

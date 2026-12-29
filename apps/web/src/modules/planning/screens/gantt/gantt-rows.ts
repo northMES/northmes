@@ -82,8 +82,8 @@ export const rowIds = {
   jobOrder: (jobOrder: GanttJobOrder) => jobOrder.id,
 };
 
-/** The row heights of plan 18, in rem: 36 px for summary rows, 52 px for job order rows. */
-export const rowHeightRem = { run: 2.25, order: 2.25, jobOrder: 3.25 } as const;
+/** One baseline for summaries, jobs and their link endpoints. */
+export const rowHeightRem = { run: 2.5, order: 2.5, jobOrder: 2.5 } as const;
 
 /** The workload lane's height, 40 px, in rem. */
 export const laneHeightRem = 2.5;
@@ -93,7 +93,7 @@ export const laneHeightRem = 2.5;
  * number by code units, then id.
  */
 export function compareOrders(a: GanttOrder, b: GanttOrder): number {
-  if (a.deadlineMs !== b.deadlineMs) return a.deadlineMs - b.deadlineMs;
+  if (a.deadlineMs !== b.deadlineMs) return (a.deadlineMs ?? Infinity) - (b.deadlineMs ?? Infinity);
   if (a.priority !== b.priority) {
     if (a.priority === null) return 1;
     if (b.priority === null) return -1;
@@ -160,7 +160,7 @@ function runAnalysisOf(run: Run, orders: readonly OrderRow[]): RunAnalysis {
 /** The autoplan order over level 1 rows: a run sorts by its deadline and its first order's priority, number and id. */
 function compareLevel1(a: Level1Row, b: Level1Row): number {
   const deadline = (row: Level1Row) =>
-    row.kind === 'run' ? row.run.deadlineMs : row.order.deadlineMs;
+    row.kind === 'run' ? row.run.deadlineMs : (row.order.deadlineMs ?? Infinity);
   if (deadline(a) !== deadline(b)) return deadline(a) - deadline(b);
   return compareOrders(a.order, b.order);
 }
@@ -319,7 +319,7 @@ export function workingSecondsOf(row: GanttRow): number {
 
 /** "late by 15 h 15 min" for a late order, "on time" otherwise. */
 export function latenessText(analysis: OrderAnalysis | undefined): string {
-  if (analysis === undefined) return 'on time';
+  if (analysis?.slackElapsedS === undefined) return 'deadline unknown';
   return analysis.late ? `late by ${formatDuration(-analysis.slackElapsedS)}` : 'on time';
 }
 
@@ -334,7 +334,11 @@ export function summaryName(row: RunRow | OrderRow, timeZone: string): string {
   if (row.kind === 'run') {
     return `${runTitle(row.run)}, ${orderNumbersText(row.run.orderNumbers)}, ${spanText}, ${runLatenessText(row.analysis)}`;
   }
-  return `Order ${row.order.number}, ${spanText}, ${latenessText(row.analysis)}`;
+  const timing =
+    row.order.deadlineMs !== undefined && row.analysis?.plannedEndMs === undefined
+      ? 'planned end unknown'
+      : latenessText(row.analysis);
+  return `Order ${row.order.number}, ${spanText}, ${timing}`;
 }
 
 /** The words of a status, as the board draws them. */
@@ -347,15 +351,17 @@ export function quantityText(quantity: number): string {
   return `${quantity} pcs`;
 }
 
-/** The second line of a run's row header: quantity, orders and the deadline date. */
+/** The run's accessible description: quantity, orders and the deadline date. */
 export function runSubtext(row: RunRow, timeZone: string): string {
   const quantity = row.orders.reduce((sum, order) => sum + order.quantity, 0);
   return `${quantityText(quantity)}, orders ${orderNumbersText(row.run.orderNumbers)}, deadline ${formatPlantDate(row.run.deadlineMs, timeZone)}`;
 }
 
-/** The second line of an order's row header: article, quantity, deadline date and status. */
+/** The order's accessible description: article, quantity, deadline date and status. */
 export function orderSubtext(order: GanttOrder, timeZone: string): string {
-  return `${order.article}, ${quantityText(order.quantity)}, deadline ${formatPlantDate(order.deadlineMs, timeZone)}, ${statusLabel(order.status)}`;
+  const date =
+    order.deadlineMs === undefined ? 'unknown' : formatPlantDate(order.deadlineMs, timeZone);
+  return `${order.article}, ${quantityText(order.quantity)}, deadline ${date}, ${statusLabel(order.status)}`;
 }
 
 /** The title of a job order row: its operation's number and name, and its part when split, "1003.10 Turn (1 of 2)". */
@@ -364,7 +370,7 @@ export function jobOrderTitle(row: JobOrderRow): string {
   return row.part === undefined ? title : `${title} (${row.part.index} of ${row.part.count})`;
 }
 
-/** The second line of a job order row's header: machine, or "Not placed", quantity and status. */
+/** The job order's accessible description: machine or "Not placed", quantity and status. */
 export function jobOrderSubtext(
   jobOrder: GanttJobOrder,
   machineName: (code: string | undefined) => string,

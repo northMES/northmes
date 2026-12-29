@@ -96,6 +96,7 @@ test.describe('the dashboard', () => {
     tabs.hold();
     await signIn(coreLinks.dashboard({ plant }).href);
     await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByRole('main').locator('[aria-busy="true"]')).toHaveCount(1);
     await checkA11y('the dashboard while it loads', { busy: true });
     tabs.pass();
 
@@ -126,7 +127,7 @@ test.describe('the dashboard', () => {
     await expect(page.getByRole('combobox', { name: 'Dashboard tab' })).toBeVisible();
     await checkA11y('the dashboard at 320 px');
   });
-  test('ADR0078 a user changes My shift in edit mode, and Done saves it', async ({
+  test('ADR0078 Done saves a new widget title and a moved widget on My shift', async ({
     page,
     signIn,
     checkA11y,
@@ -147,7 +148,11 @@ test.describe('the dashboard', () => {
     await catalog.getByRole('button', { name: 'Add List' }).click();
     await expect(page.getByRole('region', { name: 'List' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Widget actions, List' }).click();
+    const actions = page.getByRole('button', { name: 'Widget actions, List' });
+    await expect(actions).toBeFocused();
+    await expect(page.locator('[data-slot="sheet-overlay"]')).toHaveCount(0);
+    await actions.click();
+    await expect(page.getByRole('menu')).toBeVisible();
     await page.getByRole('menuitem', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Widget settings' });
     await expect(settings.getByRole('radio', { name: 'Medium 4 by 4' })).toBeChecked();
@@ -161,7 +166,8 @@ test.describe('the dashboard', () => {
       page.getByRole('button', { name: 'Widget actions, Orders to start' }),
     ).toBeFocused();
 
-    await page.getByRole('button', { name: 'Move Late orders' }).focus();
+    const moveLateOrders = page.getByRole('button', { name: 'Move Late orders' });
+    await moveLateOrders.focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Enter');
@@ -171,5 +177,10 @@ test.describe('the dashboard', () => {
     await expect(page.getByRole('button', { name: 'Edit layout' })).toBeFocused();
     await page.reload();
     await expect(page.getByRole('region', { name: 'Orders to start' })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit layout' }).click();
+    await moveLateOrders.press('Enter');
+    await expect(page.getByRole('status')).toContainText('Late orders picked up. Column 2, row 5.');
+    await checkA11y('a dashboard widget in keyboard move mode');
+    await page.keyboard.press('Escape');
   });
 });

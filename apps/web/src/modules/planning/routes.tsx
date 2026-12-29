@@ -7,7 +7,7 @@ import { createRoute, lazyRouteComponent, Outlet } from '@tanstack/react-router'
 import { boardFieldsSearch } from './board-fields-search.ts';
 import { customerOrderPageSearch } from './customer-order-page-search.ts';
 import { boardSearch, ganttSearch } from './gantt-search.ts';
-import { jobOrdersSearch } from './job-orders-search.ts';
+import { jobOrdersSearch, plantJobsSearch } from './job-orders-search.ts';
 import { newCustomerOrderSearch, newOrderSearch } from './new-order-search.ts';
 import { customerOrderListSearch, orderListSearch, urlSearchOf } from './order-list-search.ts';
 import { orderPageSearch } from './order-page-search.ts';
@@ -63,7 +63,8 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const jobOrdersRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.jobOrders).path,
-    validateSearch: (raw: Record<string, unknown>) => urlSearchOf(jobOrdersSearch(raw)),
+    validateSearch: (raw: Record<string, unknown>) =>
+      raw.source === 'plant' ? plantJobsSearch(raw) : urlSearchOf(jobOrdersSearch(raw)),
     component: lazyRouteComponent(() => import('./screens.ts'), 'JobOrdersScreen'),
   });
   // The production orders: the list (its index route comes with the lists), each order's page

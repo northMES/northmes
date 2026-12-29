@@ -14,7 +14,9 @@ import {
 export interface EnteredOrdersStore {
   readonly get: () => EnteredOrders;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly addProductionOrder: (order: EnteredProductionOrder) => void;
+  readonly addProductionOrder: (
+    order: EnteredProductionOrder & Required<Pick<EnteredProductionOrder, 'releasedRouting'>>,
+  ) => void;
   readonly addCustomerOrder: (order: EnteredCustomerOrder) => void;
   /** The number New production order offers next, N-1007 first. */
   readonly nextProductionOrderNumber: () => string;
@@ -36,7 +38,10 @@ export function createEnteredOrdersStore(
       return () => listeners.delete(listener);
     },
     addProductionOrder: (order) =>
-      changed({ ...entered, productionOrders: [...entered.productionOrders, order] }),
+      changed({
+        ...entered,
+        productionOrders: [...entered.productionOrders, structuredClone(order)],
+      }),
     addCustomerOrder: (order) =>
       changed({ ...entered, customerOrders: [...entered.customerOrders, order] }),
     nextProductionOrderNumber: () => nextProductionOrderNumber(entered),

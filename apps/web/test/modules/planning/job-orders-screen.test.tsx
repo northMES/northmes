@@ -229,6 +229,8 @@ describe('the job orders page (ADR 0091, a work list without a time range)', () 
 
     await userEvent.click(screen.getByRole('button', { name: 'Group by' }));
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Machine' }));
+    // The menu stays open after a choice, and a press outside it only closes it, as in a browser.
+    await userEvent.keyboard('{Escape}');
 
     const groups = await within(table).findAllByRole('rowheader');
     expect(groups.map((group) => group.textContent)).toEqual([

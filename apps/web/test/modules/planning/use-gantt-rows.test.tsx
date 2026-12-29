@@ -18,12 +18,16 @@ afterEach(cleanup);
  * A row list of a number of orders made from G1's first order, paged as a Relay connection, that
  * counts its page loads and fails the pages the test names.
  */
-async function pagedRows(count: number, fail: (after: string | undefined) => Error | undefined) {
+async function pagedRows(
+  count: number,
+  fail: (after: string | undefined) => Error | undefined,
+  prefix = 'po',
+) {
   const g1 = await g1DataSource.loadRows({}, { first: ganttPageSize });
   const template = g1.orders[0] as GanttOrder;
   const orders = Array.from({ length: count }, (_, index) => ({
     ...template,
-    id: `po-${index}`,
+    id: `${prefix}-${index}`,
     number: String(10_000 + index),
     jobOrders: [],
   }));
@@ -51,6 +55,82 @@ async function pagedRows(count: number, fail: (after: string | undefined) => Err
 }
 
 describe('ADR0089 useGanttRows (the row list by page)', () => {
+  it('shows the first board page then publishes the remaining rows together, including after retry', async () => {
+    let offline = true;
+    const source = await pagedRows(350, (after) =>
+      offline && after === '199' ? new Error('Offline') : undefined,
+    );
+    const { result } = renderHook(() =>
+      useGanttRows({ load: source.load, all: true, batchRemaining: true }),
+    );
+    await waitFor(() => expect(result.current.next).toBe('failed'));
+    expect(result.current.orders).toHaveLength(100);
+    offline = false;
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.next).toBe('done'));
+    expect(result.current.orders).toHaveLength(350);
+    expect(source.pages).toEqual([undefined, '99', '199', '199', '299']);
+  });
+  it('stops at a repeated page cursor and retries from the last good page', async () => {
+    const source = await pagedRows(250, () => undefined);
+    let repeat = true;
+    const load: LoadRows = async (page) => {
+      const answer = await source.load(page);
+      if (!repeat || !('after' in page) || page.after !== '99') return answer;
+      repeat = false;
+      return { ...answer, pageInfo: { ...answer.pageInfo, endCursor: page.after } };
+    };
+    const { result } = renderHook(() => useGanttRows({ load, all: true }));
+    await waitFor(() => expect(result.current.next).toBe('failed'));
+    expect(result.current.orders).toHaveLength(100);
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.next).toBe('done'));
+    expect(result.current.orders).toHaveLength(250);
+    expect(source.pages).toEqual([undefined, '99', '99', '199']);
+  });
+  it('keeps the previous rows through a failed second page of a refresh and retries that page', async () => {
+    const first = await pagedRows(250, () => undefined);
+    let fail = true;
+    const second = await pagedRows(
+      230,
+      (after) => (fail && after === '99' ? new Error('Offline') : undefined),
+      'replacement',
+    );
+    const view = renderHook((load: LoadRows) => useGanttRows({ load, all: true }), {
+      initialProps: first.load,
+    });
+    await waitFor(() => expect(view.result.current.next).toBe('done'));
+    const previous = view.result.current.orders;
+    view.rerender(second.load);
+    expect(view.result.current.refreshing).toBe(true);
+    await waitFor(() => expect(view.result.current.next).toBe('failed'));
+    expect(view.result.current.refreshing).toBe(true);
+    expect(view.result.current.orders).toBe(previous);
+    expect(view.result.current.totalCount).toBe(250);
+    fail = false;
+    act(() => view.result.current.retry());
+    await waitFor(() => expect(view.result.current.next).toBe('done'));
+    expect(view.result.current.orders.map((order) => order.id)).toEqual(
+      Array.from({ length: 230 }, (_, index) => `replacement-${index}`),
+    );
+    expect(view.result.current.totalCount).toBe(230);
+    expect(view.result.current.refreshing).toBe(false);
+    expect(second.pages).toEqual([undefined, '99', '99', '199']);
+  });
+  it('continues after the last page when workload opens and keeps each order once when it closes', async () => {
+    const { load, pages } = await pagedRows(250, () => undefined);
+    const view = renderHook((all: boolean) => useGanttRows({ load, all }), { initialProps: false });
+    await waitFor(() => expect(view.result.current.orders).toHaveLength(100));
+    act(() => view.result.current.loadNext());
+    await waitFor(() => expect(view.result.current.orders).toHaveLength(200));
+    view.rerender(true);
+    await waitFor(() => expect(view.result.current.next).toBe('done'));
+    view.rerender(false);
+    expect(pages).toEqual([undefined, '99', '199']);
+    expect(view.result.current.orders.map((order) => order.id)).toEqual(
+      Array.from({ length: 250 }, (_, index) => `po-${index}`),
+    );
+  });
   it('ADR0089 loads the first page of 100 orders, and the next one when asked', async () => {
     const { load, pages } = await pagedRows(500, () => undefined);
     const { result } = renderHook(() => useGanttRows({ load }));

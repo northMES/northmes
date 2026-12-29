@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic */
+
+/* A popup slides away from its anchor on entry only. Backdrops fade without scaling. */
+@property --nm-enter-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --nm-enter-y {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@utility animate-in {
+  animation: enter var(--tw-duration, 150ms) var(--tw-ease, ease);
+}
+
+@utility animate-out {
+  animation: exit var(--tw-duration, 150ms) var(--tw-ease, ease);
+}
+
+@keyframes enter {
+  from {
+    opacity: var(--nm-enter-opacity, 1);
+    transform: translate(var(--nm-enter-x), var(--nm-enter-y)) scale(var(--nm-enter-scale, 1));
+  }
+}
+
+@keyframes exit {
+  to {
+    opacity: var(--nm-exit-opacity, 1);
+    transform: scale(var(--nm-exit-scale, 1));
+  }
+}
+
+@utility fade-in-0 {
+  --nm-enter-opacity: 0;
+}
+@utility fade-out-0 {
+  --nm-exit-opacity: 0;
+}
+@utility zoom-in-95 {
+  --nm-enter-scale: 0.95;
+}
+@utility zoom-out-95 {
+  --nm-exit-scale: 0.95;
+}
+@utility slide-in-from-left-2 {
+  --nm-enter-x: calc(-2 * var(--spacing));
+}
+@utility slide-in-from-right-2 {
+  --nm-enter-x: calc(2 * var(--spacing));
+}
+@utility slide-in-from-top-2 {
+  --nm-enter-y: calc(-2 * var(--spacing));
+}
+@utility slide-in-from-bottom-2 {
+  --nm-enter-y: calc(2 * var(--spacing));
+}

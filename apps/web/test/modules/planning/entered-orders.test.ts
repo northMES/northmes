@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { enteredAt } from '../../../src/modules/planning/entered-orders.ts';
 import { createEnteredOrdersStore } from '../../../src/modules/planning/entered-orders-store.ts';
 import { g1Snapshot, g1Week } from '../../../src/modules/planning/gantt-data-g1.ts';
+import { releasedRouting } from './released-routing.ts';
 
 const created = { createdAtMs: Date.parse('2026-11-02T08:45:00Z'), createdBy: 'Alex Lund' };
 
@@ -17,6 +18,7 @@ describe('orders entered by hand on mock data (#768)', () => {
       plant: 'plant-a',
       number: 'N-1007',
       article: 'Hub 12',
+      releasedRouting: releasedRouting('Hub 12'),
       quantity: 250,
       deadlineDate: '2026-11-20',
       priority: null,
@@ -33,6 +35,7 @@ describe('orders entered by hand on mock data (#768)', () => {
       plant: 'plant-a',
       number: 'N-1007',
       article: 'Hub 12',
+      releasedRouting: releasedRouting('Hub 12'),
       quantity: 250,
       deadlineDate: '2026-11-20',
       priority: null,
@@ -50,6 +53,7 @@ describe('orders entered by hand on mock data (#768)', () => {
       plant: 'plant-a',
       number: 'N-1007',
       article: 'Hub 12',
+      releasedRouting: releasedRouting('Hub 12'),
       quantity: 250,
       deadlineDate: '2026-11-20',
       priority: null,

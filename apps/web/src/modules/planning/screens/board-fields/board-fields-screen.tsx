@@ -32,7 +32,7 @@ interface OwnLists {
 const blockText: BoardFieldsListText = {
   label: 'Block fields',
   settingKey: 'boardBlockFields',
-  description: `The fields a job order block shows after its job number and state markers, in this order. Full blocks show every field on two lines, compact blocks the first, bars none. Up to ${maxBlockFields} fields.`,
+  description: `Choose up to ${maxBlockFields} fields after the job number. Full blocks show them on one line. Compact blocks show the first field. Narrow bars show the label beside the bar when space permits.`,
   defaultText: 'Article, Quantity, End',
   effect:
     'The Gantt draws these fields on every job order block after you save, and the planning board once it draws blocks. A module field draws at the trailing edge.',

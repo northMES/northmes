@@ -13,6 +13,7 @@ import {
   openDetailsSection,
   renderGanttRoute,
 } from './gantt-fixtures.tsx';
+import { releasedRouting } from './released-routing.ts';
 
 afterEach(cleanup);
 
@@ -140,6 +141,35 @@ describe('the Float column and Details from the analysis (plan 18, What the time
     ).toBeTruthy();
   });
 
+  it('distinguishes an explicit midnight and a release without an operation snapshot', async () => {
+    const snapshot = g1Snapshot();
+    const source = snapshotSource(async () => ({
+      ...snapshot,
+      productionOrders: snapshot.productionOrders.map((order) =>
+        order.number === '1003'
+          ? {
+              ...order,
+              status: 'released' as const,
+              deadlineMs: Date.parse('2026-11-04T00:00:00+01:00'),
+              deadlineTime: '00:00',
+              missingOperations: true as const,
+              operations: [],
+              jobOrders: [],
+            }
+          : order,
+      ),
+    }));
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
+    const gantt = await findGantt();
+    await userEvent.dblClick(
+      within(within(gantt).getByRole('row', { name: /^1003 / })).getByRole('rowheader'),
+    );
+    const panel = await findDetails();
+    expect(panel.textContent).toContain('Wed 4 Nov 00:00, entered time');
+    expect(panel.textContent).toContain('No saved operations. Check the original order records.');
+    expect(panel.textContent).not.toContain('Slack');
+  });
+
   it('shows the order details with deadline, slack or late-by and the operations', async () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
     const gantt = await findGantt();
@@ -197,6 +227,7 @@ describe('the Float column and Details from the analysis (plan 18, What the time
         plant: 'plant-a',
         number: 'N-1007',
         article: 'Gear blank 32',
+        releasedRouting: releasedRouting('Gear blank 32'),
         quantity: 10,
         deadlineDate: '2026-11-20',
         priority: null,

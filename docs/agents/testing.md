@@ -2,6 +2,14 @@
 
 A test earns its place when it can go red for the regression its name describes. The tdd skill names the general anti-patterns (tautology, implementation coupling, horizontal slicing); this file holds the forms they take in this repository, each with its tell and its fix. It applies to every test file: unit, web, integration, meta, Playwright.
 
+## Decide which tests to keep
+
+For each permanent test, name the requirement, a credible regression and the observation that would expose it. Prefer strengthening an existing example when it already exercises the right interface. Discard temporary probes once a permanent test covers any regression they revealed.
+
+Before removing a duplicate, show that the surviving test catches the same failure under equivalent conditions. Keep distinct boundary inputs, permissions and interfaces. Preserve required security, isolation, accessibility and operational checks. For an obsolete requirement, cite the decision that retired it. Shared lines of code or a long history of passing runs cannot establish redundancy.
+
+Use the [test-quality skill](../../.claude/skills/test-quality/SKILL.md) to check a suspected gap or replacement. Record the observed failure and the outcome after the fix in the pull request. Reviewers check this evidence against the requirement, including any weakened assertions, skips or changed fixtures.
+
 ## The expected value comes from outside the code under test
 
 Tell: the test imports the formatter, scale, layout or counting helper the component uses and builds the expected string with it; a constant from `src` is the expected lifetime or cost; the test lists the folder the runner reads to predict what the runner applies; a field of the answer is copied into the expected object; the answer is sorted and compared with itself; the file the setup read is read a second time and compared with the first read. Each agrees with the code by construction.

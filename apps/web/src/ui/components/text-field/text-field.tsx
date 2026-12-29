@@ -20,7 +20,7 @@ export interface TextFieldProps extends Omit<ComponentProps<'input'>, 'className
 }
 
 /**
- * A single-line text input with its label, hint and error on shadcn's Field: the label names the
+ * A single-line text input with its label, hint and error on Field: the label names the
  * input, the error and then the hint describe it, and aria-invalid follows the error. It takes the
  * props of react-hook-form's register, ref included; with a name and no id, the input's id is
  * fieldId(name).
@@ -57,7 +57,7 @@ export function TextField({
       />
       {error !== undefined && (
         // The error summary announces a failed submit and takes focus, so the field's own error
-        // is not a second alert: role none replaces the role alert of shadcn's FieldError.
+        // is not a second alert: role none replaces the role alert of FieldError.
         <FieldError id={errorId} role="none" className="flex items-start gap-1 text-xs">
           <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
           {error}

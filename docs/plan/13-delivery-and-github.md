@@ -1,5 +1,7 @@
 # Delivery and GitHub
 
+For direct agent sessions, follow the [pull request scope rule in AGENTS.md](../../AGENTS.md#working-rules). For example, adding an order filter includes its query, screen controls, loading and empty states, tests and docs in one pull request. The task budget below applies to the handoff graphs only.
+
 This document says how NorthMES work moves from the plan to a released version. Work is shaped as GitHub issues (epics, stories and tasks) with the handoff plugin, and each task is one thin vertical slice that handoff builds test first in its own git worktree. The operating session picks the graph per run: the guided graph with human gates for the foundation, and the standard or lean graph for routine tasks once the measurable switch criteria in [docs/agents/handoff/README.md](../agents/handoff/README.md#switching-graphs) hold. handoff is the maintainer's workflow; contributors open issues with the GitHub issue forms and send pull requests. UI tasks start from a design page approved as an artifact on the NorthMES design system and committed to `docs/design/`. GitHub checks every pull request with one CI gate, CodeQL, the supply chain jobs and CodeRabbit, and release-please turns squashed pull request titles into the changelog. The document covers the handoff configuration, the issue formats, labels and Project fields, the definitions of ready and done, the design workflow, the installed agent skills, the GitHub organization and repository setup, CI and its runners, the release process, the docs site at docs.northmes.dev and the community files with their contact addresses. A later session uses it to create the issues, and coding agents use it to know what a finished task looks like. When this document and an ADR disagree, the ADR holds and this document gets fixed.
 
 ## Decisions
@@ -384,7 +386,7 @@ Page: planning/planning-38-board.dc.html (variations page first: yes)
 - Keyboard and focus frames
 
 ## Build notes needed
-shadcn components by name, tokens, keyboard and focus order, ARIA roles, names and announcements, slot ids, final English copy, WCAG 2.2 criteria by number
+NorthMES primitives and components by name, tokens, keyboard and focus order, ARIA roles, names and announcements, slot ids, final English copy, WCAG 2.2 criteria by number
 
 ## References
 docs/adr/0021-accessibility-target-wcag-2-2-aa.md, docs/adr/0030-a-planning-board-built-in-house.md; earlier pages: shell/shell-12-navigation.dc.html

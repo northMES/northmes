@@ -92,6 +92,20 @@ describe('the roles of a company and the permission catalog', () => {
       { key: 'core-plant-admin', name: 'Plant admin', moduleId: 'core', version: 1 },
       { key: 'planning-viewer', name: 'Viewer', moduleId: 'planning', version: 1 },
     ]);
+    const planner = roles.find(({ key }) => key === 'planning-planner')?.permissions;
+    expect(planner).toEqual([
+      'core.article:read',
+      'core.calendar:read',
+      'core.equipment:read',
+      'core.equipmentGroup:read',
+      'core.routing:read',
+      'planning.jobOrder:lock',
+      'planning.jobOrder:schedule',
+      'planning.productionOrder:create',
+      'planning.productionOrder:read',
+      'planning.productionOrder:release',
+      'planning.productionOrder:update',
+    ]);
     expect(roles.find(({ key }) => key === 'planning-viewer')?.permissions).toEqual([
       'core.article:read',
       'planning.productionOrder:read',
@@ -168,17 +182,32 @@ describe('the roles of a company and the permission catalog', () => {
       moduleId: 'planning',
       resources: [
         {
+          resource: 'planning.jobOrder',
+          permissions: [
+            { key: 'planning.jobOrder:breakLock', action: 'breakLock', installed: true },
+            { key: 'planning.jobOrder:lock', action: 'lock', installed: true },
+            { key: 'planning.jobOrder:schedule', action: 'schedule', installed: true },
+          ],
+        },
+        {
           resource: 'planning.productionOrder',
           permissions: [
+            { key: 'planning.productionOrder:create', action: 'create', installed: true },
             { key: 'planning.productionOrder:read', action: 'read', installed: true },
             { key: 'planning.productionOrder:release', action: 'release', installed: true },
+            { key: 'planning.productionOrder:update', action: 'update', installed: true },
           ],
+        },
+        {
+          resource: 'planning.settings',
+          permissions: [{ key: 'planning.settings:manage', action: 'manage', installed: true }],
         },
       ],
     });
     expect(modules[0]?.resources.map(({ resource }) => resource)).toEqual([
       'core.article',
       'core.articleGroup',
+      'core.calendar',
       'core.customer',
       'core.dashboardTab',
       'core.equipment',
@@ -186,6 +215,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.integration',
       'core.role',
       'core.roleAssignment',
+      'core.routing',
       'core.user',
     ]);
   });

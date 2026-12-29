@@ -4,13 +4,34 @@ import { Inject } from '@nestjs/common';
 import { Context, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { Article, type ArticleRecord, ArticleService } from '../../../../core/public-api.ts';
-import type { ProductionOrderRecord } from '../../../core/production-order.service.ts';
+import {
+  type ProductionOrderRecord,
+  ProductionOrderService,
+} from '../../../core/production-order.service.ts';
+import { OrderLateFacts } from '../types/order-late-facts.type.ts';
 import { ProductionOrder } from '../types/production-order.type.ts';
 
-/** The fields of ProductionOrder that read another module. */
+/** Batch related records for all the production orders in one request. */
 @Resolver(() => ProductionOrder)
 export class ProductionOrderFieldResolver {
-  constructor(@Inject(ArticleService) private readonly articles: ArticleService) {}
+  constructor(
+    @Inject(ArticleService) private readonly articles: ArticleService,
+    @Inject(ProductionOrderService) private readonly orders: ProductionOrderService,
+  ) {}
+
+  @ResolveField(() => OrderLateFacts, {
+    nullable: true,
+    description: 'Committed order timing at the request plant, if visible.',
+  })
+  lateFacts(
+    @Parent() order: ProductionOrderRecord & { savedFacts?: OrderLateFacts | null },
+    @Context() context: RequestContext,
+  ) {
+    if (order.savedFacts !== undefined) return order.savedFacts;
+    return loaderFor(context, 'planning.lateFacts', (ids: readonly string[]) =>
+      this.orders.lateFacts(ids),
+    ).load(order.id);
+  }
 
   /**
    * The request's core.article loader reads the articles of every order in a list with one query

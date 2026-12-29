@@ -19,6 +19,12 @@ import { findGantt, plant, renderGanttRoute } from './gantt-fixtures.tsx';
 afterEach(cleanup);
 
 describe('ganttSearch (plan 18, URL state)', () => {
+  it('#897 accepts only the pilot fixture volume on the Gantt route', () => {
+    expect(ganttSearch({ volume: 'pilot' })).toEqual({ volume: 'pilot' });
+    expect(ganttSearch({ volume: 500000 })).toEqual({});
+    expect(boardSearch({ volume: 'pilot' })).toEqual({});
+  });
+
   it('reads zoom, from, order and chain, and drops a key that does not apply', () => {
     expect(ganttSearch({ zoom: 'week', from: '2026-11-02', order: 'po-1003', chain: 1 })).toEqual({
       zoom: 16,
@@ -228,7 +234,8 @@ describe('the Gantt page (plan 18, URL state)', () => {
     );
     onTestFinished(() => window.localStorage.removeItem('northmes.planning.gantt.options'));
     for (const [zoom, band, width] of cases) {
-      renderGanttRoute({ zoom, from: '2026-11-02' });
+      // Keep the measured block inside even the narrowest buffer.
+      renderGanttRoute({ zoom, from: '2026-11-03T11:30' });
       const gantt = await findGantt();
       expect(level(), String(zoom)).toBe(band);
       if (zoom === 'abc') atDefault = blockWidth(gantt);

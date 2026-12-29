@@ -18,6 +18,7 @@ import { RadioGroup, RadioGroupItem } from '../../../../ui/primitives/radio-grou
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import {
   type MovePreview,
+  moveNowMs,
   previewOf,
   refusalMessage,
   stepLaterStart,
@@ -52,7 +53,7 @@ function overlapsOf(
   preview: MovePreview | undefined,
   equipment: string,
 ): string {
-  if (preview === undefined) return 'none';
+  if (preview === undefined || preview.refused === 'UNAVAILABLE') return 'unknown';
   const { setupStartMs, endMs } = preview.span;
   const timeZone = snapshot.plant.timeZone;
   const names = snapshot.productionOrders.flatMap((order) =>
@@ -96,8 +97,9 @@ function MoveForm({
     placement === undefined ? '' : startText(placement.setupStartMs, timeZone),
   );
   const [submits, setSubmits] = useState(0);
+  const [checkedAt, setCheckedAt] = useState(() => moveNowMs(snapshot));
   // Ends and Overlaps keep the last valid start until Start is valid again (design D3, IN9).
-  const [setupStartMs, setSetupStartMs] = useState(placement?.setupStartMs ?? snapshot.nowMs);
+  const [setupStartMs, setSetupStartMs] = useState(placement?.setupStartMs ?? checkedAt);
   const parsed = startOf(text, timeZone);
   const edit = (next: string) => {
     setText(next);
@@ -127,11 +129,18 @@ function MoveForm({
   const frozen = chosen?.conflicts.some((conflict) => conflict.kind === 'FROZEN_WINDOW') === true;
   // A start before now is refused with PAST as a drag's would be (ADR 0089): Move keeps the
   // dialog open with the refusal on the field.
-  const past = parsed !== undefined && chosen?.refused === 'PAST';
-  const showError = submits > 0 && (parsed === undefined || past);
-  const fieldError = past
-    ? `${refusalMessage(row.jobOrder.displayNumber, 'PAST')} Enter a start at or after ${formatPlantDateTime(firstMinuteFrom(snapshot.nowMs), timeZone)}.`
-    : 'Enter a date and time like 2026-11-03 11:30.';
+  const unchanged = placement?.setupStartMs === parsed && equipment === current;
+  const refusal = chosen === undefined ? 'UNAVAILABLE' : chosen.refused;
+  const startError = (nowMs: number) => {
+    if (parsed === undefined) return 'Enter a date and time like 2026-11-03 11:30.';
+    if (refusal === 'PAST' || (!unchanged && parsed < nowMs))
+      return `${refusalMessage(row.jobOrder.displayNumber, 'PAST')} Enter a start at or after ${formatPlantDateTime(firstMinuteFrom(nowMs), timeZone)}.`;
+    if (refusal === undefined) return undefined;
+    const message = refusalMessage(row.jobOrder.displayNumber, refusal);
+    return refusal === 'UNAVAILABLE' ? `${message} Try another start or machine.` : message;
+  };
+  const fieldError = startError(checkedAt);
+  const showError = submits > 0 && fieldError !== undefined;
   const stepText = formatDuration(stepMs / 1000);
   // A step moves the start one snap from the snapped start the preview shows and writes the
   // snapped start. Backwards, the forward snap of the calendar can land on the same instant again,
@@ -146,7 +155,7 @@ function MoveForm({
   const step = (direction: -1 | 1) => {
     const from = chosen?.span.setupStartMs ?? setupStartMs;
     // Later from a start before now goes to the first step at or after now, as move mode does.
-    let atMs = direction > 0 ? stepLaterStart(from, stepMs, snapshot.nowMs) : from - stepMs;
+    let atMs = direction > 0 ? stepLaterStart(from, stepMs, moveNowMs(snapshot)) : from - stepMs;
     for (let count = 0; direction < 0 && count < 500 && snappedAt(atMs) >= from; count += 1) {
       atMs -= stepMs;
     }
@@ -171,8 +180,10 @@ function MoveForm({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
+          const nowMs = moveNowMs(snapshot);
+          setCheckedAt(nowMs);
           setSubmits((count) => count + 1);
-          if (parsed !== undefined && !past) onMove(equipment, parsed);
+          if (parsed !== undefined && startError(nowMs) === undefined) onMove(equipment, parsed);
         }}
       >
         <ErrorSummary
@@ -234,7 +245,7 @@ function MoveForm({
                       </th>
                       <td id={`${rowId}-ends`} className="px-2 py-1.5 font-mono text-xs">
                         <span className="sr-only">Ends </span>
-                        {preview === undefined
+                        {preview === undefined || preview.refused === 'UNAVAILABLE'
                           ? 'unknown'
                           : formatPlantDateTime(preview.span.endMs, timeZone)}
                       </td>

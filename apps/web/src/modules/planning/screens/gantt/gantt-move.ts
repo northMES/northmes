@@ -14,7 +14,7 @@ import {
   type PlanContext,
   type Windows,
 } from '@northmes/planning-domain';
-import { orderOfRow, planContextOf } from '../../gantt-analysis.ts';
+import { moveRangeOf, orderOfRow, planContextOf } from '../../gantt-analysis.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 
@@ -23,7 +23,7 @@ import type { TimeScale } from '../../timeline/time-scale.ts';
  * now (ADR 0089, Time before now). `PAST` refuses the move itself and does not join judgeMove, so
  * Save lists a start that passed in the draft as a conflict instead.
  */
-export type GanttMoveRefusal = MoveRefusal | 'PAST';
+export type GanttMoveRefusal = MoveRefusal | 'PAST' | 'UNAVAILABLE';
 
 export interface MoveState {
   readonly jobOrderId: string;
@@ -109,22 +109,23 @@ export function refusalMessage(displayNumber: string, refused: GanttMoveRefusal)
     LOCKED: 'held by another planner',
     NOT_ALLOWED: 'the machine is not allowed for its operation',
     PAST: 'it would start before now',
+    UNAVAILABLE: 'no working time was found in the checked range',
   }[refused];
   return `Cannot move ${displayNumber}: ${why}.`;
 }
 
-const moveContexts = new WeakMap<GanttSnapshot, PlanContext>();
+const moveContexts = new WeakMap<GanttSnapshot, { toMs: number; context: PlanContext }>();
 
 /**
- * The plan context a move's cascade runs over, built once per plan with the draft applied: a new
- * draft revision is a new snapshot, so a pointer move during a drag runs the cascade only (#898).
+ * Keep the last preview's calendar for the current snapshot and week (#898). A step back
+ * without an explicit start reads the same calendar as the preview.
  */
-export function moveContextOf(applied: GanttSnapshot): PlanContext {
-  let context = moveContexts.get(applied);
-  if (context === undefined) {
-    context = planContextOf(applied, { fromMs: applied.nowMs, toMs: applied.fenceMs });
-    moveContexts.set(applied, context);
-  }
+export function moveContextOf(applied: GanttSnapshot, startMs?: number): PlanContext {
+  const cached = moveContexts.get(applied);
+  const range = moveRangeOf(applied, startMs ?? applied.nowMs);
+  if (cached && (startMs === undefined || cached.toMs === range.toMs)) return cached.context;
+  const context = planContextOf(applied, range);
+  moveContexts.set(applied, { toMs: range.toMs, context });
   return context;
 }
 
@@ -173,6 +174,11 @@ export function pointerStart(
   return startMs;
 }
 
+/** A plant plan can stay open for hours. Only a fixture has a fixed clock. */
+export function moveNowMs(snapshot: GanttSnapshot): number {
+  return snapshot.fixture === undefined ? Date.now() : snapshot.nowMs;
+}
+
 /** Whether the move holds the row at its own start on its own machine, so it moves nothing. */
 function heldInPlace(
   row: { readonly placement?: { readonly setupStartMs: number }; readonly equipment?: string },
@@ -187,7 +193,7 @@ function heldInPlace(
  * PAST conflict for a row the planner did not move.
  */
 export function staysOverdue(applied: GanttSnapshot, move: MoveState): boolean {
-  if (move.setupStartMs >= applied.nowMs) return false;
+  if (move.setupStartMs >= moveNowMs(applied)) return false;
   const row = orderOfRow(applied.productionOrders, move.jobOrderId)?.jobOrders.find(
     (each) => each.id === move.jobOrderId,
   );
@@ -209,7 +215,7 @@ export function previewOf(
   // later.
   if (
     row?.placement !== undefined &&
-    move.setupStartMs < applied.nowMs &&
+    move.setupStartMs < moveNowMs(applied) &&
     !heldInPlace(row, move)
   ) {
     const shift = move.setupStartMs - row.placement.setupStartMs;
@@ -228,7 +234,7 @@ export function previewOf(
       refused: 'PAST',
     };
   }
-  const context = moveContextOf(applied);
+  const context = moveContextOf(applied, move.setupStartMs);
   const result = cascade(
     order,
     { jobOrderId: move.jobOrderId, setupStartMs: move.setupStartMs, equipment: move.equipment },
@@ -247,7 +253,7 @@ export function previewOf(
           ghosts: new Map(),
           count: 0,
           conflicts: result.conflicts,
-          ...(result.refused !== undefined && { refused: result.refused }),
+          refused: result.refused ?? 'UNAVAILABLE',
         };
   }
   return {

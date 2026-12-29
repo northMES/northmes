@@ -35,6 +35,73 @@ function webOperations(): { file: string; source: string }[] {
 const largestPages: Record<string, unknown> = new Proxy({}, { get: () => 100 });
 
 describe('the web operations under the request limits (B4)', () => {
+  it('keeps dense job and assignment retries within the operation limit', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const requests = webOperations().filter(({ file }) =>
+      /timeline-(jobs|assignments)\.graphql\.ts$/.test(file),
+    );
+    expect(requests).toHaveLength(2);
+    for (const { file, source } of requests) {
+      const variables = file.endsWith('timeline-jobs.graphql.ts')
+        ? { jobLimit: 2000, assignmentLimit: 1, showAssignments: false }
+        : { assignmentLimit: 5000 };
+      const cost = operationCost(schema, parse(source), {
+        variables,
+        defaultListSize: graphqlLimits.defaultListSize,
+      });
+      expect(cost).toBeLessThanOrEqual(graphqlLimits.maxCost);
+    }
+  });
+  it.each([20, 100])(
+    'can read 1,250 timeline orders in pages of %i within one rate window',
+    async (first) => {
+      const schema = buildSchema(await schemaSdl());
+      const requests = webOperations().filter(({ file }) =>
+        /timeline-(rows|jobs)\.graphql\.ts$/.test(file),
+      );
+      expect(requests).toHaveLength(2);
+      const cost = requests.reduce(
+        (total, { source }) =>
+          total +
+          graphqlLimits.operationBaseCost +
+          operationCost(schema, parse(source), {
+            variables: {
+              first,
+              jobLimit: first * 5,
+              assignmentLimit: first * 15,
+              showAssignments: true,
+              showArticle: true,
+            },
+            defaultListSize: graphqlLimits.defaultListSize,
+          }),
+        0,
+      );
+      expect(cost * Math.ceil(1250 / first)).toBeLessThan(graphqlLimits.rateBudget);
+    },
+  );
+  it('charges the declared timeline bounds for aliases, variables and omitted limits', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const cost = (source: string, variables = {}) =>
+      operationCost(schema, parse(source), {
+        variables,
+        defaultListSize: graphqlLimits.defaultListSize,
+      });
+    const board = `planningBoard(from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}`;
+    expect(cost(`{a:${board} b:${board}}`)).toBe(10000);
+    const jobs = `planningGanttJobs(orderIds:["id"],first:$n){id}`;
+    expect(cost(`query($n:Int){${jobs}}`, { n: 80 })).toBe(80);
+    expect(cost(`query($n:Int){${jobs}}`)).toBe(5000);
+    expect(cost(`query($n:Int=400){${jobs}}`)).toBe(400);
+    expect(cost(`query($n:Int=400){${jobs}}`, { n: 120 })).toBe(120);
+    expect(cost('{planningGanttRows(first:1,before:"cursor"){edges{node{id}}}}')).toBe(51);
+    expect(cost('{planningGanttRows(last:50){edges{node{jobs{id}}}}}')).toBe(1 + 50 * 102);
+    const page = cost('{planningGanttRows(first:20){edges{node{id span{endAt}}}}}');
+    const batch = cost(`query($n:Int){${jobs}}`, { n: 80 });
+    expect(63 * (page + batch + 2 * graphqlLimits.operationBaseCost) + 5000).toBeLessThan(
+      graphqlLimits.rateBudget,
+    );
+  });
+
   it('B4 every web operation stays within the depth, alias and cost limits', async () => {
     const schema = buildSchema(await schemaSdl());
     const operations = webOperations();

@@ -7,6 +7,8 @@
 /** A focus target of the grid: a job order, an empty cell, a row header or a group button. */
 export interface BoardCell {
   readonly key: string;
+  /** Named closures are arrow targets but never replace a job order as the grid entry. */
+  readonly closure?: boolean;
   /** The span of a job order, which Up and Down match in time; none for an empty cell. */
   readonly fromMs?: number;
   readonly toMs?: number;
@@ -82,7 +84,7 @@ function machineLineFrom(
  * model). In a row, Left and Right go along it in time order, Home and End to its ends, and Left
  * from the first cell to the row header; Up and Down go to the adjacent machine row, past group
  * bands, to the cell that runs at the focused one's start, else to the nearest start, and Up from
- * the first machine row reaches the Not placed row; Page Up and Page Down go `page` machine rows.
+ * the first machine reaches Not placed when present. Page Up and Page Down go `page` machine rows.
  * In the row header column, Up and Down go through the row headers and the group buttons, and
  * Right returns to the row's first cell.
  */
@@ -168,12 +170,16 @@ export function boardFocusInView(
 /**
  * Where Tab enters the grid when no job order is selected (design D3, Keyboard model and DR32,
  * proposed): the job order of the first machine row with job orders that runs at now, else the one
- * nearest to now; with no job order on any machine, the Not placed row's first cell.
+ * nearest to now. Otherwise enter at the first chip or empty machine cell, or at the first
+ * group button when every group is collapsed.
  */
 export function boardEntry(lines: readonly BoardLine[], nowMs: number): string | undefined {
   const first = lines.find(
-    (line) => line.kind === 'machine' && line.cells.some((cell) => cell.fromMs !== undefined),
+    (line) =>
+      line.kind === 'machine' &&
+      line.cells.some((cell) => !cell.closure && cell.fromMs !== undefined),
   );
-  if (first !== undefined) return nearestIn(first, nowMs);
-  return lines.find((line) => line.kind === 'notPlaced')?.cells[0]?.key;
+  if (first !== undefined)
+    return nearestIn({ ...first, cells: first.cells.filter((cell) => !cell.closure) }, nowMs);
+  return lines.find((line) => line.cells.length > 0)?.cells[0]?.key ?? lines[0]?.header;
 }

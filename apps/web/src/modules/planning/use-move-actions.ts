@@ -83,6 +83,15 @@ export function useMoveActions({
     machineSteps.current = steps;
     latestSnapshot.current = snapshot;
   });
+  // When editing stops the blocks lose their cancel handlers. Release the buffer and paging
+  // here, including any pointer position waiting for its animation frame.
+  const enabled = committed !== undefined && snapshot !== undefined;
+  useLayoutEffect(() => {
+    if (enabled || !active.current) return;
+    active.current = false;
+    store.set(undefined);
+    announce('Move cancelled.');
+  }, [enabled, store]);
   // A new plan or cascade switch during a move previews it again over that plan.
   useLayoutEffect(() => {
     previewFor.current = (state) =>

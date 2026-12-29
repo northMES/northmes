@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { planningLinks } from '@northmes/planning-contracts';
-import { expect, plant, test } from '../fixtures.ts';
+import { expect, test } from '../fixtures.ts';
+import { openUnplacedOrder } from './unplaced-order.ts';
 
 // The Not placed row of the order Gantt sticks under the time header while the rows scroll up
 // beneath it. The data rows' sticky tree cells must pass under it, not over it (#911).
-
-/** The Gantt page of the seed plant with its search. */
-function ganttHref(search: Record<string, string>): string {
-  return `${planningLinks.gantt({ plant }).href}?${new URLSearchParams(search).toString()}`;
-}
 
 test.describe('the Not placed row of the order Gantt', () => {
   // With equal z-indexes and no stacking context between them, DOM order broke the tie and the
@@ -18,11 +13,8 @@ test.describe('the Not placed row of the order Gantt', () => {
     page,
     signIn,
   }) => {
-    await signIn(ganttHref({ zoom: 'week', from: '2026-11-02' }));
-    const gantt = page.getByRole('treegrid', { name: /order Gantt/ });
-    await expect(gantt).toBeVisible();
-    // The blocks come with their time chunks (ADR 0089); the grid is busy until they are in.
-    await expect(gantt).not.toHaveAttribute('aria-busy', 'true');
+    const gantt = await openUnplacedOrder(page, signIn);
+    await page.setViewportSize({ width: 1280, height: 600 });
 
     const hit = await gantt.evaluate((grid) => {
       grid.scrollTop = 200;
@@ -54,11 +46,8 @@ test.describe('the Not placed row of the order Gantt', () => {
     page,
     signIn,
   }) => {
-    await signIn(ganttHref({ zoom: 'week', from: '2026-11-02' }));
-    const gantt = page.getByRole('treegrid', { name: /order Gantt/ });
-    await expect(gantt).toBeVisible();
-    // The blocks come with their time chunks (ADR 0089); the grid is busy until they are in.
-    await expect(gantt).not.toHaveAttribute('aria-busy', 'true');
+    const gantt = await openUnplacedOrder(page, signIn);
+    await page.setViewportSize({ width: 1280, height: 600 });
 
     const focused = await gantt.evaluate((grid) => {
       const top = grid.getBoundingClientRect().top + grid.clientTop;

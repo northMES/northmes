@@ -49,6 +49,7 @@ export interface RowBefore {
   readonly equipment: string;
   readonly placement: JobOrderSpan;
   readonly plannedSetupS: number;
+  readonly times?: Pick<PlanJobOrder, 'rates' | 'plannedRunS'>;
 }
 
 /** An order of the run whose own deadline is later than the run's, so the run pulls it forward. */
@@ -81,7 +82,7 @@ export interface Run {
  * article), an order without a placed row, or an order with a fixed row (ADR 0083, working
  * default: a started, held or hard-locked order joins no run).
  */
-export type RunRefusal = 'ONE_ORDER' | 'DIFFERENT_ARTICLES' | 'UNPLACED' | 'FIXED';
+export type RunRefusal = 'ONE_ORDER' | 'DIFFERENT_ARTICLES' | 'UNPLACED' | 'FIXED' | 'NO_DEADLINE';
 
 export interface RunResult {
   readonly run?: Run;
@@ -120,7 +121,7 @@ function firstPlacedStart(order: PlanOrder): number | undefined {
 
 /** The autoplan order of orders (plan 18): deadline, priority with null last, number, id. */
 function compareAutoplan(a: PlanOrder, b: PlanOrder): number {
-  if (a.deadlineMs !== b.deadlineMs) return a.deadlineMs - b.deadlineMs;
+  if (a.deadlineMs !== b.deadlineMs) return (a.deadlineMs ?? Infinity) - (b.deadlineMs ?? Infinity);
   if (a.priority !== b.priority) {
     if (a.priority === null) return 1;
     if (b.priority === null) return -1;
@@ -154,7 +155,9 @@ function withOrders(context: PlanContext, orders: readonly PlanOrder[]): PlanCon
 function withRow(
   order: PlanOrder,
   rowId: string,
-  change: Partial<Pick<PlanJobOrder, 'equipment' | 'placement' | 'plannedSetupS'>>,
+  change: Partial<
+    Pick<PlanJobOrder, 'equipment' | 'placement' | 'plannedSetupS' | 'plannedRunS' | 'rates'>
+  >,
 ): PlanOrder {
   return {
     ...order,
@@ -256,8 +259,12 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
     if (fixed !== undefined) return refusal(ranked, 'FIXED', fixed.displayNumber);
   }
 
-  const deadlineMs = Math.min(...ranked.map((order) => order.deadlineMs));
-  const early: EarlyOrder[] = ranked
+  const dated = ranked.filter(
+    (order): order is PlanOrder & { deadlineMs: number } => order.deadlineMs !== undefined,
+  );
+  if (dated.length === 0) return refusal(ranked, 'NO_DEADLINE');
+  const deadlineMs = Math.min(...dated.map((order) => order.deadlineMs));
+  const early: EarlyOrder[] = dated
     .filter((order) => order.deadlineMs > deadlineMs)
     .map((order) => ({
       orderId: order.id,
@@ -306,14 +313,14 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
         if (saves && after?.placement !== undefined && after.equipment !== undefined) {
           const equipment = after.equipment;
           // The retool goes, the fixed time stays (ADR 0083 rule 4, PO-84).
-          const retoolS = Math.min(current.plannedSetupS, current.rates.retoolSeconds);
-          const fixedS = current.plannedSetupS - retoolS;
-          const stripped = withRow(order, current.id, { plannedSetupS: fixedS });
+          const times = current.machineTimes?.get(equipment) ?? current;
+          const retoolS = Math.min(times.plannedSetupS, times.rates.retoolSeconds);
+          const fixedS = times.plannedSetupS - retoolS;
           const result = cascade(
-            stripped,
+            order,
             { jobOrderId: current.id, setupStartMs: after.placement.endMs, equipment },
-            withOrders(ctx, [stripped]),
-            { cascade: true },
+            withOrders(ctx, [order]),
+            { cascade: true, runSetupS: fixedS },
           );
           if (result.refused !== undefined || result.moves.length === 0) {
             if (result.stop !== undefined) stops.push(result.stop);
@@ -390,6 +397,7 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
         equipment: row.equipment,
         placement: row.placement,
         plannedSetupS: row.plannedSetupS,
+        ...(row.machineTimes && { times: { rates: row.rates, plannedRunS: row.plannedRunS } }),
       },
     ];
   });
@@ -441,8 +449,10 @@ export function splitRun(run: Run, orders: readonly PlanOrder[]): SplitResult {
       to: before.placement,
       reason: 'moved',
       ...(row.plannedSetupS !== before.plannedSetupS && { setupS: before.plannedSetupS }),
+      ...(before.times && { runS: before.times.plannedRunS }),
     });
     working[index] = withRow(order, row.id, {
+      ...before.times,
       equipment: before.equipment,
       placement: before.placement,
       plannedSetupS: before.plannedSetupS,

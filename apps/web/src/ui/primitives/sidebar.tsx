@@ -1,12 +1,11 @@
 'use client';
 
-import { mergeProps } from '@base-ui/react/merge-props';
-import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import { PanelLeftIcon } from 'lucide-react';
 import * as React from 'react';
 import { useIsMobile } from '#ui/lib/use-mobile.ts';
+import { mergeProps, type UseRenderComponentProps, useRender } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
 import { Input } from '#ui/primitives/input.tsx';
 import { Separator } from '#ui/primitives/separator.tsx';
@@ -358,7 +357,7 @@ function SidebarGroupLabel({
   className,
   render,
   ...props
-}: useRender.ComponentProps<'div'> & React.ComponentProps<'div'>) {
+}: UseRenderComponentProps<'div'> & React.ComponentProps<'div'>) {
   return useRender({
     defaultTagName: 'div',
     props: mergeProps<'div'>(
@@ -382,7 +381,7 @@ function SidebarGroupAction({
   className,
   render,
   ...props
-}: useRender.ComponentProps<'button'> & React.ComponentProps<'button'>) {
+}: UseRenderComponentProps<'button'> & React.ComponentProps<'button'>) {
   return useRender({
     defaultTagName: 'button',
     props: mergeProps<'button'>(
@@ -435,8 +434,8 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<'li'>) {
   );
 }
 
-// NorthMES edit: the D1 focus ring of app.css in place of shadcn's ring, and the current entry in
-// --sidebar-primary (D2 build notes, Tokens).
+// The button takes the D1 focus ring from app.css and has no ring class of its own; the current
+// entry is in --sidebar-primary (D2 build notes, Tokens).
 const sidebarMenuButtonVariants = cva(
   'peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-primary data-active:font-medium data-active:text-sidebar-primary-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate',
   {
@@ -467,7 +466,7 @@ function SidebarMenuButton({
   tooltip,
   className,
   ...props
-}: useRender.ComponentProps<'button'> &
+}: UseRenderComponentProps<'button'> &
   React.ComponentProps<'button'> & {
     isActive?: boolean;
     tooltip?: string | React.ComponentProps<typeof TooltipContent>;
@@ -518,7 +517,7 @@ function SidebarMenuAction({
   render,
   showOnHover = false,
   ...props
-}: useRender.ComponentProps<'button'> &
+}: UseRenderComponentProps<'button'> &
   React.ComponentProps<'button'> & {
     showOnHover?: boolean;
   }) {
@@ -617,15 +616,15 @@ function SidebarMenuSubItem({ className, ...props }: React.ComponentProps<'li'>)
   );
 }
 
-// NorthMES edit: the D1 focus ring of app.css in place of shadcn's ring, and the current entry in
-// --sidebar-primary, as on SidebarMenuButton (D2 build notes, Tokens; KE17, KE18).
+// The button takes the D1 focus ring from app.css and has no ring class of its own; the current
+// entry is in --sidebar-primary, as on SidebarMenuButton (D2 build notes, Tokens; KE17, KE18).
 function SidebarMenuSubButton({
   render,
   size = 'md',
   isActive = false,
   className,
   ...props
-}: useRender.ComponentProps<'a'> &
+}: UseRenderComponentProps<'a'> &
   React.ComponentProps<'a'> & {
     size?: 'sm' | 'md';
     isActive?: boolean;

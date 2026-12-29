@@ -2,5 +2,20 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 // The contracts of the planning module (ADR 0012, ADR 0062): plain data that manifests, validators,
 // plugins and the module screens in apps/web read without Nest or React.
+
+export { createProductionOrder } from './create-production-order.ts';
+export {
+  breakSoftLock,
+  commitScheduleChanges,
+  draftChanged,
+  draftMoves,
+  jobScheduled,
+  lockChanged,
+  lockRenewed,
+  replaceDraft,
+} from './draft.ts';
 export { planningLinks } from './links.ts';
+export { planRevised } from './plan-events.ts';
 export { releaseProductionOrder } from './release-production-order.ts';
+export { setProductionOrderDeadline } from './set-production-order-deadline.ts';
+export { planningSettings, resolvePlanningSettings, saveSettings } from './settings.ts';

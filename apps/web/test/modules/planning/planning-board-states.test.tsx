@@ -20,6 +20,7 @@ describe('the planning board page states (design D3, DR17 to DR22)', () => {
     expect(board.getAttribute('aria-busy')).toBe('true');
     expect(within(board).queryAllByRole('gridcell')).toHaveLength(0);
     expect(board.querySelectorAll('[data-skeleton]').length).toBeGreaterThan(0);
+    expect(board.textContent).not.toContain('Not placed');
     // The busy grid itself holds the Tab stop until its rows arrive (D3, DR17 and DR25).
     expect(board.getAttribute('tabindex')).toBe('0');
   });

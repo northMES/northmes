@@ -3,10 +3,8 @@
 // The pre-open check of a pull request (#976): `pnpm agent:pr-check <title> <body file> [<base>]`
 // runs the rules of PR / pr title, linked issue, pr security, pr docs and pr tests and of Risk /
 // risk gate on the local branch, through the functions the CI scripts export, so a session fixes
-// a missing section, a Validation impact the gate cannot read or a lost Tier line before the pull
-// request opens, instead of earning a high tier it could have avoided. It exits 1 for each of those
-// and for a check that would fail, and 0 for a tier the change earns, a risk path or a security
-// impact.
+// a missing section, an unknown Validation impact or a lost Tier line before the pull request
+// opens. These fail the local check but never select the reviewer (ADR 0095).
 //
 // Where the local answer can differ from CI's: the changes are the branch's diff from the base
 // (`<base>...HEAD`, origin/main unless named), where CI diffs the merge commit from its first
@@ -29,8 +27,7 @@ import { agent, assessRisk } from '../ci/risk-gate.mjs';
 
 export const riskPathsFile = '.github/risk-paths';
 
-// The validation impacts ADR 0051 rule 18 names. A first line that names only these earns its
-// tier; any other first line is one the gate cannot read.
+// The validation impacts ADR 0051 rule 18 names.
 const impacts = new Set([
   'none',
   'ui only',
@@ -40,26 +37,12 @@ const impacts = new Set([
   'data migration',
 ]);
 
-/** The values the Validation impact section's first line names, as the gate reads them. */
+/** The values the Validation impact section's first line names. */
 function impactValues(body) {
   const text = section(body, 'Validation impact')?.split(/\r?\n/)[0]?.trim() ?? '';
   return (text.split(/[:(]/)[0] ?? '')
     .split(',')
     .map((value) => value.replace(/^[-*_\s]+|[.*_`\s]+$/g, '').toLowerCase());
-}
-
-/**
- * The reasons of the gate that the body earns by its own mistake, which the session fixes before
- * the pull request opens: a missing Validation impact section, a first line the gate cannot read,
- * and a Blast radius section without a Tier line.
- */
-function avoidable(reason, body) {
-  if (reason === 'has no Validation impact section') return true;
-  if (reason === 'declares no tier in a Blast radius section') return true;
-  if (reason.startsWith('has the validation impact ')) {
-    return !impactValues(body).every((value) => impacts.has(value));
-  }
-  return false;
 }
 
 /**
@@ -69,8 +52,7 @@ function avoidable(reason, body) {
  *   the title, the body, the changes as parseNameStatus returns them, and the texts of
  *   .github/risk-paths and .github/docs-paths
  * @returns {{ problems: { check: string, message: string }[], tier: 'low' | 'high', reasons: string[] }}
- *   the problems to fix before the pull request opens, the avoidable reasons of the gate among them,
- *   and the tier with every reason
+ *   the problems to fix before the pull request opens and the tier with every reason
  */
 export function checkPullRequest({ title, body, changes, riskPaths, docsPaths }) {
   const pull = { title, body, author: 'northmes-agent', headRef: 'a-branch', fromFork: false };
@@ -84,22 +66,29 @@ export function checkPullRequest({ title, body, changes, riskPaths, docsPaths })
   const problems = results
     .filter(([, result]) => !result.ok)
     .map(([check, result]) => ({ check, message: result.message }));
+  if (!impactValues(body).every((value) => impacts.has(value))) {
+    problems.push({
+      check: 'pr body',
+      message: section(body, 'Validation impact')
+        ? 'Start Validation impact with none, UI only, records, security, calculation or data migration (ADR 0051 rule 18).'
+        : 'The pull request has no Validation impact section.',
+    });
+  }
+  if (!/^tier:\s*[*_`]*(low|high)[*_`]*\s*$/im.test(section(body, 'Blast radius') ?? '')) {
+    problems.push({
+      check: 'pr body',
+      message: 'Include a Tier: low or Tier: high line in the Blast radius section.',
+    });
+  }
   const { tier, reasons } = assessRisk({
     riskPaths,
     files: changedPaths(changes),
     changedFiles: changes.length,
-    body,
-    title,
+    listedCount: changes.length, // A rename has two paths but only one file entry.
     authorId: agent,
     reviews: [],
     headSha: '',
   });
-  for (const reason of reasons.filter((reason) => avoidable(reason, body))) {
-    problems.push({
-      check: 'risk gate',
-      message: `The pull request ${reason}, which makes it high for a reason the body can avoid: give it a Validation impact section whose first line names none, UI only, records, security, calculation or data migration (ADR 0051 rule 18), and a Blast radius section that ends in a Tier line (ADR 0086).`,
-    });
-  }
   return { problems, tier, reasons };
 }
 

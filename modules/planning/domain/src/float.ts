@@ -61,7 +61,7 @@ export interface FloatResult {
   readonly rows: Readonly<Record<string, RowFloat>>;
   readonly late: boolean;
   /** Elapsed seconds from the planned end to the deadline, negative when late (plan 18, Slack). */
-  readonly slackElapsedS: number;
+  readonly slackElapsedS: number | undefined;
   readonly plannedStartMs?: number;
   readonly plannedEndMs?: number;
   /** When late, the working time on the last row's machine that the order is late by. */
@@ -89,11 +89,11 @@ function runStartFor(row: PlanJobOrder, setupStartMs: number, windows: Windows):
   return addWork(windows, setupStartMs, row.plannedSetupS)?.endMs ?? setupStartMs;
 }
 
-/** The row of the last operation that ends last: where the order's planned end and its chain start. */
+/** The last job to finish. An incomplete order has no planned end or critical chain. */
 export function lastRowOf(order: PlanOrder): PlanJobOrder | undefined {
   let last: PlanJobOrder | undefined;
   for (const row of order.jobOrders) {
-    if (row.placement === undefined) continue;
+    if (row.placement === undefined) return undefined;
     if (last?.placement === undefined || row.placement.endMs > last.placement.endMs) last = row;
   }
   return last;
@@ -211,9 +211,18 @@ export function floatOf(order: PlanOrder, context: PlanContext): FloatResult {
     placed.length === 0
       ? undefined
       : Math.min(...placed.map((row) => row.placement?.setupStartMs ?? 0));
-  const plannedEndMs =
-    placed.length === 0 ? undefined : Math.max(...placed.map((row) => row.placement?.endMs ?? 0));
-  const slackElapsedS = plannedEndMs === undefined ? 0 : (order.deadlineMs - plannedEndMs) / 1000;
+  const lastRow = lastRowOf(order);
+  const plannedEndMs = lastRow?.placement?.endMs;
+  if (order.deadlineMs === undefined || plannedEndMs === undefined) {
+    return {
+      rows,
+      late: false,
+      slackElapsedS: undefined,
+      ...(plannedStartMs !== undefined && { plannedStartMs }),
+      ...(plannedEndMs !== undefined && { plannedEndMs }),
+    };
+  }
+  const slackElapsedS = (order.deadlineMs - plannedEndMs) / 1000;
   const late = slackElapsedS < 0;
 
   // The latest ends go backward through the operations once, from the successors' latest starts.
@@ -328,7 +337,6 @@ export function floatOf(order: PlanOrder, context: PlanContext): FloatResult {
     }
   }
 
-  const lastRow = lastRowOf(order);
   const lateByWorking =
     late && lastRow?.equipment !== undefined && plannedEndMs !== undefined
       ? {

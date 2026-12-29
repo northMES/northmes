@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { useQuery } from '@apollo/client/react';
+import { unitOf } from '@northmes/contracts';
+import { planningLinks } from '@northmes/planning-contracts';
+import { useShell } from '@northmes/web-sdk';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
+import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { formatQuantity } from '../../../../ui/lib/quantity.ts';
+import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
+import { orderPageSearch } from '../../order-page-search.ts';
+import { onlyArticleDenied } from '../../order-read-error.ts';
+import { savedPlanLabel } from '../../saved-plan-label.ts';
+import { PlantOrderDetails, type PlantOrderDetailsQuery } from './plant-order.graphql.ts';
+
+type Job = PlantOrderDetailsQuery['planningJobOrders']['edges'][number]['node'];
+const units = {
+  SECOND: 's',
+  MINUTE: 'min',
+  PIECES_PER_HOUR: 'pcs/h',
+  PIECES_PER_MINUTE: 'pcs/min',
+};
+const columns = (unit: string): readonly DataTableColumn<Job>[] => [
+  { id: 'number', header: 'Job', cell: (job) => job.displayNumber },
+  { id: 'name', header: 'Operation', cell: (job) => job.name },
+  { id: 'operation', header: 'Operation status', cell: (job) => job.operationStatus },
+  { id: 'status', header: 'Job status', cell: (job) => job.status },
+  {
+    id: 'quantity',
+    header: 'Quantity',
+    numeric: true,
+    cell: (job) => formatQuantity(job.quantity) + unit,
+  },
+  {
+    id: 'rate',
+    header: 'Cycle at release',
+    cell: ({ cycleTimeEntry: entry }) => `${entry.value} ${units[entry.unit]}`,
+  },
+  {
+    id: 'placement',
+    header: 'Placement',
+    cell: (job) => (job.equipmentId ? 'Placed' : 'Not placed'),
+  },
+];
+
+export function PlantOrder({ id }: { readonly id: string }) {
+  const { plant } = useShell();
+  const { page = 1, after, before } = orderPageSearch(useSearch({ strict: false }));
+  const navigate = useNavigate();
+  const { data, error, refetch } = useQuery(PlantOrderDetails, {
+    variables: { id, after: after ?? null, before: before ?? null },
+    fetchPolicy: 'no-cache',
+    errorPolicy: 'all',
+  });
+  const order = data?.planningProductionOrder;
+  const unit = order?.stockUnit ? ` ${unitOf(order.stockUnit).symbol}` : '';
+  const delay = order?.lateFacts?.delayS;
+  const jobs = data?.planningJobOrders;
+  const rule = data?.planningDeadlineRule;
+  const inherited = rule
+    ? `${rule.value === 'startOfDay' ? 'Start of day, 00:00' : 'End of shift'} (${rule.source})`
+    : 'Deadline rule unavailable';
+  const back = (
+    <Link
+      to={planningLinks.release({ plant }).href}
+      className={buttonVariants({ variant: 'outline' })}
+    >
+      Back to Release orders
+    </Link>
+  );
+  let state: PageState = { status: 'ready' };
+  if (error && (!order || !jobs || !onlyArticleDenied(error)))
+    state = { status: 'error', title: 'Could not load the order', error, onRetry: () => refetch() };
+  else if (!data) state = { status: 'loading' };
+  else if (!order)
+    state = {
+      status: 'empty',
+      description: 'This order does not exist or you cannot see it.',
+      action: back,
+    };
+  const next = jobs?.pageInfo.endCursor;
+  const previous = jobs?.pageInfo.startCursor;
+  return (
+    <PageFrame
+      title={order ? `Order ${order.number}` : 'Order'}
+      state={state}
+      actions={order ? back : undefined}
+    >
+      {state.status === 'ready' && order && jobs && (
+        <div className="grid gap-6">
+          <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <dt className="text-muted-foreground">Article</dt>
+              <dd>
+                {order.article
+                  ? `${order.article.code}, ${order.article.name}`
+                  : 'Article not available to you'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Quantity</dt>
+              <dd>
+                {formatQuantity(order.quantity)}
+                {unit}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Deadline</dt>
+              <dd>
+                {order.deadlineDate
+                  ? `${order.deadlineDate} ${order.deadlineTime ?? inherited}`
+                  : 'No deadline'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Status</dt>
+              <dd>{order.status === 'released' ? 'Released' : 'Planned'}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Saved plan</dt>
+              <dd>{savedPlanLabel(delay)}</dd>
+            </div>
+          </dl>
+          {order.routingSnapshotStatus === 'pending' ? (
+            <p>Release this order to create its jobs.</p>
+          ) : order.routingSnapshotStatus === 'missing' ? (
+            <p>No saved operations. Check the original order records.</p>
+          ) : (
+            <>
+              <DataTable
+                label="Released jobs"
+                columns={columns(unit)}
+                rows={jobs.edges.map((edge) => edge.node)}
+                getRowId={(job) => job.id}
+              />
+              {(page > 1 || jobs.pageInfo.hasNextPage) && (
+                <div className="flex items-center gap-3">
+                  <Button
+                    variant="outline"
+                    disabled={page === 1}
+                    onClick={() =>
+                      void navigate({
+                        to: '.',
+                        search: {
+                          source: 'plant',
+                          ...(page > 2 &&
+                            previous &&
+                            jobs.pageInfo.hasPreviousPage && { page: page - 1, before: previous }),
+                        },
+                      })
+                    }
+                  >
+                    {page > 2 && (!previous || !jobs.pageInfo.hasPreviousPage)
+                      ? 'First jobs'
+                      : 'Previous jobs'}
+                  </Button>
+                  <span>Page {page}</span>
+                  <Button
+                    variant="outline"
+                    disabled={!jobs.pageInfo.hasNextPage || !next}
+                    onClick={() => {
+                      if (next)
+                        void navigate({
+                          to: '.',
+                          search: { source: 'plant', page: page + 1, after: next },
+                        });
+                    }}
+                  >
+                    Next jobs
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </PageFrame>
+  );
+}

@@ -81,7 +81,7 @@ describe('the board fields a plant shows (plan 07, Board settings; #762)', () =>
     ]);
   });
 
-  it('#762 puts the first block field beside the job number, the others on the second line and module fields at the trailing edge', () => {
+  it('#762 puts the first block field beside the job number, the others after it and module fields at the trailing edge', () => {
     const lines = blockLines(
       ['article', 'quantity', 'end', 'slot:connector.erpChange'],
       rowOf('jo-1001-10'),
@@ -92,6 +92,17 @@ describe('the board fields a plant shows (plan 07, Board settings; #762)', () =>
     expect(lines.second).toBe('600 pcs, ends Wed 4 Nov 08:00');
     expect(lines.trailing.map((field) => field.text)).toEqual(['ERP change']);
     expect(lines.extraNames).toEqual(['pending ERP change, quantity 600 to 640 pcs']);
+  });
+
+  it('names configured operation, durations and status only where the cell lacks them', () => {
+    const fields = ['operation', 'setupAndRun', 'status', 'quantity'];
+    const job = rowOf('jo-1001-10');
+    expect(blockLines(fields, job, snapshot, machineName, 'board').extraNames).toEqual([
+      'operation 10, Turn',
+      expect.stringMatching(/^setup and run .+, .+/),
+      'status Planned',
+    ]);
+    expect(blockLines(fields, job, snapshot, machineName).extraNames).toEqual([]);
   });
 
   it('#762 names an ERP field on a block by its key, as the article and quantity need no extra words', () => {

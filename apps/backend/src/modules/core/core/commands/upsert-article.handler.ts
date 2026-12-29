@@ -12,7 +12,7 @@ import { forbidden } from '../access/request-scope.ts';
 import { type ArticleRecord, selectArticles } from '../article-record.ts';
 import { requireActiveGroup } from './article-group-target.ts';
 import { type PlantsPlan, planPlants, writePlants } from './article-plants.ts';
-import { refuseArchived } from './article-target.ts';
+import { checkStockUnitChange, refuseArchived } from './article-target.ts';
 import { requestCompany } from './company-scope.ts';
 import type { CoreContext } from './context.ts';
 import { createArticleHandler } from './create-article.handler.ts';
@@ -143,6 +143,7 @@ export const upsertArticleHandler = {
     }
     if (Object.keys(changes).length > 0) {
       await lockAt(context, found, input.expectedVersion ?? found.version);
+      if (changes.stock_unit !== undefined) await checkStockUnitChange(tx, found.id);
       // The version trigger of core.article bumps version with the update, which also moves the
       // edit scope of the article's assignments along through their foreign key.
       await tx.updateTable('core.article').set(changes).where('id', '=', found.id).execute();

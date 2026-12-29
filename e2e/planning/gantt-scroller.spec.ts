@@ -3,6 +3,7 @@
 import { planningLinks } from '@northmes/planning-contracts';
 import type { Locator } from '@playwright/test';
 import { expect, plant, test } from '../fixtures.ts';
+import { openUnplacedOrder } from './unplaced-order.ts';
 
 // The time scroller of the order Gantt: a sideways overscroll at an edge never navigates the
 // browser history (#685), and the axis is endless (ADR 0089, #891): the time area is a buffer of
@@ -23,6 +24,24 @@ async function toRightEdge(grid: Locator, times: number): Promise<void> {
     });
   }
 }
+
+test('#897 a time cell keeps keyboard focus when its block enters the buffer', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(ganttHref({ zoom: '240', from: '2026-11-02T08:00' }));
+  const grid = page.getByRole('treegrid', { name: /order Gantt/ });
+  const row = grid.locator('[data-row-id="jo-1001-10"]');
+  await row.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(row.locator('[role="gridcell"][data-cell-focus]')).toBeFocused();
+  const block = row.locator('[data-block]');
+  for (let i = 0; i < 15 && (await block.count()) === 0; i++) await toRightEdge(grid, 1);
+  await expect(block).toBeAttached();
+  await expect(row.locator(':focus')).toHaveCount(1);
+  await checkA11y('Gantt time cell after its block returns');
+});
 
 /**
  * Scrolls the grid by a fifth of its width a number of times in one direction. Before each step it
@@ -272,7 +291,6 @@ test.describe('the time scroller of the order Gantt', () => {
         nameEnd: rect('[aria-rowindex="1"] [role="columnheader"]').right,
         deadline: rect('[aria-rowindex="1"] [data-tree-pane] [role="columnheader"]:nth-child(2)')
           .left,
-        notPlaced: rect('[aria-rowindex="2"] > [role="rowheader"]').left,
         order: rect('[data-row-kind="order"] [role="rowheader"]').left,
         jobOrder: rect('[data-row-kind="jobOrder"] [role="rowheader"]').left,
         orderDeadline: rect('[data-row-kind="order"] [data-tree-pane] [role="gridcell"]').left,
@@ -281,7 +299,6 @@ test.describe('the time scroller of the order Gantt', () => {
     // The position passed a row as wide as the grid, where the bug showed.
     expect(edges.scrolled).toBeGreaterThan(edges.client);
     expect(edges.header).toBeCloseTo(edges.grid, 0);
-    expect(edges.notPlaced).toBeCloseTo(edges.grid, 0);
     expect(edges.order).toBeCloseTo(edges.grid, 0);
     expect(edges.jobOrder).toBeCloseTo(edges.grid, 0);
     // The tree pane holds every shown column, so the Deadline column stays beside Name.
@@ -296,12 +313,8 @@ test.describe('the time scroller of the order Gantt', () => {
     page,
     signIn,
   }) => {
+    const gantt = await openUnplacedOrder(page, signIn);
     await page.setViewportSize({ width: 400, height: 800 });
-    await signIn(ganttHref({ zoom: 'week', from: '2026-11-02' }));
-    const gantt = page.getByRole('treegrid', { name: /order Gantt/ });
-    await expect(gantt).toBeVisible();
-    // The blocks come with their time chunks (ADR 0089); the grid is busy until they are in.
-    await expect(gantt).not.toHaveAttribute('aria-busy', 'true');
 
     const hit = await gantt.evaluate((grid) => {
       const name = grid.querySelector('[aria-rowindex="1"] [role="columnheader"]') as HTMLElement;

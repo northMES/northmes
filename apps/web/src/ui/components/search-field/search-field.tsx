@@ -30,7 +30,7 @@ export interface SearchFieldProps {
 }
 
 /**
- * The search input of a list toolbar (design ui-222, keyboard model) on shadcn's InputGroup:
+ * The search input of a list toolbar (design ui-222, keyboard model) on the InputGroup primitive:
  * typing searches after a pause, Escape or Clear search empties it at once, and focus stays in the
  * field throughout.
  */

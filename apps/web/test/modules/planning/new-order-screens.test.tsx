@@ -8,6 +8,7 @@ import {
   createEnteredOrdersStore,
   type EnteredOrdersStore,
 } from '../../../src/modules/planning/entered-orders-store.ts';
+import { createPlanningRulesStore } from '../../../src/modules/planning/planning-rules-store.ts';
 import { plant, renderPlanningAt } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
@@ -26,8 +27,16 @@ function choice(name: string | RegExp): HTMLSelectElement {
 }
 
 describe('New production order (#768, NO1 to NO9)', () => {
-  it('NO3 New production order on the list opens the form, and Create order adds N-1007 to the plan', async () => {
-    const { router, entered } = renderAt(planningLinks.orders({ plant }).href);
+  it('NO3 ADR0096 creates N-1007 with the default deadline when neither company nor plant has planning rules', async () => {
+    const entered = createEnteredOrdersStore();
+    const rules = createPlanningRulesStore({ company: {}, plants: {} });
+    const router = renderPlanningAt(
+      planningLinks.orders({ plant }).href,
+      undefined,
+      undefined,
+      rules,
+      entered,
+    );
     await userEvent.click(await screen.findByRole('link', { name: 'New production order' }));
     expect(
       await screen.findByRole('heading', { level: 1, name: 'New production order' }),
@@ -43,6 +52,9 @@ describe('New production order (#768, NO1 to NO9)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create order' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Order N-1007' })).toBeTruthy();
+    expect(
+      await screen.findByText('Gear blank 32, 400 pcs, deadline Fri 27 Nov 00:00'),
+    ).toBeTruthy();
     expect(router.state.location.pathname).toBe(
       planningLinks.orders.order({ plant, orderId: 'po-N-1007' }).href,
     );

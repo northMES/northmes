@@ -1,0 +1,663 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import type { ApolloClient } from '@apollo/client';
+import { calendarWeeks } from '@northmes/core-contracts';
+import {
+  type CalendarVersion,
+  deadlineMs,
+  resolveLocalDateTime,
+  runSecondsFor,
+  setupSeconds,
+  shiftsOn,
+} from '@northmes/planning-domain';
+import { Temporal } from 'temporal-polyfill';
+import { analyzeGantt, placementWithSegments } from './gantt-analysis.ts';
+import {
+  type GanttDataSource,
+  type GanttFrame,
+  type GanttJobOrder,
+  type GanttOperation,
+  type GanttOrder,
+  ganttMaxOrders,
+  ganttPageSize,
+} from './gantt-data.ts';
+import { isPlanningRefusal, PlanningRefusal } from './planning-preview.ts';
+import { openWindows, workingCalendarOf } from './timeline/availability-shading.ts';
+import { TimelineAssignments } from './timeline-assignments.graphql.ts';
+import { TimelineChunk } from './timeline-chunk.graphql.ts';
+import type { TimelineFrameQuery } from './timeline-frame.graphql.ts';
+import { TimelineJobs, type TimelineJobsQuery } from './timeline-jobs.graphql.ts';
+import { TimelineMachines, type TimelineMachinesQuery } from './timeline-machines.graphql.ts';
+import { TimelineRows, type TimelineRowsQuery } from './timeline-rows.graphql.ts';
+
+type Row = TimelineRowsQuery['planningGanttRows']['edges'][number]['node'];
+type Assignment = NonNullable<TimelineJobsQuery['planningGanttAssignments']>[number];
+type Job = Omit<TimelineJobsQuery['planningGanttJobs'][number], '__typename'> & {
+  assignments?: readonly Assignment[];
+};
+type Machine = TimelineMachinesQuery['coreEquipmentList']['edges'][number]['node'];
+type Calendar = TimelineFrameQuery['coreCalendars'][number];
+
+function versionsOf(calendar: Calendar): CalendarVersion[] {
+  return calendar.versions.map(({ cycleAnchor, effectiveFrom, weeksJson, weekRule }) => {
+    const weeks = calendarWeeks.parse(JSON.parse(weeksJson));
+    if (weekRule === 'anchored') return { cycleAnchor, effectiveFrom, weeks };
+    if (weekRule === 'isoParity' && weeks.length === 2 && weeks[0] && weeks[1])
+      return { cycleAnchor, effectiveFrom, weekRule, weeks: [weeks[0], weeks[1]] };
+    throw new Error('Invalid calendar rotation.');
+  });
+}
+
+export async function machinesAt(client: ApolloClient) {
+  const machines = new Map<string, Machine>();
+  const seen = new Set<string>();
+  let after: string | undefined;
+  do {
+    const { data } = await client.query({
+      query: TimelineMachines,
+      context: { queryDeduplication: false },
+      variables: { after },
+      fetchPolicy: 'no-cache',
+    });
+    if (!data) throw new Error('Missing machines.');
+    const { edges, pageInfo } = data.coreEquipmentList;
+    for (const { node } of edges) machines.set(node.id, node);
+    if (!pageInfo.hasNextPage) break;
+    if (!pageInfo.endCursor || seen.has(pageInfo.endCursor))
+      throw new Error('Missing machine cursor.');
+    seen.add(pageInfo.endCursor);
+    after = pageInfo.endCursor;
+  } while (after);
+  return machines;
+}
+
+function frameOf(
+  slug: string,
+  data: TimelineFrameQuery,
+  machines: Map<string, Machine>,
+): GanttFrame {
+  const base = data.coreCalendars.find((c) => c.isDefault);
+  if (!base) throw new Error('Confirm plant working hours.');
+  const { timeZone, productionDayStart } = base;
+  const calendars = new Map(
+    data.coreCalendars.map((c) => [c.id, { name: c.name, versions: versionsOf(c) }]),
+  );
+  const machineVersions = new Map<string, CalendarVersion[]>();
+  const groups = new Map<string, NonNullable<Machine['group']>>();
+  const equipment = Array.from(machines.values(), (machine): GanttFrame['equipment'][number] => {
+    const calendar = calendars.get(machine.calendarId ?? base.id);
+    if (!calendar || !machine.group) throw new Error('Missing machine calendar or group.');
+    if (machine.calendarId && machine.calendarId !== base.id)
+      machineVersions.set(machine.code, calendar.versions);
+    groups.set(machine.group.id, machine.group);
+    const unavailableReason = machine.archivedAt
+      ? 'archived'
+      : !machine.isPlannable
+        ? 'not plannable'
+        : undefined;
+    return {
+      id: machine.id,
+      code: machine.code,
+      name: unavailableReason ? `${machine.name} (${unavailableReason})` : machine.name,
+      group: machine.group.code,
+      isPlannable: !unavailableReason,
+      ...(unavailableReason && { unavailableReason }),
+      calendar: calendar.name,
+    };
+  });
+  const { deadlineRule, leadTimeBasis, retoolOverlapsLeadTime, frozenHours } =
+    data.planningTimelineSettings;
+  if (
+    (deadlineRule !== 'startOfDay' && deadlineRule !== 'endOfShift') ||
+    (leadTimeBasis !== 'working' && leadTimeBasis !== 'elapsed')
+  )
+    throw new Error('Unknown timeline rule.');
+  const nowMs = Date.now();
+  return {
+    plant: { slug, timeZone, productionDayStart },
+    nowMs,
+    fenceMs: nowMs + (frozenHours ?? 0) * 3600000,
+    settings: {
+      deadlineRule,
+      leadTimeBasis,
+      retoolOverlapsLeadTime,
+      frozenHours: frozenHours ?? 0,
+      shiftEndForDeadline: '',
+    },
+    calendar: { name: base.name, versions: versionsOf(base), machineVersions },
+    equipment,
+    equipmentGroups: [...groups.values()],
+  };
+}
+
+function deadline(order: Row['order'], frame: GanttFrame) {
+  const { deadlineDate, deadlineTime } = order;
+  if (!deadlineDate) return {};
+  const { timeZone } = frame.plant;
+  if (deadlineTime || frame.settings.deadlineRule === 'startOfDay')
+    return {
+      deadlineDate,
+      ...(deadlineTime != null && { deadlineTime }),
+      deadlineMs: deadlineMs({ deadlineDate, deadlineTime }, frame.settings, timeZone),
+    };
+  const date = Temporal.PlainDate.from(deadlineDate);
+  const ends = shiftsOn(workingCalendarOf(frame.calendar, timeZone), date).map((shift) => {
+    const end = shift.end <= shift.start ? date.add({ days: 1 }) : date;
+    return resolveLocalDateTime(timeZone, `${end.toString()}T${shift.end}`);
+  });
+  return { deadlineDate, ...(ends.length && { deadlineMs: Math.max(...ends) }) };
+}
+
+function seconds(entry: Job['fixedTimeEntry']) {
+  return entry ? entry.value * { SECOND: 1, MINUTE: 60, HOUR: 3600 }[entry.unit] : 0;
+}
+
+export function releasedJob(
+  job: Job,
+  settings: TimelineFrameQuery['planningTimelineSettings'],
+  machines: Map<string, Machine>,
+) {
+  const { operation } = job;
+  if (!operation) throw new Error('Missing released operation.');
+  const factor =
+    settings.planningFactorSource === 'factor'
+      ? settings.planningFactor
+      : settings.planningFactorSource === 'oeeTarget'
+        ? (operation.oeeTargetRatio ?? 1)
+        : 1;
+  if (!factor) throw new Error('Missing planning factor.');
+  const rates = {
+    cycleSeconds: job.cycleTime,
+    cycleTimeEntry: job.cycleTimeEntry,
+    piecesPerCycle: Number(operation.piecesPerCycle),
+    cyclesPerPiece: Number(operation.cyclesPerPiece),
+    planningFactor: factor,
+    fixedSeconds: seconds(job.fixedTimeEntry),
+    retoolSeconds: seconds(job.retoolTimeEntry),
+  };
+  const machineTimes = new Map<
+    string,
+    Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
+  >();
+  for (const assignment of job.assignments ?? []) {
+    const machine = machines.get(assignment.equipmentId);
+    if (!machine?.isPlannable || machine.archivedAt) continue;
+    const effective = {
+      ...rates,
+      cycleSeconds: assignment.cycleTime ?? rates.cycleSeconds,
+      cycleTimeEntry: assignment.cycleTimeEntry ?? rates.cycleTimeEntry,
+      retoolSeconds: assignment.retoolTime ?? rates.retoolSeconds,
+      piecesPerCycle: assignment.piecesPerCycle ?? operation.piecesPerCycle,
+      cyclesPerPiece: assignment.cyclesPerPiece ?? operation.cyclesPerPiece,
+    };
+    machineTimes.set(machine.code, {
+      plannedRunS: runSecondsFor(job.quantity, effective),
+      plannedSetupS: effective.retoolSeconds + effective.fixedSeconds,
+      rates: {
+        ...effective,
+        piecesPerCycle: Number(effective.piecesPerCycle),
+        cyclesPerPiece: Number(effective.cyclesPerPiece),
+      },
+    });
+  }
+  const step: GanttOperation = {
+    id: operation.id,
+    displayNumber: job.displayNumber,
+    sequence: job.sequence,
+    name: job.name,
+    quantity: Number(operation.quantity),
+    rates,
+    leadTimeS: seconds(job.leadTimeEntry),
+    sendAheadQuantity: Number(operation.sendAheadQuantity),
+    isLocked: false,
+    allowedEquipment: [...machineTimes.keys()],
+  };
+  const row = timelineRow(
+    job,
+    machines,
+    operation.id,
+    rates,
+    job.plannedRunS ??
+      runSecondsFor(job.quantity, {
+        ...rates,
+        piecesPerCycle: operation.piecesPerCycle,
+        cyclesPerPiece: operation.cyclesPerPiece,
+      }),
+    job.plannedSetupS ?? setupSeconds(rates),
+  );
+  return { step, row: { ...row, machineTimes } };
+}
+
+function timelineRow(
+  job: Pick<
+    Job,
+    | 'id'
+    | 'version'
+    | 'softLock'
+    | 'productionOrderId'
+    | 'quantity'
+    | 'displayNumber'
+    | 'status'
+    | 'equipmentId'
+    | 'frozenRates'
+  >,
+  machines: Map<string, Machine>,
+  operationId: string,
+  rates: GanttJobOrder['rates'] | undefined,
+  plannedRunS: number,
+  plannedSetupS: number,
+): GanttJobOrder {
+  const equipment = job.equipmentId ? machines.get(job.equipmentId)?.code : undefined;
+  if (job.equipmentId && !equipment) throw new Error('Assigned machine unavailable.');
+  const frozen = job.frozenRates;
+  const effectiveRates = frozen
+    ? {
+        ...frozen,
+        piecesPerCycle: Number(frozen.piecesPerCycle),
+        cyclesPerPiece: Number(frozen.cyclesPerPiece),
+      }
+    : rates;
+  if (!effectiveRates) throw new Error('Missing placement rates.');
+  return {
+    id: job.id,
+    version: job.version,
+    ...(job.softLock?.mine && { reservedByMe: true }),
+    ...(job.softLock &&
+      !job.softLock.mine && {
+        held: true,
+        holderId: job.softLock.holderId,
+        reservationId: job.softLock.reservationId,
+      }),
+    operationId,
+    orderId: job.productionOrderId,
+    quantity: Number(job.quantity),
+    rates: effectiveRates,
+    displayNumber: job.displayNumber,
+    status:
+      job.status === 'planned' ? 'planned' : job.status === 'finished' ? 'finished' : 'started',
+    plannedRunS,
+    plannedSetupS,
+    ...(equipment && { equipment }),
+  };
+}
+
+async function boundedRead<T>(
+  initial: number,
+  maximum: number,
+  read: (limit: number) => Promise<T>,
+) {
+  try {
+    return await read(initial);
+  } catch (error) {
+    if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+    return read(maximum);
+  }
+}
+
+type Placements = import('./timeline-chunk.graphql.ts').TimelineChunkQuery['planningBoard'];
+
+export function plantTimeline(
+  client: ApolloClient,
+  plant: string,
+  data: TimelineFrameQuery,
+  readOrder?: (orderId: string) => Promise<Placements>,
+): GanttDataSource & {
+  readonly loadedJobIds: ReadonlySet<string>;
+  readonly reservations: Map<string, number>;
+  readonly isPartial: () => boolean;
+  readonly invalidate: (ids: readonly string[] | null) => void;
+} {
+  const knownOrders = new Set<string>();
+  const permissions = data.coreViewer.plantPermissions;
+  let orderCount: number | undefined;
+  const loadedJobIds = new Set<string>();
+  const reservations = new Map<string, number>();
+  const orderOf = new Map<string, string>();
+  const details = new Map<string, Pick<GanttOrder, 'operations' | 'jobOrders'>>();
+  type Page = Awaited<ReturnType<GanttDataSource['loadRows']>>;
+  const pages = new Map<string, Page>();
+  const matches = new Map<string, Page>();
+  const chunks = new Map<string, { from: number; to: number; jobs: readonly GanttJobOrder[] }>();
+  const dirtyOrders = new Set<string>();
+  let patching: Promise<void> | undefined;
+  let search: string | undefined;
+  let generation = 0;
+  let jobsPerOrder = 4;
+  function invalidate(ids: readonly string[] | null) {
+    generation++;
+    patching = undefined;
+    // Unknown jobs may have entered a partially loaded range. A reconnect or a
+    // structural change can also move orders across cursor boundaries.
+    if (!ids || ids.some((id) => !orderOf.has(id))) {
+      pages.clear();
+      matches.clear();
+      chunks.clear();
+      dirtyOrders.clear();
+      details.clear();
+      knownOrders.clear();
+      orderCount = undefined;
+      loadedJobIds.clear();
+      reservations.clear();
+      orderOf.clear();
+      pending = undefined;
+      return;
+    }
+    const changed = new Set(ids.map((id) => orderOf.get(id)));
+    if (!readOrder) chunks.clear();
+    for (const id of changed) {
+      if (!id) continue;
+      details.delete(id);
+      if (chunks.size) dirtyOrders.add(id);
+    }
+    for (const cache of [pages, matches]) {
+      for (const [key, page] of cache)
+        if (page.orders.some((order) => changed.has(order.id))) cache.delete(key);
+    }
+  }
+  function remember(job: Pick<Job, 'id' | 'softLock' | 'productionOrderId'>) {
+    loadedJobIds.add(job.id);
+    orderOf.set(job.id, job.productionOrderId);
+    if (job.softLock)
+      reservations.set(job.id, Math.max(Date.now() + 5000, Date.parse(job.softLock.expiresAt)));
+    else reservations.delete(job.id);
+  }
+  let pending: Promise<{ frame: GanttFrame; machines: Map<string, Machine> }> | undefined;
+  function context() {
+    if (pending) return pending;
+    const request = machinesAt(client).then((machines) => ({
+      machines,
+      frame: frameOf(plant, data, machines),
+    }));
+    pending = request;
+    void request.catch(() => {
+      if (pending === request) pending = undefined;
+    });
+    return request;
+  }
+  const loadRows: GanttDataSource['loadRows'] = async (filter, page, options) => {
+    const revision = generation;
+    const pageSize = options?.fullPages || options?.summariesOnly ? ganttPageSize : 20;
+    const cache = filter.search ? matches : pages;
+    if (filter.search && search !== filter.search) {
+      matches.clear();
+      search = filter.search;
+    }
+    const withJobsOnly = options?.withJobsOnly ?? false;
+    const key = JSON.stringify([filter, page, pageSize, options?.summariesOnly, withJobsOnly]);
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const [{ frame, machines }, result] = await Promise.all([
+      context(),
+      client.query({
+        query: TimelineRows,
+        // A refresh must not join an identical request started before the event.
+        context: { queryDeduplication: false },
+        variables: {
+          // Bound the number of job summaries needed for one page.
+          ...page,
+          ...('first' in page
+            ? { first: Math.min(page.first, pageSize) }
+            : { last: Math.min(page.last, pageSize) }),
+          search: filter.search,
+          withJobsOnly,
+          showArticle: permissions.includes('core.article:read'),
+        },
+        fetchPolicy: 'no-cache',
+      }),
+    ]);
+    if (revision !== generation) throw new Error('Superseded order page.');
+    if (!result.data) throw new Error('Missing order rows.');
+    const { edges, pageInfo, totalCount } = result.data.planningGanttRows;
+    if (totalCount > ganttMaxOrders) throw new PlanningRefusal('planning.gantt.too_many_orders');
+    const orderIds = edges.flatMap(({ node: { order } }) =>
+      order.status === 'released' && !details.has(order.id) ? [order.id] : [],
+    );
+    const byOrder = new Map<string, Job[]>();
+    if (!options?.summariesOnly && orderIds.length) {
+      const allowed =
+        permissions.includes('core.routing:read') && permissions.includes('core.equipment:read');
+      const readJobs = (orderIds: string[], jobLimit: number, showAssignments: boolean) =>
+        client.query({
+          query: TimelineJobs,
+          context: { queryDeduplication: false },
+          variables: {
+            orderIds,
+            jobLimit,
+            // Cover three alternative machines per job without a second batch on every page.
+            assignmentLimit: showAssignments ? jobLimit * 3 : 1,
+            showAssignments,
+          },
+          fetchPolicy: 'no-cache',
+        });
+      // Leave room for a reconnect and a job list in the same rate window.
+      let initial = Math.max(100, orderIds.length * jobsPerOrder);
+      async function readBatch(ids: string[], retry = false): Promise<void> {
+        if (revision !== generation) throw new Error('Superseded order page.');
+        try {
+          // The largest job and assignment selections exceed the cost limit together.
+          let overrides: readonly Assignment[] | undefined;
+          if (retry && allowed) {
+            const result = await client.query({
+              query: TimelineAssignments,
+              context: { queryDeduplication: false },
+              variables: { orderIds: ids, assignmentLimit: 5000 },
+              fetchPolicy: 'no-cache',
+            });
+            if (!result.data) throw new Error('Missing machine assignments.');
+            overrides = result.data.planningGanttAssignments;
+          }
+          if (revision !== generation) throw new Error('Superseded order page.');
+          const batch = await readJobs(ids, retry ? 2000 : initial, !retry && allowed);
+          if (!batch.data) throw new Error('Missing order jobs.');
+          const assignments = Map.groupBy(
+            overrides ?? batch.data.planningGanttAssignments ?? [],
+            (assignment) => assignment.routingOperationId,
+          );
+          for (const job of batch.data.planningGanttJobs) {
+            const jobs = byOrder.get(job.productionOrderId) ?? [];
+            jobs.push({ ...job, assignments: assignments.get(job.sourceOperationId) ?? [] });
+            byOrder.set(job.productionOrderId, jobs);
+          }
+        } catch (error) {
+          if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+          if (!retry && initial < ids.length * 5) {
+            jobsPerOrder = 5;
+            initial = ids.length * jobsPerOrder;
+            return readBatch(ids);
+          }
+          if (ids.length === 1) {
+            if (retry) throw error;
+            return readBatch(ids, true);
+          }
+          const middle = Math.ceil(ids.length / 2);
+          await readBatch(ids.slice(0, middle), true);
+          await readBatch(ids.slice(middle), true);
+        }
+      }
+      await readBatch(orderIds);
+    }
+    if (revision !== generation) throw new Error('Superseded order page.');
+    if (!filter.search && !filter.lateOnly && !options?.summariesOnly) {
+      orderCount = totalCount;
+      for (const { node } of edges) knownOrders.add(node.order.id);
+    }
+    function jobsOf(id: string) {
+      if (options?.summariesOnly) return { operations: [], jobOrders: [] };
+      const saved = details.get(id);
+      if (saved) return saved;
+      const operations = new Map<string, GanttOperation>();
+      const jobOrders = (byOrder.get(id) ?? [])
+        .filter((j) => j.status !== 'cancelled')
+        .map((job) => {
+          remember(job);
+          const { row, step } = releasedJob(job, data.planningTimelineSettings, machines);
+          operations.set(step.id, step);
+          return row.equipment ? { ...row, awaitingPlacement: true as const } : row;
+        });
+      const value = { operations: [...operations.values()], jobOrders };
+      details.set(id, value);
+      return value;
+    }
+    const orders = edges.map(({ node: { order, span } }): GanttOrder => {
+      if (order.status !== 'planned' && order.status !== 'released')
+        throw new Error('Unknown order status.');
+      return {
+        id: order.id,
+        ...(span && {
+          span: { fromMs: Date.parse(span.setupStartAt), toMs: Date.parse(span.endAt) },
+        }),
+        number: order.number,
+        article: order.article?.code ?? 'Article unavailable',
+        quantity: Number(order.quantity),
+        status: order.status,
+        ...(order.routingSnapshotStatus === 'missing' && { missingOperations: true as const }),
+        priority: null,
+        color: 'palette-1',
+        owner: 'northmes',
+        ...jobsOf(order.id),
+        ...deadline(order, frame),
+      };
+    });
+    const { startCursor, endCursor, hasNextPage, hasPreviousPage } = pageInfo;
+    const answer = {
+      frame,
+      orders,
+      totalCount,
+      pageInfo: {
+        hasNextPage,
+        hasPreviousPage,
+        ...(startCursor && { startCursor }),
+        ...(endCursor && { endCursor }),
+      },
+    };
+    if (!filter.search || search === filter.search) cache.set(key, answer);
+    return answer;
+  };
+  function placed(job: Placements[number], frame: GanttFrame, machines: Map<string, Machine>) {
+    remember(job);
+    if (job.plannedRunS == null || job.plannedSetupS == null)
+      throw new Error('Missing placement durations.');
+    const row = timelineRow(
+      job,
+      machines,
+      job.productionOrderOperationId,
+      undefined,
+      job.plannedRunS,
+      job.plannedSetupS,
+    );
+    if (!job.setupStartAt || !job.runStartAt || !job.endAt || !row.equipment)
+      throw new Error('Incomplete placement.');
+    const span = {
+      setupStartMs: Date.parse(job.setupStartAt),
+      runStartMs: Date.parse(job.runStartAt),
+      endMs: Date.parse(job.endAt),
+    };
+    const windows = openWindows(
+      frame.calendar,
+      frame.plant.timeZone,
+      { fromMs: span.setupStartMs, toMs: span.endMs },
+      row.equipment,
+    );
+    return { ...row, placement: placementWithSegments(row, span, windows) };
+  }
+  // One read per changed order covers both the old and new ranges. Publish
+  // every cached chunk together, including chunks the job just entered.
+  async function patchChunks(revision: number) {
+    if (!readOrder) return;
+    const { frame, machines } = await context();
+    const updates: GanttJobOrder[] = [];
+    for (const id of [...dirtyOrders]) {
+      if (revision !== generation) throw new Error('Superseded timeline chunk.');
+      const jobs = await readOrder(id);
+      if (revision !== generation) throw new Error('Superseded timeline chunk.');
+      for (const job of jobs) {
+        if (job.productionOrderId !== id) throw new Error('Unexpected placement order.');
+        if (job.setupStartAt === null && job.endAt === null && !job.equipmentId) continue;
+        updates.push(placed(job, frame, machines));
+      }
+    }
+    for (const chunk of chunks.values()) {
+      const jobs = chunk.jobs.filter((job) => !dirtyOrders.has(job.orderId));
+      for (const job of updates) {
+        const span = job.placement;
+        if (span && span.setupStartMs < chunk.to && span.endMs > chunk.from) jobs.push(job);
+      }
+      chunk.jobs = jobs.sort(
+        (a, b) =>
+          (a.placement?.setupStartMs ?? 0) - (b.placement?.setupStartMs ?? 0) ||
+          a.id.localeCompare(b.id),
+      );
+    }
+    dirtyOrders.clear();
+  }
+  const loadChunk: GanttDataSource['loadChunk'] = async (from, to) => {
+    const revision = generation;
+    const key = `${from}/${to}`;
+    let chunk = chunks.get(key);
+    if (!chunk) {
+      const [{ frame, machines }, result] = await Promise.all([
+        context(),
+        boundedRead(250, 5000, (jobLimit) =>
+          client.query({
+            query: TimelineChunk,
+            context: { queryDeduplication: false },
+            variables: { from, to, jobLimit },
+            fetchPolicy: 'no-cache',
+          }),
+        ),
+      ]);
+      if (revision !== generation) throw new Error('Superseded timeline chunk.');
+      if (!result.data) throw new Error('Missing timeline chunk.');
+      chunk = {
+        from: Date.parse(from),
+        to: Date.parse(to),
+        jobs: result.data.planningBoard.map((job) => placed(job, frame, machines)),
+      };
+    } else if (dirtyOrders.size) {
+      patching ??= patchChunks(revision).finally(() => {
+        if (revision === generation) patching = undefined;
+      });
+      await patching;
+      if (revision !== generation) throw new Error('Superseded timeline chunk.');
+    }
+    // Retain a bounded working set even when scrolling indefinitely.
+    chunks.delete(key);
+    chunks.set(key, chunk);
+    if (chunks.size > 32) {
+      const oldest = chunks.keys().next().value;
+      if (oldest) chunks.delete(oldest);
+    }
+    if (chunk.jobs.length > 5000) throw new PlanningRefusal('planning.board.range_too_large');
+    return { jobOrders: chunk.jobs };
+  };
+  return {
+    invalidate,
+    loadedJobIds,
+    isPartial: () => orderCount === undefined || knownOrders.size < orderCount,
+    reservations,
+    loadRows,
+    loadChunk,
+    async load({ filter, from, to }) {
+      let page = await loadRows(filter, { first: ganttPageSize });
+      const orders = [...page.orders];
+      while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
+        page = await loadRows(filter, { first: ganttPageSize, after: page.pageInfo.endCursor });
+        orders.push(...page.orders);
+      }
+      const placed = new Map(
+        (await loadChunk(from, to, filter)).jobOrders.map((job) => [job.id, job]),
+      );
+      const base = {
+        ...page.frame,
+        productionOrders: orders.map((order) => ({
+          ...order,
+          jobOrders: order.jobOrders.map((job) => ({ ...job, ...placed.get(job.id) })),
+        })),
+      };
+      return {
+        ...base,
+        analysis: analyzeGantt(base, { fromMs: Date.parse(from), toMs: Date.parse(to) }),
+      };
+    },
+  };
+}

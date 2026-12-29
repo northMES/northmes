@@ -84,7 +84,7 @@ describe('plant settings', () => {
   });
 
   it('#762 #766 the plant settings navigation lists Planning rules, then Board fields, in the Modules group for a user who administers the plant', async () => {
-    const { fetch } = api(['core.roleAssignment:manage']);
+    const { fetch } = api(['core.roleAssignment:manage', 'planning.settings:manage']);
     renderShellAt('/plant-a/settings/planning/board-fields', shellModules, { fetch });
 
     const settings = await screen.findByRole('navigation', { name: 'Plant A settings' });

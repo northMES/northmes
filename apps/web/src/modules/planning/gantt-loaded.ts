@@ -17,18 +17,25 @@ export function loadedSnapshot(
   orders: readonly GanttOrder[],
   chunkJobOrders: readonly GanttJobOrder[],
   range: TimeRange,
-): GanttSnapshot {
+): GanttSnapshot & { readonly versionsMatch: boolean } {
   const placed = new Map(chunkJobOrders.map((row) => [row.id, row]));
+  let versionsMatch = true;
   const productionOrders = orders.map((order) => ({
     ...order,
     jobOrders: order.jobOrders.map((row): GanttJobOrder => {
       const loaded = placed.get(row.id);
-      if (loaded !== undefined) return loaded;
+      // Keep drawing the block, but a cascade cannot use rates from another job version.
+      if (loaded && loaded.version !== row.version) {
+        versionsMatch = false;
+        return loaded;
+      }
+      if (loaded !== undefined)
+        return row.machineTimes ? { ...loaded, machineTimes: row.machineTimes } : loaded;
       return row.equipment === undefined ? row : { ...row, awaitingPlacement: true };
     }),
   }));
   const base = { ...frame, productionOrders };
-  return { ...base, analysis: analyzeGantt(base, range) };
+  return { ...base, versionsMatch, analysis: analyzeGantt(base, range) };
 }
 
 /**

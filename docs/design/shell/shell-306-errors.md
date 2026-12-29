@@ -434,7 +434,7 @@ Sentence case, no dashes. Braces mark values the page fills in; a middle dot sep
 | | "NorthMES did not answer. It may be restarting, or this browser cannot reach the server." · "This page tries again every 10 seconds and opens NorthMES when it answers." | proposed |
 | | "Reload page" | D2 |
 | Newer browser needed | "NorthMES needs a newer browser" · "NorthMES runs in these browsers, in this version or newer:" | proposed |
-| | "Chrome 111" · "Edge 111" · "Firefox 128" · "Safari 16.4" | doc |
+| | "Chrome 114" · "Edge 114" · "Firefox 128" · "Safari 17" | doc |
 | | "This browser is {browser} {version}." · "NorthMES could not tell which browser this is." | proposed |
 | | "Update this browser, or open NorthMES in one of the browsers above. If you cannot update it, ask your IT department." | proposed |
 | HTTPS required | "NorthMES needs HTTPS" | proposed |

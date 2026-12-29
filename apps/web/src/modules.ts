@@ -98,7 +98,7 @@ export const shellModules: readonly ShellModule[] = [
     links: [
       // The dashboard, the plant's landing page (ADR 0078, design shell-454).
       { label: 'Dashboard', icon: 'LayoutDashboard', link: coreLinks.dashboard },
-      // Master data holds the registers as they are built (D2 PL5). Routings, tools and customers
+      // Master data holds the registers as they are built (D2 PL5). Tools and customers
       // read the fixture G1 until they have their API (designs #728 and #729).
       {
         label: 'Master data',
@@ -191,14 +191,12 @@ export const shellModules: readonly ShellModule[] = [
       { label: 'Stock', icon: 'Warehouse', link: planningLinks.stock },
       // The walking-skeleton list with Release until the board's backend stories wire the board.
       { label: 'Release orders', icon: 'ListChecks', link: planningLinks.release },
-      // Plant settings (plan 07, Settings; #766, #762): the planning rules, then which fields
-      // blocks and hover cards show. planning.settings:manage is not installed yet, so the entries
-      // show to a user who administers the plant's roles there, as the calendars do.
+      // Planning rules use the same plant permission as the settings command.
       {
         label: 'Planning rules',
         icon: 'SlidersHorizontal',
         link: planningLinks.settings.rules,
-        permission: 'core.roleAssignment:manage',
+        permission: 'planning.settings:manage',
         area: 'settings',
       },
       {

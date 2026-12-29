@@ -174,6 +174,8 @@ test.describe('the equipment groups pages', () => {
       .getByRole('button', { name: 'Archive equipment group' })
       .click();
     await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
+    // Restore appears while the confirmation dialog is still fading out.
+    await expect(page.getByRole('alertdialog', { includeHidden: true })).toHaveCount(0);
     await checkA11y('an archived equipment group');
     await page.getByRole('button', { name: 'Restore', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toHaveCSS('opacity', '1');

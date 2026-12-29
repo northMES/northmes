@@ -19,6 +19,7 @@ import { Button } from '../../../../ui/primitives/button.tsx';
 import { useBoardFields } from '../../board-fields-store.ts';
 import { ChunkBands, ChunkStatus, unloadedChunks } from '../../components/chunk-status/index.ts';
 import { ZoomOverlay, zoomOverlayReserve } from '../../components/range-controls/index.ts';
+import { DraftNotice } from '../../draft-notice.tsx';
 import {
   type GanttCalendar,
   type GanttDataSource,
@@ -35,7 +36,6 @@ import {
   draftChangeCount,
   draftConflicts,
   draftRowIds,
-  emptyDraft,
   moveBack,
   orderNumbersText,
   runPreview,
@@ -62,21 +62,19 @@ import {
   materialShortages as materialShortageList,
 } from '../../material-projection.ts';
 import { usePlanningDraft } from '../../planning-draft.tsx';
-import { closedWindows } from '../../timeline/availability-shading.ts';
-import { type ClosedWindow, spanLabel, type TimeRange } from '../../timeline/time-scale.ts';
+import { axisGaps, rowShading } from '../../timeline/availability-shading.ts';
+import { spanLabel, type TimeRange } from '../../timeline/time-scale.ts';
 import { useTimeBuffer } from '../../timeline/use-time-buffer.ts';
 import { useTimeChunks } from '../../timeline/use-time-chunks.ts';
 import { useTimelineZoom } from '../../timeline/use-timeline-zoom.ts';
 import type { ZoomPlant } from '../../timeline/zoom-view.ts';
 import { useGanttRows } from '../../use-gantt-rows.ts';
-import { remPx, useMeasuredWidth, useViewportFill } from '../../use-grid-size.ts';
+import { useMeasuredWidth, useViewportFill } from '../../use-grid-size.ts';
 import { useMoveActions } from '../../use-move-actions.ts';
 import { chainOf } from './gantt-chain.ts';
 import { type GanttRunActions, type GanttViewContext, GanttViewProvider } from './gantt-context.ts';
 import { GanttDetailDrawer } from './gantt-detail-panel.tsx';
 import { GanttDraftDrawer } from './gantt-draft-drawer.tsx';
-import { GanttLinks, linksOf } from './gantt-links.tsx';
-import { GanttMarkerLayer, overlayMarkers } from './gantt-marker-layer.tsx';
 import { GanttMoreRows } from './gantt-more-rows.tsx';
 import { refusalMessage } from './gantt-move.ts';
 import { GanttNotPlacedRow, notPlacedHeightRem } from './gantt-not-placed-row.tsx';
@@ -86,10 +84,8 @@ import {
   buildGanttRows,
   fitTargetOf,
   type GanttRow,
-  type JobOrderRow,
   type Level1Row,
   notPlacedRows,
-  rowHeightRem,
   selectionRowOf,
 } from './gantt-rows.ts';
 import { GanttRunDialog } from './gantt-run-dialog.tsx';
@@ -105,6 +101,7 @@ import {
   visibleColumns,
 } from './gantt-tree-pane.tsx';
 import { useTreePaneScroll } from './gantt-tree-scroll.ts';
+import { GanttWindow } from './gantt-window.tsx';
 import { GanttWorkloadPanel } from './gantt-workload-panel.tsx';
 
 export interface GanttScreenProps {
@@ -150,21 +147,19 @@ function useStableCalendar(calendar: GanttCalendar | undefined): GanttCalendar |
  * source and never knows which; phase 1 reads the fixture G1 and says so.
  */
 export function GanttScreen({ source: given }: GanttScreenProps) {
-  const fromContext = useGanttSource();
-  const source = given ?? fromContext;
   const { plant } = useShell();
   // The router keeps its search object while the URL stays, so the parsed keys keep their identity
   // and the callbacks below that read them stay stable across renders.
   const rawSearch = useSearch({ strict: false });
   const search = useMemo(() => ganttSearch(rawSearch), [rawSearch]);
+  const fromContext = useGanttSource(search.volume);
+  const source = given ?? fromContext;
   const navigate = useNavigate();
   const setSearch = useCallback(
     (next: GanttSearch) =>
       navigate({ to: '.', search: next as Record<string, unknown>, replace: true }),
     [navigate],
   );
-  // The planner's draft, in memory until the plan server exists, and the move in progress.
-  const [draft, setDraft] = usePlanningDraft();
   const [draftOpen, setDraftOpen] = useState(false);
   // The orders Shift+click or Shift+Space added to the selection, after the one the URL names
   // (plan 18, Runs); a plain selection clears them.
@@ -263,8 +258,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     },
     [gridRef, treeScrollRef],
   );
-  // Hide closed time compresses the plant calendar's closed windows; the calendar is kept while a
-  // load answers the same one, so a load never rebuilds the buffer.
+  // Keep the shared axis stable across loads that return the same calendar and deviations.
   const calendar = useStableCalendar(frame?.calendar);
   const zoomPlant = useMemo<ZoomPlant>(
     () => ({
@@ -272,7 +266,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
       productionDayStart,
       ...(options.hideClosed &&
         calendar !== undefined && {
-          closedOf: (around: TimeRange) => closedWindows(calendar, timeZone, around),
+          closedOf: (around: TimeRange) => axisGaps(calendar, timeZone, around),
         }),
     }),
     [timeZone, productionDayStart, options.hideClosed, calendar],
@@ -330,6 +324,12 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
         : loadedSnapshot(frame, loadedOrders, chunks.jobOrders, range),
     [frame, loadedOrders, chunks.jobOrders, range],
   );
+  const [draft, setDraft, history] = usePlanningDraft(committed);
+  const showDraft =
+    draft.changes.length > 0 ||
+    history.server?.phase === 'failed' ||
+    history.undo !== undefined ||
+    history.redo !== undefined;
   // Everything the view draws reads the plan with the draft applied, analysed over the buffer
   // (plan 18, Resolving a break in the draft).
   const snapshot = useMemo(
@@ -392,18 +392,13 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     [allRows, query],
   );
 
-  const plantClosed = useMemo(
+  const closedWindowsOf = useMemo(
     () =>
-      snapshot === undefined || range === undefined
-        ? []
-        : closedWindows(snapshot.calendar, timeZone, range),
-    [snapshot, timeZone, range],
+      calendar === undefined || range === undefined
+        ? undefined
+        : rowShading(calendar, timeZone, range),
+    [calendar, timeZone, range],
   );
-  const closedByCalendar = useMemo(() => {
-    const byName = new Map<string, readonly ClosedWindow[]>();
-    if (snapshot !== undefined) byName.set(snapshot.calendar.name, plantClosed);
-    return byName;
-  }, [snapshot, plantClosed]);
   // The time area is the buffer at its natural width, and scrolls sideways inside the grid under
   // the sticky tree pane.
   const scale = buffer.scale;
@@ -505,17 +500,6 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     );
   }, [matchesKnown, matchCount, query]);
   const unplaced = useMemo(() => notPlacedRows(rows), [rows]);
-  // The vertical centre of each visible job order row's block, for the links, from the row heights.
-  const rem = remPx();
-  const linkRows: { row: JobOrderRow; centerY: number }[] = [];
-  let totalHeight = 0;
-  for (const row of flatRows) {
-    const heightPx = rowHeightRem[row.original.kind] * rem;
-    if (row.original.kind === 'jobOrder') {
-      linkRows.push({ row: row.original, centerY: totalHeight + heightPx / 2 });
-    }
-    totalHeight += heightPx;
-  }
   // The critical chain of the selected order while chain=1 (plan 18, Float and the critical chain).
   const chain = useMemo(
     () =>
@@ -558,8 +542,15 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
   // Under a filter the move rules need every order, so moves wait for every page of the full row
   // list, and a refused or failed one leaves the view to look at (ADR 0090).
   const rulesComplete = query === '' || (rowList.status === 'ready' && rowList.next === 'done');
+  const canMove =
+    history.canEdit &&
+    rulesComplete &&
+    committed?.versionsMatch &&
+    !rowList.refreshing &&
+    !drawnList.refreshing &&
+    !chunks.refreshing;
   const { actions: moveActions, store: moveStore } = useMoveActions({
-    committed: rulesComplete ? committed : undefined,
+    committed: canMove ? committed : undefined,
     snapshot,
     draft,
     setDraft,
@@ -622,6 +613,15 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
       current.includes(orderId) ? current.filter((id) => id !== orderId) : [...current, orderId],
     );
   };
+  // Mount the return target before the drawer restores focus, including a chain link offscreen.
+  const closeDetails = useCallback(
+    (focusRowId = detailRowId) => {
+      setFocusedRowId(focusRowId);
+      returnRowId.current = focusRowId;
+      setDetailRowId(undefined);
+    },
+    [detailRowId],
+  );
   /** The orders a run would hold: the selection with the order the action was taken on. */
   const runCandidates = useCallback(
     (orderId: string): string[] =>
@@ -629,7 +629,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     [selectedOrderIds],
   );
   const runActions = useMemo<GanttRunActions | undefined>(() => {
-    if (snapshot === undefined || committed === undefined) return undefined;
+    if (snapshot === undefined || committed === undefined || history.server) return undefined;
     const orderOf = (id: string) => snapshot.productionOrders.find((order) => order.id === id);
     return {
       canCombine: (orderId) => {
@@ -658,10 +658,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
       // The review step is a modal dialog beside the Details drawer, so the drawer closes first
       // and focus comes back to its row once the dialog has closed.
       combine: (orderId) => {
-        if (detailRowId !== undefined) {
-          returnRowId.current = detailRowId;
-          setDetailRowId(undefined);
-        }
+        if (detailRowId !== undefined) closeDetails();
         setRunReview(runCandidates(orderId));
       },
       split: (runId) => {
@@ -675,7 +672,17 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
         }
       },
     };
-  }, [snapshot, committed, rulesComplete, draft, setDraft, detailRowId, runCandidates]);
+  }, [
+    snapshot,
+    committed,
+    rulesComplete,
+    history.server,
+    draft,
+    setDraft,
+    detailRowId,
+    runCandidates,
+    closeDetails,
+  ]);
   const runResult = useMemo(
     () =>
       committed === undefined || runReview === undefined || !rulesComplete
@@ -730,17 +737,15 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
   }, [committed, draft, materialShortages]);
   const boardFields = useBoardFields(plant);
   const view = useMemo<GanttViewContext | undefined>(() => {
-    if (snapshot === undefined || scale === undefined) return undefined;
+    if (snapshot === undefined || scale === undefined || closedWindowsOf === undefined)
+      return undefined;
     const equipment = new Map(snapshot.equipment.map((machine) => [machine.code, machine]));
     const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return {
       snapshot,
       scale,
-      closedWindows: plantClosed,
-      closedWindowsOf: (code) => {
-        const machine = code === undefined ? undefined : equipment.get(code);
-        return closedByCalendar.get(machine?.calendar ?? '') ?? plantClosed;
-      },
+      closedWindows: closedWindowsOf(),
+      closedWindowsOf,
       timeZone,
       zoneLabel: browserZone !== timeZone,
       hideClosed: options.hideClosed,
@@ -764,8 +769,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     materialShortages,
     materialShortOrderIds,
     scale,
-    plantClosed,
-    closedByCalendar,
+    closedWindowsOf,
     timeZone,
     options.hideClosed,
     search.order,
@@ -777,10 +781,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     toggleChain,
     boardFields,
   ]);
-  const { links, limited } =
-    snapshot === undefined || scale === undefined
-      ? { links: [], limited: false }
-      : linksOf(linkRows, snapshot, scale, search.order);
+  const [limited, setLimited] = useState(false);
 
   // The next page of the row list loads once the rows end within one view of the grid's bottom,
   // as the planner scrolls down or when the rows loaded do not fill the grid.
@@ -844,9 +845,20 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     };
   }
 
+  const pendingRow = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const id = pendingRow.current;
+    pendingRow.current = undefined;
+    if (id !== undefined)
+      gridElement.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`)?.focus();
+  });
   const focusRow = (rowId: string) => {
     setFocusedRowId(rowId);
-    document.querySelector<HTMLElement>(`[data-row-id="${rowId}"]`)?.focus();
+    const node = gridElement.current?.querySelector<HTMLElement>(
+      `[data-row-id="${CSS.escape(rowId)}"]`,
+    );
+    if (node) node.focus();
+    else pendingRow.current = rowId;
   };
   const focusRowAt = (index: number) => {
     const target = flatRows[Math.max(0, Math.min(flatRows.length - 1, index))];
@@ -888,12 +900,6 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     selectUnlessSelected(row.original.order.id);
     setDetailRowId(row.id);
   };
-  // The drawer closes and focus goes back to the row it opened from, or to the row a chain link
-  // names: the sheet focuses it once its exit has ended, and the roving tabindex follows.
-  const closeDetails = (focusRowId = detailRowId) => {
-    returnRowId.current = focusRowId;
-    setDetailRowId(undefined);
-  };
   /** The block that takes focus when the drawer closes after a move applied from it (D3 TA12). */
   const returnBlockId = useRef<string | undefined>(undefined);
   const closeDetailsToBlock = (jobOrderId: string) => {
@@ -910,8 +916,11 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     return (
       (blockId === undefined
         ? null
-        : document.querySelector<HTMLElement>(`[data-block="${blockId}"]`)) ??
-      document.querySelector<HTMLElement>(`[data-row-id="${rowId}"]`)
+        : gridElement.current?.querySelector<HTMLElement>(
+            `[data-block="${CSS.escape(blockId)}"]`,
+          )) ??
+      gridElement.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(rowId)}"]`) ??
+      null
     );
   };
   // Row focus mode (plan 18, Tree grid semantics): Up and Down move between rows, Right expands a
@@ -1011,7 +1020,10 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     ...(buffer.settled === undefined ? [] : [spanLabel(buffer.settled, zoom, timeZone)]),
   ].join(', ');
   // The row count is unknown while pages of the row list are still to load (WAI-ARIA: -1).
-  const rowCount = drawnList.next === 'done' ? flatRows.length + 2 : -1;
+  const showNotPlaced = unplaced.length > 0;
+  const pinnedRows = showNotPlaced ? 2 : 1;
+  const pinnedHeight = `${timeHeaderHeightRem + (showNotPlaced ? notPlacedHeightRem : 0)}rem`;
+  const rowCount = drawnList.next === 'done' ? flatRows.length + pinnedRows : -1;
   // The chunks of the buffer without their job orders, which the bands and the status line show.
   const unloaded = unloadedChunks(chunks.chunks, range);
   // The bands also cover the time a zoom gesture shows before its chunks are requested.
@@ -1048,7 +1060,16 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
             chunks={unloaded}
             timeZone={timeZone}
             onRetry={chunks.retry}
-            leading={notes}
+            leading={
+              history.server ? (
+                <>
+                  {notes}
+                  {!draftOpen && <DraftNotice history={history} draft={draft} />}
+                </>
+              ) : (
+                notes
+              )
+            }
           />
         ) : (
           notes
@@ -1063,7 +1084,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
           filterRef={filterInput}
           options={options}
           onOptionsChange={setOptions}
-          draftCount={draftChangeCount(draft)}
+          draftCount={showDraft ? draftChangeCount(draft) : undefined}
           onOpenDraft={() => {
             draftOpener.current = document.activeElement as HTMLElement | undefined;
             setDraftOpen(true);
@@ -1079,6 +1100,25 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
             className="flex min-w-0 flex-col gap-3"
             style={fillHeight === undefined ? undefined : { height: `${fillHeight}px` }}
           >
+            {query !== '' &&
+              (rowList.status === 'failed' ||
+                rowList.next === 'failed' ||
+                rowList.status === 'refused') && (
+                <div role="alert" className="flex items-center gap-2 text-sm">
+                  {rowList.status === 'refused'
+                    ? 'Too many orders to check moves or calculate workload.'
+                    : 'Could not load all orders for move checks and workload.'}
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      filterInput.current?.focus();
+                      rowList.retry();
+                    }}
+                  >
+                    Retry all orders
+                  </Button>
+                </div>
+              )}
             {/* The splitter sits over the grid's edge, outside the treegrid (#943). */}
             <div className="relative flex min-h-0 flex-1 flex-col">
               <div
@@ -1096,6 +1136,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                   undefined
                 }
                 onKeyDown={(event) => {
+                  if (moveStore.get() === undefined && history.onKeyDown(event)) return;
                   // Alt+Page Up and Alt+Page Down move in time, from a row or a header; a move in
                   // progress keeps the view, since the keys and the view belong to it.
                   if (
@@ -1138,7 +1179,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                 }}
                 className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-lg border border-border bg-card text-sm"
                 style={{
-                  scrollPaddingTop: `${timeHeaderHeightRem + notPlacedHeightRem}rem`,
+                  scrollPaddingTop: pinnedHeight,
                   scrollPaddingInlineStart: `${paneWidth}px`,
                   // The zoom buttons sit over the lower right corner, and the pane's scrollbar
                   // sticks at the bottom, so focus stays clear of both (WCAG 2.4.11).
@@ -1164,9 +1205,17 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                   />
                   <GanttTimeHeader scale={scale} nowMs={snapshot.nowMs} />
                 </div>
-                <GanttNotPlacedRow rows={unplaced} gridTemplateColumns={gridTemplateColumns} />
-                <div className="relative">
-                  {flatRows.map((row, index) => {
+                {showNotPlaced && (
+                  <GanttNotPlacedRow rows={unplaced} gridTemplateColumns={gridTemplateColumns} />
+                )}
+                <GanttWindow
+                  showNotPlaced={showNotPlaced}
+                  grid={gridElement}
+                  rows={flatRows}
+                  focusedId={focusedId}
+                  paneWidth={paneWidth}
+                  onLimited={setLimited}
+                  draw={(row, index, top, measure) => {
                     const parent = row.getParentRow();
                     // Order rows count every order of the row list, loaded or not.
                     const siblings =
@@ -1180,7 +1229,10 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                         columns={columns}
                         gridTemplateColumns={gridTemplateColumns}
                         pane={pane}
-                        rowIndex={index + 3}
+                        rowIndex={pinnedRows + index + 1}
+                        virtualIndex={index}
+                        top={top}
+                        measure={measure}
                         setSize={siblings}
                         posInSet={row.index + 1}
                         focused={row.id === focusedId}
@@ -1197,38 +1249,20 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                         onToggle={() => row.toggleExpanded()}
                       />
                     );
-                  })}
-                  {drawnList.next !== 'done' && drawnList.status === 'ready' && (
-                    <GanttMoreRows
-                      rowIndex={flatRows.length + 3}
-                      state={drawnList.next}
-                      loaded={drawnList.orders.length}
-                      total={drawnList.totalCount}
-                      gridTemplateColumns={gridTemplateColumns}
-                      onRetry={drawnList.retry}
-                    />
-                  )}
-                  {/* A stacking context of its own under the tree panes (z-10), so no layer it
-                    draws reaches over them (#943). */}
-                  <div
-                    aria-hidden
-                    data-overlay
-                    className="pointer-events-none absolute top-0 z-0"
-                    style={{
-                      left: `${paneWidth}px`,
-                      width: `${timeWidth}px`,
-                      height: `${totalHeight}px`,
-                    }}
-                  >
-                    <ChunkBands
-                      chunks={banded}
-                      scale={scale}
-                      labelTop={`${timeHeaderHeightRem + notPlacedHeightRem}rem`}
-                    />
-                    <GanttMarkerLayer markers={overlayMarkers(snapshot)} scale={scale} />
-                    <GanttLinks links={links} width={timeWidth} height={totalHeight} />
-                  </div>
-                </div>
+                  }}
+                >
+                  <ChunkBands chunks={banded} scale={scale} labelTop={pinnedHeight} />
+                </GanttWindow>
+                {drawnList.next !== 'done' && drawnList.status === 'ready' && (
+                  <GanttMoreRows
+                    rowIndex={pinnedRows + flatRows.length + 1}
+                    state={drawnList.next}
+                    loaded={drawnList.orders.length}
+                    total={drawnList.totalCount}
+                    gridTemplateColumns={gridTemplateColumns}
+                    onRetry={drawnList.retry}
+                  />
+                )}
                 {paneScrolls && (
                   // The tree pane's own scrollbar, which the browser draws, in a strip under the rows
                   // at the pane's width. It is for the pointer: the keyboard reaches every column by
@@ -1306,6 +1340,10 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                 announce('Cascade from here waits until every order has loaded.');
                 return;
               }
+              if (!canMove) {
+                announce('Wait for the plan to refresh before cascading.');
+                return;
+              }
               const { draft: next, refused } = cascadeFromHere(
                 committed ?? snapshot,
                 draft,
@@ -1317,11 +1355,9 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
             onMoveBack={(conflict: DraftConflict) => setDraft(moveBack(draft, conflict))}
             onDiscardChange={(jobOrderId) => setDraft(discardChange(draft, jobOrderId))}
             onSplitRun={(runId) => runActions?.split(runId)}
-            onDiscardDraft={() => setDraft(emptyDraft)}
-            // With no changes left, My draft has left the bar, so focus goes to the order filter.
-            finalFocus={() =>
-              draftChangeCount(draft) === 0 ? filterInput.current : (draftOpener.current ?? null)
-            }
+            history={history}
+            // After Discard draft, My draft leaves the bar and focus goes to the filter.
+            finalFocus={() => (showDraft ? (draftOpener.current ?? null) : filterInput.current)}
           />
           <GanttRunDialog
             open={runReview !== undefined}

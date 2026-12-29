@@ -45,6 +45,21 @@ function scrollTo(gantt: HTMLElement, left: number) {
 // The contained overscroll, so a sideways swipe at an edge never navigates the browser, is read
 // from computed style in e2e/planning/gantt-scroller.spec.ts.
 describe('the endless axis of the order Gantt (ADR 0089, #883)', () => {
+  it('#897 returns focus to the row when a sideways scroll culls its block', async () => {
+    renderGanttRoute({ zoom: 'day', from: '2026-11-04' });
+    const gantt = await findGantt();
+    const block = gantt.querySelector<HTMLElement>('[data-block="jo-1001-10"]');
+    if (!block) throw new Error('Missing G1 block');
+    const row = block.closest('[data-row-id]');
+    block.focus();
+    for (let step = 0; step < 3; step++) {
+      const { bufferWidth, viewport } = geometry(gantt);
+      scrollTo(gantt, bufferWidth - viewport - 20);
+    }
+    expect(block.isConnected).toBe(false);
+    expect(document.activeElement === row).toBe(true);
+  });
+
   it('ADR0089 opens with the start in the URL at the left edge of the view, inside a buffer of three viewport widths', async () => {
     renderGanttRoute({ zoom: 'day', from: '2026-11-04' });
     const gantt = await findGantt();

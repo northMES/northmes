@@ -50,8 +50,7 @@ function countingRows(
   return { source, pages };
 }
 
-/** The order rows drawn, which a collapsed tree shows alone. */
-const orderRows = (gantt: HTMLElement) => gantt.querySelectorAll('[data-row-kind="order"]').length;
+const mounted = (gantt: HTMLElement) => gantt.querySelectorAll<HTMLElement>('[data-row-id]');
 
 /** Gives the grid a view whose bottom lies within a view of the rows' end, as near the end. */
 function nearTheEnd(gantt: HTMLElement) {
@@ -62,12 +61,42 @@ function nearTheEnd(gantt: HTMLElement) {
 }
 
 describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
+  it('#897 keeps the focused row mounted and moves focus to the last loaded row on End', async () => {
+    const { source } = countingRows(500);
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
+    const gantt = await findGantt();
+
+    const first = mounted(gantt)[0];
+    if (!first) throw new Error('Expected the first order');
+    expect(mounted(gantt).length).toBeLessThan(50);
+    first.focus();
+    gantt.scrollTop = 5000;
+    fireEvent.scroll(gantt);
+    await waitFor(() => expect(gantt.querySelector('[aria-rowindex="127"]')).not.toBeNull());
+    expect(document.activeElement).toBe(first);
+    expect(gantt.querySelector('[aria-rowindex="5"]')).toBeNull();
+    fireEvent.keyDown(first, { key: 'End' });
+    await waitFor(() =>
+      expect(Number(document.activeElement?.getAttribute('aria-rowindex'))).toBeGreaterThan(200),
+    );
+  });
+
+  it('#897 keeps the focused block mounted as other rows scroll away', async () => {
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02', volume: 'pilot' });
+    const gantt = await findGantt();
+    const block = gantt.querySelector<HTMLElement>('[data-block]');
+    if (!block) throw new Error('Missing first block');
+    block.focus();
+    gantt.scrollTop = 5000;
+    fireEvent.scroll(gantt);
+    await waitFor(() => expect(gantt.querySelector('[aria-rowindex="127"]')).not.toBeNull());
+    expect(document.activeElement === block).toBe(true);
+  });
+
   it('ADR0089 loads the first page of 100 orders of 500, says how many are loaded, and loads the next as the view nears the end', async () => {
     const { source, pages } = countingRows(500);
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
     const gantt = await findGantt();
-
-    await waitFor(() => expect(orderRows(gantt)).toBe(100));
     expect(pages).toHaveLength(1);
     expect(gantt.getAttribute('aria-rowcount')).toBe('-1');
     expect(gantt.querySelector('[data-more-rows]')?.textContent).toBe(
@@ -76,9 +105,32 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
 
     nearTheEnd(gantt);
 
-    await waitFor(() => expect(orderRows(gantt)).toBeGreaterThanOrEqual(200));
+    await waitFor(() => expect(pages.length).toBeGreaterThanOrEqual(2));
     expect(pages[1]).toEqual({ first: 100, after: '99' });
   }, 60_000);
+
+  it('retries the unfiltered orders needed for move checks without clearing the search', async () => {
+    let failing = true;
+    const { source, pages } = countingRows(150, (page) =>
+      failing && 'after' in page && page.after === '99' ? new Error('Offline') : undefined,
+    );
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02', q: '1001-0' }, source);
+    const gantt = await findGantt();
+    const retry = await screen.findByRole('button', { name: 'Retry all orders' });
+    failing = false;
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement === screen.getByDisplayValue('1001-0')).toBe(true);
+    const block = gantt.querySelector<HTMLElement>('[data-block]');
+    if (!block) throw new Error('Missing matching job');
+    block.focus();
+    fireEvent.keyDown(block, { key: 'm' });
+    await waitFor(() => expect(block.getAttribute('data-move-mode')).toBe('true'));
+    fireEvent.keyDown(block, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Retry all orders' })).toBeNull();
+    expect(pages.filter((page) => 'after' in page && page.after === '99')).toHaveLength(2);
+    expect(screen.getByDisplayValue('1001-0')).toBeDefined();
+  });
 
   it('ADR0089 shows a page that fails as an error row with Try again, and loads it again', async () => {
     let failing = true;
@@ -89,7 +141,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     );
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
     const gantt = await findGantt();
-    await waitFor(() => expect(orderRows(gantt)).toBe(100));
+    expect(gantt.querySelector('[data-more-rows]')?.textContent).toContain('100 of 150');
 
     nearTheEnd(gantt);
     await waitFor(() =>
@@ -100,7 +152,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
 
     failing = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again: orders' }));
-    await waitFor(() => expect(orderRows(gantt)).toBe(150));
+    await waitFor(() => expect(gantt.getAttribute('aria-rowcount')).toBe('401'));
     expect(gantt.querySelector('[data-more-rows]')).toBeNull();
     expect(gantt.getAttribute('aria-rowcount')).not.toBe('-1');
   }, 60_000);

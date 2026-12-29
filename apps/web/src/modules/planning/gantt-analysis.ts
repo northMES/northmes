@@ -20,15 +20,12 @@ import {
   type Release as RowRelease,
   releaseOf,
   type Windows,
-  type WorkingCalendar,
-  weeklyCalendar,
   workload,
 } from '@northmes/planning-domain';
 import { Temporal } from 'temporal-polyfill';
 import type {
   ConstraintLine,
   GanttAnalysis,
-  GanttCalendar,
   GanttJobOrder,
   GanttOrder,
   GanttPlacement,
@@ -36,6 +33,7 @@ import type {
   JobOrderAnalysis,
   OrderAnalysis,
 } from './gantt-data.ts';
+import { workingCalendarOf } from './timeline/availability-shading.ts';
 
 /** A snapshot before its analysis. */
 export type GanttSnapshotBase = Omit<GanttSnapshot, 'analysis'>;
@@ -48,15 +46,15 @@ export interface AnalysisRange {
 
 const day = 86_400_000;
 
-/** The plant calendar of a snapshot as the domain reads it. */
-export function workingCalendarOf(calendar: GanttCalendar, timeZone: string): WorkingCalendar {
-  return weeklyCalendar({
-    timeZone,
-    weekdays: calendar.weekdays,
-    shift: calendar.shift,
-    breaks: calendar.breaks,
-    deviations: calendar.deviations ?? [],
-  });
+/** Reuse a week's calendar during a drag. A typed year must not expand thousands of years
+ * of shifts, so extend the plan by at most a year from now, plus the usual cascade margin. */
+export function moveRangeOf(base: GanttSnapshotBase, startMs: number): AnalysisRange {
+  const week = 7 * day;
+  const weeks = Math.ceil((startMs - base.nowMs) / week);
+  return {
+    fromMs: base.nowMs,
+    toMs: Math.max(base.fenceMs, base.nowMs + Math.min(weeks, 53) * week),
+  };
 }
 
 /**
@@ -68,7 +66,7 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
   let fromMs = Math.min(range.fromMs, base.nowMs);
   let toMs = Math.max(range.toMs, base.fenceMs);
   for (const order of base.productionOrders) {
-    toMs = Math.max(toMs, order.deadlineMs);
+    if (order.deadlineMs !== undefined) toMs = Math.max(toMs, order.deadlineMs);
     for (const row of order.jobOrders) {
       if (row.placement === undefined) continue;
       fromMs = Math.min(fromMs, row.placement.setupStartMs);
@@ -81,17 +79,15 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
 /**
  * The plan context of a snapshot: its orders as they are (the snapshot's shapes are the domain's),
  * availability per machine from the plant calendar over the horizon, now, the fence, the settings
- * and the machines. A machine's own calendar comes with core's availability query; until then
- * every machine shares the plant calendar, with its own deviations applied.
+ * and the machines. Machines inherit the plant calendar unless they have an override.
  */
 export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): PlanContext {
-  const calendar = workingCalendarOf(base.calendar, base.plant.timeZone);
   const horizon = horizonOf(base, range);
   const availability: Record<string, Windows> = {};
   const equipment: Record<string, PlanEquipment> = {};
   for (const machine of base.equipment) {
     availability[machine.code] = availabilityOf(
-      calendar,
+      workingCalendarOf(base.calendar, base.plant.timeZone, machine.code),
       machine.code,
       horizon.fromMs,
       horizon.toMs,
@@ -278,7 +274,11 @@ export function bindingSentence(
  * every job order, the slack, late-by and chain of every order, and the workload of the production
  * days whose start lies in the range, all from the domain functions.
  */
-export function analyzeGantt(base: GanttSnapshotBase, range: AnalysisRange): GanttAnalysis {
+export function analyzeGantt(
+  base: GanttSnapshotBase,
+  range: AnalysisRange,
+  moved?: ReadonlySet<string>,
+): GanttAnalysis {
   const context = planContextOf(base, range);
   const text: TextContext = {
     timeZone: base.plant.timeZone,
@@ -291,12 +291,29 @@ export function analyzeGantt(base: GanttSnapshotBase, range: AnalysisRange): Gan
   for (const order of base.productionOrders) {
     const float = floatOf(order, context);
     const chain = criticalChain(order, context);
+    // A span covers all saved placements, including unloaded chunks. A draft can move its
+    // endpoint, and an unplaced job can extend it, so neither has a known end from that span.
+    const saved =
+      float.plannedEndMs === undefined &&
+      order.jobOrders.length > 0 &&
+      order.jobOrders.every(
+        (job) => !moved?.has(job.id) && (job.placement || job.awaitingPlacement),
+      )
+        ? order.span
+        : undefined;
+    const plannedStartMs = saved?.fromMs ?? float.plannedStartMs;
+    const plannedEndMs = saved?.toMs ?? float.plannedEndMs;
+    const slackElapsedS =
+      saved && order.deadlineMs !== undefined
+        ? (order.deadlineMs - saved.toMs) / 1000
+        : float.slackElapsedS;
     orders[order.id] = {
-      late: float.late,
-      slackElapsedS: float.slackElapsedS,
+      ...(slackElapsedS === undefined
+        ? { late: false as const, slackElapsedS: undefined }
+        : { late: slackElapsedS < 0, slackElapsedS }),
       ...(float.lateByWorking !== undefined && { lateByWorking: float.lateByWorking }),
-      ...(float.plannedStartMs !== undefined && { plannedStartMs: float.plannedStartMs }),
-      ...(float.plannedEndMs !== undefined && { plannedEndMs: float.plannedEndMs }),
+      ...(plannedStartMs !== undefined && { plannedStartMs }),
+      ...(plannedEndMs !== undefined && { plannedEndMs }),
       ...(chain.rows.length > 0 && {
         chain: { rows: chain.rows, criticalRows: chain.criticalRows, continues: chain.continues },
       }),
@@ -307,7 +324,9 @@ export function analyzeGantt(base: GanttSnapshotBase, range: AnalysisRange): Gan
       jobOrders[row.id] = {
         ...(rowFloat !== undefined && { float: rowFloat }),
         ...(release !== undefined && { release }),
-        constraints: constraintsOf(order, row, context).map((line) => constraintText(line, text)),
+        constraints: constraintsOf(order, row, context, plannedEndMs).map((line) =>
+          constraintText(line, text),
+        ),
       };
     }
   }

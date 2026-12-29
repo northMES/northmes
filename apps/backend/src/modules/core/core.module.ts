@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { AccessApiModule } from './api/access/access-api.module.ts';
 import { ArticleModule } from './api/article/article.module.ts';
 import { ArticleGroupModule } from './api/article-group/article-group.module.ts';
+import { CalendarModule } from './api/calendar/calendar.module.ts';
 import { CompanyModule } from './api/company/company.module.ts';
 import { CustomerModule } from './api/customer/customer.module.ts';
 import { DashboardModule } from './api/dashboard/dashboard.module.ts';
@@ -12,6 +13,7 @@ import { EquipmentGroupModule } from './api/equipment-group/equipment-group.modu
 import { IntegrationTokenModule } from './api/integration-token/integration-token.module.ts';
 import { RoleModule } from './api/role/role.module.ts';
 import { RoleAssignmentModule } from './api/role-assignment/role-assignment.module.ts';
+import { RoutingModule } from './api/routing/routing.module.ts';
 import { UserModule } from './api/user/user.module.ts';
 import { ViewerModule } from './api/viewer/viewer.module.ts';
 import { AdministrationServiceModule } from './core/administration-service.module.ts';
@@ -27,6 +29,7 @@ import { AdministrationServiceModule } from './core/administration-service.modul
     AdministrationServiceModule,
     ArticleModule,
     ArticleGroupModule,
+    CalendarModule,
     CompanyModule,
     CustomerModule,
     DashboardModule,
@@ -35,6 +38,7 @@ import { AdministrationServiceModule } from './core/administration-service.modul
     IntegrationTokenModule,
     RoleModule,
     RoleAssignmentModule,
+    RoutingModule,
     UserModule,
     ViewerModule,
   ],

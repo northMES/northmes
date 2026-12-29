@@ -18,7 +18,6 @@ import {
   companyId,
   forbiddenError,
   groupedRows,
-  planner,
   plantA,
   plantB,
   rolesQuery,
@@ -432,7 +431,7 @@ describe("a user's access", () => {
   });
 
   it('ADR0092 in company settings a reader who may give roles only at Plant A gets Remove at Plant A and not at Plant B, and Add role', async () => {
-    const saraAtBoth = user(sara, [assignment(shiftLead, plantA), assignment(planner, plantB)]);
+    const saraAtBoth = user(sara, [assignment(shiftLead, plantA), assignment(shiftLead, plantB)]);
     renderCoreAt(accessHref, [
       settingsViewerQuery(
         ['core.user:read', 'core.role:read'],
@@ -440,10 +439,13 @@ describe("a user's access", () => {
       ),
       companiesQuery(),
       userQuery(saraAtBoth),
-      rolesQuery([shiftLead, planner]),
+      rolesQuery([shiftLead]),
       permissionsQuery(sara, saraGrants),
     ]);
 
+    const roles = await screen.findByRole('table', { name: 'Roles of Sara Nyberg' });
+    expect(within(roles).getByRole('row', { name: /Shift lead.*Plant A/ })).toBeDefined();
+    expect(within(roles).getByRole('row', { name: /Shift lead.*Plant B/ })).toBeDefined();
     expect(
       await screen.findByRole('button', { name: 'Remove Shift lead at Plant A' }),
     ).toBeDefined();
@@ -452,7 +454,7 @@ describe("a user's access", () => {
     expect((await screen.findByRole('link', { name: 'Add role' })).getAttribute('href')).toBe(
       coreLinks.settings.users.user.addRole({ plant: 'plant-a', userId: sara.id }).href,
     );
-    expect(screen.queryByRole('button', { name: 'Remove Planner at Plant B' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove Shift lead at Plant B' })).toBeNull();
   });
 
   it("ADR0092 a plant in the Where column links to the user's page in that plant's settings", async () => {

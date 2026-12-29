@@ -17,7 +17,6 @@ import {
   ArrowUp,
   ArrowUpDown,
   CalendarClock,
-  ChevronDown,
   ChevronRight,
   Clock,
   Layers,
@@ -97,17 +96,12 @@ function FloatCell({ row }: { readonly row: JobOrderRow }) {
   return (
     <span
       aria-label={label}
-      className={cn(
-        'inline-flex items-center gap-1',
-        float.critical && 'font-semibold text-late-foreground',
-      )}
+      className={cn('inline-flex items-center gap-1', float.critical && 'font-semibold')}
     >
       {float.critical && <Link2 aria-hidden className="size-3" />}
       {free}
       {negative && (
-        <span className="text-xs font-normal text-late-foreground">
-          {formatDuration(float.totalFloatWorkingS)}
-        </span>
+        <span className="text-xs font-normal">{formatDuration(float.totalFloatWorkingS)}</span>
       )}
     </span>
   );
@@ -181,7 +175,9 @@ export const ganttColumns: readonly GanttColumn[] = [
     sortable: true,
     cell: (row, { timeZone, zoneLabel }) =>
       row.kind === 'order'
-        ? formatPlantDateTime(row.order.deadlineMs, timeZone, { zoneLabel })
+        ? row.order.deadlineMs === undefined
+          ? 'Unknown'
+          : formatPlantDateTime(row.order.deadlineMs, timeZone, { zoneLabel })
         : row.kind === 'run'
           ? formatPlantDateTime(row.run.deadlineMs, timeZone, { zoneLabel })
           : '',
@@ -249,11 +245,12 @@ export interface GanttSort {
 }
 
 /** The sort key of a level 1 row under a column; the autoplan order breaks ties. A run sorts by its deadline and its first order's number. */
-function sortKey(row: Level1Row, id: string): number | string {
+function sortKey(row: Level1Row, id: string): number | string | undefined {
   switch (id) {
     case 'deadline':
       return row.kind === 'run' ? row.run.deadlineMs : row.order.deadlineMs;
     case 'lateBy':
+      if (row.kind === 'order' && row.order.deadlineMs === undefined) return undefined;
       return row.kind === 'run'
         ? row.analysis.lateByS
         : row.analysis?.late
@@ -275,6 +272,8 @@ export function sortedOrderRows(
     const left = sortKey(a, sort.id);
     const right = sortKey(b, sort.id);
     if (left === right) return 0;
+    if (left === undefined) return 1;
+    if (right === undefined) return -1;
     return (left < right ? -1 : 1) * direction;
   });
 }
@@ -666,21 +665,27 @@ export function GanttRowHeader({
           }}
           className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent"
         >
-          {expanded ? (
-            <ChevronDown aria-hidden className="size-4" />
-          ) : (
-            <ChevronRight aria-hidden className="size-4" />
-          )}
+          <ChevronRight aria-hidden className={cn('size-4', expanded && 'rotate-90')} />
         </button>
       ) : (
         <span aria-hidden className="size-6 shrink-0" />
       )}
-      <span className="grid min-w-0 leading-4">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 font-mono text-data font-semibold">{title}</span>
-          {badges}
+      <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={subtext}>
+        <span
+          className={cn(
+            'truncate text-data font-medium',
+            original.kind === 'order' && 'shrink-0 font-mono',
+          )}
+        >
+          {title}
         </span>
-        <span className="truncate text-xs text-muted-foreground">{subtext}</span>
+        {original.kind === 'order' && (
+          <span aria-hidden className="truncate text-xs text-muted-foreground">
+            {original.order.article}
+          </span>
+        )}
+        {badges}
+        <span className="sr-only">{subtext}</span>
       </span>
       {(original.kind === 'run' || original.kind === 'order') && <GanttRowMenu row={original} />}
     </>

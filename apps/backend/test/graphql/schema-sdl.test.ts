@@ -39,6 +39,28 @@ function undescribed(schema: GraphQLSchema): string[] {
 }
 
 describe('schemaSdl', () => {
+  it('ADR0089 keeps placement timestamps off the job summaries in Gantt rows', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const row = schema.getType('GanttRow');
+    const summary = schema.getType('GanttJob');
+    if (!isObjectType(row) || !isObjectType(summary))
+      throw new Error('Missing Gantt row or job summary');
+    expect(String(row.getFields().jobs?.type)).toBe('[GanttJob!]!');
+    const fields = Object.keys(summary.getFields());
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        'id',
+        'sequence',
+        'displayNumber',
+        'equipmentId',
+        'quantity',
+        'status',
+      ]),
+    );
+    for (const field of ['setupStartAt', 'runStartAt', 'endAt'])
+      expect(fields).not.toContain(field);
+  });
+
   it('prints the one schema of the in-repo modules without a database or an environment', async () => {
     const sdl = await schemaSdl();
     const schema = buildSchema(sdl);
@@ -49,6 +71,7 @@ describe('schemaSdl', () => {
       'coreArticleGroup',
       'coreArticleGroups',
       'coreArticles',
+      'coreCalendars',
       'coreCompanies',
       'coreCustomers',
       'coreDashboardTabs',
@@ -57,16 +80,33 @@ describe('schemaSdl', () => {
       'coreEquipmentGroups',
       'coreEquipmentList',
       'coreIntegrationTokens',
+      'coreOperationEquipment',
       'corePermissionCatalog',
       'corePlantRoleAssignments',
       'coreRole',
       'coreRoles',
+      'coreRoutingEquipment',
+      'coreRoutingOperations',
+      'coreRoutings',
       'coreUser',
       'coreUsers',
       'coreViewer',
+      'planningBoard',
+      'planningBoardChanges',
+      'planningDeadlineRule',
+      'planningGanttAssignments',
+      'planningGanttJobs',
+      'planningGanttRows',
+      'planningJobOrders',
+      'planningMyDraft',
+      'planningProductionOrder',
       'planningProductionOrders',
+      'planningSettings',
+      'planningTimelineSettings',
+      'planningUnplacedJobOrders',
     ]);
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {})).toEqual([
+      'coreAddOperationEquipment',
       'coreArchiveArticle',
       'coreArchiveArticleGroup',
       'coreArchiveEquipment',
@@ -75,10 +115,12 @@ describe('schemaSdl', () => {
       'coreBlockUser',
       'coreCreateArticle',
       'coreCreateArticleGroup',
+      'coreCreateCalendarVersion',
       'coreCreateEquipment',
       'coreCreateEquipmentGroup',
       'coreCreateIntegrationToken',
       'coreCreateRole',
+      'coreCreateRoutingOperation',
       'coreCreateUser',
       'coreDeleteRole',
       'coreRemoveRoleAssignment',
@@ -90,14 +132,23 @@ describe('schemaSdl', () => {
       'coreRevokeIntegrationToken',
       'coreSaveDashboardTab',
       'coreSetArticlePlants',
+      'coreSetEquipmentCalendar',
       'coreUnblockUser',
       'coreUpdateArticle',
       'coreUpdateArticleGroup',
+      'coreUpdateCalendarVersion',
       'coreUpdateEquipment',
       'coreUpdateEquipmentGroup',
       'coreUpdateRole',
+      'coreUpdateRoutingOperation',
       'coreUpsertArticle',
+      'planningBreakSoftLock',
+      'planningCommitScheduleChanges',
+      'planningCreateProductionOrder',
       'planningReleaseProductionOrder',
+      'planningReplaceDraft',
+      'planningSaveSettings',
+      'planningSetProductionOrderDeadline',
     ]);
     expect(sdl.endsWith('}\n')).toBe(true);
   });

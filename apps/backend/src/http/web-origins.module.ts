@@ -17,6 +17,9 @@ import type { ServerEnv } from '@northmes/sdk/config';
 /** The injection token of the web app's origins, webOrigins in northmes.config.json. */
 export const WEB_ORIGINS = 'northmes.webOrigins';
 
+/** The origin rule for Nest routes and responses sent before Nest middleware runs. */
+export const ORIGIN_RULE = 'northmes.originRule';
+
 /** The injection token of the browser rule, the middleware of the routes the web app calls in a browser. */
 export const BROWSER_ONLY = 'northmes.browserOnly';
 
@@ -136,10 +139,7 @@ function browserRule(publicOrigin: string, webOrigins: readonly string[]): NodeM
 @Global()
 @Module({})
 export class WebOriginsModule implements NestModule {
-  constructor(
-    @Inject(ConfigService) private readonly config: ConfigService<ServerEnv, true>,
-    @Inject(WEB_ORIGINS) private readonly webOrigins: readonly string[],
-  ) {}
+  constructor(@Inject(ORIGIN_RULE) private readonly checkOrigin: NodeMiddleware) {}
 
   static forRoot(webOrigins: readonly string[]): DynamicModule {
     return {
@@ -147,18 +147,23 @@ export class WebOriginsModule implements NestModule {
       providers: [
         { provide: WEB_ORIGINS, useValue: webOrigins },
         {
+          provide: ORIGIN_RULE,
+          inject: [ConfigService],
+          useFactory: (config: ConfigService<ServerEnv, true>) =>
+            originRule(config.get('NORTHMES_PUBLIC_ORIGIN', { infer: true }), webOrigins),
+        },
+        {
           provide: BROWSER_ONLY,
           inject: [ConfigService],
           useFactory: (config: ConfigService<ServerEnv, true>) =>
             browserRule(config.get('NORTHMES_PUBLIC_ORIGIN', { infer: true }), webOrigins),
         },
       ],
-      exports: [WEB_ORIGINS, BROWSER_ONLY],
+      exports: [WEB_ORIGINS, ORIGIN_RULE, BROWSER_ONLY],
     };
   }
 
   configure(consumer: MiddlewareConsumer): void {
-    const publicOrigin = this.config.get('NORTHMES_PUBLIC_ORIGIN', { infer: true });
-    consumer.apply(originRule(publicOrigin, this.webOrigins)).forRoutes('{*path}');
+    consumer.apply(this.checkOrigin).forRoutes('{*path}');
   }
 }

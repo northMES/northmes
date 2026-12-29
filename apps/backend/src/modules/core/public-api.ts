@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 // What other modules may import from core. The module boundary check refuses any other file.
-export { Article } from './api/article/types/article.type.ts';
+export { Article, StockUnit } from './api/article/types/article.type.ts';
+export { CycleTimeEntry } from './api/routing/types/cycle-time-entry.type.ts';
+export { DurationEntry } from './api/routing/types/duration-entry.type.ts';
+export { OperationEquipment } from './api/routing/types/operation-equipment.type.ts';
 export { readIn, requestScope } from './core/access/request-scope.ts';
 export {
   type AddedCompanyAdmin,
@@ -18,3 +21,18 @@ export {
   requireArticleAssigned,
 } from './core/article.service.ts';
 export { ArticleServiceModule } from './core/article-service.module.ts';
+export {
+  type CalendarRecord,
+  CalendarService,
+  type CalendarVersionRecord,
+  calendarForPlanning,
+  deadlineClock,
+} from './core/calendar.service.ts';
+export { CalendarServiceModule } from './core/calendar-service.module.ts';
+export { assignmentsForPlanning, routingForRelease } from './core/routing-record.ts';
+export {
+  appendSettings,
+  readSettings,
+  type SettingsDatabase,
+  staleSettings,
+} from './core/settings.ts';

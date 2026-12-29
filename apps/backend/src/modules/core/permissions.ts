@@ -8,6 +8,7 @@
 export const corePermissions = {
   'core.article': ['read', 'create', 'update', 'archive', 'assign'],
   'core.articleGroup': ['read', 'create', 'update', 'archive'],
+  'core.calendar': ['read', 'manage'],
   'core.customer': ['read'],
   'core.dashboardTab': ['manage'],
   'core.equipment': ['read', 'create', 'update', 'archive'],
@@ -15,6 +16,7 @@ export const corePermissions = {
   'core.integration': ['manage'],
   'core.role': ['read', 'manage'],
   'core.roleAssignment': ['manage'],
+  'core.routing': ['read', 'manage', 'assignEquipment'],
   'core.user': ['read', 'create', 'block', 'resetPassword'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
@@ -31,6 +33,7 @@ export const companyPermissions: readonly string[] = [
   'core.articleGroup:update',
   'core.integration:manage',
   'core.role:manage',
+  'core.routing:manage',
   'core.user:block',
   'core.user:create',
   'core.user:resetPassword',

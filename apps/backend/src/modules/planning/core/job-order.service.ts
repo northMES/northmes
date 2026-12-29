@@ -1,0 +1,406 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { DomainError } from '@northmes/sdk/errors';
+import { type InferResult, sql, type Transaction } from 'kysely';
+import { z } from 'zod';
+import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
+import { assignmentsForPlanning, readIn, requestScope } from '../../core/public-api.ts';
+import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
+import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
+import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { lateFactsForOrders, ordersMatchingLate } from './late-facts.ts';
+import { recordColumns } from './production-order.service.ts';
+
+// A calendar quarter may include a fall clock change. Allow one extra day.
+const maxChunkMs = 93 * 86_400_000;
+const maxJobs = 5000;
+const jobLimit = z.number().int().min(1).max(maxJobs);
+const ganttMaxOrders = 1250;
+const jobFilters = z.object({
+  productionOrderId: z.uuid().nullish(),
+  equipmentId: z.union([z.uuid(), z.literal('none')]).nullish(),
+  articleId: z.uuid().nullish(),
+  late: z.boolean().nullish(),
+  status: z.enum(['planned', 'active', 'paused', 'finished', 'cancelled']).nullish(),
+});
+const chunkInput = z.object({
+  first: jobLimit,
+  from: z.date(),
+  to: z.date(),
+  equipmentIds: z.array(z.uuid()).max(2000).nullish(),
+});
+
+function oversized() {
+  return new DomainError({
+    code: 'planning.board.range_too_large',
+    status: HttpStatus.BAD_REQUEST,
+    message: 'Zoom in or choose fewer machines to load this part of the board.',
+  });
+}
+
+function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
+  return tx
+    .selectFrom('planning.job_order_detail')
+    .where('scope_id', '=', plantId)
+    .select([
+      'id',
+      'version',
+      'quantity',
+      'status',
+      'name',
+      'sequence',
+      'setup_start_at as setupStartAt',
+      'run_start_at as runStartAt',
+      'end_at as endAt',
+      'frozen_rates as frozenRates',
+      'planned_setup_s as plannedSetupS',
+      'planned_run_s as plannedRunS',
+      'display_number as displayNumber',
+      'production_order_id as productionOrderId',
+      'production_order_operation_id as productionOrderOperationId',
+      'source_operation_id as sourceOperationId',
+      'source_operation_version as sourceOperationVersion',
+      'equipment_id as equipmentId',
+      'cycle_time_s as cycleTimeS',
+      'operation_status as operationStatus',
+      'cycle_time_entry as cycleTimeEntry',
+      'retool_time_entry as retoolTimeEntry',
+      'fixed_time_entry as fixedTimeEntry',
+      'lead_time_entry as leadTimeEntry',
+    ]);
+}
+
+@Injectable()
+export class JobOrderService {
+  constructor(@Inject(DATABASE) private readonly db: SnapshotDatabase<PlanningDatabase>) {}
+
+  async reservations(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const { rows } = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        sql<{
+          id: string;
+          reservationId: string;
+          holderId: string;
+          takenAt: Date;
+          expiresAt: Date;
+          mine: boolean;
+        }>`
+      select production_order_id as id,id as "reservationId",holder_user_id as "holderId",taken_at as "takenAt",
+        expires_at as "expiresAt",holder_user_id=${scope.principal.userId} as mine
+      from planning.soft_lock where scope_id=${plant} and expires_at>statement_timestamp() and production_order_id=any(${ids}::uuid[])`.execute(
+          tx,
+        ),
+      ),
+    );
+    const active = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => active.get(id) ?? null);
+  }
+
+  async assignments(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    requestScope('core.routing:read');
+    requestScope('core.equipment:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const rows = await readIn(scope, () =>
+      this.db.transaction((tx) => assignmentsForPlanning(tx, plant, ids)),
+    );
+    const groups = Map.groupBy(rows, (row) => row.routingOperationId);
+    return ids.map((id) => groups.get(id) ?? []);
+  }
+
+  async operations(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const records = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.production_order_operation')
+          .select([
+            'id',
+            'quantity',
+            'pieces_per_cycle as piecesPerCycle',
+            'cycles_per_piece as cyclesPerPiece',
+            'send_ahead_quantity as sendAheadQuantity',
+            'oee_target_ratio as oeeTargetRatio',
+          ])
+          .where('scope_id', '=', plant)
+          .where('id', 'in', ids)
+          .execute(),
+      ),
+    );
+    const byId = new Map(records.map((row) => [row.id, row]));
+    return ids.map((id) => byId.get(id) ?? null);
+  }
+
+  rows(args: GanttRowArgs, withJobsOnly = false) {
+    const scope = requestScope('planning.productionOrder:read');
+    const requireJob = z.boolean().parse(withJobsOnly);
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    return readIn(scope, async () => {
+      const page = await ganttRowList.page(
+        this.db,
+        (tx) =>
+          tx
+            .selectFrom('planning.production_order')
+            .select(recordColumns)
+            .where('scope_id', '=', plant)
+            .$if(requireJob, (q) =>
+              q.where(
+                'id',
+                'in',
+                tx
+                  .selectFrom('planning.job_order_detail')
+                  // Deduplicate once. Before autoanalyze a semi-join can scan all jobs per order.
+                  .distinct()
+                  .select('production_order_id')
+                  .where('scope_id', '=', plant)
+                  .where('status', '!=', 'cancelled'),
+              ),
+            ),
+        args,
+      );
+      if (args.after != null || args.before != null) return page;
+      const count = await page.count();
+      if (count > ganttMaxOrders)
+        throw new DomainError({
+          code: 'planning.gantt.too_many_orders',
+          status: HttpStatus.BAD_REQUEST,
+          message: 'Narrow the order search to 1,250 orders or fewer.',
+        });
+      return { ...page, count: async () => count };
+    });
+  }
+
+  async spans(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const spans = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.job_order_detail')
+          .select(['production_order_id'])
+          .select(({ fn }) => [
+            fn.min('setup_start_at').as('setupStartAt'),
+            fn.max('end_at').as('endAt'),
+          ])
+          .where('scope_id', '=', plant)
+          .where('production_order_id', 'in', ids)
+          .where('status', '!=', 'cancelled')
+          .where('setup_start_at', 'is not', null)
+          .where('end_at', 'is not', null)
+          .groupBy('production_order_id')
+          .execute(),
+      ),
+    );
+    const byOrder = new Map(spans.map((span) => [span.production_order_id, span]));
+    return ids.map((id) => byOrder.get(id) ?? null);
+  }
+
+  async pageAssignments(ids: readonly string[], first: number) {
+    const scope = requestScope('planning.productionOrder:read');
+    requestScope('core.routing:read');
+    requestScope('core.equipment:read');
+    const plant = scope.plantId;
+    if (!plant || !jobLimit.safeParse(first).success)
+      throw new BadRequestException('Choose a plant and 1 to 5,000 assignments.');
+    const jobs = await this.pageJobs(ids, maxJobs);
+    const operations = [...new Set(jobs.map((job) => job.sourceOperationId))];
+    if (!operations.length) return [];
+    const rows = await readIn(scope, () =>
+      this.db.transaction((tx) => assignmentsForPlanning(tx, plant, operations, first + 1)),
+    );
+    if (rows.length > first) throw oversized();
+    return rows;
+  }
+
+  async pageJobs(ids: readonly string[], first: number) {
+    const parsed = z.array(z.uuid()).min(1).max(100).safeParse(ids);
+    if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
+    const orders = new Set(parsed.data.map((id) => id.toLowerCase()));
+    return (await this.forOrders([...orders], first, true)).flat();
+  }
+
+  async forOrders(ids: readonly string[], first: number, shared = false) {
+    const scope = requestScope('planning.productionOrder:read');
+    if (!jobLimit.safeParse(first).success)
+      throw new BadRequestException('Choose 1 to 5,000 jobs.');
+    const limit = shared ? first : Math.min(maxJobs, ids.length * first);
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    const jobs = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.job_order_detail')
+          .select([
+            'id',
+            'version',
+            'production_order_id as productionOrderId',
+            'sequence',
+            'display_number as displayNumber',
+            'name',
+            'quantity',
+            'status',
+            'equipment_id as equipmentId',
+            'source_operation_id as sourceOperationId',
+            'production_order_operation_id as productionOrderOperationId',
+            'frozen_rates as frozenRates',
+            'planned_setup_s as plannedSetupS',
+            'planned_run_s as plannedRunS',
+            'cycle_time_s as cycleTime',
+            'cycle_time_entry as cycleTimeEntry',
+            'retool_time_entry as retoolTimeEntry',
+            'fixed_time_entry as fixedTimeEntry',
+            'lead_time_entry as leadTimeEntry',
+          ])
+          .where('scope_id', '=', plant)
+          .where('production_order_id', 'in', ids)
+          .orderBy('production_order_id')
+          .orderBy('sequence')
+          .orderBy('id')
+          .limit(limit + 1)
+          .execute(),
+      ),
+    );
+    const grouped = Map.groupBy(jobs, (job) => job.productionOrderId);
+    if (jobs.length > limit || ids.some((id) => (grouped.get(id)?.length ?? 0) > first))
+      throw new DomainError({
+        code: 'planning.board.range_too_large',
+        status: HttpStatus.BAD_REQUEST,
+        message: 'Increase the job limit or request fewer production orders per page.',
+      });
+    return ids.map((id) => grouped.get(id) ?? []);
+  }
+
+  async chunk(input: z.input<typeof chunkInput>) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    const parsed = chunkInput.safeParse(input);
+    if (!plant || !parsed.success || parsed.data.to <= parsed.data.from)
+      throw new BadRequestException('Choose a plant and a valid time range.');
+    const { from, to, equipmentIds, first } = parsed.data;
+    if (to.getTime() - from.getTime() > maxChunkMs) throw oversized();
+    if (equipmentIds?.length === 0) return [];
+    return readIn(scope, () =>
+      this.db.transaction(async (tx) => {
+        let jobs = jobsAt(tx, plant)
+          .where('setup_start_at', '<', sql<Date>`${to.toISOString()}::timestamptz`)
+          .where('end_at', '>', sql<Date>`${from.toISOString()}::timestamptz`);
+        if (equipmentIds) jobs = jobs.where('equipment_id', 'in', equipmentIds);
+        const rows = await jobs
+          .orderBy('setup_start_at')
+          .orderBy('id')
+          .limit(first + 1)
+          .execute();
+        if (rows.length > first) throw oversized();
+        return rows;
+      }),
+    );
+  }
+
+  list(
+    filter: (Omit<z.input<typeof jobFilters>, 'status'> & { status: string | null }) | 'unplaced',
+    args: JobOrderArgs,
+  ) {
+    const { plantId, companyId } = requestScope('planning.productionOrder:read');
+    const parsed = jobFilters.safeParse(filter === 'unplaced' ? { equipmentId: 'none' } : filter);
+    if (!plantId || !parsed.success)
+      throw new BadRequestException('Choose a plant and valid job order filters.');
+    const { productionOrderId, equipmentId, articleId, status, late } = parsed.data;
+    if (articleId) requestScope('core.article:read');
+    if (equipmentId && filter !== 'unplaced') requestScope('core.equipment:read');
+    const orderBy: JobOrderArgs['orderBy'] = args.orderBy?.length
+      ? args.orderBy
+      : productionOrderId || filter === 'unplaced'
+        ? [{ field: 'SEQUENCE' }]
+        : [{ field: 'START' }];
+    const start = orderBy.find(({ field }) => field === 'START');
+    // The list kit needs a non-null cursor key, even when crossing into unplaced jobs.
+    const missing = start?.direction === 'DESC' ? '-infinity' : 'infinity';
+    const filtered = (tx: Transaction<PlanningDatabase>) => {
+      let jobs = jobsAt(tx, plantId).select([
+        'display_number',
+        sql<Date>`coalesce(setup_start_at, ${missing}::timestamptz)`.as('start_key'),
+        sql<string>`(select number from planning.production_order po where po.id=production_order_id and po.scope_id=${plantId})`.as(
+          'order_number',
+        ),
+      ]);
+      if (productionOrderId) jobs = jobs.where('production_order_id', '=', productionOrderId);
+      if (status) jobs = jobs.where('status', '=', status);
+      else if (!productionOrderId) jobs = jobs.where('status', 'not in', ['finished', 'cancelled']);
+      if (equipmentId === 'none') jobs = jobs.where('equipment_id', 'is', null);
+      else if (equipmentId) jobs = jobs.where('equipment_id', '=', equipmentId);
+      if (articleId)
+        jobs = jobs.where(
+          'production_order_id',
+          'in',
+          tx
+            .selectFrom('planning.production_order')
+            .select('id')
+            .where('scope_id', '=', plantId)
+            .where('article_id', '=', articleId),
+        );
+      return jobs;
+    };
+    type Derived = { jobs: InferResult<ReturnType<typeof filtered>>[number] };
+    const db: ScopedDatabase<PlanningDatabase & Derived> = {
+      transaction: (fn) => this.db.transaction((tx) => fn(tx.$extendTables<Derived>())),
+    };
+    const query = (tx: Transaction<PlanningDatabase & Derived>) =>
+      tx.selectFrom(filtered(tx).as('jobs')).selectAll();
+    const paging: JobOrderArgs = {
+      ...args,
+      orderBy: start && orderBy.length === 1 ? [...orderBy, { field: 'NUMBER' }] : orderBy,
+    };
+    if (late == null) return jobOrderList.page(db, query, paging);
+
+    return this.db.transaction(async (tx) => {
+      const snapshot = tx.$extendTables<Derived>();
+      const listed = jobOrderList.listed(query, args);
+      const candidates = listed(snapshot).clearSelect().select('productionOrderId').$asScalar();
+      const ids = await ordersMatchingLate(tx, { plantId, companyId }, candidates, late);
+      // The kit normally opens another transaction for totalCount. Keep both reads
+      // on the snapshot that supplied the deadlines and complete order ends.
+      const same: ScopedDatabase<PlanningDatabase & Derived> = {
+        transaction: (fn) => fn(snapshot),
+      };
+      const page = await jobOrderList.page(
+        same,
+        (t) => query(t).where(sql<boolean>`"productionOrderId" = any(${ids}::uuid[])`),
+        paging,
+      );
+      const count = await page.count();
+      // The order resolver runs after this transaction commits. Carry the matching
+      // records on these edges only, so another page or alias has its own snapshot.
+      const visible = [...new Set(page.edges.map((edge) => edge.node.productionOrderId))];
+      if (!visible.length) return { ...page, count: async () => count };
+      const orders = await tx
+        .selectFrom('planning.production_order')
+        .select(recordColumns)
+        .where('scope_id', '=', plantId)
+        .where('id', 'in', visible)
+        .execute();
+      const facts = await lateFactsForOrders(tx, { plantId, companyId }, visible);
+      const byId = new Map(visible.map((id, i) => [id, facts[i]]));
+      const saved = new Map(
+        orders.map((order) => [order.id, { ...order, savedFacts: byId.get(order.id) }]),
+      );
+      return {
+        ...page,
+        edges: page.edges.map((edge) => ({
+          ...edge,
+          node: { ...edge.node, savedOrder: saved.get(edge.node.productionOrderId) },
+        })),
+        count: async () => count,
+      };
+    }, 'repeatable read');
+  }
+}

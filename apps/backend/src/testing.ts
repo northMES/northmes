@@ -176,6 +176,8 @@ export interface StatementsDuring<Result> {
   readonly result: Result;
   /** The SQL text of each statement the pool sent while fn ran, in the order it sent them. */
   readonly statements: readonly string[];
+  /** SQL in send order for each client, grouped by first acquisition. */
+  readonly byClient: readonly (readonly string[])[];
 }
 
 /**
@@ -207,25 +209,29 @@ export async function statementsDuring<Result>(
   }
   recording.add(pool);
   const statements: string[] = [];
-  const wrapped = new Set<PoolClient>();
+  const wrapped = new Map<PoolClient, string[]>();
   // The pool emits acquire before it hands a client out, also an idle one it reuses.
   const wrap = (client: PoolClient) => {
     if (wrapped.has(client)) return;
-    wrapped.add(client);
+    const sent: string[] = [];
+    wrapped.set(client, sent);
     const query: (...args: unknown[]) => unknown = client.query;
     client.query = ((...args: unknown[]) => {
-      statements.push(statementText(args[0]));
+      const text = statementText(args[0]);
+      statements.push(text);
+      sent.push(text);
       return Reflect.apply(query, client, args);
     }) as PoolClient['query'];
   };
   pool.on('acquire', wrap);
   try {
-    return { result: await fn(), statements };
+    const result = await fn();
+    return { result, statements, byClient: [...wrapped.values()] };
   } finally {
     recording.delete(pool);
     pool.off('acquire', wrap);
     // Each client reads query from pg's Client prototype again.
-    for (const client of wrapped) Reflect.deleteProperty(client, 'query');
+    for (const client of wrapped.keys()) Reflect.deleteProperty(client, 'query');
   }
 }
 

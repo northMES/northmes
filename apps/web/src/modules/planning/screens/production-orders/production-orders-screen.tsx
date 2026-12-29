@@ -159,7 +159,11 @@ function columnsOf(view: CellView): readonly DataTableColumn<OrderListRow>[] {
       header: 'Deadline',
       sortable: true,
       cell: (row) => (
-        <span className="font-mono">{formatPlantDateTime(row.order.deadlineMs, timeZone)}</span>
+        <span className="font-mono">
+          {row.order.deadlineMs === undefined
+            ? 'Unknown'
+            : formatPlantDateTime(row.order.deadlineMs, timeZone)}
+        </span>
       ),
     },
     {

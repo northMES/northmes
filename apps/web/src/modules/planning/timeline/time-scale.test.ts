@@ -147,6 +147,21 @@ describe('createTimeScale (plan 18, Shared pieces)', () => {
     expect(scale.stepMs).toBe(4 * 3_600_000);
   });
 
+  it('#897 locates a crossing link before a buffer that starts in a compressed night', () => {
+    const hour = 3_600_000;
+    const scale = createTimeScale({
+      range: { fromMs: 0, toMs: 10 * hour },
+      zoom: 'day',
+      timeZone: stockholm,
+      widthPx: 86,
+      hideClosed: { closed: [{ fromMs: -hour, toMs: 2 * hour }], gapPx: 6 },
+    });
+    expect(scale.x(-hour)).toBeCloseTo(-10);
+    expect(scale.instant(-10)).toBeCloseTo(-hour);
+    expect(scale.x(hour)).toBeCloseTo(3);
+    expect(scale.instant(3)).toBeCloseTo(hour);
+  });
+
   it('compresses every closed window to a gap of a few pixels and gives the open time the width', () => {
     const night = { fromMs: Date.UTC(2026, 10, 2, 14, 0), toMs: Date.UTC(2026, 10, 3, 5, 0) };
     const lunch = { fromMs: Date.UTC(2026, 10, 2, 10, 0), toMs: Date.UTC(2026, 10, 2, 10, 30) };

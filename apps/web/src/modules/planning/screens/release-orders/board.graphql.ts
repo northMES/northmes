@@ -18,11 +18,17 @@ export type BoardOrder = PlanningBoardQuery['planningProductionOrders'][number];
 if (false) {
   gql`
     query PlanningBoard {
+      coreViewer { userId plants { plantId } plantPermissions }
+      planningDeadlineRule { value source }
       planningProductionOrders {
         id
         number
         quantity
+        stockUnit
+        deadlineDate
+        deadlineTime
         status
+        routingSnapshotStatus
         version
         article {
           id

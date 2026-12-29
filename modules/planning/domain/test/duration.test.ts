@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
-import { plannedSeconds, runSecondsFor, setupSeconds } from '../src/index.ts';
+import { cyclesFor, plannedSeconds, runSecondsFor, setupSeconds } from '../src/index.ts';
 
 /** The TC1 rates of plan 07: 45 s cycles of 3 pieces, OEE target 0.75, retool 2 700 s. */
 const tc1 = {
@@ -14,6 +14,43 @@ const tc1 = {
 };
 
 describe('planned duration (ADR 0027, plan 07 TC1 to TC12)', () => {
+  it('E03-S02 seven pieces at seven per minute take exactly one minute despite rounded cycle seconds', () => {
+    expect(
+      runSecondsFor(7, {
+        ...tc1,
+        piecesPerCycle: 1,
+        planningFactor: 1,
+        cycleSeconds: 8.571429,
+        cycleTimeEntry: { unit: 'PIECES_PER_MINUTE', value: 7 },
+      }),
+    ).toBe(60);
+  });
+  it('E03-S02 two cycles at a planning factor of 0.75 include fixed setup once', () => {
+    expect(plannedSeconds(6, { ...tc1, retoolSeconds: 1200, fixedSeconds: 600 })).toBe(1920);
+  });
+  it('uses the original reciprocal rate and six-place quantities before rounding', () => {
+    const rates = {
+      ...tc1,
+      cycleSeconds: 3600 / 420,
+      cycleTimeEntry: { unit: 'PIECES_PER_HOUR' as const, value: 420 },
+      planningFactor: 1,
+      piecesPerCycle: 1,
+    };
+    expect(runSecondsFor(7, rates)).toBe(60);
+    expect(cyclesFor('999999999999.000001', rates)).toBe(1000000000000);
+  });
+  it('does not add a cycle or second at an exact decimal boundary', () => {
+    const rates = {
+      ...tc1,
+      piecesPerCycle: 0.1,
+      cyclesPerPiece: 0.1,
+      cycleSeconds: 0.1,
+      planningFactor: 0.1,
+    };
+    expect(cyclesFor(3, rates)).toBe(3);
+    expect(runSecondsFor(3, rates)).toBe(3);
+    expect(runSecondsFor(3.000001, rates)).toBe(4);
+  });
   it('TC1 7 200 pieces at the TC1 rates take 2 400 cycles, 144 000 s of run and 146 700 s in all', () => {
     expect(runSecondsFor(7200, tc1)).toBe(144_000);
     expect(setupSeconds(tc1)).toBe(2700);

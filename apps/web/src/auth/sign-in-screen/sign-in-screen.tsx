@@ -243,7 +243,7 @@ export function SignInScreen({
             )}
             {temporary === undefined && (signedOut || leftStep) && problem === undefined && (
               // The polite region says it once, so the box has no live role: role none replaces the
-              // role alert of shadcn's Alert.
+              // role alert of the Alert primitive.
               <Alert role="none" className="border-success bg-success-subtle text-foreground">
                 <CircleCheck aria-hidden className="text-success" />
                 <AlertTitle>You are signed out</AlertTitle>

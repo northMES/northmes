@@ -4,7 +4,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { expect, vi } from 'vitest';
+import { beforeEach, expect, vi } from 'vitest';
 import {
   type BoardFieldsStore,
   BoardFieldsStoreProvider,
@@ -30,6 +30,28 @@ import { companies, fakeApi, viewer } from '../../settings-fixtures.tsx';
 
 /** The seed plant the specs work in. */
 export const plant = 'plant-a';
+
+// The test DOM does not lay out the Gantt. Give the virtualizer a viewport and the grid
+// the resulting scroll height, so page loads still depend on the distance to the end.
+beforeEach(() => {
+  const height = vi
+    .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+    .mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('role') === 'treegrid' ? 600 : 0;
+    });
+  const content = vi
+    .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute('role') !== 'treegrid') return 0;
+      return Number.parseFloat(
+        this.querySelector<HTMLElement>('[data-overlay]')?.style.height ?? '0',
+      );
+    });
+  return () => {
+    height.mockRestore();
+    content.mockRestore();
+  };
+});
 
 /** The planning pages a test renders the shell at. */
 export type PlanningPage = 'board' | 'gantt' | 'jobOrders' | 'orders' | 'customerOrders';
@@ -120,8 +142,8 @@ export function measureGridsAt(widthPx: number) {
     'ResizeObserver',
     class {
       constructor(private readonly report: ResizeObserverCallback) {}
-      observe() {
-        this.report([{ contentRect: { width: widthPx } } as ResizeObserverEntry], this);
+      observe(target: Element) {
+        this.report([{ target, contentRect: { width: widthPx } } as ResizeObserverEntry], this);
       }
       disconnect() {}
       unobserve() {}

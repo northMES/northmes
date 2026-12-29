@@ -3,34 +3,86 @@
 import { useShell } from '@northmes/web-sdk';
 import {
   createContext,
+  type KeyboardEvent,
   type ReactNode,
   useCallback,
   useContext,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from 'react';
-import { emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import { announce } from '../../ui/lib/announce.ts';
+import type { GanttSnapshot } from './gantt-data.ts';
+import { draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import type { ServerDraft } from './server-draft.ts';
+
+interface DraftSnapshot {
+  readonly draft: GanttDraft;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+}
+
+const initial: DraftSnapshot = { draft: emptyDraft, canUndo: false, canRedo: false };
 
 /**
- * The planner's drafts, one per plant, in memory until the plan server keeps them (plan 07,
- * Drafts; ADR 0029): the board, the order Gantt and the job order table read and write the same
- * draft, so a move on one page shows on the others.
+ * The undo and redo stacks for each plant. The example and server timelines use separate stores.
  */
 export interface DraftStore {
-  readonly get: (plant: string) => GanttDraft;
+  readonly accept: (plant: string, draft: GanttDraft, reset: boolean) => void;
+  readonly get: (plant: string) => DraftSnapshot;
   readonly set: (plant: string, draft: GanttDraft) => void;
+  readonly undo: (plant: string) => boolean;
+  readonly redo: (plant: string) => boolean;
+  /** After Save succeeds or the planner confirms Discard draft. */
+  readonly clear: (plant: string) => void;
   readonly subscribe: (listener: () => void) => () => void;
 }
 
 /** A store of drafts that lives as long as the router that creates it. */
 export function createDraftStore(): DraftStore {
-  const drafts = new Map<string, GanttDraft>();
+  const drafts = new Map<
+    string,
+    { current: DraftSnapshot; undo: GanttDraft[]; redo: GanttDraft[] }
+  >();
   const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
+  const step = (plant: string, direction: 'undo' | 'redo') => {
+    const history = drafts.get(plant);
+    if (!history) return false;
+    const next = history[direction].pop();
+    if (!next) return false;
+    history[direction === 'undo' ? 'redo' : 'undo'].push(history.current.draft);
+    history.current = {
+      draft: next,
+      canUndo: history.undo.length > 0,
+      canRedo: history.redo.length > 0,
+    };
+    notify();
+    return true;
+  };
   return {
-    get: (plant) => drafts.get(plant) ?? emptyDraft,
+    accept(plant, draft, reset) {
+      const history = reset ? undefined : drafts.get(plant);
+      if (history) history.current = { ...history.current, draft };
+      else drafts.set(plant, { current: { ...initial, draft }, undo: [], redo: [] });
+      notify();
+    },
+    get: (plant) => drafts.get(plant)?.current ?? initial,
+    undo: (plant) => step(plant, 'undo'),
+    redo: (plant) => step(plant, 'redo'),
+    clear: (plant) => {
+      if (drafts.delete(plant)) notify();
+    },
     set: (plant, draft) => {
-      drafts.set(plant, draft);
-      for (const listener of listeners) listener();
+      const history = drafts.get(plant) ?? { current: initial, undo: [], redo: [] };
+      if (draft === history.current.draft) return;
+      history.undo.push(history.current.draft);
+      history.current = { draft, canUndo: true, canRedo: false };
+      history.redo = [];
+      drafts.set(plant, history);
+      notify();
     },
     subscribe: (listener) => {
       listeners.add(listener);
@@ -40,6 +92,24 @@ export function createDraftStore(): DraftStore {
 }
 
 const DraftStoreContext = createContext<DraftStore | undefined>(undefined);
+export interface ReservationTarget {
+  readonly productionOrderId: string;
+  readonly number: string;
+  readonly expectedHolderId: string;
+  readonly expectedReservationId: string;
+  readonly anchor: HTMLElement;
+}
+
+export const PlantDraftContext = createContext<
+  | {
+      session: ServerDraft | undefined;
+      connected: boolean;
+      canSave: boolean;
+      requestTransfer?: (target: ReservationTarget) => void;
+      refresh: () => void;
+    }
+  | undefined
+>(undefined);
 
 /** The planning routes' draft store, which every planning page under it shares. */
 export function PlanningDraftProvider({
@@ -52,22 +122,144 @@ export function PlanningDraftProvider({
   return <DraftStoreContext.Provider value={store}>{children}</DraftStoreContext.Provider>;
 }
 
-const unsubscribed = () => () => {};
+export interface DraftHistory {
+  readonly canEdit: boolean;
+  readonly server?: {
+    paused?: boolean;
+    phase: ReturnType<ServerDraft['get']>['phase'];
+    error: unknown;
+    canSave: boolean;
+    save: (reason?: string) => Promise<boolean>;
+    retry: () => void;
+    retryWrite?: boolean;
+    confirmation?: ReturnType<ServerDraft['get']>['confirmation'];
+    timeZone?: string;
+    rebase?: (id: string) => void;
+    reload: () => void;
+  };
+  readonly undo: (() => void) | undefined;
+  readonly redo: (() => void) | undefined;
+  readonly clear: () => void;
+  readonly onKeyDown: (event: KeyboardEvent) => boolean;
+}
 
 /**
  * The planner's draft at the current plant and the function that replaces it. Under the planning
  * routes every page shares one draft per plant; a page rendered without them keeps its own.
  */
-export function usePlanningDraft(): readonly [GanttDraft, (draft: GanttDraft) => void] {
-  const store = useContext(DraftStoreContext);
+export function usePlanningDraft(
+  plan?: GanttSnapshot,
+): readonly [GanttDraft, (draft: GanttDraft) => void, DraftHistory] {
+  const [local] = useState(createDraftStore);
+  const live = useContext(PlantDraftContext);
+  const session = live?.session;
+  const shared = useContext(DraftStoreContext);
+  const store = live ? local : (shared ?? local);
   const { plant } = useShell();
-  const [local, setLocal] = useState<GanttDraft>(emptyDraft);
-  const shared = useSyncExternalStore(
-    store?.subscribe ?? unsubscribed,
-    () => store?.get(plant) ?? emptyDraft,
+  const state = useSyncExternalStore(
+    session?.subscribe ?? store.subscribe,
+    session?.get ?? (() => store.get(plant)),
   );
-  // A stable setter, as useState's is, so the actions that write the draft keep their identity.
-  const setShared = useCallback((draft: GanttDraft) => store?.set(plant, draft), [store, plant]);
-  if (store === undefined) return [local, setLocal];
-  return [shared, setShared];
+  const { canUndo, canRedo } = state;
+  const draft = useMemo(
+    () => (session && plan ? session.view(plan) : state.draft),
+    [session, plan, state],
+  );
+  const phase = session?.get().phase ?? 'ready';
+  const canEdit =
+    !live ||
+    (live.connected &&
+      !!session &&
+      (phase === 'ready' || phase === 'writing' || phase === 'refused'));
+  const setDraft = useCallback(
+    (next: GanttDraft) => {
+      if (!canEdit) return;
+      if (!live) store.set(plant, next);
+      else if (plan && draft !== next) void session?.set(next, plan);
+    },
+    [store, plant, live, plan, draft, session, canEdit],
+  );
+  const step = (direction: 'undo' | 'redo') => {
+    if (!(session ? session.step(direction) : store[direction](plant))) {
+      announce(`Nothing to ${direction}.`);
+      return;
+    }
+    const count = draftChangeCount(session?.get().draft ?? store.get(plant).draft);
+    announce(
+      `${direction === 'undo' ? 'Undone' : 'Redone'}. ${count === 1 ? '1 change' : `${count} changes`} in your draft.`,
+    );
+  };
+  return [
+    draft,
+    setDraft,
+    {
+      canEdit,
+      ...(live && {
+        server: {
+          paused: !live.connected,
+          confirmation: session?.get().confirmation,
+          ...(plan && { timeZone: plan.plant.timeZone }),
+          phase,
+          error: session?.get().error,
+          canSave: !!session && live.canSave,
+          save: async (reason?: string) => {
+            if (!canEdit || !live.canSave || !(await session?.save(reason))) return false;
+            live.refresh();
+            announce('Changes saved to the plan.');
+            return true;
+          },
+          retry: () => void session?.retry(),
+          retryWrite: !!session?.get().retryWrite,
+          ...(canEdit &&
+            phase !== 'writing' &&
+            plan &&
+            session && { rebase: (id: string) => void session.rebase(id, plan) }),
+          reload: () => {
+            void session?.load(true);
+            live.refresh();
+          },
+        },
+      }),
+      undo: canUndo && canEdit ? () => step('undo') : undefined,
+      redo: canRedo && canEdit ? () => step('redo') : undefined,
+      clear: () => {
+        if (canEdit) return session ? session.clear() : store.clear(plant);
+      },
+      onKeyDown(event) {
+        const grid = event.currentTarget;
+        const target = event.target as HTMLElement;
+        if (
+          !canEdit ||
+          event.defaultPrevented ||
+          event.altKey ||
+          event.ctrlKey === event.metaKey ||
+          event.key.toLowerCase() !== 'z' ||
+          !grid.contains(target) ||
+          target.closest('input, textarea, [contenteditable]')
+        )
+          return false;
+        event.preventDefault();
+        event.stopPropagation();
+        step(event.shiftKey ? 'redo' : 'undo');
+        // Undo can remove the focused run or move a block off screen. Keep the next
+        // shortcut in the grid unless the planner has moved focus elsewhere.
+        requestAnimationFrame(() => {
+          if (!grid.isConnected) return;
+          if (!target.isConnected && document.activeElement === document.body) {
+            grid
+              .querySelector<HTMLElement>(
+                '[data-row-id][tabindex="0"], [data-board-focus][tabindex="0"]',
+              )
+              ?.focus();
+          } else if (
+            document.activeElement === target &&
+            target.matches('[data-block], [data-job-order]')
+          ) {
+            target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          }
+        });
+        return true;
+      },
+    },
+  ];
 }

@@ -33,6 +33,8 @@ export function refusalText(result: RunPreview): string | undefined {
       return `Order ${result.refusedBy ?? ''} is already in a run; split that run first.`;
     case 'ONE_ORDER':
       return 'A run needs two or more orders.';
+    case 'NO_DEADLINE':
+      return 'A run needs at least one order with a deadline.';
     case 'DIFFERENT_ARTICLES':
       return 'The selected orders are of different articles.';
     case 'UNPLACED':
@@ -89,7 +91,8 @@ export function GanttRunDialog({
 }: GanttRunDialogProps) {
   const run = result?.run;
   const refusal = result === undefined ? undefined : refusalText(result);
-  const at = (ms: number) => formatPlantDateTime(ms, timeZone);
+  const at = (ms: number | undefined) =>
+    ms === undefined ? 'unknown' : formatPlantDateTime(ms, timeZone);
   const orderOf = (id: string) => orders.find((order) => order.id === id);
   const dueOrders =
     run === undefined

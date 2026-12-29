@@ -3,17 +3,16 @@
 import { z } from 'zod';
 
 /**
- * A page state the product owner can open on mock data (#766, PS5 to PS7): loading, could not
- * load and no access. A server source ignores it.
+ * Explicit previews use G1 and never read or write plant settings.
  */
-export type PlanningRulesPreview = 'loading' | 'error' | 'forbidden';
+export type PlanningRulesPreview = 'g1' | 'loading' | 'error' | 'forbidden';
 
 /** The URL keys of the planning rules page: only the preview; an unknown value falls back to none. */
 export interface PlanningRulesSearch {
   readonly preview?: PlanningRulesPreview;
 }
 
-const preview = z.enum(['loading', 'error', 'forbidden']).optional().catch(undefined);
+const preview = z.enum(['g1', 'loading', 'error', 'forbidden']).optional().catch(undefined);
 
 export function planningRulesSearch(raw: Record<string, unknown>): PlanningRulesSearch {
   const parsed = preview.parse(raw.preview);

@@ -229,6 +229,59 @@ enum ArticleSortField {
   UPDATED_AT
 }
 
+"""A working-time calendar of the request plant."""
+type Calendar {
+  """The calendar id."""
+  id: ID!
+
+  """Machines without an override use this calendar."""
+  isDefault: Boolean!
+
+  """The calendar name."""
+  name: String!
+
+  """Local production day start, HH:mm."""
+  productionDayStart: String!
+
+  """The plant revision after the last calendar change."""
+  revision: Int!
+
+  """The plant IANA time zone."""
+  timeZone: String!
+
+  """Versions in effective date order."""
+  versions: [CalendarVersion!]!
+}
+
+"""A shift pattern in effect from a local date until the next version."""
+type CalendarVersion {
+  """The calendar this version belongs to."""
+  calendarId: ID!
+
+  """Monday of the first week, YYYY-MM-DD."""
+  cycleAnchor: String!
+
+  """First shift start date, YYYY-MM-DD."""
+  effectiveFrom: String!
+
+  """True once the local effective date has arrived."""
+  frozen: Boolean!
+
+  """The version id."""
+  id: ID!
+
+  """Send this as expectedVersion when editing."""
+  version: Int!
+
+  """anchored or isoParity."""
+  weekRule: String!
+
+  """
+  JSON weeks of shifts and breaks, in the same format as the create input.
+  """
+  weeksJson: String!
+}
+
 """The business that uses NorthMES and owns its plants and master data."""
 type Company {
   """The company's id, the id of its node in the scope tree."""
@@ -241,6 +294,35 @@ type Company {
   The plants of the company that the signed-in user may open, sorted by name.
   """
   plants: [Plant!]!
+}
+
+"""The input of coreAddOperationEquipment."""
+input CoreAddOperationEquipmentInput {
+  """Override the cycle time or production rate."""
+  cycleTime: CycleTimeInput
+
+  """Override cycles per piece as decimal text."""
+  cyclesPerPiece: String
+
+  """Active machine at this plant."""
+  equipmentId: ID!
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Choose this machine by default at this plant."""
+  isDefault: Boolean
+
+  """Override pieces per cycle as decimal text."""
+  piecesPerCycle: String
+
+  """Override retool time."""
+  retoolTime: DurationInput
+
+  """Operation of an assigned article."""
+  routingOperationId: ID!
 }
 
 """The input of coreArchiveArticleGroup."""
@@ -397,6 +479,40 @@ input CoreCreateArticleInput {
   translations: [TranslationInput!]
 }
 
+"""The input of coreCreateCalendarVersion."""
+input CoreCreateCalendarVersionInput {
+  """Existing calendar. Omit for the default or to create a named calendar."""
+  calendarId: String
+
+  """Name for a new calendar. The first is the plant default."""
+  calendarName: String
+
+  """Confirm a start on a day other than Monday."""
+  confirmed: Boolean
+
+  """First local shift start date, YYYY-MM-DD."""
+  effectiveFrom: String!
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Local production day start, HH:mm, required on first setup."""
+  productionDayStart: String
+
+  """IANA time zone, required on first setup."""
+  timeZone: String
+
+  """anchored by default. isoParity requires two weeks, odd then even."""
+  weekRule: String
+
+  """
+  JSON array of weeks. Each week lists shifts with isoWeekday (1 to 7), start, end, optional label and breaks with start and end. Times are HH:mm.
+  """
+  weeksJson: String!
+}
+
 """The input of coreCreateEquipmentGroup."""
 input CoreCreateEquipmentGroupInput {
   """The code, unique among the rows the scope sees, at most 32 characters."""
@@ -523,6 +639,47 @@ input CoreCreateRoleInput {
 
   """Why the change is made, at most 500 characters."""
   reason: String
+}
+
+"""The input of coreCreateRoutingOperation."""
+input CoreCreateRoutingOperationInput {
+  """The article to make."""
+  articleId: ID!
+
+  """The entered time per cycle or production rate."""
+  cycleTime: CycleTimeInput!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String
+
+  """Fixed time per job."""
+  fixedTime: DurationInput
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Time to wait before this operation."""
+  leadTime: DurationInput
+
+  """The operation name."""
+  name: String!
+
+  """OEE target as a decimal fraction above zero and at most one."""
+  oeeTargetRatio: String
+
+  """The operation number within the routing."""
+  operationNumber: Int!
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String
+
+  """Time to retool."""
+  retoolTime: DurationInput
+
+  """Quantity to complete before the next operation can start."""
+  sendAheadQuantity: String
 }
 
 """The input of coreCreateUser."""
@@ -684,6 +841,20 @@ input CoreSetArticlePlantsInput {
   plants: [String!]!
 }
 
+"""The input of coreSetEquipmentCalendar."""
+input CoreSetEquipmentCalendarInput {
+  """Calendar of this plant. Omit to use the plant default."""
+  calendarId: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
 """The input of coreUnblockUser."""
 input CoreUnblockUserInput {
   """
@@ -753,6 +924,31 @@ input CoreUpdateArticleInput {
 
   """The translations of the name; an empty list removes them."""
   translations: [TranslationInput!]
+}
+
+"""The input of coreUpdateCalendarVersion."""
+input CoreUpdateCalendarVersionInput {
+  """Confirm a start on a day other than Monday."""
+  confirmed: Boolean
+
+  """First local shift start date, YYYY-MM-DD."""
+  effectiveFrom: String!
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """anchored by default. isoParity requires two weeks, odd then even."""
+  weekRule: String
+
+  """
+  JSON array of weeks. Each week lists shifts with isoWeekday (1 to 7), start, end, optional label and breaks with start and end. Times are HH:mm.
+  """
+  weeksJson: String!
 }
 
 """The input of coreUpdateEquipmentGroup."""
@@ -844,6 +1040,47 @@ input CoreUpdateRoleInput {
 
   """Why the change is made, at most 500 characters."""
   reason: String
+}
+
+"""The input of coreUpdateRoutingOperation."""
+input CoreUpdateRoutingOperationInput {
+  """Clear the OEE target to inherit it again."""
+  clearOeeTarget: Boolean
+
+  """The entered time per cycle or production rate."""
+  cycleTime: CycleTimeInput!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """Fixed time per job."""
+  fixedTime: DurationInput
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Time to wait before this operation."""
+  leadTime: DurationInput
+
+  """The operation name."""
+  name: String
+
+  """OEE target as a decimal fraction above zero and at most one."""
+  oeeTargetRatio: String
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String
+
+  """Time to retool."""
+  retoolTime: DurationInput
+
+  """Quantity to complete before the next operation can start."""
+  sendAheadQuantity: String
 }
 
 """The input of coreUpsertArticle."""
@@ -993,6 +1230,39 @@ enum CustomerSortField {
   UPDATED_AT
 }
 
+"""Cycle time or rate as entered."""
+type CycleTimeEntry {
+  """Entered time or rate unit."""
+  unit: CycleTimeUnit!
+
+  """Entered value."""
+  value: Float!
+}
+
+"""A cycle time as entered, in time or rate units."""
+input CycleTimeInput {
+  """The unit of the cycle time or rate."""
+  unit: CycleTimeUnit!
+
+  """The value in the given unit."""
+  value: Float!
+}
+
+"""A unit of cycle time or the corresponding production rate."""
+enum CycleTimeUnit {
+  """Minutes."""
+  MINUTE
+
+  """Pieces per hour."""
+  PIECES_PER_HOUR
+
+  """Pieces per minute."""
+  PIECES_PER_MINUTE
+
+  """Seconds."""
+  SECOND
+}
+
 """A tab of the dashboard, with the widgets of its layout."""
 type DashboardTab {
   """
@@ -1101,6 +1371,81 @@ A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date
 """
 scalar DateTime
 
+"""A move visible only to the planner who drafted it."""
+type DraftChange {
+  """Job version at the start of the move."""
+  baseVersion: Int!
+
+  """Order and operation number when the job still exists."""
+  displayNumber: String
+
+  """Exclusive end."""
+  endAt: DateTime!
+
+  """Target machine."""
+  equipmentId: ID!
+
+  """Lock expiry."""
+  expiresAt: DateTime
+
+  """Lock holder."""
+  holderId: ID
+
+  """Job being moved."""
+  jobOrderId: ID!
+
+  """Run work on the proposed machine, in seconds."""
+  plannedRunS: Int!
+
+  """Setup work on the proposed machine, in seconds."""
+  plannedSetupS: Float!
+
+  """Order reserved by this move."""
+  productionOrderId: ID!
+
+  """Run start."""
+  runStartAt: DateTime!
+
+  """Setup start."""
+  setupStartAt: DateTime!
+
+  """OK, LOCK_LOST, STALE, STARTED or ROW_GONE."""
+  status: String!
+
+  """When the order was reserved."""
+  takenAt: DateTime
+}
+
+"""A duration as entered."""
+type DurationEntry {
+  """Entered duration unit."""
+  unit: DurationUnit!
+
+  """Entered value."""
+  value: Float!
+}
+
+"""A duration as entered."""
+input DurationInput {
+  """The unit of the duration."""
+  unit: DurationUnit!
+
+  """The value in the given unit."""
+  value: Float!
+}
+
+"""A unit of elapsed time."""
+enum DurationUnit {
+  """Hours."""
+  HOUR
+
+  """Minutes."""
+  MINUTE
+
+  """Seconds."""
+  SECOND
+}
+
 """
 What a user may do at the request's plant: one permission and the assignments that grant it.
 """
@@ -1122,6 +1467,9 @@ type Equipment {
   When the machine was archived, or null while it is active. An archived machine is hidden from coreEquipmentList unless includeArchived is true, and keeps its code.
   """
   archivedAt: DateTime
+
+  """Calendar override, or null for the plant default."""
+  calendarId: ID
 
   """The code, unique among the machines of the plant."""
   code: String!
@@ -1160,6 +1508,18 @@ type Equipment {
   """
   Grows by one with every change to the machine; an update sends it as expectedVersion.
   """
+  version: Int!
+}
+
+"""The calendar choice of a machine."""
+type EquipmentCalendar {
+  """Calendar override, or null for the plant default."""
+  calendarId: ID
+
+  """Machine id."""
+  id: ID!
+
+  """Machine version after the change."""
   version: Int!
 }
 
@@ -1301,6 +1661,172 @@ enum EquipmentSortField {
 }
 
 """
+Rates used to calculate the committed placement, including machine overrides.
+"""
+type FrozenRates {
+  """Seconds per cycle before applying the planning factor."""
+  cycleSeconds: Float!
+
+  """
+  Original cycle entry used at placement, including the machine override.
+  """
+  cycleTimeEntry: CycleTimeEntry!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String!
+
+  """Fixed time in working seconds."""
+  fixedSeconds: Float!
+
+  """Ideal time per piece before applying the planning factor."""
+  idealSecondsPerPiece: Float!
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String!
+
+  """Divisor used for run time."""
+  planningFactor: Float!
+
+  """Retool time in working seconds."""
+  retoolSeconds: Float!
+}
+
+"""A released job on an order row. Placement times load by time chunk."""
+type GanttJob {
+  """Base cycle time in seconds at release."""
+  cycleTime: Float!
+
+  """Cycle rate as entered at release."""
+  cycleTimeEntry: CycleTimeEntry!
+
+  """Order and operation number."""
+  displayNumber: String!
+
+  """
+  Eligible machines at the plant. Needs core.routing:read and core.equipment:read.
+  """
+  eligibleEquipmentIds: [ID!]!
+
+  """Assigned machine, or null before placement."""
+  equipmentId: ID
+
+  """Fixed time as entered at release."""
+  fixedTimeEntry: DurationEntry
+
+  """Rates saved on the job, or null before placement."""
+  frozenRates: FrozenRates
+
+  """Stable job order id."""
+  id: ID!
+
+  """Lead time as entered at release."""
+  leadTimeEntry: DurationEntry
+
+  """Operation name at release."""
+  name: String!
+
+  """Operation copied at release, if visible."""
+  operation: ProductionOrderOperation
+
+  """Saved run time in working seconds, excluding closures."""
+  plannedRunS: Int
+
+  """Saved setup in working seconds, excluding closures."""
+  plannedSetupS: Float
+
+  """Production order id."""
+  productionOrderId: ID!
+
+  """Quantity in stock units as decimal text."""
+  quantity: String!
+
+  """Retool time as entered at release."""
+  retoolTimeEntry: DurationEntry
+
+  """Operation sequence at release."""
+  sequence: Int!
+
+  """Active order reservation, without draft contents."""
+  softLock: OrderReservation
+
+  """Original routing operation id."""
+  sourceOperationId: ID!
+
+  """Production status, independent of placement."""
+  status: String!
+
+  """Current job version."""
+  version: Int!
+}
+
+"""A production order row independent of the visible time chunks."""
+type GanttRow {
+  """Production order ID."""
+  id: ID!
+
+  """Jobs in operation sequence, including those without a placement."""
+  jobs(
+    """Maximum jobs per order. Refuses larger results."""
+    first: Int! = 100
+  ): [GanttJob!]!
+
+  """The production order, including its recorded deadline."""
+  order: ProductionOrder!
+
+  """
+  First setup through last end across all dates, or null without placed jobs.
+  """
+  span: GanttSpan
+}
+
+"""One page of the GanttRow list, with keyset paging over opaque cursors."""
+type GanttRowConnection {
+  """The items of the page in the list's order."""
+  edges: [GanttRowEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One GanttRow of a page, with its cursor."""
+type GanttRowEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The GanttRow."""
+  node: GanttRow!
+}
+
+"""One entry of the GanttRow list's orderBy."""
+input GanttRowOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: GanttRowSortField!
+}
+
+"""The fields the GanttRow list sorts by."""
+enum GanttRowSortField {
+  """Sorts by number."""
+  NUMBER
+}
+
+"""The span of the placed jobs for one production order."""
+type GanttSpan {
+  """Last exclusive end."""
+  endAt: DateTime!
+
+  """First setup start."""
+  setupStartAt: DateTime!
+}
+
+"""
 A credential that an outside system calls the public API with. It acts as itself, with its roles at the company or at one plant. Its secret is shown once, when it is created.
 """
 type IntegrationToken {
@@ -1339,10 +1865,162 @@ type IntegrationToken {
   version: Int!
 }
 
+"""A quantity of one released production order operation."""
+type JobOrder {
+  """
+  Current active assignments at this plant. Needs core.routing:read and core.equipment:read.
+  """
+  assignments: [OperationEquipment!]!
+
+  """Base cycle time at release, before machine overrides."""
+  cycleTime(
+    """Time or rate unit to return."""
+    unit: CycleTimeUnit! = SECOND
+  ): Float!
+
+  """Cycle rate as entered at release."""
+  cycleTimeEntry: CycleTimeEntry!
+
+  """Order and operation number."""
+  displayNumber: String!
+
+  """
+  Eligible machine IDs for the timeline. Needs core.routing:read and core.equipment:read.
+  """
+  eligibleEquipmentIds: [ID!]!
+
+  """Exclusive end, or null before placement."""
+  endAt: DateTime
+
+  """Assigned machine, or null before placement."""
+  equipmentId: ID
+
+  """Fixed time as entered at release."""
+  fixedTimeEntry: DurationEntry
+
+  """Rates saved on the job, or null before placement."""
+  frozenRates: FrozenRates
+
+  """Stable job order id."""
+  id: ID!
+
+  """Lead time as entered at release."""
+  leadTimeEntry: DurationEntry
+
+  """Operation name at release."""
+  name: String!
+
+  """The operation copied at release, if visible."""
+  operation: ProductionOrderOperation
+
+  """Operation status. An unplaced operation starts registered."""
+  operationStatus: String!
+
+  """Saved run time in working seconds, excluding closures."""
+  plannedRunS: Int
+
+  """Saved setup in working seconds, excluding closures."""
+  plannedSetupS: Float
+
+  """The production order at this plant, if visible."""
+  productionOrder: ProductionOrder
+
+  """Production order id."""
+  productionOrderId: ID!
+
+  """Operation copy made at release."""
+  productionOrderOperationId: ID!
+
+  """Quantity in stock units as decimal text."""
+  quantity: String!
+
+  """Retool time as entered at release."""
+  retoolTimeEntry: DurationEntry
+
+  """Run start, or null before placement."""
+  runStartAt: DateTime
+
+  """Operation sequence at release."""
+  sequence: Int!
+
+  """Setup start, or null before placement."""
+  setupStartAt: DateTime
+
+  """Active order reservation, without draft contents."""
+  softLock: OrderReservation
+
+  """Original routing operation id."""
+  sourceOperationId: ID!
+
+  """Original routing operation version at release."""
+  sourceOperationVersion: Int!
+
+  """Production status, independent of placement."""
+  status: String!
+
+  """Current job version."""
+  version: Int!
+}
+
+"""One page of the JobOrder list, with keyset paging over opaque cursors."""
+type JobOrderConnection {
+  """The items of the page in the list's order."""
+  edges: [JobOrderEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One JobOrder of a page, with its cursor."""
+type JobOrderEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The JobOrder."""
+  node: JobOrder!
+}
+
+"""One entry of the JobOrder list's orderBy."""
+input JobOrderOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: JobOrderSortField!
+}
+
+"""The fields the JobOrder list sorts by."""
+enum JobOrderSortField {
+  """Sorts by name."""
+  NAME
+
+  """Sorts by number."""
+  NUMBER
+
+  """Sorts by sequence."""
+  SEQUENCE
+
+  """Sorts by start."""
+  START
+}
+
 """
 The writes of the NorthMES API. Each mutation sends one command, which checks its permission and its input before it changes anything.
 """
 type Mutation {
+  """
+  Allow a machine at this plant to run an operation. Needs core.routing:assignEquipment.
+  """
+  coreAddOperationEquipment(
+    """The input of the command core.addOperationEquipment."""
+    input: CoreAddOperationEquipmentInput!
+  ): OperationEquipment!
+
   """
   Archives an article: lists hide it, it keeps its code, and it cannot be changed until it is restored. Needs core.article:archive.
   """
@@ -1407,6 +2085,12 @@ type Mutation {
     input: CoreCreateArticleGroupInput!
   ): ArticleGroup!
 
+  """Add a calendar version at this plant. Needs core.calendar:manage."""
+  coreCreateCalendarVersion(
+    """The input of the command core.createCalendarVersion."""
+    input: CoreCreateCalendarVersionInput!
+  ): CalendarVersion!
+
   """
   Creates a machine at the request's plant. Needs core.equipment:create there; a code that another machine the scope sees uses is refused with core.code_taken.
   """
@@ -1438,6 +2122,14 @@ type Mutation {
     """The input of the command core.createRole."""
     input: CoreCreateRoleInput!
   ): Role!
+
+  """
+  Add an operation to the shared routing of an article assigned to this plant. Needs core.routing:manage at the company.
+  """
+  coreCreateRoutingOperation(
+    """The input of the command core.createRoutingOperation."""
+    input: CoreCreateRoutingOperationInput!
+  ): RoutingOperation!
 
   """
   Creates a user of the company with a temporary password, which the answer shows once. Needs core.user:create at the company; with roleId and scopeId the user also gets that role there, as coreAssignRole gives it.
@@ -1528,6 +2220,14 @@ type Mutation {
   ): Article!
 
   """
+  Set or clear a machine calendar override. Needs core.equipment:update at its plant.
+  """
+  coreSetEquipmentCalendar(
+    """The input of the command core.setEquipmentCalendar."""
+    input: CoreSetEquipmentCalendarInput!
+  ): EquipmentCalendar!
+
+  """
   Unblocks a blocked user of the company, who can sign in again. Needs core.user:block at every company the user belongs to.
   """
   coreUnblockUser(
@@ -1550,6 +2250,14 @@ type Mutation {
     """The input of the command core.updateArticleGroup."""
     input: CoreUpdateArticleGroupInput!
   ): ArticleGroup!
+
+  """
+  Replace a future calendar version at this plant. Needs core.calendar:manage.
+  """
+  coreUpdateCalendarVersion(
+    """The input of the command core.updateCalendarVersion."""
+    input: CoreUpdateCalendarVersionInput!
+  ): CalendarVersion!
 
   """
   Changes a machine: its code, its name and the other fields the input sends. Needs core.equipment:update where it sits; an archived machine is refused with core.archived.
@@ -1576,6 +2284,14 @@ type Mutation {
   ): Role!
 
   """
+  Change a shared operation at its expected version. Send the time and unit together. Omitted overrides keep their values. Needs core.routing:manage at the company.
+  """
+  coreUpdateRoutingOperation(
+    """The input of the command core.updateRoutingOperation."""
+    input: CoreUpdateRoutingOperationInput!
+  ): RoutingOperation!
+
+  """
   Creates or changes the article with this article number in the company, for an ERP that pushes its articles. Needs core.article:create, and core.article:update or core.article:assign for the changes it makes to an existing article.
   """
   coreUpsertArticle(
@@ -1584,12 +2300,224 @@ type Mutation {
   ): Article!
 
   """
+  Transfer an active order reservation to your draft. Needs planning.jobOrder:breakLock and planning.jobOrder:lock.
+  """
+  planningBreakSoftLock(
+    """The input of the command planning.breakSoftLock."""
+    input: PlanningBreakSoftLockInput!
+  ): ScheduleDraft!
+
+  """
+  Commit all moves in the current draft together. Needs planning.jobOrder:schedule and planning.jobOrder:lock.
+  """
+  planningCommitScheduleChanges(
+    """The input of the command planning.commitScheduleChanges."""
+    input: PlanningCommitScheduleChangesInput!
+  ): ScheduleSaveResult!
+
+  """
+  Create a stock order for an assigned article with a routing. Needs planning.productionOrder:create, planning.productionOrder:read and core.article:read.
+  """
+  planningCreateProductionOrder(
+    """The input of the command planning.createProductionOrder."""
+    input: PlanningCreateProductionOrderInput!
+  ): ProductionOrder!
+
+  """
   Releases a planned production order. Needs planning.productionOrder:release; command validators of other modules and plugins may veto it.
   """
   planningReleaseProductionOrder(
     """The input of the command planning.releaseProductionOrder."""
     input: PlanningReleaseProductionOrderInput!
   ): ProductionOrder!
+
+  """
+  Replace your own draft at this plant and reserve its orders. Needs planning.jobOrder:lock.
+  """
+  planningReplaceDraft(
+    """The input of the command planning.replaceDraft."""
+    input: PlanningReplaceDraftInput!
+  ): ScheduleDraft!
+
+  """
+  Patch planning rules at the current plant or its company. Needs planning.settings:manage at that scope.
+  """
+  planningSaveSettings(
+    """The input of the command planning.saveSettings."""
+    input: PlanningSaveSettingsInput!
+  ): PlanningSettings!
+
+  """
+  Replace or clear a plant-local deadline. Needs planning.productionOrder:update.
+  """
+  planningSetProductionOrderDeadline(
+    """The input of the command planning.setProductionOrderDeadline."""
+    input: PlanningSetProductionOrderDeadlineInput!
+  ): ProductionOrder!
+}
+
+"""
+A machine allowed to run an operation. Null overrides inherit the operation rates.
+"""
+type OperationEquipment {
+  """Cycle time override, or null to inherit."""
+  cycleTime(
+    """Time or rate unit to return."""
+    unit: CycleTimeUnit! = SECOND
+  ): Float
+
+  """Cycle override as entered."""
+  cycleTimeEntry: CycleTimeEntry
+
+  """Cycles per piece override."""
+  cyclesPerPiece: String
+
+  """Local machine id."""
+  equipmentId: ID!
+
+  """Assignment id."""
+  id: ID!
+
+  """Default machine at this plant."""
+  isDefault: Boolean!
+
+  """Machine code on reads of active assignments."""
+  machineCode: String
+
+  """Machine name on reads of active assignments."""
+  machineName: String
+
+  """Pieces per cycle override."""
+  piecesPerCycle: String
+
+  """Retool override, or null to inherit."""
+  retoolTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float
+
+  """Retool override as entered."""
+  retoolTimeEntry: DurationEntry
+
+  """Shared operation id."""
+  routingOperationId: ID!
+
+  """Assignment version."""
+  version: Int!
+}
+
+"""
+One page of the OperationEquipment list, with keyset paging over opaque cursors.
+"""
+type OperationEquipmentConnection {
+  """The items of the page in the list's order."""
+  edges: [OperationEquipmentEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One OperationEquipment of a page, with its cursor."""
+type OperationEquipmentEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The OperationEquipment."""
+  node: OperationEquipment!
+}
+
+"""One entry of the OperationEquipment list's orderBy."""
+input OperationEquipmentOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: OperationEquipmentSortField!
+}
+
+"""The fields the OperationEquipment list sorts by."""
+enum OperationEquipmentSortField {
+  """Sorts by code."""
+  CODE
+}
+
+"""Working time saved for one released operation."""
+type OperationTimes {
+  """Total run seconds of the operation, null before every job is placed."""
+  plannedRunS: Float
+
+  """Operation sequence at release."""
+  sequence: Int!
+}
+
+"""
+Deadline comparison for the complete committed order, independent of the visible dates.
+"""
+type OrderLateFacts {
+  """Time at which the server read the plan."""
+  asOf: DateTime!
+
+  """
+  Conflict kinds confirmed at the last save of each placed job. These are historical, not a live check.
+  """
+  confirmedConflictKinds: [String!]!
+
+  """Deadline in the plant time zone, or null if unresolved."""
+  deadlineAt: DateTime
+
+  """
+  Explicit order time (explicit) or the plant rule (startOfDay or endOfShift).
+  """
+  deadlineRule: String!
+
+  """Elapsed seconds late, zero if on time, null without a comparison."""
+  delayS: Float
+
+  """Started, paused and finished jobs that cannot move."""
+  fixedJobOrderIds: [ID!]!
+
+  """
+  Whether planning fell back to forward scheduling. Null without a complete plan.
+  """
+  forwardFallback: Boolean
+
+  """Whether the planned end exceeds the deadline, if both are known."""
+  late: Boolean
+
+  """Saved run times in operation sequence."""
+  operationTimes: [OperationTimes!]!
+
+  """Latest committed end, or null until all jobs are placed."""
+  plannedEndAt: DateTime
+
+  """Elapsed seconds from planned end to deadline. Negative when late."""
+  slackS: Float
+
+  """Whether a live planner lock covers this order."""
+  softLocked: Boolean!
+}
+
+"""Current reservation of the whole production order."""
+type OrderReservation {
+  """When another planner can take the order."""
+  expiresAt: DateTime!
+
+  """User holding the reservation."""
+  holderId: ID!
+
+  """Whether this reservation belongs to the current user."""
+  mine: Boolean!
+
+  """Identity of this reservation, stable across renewals."""
+  reservationId: ID!
+
+  """When the current holder reserved the order."""
+  takenAt: DateTime!
 }
 
 """
@@ -1666,6 +2594,77 @@ type PermissionResource {
   resource: String!
 }
 
+"""Job orders changed in one batch of published plan revisions."""
+type PlanningBoardChange {
+  """Changed job order ids, or null to reload the entire range."""
+  changedJobOrderIds: [ID!]
+
+  """Resume after this event at the same plant."""
+  cursor: ID!
+}
+
+"""The input of planningBreakSoftLock."""
+input PlanningBreakSoftLockInput {
+  """Current holder, as shown on the board."""
+  expectedHolderId: ID!
+
+  """Reservation observed before requesting the transfer."""
+  expectedReservationId: ID!
+
+  """Reserved order."""
+  productionOrderId: ID!
+
+  """Why the reservation must be transferred."""
+  reason: String!
+
+  """Last draft version seen by this tab, zero initially."""
+  version: Int!
+}
+
+"""The input of planningCommitScheduleChanges."""
+input PlanningCommitScheduleChangesInput {
+  """Reason for accepting schedule conflicts."""
+  reason: String
+
+  """Review identifier returned with the conflicts being accepted."""
+  review: String
+
+  """Last draft version seen by this tab, zero initially."""
+  version: Int!
+}
+
+"""The input of planningCreateProductionOrder."""
+input PlanningCreateProductionOrderInput {
+  """Article to produce at this plant."""
+  articleId: ID!
+
+  """Plant date as YYYY-MM-DD."""
+  deadlineDate: String!
+
+  """Plant time as HH:MM. Omit to use the plant deadline rule."""
+  deadlineTime: String
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Plant order number. Omit for a number based on the order ID."""
+  number: String
+
+  """Positive quantity in stock units, as decimal text."""
+  quantity: String!
+}
+
+"""The rule for production order deadlines without an explicit time."""
+type PlanningDeadlineRule {
+  """Where the rule comes from: plant, company or default."""
+  source: String!
+
+  """Effective rule: startOfDay or endOfShift."""
+  value: String!
+}
+
 """The input of planningReleaseProductionOrder."""
 input PlanningReleaseProductionOrderInput {
   """
@@ -1675,6 +2674,84 @@ input PlanningReleaseProductionOrderInput {
 
   """The id of the entity the command changes."""
   id: ID!
+
+  """
+  Original unit verified against the source record for a stock order created before unit tracking.
+  """
+  verifiedStockUnit: String
+}
+
+"""The input of planningReplaceDraft."""
+input PlanningReplaceDraftInput {
+  """
+  JSON array of jobOrderId, equipmentId, baseVersion and setupStartAt. An empty array discards all moves.
+  """
+  moves: String!
+
+  """Last draft version seen by this tab, zero initially."""
+  version: Int!
+}
+
+"""A planning rule at the request plant."""
+type PlanningRule {
+  """The company override, even when the plant overrides it."""
+  companyValue: String
+
+  """The rule name in the planning settings contract."""
+  key: String!
+
+  """Where the value comes from: plant, company or default."""
+  source: String
+
+  """Effective value as text, null when no value or default exists."""
+  value: String
+}
+
+"""The input of planningSaveSettings."""
+input PlanningSaveSettingsInput {
+  """JSON object of changed rules. Null clears an override."""
+  changes: String!
+
+  """Change the company instead of the request plant."""
+  company: Boolean!
+
+  """Why the rules changed."""
+  reason: String!
+
+  """Current version at that scope, zero before the first change."""
+  version: Int!
+}
+
+"""The input of planningSetProductionOrderDeadline."""
+input PlanningSetProductionOrderDeadlineInput {
+  """Remove the deadline. Omit both date and time when true."""
+  clear: Boolean
+
+  """Plant date as YYYY-MM-DD."""
+  deadlineDate: String
+
+  """Plant time as HH:MM. Omit to use the plant deadline rule."""
+  deadlineTime: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
+"""Planning rules and the versions to send when saving them."""
+type PlanningSettings {
+  """Company settings version."""
+  companyVersion: Int!
+
+  """Plant settings version."""
+  plantVersion: Int!
+
+  """Effective rules and their sources."""
+  rules: [PlanningRule!]!
 }
 
 """One production site of a company."""
@@ -1698,8 +2775,19 @@ type ProductionOrder {
   """
   article: Article
 
+  """Plant date (YYYY-MM-DD), or null when no deadline was recorded."""
+  deadlineDate: String
+
+  """
+  Explicit plant time (HH:mm). A date without a time follows the plant deadline rule.
+  """
+  deadlineTime: String
+
   """The order's id."""
   id: ID!
+
+  """Committed order timing at the request plant, if visible."""
+  lateFacts: OrderLateFacts
 
   """The order number."""
   number: String!
@@ -1709,13 +2797,42 @@ type ProductionOrder {
   """
   quantity: String!
 
+  """
+  pending before release, recorded with copied operations, missing for a release without historical operations.
+  """
+  routingSnapshotStatus: String!
+
   """Where the order stands: planned or released."""
   status: String!
+
+  """Unit of the quantity at creation, or null if not recorded."""
+  stockUnit: StockUnit
 
   """
   Grows by one with every change to the order; planningReleaseProductionOrder sends it as expectedVersion.
   """
   version: Int!
+}
+
+"""Operation quantities and target copied at release, shared by its jobs."""
+type ProductionOrderOperation {
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String!
+
+  """Operation ID on the released order."""
+  id: ID!
+
+  """OEE target at release, or null when unset."""
+  oeeTargetRatio: Float
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String!
+
+  """Total operation quantity before splitting into jobs."""
+  quantity: String!
+
+  """Quantity before the next operation may start, as decimal text."""
+  sendAheadQuantity: String!
 }
 
 """
@@ -1876,6 +2993,11 @@ type Query {
     """Only the articles assigned to no plant and not to All plants."""
     unassigned: Boolean
   ): ArticleConnection!
+
+  """
+  Calendars of the current plant, default first, then by name. Needs core.calendar:read.
+  """
+  coreCalendars: [Calendar!]!
 
   """
   The companies where the signed-in user holds a role, sorted by name, each with the plants the user may open. The answer is the same with or without x-northmes-plant.
@@ -2050,6 +3172,42 @@ type Query {
   ): [IntegrationToken!]!
 
   """
+  Active machines allowed for this operation at this plant. Needs core.routing:read and core.equipment:read.
+  """
+  coreOperationEquipment(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OperationEquipmentOrderBy!]
+
+    """The operation to run."""
+    routingOperationId: ID!
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): OperationEquipmentConnection!
+
+  """
   Every permission of the catalog, installed or not, grouped by module, core first, and by resource. Needs core.role:read.
   """
   corePermissionCatalog(
@@ -2084,6 +3242,117 @@ type Query {
     """
     companyId: ID
   ): [Role!]!
+
+  """
+  All active machine assignments for one article at this plant. Needs core.routing:read and core.equipment:read.
+  """
+  coreRoutingEquipment(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """The article to make."""
+    articleId: ID!
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OperationEquipmentOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): OperationEquipmentConnection!
+
+  """
+  Operations in number order for an article assigned to this plant. Needs core.routing:read.
+  """
+  coreRoutingOperations(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """The article to make."""
+    articleId: ID!
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [RoutingOperationOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): RoutingOperationConnection!
+
+  """
+  Routings of active articles assigned to this plant. Needs core.routing:read and core.article:read.
+  """
+  coreRoutings(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """Exact article code."""
+    articleNumber: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [RoutingOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+
+    """Only include routings with at least one operation."""
+    withOperations: Boolean
+  ): RoutingConnection!
 
   """
   The user with this id among the users of the company, or null. Needs core.user:read.
@@ -2160,9 +3429,201 @@ type Query {
   ): Viewer!
 
   """
+  Placed jobs overlapping one time chunk at the request plant. Needs planning.productionOrder:read.
+  """
+  planningBoard(
+    """Machine IDs. Omit for all machines."""
+    equipmentIds: [ID!]
+
+    """Maximum jobs in the chunk. Refuses larger results."""
+    first: Int! = 5000
+
+    """Inclusive start instant."""
+    from: DateTime!
+
+    """Exclusive end instant."""
+    to: DateTime!
+  ): [JobOrder!]!
+
+  """
+  Published board changes at this plant. Needs planning.productionOrder:read.
+  """
+  planningBoardChanges(
+    """Last cursor seen. Omit to get the current cursor."""
+    after: ID
+  ): PlanningBoardChange!
+
+  """
+  Deadline rule at the request plant. Needs planning.productionOrder:read.
+  """
+  planningDeadlineRule: PlanningDeadlineRule!
+
+  """
+  Current machine rates for released operations on one order page. Requires order, routing and equipment read permissions.
+  """
+  planningGanttAssignments(
+    """Maximum assignments, from 1 to 5,000. Refuses larger results."""
+    first: Int!
+
+    """One to 100 production order IDs."""
+    orderIds: [ID!]!
+  ): [OperationEquipment!]!
+
+  """
+  Up to 5,000 job summaries for one page of orders at this plant. Needs planning.productionOrder:read.
+  """
+  planningGanttJobs(
+    """Maximum jobs across all orders. Refuses larger results."""
+    first: Int! = 5000
+
+    """One to 100 production order IDs."""
+    orderIds: [ID!]!
+  ): [GanttJob!]!
+
+  """
+  Order rows at this plant, including undated and unplaced orders. Needs planning.productionOrder:read.
+  """
+  planningGanttRows(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [GanttRowOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+
+    """
+    Only orders with at least one non-cancelled job, including unplaced work.
+    """
+    withJobsOnly: Boolean! = false
+  ): GanttRowConnection!
+
+  """
+  Open jobs at the request plant by start, or all jobs of one order by sequence. Needs planning.productionOrder:read.
+  """
+  planningJobOrders(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """Article ID. Needs core.article:read."""
+    articleId: ID
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """Machine ID or none for unplaced. Needs core.equipment:read."""
+    equipmentId: ID
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """
+    Match the whole saved order. Both values exclude unknown lateness. Narrow to 5,000 orders with deadlines or fewer.
+    """
+    late: Boolean
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [JobOrderOrderBy!]
+
+    """Production order to inspect."""
+    productionOrderId: ID
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+
+    """Only jobs with this status, including finished or cancelled."""
+    status: String
+  ): JobOrderConnection!
+
+  """
+  Current planner draft at the request plant. Needs planning.jobOrder:lock and planning.productionOrder:read.
+  """
+  planningMyDraft: ScheduleDraft!
+
+  """
+  One order at the request plant, or null if absent. Needs planning.productionOrder:read.
+  """
+  planningProductionOrder(
+    """Production order ID."""
+    id: ID!
+  ): ProductionOrder
+
+  """
   The production orders at the request's plant, by number. Needs planning.productionOrder:read.
   """
   planningProductionOrders: [ProductionOrder!]!
+
+  """Rules at the request plant. Needs planning.settings:manage."""
+  planningSettings: PlanningSettings!
+
+  """Effective timeline rules. Needs planning.productionOrder:read."""
+  planningTimelineSettings: TimelineSettings!
+
+  """
+  Open jobs without a machine at the request plant, independent of the visible dates. Needs planning.productionOrder:read.
+  """
+  planningUnplacedJobOrders(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [JobOrderOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): JobOrderConnection!
 }
 
 """A named set of permissions of a company, which users hold at a scope."""
@@ -2226,6 +3687,210 @@ enum RoleOrigin {
   MODULE
 }
 
+"""The active routing of an article assigned to this plant."""
+type Routing {
+  """Article to make."""
+  articleId: ID!
+
+  """Article name."""
+  articleName: String!
+
+  """Article code."""
+  articleNumber: String!
+
+  """Register key, the article id."""
+  id: ID!
+
+  """Number of operations in this routing."""
+  operationCount: Int!
+}
+
+"""One page of the Routing list, with keyset paging over opaque cursors."""
+type RoutingConnection {
+  """The items of the page in the list's order."""
+  edges: [RoutingEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One Routing of a page, with its cursor."""
+type RoutingEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The Routing."""
+  node: Routing!
+}
+
+"""One operation of a company routing."""
+type RoutingOperation {
+  """Time per cycle or equivalent rate."""
+  cycleTime(
+    """Time or rate unit to return."""
+    unit: CycleTimeUnit! = SECOND
+  ): Float!
+
+  """Original cycle time or rate."""
+  cycleTimeEntry: CycleTimeEntry!
+
+  """Cycles per piece as decimal text."""
+  cyclesPerPiece: String!
+
+  """Fixed time per job."""
+  fixedTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float!
+
+  """Fixed time as entered, if set."""
+  fixedTimeEntry: DurationEntry
+
+  """Stable operation id."""
+  id: ID!
+
+  """Time to wait before starting."""
+  leadTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float!
+
+  """Lead time as entered, if set."""
+  leadTimeEntry: DurationEntry
+
+  """Operation name."""
+  name: String!
+
+  """OEE target as a fraction, or null to inherit."""
+  oeeTargetRatio: Float
+
+  """Position in the routing."""
+  operationNumber: Int!
+
+  """Pieces per cycle as decimal text."""
+  piecesPerCycle: String!
+
+  """Time to retool."""
+  retoolTime(
+    """The duration unit to return."""
+    unit: DurationUnit! = SECOND
+  ): Float!
+
+  """Retool time as entered, if set."""
+  retoolTimeEntry: DurationEntry
+
+  """Send-ahead quantity as decimal text."""
+  sendAheadQuantity: String!
+
+  """Version for edits and release snapshots."""
+  version: Int!
+}
+
+"""
+One page of the RoutingOperation list, with keyset paging over opaque cursors.
+"""
+type RoutingOperationConnection {
+  """The items of the page in the list's order."""
+  edges: [RoutingOperationEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One RoutingOperation of a page, with its cursor."""
+type RoutingOperationEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The RoutingOperation."""
+  node: RoutingOperation!
+}
+
+"""One entry of the RoutingOperation list's orderBy."""
+input RoutingOperationOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: RoutingOperationSortField!
+}
+
+"""The fields the RoutingOperation list sorts by."""
+enum RoutingOperationSortField {
+  """Sorts by name."""
+  NAME
+
+  """Sorts by operationNumber."""
+  OPERATION_NUMBER
+}
+
+"""One entry of the Routing list's orderBy."""
+input RoutingOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: RoutingSortField!
+}
+
+"""The fields the Routing list sorts by."""
+enum RoutingSortField {
+  """Sorts by articleNumber."""
+  ARTICLE_NUMBER
+}
+
+"""Final machine and times for one job in this save."""
+type SavedPlacement {
+  """Exclusive end."""
+  endAt: DateTime!
+
+  """Target machine."""
+  equipmentId: ID!
+
+  """Job being moved."""
+  jobOrderId: ID!
+
+  """Run start."""
+  runStartAt: DateTime!
+
+  """Setup start."""
+  setupStartAt: DateTime!
+}
+
+"""Your current draft at this plant."""
+type ScheduleDraft {
+  """Uncommitted moves."""
+  changes: [DraftChange!]!
+
+  """Version for the next edit, zero before the first change."""
+  version: Int!
+}
+
+"""Draft state and the placements accepted by this save."""
+type ScheduleSaveResult {
+  """Uncommitted moves."""
+  changes: [DraftChange!]!
+
+  """Final job intervals at the committed revision."""
+  placements: [SavedPlacement!]!
+
+  """Plant revision committed by this save, or null for an empty draft."""
+  revision: ID
+
+  """Version for the next edit, zero before the first change."""
+  version: Int!
+}
+
 """The kind of a scope where a role is held."""
 enum ScopeKind {
   """A company."""
@@ -2279,6 +3944,27 @@ type StockUnitCount {
 
   """The stock unit."""
   stockUnit: StockUnit!
+}
+
+"""Effective rules needed to display the plan at the request plant."""
+type TimelineSettings {
+  """Time rule for date-only deadlines."""
+  deadlineRule: String!
+
+  """Frozen hours, or null when unset."""
+  frozenHours: Float
+
+  """Elapsed or working lead time."""
+  leadTimeBasis: String!
+
+  """Effective divisor when the plant uses one factor."""
+  planningFactor: Float
+
+  """Run time divisor source."""
+  planningFactorSource: String!
+
+  """Whether setup may overlap lead time."""
+  retoolOverlapsLeadTime: Boolean!
 }
 
 """

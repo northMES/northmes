@@ -95,6 +95,7 @@
   --color-status-cancelled-foreground: var(--status-cancelled-foreground);
   --color-late: var(--late);
   --color-late-foreground: var(--late-foreground);
+  --color-setup-overlay: var(--setup-overlay);
   --color-lock-owner: var(--lock-owner);
   --color-lock-owner-foreground: var(--lock-owner-foreground);
   --color-palette-1: var(--palette-1);

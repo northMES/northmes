@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import type { StockUnitCode } from '@northmes/contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { sql } from 'kysely';
+import { z } from 'zod';
 import { readIn, requestScope } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { lateFactsForOrders } from './late-facts.ts';
 
 /** Where a production order stands. */
 export type ProductionOrderStatus = 'planned' | 'released';
@@ -16,7 +20,11 @@ export interface ProductionOrderRecord {
   readonly articleId: string;
   /** The numeric(18,6) quantity as decimal text, such as 12.500000. */
   readonly quantity: string;
+  readonly stockUnit: StockUnitCode | null;
+  readonly deadlineDate: string | null;
+  readonly deadlineTime: string | null;
   readonly status: ProductionOrderStatus;
+  readonly routingSnapshotStatus: 'pending' | 'recorded' | 'missing';
   /** Grows by one with every change to the order. */
   readonly version: number;
 }
@@ -27,8 +35,17 @@ export const recordColumns = [
   'number',
   'article_id as articleId',
   'quantity',
+  'stock_unit as stockUnit',
+  // Keep the plant's local calendar values out of the server's time zone.
+  sql<string | null>`to_char(deadline_date, 'YYYY-MM-DD')`.as('deadlineDate'),
+  sql<string | null>`to_char(deadline_time, 'HH24:MI')`.as('deadlineTime'),
   'status',
   'version',
+  sql<ProductionOrderRecord['routingSnapshotStatus']>`case
+    when status = 'planned' then 'pending'
+    when exists (select 1 from planning.production_order_operation op
+                  where op.production_order_id = production_order.id) then 'recorded'
+    else 'missing' end`.as('routingSnapshotStatus'),
 ] as const;
 
 /**
@@ -38,6 +55,78 @@ export const recordColumns = [
 @Injectable()
 export class ProductionOrderService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
+
+  async lateFacts(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const { plantId, companyId } = scope;
+    if (!plantId || !ids.length) return ids.map(() => null);
+    return readIn(scope, () =>
+      this.db.transaction((tx) => lateFactsForOrders(tx, { plantId, companyId }, ids)),
+    );
+  }
+
+  async confirmedConflictKinds(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const { plantId } = scope;
+    if (!plantId || !ids.length) return ids.map(() => []);
+    const { rows } = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        sql<{ id: string; kind: string }>`
+      select distinct op.production_order_id as id, conflict->>'kind' as kind
+      from planning.production_order_operation op
+      join planning.job_order j on j.production_order_operation_id=op.id
+      join lateral (
+        select conflicts from planning.schedule_commit
+        where scope_id=${plantId} and job_order_ids @> array[j.id]
+        order by revision desc limit 1
+      ) saved on true
+      cross join lateral jsonb_array_elements(saved.conflicts) conflict
+      where op.scope_id=${plantId} and op.production_order_id=any(${ids}::uuid[])
+        and j.status<>'cancelled' and j.equipment_id is not null
+        and (conflict->>'jobOrderId'=j.id::text
+          or (conflict->>'kind'='OVERLAP' and conflict->>'otherId'=j.id::text))
+      order by id,kind`.execute(tx),
+      ),
+    );
+    const byOrder = Map.groupBy(rows, (row) => row.id);
+    return ids.map((id) => byOrder.get(id)?.map((row) => row.kind) ?? []);
+  }
+
+  async byIds(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant || !ids.length) return ids.map(() => null);
+    const orders = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.production_order')
+          .select(recordColumns)
+          .where('scope_id', '=', plant)
+          .where('id', 'in', ids)
+          .execute(),
+      ),
+    );
+    const byId = new Map(orders.map((order) => [order.id, order]));
+    return ids.map((id) => byId.get(id) ?? null);
+  }
+
+  async one(id: string): Promise<ProductionOrderRecord | null> {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant || !z.uuid().safeParse(id).success)
+      throw new BadRequestException('Choose a plant and a valid production order.');
+    const order = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.production_order')
+          .select(recordColumns)
+          .where('scope_id', '=', plant)
+          .where('id', '=', id)
+          .executeTakeFirst(),
+      ),
+    );
+    return order ?? null;
+  }
 
   /**
    * The production orders at the request's read scopes, by number. A principal without

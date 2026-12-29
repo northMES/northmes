@@ -14,7 +14,7 @@ import {
   useState,
 } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../ui/primitives/tooltip.tsx';
-import { blockLines } from '../../board-fields.ts';
+import { blockDensity, blockLines } from '../../board-fields.ts';
 import { useMoveOf } from '../../move-store.ts';
 import {
   autoscrollStep,
@@ -24,13 +24,13 @@ import {
 } from '../../timeline/autoscroll.ts';
 import { isCoarseLevel, type TimeScale } from '../../timeline/time-scale.ts';
 import { blockName, blockStates } from './gantt-block-states.ts';
-import { useGanttView } from './gantt-context.ts';
+import { type GanttViewContext, useGanttView } from './gantt-context.ts';
 import { GanttHoverCard, GanttHoverFields, hoverFields } from './gantt-hover-card.tsx';
 import { pointerStart, tooltipText } from './gantt-move.ts';
 import type { JobOrderRow } from './gantt-rows.ts';
 
-/** The width from which a block shows its first line, its second line, and the setup hatch (D3). */
-const density = { compact: 48, full: 120, setup: 66, cue: 16 } as const;
+/** Minimum width for the material cue. */
+const cueWidth = 16;
 
 /** Below this width a hollow segment is not drawn at Week and 4 weeks zoom (plan 18). */
 const hollowMinPx = 2;
@@ -53,10 +53,25 @@ export function blockBox(
   return { left, width: Math.max(2, scale.x(span.endMs) - left) };
 }
 
+/** A time cell keeps the block's full name even when its placement is outside the buffer. */
+export function blockContent(row: JobOrderRow, view: GanttViewContext, onChain: boolean) {
+  const { snapshot, machineName, draftRowIds, boardFields, materialShortages } = view;
+  const inDraft = draftRowIds?.has(row.jobOrder.id) === true;
+  const material = materialShortages?.get(row.operation.displayNumber);
+  const lines = blockLines(boardFields.block, row, snapshot, machineName);
+  const name = blockName(row, snapshot, machineName(row.jobOrder.equipment), {
+    onChain,
+    inDraft,
+    material,
+    extraNames: lines.extraNames,
+  });
+  return { inDraft, material, lines, name };
+}
+
 /**
  * The one block of a job order row (plan 18, Blocks across closed time; plan 07, Block states):
- * one target from setup start to end in the order color, the setup part hatched from 66 px of
- * width, the closed segments inside it hollow, the state cues in shape and in the name, the 3 px
+ * one target from setup start to end in the order color, the setup part lighter,
+ * the closed segments inside it hollow, the state cues in shape and in the name, the 3 px
  * selection bar on top when its order is selected, and the hover card on hover and on focus. A
  * pointer drag moves it in time (plan 18, Moves on the order Gantt): the preview outline follows
  * the snapped drop, with the drag tooltip and the ghost spans of the rows the cascade would move;
@@ -74,8 +89,8 @@ export function GanttBlock({
   readonly onChain: boolean;
   readonly onSelect: () => void;
 }) {
-  const { scale, snapshot, machineName, draftRowIds, move, boardFields, materialShortages } =
-    useGanttView();
+  const view = useGanttView();
+  const { scale, snapshot, machineName, move, boardFields } = view;
   const { jobOrder, operation, order } = row;
   // The press in progress: where it started, whether it has become a drag, where the pointer is,
   // and the scroller it drags in with its position at the start, its visible time area, whether
@@ -114,8 +129,18 @@ export function GanttBlock({
   const dropped = useRef(false);
   // The focused block is described by the hover card's fields (#902), so a screen reader reads
   // what the card shows, also after a click or Escape closed the card. Only the focused block
-  // holds the hidden list, since the Gantt draws every row.
+  // holds the hidden list.
   const [focused, setFocused] = useState(false);
+  // A buffer shift can unmount the button during ordinary scrolling. Hand focus to its
+  // pinned row before the browser drops it to the document, without undoing the scroll.
+  useLayoutEffect(() => {
+    return () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.dataset.block === jobOrder.id) {
+        active.closest<HTMLElement>('[data-row-id]')?.focus({ preventScroll: true });
+      }
+    };
+  }, [jobOrder.id]);
   const descriptionId = useId();
   // Only how this row moves, if it does: the position of a move draws in its preview layer (#898).
   const movedBy = useMoveOf(move?.store, (each) =>
@@ -126,25 +151,20 @@ export function GanttBlock({
   if (jobOrder.placement === undefined) return null;
   const { placement } = jobOrder;
   const { left, width } = blockBox(scale, placement);
-  const machine = machineName(jobOrder.equipment);
-  const inDraft = draftRowIds?.has(jobOrder.id) === true;
-  const material = materialShortages?.get(operation.displayNumber);
-  const lines = blockLines(boardFields.block, row, snapshot, machineName);
-  const name = blockName(row, snapshot, machine, {
-    onChain,
-    inDraft,
-    material,
-    extraNames: lines.extraNames,
-  });
+  const { inDraft, material, lines, name } = blockContent(row, view, onChain);
   const states = blockStates(row, snapshot, { onChain, inDraft, material });
   const short = material !== undefined && material.length > 0;
   const locked = states.some((state) => state.kind === 'locked');
   const conflict = states.some((state) => state.kind === 'conflict');
   const late = states.some((state) => state.kind === 'late');
-  const setupWidth =
-    jobOrder.plannedSetupS > 0 && width >= density.setup
-      ? Math.max(0, scale.x(placement.runStartMs) - left)
-      : 0;
+  const setupWidth = jobOrder.plannedSetupS > 0 ? scale.x(placement.runStartMs) - left : 0;
+  const label = (
+    <>
+      <span className="font-mono">{operation.displayNumber}</span>
+      {lines.first && ` ${lines.first}`}
+    </>
+  );
+  const outside = width < blockDensity.compact;
   const coarse = isCoarseLevel(scale.zoom);
   const hollows = placement.segments
     .slice(1)
@@ -156,9 +176,9 @@ export function GanttBlock({
       return { fromMs, toMs: segment.fromMs, x, w };
     })
     .filter((hollow) => hollow.w > 0 && !(coarse && hollow.w < hollowMinPx));
-  // The text lines sit on the order color: a hollow segment shows the lane color, which is dark
+  // Text over a hollow sits on the order color: a hollow segment shows the lane color, which is dark
   // in the dark theme while the text is pure black, so text over a hollow could not be read (#882).
-  // The setup hatch, the outlines and the conflict edge sit above the text at z-[3]. A finished
+  // The outlines and the conflict edge sit above the text at z-[3]. A finished
   // job order is drawn muted, with the order color as its leading edge, a dotted border and the
   // finished cue (ADR 0089, Time before now); an overdue one keeps its color.
   const finished = jobOrder.status === 'finished';
@@ -332,10 +352,12 @@ export function GanttBlock({
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               className={cn(
-                'absolute top-1 h-11 touch-none overflow-hidden border border-block-border px-1.5 py-0.5 text-start text-xs leading-4 text-palette-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                'absolute top-1.5 flex h-7 touch-none items-center gap-1.5 overflow-hidden rounded-sm border border-block-border text-start text-xs leading-4 text-palette-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                !outside && 'px-1.5',
+                !outside && (short || conflict) && 'pe-5',
                 selected && 'border-t-3 border-t-black',
                 inDraft && 'border-3 border-double border-black',
-                moving && 'opacity-60',
+                moving && 'border-dashed',
                 // A dotted border is the finished cue at any width (ADR 0089).
                 finished && 'border-dotted text-muted-foreground',
               )}
@@ -360,8 +382,11 @@ export function GanttBlock({
           {setupWidth > 0 && (
             <span
               aria-hidden
-              data-setup-hatch
-              className="gantt-setup-hatch absolute inset-y-0 left-0 z-[3]"
+              data-setup
+              className={cn(
+                'pointer-events-none absolute inset-y-0 left-0',
+                finished ? 'bg-background' : 'bg-setup-overlay',
+              )}
               style={{ width: `${setupWidth}px` }}
             />
           )}
@@ -389,7 +414,7 @@ export function GanttBlock({
             <span
               aria-hidden
               data-chain-outline
-              className="pointer-events-none absolute inset-1.5 z-[3] border-2 border-dashed border-late-foreground"
+              className="pointer-events-none absolute inset-x-1.5 inset-y-1 z-[3] border border-dashed border-current dark:drop-shadow-[1px_1px_0_var(--foreground)]"
             />
           )}
           {conflict && (
@@ -398,12 +423,13 @@ export function GanttBlock({
               data-conflict-edge
               className="pointer-events-none absolute inset-y-0 right-0 z-[3] w-1.75"
               style={{
-                background:
-                  'repeating-linear-gradient(135deg, var(--late-foreground) 0 3px, transparent 3px 6px)',
+                // Black on the order fill, theme foreground on a hollow. Leave the gap visible.
+                backgroundImage:
+                  'repeating-linear-gradient(135deg, currentColor 0 2px, var(--foreground) 2px 4px, transparent 4px 8px)',
               }}
             />
           )}
-          {short && width >= density.cue && (
+          {short && width >= cueWidth && (
             // The material warning at the block's trailing edge (D3 block states), on a block wide
             // enough to hold it; the name, the tree badge and the hover card carry it on any block.
             <TriangleAlert
@@ -412,13 +438,10 @@ export function GanttBlock({
               className="absolute end-0.5 top-0.5 z-[3] size-3.5 rounded-sm bg-warning-subtle text-warning"
             />
           )}
-          {width >= density.compact && (
+          {!outside && (
             <span
               data-block-text
-              className={cn(
-                'relative z-[2] flex w-fit max-w-full items-center gap-1 truncate font-mono font-bold',
-                short && width >= density.cue && 'pe-4',
-              )}
+              className="relative z-[2] flex min-w-[min(100%,9ch)] items-center gap-1 truncate font-medium"
               style={{ background: color }}
             >
               {finished && (
@@ -428,20 +451,17 @@ export function GanttBlock({
               {inDraft && <Pencil aria-hidden className="size-3.5 shrink-0" />}
               {late && <Clock aria-hidden className="size-3.5 shrink-0" />}
               <span data-block-line="1" className="truncate">
-                {lines.first === undefined
-                  ? operation.displayNumber
-                  : `${operation.displayNumber} ${lines.first}`}
+                {label}
               </span>
             </span>
           )}
-          {/* The block fields after the first (plan 07, Board settings; #762): the second line at
-              full density, with the module fields at its trailing edge (D3 IN29). */}
-          {width >= density.full && (lines.second !== '' || lines.trailing.length > 0) && (
-            <span className="relative z-[2] flex items-center justify-between gap-1.5">
+          {/* Additional configured fields follow the number on the same line. */}
+          {width >= blockDensity.full && (lines.second !== '' || lines.trailing.length > 0) && (
+            <>
               <span
                 data-block-line="2"
                 data-block-text
-                className="min-w-0 truncate"
+                className="relative z-[2] min-w-0 truncate"
                 style={{ background: color }}
               >
                 {lines.second}
@@ -449,20 +469,20 @@ export function GanttBlock({
               {lines.trailing.length > 0 && (
                 <span
                   data-block-text
-                  className="flex shrink-0 gap-1.5"
+                  className="relative z-[2] ms-auto flex min-w-0 max-w-1/2 gap-1.5 whitespace-nowrap"
                   style={{ background: color }}
                 >
                   {lines.trailing.map((field) => (
-                    <span key={field.id} data-block-trailing className="font-semibold">
+                    <span key={field.id} data-block-trailing className="truncate font-semibold">
                       {field.text}
                     </span>
                   ))}
                 </span>
               )}
-            </span>
+            </>
           )}
         </TooltipTrigger>
-        {/* Base UI's popup has no role; the board's hover card is a tooltip (design IN1). */}
+        {/* The hover card is a tooltip (design IN1); the role is set here. */}
         <TooltipContent
           role="tooltip"
           side="bottom"
@@ -478,6 +498,17 @@ export function GanttBlock({
           />
         </TooltipContent>
       </Tooltip>
+      {outside && (
+        <span
+          aria-hidden
+          data-outside-label={jobOrder.id}
+          className="pointer-events-none absolute top-1.5 flex h-7 items-center whitespace-pre text-xs font-medium text-foreground"
+          style={{ left: `${left + width + 6}px` }}
+        >
+          {late && <Clock className="size-3.5 text-late-foreground" />}
+          {label}
+        </span>
+      )}
       {focused && (
         <GanttHoverFields
           id={descriptionId}
@@ -485,7 +516,6 @@ export function GanttBlock({
           fields={hoverFields(row, snapshot, machineName, boardFields.hover, material ?? [])}
         />
       )}
-      <GanttMovePreview jobOrderId={jobOrder.id} color={color} />
     </>
   );
 }
@@ -497,13 +527,8 @@ export function GanttBlock({
  * cascade would carry, its ghost span. Decorative: the step message and the block's name carry
  * the words.
  */
-function GanttMovePreview({
-  jobOrderId,
-  color,
-}: {
-  readonly jobOrderId: string;
-  readonly color: string;
-}) {
+export function GanttMovePreview({ row }: { readonly row: JobOrderRow }) {
+  const jobOrderId = row.jobOrder.id;
   const { scale, timeZone, move } = useGanttView();
   const preview = useMoveOf(move?.store, (each) =>
     each?.state.jobOrderId === jobOrderId ? each.preview : undefined,
@@ -552,9 +577,9 @@ function GanttMovePreview({
           data-to-ms={preview.span.endMs}
           data-refused={preview.refused}
           className={cn(
-            'pointer-events-none absolute top-1 z-[3] h-11 border-3 border-double border-foreground bg-foreground/10',
+            'pointer-events-none absolute top-1.5 z-[3] h-7 rounded-sm border-3 border-double border-foreground bg-foreground/10',
             // A refused move, such as one before now, outlines where it was asked for, dashed.
-            preview.refused !== undefined && 'border-dashed border-destructive',
+            preview.refused !== undefined && 'border-dashed',
           )}
           style={{ left: `${box.left}px`, width: `${box.width}px` }}
         />
@@ -569,8 +594,14 @@ function GanttMovePreview({
       </>
     );
   }
-  if (ghost === undefined) return null;
+  if (
+    ghost === undefined ||
+    ghost.setupStartMs >= scale.range.toMs ||
+    (ghost.endMs <= scale.range.fromMs && ghost.setupStartMs < scale.range.fromMs)
+  )
+    return null;
   // A ghost span: where the cascade would put this row, in the draft style at reduced opacity.
+  const color = row.jobOrder.status === 'finished' ? 'var(--muted)' : `var(--${row.order.color})`;
   const box = blockBox(scale, ghost);
   return (
     <span
@@ -578,7 +609,7 @@ function GanttMovePreview({
       data-ghost={jobOrderId}
       data-from-ms={ghost.setupStartMs}
       data-to-ms={ghost.endMs}
-      className="pointer-events-none absolute top-1 z-[3] h-11 border-3 border-double border-foreground opacity-45"
+      className="pointer-events-none absolute top-1.5 z-[3] h-7 rounded-sm border-3 border-double border-foreground opacity-45"
       style={{ left: `${box.left}px`, width: `${box.width}px`, background: color }}
     />
   );

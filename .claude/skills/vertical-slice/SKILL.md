@@ -88,6 +88,20 @@ The tests of the slice:
 6. List the mutation in the providers of the entity's Nest module.
 7. Test through the GraphQL API with fixtures from `db.command`, and read the result back through a query field.
 
+## Measured command fields
+
+Declare exactly `value` and `unit` in the contract (ADR 0023). The SDK selects the shared GraphQL input by the full set of unit codes, in any order.
+
+```ts
+const cycleTime = z.object({
+  value: z.number(),
+  unit: z.enum(['SECOND', 'MINUTE', 'PIECES_PER_HOUR', 'PIECES_PER_MINUTE']),
+});
+const duration = z.object({ value: z.number(), unit: z.enum(['SECOND', 'MINUTE', 'HOUR']) });
+```
+
+`cycleTime` gives `CycleTimeInput!` and `duration` gives `DurationInput!`. Apply `.optional()` to the whole object to allow omission or GraphQL `null`. Both members stay required. The handler receives the entered value and unit. Convert to seconds on the server before comparing durations. For read arguments, import `CycleTimeUnit` and `DurationUnit` from `@northmes/sdk/graphql` and default to `SECOND`.
+
 ## A register with the master-data kit
 
 A register (ADR 0022) is an entity with a code, a name, a few own fields and no state beyond archive, at the company or at a plant. Equipment groups are the reference. Hand-edited files:
@@ -119,7 +133,7 @@ The test file runs `masterDataContract(definition, { story, given, ownFields })`
 - `Register <module>.<Entity>: a write hook may not set <columns>`: a register's `write.create` or `write.update` returned a column of the kit's, such as `scope_id`, which would move the row away from the scope the bus checked. Return the own columns only.
 - `Choose company: a row at a plant is made at that plant.` with `BAD_USER_INPUT` and `core.plant_scope_needs_plant` on `scope`: a create from company settings, without `x-northmes-plant`, asked for `scope: plant`.
 - `Validator <name> of module <id> is on <command>, which no module declares validatable`: no booted module lists that command's mutation with a contract that says `validatable: true`. A plugin's own copy of the contract does not count.
-- `Command <name>: input field <field> is not a required ID, string, number, boolean, 32-bit integer or list of strings, an optional string, boolean, 32-bit integer or list of strings, or a list of translations, the kinds a generated mutation input supports so far`: `defineCommand` threw while the server entry loaded, for a contract field that the generated input type cannot carry yet. An integer field needs `z.int32()` bounds to become `Int`. A list of translations is `translations` from `@northmes/contracts`, which becomes the shared `[TranslationInput!]`. An optional string becomes a nullable `String`, and the mutation leaves out a null the client sends for it, so the contract sees the field as absent.
+- `Command <name>: input field <field> is unsupported.`: `defineCommand` could not generate the input type. For objects, check the shape and units under "Measured command fields". An integer field needs `z.int32()` bounds to become `Int`. A list of translations is `translations` from `@northmes/contracts`, which becomes the shared `[TranslationInput!]`. An optional string becomes a nullable `String`, and the mutation leaves out a null the client sends for it, so the contract sees the field as absent.
 - `Command <name> changes an existing entity, so its definition needs target, which the command bus loads to check expectedVersion (ADR 0012)`: a command whose contract has `target: 'existing'` lacks `target: { entity, scopeOf, load }` in `defineCommand`. `scopeOf` reads the row's `scope_id` and `load` reads the row with `forUpdate()`; the bus refuses a missing row with `NotFoundException` and a stale `expectedVersion` with `core.version_conflict`, then hands the row to `buildPayload` and `handle` as `target`.
 - `Command <name> is validatable, so its contract needs a payload schema (ADR 0037)`: `defineCommandContract` got `validatable: true` without `payload`.
 - `Command <name> of module <id> names no permission. Its contract needs permission, ...`: boot found a command whose contract has no `permission`. TypeScript refuses this for in-repo code; a plugin in plain JavaScript reaches boot with it.

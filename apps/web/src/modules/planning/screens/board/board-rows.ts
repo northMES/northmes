@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { availabilityOf, subtractWindows } from '@northmes/planning-domain';
-import { workingCalendarOf } from '../../gantt-analysis.ts';
+
 import type { GanttEquipment, GanttSnapshot } from '../../gantt-data.ts';
 import { isNotPlaced } from '../../gantt-loaded.ts';
-import type { ClosedWindow, TimeRange } from '../../timeline/time-scale.ts';
+import { rowShading, type ShadedWindow } from '../../timeline/availability-shading.ts';
+import type { TimeRange } from '../../timeline/time-scale.ts';
 import {
   buildGanttRows,
   type JobOrderRow,
@@ -17,7 +17,7 @@ export interface BoardMachine {
   readonly equipment: GanttEquipment;
   readonly blocks: readonly JobOrderRow[];
   /** The machine's closed time inside the range, from its availability (ADR 0025). */
-  readonly closed: readonly ClosedWindow[];
+  readonly closed: readonly ShadedWindow[];
 }
 
 /** An equipment group band and its machine rows (plan 07, Planning board in release 1). */
@@ -47,13 +47,12 @@ function byStart(a: JobOrderRow, b: JobOrderRow): number {
  * The board of a snapshot over a range (plan 07, Planning board in release 1; design D3): the
  * plannable machines grouped by equipment group in the snapshot's order, each with the job orders
  * whose span touches the range in time order and its closed time from the machine's availability,
- * so a machine deviation shades only its own row. A group without a plannable machine is left out.
+ * so a machine deviation shades only its own row. Retired machines keep their saved blocks.
  */
 export function boardModelOf(snapshot: GanttSnapshot, range: TimeRange): BoardModel {
   const rows = buildGanttRows(snapshot).flatMap((row) => jobOrderRowsOf(row));
-  const calendar = workingCalendarOf(snapshot.calendar, snapshot.plant.timeZone);
+  const closedOf = rowShading(snapshot.calendar, snapshot.plant.timeZone, range);
   const machineOf = (equipment: GanttEquipment): BoardMachine => {
-    const open = availabilityOf(calendar, equipment.code, range.fromMs, range.toMs);
     return {
       equipment,
       blocks: rows
@@ -67,13 +66,19 @@ export function boardModelOf(snapshot: GanttSnapshot, range: TimeRange): BoardMo
           );
         })
         .sort(byStart),
-      closed: subtractWindows([{ fromMs: range.fromMs, toMs: range.toMs }], open),
+      closed: closedOf(equipment.code),
     };
   };
+  const occupied = new Set(rows.map((row) => row.jobOrder.equipment));
   const groups = snapshot.equipmentGroups.flatMap((group) => {
     const machines = snapshot.equipment
-      .filter((equipment) => equipment.group === group.code && equipment.isPlannable)
-      .map(machineOf);
+      .filter(
+        (equipment) =>
+          equipment.group === group.code &&
+          (equipment.isPlannable || (equipment.unavailableReason && occupied.has(equipment.code))),
+      )
+      .map(machineOf)
+      .filter((machine) => machine.equipment.isPlannable || machine.blocks.length > 0);
     return machines.length === 0
       ? []
       : [

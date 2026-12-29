@@ -4,6 +4,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEnteredOrdersStore } from '../../../src/modules/planning/entered-orders-store.ts';
 import { findGantt, renderGanttRoute } from './gantt-fixtures.tsx';
+import { releasedRouting } from './released-routing.ts';
 
 afterEach(cleanup);
 
@@ -16,6 +17,7 @@ function entered() {
     plant: 'plant-a',
     number: 'N-1007',
     article: 'Hub 12',
+    releasedRouting: releasedRouting('Hub 12'),
     quantity: 250,
     deadlineDate: '2026-11-20',
     priority: null,

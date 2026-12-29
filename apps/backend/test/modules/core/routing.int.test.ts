@@ -1,0 +1,556 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { randomUUID } from 'node:crypto';
+import {
+  givenArticle,
+  hostFactory,
+  queryAsCore,
+  signIn,
+  statementsDuring,
+} from '@northmes/backend/testing';
+import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { givenMasterDataPlace } from '../../fixtures/master-data-place.ts';
+
+const create = `mutation ($input: CoreCreateRoutingOperationInput!) {
+  coreCreateRoutingOperation(input: $input) { id version }
+}`;
+const read = `query ($articleId: ID!) {
+  coreRoutingOperations(articleId: $articleId) { edges { node {
+    id version operationNumber name cycleTimeS: cycleTime cycleTime: cycleTimeEntry { value unit }
+    retoolTimeS: retoolTime fixedTimeS: fixedTime leadTimeS: leadTime oeeTargetRatio piecesPerCycle cyclesPerPiece sendAheadQuantity
+  } } }
+}`;
+const update = `mutation ($input: CoreUpdateRoutingOperationInput!) {
+  coreUpdateRoutingOperation(input: $input) { id version cycleTimeS: cycleTime piecesPerCycle leadTimeS: leadTime oeeTargetRatio }
+}`;
+
+describe('company routing operations', () => {
+  const db = useTestDatabase();
+  let app: TestApp | undefined;
+  beforeAll(async () => {
+    app = await createTestApp({ modules: ['core'], hostFactory, database: db });
+    await app.app.listen(0, '127.0.0.1');
+  });
+  afterAll(async () => {
+    await app?.app.close();
+  });
+
+  async function setup(shared = false) {
+    const place = await givenMasterDataPlace(app, db.ownerUrl, 'core.routing:read');
+    const articleId = await givenArticle(db.ownerUrl, {
+      code: 'BOARD',
+      name: 'Board',
+      plants: shared ? [place.plantA, place.plantB] : [place.plantA],
+    });
+    const input = {
+      id: randomUUID(),
+      articleId,
+      operationNumber: 10,
+      name: 'Saw',
+      cycleTime: { value: 420, unit: 'PIECES_PER_HOUR' },
+    };
+    return { ...place, input };
+  }
+
+  it('#68 refuses register and exact lookup to an article reader without routing access', async () => {
+    const { readerA } = await givenMasterDataPlace(app, db.ownerUrl, 'core.article:read');
+    const query = `query ($number: String) {
+      coreRoutings(articleNumber: $number) { edges { node { operationCount } } }
+    }`;
+    for (const variables of [{}, { number: 'BOARD' }]) {
+      expect(await readerA.send(query, variables)).toMatchObject({
+        errors: [{ extensions: { code: 'FORBIDDEN' } }],
+      });
+    }
+  });
+
+  it('filters empty routings before paging stock order articles', async () => {
+    const { companyAdmin, plantA, input } = await setup();
+    const empty = await givenArticle(db.ownerUrl, { code: 'AXLE', name: 'Axle', plants: [plantA] });
+    await queryAsCore(
+      db.ownerUrl,
+      `insert into core.routing(scope_id,article_id,article_edit_scope_id)
+      select company_id,$2,id from core.plant where id=$1`,
+      [plantA, empty],
+    );
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    const page = `query ($required:Boolean) {
+      coreRoutings(first:1,withOperations:$required) { edges {node {articleNumber}} }
+    }`;
+    for (const [required, articleNumber] of [
+      [false, 'AXLE'],
+      [true, 'BOARD'],
+    ] as const) {
+      expect(await companyAdmin.send(page, { required })).toMatchObject({
+        data: { coreRoutings: { edges: [{ node: { articleNumber } }] } },
+      });
+    }
+  });
+
+  it('#68 pages assigned routings and counts operations without reading each article separately', async () => {
+    const { companyAdmin, plantAdminB, readerA, plantA, input } = await setup();
+    const page = `query ($after:String,$first:Int,$number:String) {
+      coreRoutings(first:$first,after:$after,articleNumber:$number) {
+        edges { cursor node { articleNumber articleName articleId operationCount } }
+      }
+    }`;
+    expect(await readerA.send(page)).toMatchObject({
+      errors: [{ extensions: { code: 'FORBIDDEN' } }],
+    });
+    const articleId = await givenArticle(db.ownerUrl, {
+      code: 'AXLE',
+      name: 'Axle',
+      plants: [plantA],
+    });
+    for (const operation of [
+      input,
+      { ...input, id: randomUUID(), articleId },
+      { ...input, id: randomUUID(), operationNumber: 20 },
+    ]) {
+      expect(await companyAdmin.send(create, { input: operation })).toMatchObject({
+        data: { coreCreateRoutingOperation: { id: operation.id } },
+      });
+    }
+    expect(await plantAdminB.send(page)).toMatchObject({ data: { coreRoutings: { edges: [] } } });
+    if (!app) throw new Error('Missing app');
+    const { result, statements } = await statementsDuring(app.app, () => companyAdmin.send(page));
+    const axle = {
+      node: { articleId, articleNumber: 'AXLE', articleName: 'Axle', operationCount: 1 },
+    };
+    const board = {
+      node: {
+        articleId: input.articleId,
+        articleNumber: 'BOARD',
+        articleName: 'Board',
+        operationCount: 2,
+      },
+    };
+    expect(result).toMatchObject({ data: { coreRoutings: { edges: [axle, board] } } });
+    expect(statements.filter((s) => s.includes('routing_operation'))).toHaveLength(1);
+    const first = await companyAdmin.send<{ coreRoutings: { edges: { cursor: string }[] } }>(page, {
+      first: 1,
+    });
+    expect(first).toMatchObject({ data: { coreRoutings: { edges: [axle] } } });
+    expect(
+      await companyAdmin.send(page, { after: first.data?.coreRoutings.edges[0]?.cursor }),
+    ).toMatchObject({ data: { coreRoutings: { edges: [board] } } });
+    expect(await companyAdmin.send(page, { number: 'BOARD' })).toMatchObject({
+      data: { coreRoutings: { edges: [board] } },
+    });
+  });
+
+  it('refuses a plant admin changing a company routing', async () => {
+    const { plantAdminA, input } = await setup();
+    expect(await plantAdminA.send(create, { input })).toMatchObject({
+      errors: [{ extensions: { code: 'FORBIDDEN' } }],
+    });
+  });
+
+  it('prevents edits and imports from reinterpreting a send-ahead quantity in another unit', async () => {
+    const { companyAdmin, input } = await setup();
+    const edit = `mutation ($input:CoreUpdateArticleInput!) { coreUpdateArticle(input:$input){ stockUnit version } }`;
+    const upsert = `mutation ($input:CoreUpsertArticleInput!) { coreUpsertArticle(input:$input){ stockUnit version } }`;
+    const article = {
+      id: input.articleId,
+      code: 'BOARD',
+      name: 'Board',
+      stockUnit: 'METRE',
+      expectedVersion: 1,
+    };
+    expect(
+      await companyAdmin.send(create, { input: { ...input, sendAheadQuantity: '0.000001' } }),
+    ).toMatchObject({
+      data: { coreCreateRoutingOperation: { version: 1 } },
+    });
+    for (const [mutation, fields] of [
+      [edit, article],
+      [upsert, { ...article, source: 'Pyramid' }],
+    ] as const) {
+      expect(await companyAdmin.send(mutation, { input: fields })).toMatchObject({
+        errors: [{ extensions: { errorCode: 'core.stock_unit_in_use' } }],
+      });
+    }
+    expect(
+      await companyAdmin.send(update, {
+        input: {
+          id: input.id,
+          expectedVersion: 1,
+          cycleTime: input.cycleTime,
+          sendAheadQuantity: '0',
+        },
+      }),
+    ).toMatchObject({
+      data: { coreUpdateRoutingOperation: { version: 2 } },
+    });
+    expect(await companyAdmin.send(edit, { input: article })).toMatchObject({
+      data: { coreUpdateArticle: { stockUnit: 'METRE', version: 2 } },
+    });
+  });
+
+  it('keeps entered durations and reads each metric in the requested unit', async () => {
+    const { companyAdmin, input } = await setup();
+    const retoolTime = { value: 0.5, unit: 'HOUR' };
+    const fixedTime = { value: 2.5, unit: 'MINUTE' };
+    const leadTime = { value: 10, unit: 'SECOND' };
+    const mutation = `mutation ($input:CoreCreateRoutingOperationInput!) {
+      coreCreateRoutingOperation(input:$input) {
+        cycleTime(unit:PIECES_PER_MINUTE) retoolTime(unit:MINUTE) fixedTime leadTime
+        retoolTimeEntry {value unit} fixedTimeEntry {value unit} leadTimeEntry {value unit}
+      }
+    }`;
+    expect(
+      await companyAdmin.send(mutation, { input: { ...input, retoolTime, fixedTime, leadTime } }),
+    ).toEqual({
+      status: 200,
+      data: {
+        coreCreateRoutingOperation: {
+          cycleTime: 7,
+          retoolTime: 30,
+          fixedTime: 150,
+          leadTime: 10,
+          retoolTimeEntry: retoolTime,
+          fixedTimeEntry: fixedTime,
+          leadTimeEntry: leadTime,
+        },
+      },
+    });
+  });
+
+  it('pages in operation number order without dropping later operations', async () => {
+    const { companyAdmin, input } = await setup();
+    for (const operationNumber of [20, 10]) {
+      expect(
+        await companyAdmin.send(create, { input: { ...input, id: randomUUID(), operationNumber } }),
+      ).toMatchObject({
+        data: { coreCreateRoutingOperation: { version: 1 } },
+      });
+    }
+    const page = `query ($article:ID!,$after:String) {
+      coreRoutingOperations(articleId:$article,first:1,after:$after) {
+        totalCount edges { cursor node { operationNumber } }
+      }
+    }`;
+    const first = await companyAdmin.send<{
+      coreRoutingOperations: { edges: { cursor: string }[] };
+    }>(page, { article: input.articleId });
+    expect(first).toMatchObject({
+      data: {
+        coreRoutingOperations: { totalCount: 2, edges: [{ node: { operationNumber: 10 } }] },
+      },
+    });
+    const after = first.data?.coreRoutingOperations.edges[0]?.cursor;
+    expect(await companyAdmin.send(page, { article: input.articleId, after })).toMatchObject({
+      data: { coreRoutingOperations: { edges: [{ node: { operationNumber: 20 } }] } },
+    });
+  });
+
+  async function equipmentSetup() {
+    const place = await setup(true);
+    const { companyAdmin, plantAdminA, input } = place;
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { version: 1 } },
+    });
+    async function machine(client: typeof plantAdminA, code = 'S1') {
+      const groupId = randomUUID();
+      const id = randomUUID();
+      expect(
+        await client.send(
+          `mutation ($input: CoreCreateEquipmentGroupInput!) {
+        coreCreateEquipmentGroup(input: $input) { id }
+      }`,
+          { input: { id: groupId, code: `SAW-${code}`, name: 'Saws', scope: 'plant' } },
+        ),
+      ).toMatchObject({ data: { coreCreateEquipmentGroup: { id: groupId } } });
+      expect(
+        await client.send(
+          `mutation ($input: CoreCreateEquipmentInput!) {
+        coreCreateEquipment(input: $input) { id }
+      }`,
+          { input: { id, code, name: `Saw ${code}`, groupId } },
+        ),
+      ).toMatchObject({ data: { coreCreateEquipment: { id } } });
+      return id;
+    }
+    const add = `mutation ($input: CoreAddOperationEquipmentInput!) {
+      coreAddOperationEquipment(input:$input) { id version }
+    }`;
+    const assignment = { id: randomUUID(), routingOperationId: input.id, isDefault: true };
+    const machines = `query ($id:ID!) {
+      coreOperationEquipment(routingOperationId:$id) { edges { node {
+        equipmentId isDefault cycleTime cycleTimeEntry {value unit}
+        retoolTime retoolTimeEntry {value unit} piecesPerCycle
+      } } }
+    }`;
+    const local = await machine(plantAdminA);
+    return { ...place, local, add, machines, assignment, machine };
+  }
+
+  it('limits assignments to the plant even when two plants share the routing', async () => {
+    const { plantAdminA, plantAdminB, machine, assignment, local, add, machines, input } =
+      await equipmentSetup();
+    const foreign = await machine(plantAdminB);
+    expect(
+      await plantAdminA.send(add, { input: { ...assignment, equipmentId: foreign } }),
+    ).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.crossScopeReference' } }],
+    });
+    expect(
+      await plantAdminA.send(add, { input: { ...assignment, equipmentId: local } }),
+    ).toMatchObject({
+      data: { coreAddOperationEquipment: { id: assignment.id } },
+    });
+    expect(await plantAdminB.send(read, { articleId: input.articleId })).toMatchObject({
+      data: { coreRoutingOperations: { edges: [{ node: { id: input.id } }] } },
+    });
+    expect(await plantAdminB.send(machines, { id: input.id })).toEqual({
+      status: 200,
+      data: { coreOperationEquipment: { edges: [] } },
+    });
+  });
+
+  it('requires both reads to see overrides and a separate grant to assign a machine', async () => {
+    const { plantA, plantAdminA, plantAdminB, readerA, assignment, local, add, machines, input } =
+      await equipmentSetup();
+    if (!app) throw new Error('Test app not started');
+    const { app: host } = app;
+    const [plant] = await queryAsCore<{ slug: string }>(
+      db.ownerUrl,
+      'select slug from core.plant where id = $1',
+      [plantA],
+    );
+    if (!plant) throw new Error('Missing plant');
+    async function reader(permissions: string[]) {
+      const { authorization } = await signIn(host, db.ownerUrl, [{ scopeId: plantA, permissions }]);
+      return gqlClient(await host.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': plant.slug },
+      });
+    }
+    const readOnly = await reader(['core.routing:read', 'core.equipment:read']);
+    const denied = { errors: [{ extensions: { code: 'FORBIDDEN' } }] };
+    expect(
+      await readOnly.send(add, { input: { ...assignment, equipmentId: local } }),
+    ).toMatchObject(denied);
+    expect(
+      await plantAdminA.send(add, {
+        input: {
+          ...assignment,
+          equipmentId: local,
+          piecesPerCycle: '2',
+          retoolTime: { value: 2, unit: 'MINUTE' },
+        },
+      }),
+    ).toMatchObject({
+      data: { coreAddOperationEquipment: { id: assignment.id, version: 1 } },
+    });
+    const assignments = `query ($article:ID!){coreRoutingEquipment(articleId:$article){edges{node{routingOperationId machineCode machineName}}}}`;
+    const variables = { article: input.articleId };
+    for (const client of [readerA, await reader(['core.equipment:read'])]) {
+      expect(await client.send(machines, { id: input.id })).toMatchObject(denied);
+      expect(await client.send(assignments, variables)).toMatchObject(denied);
+    }
+    expect(await plantAdminA.send(assignments, variables)).toMatchObject({
+      data: {
+        coreRoutingEquipment: {
+          edges: [
+            { node: { routingOperationId: input.id, machineCode: 'S1', machineName: 'Saw S1' } },
+          ],
+        },
+      },
+    });
+    expect(await plantAdminB.send(assignments, variables)).toMatchObject({
+      data: { coreRoutingEquipment: { edges: [] } },
+    });
+    expect(await readOnly.send(machines, { id: input.id })).toEqual({
+      status: 200,
+      data: {
+        coreOperationEquipment: {
+          edges: [
+            {
+              node: {
+                equipmentId: local,
+                isDefault: true,
+                cycleTime: null,
+                cycleTimeEntry: null,
+                retoolTime: 120,
+                retoolTimeEntry: { value: 2, unit: 'MINUTE' },
+                piecesPerCycle: '2.000000',
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it('replaces an archived default without losing either machine’s rate overrides on restore', async () => {
+    const { plantAdminA, machine, assignment, local, add, machines, input } =
+      await equipmentSetup();
+    expect(
+      await plantAdminA.send(add, {
+        input: { ...assignment, equipmentId: local, retoolTime: { value: 2, unit: 'MINUTE' } },
+      }),
+    ).toMatchObject({
+      data: { coreAddOperationEquipment: { id: assignment.id } },
+    });
+    const replacement = {
+      ...assignment,
+      id: randomUUID(),
+      equipmentId: await machine(plantAdminA, 'S2'),
+      cycleTime: { value: 420, unit: 'PIECES_PER_HOUR' },
+      retoolTime: { value: 0, unit: 'SECOND' },
+    };
+    expect((await plantAdminA.send(add, { input: replacement })).errors).toHaveLength(1);
+    const archive = `mutation($input:CoreArchiveEquipmentInput!){coreArchiveEquipment(input:$input){id}}`;
+    const restore = `mutation($input:CoreRestoreEquipmentInput!){coreRestoreEquipment(input:$input){id}}`;
+    expect(
+      (await plantAdminA.send(archive, { input: { id: local, expectedVersion: 1 } })).errors,
+    ).toBeUndefined();
+    expect(await plantAdminA.send(add, { input: replacement })).toMatchObject({
+      data: { coreAddOperationEquipment: { id: replacement.id } },
+    });
+    expect(
+      (await plantAdminA.send(restore, { input: { id: local, expectedVersion: 2 } })).errors,
+    ).toBeUndefined();
+    expect(await plantAdminA.send(machines, { id: input.id })).toMatchObject({
+      data: {
+        coreOperationEquipment: {
+          edges: [
+            { node: { equipmentId: local, isDefault: false, retoolTime: 120 } },
+            {
+              node: {
+                equipmentId: replacement.equipmentId,
+                isDefault: true,
+                cycleTime: 3600 / 420,
+                cycleTimeEntry: replacement.cycleTime,
+                retoolTime: 0,
+                retoolTimeEntry: replacement.retoolTime,
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it('keeps entered rates and returns operations only where the article is assigned', async () => {
+    const { companyAdmin, readerA, plantAdminB, input } = await setup();
+    const variables = { articleId: input.articleId };
+    const empty = { status: 200, data: { coreRoutingOperations: { edges: [] } } };
+    expect(await readerA.send(read, variables)).toEqual(empty);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await companyAdmin.send(create, { input })).toEqual({
+        status: 200,
+        data: { coreCreateRoutingOperation: { id: input.id, version: 1 } },
+      });
+    }
+    const { articleId, ...operation } = input;
+    expect(await readerA.send(read, { articleId })).toEqual({
+      status: 200,
+      data: {
+        coreRoutingOperations: {
+          edges: [
+            {
+              node: {
+                ...operation,
+                version: 1,
+                cycleTimeS: 3600 / 420,
+                retoolTimeS: 0,
+                fixedTimeS: 0,
+                leadTimeS: 0,
+                oeeTargetRatio: null,
+                piecesPerCycle: '1.000000',
+                cyclesPerPiece: '1.000000',
+                sendAheadQuantity: '0.000000',
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(await plantAdminB.send(read, variables)).toEqual(empty);
+    const assign = `mutation ($input: CoreSetArticlePlantsInput!) {
+      coreSetArticlePlants(input: $input) { allPlants }
+    }`;
+    expect(
+      await companyAdmin.send(assign, {
+        input: { id: articleId, expectedVersion: 1, allPlants: true, plants: [] },
+      }),
+    ).toMatchObject({ data: { coreSetArticlePlants: { allPlants: true } } });
+    expect(await plantAdminB.send(read, variables)).toMatchObject({
+      data: {
+        coreRoutingOperations: {
+          edges: [{ node: { id: input.id, version: 1, cycleTimeS: 3600 / 420 } }],
+        },
+      },
+    });
+  });
+
+  it('refuses invalid rates and duplicate operation numbers without replacing a step', async () => {
+    const { companyAdmin, input } = await setup();
+    for (const invalid of [
+      { cycleTime: { value: 0, unit: 'PIECES_PER_HOUR' } },
+      { piecesPerCycle: '0.0000001' },
+      { oeeTargetRatio: '1.2' },
+    ]) {
+      expect(await companyAdmin.send(create, { input: { ...input, ...invalid } })).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { version: 1 } },
+    });
+    expect(
+      await companyAdmin.send(create, { input: { ...input, id: randomUUID() } }),
+    ).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    expect(await companyAdmin.send(read, { articleId: input.articleId })).toMatchObject({
+      data: { coreRoutingOperations: { edges: [{ node: { id: input.id, version: 1 } }] } },
+    });
+  });
+
+  it('changes rates without losing precision or accepting a stale edit', async () => {
+    const { companyAdmin, input } = await setup();
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { version: 1 } },
+    });
+    const edit = {
+      id: input.id,
+      expectedVersion: 1,
+      cycleTime: { unit: 'MINUTE', value: 0.25 },
+      piecesPerCycle: '123456789012.123456',
+      leadTime: { value: 4.5, unit: 'SECOND' },
+      oeeTargetRatio: '0.85',
+    };
+    expect(await companyAdmin.send(update, { input: edit })).toEqual({
+      status: 200,
+      data: {
+        coreUpdateRoutingOperation: {
+          id: input.id,
+          version: 2,
+          cycleTimeS: 15,
+          piecesPerCycle: edit.piecesPerCycle,
+          leadTimeS: 4.5,
+          oeeTargetRatio: 0.85,
+        },
+      },
+    });
+    expect(
+      await companyAdmin.send(update, {
+        input: { ...edit, leadTime: { value: 99, unit: 'SECOND' } },
+      }),
+    ).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    expect(await companyAdmin.send(read, { articleId: input.articleId })).toMatchObject({
+      data: {
+        coreRoutingOperations: {
+          edges: [{ node: { version: 2, name: input.name, leadTimeS: 4.5 } }],
+        },
+      },
+    });
+  });
+});

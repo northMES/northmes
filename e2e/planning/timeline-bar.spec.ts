@@ -7,7 +7,7 @@ import { expect, plant, test } from '../fixtures.ts';
 // The slim bar above the timeline (ADR 0090, The bar above the timeline; #939): on the order Gantt
 // and the planning board the page title and the bar share one row and the grid fills the rest of
 // the viewport; the zoom buttons sit over the time area and keep focus; Alt+Page Down moves one
-// viewport width in time; the View menu works from the keyboard; My draft shows only with changes.
+// viewport width in time; the View menu works from the keyboard; Discard draft hides My draft.
 // Both views read the fixture G1.
 
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -64,6 +64,7 @@ test.describe('the slim bar above the timeline', () => {
     const menu = page.getByRole('menu');
     const hide = menu.getByRole('menuitemcheckbox', { name: 'Hide closed time' });
     await expect(hide).toBeVisible();
+    await expect(menu).toHaveCSS('opacity', '1');
     await checkA11y('the Gantt View menu');
     // The arrow keys reach Hide closed time and Space turns it.
     for (let step = 0; step < 6; step += 1) {

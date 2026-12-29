@@ -134,7 +134,7 @@ The remaining administrator questions (installation, polling rate, response size
 | Id | Question | Working default until answered | Affects | Needed by |
 |---|---|---|---|---|
 | IT-20 | Which PC model and browser do planners use? One PC of that class is needed for the board spike and the NVDA passes | None; the board spike verdict depends on it | [0030][adr-0030], [0021][adr-0021], 07 | week 1, by 2026-10-23 |
-| IT-21 | Which OS and browser versions run on station and planner PCs? | Browser floor Chrome and Edge 111, Firefox 128, Safari 16.4; Windows 7 and 8.1 cannot run NorthMES; ADR 0094 raises the floor to Chrome and Edge 114 and Safari 17 | [0019][adr-0019], [0094][adr-0094], 06 | before go-live |
+| IT-21 | Which OS and browser versions run on station and planner PCs? | Check each pilot against the minimum versions: Chrome and Edge 114, Firefox 128, Safari 17. Windows 7 and 8.1 cannot run NorthMES. | [0019][adr-0019], [0094][adr-0094], 06 | before go-live |
 | IT-22 | Do operators wear gloves, what screen size do stations have, and which badge reader model is used? | `--nm-target-min` is 44 px at stations; burst rejection in number fields waits for the reader test | [0033][adr-0033], 09 | before the station design |
 | IT-23 | Which network ranges do stations use? | `allowedCidrs` per station is optional and unset; a security event is written when a station key is used from a new source IP | [0033][adr-0033], 09 | before go-live |
 | IT-24 | Which plant network ranges, which bind address, and which TLS option? | The customer's own CA is preferred, Caddy's internal CA is the fallback; plain HTTP is never served; Caddy publishes on `NORTHMES_BIND_IP` | [0044][adr-0044], 12 | before go-live |
@@ -270,6 +270,7 @@ The remaining administrator questions (installation, polling rate, response size
 | M-108 | Does UI SDK, a beta announced on 2026-11-12, replace shadcn on Base UI as the component base of every page, taken at a version published at least 14 days earlier? | Answered 2026-12-02 by Krister: yes | [0094][adr-0094], [0020][adr-0020], 06 |
 | M-109 | Does the move to UI SDK enter release 1, with a row in the ledger of ADR 0055? | Answered 2026-12-02 by Krister: yes | [0094][adr-0094], [0055][adr-0055], 14 |
 | M-110 | Do UI SDK's constructed style sheets under an unchanged `style-src 'self'`, and the migration order of ADR 0094 (one primitive per pull request, overlays from the inside out, each one high tier for the Argos review), stand? | Answered 2026-12-02 by Krister: yes | [0094][adr-0094], [0077][adr-0077], 06 |
+| M-111 | What must a planner enter to start planning a stock order? | Confirm the plant's working hours. Machines inherit the plant calendar unless they have an override. For a stock order, enter an article with an active routing, a quantity and a deadline date. Suggest an order number and use the effective planning rule for the deadline time. Keep unplaced job orders visible under Not placed. | [0096][adr-0096], 07 |
 
 ### Later modules
 
@@ -340,3 +341,4 @@ The remaining administrator questions (installation, polling rate, response size
 [adr-0091]: ../adr/0091-the-job-order-table-lists-open-job-orders-without-a-time-range.md
 [adr-0092]: ../adr/0092-one-users-page-for-the-company-and-its-plants-read-at-the-plant-by-a-plant-reader.md
 [adr-0094]: ../adr/0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md
+[adr-0096]: ../adr/0096-start-planning-with-inherited-settings-and-add-detail-as-needed.md

@@ -204,12 +204,25 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     renderBoardFields();
     const preview = await screen.findByRole('region', { name: 'Preview' });
 
-    // The full block and the compact block both draw the first field beside the job number.
-    expect(within(preview).getAllByText('1001.10 Bracket L')).toHaveLength(2);
+    // The first field follows the number inside both wider blocks and beside the narrow bar.
+    expect(within(preview).getAllByText('1001.10 Bracket L')).toHaveLength(3);
     expect(within(preview).getByText('600 pcs, ends Wed 4 Nov 08:00')).toBeTruthy();
     expect(within(preview).getByText('Hallberg Verkstad AB, Svea Komponent AB')).toBeTruthy();
     expect(
       within(preview).getByText('Details lists the same 9 fields in this order.'),
+    ).toBeTruthy();
+  });
+
+  it('#762 previews status as an addition only to the board block’s accessible name', async () => {
+    const store = createG1BoardFieldsStore();
+    store.save(plant, { block: ['status'] });
+    renderBoardFields(store);
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    expect(
+      within(preview).getByText('Board: screen readers also announce status Planned.'),
+    ).toBeTruthy();
+    expect(
+      within(preview).getByText('Gantt: screen readers already announce all selected fields.'),
     ).toBeTruthy();
   });
 

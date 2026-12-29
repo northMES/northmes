@@ -35,7 +35,7 @@ export interface GraphqlLimits {
 /**
  * The numbers of plan 05: a depth of 12 allows three nested connection levels and a related object,
  * and a cost of 20 000 allows a table of 100 rows with a few related objects but not 100 rows with
- * 100 nested rows each. Express's JSON limit is 100 kB, so the cap for every other type is the same.
+ * 100 nested rows each. The 100 kB body limit applies to every content type.
  * A budget of 200 000 a minute with a base cost of 100 lets a session load a 100-row list every
  * second, and holds a client to about 2000 cheap or 9 of the costliest operations a minute.
  */
@@ -61,29 +61,31 @@ export function tooCostly(cost: number, maxCost: number): DomainError {
   });
 }
 
-/** A JSON answer with one error and `status`, for a request refused before GraphQL reads it. */
-function refusal(fetchAPI: { Response: typeof Response }, status: number, message: string) {
-  return new fetchAPI.Response(JSON.stringify({ errors: [{ message }] }), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
+/** Both the HTTP server and standalone Yoga check the length before reading a POST body. */
+export function bodyRefusal(length: string | null | undefined, maxBytes: number) {
+  if (length === null || length === undefined) {
+    return { status: 411, errors: [{ message: 'The request body needs a Content-Length.' }] };
+  }
+  if (!/^\d+$/.test(length) || Number(length) > maxBytes) {
+    return {
+      status: 413,
+      errors: [{ message: `The request body is over the limit of ${maxBytes} bytes.` }],
+    };
+  }
+  return undefined;
 }
 
-/**
- * Refuses a POST whose body is over `maxBytes`, for every content type, before anything reads it:
- * 413 when Content-Length says so, and 411 when the body has no length. Express's JSON parser caps
- * only application/json, and Yoga reads the other types itself.
- */
 export function bodyLimitPlugin(maxBytes: number): Plugin {
   return {
     onRequest({ request, endResponse, fetchAPI }) {
       if (request.method !== 'POST') return;
-      const length = request.headers.get('content-length');
-      if (length === null) {
-        endResponse(refusal(fetchAPI, 411, 'The request body needs a Content-Length.'));
-      } else if (!/^\d+$/.test(length) || Number(length) > maxBytes) {
+      const refusal = bodyRefusal(request.headers.get('content-length'), maxBytes);
+      if (refusal) {
         endResponse(
-          refusal(fetchAPI, 413, `The request body is over the limit of ${maxBytes} bytes.`),
+          new fetchAPI.Response(JSON.stringify({ errors: refusal.errors }), {
+            status: refusal.status,
+            headers: { 'content-type': 'application/json' },
+          }),
         );
       }
     },

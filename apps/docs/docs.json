@@ -22,6 +22,7 @@
               "use/articles",
               "use/equipment-groups",
               "use/machines",
+              "use/planning-rules",
               "use/dashboard"
             ]
           }

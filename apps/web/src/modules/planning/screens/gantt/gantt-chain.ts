@@ -45,10 +45,11 @@ export function chainOf(snapshot: GanttSnapshot, orderId: string): ChainView | u
   const order = snapshot.productionOrders.find((each) => each.id === orderId);
   const analysis = snapshot.analysis.orders[orderId];
   const chain = analysis?.chain;
-  if (order === undefined || analysis === undefined || chain === undefined) return undefined;
+  if (order === undefined || analysis?.slackElapsedS === undefined || chain === undefined)
+    return undefined;
   const machineName = (code: string | undefined) =>
     snapshot.equipment.find((machine) => machine.code === code)?.name ?? code ?? 'no machine';
-  const root = chain.rows.find((row) => row.root) ?? chain.rows[chain.rows.length - 1];
+  const root = chain.rows.find((row) => row.root);
   const rootRow =
     root === undefined
       ? undefined
@@ -64,7 +65,7 @@ export function chainOf(snapshot: GanttSnapshot, orderId: string): ChainView | u
       lead: false,
     },
   ];
-  chain.rows.forEach((row, index) => {
+  chain.rows.forEach((row) => {
     const jobOrder = orderOfJobOrder(snapshot, row.jobOrderId)?.jobOrders.find(
       (each) => each.id === row.jobOrderId,
     );
@@ -89,7 +90,7 @@ export function chainOf(snapshot: GanttSnapshot, orderId: string): ChainView | u
       row: row.row,
       jobOrderId: row.jobOrderId,
       text,
-      lead: index === chain.rows.length - 1,
+      lead: row.root === true,
     });
   });
   return {
@@ -97,8 +98,8 @@ export function chainOf(snapshot: GanttSnapshot, orderId: string): ChainView | u
     rows: chain.rows,
     rowIds: new Set(chain.rows.map((row) => row.jobOrderId)),
     rootText,
-    announcement: `Critical chain of ${order.number} shown, ${chain.rows.length} rows, root ${rootText}`,
-    title: `Critical chain, ${chain.rows.length} rows, root ${root?.row ?? ''} on ${machineName(rootRow?.equipment)}`,
+    announcement: `Critical chain of ${order.number} shown, ${chain.rows.length} rows, ${root ? `root ${rootText}` : 'chain incomplete'}`,
+    title: `Critical chain, ${chain.rows.length} rows, ${root ? `root ${root.row} on ${machineName(rootRow?.equipment)}` : 'chain incomplete'}`,
     sentences,
   };
 }

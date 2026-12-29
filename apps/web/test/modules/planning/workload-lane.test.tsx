@@ -84,6 +84,7 @@ describe('the workload lane (plan 18, The workload lane)', () => {
         'loading',
       ),
     );
+    expect(lane?.querySelector('[data-bucket="2026-11-05"]')?.textContent).toBe('Loading');
     await userEvent.click(screen.getByRole('button', { name: 'Workload on CNC 1' }));
     const table = within(screen.getByRole('dialog')).getByRole('table');
     const thursday = within(table).getByRole('rowheader', { name: 'Thu 5 Nov' }).closest('tr');

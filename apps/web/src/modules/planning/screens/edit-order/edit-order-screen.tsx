@@ -79,8 +79,12 @@ function OrderForm({
               />
               <ErpField
                 label="Deadline date, plant time"
-                value={order.deadlineDate}
-                hint={`The ERP sends the date only. The deadline rule sets the time: ${rule.charAt(0).toLowerCase()}${rule.slice(1)}.`}
+                value={order.deadlineDate ?? 'Unknown'}
+                hint={
+                  order.deadlineDate === undefined
+                    ? 'No deadline recorded.'
+                    : `The ERP sends the date only. The deadline rule sets the time: ${rule.charAt(0).toLowerCase()}${rule.slice(1)}.`
+                }
               />
               <ErpField
                 label="Priority"

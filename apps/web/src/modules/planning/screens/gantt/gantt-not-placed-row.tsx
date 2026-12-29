@@ -5,11 +5,11 @@ import type { JobOrderRow } from './gantt-rows.ts';
 import { timeHeaderHeightRem } from './gantt-time-area.tsx';
 
 /** The height of the Not placed row, which the grid's scroll padding keeps focus clear of. */
-export const notPlacedHeightRem = 2;
+export const notPlacedHeightRem = 2.5;
 
 /**
  * The pinned Not placed row under the time header (plan 18, Rows and the tree): every job order
- * without a machine or a setup start, as on the board, or the line that none is missing a place.
+ * without a machine or a setup start, as on the board.
  */
 export function GanttNotPlacedRow({
   rows,
@@ -43,13 +43,11 @@ export function GanttNotPlacedRow({
         role="gridcell"
         className="flex items-center gap-1.5 overflow-hidden px-2 text-xs text-muted-foreground"
       >
-        {rows.length === 0
-          ? 'No job orders without a place'
-          : rows.map((row) => (
-              <Badge key={row.id} variant="outline" className="font-mono">
-                {row.jobOrder.displayNumber}
-              </Badge>
-            ))}
+        {rows.map((row) => (
+          <Badge key={row.id} variant="outline" className="font-mono">
+            {row.jobOrder.displayNumber}
+          </Badge>
+        ))}
       </div>
     </div>
   );

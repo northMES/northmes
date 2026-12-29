@@ -3,14 +3,18 @@
 import { describe, expect, it } from 'vitest';
 import { noEnteredOrders } from '../../../src/modules/planning/entered-orders.ts';
 import { g1DataSource, ganttPageSize } from '../../../src/modules/planning/gantt-data.ts';
+import { applyDraft } from '../../../src/modules/planning/gantt-draft.ts';
 import { loadedSnapshot } from '../../../src/modules/planning/gantt-loaded.ts';
+import { boardHoverFields } from '../../../src/modules/planning/screens/board/board-hover-card.tsx';
 import { boardModelOf } from '../../../src/modules/planning/screens/board/board-rows.ts';
 import {
   buildGanttRows,
   jobOrderRowsOf,
   notPlacedRows,
+  summaryName,
   summarySpan,
 } from '../../../src/modules/planning/screens/gantt/gantt-rows.ts';
+import { releasedRouting } from './released-routing.ts';
 
 const w45 = { fromMs: Date.UTC(2026, 10, 1, 23), toMs: Date.UTC(2026, 10, 8, 23) };
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -28,6 +32,7 @@ async function rowsWithEntered() {
             plant: 'pyr',
             number: 'N-1007',
             article: 'Gear blank 32',
+            releasedRouting: releasedRouting('Gear blank 32'),
             quantity: 10,
             deadlineDate: '2026-11-20',
             priority: null,
@@ -43,6 +48,107 @@ async function rowsWithEntered() {
 }
 
 describe('ADR0089 the plan of the loaded rows and chunks', () => {
+  it('only uses machine times and allows moves when the row and placement versions agree', async () => {
+    const rows = await rowsWithEntered();
+    const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
+    const job = chunk.jobOrders[0];
+    if (!job) throw new Error('Missing placement');
+    const machineTimes = new Map([['CNC1', job]]);
+    const orders = rows.orders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((row) =>
+        row.id === job.id ? { ...row, version: 2, machineTimes } : row,
+      ),
+    }));
+    for (const version of [1, 2, 3]) {
+      const plan = loadedSnapshot(rows.frame, orders, [{ ...job, version }], w45);
+      const loaded = plan.productionOrders
+        .flatMap((order) => order.jobOrders)
+        .find((row) => row.id === job.id);
+      expect(loaded?.placement).toEqual(job.placement);
+      expect(loaded?.machineTimes).toBe(version === 2 ? machineTimes : undefined);
+      expect(plan.versionsMatch).toBe(version === 2);
+    }
+  });
+
+  it('uses the entire saved order span for lateness when its final job is outside loaded chunks', async () => {
+    const rows = await rowsWithEntered();
+    const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
+    const jobs = chunk.jobOrders.filter((job) => job.displayNumber !== '1003.20');
+    const snapshot = loadedSnapshot(rows.frame, rows.orders, jobs, w45);
+    expect(snapshot.analysis.orders['po-1003']).toMatchObject({
+      plannedEndMs: Date.UTC(2026, 10, 5, 5, 15),
+      slackElapsedS: -54900,
+      late: true,
+    });
+    const first = jobs.find((job) => job.displayNumber === '1003.10');
+    if (!first?.placement || !first.equipment) throw new Error('Missing first placement');
+    expect(snapshot.analysis.jobOrders[first.id]?.constraints).toContainEqual(
+      expect.objectContaining({ kind: 'deadline', holds: false }),
+    );
+    const draft = applyDraft(
+      snapshot,
+      {
+        runs: [],
+        changes: [
+          {
+            jobOrderId: first.id,
+            orderId: first.orderId,
+            displayNumber: first.displayNumber,
+            equipment: first.equipment,
+            reason: 'moved',
+            to: { ...first.placement, endMs: first.placement.endMs + 60000 },
+          },
+        ],
+      },
+      w45,
+    );
+    expect(draft.analysis.orders['po-1003']?.slackElapsedS).toBeUndefined();
+    expect(draft.analysis.jobOrders[first.id]?.constraints.some((c) => c.kind === 'deadline')).toBe(
+      false,
+    );
+  });
+  it('shows unknown lateness for a dated order with an unplaced job, even with a partial span', async () => {
+    const rows = await rowsWithEntered();
+    const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
+    const jobs = chunk.jobOrders.filter((job) => job.displayNumber !== '1003.20');
+    const orders = rows.orders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((job) => {
+        if (job.displayNumber !== '1003.20') return job;
+        const { equipment, ...unplaced } = job;
+        return unplaced;
+      }),
+    }));
+    const snapshot = loadedSnapshot(rows.frame, orders, jobs, w45);
+    const row = buildGanttRows(snapshot).find(
+      (row) => row.kind === 'order' && row.order.number === '1003',
+    );
+    if (row?.kind !== 'order' || !row.subRows[0]) throw new Error('Missing order 1003');
+    expect(row.analysis?.slackElapsedS).toBeUndefined();
+    expect(summaryName(row, snapshot.plant.timeZone)).toContain('planned end unknown');
+    expect(
+      boardHoverFields(row.subRows[0], snapshot, 'CNC 1').find((field) => field.id === 'lateBy')
+        ?.value,
+    ).toBe('Unknown');
+  });
+  it('keeps saved blocks on unavailable plant machines and hides their empty rows', async () => {
+    const rows = await rowsWithEntered();
+    const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
+    const snapshot = loadedSnapshot(rows.frame, rows.orders, chunk.jobOrders, w45);
+    const equipment = snapshot.equipment.map((machine) => ({
+      ...machine,
+      isPlannable: false,
+      unavailableReason: 'archived' as const,
+    }));
+    const model = boardModelOf({ ...snapshot, equipment }, w45);
+    const machines = model.groups.flatMap((group) => group.machines);
+    expect(machines.length).toBeGreaterThan(0);
+    expect(machines.every((machine) => machine.blocks.length > 0)).toBe(true);
+    expect(
+      machines.flatMap((machine) => machine.blocks.map((row) => row.jobOrder.id)).sort(),
+    ).toEqual(chunk.jobOrders.map((job) => job.id).sort());
+  });
   it('ADR0089 takes each placement from the loaded chunks and marks a placed job order whose chunk is not loaded as awaiting it', async () => {
     const rows = await rowsWithEntered();
     const w45Chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});

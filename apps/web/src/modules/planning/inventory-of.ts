@@ -35,7 +35,8 @@ function derivedMovements(plan: GanttSnapshot, stock: GanttStock): PlannedMoveme
   const orderById = new Map(plan.productionOrders.map((order) => [order.id, order]));
   const movements: PlannedMovement[] = [];
   for (const order of plan.productionOrders) {
-    const deadline = startOfDay(order.deadlineDate, timeZone);
+    const deadline =
+      order.deadlineDate === undefined ? undefined : startOfDay(order.deadlineDate, timeZone);
     for (const material of materialsOf.get(order.article) ?? []) {
       const operation = order.operations.find((each) => each.sequence === material.sequence);
       if (operation === undefined) continue;
@@ -47,13 +48,15 @@ function derivedMovements(plan: GanttSnapshot, stock: GanttStock): PlannedMoveme
             (a, b) => (a.placement?.setupStartMs ?? 0) - (b.placement?.setupStartMs ?? 0),
           )[0]
         : undefined;
+      const atMs = first?.placement?.setupStartMs ?? deadline;
+      if (atMs === undefined) continue;
       movements.push({
         id: `consumption-${operation.id}`,
         kind: 'consumption',
         article: material.material,
         warehouse: material.warehouse,
         quantity: -roundQuantity(operation.quantity * material.perPiece),
-        atMs: first?.placement?.setupStartMs ?? deadline,
+        atMs,
         dateOnly: first === undefined,
         dateFrom:
           first === undefined ? 'Order deadline' : `Setup start of ${operation.displayNumber}`,
@@ -73,14 +76,15 @@ function derivedMovements(plan: GanttSnapshot, stock: GanttStock): PlannedMoveme
     const lastRows = order.jobOrders.filter((row) => row.operationId === last?.id);
     const placed = lastRows.length > 0 && lastRows.every((row) => row.placement !== undefined);
     const article = numberOf.get(order.article);
-    if (article === undefined) continue;
+    const atMs = placed ? Math.max(...lastRows.map((row) => row.placement?.endMs ?? 0)) : deadline;
+    if (article === undefined || atMs === undefined) continue;
     movements.push({
       id: `output-${order.number}`,
       kind: 'output',
       article,
       warehouse: stock.outputWarehouse,
       quantity: order.quantity,
-      atMs: placed ? Math.max(...lastRows.map((row) => row.placement?.endMs ?? 0)) : deadline,
+      atMs,
       dateOnly: !placed,
       dateFrom: placed ? `End of ${last?.displayNumber ?? order.number}` : 'Order deadline',
       reference: order.number,

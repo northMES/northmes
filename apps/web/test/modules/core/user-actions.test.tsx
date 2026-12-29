@@ -82,10 +82,10 @@ describe("a user's actions", () => {
     const shown = await screen.findByRole('dialog', { name: 'Temporary password for Sara Nyberg' });
     const copy = within(shown).getByRole('button', { name: 'Copy password' });
     await waitFor(() => expect(document.activeElement).toBe(copy));
-    expect(
-      (within(shown).getByRole('textbox', { name: 'Temporary password' }) as HTMLInputElement)
-        .value,
-    ).toBe(temporaryPassword);
+    const password = within(shown).getByRole('textbox', {
+      name: 'Temporary password',
+    }) as HTMLInputElement;
+    expect(password.value === temporaryPassword).toBe(true);
     expect(shown.textContent).toContain(
       'Give it to Sara Nyberg, who must choose a new password at the next sign-in.',
     );
@@ -101,8 +101,10 @@ describe("a user's actions", () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reset password' })),
     );
-    expect(screen.queryByText(temporaryPassword)).toBeNull();
-    expect(spoken() ?? '').toBe('');
+    expect(document.body.textContent?.includes(temporaryPassword)).toBe(false);
+    const inputs = Array.from(document.querySelectorAll('input'));
+    expect(inputs.some((input) => input.value.includes(temporaryPassword))).toBe(false);
+    expect(Boolean(spoken())).toBe(false);
   });
 
   it('E05-S08 Reset password needs core.user:resetPassword at the company', async () => {
@@ -162,6 +164,7 @@ describe("a user's actions", () => {
     expect(reason.getAttribute('maxlength')).toBe('500');
     expect(within(dialog).getByText(reasonHint)).toBeDefined();
     expect(destructive(within(dialog).getByRole('button', { name: 'Block user' }))).toBe(true);
+    expect(destructive(within(dialog).getByRole('button', { name: 'Cancel' }))).toBe(false);
   });
 
   it('E05-S08 Unblock user says the user signs in with the current password and names the roles that stayed', async () => {

@@ -10,14 +10,27 @@ export type PlanningReleaseProductionOrderInput = {
   readonly expectedVersion: number;
   /** The id of the entity the command changes. */
   readonly id: string | number;
+  /** Original unit verified against the source record for a stock order created before unit tracking. */
+  readonly verifiedStockUnit?: string | null | undefined;
 };
+
+/** A unit of the unit catalog that an article counts its quantities in (ADR 0023). */
+export type StockUnit =
+  /** Kilograms (kg) */
+  | 'KILOGRAM'
+  /** Litres (l) */
+  | 'LITRE'
+  /** Metres (m) */
+  | 'METRE'
+  /** Pieces (pcs) */
+  | 'PIECE';
 
 export type PlanningReleaseProductionOrderMutationVariables = Exact<{
   input: PlanningReleaseProductionOrderInput;
 }>;
 
 
-export type PlanningReleaseProductionOrderMutation = { readonly planningReleaseProductionOrder: { readonly __typename: 'ProductionOrder', readonly id: string, readonly status: string, readonly version: number } };
+export type PlanningReleaseProductionOrderMutation = { readonly planningReleaseProductionOrder: { readonly __typename: 'ProductionOrder', readonly id: string, readonly status: string, readonly stockUnit: StockUnit | null, readonly routingSnapshotStatus: string, readonly version: number } };
 
 
-export const PlanningReleaseProductionOrderDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"PlanningReleaseProductionOrder"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"PlanningReleaseProductionOrderInput"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"planningReleaseProductionOrder"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"status"}},{"kind":"Field","name":{"kind":"Name","value":"version"}}]}}]}}]} as unknown as DocumentNode<PlanningReleaseProductionOrderMutation, PlanningReleaseProductionOrderMutationVariables>;
+export const PlanningReleaseProductionOrderDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"PlanningReleaseProductionOrder"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"PlanningReleaseProductionOrderInput"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"planningReleaseProductionOrder"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"status"}},{"kind":"Field","name":{"kind":"Name","value":"stockUnit"}},{"kind":"Field","name":{"kind":"Name","value":"routingSnapshotStatus"}},{"kind":"Field","name":{"kind":"Name","value":"version"}}]}}]}}]} as unknown as DocumentNode<PlanningReleaseProductionOrderMutation, PlanningReleaseProductionOrderMutationVariables>;

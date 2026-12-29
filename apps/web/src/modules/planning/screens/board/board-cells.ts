@@ -6,6 +6,15 @@ import type { JobOrderRow } from '../gantt/gantt-rows.ts';
 /** The least width of a target on the board, in px (plan 07, Targets and density; WCAG 2.5.8). */
 export const minTargetPx = 24;
 
+/** A short job can sit inside a longer job several cells earlier in the lane. */
+export function labelStarts(cells: readonly Pick<BoardCellItem, 'left' | 'width'>[]) {
+  let right = 0;
+  return cells.map(({ left, width }) => {
+    right = Math.max(right, left + width);
+    return right + 6;
+  });
+}
+
 /** A cell of a machine row: one job order, or a cluster of job orders too narrow to tell apart. */
 export type BoardCellItem =
   | {

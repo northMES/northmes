@@ -3,6 +3,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  constraintsOf,
   floatOf,
   g1Expected,
   g1PlanContext,
@@ -41,7 +42,29 @@ function expectedFloat(displayNumber: string) {
 }
 
 describe('floatOf (plan 18, Float and the critical chain)', () => {
-  it('GT1 gives 1001.10 and 1001.20 their earliest start, wait, latest start and end, floats and binding constraint', () => {
+  it('GT2 a partially placed order starts at its placed job and has no end or deadline comparison', () => {
+    const order = orderOf('1003');
+    const jobOrders = order.jobOrders.map(({ placement, ...job }, index) =>
+      index === 0 ? job : { ...job, placement },
+    );
+    const partial = { ...order, jobOrders };
+    const placed = jobOrders[1];
+    if (!placed) throw new Error('Missing second job');
+    const result = floatOf(partial, context);
+    expect(result.plannedStartMs).toBe(Date.UTC(2026, 10, 4, 11, 45));
+    expect(result.plannedEndMs).toBeUndefined();
+    expect(result.slackElapsedS).toBeUndefined();
+    expect(result.late).toBe(false);
+    expect(constraintsOf(partial, placed, context).some((line) => line.kind === 'deadline')).toBe(
+      false,
+    );
+  });
+  it('GT1 a dated order with no placements has no slack', () => {
+    const order = orderOf('1001');
+    const jobOrders = order.jobOrders.map(({ placement: _, ...job }) => job);
+    expect(floatOf({ ...order, jobOrders }, context).slackElapsedS).toBeUndefined();
+  });
+  it('GT1 spans both jobs from the first setup and gives each its earliest start, wait, latest start and end, floats and binding constraint', () => {
     const result = floatOf(orderOf('1001'), context);
 
     expect(result.rows['jo-1001-10']).toEqual(expectedFloat('1001.10'));
@@ -49,6 +72,7 @@ describe('floatOf (plan 18, Float and the critical chain)', () => {
     expect(result).toMatchObject({
       late: false,
       slackElapsedS: 101_700,
+      plannedStartMs: Date.UTC(2026, 10, 3, 10, 30),
       plannedEndMs: Date.UTC(2026, 10, 5, 9, 45),
     });
   });
@@ -64,6 +88,16 @@ describe('floatOf (plan 18, Float and the critical chain)', () => {
       plannedEndMs: Date.UTC(2026, 10, 5, 5, 15),
       lateByWorking: { seconds: 900, equipment: 'MILL1' },
     });
+  });
+
+  it('GT2 finishing exactly at the deadline is on time with a critical last job', () => {
+    const order = { ...orderOf('1003'), deadlineMs: Date.UTC(2026, 10, 5, 5, 15) };
+    const result = floatOf(order, {
+      ...context,
+      orders: context.orders.map((each) => (each.id === order.id ? order : each)),
+    });
+    expect(result).toMatchObject({ slackElapsedS: 0, late: false });
+    expect(result.rows['jo-1003-20']).toMatchObject({ totalFloatWorkingS: 0, critical: true });
   });
 
   it("a started row's earliest start is its actual start and its binding constraint is started", () => {

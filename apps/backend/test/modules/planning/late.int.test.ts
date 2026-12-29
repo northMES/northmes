@@ -1,0 +1,458 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { randomUUID } from 'node:crypto';
+import {
+  givenArticle,
+  givenCompany,
+  hostFactory,
+  signIn,
+  signInAt,
+  statementsDuring,
+} from '@northmes/backend/testing';
+import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+describe('E07-S09 committed order facts', () => {
+  const db = useTestDatabase();
+  let app: TestApp;
+  beforeAll(async () => {
+    app = await createTestApp({ modules: ['core', 'planning'], hostFactory, database: db });
+    await app.app.listen(0, '127.0.0.1');
+  });
+  afterAll(async () => {
+    await app?.app.close();
+  });
+
+  async function fixture() {
+    const {
+      company,
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant) throw new Error('Missing plant');
+    const article = await givenArticle(db.ownerUrl, { plants: [plant], code: 'A', name: 'Plate' });
+    const context = {
+      principal: { type: 'system' as const, id: 'fixture' },
+      scopes: [company, plant],
+      reason: 'fixture',
+    };
+    const machine = randomUUID();
+    const order = randomUUID();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `update core.plant set time_zone='Europe/Stockholm',production_day_start='06:00' where id=$1`,
+        [plant],
+      );
+      await tx.query(
+        `with grp as (
+        insert into core.equipment_group(company_id,scope_id,scope_span,code,name,color,color_from)
+        select company_id,id,span,'G','Saws','palette-1','set' from core.scope where id=$1
+        returning id,scope_id,scope_span,company_id
+      ) insert into core.equipment(id,company_id,scope_id,scope_span,code,name,equipment_group_id)
+        select $2,company_id,scope_id,scope_span,'S','Saw',id from grp`,
+        [plant, machine],
+      );
+      await tx.query(
+        `insert into planning.production_order(id,scope_id,article_id,number,status,quantity,deadline_date)
+        values ($3,$1,$2,'A','released',3,'2030-01-07'),
+          (uuidv7(),$1,$2,'B','released',3,null),
+          (uuidv7(),$1,$2,'C','released',3,'2030-01-07'),
+          (uuidv7(),$1,$2,'D','released',3,'2030-01-07')`,
+        [plant, article, order],
+      );
+      await tx.query(
+        `with ops as (
+        insert into planning.production_order_operation(scope_id,production_order_id,sequence,display_number,
+          name,source_operation_id,source_operation_version,quantity,cycle_time_s,cycle_time_entry_value,
+          cycle_time_entry_unit,retool_time_s,fixed_time_s,lead_time_s,pieces_per_cycle,cycles_per_piece,
+          send_ahead_quantity)
+        select scope_id,id,1,number,'Saw',uuidv7(),1,3,90,90,'SECOND',0,60,0,1,1,0
+        from planning.production_order where scope_id=$1 and number<>'D'
+        returning id,display_number
+      ) insert into planning.job_order(scope_id,production_order_operation_id,quantity)
+        select $1,id,3 from ops`,
+        [plant],
+      );
+      await tx.query(
+        `update planning.job_order set equipment_id=$1,setup_start_at='2030-01-07T08:00Z',
+        run_start_at='2030-01-07T08:04Z',end_at='2030-01-07T08:08Z',cycle_time_s=60,pieces_per_cycle=2,
+        cycle_time_entry_value=60,cycle_time_entry_unit='PIECES_PER_HOUR',
+        cycles_per_piece=1,retool_time_s=180,fixed_time_s=60,planning_factor=0.5,planned_run_s=240
+        where production_order_operation_id in
+        (select id from planning.production_order_operation where scope_id=$2 and display_number in ('A','B'))`,
+        [machine, plant],
+      );
+    });
+    const headers = await signInAt(app.app, db.ownerUrl, plant);
+    return {
+      client: gqlClient(await app.app.getUrl(), { headers }),
+      plant,
+      order,
+      context,
+      machine,
+      article,
+      slug,
+    };
+  }
+
+  it('#86 pages open jobs at this plant by start, with unplaced jobs last in both directions', async () => {
+    const { client, context, plant, slug, article, machine, order } = await fixture();
+    const other = await fixture();
+    const { authorization } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read'] },
+    ]);
+    const reader = gqlClient(await app.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': String(slug) },
+    });
+    for (const filter of [`articleId:"${article}"`, `equipmentId:"${machine}"`]) {
+      const result = await reader.send(`{planningJobOrders(${filter}){totalCount}}`);
+      expect(result.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    }
+    const page = async (args: string) => {
+      const result = await client.send<{
+        planningJobOrders: {
+          edges: { node: { displayNumber: string } }[];
+          totalCount: number;
+          pageInfo: { endCursor: string };
+        };
+      }>(`{planningJobOrders(${args}){totalCount edges{node{displayNumber}} pageInfo{endCursor}}}`);
+      expect(result.errors).toBeUndefined();
+      const list = result.data?.planningJobOrders;
+      return {
+        numbers: list?.edges.map(({ node }) => node.displayNumber),
+        total: list?.totalCount,
+        cursor: list?.pageInfo.endCursor,
+      };
+    };
+    expect(await page('first:3')).toMatchObject({ numbers: ['A', 'B', 'C'], total: 3 });
+    expect(await page(`articleId:"${other.article}"`)).toMatchObject({ total: 0 });
+    await db.command(context, async (tx) => {
+      await tx.query(`update planning.production_order set number='Special' where id=$1`, [order]);
+      await tx.query(`update planning.job_order set setup_start_at='2029-12-01T08:00Z'
+        where production_order_operation_id in
+        (select id from planning.production_order_operation where display_number='B')`);
+    });
+    expect(await page('first:3')).toMatchObject({ numbers: ['B', 'A', 'C'] });
+    const desc = 'orderBy:[{field:START,direction:DESC}]';
+    const first = await page(`first:2,${desc}`);
+    expect(first.numbers).toEqual(['A', 'B']);
+    expect((await page(`after:"${first.cursor}",${desc}`)).numbers).toEqual(['C']);
+    expect((await page(`search:"pec",equipmentId:"${machine}"`)).numbers).toEqual(['A']);
+    expect((await page('search:"sAw",equipmentId:"none"')).numbers).toEqual(['C']);
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity,status)
+      select scope_id,id,1,'finished' from planning.production_order_operation where production_order_id=$1`,
+        [order],
+      ),
+    );
+    expect(await page('first:4')).toMatchObject({ total: 3 });
+    expect(await page('status:"finished"')).toMatchObject({ total: 1 });
+    expect((await page(`productionOrderId:"${order}"`)).numbers).toEqual(['A', 'A']);
+  });
+
+  it('#86 tests lateness on the complete saved order in the page snapshot', async () => {
+    const { client, context, machine, order } = await fixture();
+    const query = `query($late:Boolean!,$machine:ID!){
+      planningJobOrders(first:1,late:$late,equipmentId:$machine){
+        totalCount edges{node{displayNumber productionOrder{lateFacts{late}}}}
+      }
+    }`;
+    const read = (late: boolean) => client.send(query, { late, machine });
+    const { result, byClient } = await statementsDuring(app.app, () => read(true));
+    expect(result).toMatchObject({
+      data: {
+        planningJobOrders: {
+          totalCount: 1,
+          edges: [{ node: { displayNumber: 'A', productionOrder: { lateFacts: { late: true } } } }],
+        },
+      },
+    });
+    const connection = byClient.find((queries) => queries.some((s) => /repeatable read/i.test(s)));
+    if (!connection) throw new Error('No repeatable read transaction for the page');
+    const snapshot = connection.slice(connection.findIndex((s) => /repeatable read/i.test(s)));
+    const end = snapshot.findIndex((s) => /^(commit|rollback)/i.test(s));
+    expect(snapshot[end]).toMatch(/^commit/i);
+    const facts = snapshot.findIndex((s) => s.includes('fixedJobOrderIds'));
+    expect(facts).toBeGreaterThan(0);
+    expect(facts).toBeLessThan(end);
+    expect(await read(false)).toMatchObject({ data: { planningJobOrders: { totalCount: 0 } } });
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity)
+        select scope_id,id,1 from planning.production_order_operation where production_order_id=$1`,
+        [order],
+      );
+      await tx.query(
+        `update planning.production_order set deadline_date='2030-01-07',deadline_time='09:08' where number='B'`,
+      );
+    });
+    expect(await read(true)).toMatchObject({ data: { planningJobOrders: { totalCount: 0 } } });
+    expect(await read(false)).toMatchObject({
+      data: { planningJobOrders: { totalCount: 1, edges: [{ node: { displayNumber: 'B' } }] } },
+    });
+  });
+
+  const facts = `{planningProductionOrders { number routingSnapshotStatus lateFacts {
+    asOf deadlineAt deadlineRule plannedEndAt late delayS slackS forwardFallback
+  }}}`;
+  it('uses the last overnight shift end, gives explicit times precedence and leaves closed days unresolved', async () => {
+    const { client, context, plant } = await fixture();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `insert into core.settings_change(scope_id,module_id,version,overrides,actor_id,reason)
+        values ($1,'planning',1,'{"deadlineRule":"endOfShift"}',uuidv7(),'fixture')`,
+        [plant],
+      );
+      await tx.query(
+        `with c as (
+        insert into core.calendar(scope_id,name,is_default) values ($1,'Default',true) returning id
+      ), v as (
+        insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+        select $1,id,'2030-01-07',1,'anchored' from c returning id
+      ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+        select $1,id,0,1,1,'21:00','05:00' from v`,
+        [plant],
+      );
+      await tx.query(
+        `update planning.production_order set deadline_date='2030-01-07',deadline_time='09:08' where number='B'`,
+      );
+      await tx.query(
+        `update planning.production_order set deadline_date='2030-01-08' where number='C'`,
+      );
+    });
+    expect(await client.send(facts)).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          {
+            number: 'A',
+            lateFacts: {
+              deadlineRule: 'endOfShift',
+              deadlineAt: '2030-01-08T04:00:00.000Z',
+              late: false,
+              delayS: 0,
+              slackS: 71520,
+            },
+          },
+          {
+            number: 'B',
+            lateFacts: {
+              deadlineRule: 'explicit',
+              deadlineAt: '2030-01-07T08:08:00.000Z',
+              late: false,
+              delayS: 0,
+              slackS: 0,
+            },
+          },
+          { number: 'C', lateFacts: { deadlineAt: null, slackS: null } },
+          { number: 'D' },
+        ],
+      },
+    });
+  });
+
+  it('#1110 resolves explicit midnight and overnight shifts across Stockholm clock changes', async () => {
+    const { client, context, plant } = await fixture();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `insert into core.settings_change(scope_id,module_id,version,overrides,actor_id,reason)
+         values ($1,'planning',1,'{"deadlineRule":"endOfShift"}',uuidv7(),'fixture')`,
+        [plant],
+      );
+      await tx.query(
+        `with c as (
+          insert into core.calendar(scope_id,name,is_default) values ($1,'Default',true) returning id
+        ), v as (
+          insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+          select $1,id,'2030-01-07',1,'anchored' from c returning id
+        ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+          select $1,id,0,6,1,'21:00','05:00' from v`,
+        [plant],
+      );
+      await tx.query(
+        `update planning.production_order set
+          deadline_date=case number when 'A' then date '2030-03-30' when 'B' then date '2030-10-26' else date '2030-03-31' end,
+          deadline_time=case when number='C' then time '00:00' end
+         where scope_id=$1`,
+        [plant],
+      );
+    });
+    expect(await client.send(facts)).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          {
+            number: 'A',
+            lateFacts: { deadlineRule: 'endOfShift', deadlineAt: '2030-03-31T03:00:00.000Z' },
+          },
+          {
+            number: 'B',
+            lateFacts: { deadlineRule: 'endOfShift', deadlineAt: '2030-10-27T04:00:00.000Z' },
+          },
+          {
+            number: 'C',
+            lateFacts: { deadlineRule: 'explicit', deadlineAt: '2030-03-30T23:00:00.000Z' },
+          },
+          { number: 'D', lateFacts: { deadlineAt: null } },
+        ],
+      },
+    });
+  });
+
+  it('leaves the end and lateness unknown when only part of the order is placed', async () => {
+    const { client, context, order } = await fixture();
+    const query = `query ($id:ID!) {
+      planningProductionOrder(id:$id){lateFacts{late plannedEndAt slackS}}
+    }`;
+    expect(await client.send(query, { id: order })).toMatchObject({
+      data: {
+        planningProductionOrder: { lateFacts: { late: true } },
+      },
+    });
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity)
+      select scope_id,id,1 from planning.production_order_operation where production_order_id=$1`,
+        [order],
+      ),
+    );
+    expect(await client.send(query, { id: order })).toMatchObject({
+      data: {
+        planningProductionOrder: { lateFacts: { late: null, plannedEndAt: null, slackS: null } },
+      },
+    });
+  });
+  it('#1110 attributes a shared overlap to both saved orders until each job is saved again', async () => {
+    const { client, context, plant } = await fixture();
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.schedule_commit(scope_id,actor_id,revision,source,job_order_ids,conflicts,reason)
+       select $1,uuidv7(),1,'draft',array[a.id,b.id],
+         jsonb_build_array(jsonb_build_object('jobOrderId',a.id,'otherId',b.id,'kind','OVERLAP')),
+         'Overlap confirmed'
+       from planning.job_order_detail a join planning.job_order_detail b on a.scope_id=b.scope_id
+       where a.scope_id=$1 and a.display_number='A' and b.display_number='B'`,
+        [plant],
+      ),
+    );
+    const query = `{planningProductionOrders{number lateFacts{confirmedConflictKinds}}}`;
+    const expected = (second: string[]) => ({
+      data: {
+        planningProductionOrders: [
+          { number: 'A', lateFacts: { confirmedConflictKinds: ['OVERLAP'] } },
+          { number: 'B', lateFacts: { confirmedConflictKinds: second } },
+          { number: 'C', lateFacts: { confirmedConflictKinds: [] } },
+          { number: 'D', lateFacts: { confirmedConflictKinds: [] } },
+        ],
+      },
+    });
+    expect(await client.send(query)).toMatchObject(expected(['OVERLAP']));
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.schedule_commit(scope_id,actor_id,revision,source,job_order_ids,conflicts)
+       select $1,uuidv7(),2,'draft',array[id],'[]' from planning.job_order_detail
+       where scope_id=$1 and display_number='B'`,
+        [plant],
+      ),
+    );
+    expect(await client.send(query)).toMatchObject(expected([]));
+  });
+
+  it('reports the saved run and confirmed conflicts without attributing another order’s conflict', async () => {
+    const { client, context, plant } = await fixture();
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.schedule_commit
+      (scope_id,actor_id,revision,source,job_order_ids,conflicts,reason)
+      select $1,uuidv7(),1,'draft',array_agg(id),
+        jsonb_agg(jsonb_build_object('jobOrderId',id,'kind',case display_number when 'A' then 'FROZEN' else 'OVERLAP' end)),
+        'Confirmed at save' from planning.job_order_detail where scope_id=$1 and equipment_id is not null`,
+        [plant],
+      ),
+    );
+    expect(
+      await client.send(`{planningProductionOrders { number lateFacts{
+      confirmedConflictKinds operationTimes{sequence plannedRunS} fixedJobOrderIds softLocked
+    }}}`),
+    ).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          {
+            number: 'A',
+            lateFacts: {
+              confirmedConflictKinds: ['FROZEN'],
+              operationTimes: [{ sequence: 1, plannedRunS: 240 }],
+              fixedJobOrderIds: [],
+              softLocked: false,
+            },
+          },
+          { number: 'B', lateFacts: { confirmedConflictKinds: ['OVERLAP'] } },
+          { number: 'C', lateFacts: { operationTimes: [{ sequence: 1, plannedRunS: null }] } },
+          { number: 'D', lateFacts: { operationTimes: [] } },
+        ],
+      },
+    });
+  });
+
+  it('#1110 compares active and expired reservations with the same plant clock instant', async () => {
+    const { client, context, plant } = await fixture();
+    const userId = randomUUID();
+    await db.command({ ...context, userId }, (tx) =>
+      tx.query(
+        `with d as (
+          insert into planning.draft(scope_id,owner_user_id) values ($1,$2) returning id,owner_user_id
+        ), clock as (select core.clock_now() as t)
+        insert into planning.soft_lock(scope_id,production_order_id,draft_id,holder_user_id,taken_at,expires_at)
+        select $1,po.id,d.id,d.owner_user_id,t-interval '10 minutes',
+          case po.number when 'A' then t+interval '5 minutes' else t-interval '5 minutes' end
+        from planning.production_order po cross join d cross join clock
+        where po.scope_id=$1 and po.number in ('A','B')`,
+        [plant, userId],
+      ),
+    );
+    expect(
+      await client.send('{planningProductionOrders{number lateFacts{softLocked}}}'),
+    ).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          { number: 'A', lateFacts: { softLocked: true } },
+          { number: 'B', lateFacts: { softLocked: false } },
+          { number: 'C', lateFacts: { softLocked: false } },
+          { number: 'D', lateFacts: { softLocked: false } },
+        ],
+      },
+    });
+  });
+
+  it('uses the plant day and never infers slack for undated, unplaced or historical orders', async () => {
+    const { client } = await fixture();
+    const deadlineAt = '2030-01-06T23:00:00.000Z';
+    const plannedEndAt = '2030-01-07T08:08:00.000Z';
+    const unknown = { late: null, delayS: null, slackS: null };
+    expect(await client.send(facts)).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          {
+            number: 'A',
+            lateFacts: {
+              deadlineRule: 'startOfDay',
+              deadlineAt,
+              plannedEndAt,
+              late: true,
+              delayS: 32880,
+              slackS: -32880,
+              asOf: expect.any(String),
+              forwardFallback: false,
+            },
+          },
+          { number: 'B', lateFacts: { ...unknown, deadlineAt: null, plannedEndAt } },
+          { number: 'C', lateFacts: { ...unknown, deadlineAt, plannedEndAt: null } },
+          {
+            number: 'D',
+            routingSnapshotStatus: 'missing',
+            lateFacts: { ...unknown, deadlineAt, plannedEndAt: null, forwardFallback: null },
+          },
+        ],
+      },
+    });
+  });
+});

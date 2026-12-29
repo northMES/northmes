@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { Inject, Injectable } from '@nestjs/common';
+import { planningSettings, resolvePlanningSettings } from '@northmes/planning-contracts';
+import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import type { Transaction } from 'kysely';
+import { z } from 'zod';
+import { readSettings, requestScope, type SettingsDatabase } from '../../core/public-api.ts';
+
+function plantScope(permission: 'planning.settings:manage' | 'planning.productionOrder:read') {
+  const { companyId, plantId, principal } = requestScope(permission);
+  if (!plantId) throw new Error('Planning settings require a plant');
+  return { companyId, plantId, actorId: principal.userId };
+}
+
+export function settingsScope() {
+  return plantScope('planning.settings:manage');
+}
+
+// A rollback can encounter fields added by a newer release. Carry them through
+// edits, but expose only fields in this version's definition.
+export const storedSettings = z.looseObject(planningSettings.shape);
+
+export async function loadSettings(
+  tx: Transaction<SettingsDatabase>,
+  { companyId, plantId }: Pick<ReturnType<typeof settingsScope>, 'companyId' | 'plantId'>,
+) {
+  const rows = await readSettings(tx, 'planning', [companyId, plantId]);
+  function at(id: string) {
+    const row = rows.find((r) => r.scope_id === id);
+    return {
+      version: row?.version ?? 0,
+      overrides: storedSettings.parse(row?.overrides ?? {}),
+      requires: row?.requires_company_keys ?? [],
+    };
+  }
+  return { company: at(companyId), plant: at(plantId) };
+}
+
+export function settingsRecord({ company, plant }: Awaited<ReturnType<typeof loadSettings>>) {
+  const { values, sources } = resolvePlanningSettings(company.overrides, plant.overrides);
+  return {
+    companyVersion: company.version,
+    plantVersion: plant.version,
+    rules: planningSettings.keyof().options.map((key) => ({
+      key,
+      value: values[key] === undefined ? null : String(values[key]),
+      source: sources[key] ?? null,
+      companyValue: company.overrides[key] === undefined ? null : String(company.overrides[key]),
+    })),
+  };
+}
+
+@Injectable()
+export class SettingsService {
+  constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<SettingsDatabase>) {}
+
+  timeline() {
+    const scope = plantScope('planning.productionOrder:read');
+    return this.db.transaction(async (tx) => {
+      const { company, plant } = await loadSettings(tx, scope);
+      const { values } = resolvePlanningSettings(company.overrides, plant.overrides);
+      return {
+        deadlineRule: values.deadlineRule,
+        frozenHours: values.frozenHours ?? null,
+        leadTimeBasis: values.leadTimeBasis,
+        retoolOverlapsLeadTime: values.retoolOverlapsLeadTime,
+        planningFactorSource: values.planningFactorSource,
+        planningFactor:
+          values.planningFactorSource === 'factor' ? (values.planningFactor ?? null) : null,
+      };
+    });
+  }
+
+  deadlineRule() {
+    const scope = plantScope('planning.productionOrder:read');
+    return this.db.transaction(async (tx) => {
+      const { company, plant } = await loadSettings(tx, scope);
+      const { values, sources } = resolvePlanningSettings(company.overrides, plant.overrides);
+      return { value: values.deadlineRule, source: sources.deadlineRule };
+    });
+  }
+
+  read() {
+    const scope = settingsScope();
+    return this.db.transaction(async (tx) => settingsRecord(await loadSettings(tx, scope)));
+  }
+}

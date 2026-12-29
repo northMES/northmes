@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-// The planner's draft on the order Gantt, in memory (plan 18, Moves on the order Gantt; Resolving
+// The planner's draft on the order Gantt (plan 18, Moves on the order Gantt; Resolving
 // a break in the draft): the moves a planner made, each through the domain's cascade, the snapshot
-// with them applied, and the conflicts the draft creates with the actions that fit each one. The
-// server's draft of ADR 0029 replaces the memory when the plan server exists; the shapes are its.
+// with them applied, and the conflicts the draft creates with the actions that fit each one.
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
 import {
   type CascadeOptions,
@@ -23,6 +22,7 @@ import {
 import {
   analyzeGantt,
   type GanttSnapshotBase,
+  moveRangeOf,
   placementWithSegments,
   planContextOf,
 } from './gantt-analysis.ts';
@@ -30,6 +30,11 @@ import type { ConstraintCode, GanttOrder, GanttSnapshot } from './gantt-data.ts'
 
 /** One draft change: a job order from its committed span to its draft span (plan 07, Drafts). */
 export interface DraftChange {
+  readonly baseVersion?: number;
+  readonly equipmentId?: string;
+  readonly status?: string;
+  readonly expiresAt?: string | null;
+  readonly holderId?: string | null;
   readonly jobOrderId: string;
   readonly displayNumber: string;
   readonly orderId: string;
@@ -42,6 +47,7 @@ export interface DraftChange {
   readonly runId?: string;
   /** The planned setup the change sets: zero for a setup the run saves (ADR 0083). */
   readonly setupS?: number;
+  readonly runS?: number;
 }
 
 export interface GanttDraft {
@@ -92,20 +98,27 @@ export function applyDraft(
   },
 ): GanttSnapshot {
   if (draft.changes.length === 0 && draft.runs.length === 0) return committed;
-  const context = planContextOf(committed, range);
+  const context = planContextOf(committed, {
+    fromMs: range.fromMs,
+    toMs: draft.changes.reduce((end, change) => Math.max(end, change.to.endMs), range.toMs),
+  });
   const byRow = new Map(draft.changes.map((change) => [change.jobOrderId, change]));
   const productionOrders: GanttOrder[] = committed.productionOrders.map((order) => ({
     ...order,
     jobOrders: order.jobOrders.map((row) => {
       const change = byRow.get(row.id);
       if (change === undefined) return row;
-      const plannedSetupS = change.setupS ?? row.plannedSetupS;
+      const times = row.machineTimes?.get(change.equipment);
+      const plannedSetupS = change.setupS ?? times?.plannedSetupS ?? row.plannedSetupS;
+      const plannedRunS = change.runS ?? times?.plannedRunS ?? row.plannedRunS;
       return {
         ...row,
+        rates: times?.rates ?? row.rates,
         equipment: change.equipment,
         plannedSetupS,
+        plannedRunS,
         placement: placementWithSegments(
-          { plannedSetupS, plannedRunS: row.plannedRunS },
+          { plannedSetupS, plannedRunS },
           change.to,
           context.availability[change.equipment] ?? [],
         ),
@@ -113,7 +126,7 @@ export function applyDraft(
     }),
   }));
   const base: GanttSnapshotBase = { ...committed, productionOrders, runs: draft.runs };
-  return { ...base, analysis: analyzeGantt(base, range) };
+  return { ...base, analysis: analyzeGantt(base, range, new Set(byRow.keys())) };
 }
 
 /** The draft with the moves of a cascade or a run added; a row already in the draft keeps its committed origin. */
@@ -127,7 +140,9 @@ function withMoves(
   for (const move of moves) {
     const index = changes.findIndex((change) => change.jobOrderId === move.jobOrderId);
     const existing = changes[index];
-    const setupS = move.setupS ?? existing?.setupS;
+    const setupS =
+      move.setupS ?? (existing?.equipment === move.equipment ? existing.setupS : undefined);
+    const runS = move.runS ?? (existing?.equipment === move.equipment ? existing.runS : undefined);
     const change: DraftChange = {
       jobOrderId: move.jobOrderId,
       displayNumber: move.displayNumber,
@@ -141,10 +156,25 @@ function withMoves(
           : move.reason,
       ...((runId ?? existing?.runId) !== undefined && { runId: runId ?? existing?.runId }),
       ...(setupS !== undefined && { setupS }),
+      ...(runS !== undefined && { runS }),
     };
+    if (
+      existing !== undefined &&
+      existing.equipment === change.equipment &&
+      existing.to.setupStartMs === change.to.setupStartMs &&
+      existing.to.runStartMs === change.to.runStartMs &&
+      existing.to.endMs === change.to.endMs &&
+      existing.setupS === change.setupS &&
+      existing.runS === change.runS &&
+      existing.runId === change.runId &&
+      existing.reason === change.reason
+    )
+      continue;
     if (index >= 0) changes[index] = change;
     else changes.push(change);
   }
+  // A cascade that leaves every row in place must not replace the redo stack.
+  if (changes.every((change, index) => change === draft.changes[index])) return draft;
   return { changes, runs: draft.runs };
 }
 
@@ -166,7 +196,7 @@ export function moveInDraft(
   if (order === undefined) {
     throw new Error(`No job order ${move.jobOrderId} in the plan`);
   }
-  const context = planContextOf(applied, { fromMs: applied.nowMs, toMs: applied.fenceMs });
+  const context = planContextOf(applied, moveRangeOf(applied, move.setupStartMs));
   const result = cascade(order, move, context, options);
   if (result.refused !== undefined || result.moves.length === 0) return { draft, result };
   return { draft: withMoves(draft, () => order.id, result.moves), result };
@@ -329,6 +359,7 @@ export function moveBack(draft: GanttDraft, conflict: DraftConflict): GanttDraft
 
 /** The draft without one row's change. */
 export function discardChange(draft: GanttDraft, jobOrderId: string): GanttDraft {
+  if (!draft.changes.some((change) => change.jobOrderId === jobOrderId)) return draft;
   return {
     changes: draft.changes.filter((change) => change.jobOrderId !== jobOrderId),
     runs: draft.runs,
@@ -403,6 +434,7 @@ export function combineInDraft(
 
 /** Split run (ADR 0083 rule 7): a run of the draft goes with its moves, so the orders are separate again. */
 export function splitRunInDraft(draft: GanttDraft, runId: string): GanttDraft {
+  if (!draft.runs.some((run) => run.id === runId)) return draft;
   return {
     changes: draft.changes.filter((change) => change.runId !== runId),
     runs: draft.runs.filter((run) => run.id !== runId),

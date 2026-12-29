@@ -324,23 +324,10 @@ describe('the public article routes', () => {
     expect(again.body).toMatchObject({ id: input.id, version: 1 });
   });
 
-  it('ADR0073-W4 a credential without core.article:create gets 403 core.forbidden as a problem', async () => {
-    const { authorization } = await givenPlace(['core.article:read']);
-
-    const answer = await send(authorization, 'POST', 'commands/create-article', {
-      id: randomUUIDv7(),
-      code: code(),
-      name: 'Bolt',
-    });
-
-    expect(answer.status).toBe(403);
-    expect(answer.contentType).toMatch(/^application\/problem\+json/);
-    expect(answer.body).toMatchObject({ title: 'Not permitted', code: 'core.forbidden' });
-  });
-
-  it('ADR0073-W4 a credential with core.article:read only gets 403 core.forbidden as a problem from every command route, and the article stays as it was', async () => {
+  it('ADR0073-W4 read-only access gets 403 core.forbidden from every command and leaves the company articles unchanged', async () => {
     const { hel, helSlug, authorization } = await givenPlace(['core.article:read']);
-    const id = await givenArticle(db.ownerUrl, { code: code(), name: 'Bolt', plants: [hel] });
+    const original = code();
+    const id = await givenArticle(db.ownerUrl, { code: original, name: 'Bolt', plants: [hel] });
     // Each command route with an input the route would run, so the permission check is what refuses.
     const commands = [
       ['commands/create-article', { id: randomUUIDv7(), code: code(), name: 'Bolt' }],
@@ -364,6 +351,9 @@ describe('the public article routes', () => {
       });
       expect(answer.body).toMatchObject({ title: 'Not permitted', code: 'core.forbidden' });
     }
+    const list = await send(authorization, 'GET', 'articles');
+    expect(list.status).toBe(200);
+    expect(codesOf(list.body)).toEqual([original]);
     const after = await send(authorization, 'GET', `articles/${id}`);
     expect(after.body).toMatchObject({ id, version: 1, archivedAt: null, plants: [helSlug] });
   });

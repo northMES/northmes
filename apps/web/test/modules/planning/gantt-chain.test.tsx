@@ -18,6 +18,15 @@ afterEach(cleanup);
 const spoken = () => document.getElementById(politeRegionId)?.textContent;
 
 describe('the critical chain highlight (plan 18, Float and the critical chain)', () => {
+  it('#897 names the critical chain on a time cell whose block is outside the buffer', async () => {
+    renderGanttRoute({ zoom: 240, from: '2026-11-02T08:00', order: 'po-1003', chain: 1 });
+    const gantt = await findGantt();
+    const cell = gantt.querySelector(
+      '[data-row-id="jo-1003-20"] [role="gridcell"][data-cell-focus]',
+    );
+    expect(cell?.getAttribute('aria-label')).toContain('on the critical chain');
+  });
+
   it('GT2 ?order=po-1003&chain=1 highlights the three chain rows, ticks their latest start and end, and announces it', async () => {
     renderGanttRoute({
       zoom: 'week',
@@ -113,6 +122,15 @@ describe('the critical chain highlight (plan 18, Float and the critical chain)',
       expect(spoken()).toBe('Critical chain of 1003 shown, 3 rows, root 1001.10 on CNC1');
     });
 
+    // The order's Details drawer opens with the chain and keeps the Gantt behind it inert; the
+    // first Escape closes it and leaves the chain shown.
+    await findDetails();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(detailsOpen()).toBe(false);
+    });
+    expect(router.state.location.search).toMatchObject({ chain: 1 });
+    expect(spoken()).not.toBe('Chain hidden');
     const row = gantt
       .querySelector('[data-block="jo-1003-20"]')
       ?.closest('[role="row"]') as HTMLElement;

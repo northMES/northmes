@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatPlantDateTime, formatSpan } from '@northmes/contracts/format';
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
+import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
@@ -13,6 +15,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '../../../../ui/primitives/sheet.tsx';
+import { DraftNotice } from '../../draft-notice.tsx';
 import type { Run } from '../../gantt-data.ts';
 import {
   type DraftChange,
@@ -21,6 +24,7 @@ import {
   type GanttDraft,
   runSummary,
 } from '../../gantt-draft.ts';
+import type { DraftHistory } from '../../planning-draft.tsx';
 
 /** Why Save is drawn disabled until the plan server exists (plan 18, phase 2). */
 export const saveReason = 'Saving needs the plan server.';
@@ -37,7 +41,7 @@ export interface GanttDraftDrawerProps {
   readonly onDiscardChange: (jobOrderId: string) => void;
   /** Split run on a run of the draft: the run and its moves go (ADR 0083 rule 7). */
   readonly onSplitRun: (runId: string) => void;
-  readonly onDiscardDraft: () => void;
+  readonly history: DraftHistory;
   /** The element that takes focus once the drawer has closed. */
   readonly finalFocus: () => HTMLElement | null;
 }
@@ -49,11 +53,13 @@ export function changesText(count: number): string {
 
 /** One conflict line (plan 18, Resolving a break in the draft) with the actions that fit its kind. */
 function ConflictLine({
+  canEdit,
   conflict,
   onCascadeFromHere,
   onMoveBack,
 }: {
   readonly conflict: DraftConflict;
+  readonly canEdit: boolean;
   readonly onCascadeFromHere: () => void;
   readonly onMoveBack: () => void;
 }) {
@@ -68,11 +74,21 @@ function ConflictLine({
       </p>
       <div className="flex flex-wrap gap-1.5">
         {precedence && (
-          <Button variant="outline" className="h-7 px-2.5 text-xs" onClick={onCascadeFromHere}>
+          <Button
+            disabled={!canEdit}
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            onClick={onCascadeFromHere}
+          >
             Cascade from here
           </Button>
         )}
-        <Button variant="outline" className="h-7 px-2.5 text-xs" onClick={onMoveBack}>
+        <Button
+          disabled={!canEdit}
+          variant="outline"
+          className="h-7 px-2.5 text-xs"
+          onClick={onMoveBack}
+        >
           Move back
         </Button>
       </div>
@@ -111,12 +127,16 @@ function RunLine({
 }
 
 function ChangeLine({
+  canEdit,
   change,
+  rebase,
   timeZone,
   machineName,
   onDiscard,
 }: {
   readonly change: DraftChange;
+  readonly canEdit: boolean;
+  readonly rebase: ((id: string) => void) | undefined;
   readonly timeZone: string;
   readonly machineName: (code: string | undefined) => string;
   readonly onDiscard: () => void;
@@ -128,9 +148,21 @@ function ChangeLine({
     >
       <div className="flex items-center gap-2">
         <span className="font-mono text-xs font-semibold">{change.displayNumber}</span>
-        <Badge variant="outline">Ready to save</Badge>
+        <Badge variant="outline">
+          {change.status && change.status !== 'OK' ? change.status : 'Ready to save'}
+        </Badge>
         <span className="grow" />
-        <Button variant="ghost" className="h-7 px-2 text-xs" onClick={onDiscard}>
+        {change.status === 'STALE' && (
+          <Button variant="outline" disabled={!rebase} onClick={() => rebase?.(change.jobOrderId)}>
+            Reapply to latest job
+          </Button>
+        )}
+        <Button
+          disabled={!canEdit}
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          onClick={onDiscard}
+        >
           Discard
         </Button>
       </div>
@@ -151,7 +183,7 @@ function ChangeLine({
 /**
  * The My draft drawer (plan 18, Resolving a break in the draft; D3 DR1): the changes of the
  * planner's draft with their status, every conflict the draft creates as one line with the actions
- * that fit it, Save changes disabled with its reason, and Discard draft, which asks first. The
+ * that fit it, Save changes and Discard draft, which asks first. The
  * conflict count is announced politely when it changes.
  */
 export function GanttDraftDrawer({
@@ -165,10 +197,28 @@ export function GanttDraftDrawer({
   onMoveBack,
   onDiscardChange,
   onSplitRun,
-  onDiscardDraft,
+  history,
   finalFocus,
 }: GanttDraftDrawerProps) {
   const reasonId = useId();
+  const { server } = history;
+  const [reason, setReason] = useState('');
+  const confirm = hasErrorCode(server?.error, 'planning.confirm_conflicts');
+  useEffect(() => {
+    if (!confirm) setReason('');
+  }, [confirm]);
+  const blocked = draft.changes.some(
+    (change) => change.status && change.status !== 'OK' && change.status !== 'LOCK_LOST',
+  );
+  const disabled =
+    !server?.canSave ||
+    blocked ||
+    !history.canEdit ||
+    server.phase === 'writing' ||
+    hasErrorCode(server.error, 'planning.schedule_conflict') ||
+    hasErrorCode(server.error, 'planning.review_changed') ||
+    hasErrorCode(server.error, 'planning.draft_stale') ||
+    (confirm && reason.trim().length < 3);
   const count = draftChangeCount(draft);
   const ownChanges = draft.changes.filter((change) => change.runId === undefined);
   const spokenConflicts = useRef(conflicts.length);
@@ -201,15 +251,36 @@ export function GanttDraftDrawer({
             {count === 0 ? 'My draft' : `My draft, ${changesText(count)}`}
           </SheetTitle>
           <SheetDescription className="text-data">
-            Moves on the Gantt go into your draft. Save writes them to the plan.
+            The board and Gantt share your draft. Save writes it to the plan.
           </SheetDescription>
         </SheetHeader>
+        {server && <DraftNotice draft={draft} history={history} />}
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            className="min-h-(--nm-target-min) min-w-(--nm-target-min) aria-disabled:opacity-50"
+            aria-disabled={!history.undo}
+            onClick={history.undo}
+          >
+            Undo
+          </Button>
+          <Button
+            variant="outline"
+            className="min-h-(--nm-target-min) min-w-(--nm-target-min) aria-disabled:opacity-50"
+            aria-disabled={!history.redo}
+            onClick={history.redo}
+          >
+            Redo
+          </Button>
+        </div>
         {count === 0 ? (
           <p className="text-[0.8125rem]">No changes in your draft</p>
         ) : (
           <>
             {conflicts.length === 0 ? (
-              <p className="text-[0.8125rem] text-muted-foreground">No conflicts in your draft</p>
+              confirm ? null : (
+                <p className="text-[0.8125rem] text-muted-foreground">No conflicts in your draft</p>
+              )
             ) : (
               <ul
                 aria-label={
@@ -221,6 +292,7 @@ export function GanttDraftDrawer({
               >
                 {conflicts.map((conflict) => (
                   <ConflictLine
+                    canEdit={history.canEdit}
                     key={`${conflict.code}-${conflict.rows.join('-')}`}
                     conflict={conflict}
                     onCascadeFromHere={() => onCascadeFromHere(conflict)}
@@ -245,6 +317,8 @@ export function GanttDraftDrawer({
               <ul aria-label="Changes" className="grid">
                 {ownChanges.map((change) => (
                   <ChangeLine
+                    canEdit={history.canEdit}
+                    rebase={server?.phase === 'writing' ? undefined : server?.rebase}
                     key={change.jobOrderId}
                     change={change}
                     timeZone={timeZone}
@@ -254,13 +328,29 @@ export function GanttDraftDrawer({
                 ))}
               </ul>
             )}
+            {confirm && (
+              <TextField
+                label="Reason"
+                value={reason}
+                maxLength={500}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            )}
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button aria-disabled="true" aria-describedby={reasonId} className="h-8 px-3">
+              <Button
+                aria-disabled={disabled}
+                aria-describedby={disabled ? reasonId : undefined}
+                className="h-8 px-3"
+                onClick={async () => {
+                  if (!disabled && (await server?.save(confirm ? reason.trim() : undefined)))
+                    onClose();
+                }}
+              >
                 Save changes
               </Button>
               <ConfirmDialog
                 trigger={
-                  <Button variant="outline" className="h-8 px-3">
+                  <Button disabled={!history.canEdit} variant="outline" className="h-8 px-3">
                     Discard draft
                   </Button>
                 }
@@ -268,12 +358,22 @@ export function GanttDraftDrawer({
                 description="Every move in your draft is undone and the plan shows the committed rows again."
                 confirmLabel={`Discard ${changesText(count)}`}
                 destructive
-                onConfirm={async () => onDiscardDraft()}
+                onConfirm={async () => history.clear()}
               />
             </div>
-            <p id={reasonId} className="text-xs text-muted-foreground">
-              {saveReason}
-            </p>
+            {disabled && (
+              <p id={reasonId} className="text-xs text-muted-foreground">
+                {!server
+                  ? saveReason
+                  : !server.canSave
+                    ? 'You need permission to schedule job orders.'
+                    : blocked
+                      ? 'Discard the unavailable jobs before saving.'
+                      : confirm
+                        ? 'Enter a reason of 3 to 500 characters.'
+                        : 'Wait for the draft to sync or resolve the conflict.'}
+              </p>
+            )}
           </>
         )}
       </SheetContent>

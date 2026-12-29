@@ -4,6 +4,7 @@ import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import {
   type BoardFieldLists,
   type BoardFieldRow,
+  blockDensity,
   blockLines,
   shownFields,
 } from '../../board-fields.ts';
@@ -40,23 +41,23 @@ function PreviewBlock({
 }) {
   return (
     <span
-      className="absolute top-0.5 grid h-11 content-start overflow-hidden border border-block-border px-1.5 py-0.5 text-xs leading-4 text-black"
+      className="absolute top-1.5 flex h-7 items-center gap-1.5 overflow-hidden rounded-sm border border-block-border px-1.5 text-xs leading-4 text-palette-foreground"
       style={{ width: `${width}px`, background: `var(--${color})` }}
     >
       {first !== undefined && (
-        <span className="truncate font-mono font-bold">
+        <span className="min-w-[min(100%,9ch)] truncate font-medium">
           {first === '' ? number : `${number} ${first}`}
         </span>
       )}
       {(second !== undefined || (trailing?.length ?? 0) > 0) && (
-        <span className="flex items-center gap-1.5">
+        <>
           <span className="min-w-0 flex-1 truncate">{second}</span>
           {trailing?.map((text) => (
-            <span key={text} className="shrink-0 font-semibold">
+            <span key={text} className="max-w-1/2 truncate font-semibold">
               {text}
             </span>
           ))}
-        </span>
+        </>
       )}
     </span>
   );
@@ -81,12 +82,14 @@ export function BoardFieldsPreview({
   if (row === undefined) return null;
   const machineName = (code: string | undefined) =>
     snapshot.equipment.find((machine) => machine.code === code)?.name ?? code ?? '';
-  const lines = blockLines(lists.block, row, snapshot, machineName);
+  const lines = blockLines(lists.block, row, snapshot, machineName, 'gantt');
+  const board = blockLines(lists.block, row, snapshot, machineName, 'board');
   const hover = shownFields(lists.hover, row, snapshot, machineName);
   const { operation, order, jobOrder } = row;
-  // The block's name always says the row, article, quantity, machine, times, durations, status and
-  // states; the block fields add only the words it does not already say.
-  const added = lines.extraNames.join(', ');
+  const summary = (names: readonly string[]) =>
+    names.length > 0
+      ? `screen readers also announce ${names.join(', ')}.`
+      : 'screen readers already announce all selected fields.';
   return (
     <FormSection
       title="Preview"
@@ -95,9 +98,9 @@ export function BoardFieldsPreview({
       <div className="grid gap-x-6 gap-y-4 md:grid-cols-[minmax(0,1fr)_18.75rem]">
         <div aria-hidden className="grid min-w-0 content-start gap-2">
           <p className="text-xs font-semibold text-muted-foreground">
-            Full block, 120 px and wider
+            Full block, {blockDensity.full} px and wider
           </p>
-          <span className="relative block h-12 overflow-hidden rounded border border-border bg-lane">
+          <span className="relative block h-10 overflow-hidden rounded border border-border bg-lane">
             <PreviewBlock
               number={operation.displayNumber}
               color={order.color}
@@ -108,9 +111,10 @@ export function BoardFieldsPreview({
             />
           </span>
           <p className="text-xs font-semibold text-muted-foreground">
-            Compact block, 48 to 119 px, and a bar under 48 px
+            Compact block, {blockDensity.compact} to {blockDensity.full - 1} px, and a bar under{' '}
+            {blockDensity.compact} px
           </p>
-          <span className="relative block h-12 overflow-hidden rounded border border-border bg-lane">
+          <span className="relative block h-10 overflow-hidden rounded border border-border bg-lane">
             <PreviewBlock
               number={operation.displayNumber}
               color={order.color}
@@ -118,9 +122,12 @@ export function BoardFieldsPreview({
               width={104}
             />
             <span
-              className="absolute top-0.5 left-[7.5rem] h-11 w-10 border border-block-border"
+              className="absolute top-1.5 left-[7.5rem] h-7 w-10 rounded-sm border border-block-border"
               style={{ background: `var(--${order.color})` }}
             />
+            <span className="absolute top-1.5 right-1 left-[10.375rem] h-7 truncate text-xs leading-7 font-medium">
+              {[operation.displayNumber, lines.first].filter(Boolean).join(' ')}
+            </span>
           </span>
         </div>
         <div className="grid content-start gap-2">
@@ -147,11 +154,12 @@ export function BoardFieldsPreview({
           </div>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {added === ''
-          ? `The block's name for screen readers needs no more words: it already says ${operation.displayNumber}, the article, quantity, machine and times.`
-          : `The block's name for screen readers adds: ${added}.`}
-      </p>
+      {lists.block.length > 0 && (
+        <div className="text-xs text-muted-foreground">
+          <p>Board: {summary(board.extraNames)}</p>
+          <p>Gantt: {summary(lines.extraNames)}</p>
+        </div>
+      )}
       <p className="text-xs text-muted-foreground">
         {hover.length > 0
           ? `Details lists the same ${hover.length} fields in this order.`

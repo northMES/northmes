@@ -5,13 +5,22 @@ import { expect, plant, test } from '../fixtures.ts';
 
 // The axe check of ADR 0021 over the states of the planning board (plan 07, Gates; design D3):
 // the populated board, a collapsed equipment group, a selected order with a hover card, Details,
-// the 4 weeks preset and a range without job orders. The board reads the fixture G1, so every
-// state is the same in every run. G1 has no two job orders close enough to share a cluster, so the cluster
-// popover has no axe state here; planning-board.test.tsx checks its roles and focus.
+// the 4 weeks preset, a range without job orders and a cluster's popover at the widest zoom. The
+// board reads the fixture G1, so every state is the same in every run. G1's job orders share
+// clusters only at the widest zoom; planning-board.test.tsx checks the popover's roles and focus.
 
 /** The board page of the seed plant with its search. */
 function boardHref(search: Record<string, string>): string {
   return `${planningLinks.board({ plant }).href}?${new URLSearchParams(search).toString()}`;
+}
+
+function heightAtSmallRoot(cell: Element): number {
+  const root = document.documentElement.style;
+  const original = root.fontSize;
+  root.fontSize = '12px';
+  const height = cell.getBoundingClientRect().height;
+  root.fontSize = original;
+  return height;
 }
 
 test.describe('the planning board', () => {
@@ -27,13 +36,52 @@ test.describe('the planning board', () => {
     await expect(board).not.toHaveAttribute('aria-busy', 'true');
     await expect(page.getByText('Showing fixture G1.')).toBeVisible();
     await expect(board.locator('[data-job-order="1001.10"]')).toBeVisible();
+    const setup = board.locator('[data-job-order="1001.10"] [data-setup]');
+    await expect(setup).toBeVisible();
+    await expect(setup).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await checkA11y('the populated board');
+
+    const late = board.locator('[data-job-order="1003.20"]');
+    await expect(late.locator('[data-state-icon="late"]')).toBeVisible();
+    expect.soft(await late.evaluate(heightAtSmallRoot)).toBeGreaterThanOrEqual(24);
+    const compact = await late.evaluate((cell) => {
+      const number = cell.querySelector<HTMLElement>('[id$="-number"]');
+      const icon = cell.querySelector('[data-state-icon="late"]');
+      // G1 has the lock and clock on separate jobs. Measure both on one compact block.
+      const lock = document.querySelector('[data-state-icon="locked"]')?.cloneNode(true);
+      if (!number || !icon || !(lock instanceof SVGElement))
+        throw new Error('Missing number or icons');
+      icon.before(lock);
+      const original = cell.style.width;
+      cell.style.width = '66px';
+      const bounds = cell.getBoundingClientRect();
+      const clock = icon.getBoundingClientRect();
+      const padlock = lock.getBoundingClientRect();
+      const fits = {
+        number: number.clientWidth,
+        lock: padlock.width,
+        clock: clock.width,
+        gap: padlock.left - number.getBoundingClientRect().right,
+        between: clock.left - padlock.right,
+        end: bounds.right - clock.right,
+      };
+      lock.remove();
+      cell.style.width = original;
+      return fits;
+    });
+    expect(compact.number).toBeGreaterThanOrEqual(24);
+    expect(compact.lock).toBeGreaterThanOrEqual(10);
+    expect(compact.clock).toBeGreaterThanOrEqual(10);
+    expect(compact.gap).toBeGreaterThanOrEqual(0);
+    expect(compact.between).toBeGreaterThanOrEqual(0);
+    expect(compact.end).toBeGreaterThanOrEqual(0);
 
     // A drag of 1001.10, whose operation Turn runs on CNC 1 and CNC 2, greys out Mill 1 (#944).
     const dragged = board.locator('[data-job-order="1001.10"]');
     const box = await dragged.boundingBox();
     if (box === null) throw new Error('1001.10 has no box');
     await page.mouse.move(box.x + 10, box.y + box.height / 2);
+    await expect(page.getByRole('tooltip')).toBeVisible();
     await page.mouse.down();
     await page.mouse.move(box.x + 40, box.y + box.height / 2, { steps: 4 });
     await expect(
@@ -45,6 +93,7 @@ test.describe('the planning board', () => {
     expect(await hatch.evaluate((node) => getComputedStyle(node).backgroundImage)).toContain(
       'repeating-linear-gradient',
     );
+    await expect(page.getByRole('tooltip')).toBeHidden();
     await checkA11y('a drag with the machines its operation may not use greyed out');
     await page.keyboard.press('Escape');
     await page.mouse.up();
@@ -96,6 +145,21 @@ test.describe('the planning board', () => {
     await page.goto(boardHref({ zoom: 'week', from: '2026-11-16' }));
     await expect(board.getByRole('gridcell', { name: 'No jobs in this range' })).toHaveCount(3);
     await checkA11y('a range without job orders');
+
+    // At the widest zoom, 0.15 px an hour, G1's job orders of one machine and week share a
+    // cluster, and Enter opens its popover (D3 IN27).
+    await page.goto(boardHref({ zoom: '0.15', from: '2026-11-02' }));
+    await expect(board).not.toHaveAttribute('aria-busy', 'true');
+    const cluster = board.locator('[role="gridcell"][aria-haspopup="dialog"]').first();
+    expect.soft(await cluster.evaluate(heightAtSmallRoot)).toBeGreaterThanOrEqual(24);
+    await cluster.focus();
+    await page.keyboard.press('Enter');
+    await expect(cluster).toHaveAttribute('aria-expanded', 'true');
+    const popover = page.getByRole('dialog', { name: / jobs on / });
+    await expect(popover).toHaveCSS('opacity', '1');
+    await checkA11y('the popover of a cluster at the widest zoom');
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
   });
 
   test('ADR0021 the page states of the planning board pass the WCAG 2.2 AA rules', async ({
@@ -123,7 +187,9 @@ test.describe('the planning board', () => {
     // A time chunk still loading and one refused as too large draw their bands over the machines'
     // time cells, with the status line (ADR 0089, Loading by time chunk).
     await page.goto(boardHref({ zoom: 'week', from: '2026-11-02', preview: 'chunks-loading' }));
-    await expect(page.locator('[data-chunk-band="loading"]').first()).toBeVisible();
+    const loading = page.locator('[data-chunk-band="loading"]').first();
+    await expect(loading).toBeVisible();
+    await expect(loading).toHaveCSS('background-image', /repeating-linear-gradient/);
     await expect(page.locator('[data-chunk-status]')).toContainText('Loading the job orders of');
     await checkA11y('the board while its time chunks load', { busy: true });
 

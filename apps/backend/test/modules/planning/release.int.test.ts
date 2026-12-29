@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { randomUUID } from 'node:crypto';
 import {
   givenArticle,
   givenCompany,
   hostFactory,
+  queryAsCore,
   signIn,
   signInAt,
 } from '@northmes/backend/testing';
@@ -54,12 +56,31 @@ describe('planningReleaseProductionOrder', () => {
   }
 
   /** Writes a planned production order for 40 of a new article at `plant` and returns its id. */
-  async function writeOrder(plant: string, number: string): Promise<string> {
+  async function writeOrder(plant: string, number: string, withRouting = true): Promise<string> {
     const article = await givenArticle(db.ownerUrl, {
       code: `SH-${number}`,
       name: 'Shelf board',
       plants: [plant],
     });
+    if (withRouting) {
+      const { rows } = await db.command(fixtureAt(plant), (tx) =>
+        tx.query<{ company_id: string }>('select company_id from core.plant where id=$1', [plant]),
+      );
+      const company = rows[0]?.company_id;
+      if (!company) throw new Error('Missing fixture company');
+      await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, (tx) =>
+        tx.query(
+          `with route as (
+          insert into core.routing(scope_id,article_id,article_edit_scope_id)
+          values ($1,$2,$3) returning id
+          ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit,retool_time_entry_value,retool_time_entry_unit,version)
+          select $1,route.id,step.number,step.name,420,'PIECES_PER_HOUR',
+            case when step.number=10 then 0 end, case when step.number=10 then 'MINUTE' end,3
+          from route cross join (values (20,'Pack'),(10,'Saw')) step(number,name)`,
+          [company, article, plant],
+        ),
+      );
+    }
     const { rows } = await db.command(fixtureAt(plant), (tx) =>
       tx.query<{ id: string }>(
         `insert into planning.production_order (scope_id, number, article_id, quantity)
@@ -72,6 +93,50 @@ describe('planningReleaseProductionOrder', () => {
     if (!id) throw new Error('the order insert returned no id');
     return id;
   }
+
+  it('refuses release without a routing and leaves the order available for setup', async () => {
+    const plant = given.plant();
+    const id = await writeOrder(plant, '6701', false);
+    const client = await clientAt(plant);
+    expect(await client.send(releaseMutation, { input: { id, expectedVersion: 1 } })).toMatchObject(
+      {
+        errors: [
+          {
+            extensions: {
+              code: 'PRECONDITION',
+              errorCode: 'planning.production_order.routing_required',
+            },
+          },
+        ],
+      },
+    );
+    expect(await client.send(ordersQuery)).toMatchObject({
+      data: { planningProductionOrders: [{ id, status: 'planned', version: 1 }] },
+    });
+    const state = () =>
+      db.command(fixtureAt(plant), (tx) =>
+        tx.query(`select (select revision from planning.plant_plan_state) as revision,
+        (select count(*) from planning.production_order_operation) as operations,
+        (select count(*) from planning.job_order) as jobs`),
+      );
+    expect((await state()).rows).toEqual([{ revision: null, operations: '0', jobs: '0' }]);
+    await queryAsCore(
+      db.ownerUrl,
+      `with route as (
+      insert into core.routing(scope_id, article_id, article_edit_scope_id)
+      select p.company_id, ap.article_id, p.id from core.article_plant ap
+      join core.plant p on p.id=ap.plant_id where p.id=$1 returning scope_id,id
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+      select scope_id,id,10,'Saw',60,'SECOND' from route`,
+      [plant],
+    );
+    expect(await client.send(releaseMutation, { input: { id, expectedVersion: 1 } })).toMatchObject(
+      {
+        data: { planningReleaseProductionOrder: { id, status: 'released', version: 2 } },
+      },
+    );
+    expect((await state()).rows).toEqual([{ revision: '1', operations: '1', jobs: '1' }]);
+  });
 
   it('E02-S04 planningReleaseProductionOrder sets the order to released and bumps its version', async () => {
     const plant = given.plant();
@@ -88,6 +153,263 @@ describe('planningReleaseProductionOrder', () => {
       status: 200,
       data: { planningProductionOrders: [{ id, status: 'released', version: 2 }] },
     });
+  });
+
+  it('E07-S01 a deadline edit and a release each advance the plant revision once', async () => {
+    const plant = given.plant();
+    const id = await writeOrder(plant, '6510');
+    const client = await clientAt(plant);
+    const edit = await client.send(
+      `mutation ($input: PlanningSetProductionOrderDeadlineInput!) {
+        planningSetProductionOrderDeadline(input: $input) { version }
+      }`,
+      { input: { id, expectedVersion: 1, deadlineDate: '2028-02-29' } },
+    );
+    expect(edit.data).toEqual({ planningSetProductionOrderDeadline: { version: 2 } });
+    const release = (expectedVersion: number) =>
+      client.send(releaseMutation, { input: { id, expectedVersion } });
+    expect((await release(2)).data).toMatchObject({
+      planningReleaseProductionOrder: { status: 'released', version: 3 },
+    });
+    expect((await release(3)).errors?.[0]?.extensions).toMatchObject({ code: 'PRECONDITION' });
+    const revision = await db.command(fixtureAt(plant), (tx) =>
+      tx.query('select revision from planning.plant_plan_state'),
+    );
+    expect(revision.rows).toEqual([{ revision: '2' }]);
+  });
+
+  it('distinguishes a historic release without a snapshot from a planned order and a new release', async () => {
+    const plant = given.plant();
+    const old = await writeOrder(plant, '6801');
+    const fresh = await writeOrder(plant, '6802');
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(`update planning.production_order set status='released' where id=$1`, [old]),
+    );
+    const client = await clientAt(plant);
+    const history = '{ planningProductionOrders { id version routingSnapshotStatus } }';
+    const missing = { id: old, version: 2, routingSnapshotStatus: 'missing' };
+    expect(await client.send(history)).toEqual({
+      status: 200,
+      data: {
+        planningProductionOrders: [
+          missing,
+          { id: fresh, version: 1, routingSnapshotStatus: 'pending' },
+        ],
+      },
+    });
+    expect(
+      await client.send(releaseMutation, { input: { id: fresh, expectedVersion: 1 } }),
+    ).toMatchObject({
+      data: { planningReleaseProductionOrder: { status: 'released' } },
+    });
+    expect(await client.send(history)).toEqual({
+      status: 200,
+      data: {
+        planningProductionOrders: [
+          missing,
+          { id: fresh, version: 2, routingSnapshotStatus: 'recorded' },
+        ],
+      },
+    });
+    const { rows } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query('select revision from planning.plant_plan_state'),
+    );
+    expect(rows).toEqual([{ revision: '1' }]);
+  });
+
+  it('shows machines added after release only to readers with routing and equipment access', async () => {
+    if (!testApp) throw new Error('Missing host');
+    const {
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    const id = await writeOrder(plant, '6704');
+    const client = await clientAt(plant);
+    await client.send(releaseMutation, { input: { id, expectedVersion: 1 } });
+    const query = `query ($id:ID!){planningJobOrders(productionOrderId:$id,first:10){
+      edges{node{sourceOperationId cycleTime eligibleEquipmentIds assignments{equipmentId piecesPerCycle}}}
+    }}`;
+    const rates = `query ($id:ID!){planningGanttAssignments(orderIds:[$id],first:10){
+      equipmentId routingOperationId cycleTime retoolTime piecesPerCycle cyclesPerPiece
+    }}`;
+    expect((await client.send(rates, { id })).errors).toBeUndefined();
+    const gantt = `query ($id:ID!){planningGanttJobs(orderIds:[$id],first:10){
+      eligibleEquipmentIds operation{piecesPerCycle}
+    }}`;
+    for (const key of ['core.routing:read', 'core.equipment:read']) {
+      const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+        { scopeId: plant, permissions: ['planning.productionOrder:read', key] },
+      ]);
+      const reader = gqlClient(await testApp.app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': slug },
+      });
+      expect((await reader.send(query, { id })).errors?.[0]?.extensions).toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect((await reader.send(rates, { id })).errors?.[0]?.extensions).toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect((await reader.send(gantt, { id })).errors?.[0]?.extensions).toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect(await reader.send(gantt.replace('eligibleEquipmentIds', ''), { id })).toMatchObject({
+        data: { planningGanttJobs: [{ operation: { piecesPerCycle: '1.000000' } }, {}] },
+      });
+    }
+    const before = await client.send<{
+      planningJobOrders: { edges: { node: { sourceOperationId: string } }[] };
+    }>(query, { id });
+    expect(before).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [{ node: { assignments: [] } }, { node: { assignments: [] } }],
+        },
+      },
+    });
+    const routingOperationId = before.data?.planningJobOrders.edges[0]?.node.sourceOperationId;
+    const groupId = randomUUID();
+    const equipmentId = randomUUID();
+    await client.send(
+      `mutation($input:CoreCreateEquipmentGroupInput!){coreCreateEquipmentGroup(input:$input){id}}`,
+      { input: { id: groupId, code: 'SAW', name: 'Saws', scope: 'plant' } },
+    );
+    await client.send(
+      `mutation($input:CoreCreateEquipmentInput!){coreCreateEquipment(input:$input){id}}`,
+      { input: { id: equipmentId, groupId, code: 'S1', name: 'Saw 1' } },
+    );
+    expect(
+      await client.send(
+        `mutation($input:CoreAddOperationEquipmentInput!){coreAddOperationEquipment(input:$input){id}}`,
+        {
+          input: {
+            id: randomUUID(),
+            routingOperationId,
+            equipmentId,
+            isDefault: true,
+            piecesPerCycle: '2',
+          },
+        },
+      ),
+    ).toMatchObject({ data: { coreAddOperationEquipment: { id: expect.any(String) } } });
+    expect(await client.send(query, { id })).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [
+            {
+              node: {
+                cycleTime: 3600 / 420,
+                eligibleEquipmentIds: [equipmentId],
+                assignments: [{ equipmentId, piecesPerCycle: '2.000000' }],
+              },
+            },
+            { node: { assignments: [] } },
+          ],
+        },
+      },
+    });
+    expect(await client.send(rates, { id })).toMatchObject({
+      data: {
+        planningGanttAssignments: [{ routingOperationId, equipmentId, piecesPerCycle: '2.000000' }],
+      },
+    });
+    expect(await client.send(gantt, { id })).toMatchObject({
+      data: {
+        planningGanttJobs: [{ eligibleEquipmentIds: [equipmentId] }, { eligibleEquipmentIds: [] }],
+      },
+    });
+    await queryAsCore(db.ownerUrl, 'update core.equipment set is_plannable=false where id=$1', [
+      equipmentId,
+    ]);
+    expect(await client.send(gantt, { id })).toMatchObject({
+      data: { planningGanttJobs: [{ eligibleEquipmentIds: [] }, { eligibleEquipmentIds: [] }] },
+    });
+  });
+
+  it('keeps the release rates and one unplaced job per operation after the company edits its routing', async () => {
+    const plant = given.plant();
+    const id = await writeOrder(plant, '6702');
+    const client = await clientAt(plant);
+    expect(await client.send(releaseMutation, { input: { id, expectedVersion: 1 } })).toMatchObject(
+      {
+        data: { planningReleaseProductionOrder: { status: 'released' } },
+      },
+    );
+    const changed = await queryAsCore<{ id: string; operation_number: number }>(
+      db.ownerUrl,
+      `update core.routing_operation set cycle_time_entry_value=840,pieces_per_cycle=3,oee_target_ratio=0.8
+       where routing_id in (select r.id from core.routing r join core.article_plant ap on ap.article_id=r.article_id where ap.plant_id=$1)
+       returning id,operation_number`,
+      [plant],
+    );
+    expect(changed).toHaveLength(2);
+    const jobs = `query ($id:ID!) {
+      planningJobOrders(productionOrderId:$id,first:10) {
+        totalCount edges { node {
+          displayNumber name status equipmentId quantity sourceOperationVersion cycleTime
+          operationStatus cycleTimeEntry {value unit} retoolTimeEntry {value unit}
+          operation { quantity piecesPerCycle cyclesPerPiece oeeTargetRatio sendAheadQuantity }
+        } }
+      }
+    }`;
+    expect(await client.send(jobs, { id })).toEqual({
+      status: 200,
+      data: {
+        planningJobOrders: {
+          totalCount: 2,
+          edges: ['Saw', 'Pack'].map((name, index) => ({
+            node: {
+              name,
+              displayNumber: `6702.${(index + 1) * 10}`,
+              status: 'planned',
+              equipmentId: null,
+              quantity: '40.000000',
+              sourceOperationVersion: 3,
+              operation: {
+                quantity: '40.000000',
+                piecesPerCycle: '1.000000',
+                cyclesPerPiece: '1.000000',
+                oeeTargetRatio: null,
+                sendAheadQuantity: '0.000000',
+              },
+              cycleTime: 3600 / 420,
+              operationStatus: 'registered',
+              cycleTimeEntry: { value: 420, unit: 'PIECES_PER_HOUR' },
+              retoolTimeEntry: index === 0 ? { value: 0, unit: 'MINUTE' } : null,
+            },
+          })),
+        },
+      },
+    });
+    const other = await clientAt(given.plant());
+    expect(await other.send(jobs, { id })).toEqual({
+      status: 200,
+      data: { planningJobOrders: { totalCount: 0, edges: [] } },
+    });
+    const { rows } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `select op.source_operation_id,op.source_operation_version,op.display_number,op.cycle_time_s,
+              job.quantity,job.status,job.equipment_id,job.setup_start_at
+         from planning.production_order_operation op join planning.job_order job on job.production_order_operation_id=op.id
+        where op.production_order_id=$1 order by op.sequence`,
+        [id],
+      ),
+    );
+    expect(rows).toEqual(
+      [10, 20].map((number) => ({
+        source_operation_id: changed.find((op) => op.operation_number === number)?.id,
+        source_operation_version: 3,
+        display_number: `6702.${number}`,
+        cycle_time_s: 3600 / 420,
+        quantity: '40.000000',
+        status: 'planned',
+        equipment_id: null,
+        setup_start_at: null,
+      })),
+    );
+    await expect(
+      db.command(fixtureAt(plant), (tx) => tx.query('delete from planning.job_order')),
+    ).rejects.toMatchObject({ code: '42501' });
   });
 
   it('E02-S04 releasing an order that is not planned returns a DomainError and changes nothing', async () => {
@@ -166,6 +488,29 @@ describe('planningReleaseProductionOrder', () => {
     expect(await client.send(ordersQuery)).toEqual({
       status: 200,
       data: { planningProductionOrders: [{ id, status: 'planned', version: 1 }] },
+    });
+  });
+
+  it('denies released jobs to an article reader at the same plant without order access', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const { plants, slugs } = await givenCompany(db.ownerUrl);
+    const [plant = ''] = plants;
+    const [slug = ''] = slugs;
+    const id = await writeOrder(plant, '6602');
+    const admin = await clientAt(plant);
+    expect(await admin.send(releaseMutation, { input: { id, expectedVersion: 1 } })).toMatchObject({
+      data: { planningReleaseProductionOrder: { status: 'released' } },
+    });
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['core.article:read'] },
+    ]);
+    const viewer = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    const jobs = `query ($id: ID!) { planningJobOrders(productionOrderId: $id, first: 1) { totalCount } }`;
+    expect(await viewer.send(jobs, { id })).toMatchObject({
+      data: null,
+      errors: [{ extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
     });
   });
 

@@ -1,0 +1,29 @@
+---
+title: Planning rules
+description: Set a plant override, check which rules the plant inherits and reload after another administrator saves.
+---
+
+Open **Settings** at the plant and choose **Planning rules**. You need `planning.settings:manage` at that plant. Each card shows the saved value and its source. A plant override takes priority over the company value, then the documented default. Some rules have no default. For example, an unset frozen window differs from a window of zero hours.
+
+1. Choose **Set for** on a rule and enter the plant value. If you choose one factor for the plant, you can inherit the company's planning factor or enter a plant factor greater than 0 and at most 2. If the company has no factor, enter one at the plant.
+2. To remove an override, choose **Use the company value**, **Use the default** or **Leave unset**, depending on what the plant can inherit.
+3. Enter a reason without personal data, up to 500 characters. Choose **Save planning rules**. The change history records your reason. Only the changed rules at this plant are saved.
+
+If another administrator saved first, the form keeps your entries. Copy any edits you want to keep before choosing **Reload planning rule set**. Reload replaces the form with the saved rules. Review them and make your change again.
+
+## Schedule a released order
+
+Open **Release orders** and choose **Plant order Gantt** to see orders or **Plant planning board** to see machines. Both views use the plant's saved rules. You need permission to read production orders, calendars, machines and machine groups. If the plant has no calendar yet, confirm the time zone and working hours before placing jobs.
+
+1. Find the released job in **Not placed** on the board. If no machine is available, check the operation's assignments in **Routings**. You can assign a plannable machine after release.
+2. Open the job menu with **Shift+F10**, choose **Move**, then select a machine and start time. The first move reserves the whole order. Other planners can see the reservation while your moves stay private.
+3. Wait for the draft to sync. Reopen either plant view to continue. Open **My draft** and choose **Save changes** to apply all moves together. If the plan changed, review the affected jobs. Confirm an allowed conflict only after checking the new times and entering a reason.
+4. Open **Saved times for revision** to check each job's setup start, run start and end in plant time.
+
+A saved job keeps its recorded duration. Moving it again uses the machine's current overrides, even if you only change the start time. Check the end time and any moves to later operations before saving.
+
+If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves again. **Reload draft** replaces local edits with the server copy.
+
+## Try the example
+
+The example Gantt and order pages use sample data. To try a change on those pages, add `?preview=g1` to the planning rules URL. Preview changes last only in the current tab until a reload. They do not update the plant.

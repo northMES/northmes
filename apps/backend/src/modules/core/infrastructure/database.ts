@@ -89,6 +89,7 @@ export type EquipmentGroupTable = MasterDataTable<{
 
 /** core.equipment: a machine, a register at plant scope only. */
 export type EquipmentTable = MasterDataTable<{
+  calendar_id: string | null;
   /** The machine's group, of its plant or of the company. */
   equipment_group_id: string;
   is_plannable: Generated<boolean>;
@@ -128,6 +129,9 @@ export interface CompanyTable {
 
 /** core.plant: a plant at a plant node, with the slug that names it in URLs (ADR 0007). */
 export interface PlantTable {
+  time_zone: string | null;
+  production_day_start: string | null;
+  calendar_revision: Generated<number>;
   /** The id of the plant's node in core.scope. */
   id: string;
   company_id: string;
@@ -240,7 +244,90 @@ export interface DashboardTabTable {
   updated_at: Generated<Date>;
 }
 
+interface CalendarRow {
+  id: Generated<string>;
+  scope_id: string;
+  version: Generated<number>;
+}
+
+interface CalendarSpan extends CalendarRow {
+  version_id: string;
+  position: number;
+  start_time: string;
+  end_time: string;
+}
+
 export interface CoreDatabase {
+  'core.calendar': CalendarRow & { name: string; is_default: boolean };
+  'core.calendar_version': CalendarRow & {
+    calendar_id: string;
+    effective_from: string;
+    cycle_anchor: GeneratedAlways<string>;
+    cycle_weeks: number;
+    week_rule: 'anchored' | 'isoParity';
+  };
+  'core.calendar_shift': CalendarSpan & {
+    iso_weekday: number;
+    week_index: number;
+    label: string | null;
+  };
+  'core.calendar_break': CalendarSpan & { shift_id: string };
+  'core.routing': {
+    id: Generated<string>;
+    version: Generated<number>;
+    scope_id: string;
+    article_id: string;
+    article_edit_scope_id: string;
+  };
+  'core.active_operation_equipment': CoreDatabase['core.operation_equipment'] & {
+    code: string;
+    name: string;
+  };
+  'core.operation_equipment': {
+    id: string;
+    version: Generated<number>;
+    company_id: string;
+    scope_id: string;
+    scope_span: string;
+    ref_span: string;
+    routing_operation_id: string;
+    equipment_id: string;
+    is_default: boolean;
+    cycle_time_entry_value: number | null;
+    cycle_time_entry_unit: string | null;
+    retool_time_entry_value: number | null;
+    retool_time_entry_unit: string | null;
+    cycle_time_s: GeneratedAlways<number | null>;
+    retool_time_s: GeneratedAlways<number | null>;
+    pieces_per_cycle: string | null;
+    cycles_per_piece: string | null;
+    do_not_update: Generated<boolean>;
+  };
+  'core.routing_operation': {
+    id: string;
+    version: Generated<number>;
+    scope_id: string;
+    routing_id: string;
+    operation_number: number;
+    name: string;
+    cycle_time_entry_value: number;
+    cycle_time_entry_unit: string;
+    cycle_time_s: GeneratedAlways<number>;
+    retool_time_s: GeneratedAlways<number>;
+    fixed_time_s: GeneratedAlways<number>;
+    lead_time_s: GeneratedAlways<number>;
+    retool_time_entry_value: number | null;
+    retool_time_entry_unit: string | null;
+    fixed_time_entry_value: number | null;
+    fixed_time_entry_unit: string | null;
+    lead_time_entry_value: number | null;
+    lead_time_entry_unit: string | null;
+    oee_target_ratio: number | null;
+    pieces_per_cycle: Generated<string>;
+    cycles_per_piece: Generated<string>;
+    send_ahead_quantity: Generated<string>;
+    do_not_update: Generated<boolean>;
+  };
   'core.article': ArticleTable;
   'core.article_plant': ArticlePlantTable;
   'core.article_group': ArticleGroupTable;

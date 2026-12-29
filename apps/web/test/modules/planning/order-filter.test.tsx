@@ -377,6 +377,7 @@ describe('the order filter on the planning board (ADR 0090)', () => {
     expect(
       await screen.findByRole('heading', { level: 2, name: 'No orders match 9999' }),
     ).toBeTruthy();
+    expect(screen.getByText('No order on this board has this text in its number.')).toBeTruthy();
     const clear = screen.getAllByRole('button', { name: 'Clear filter' }).at(-1) as HTMLElement;
     fireEvent.click(clear);
 
@@ -402,6 +403,26 @@ describe('the order filter on the planning board (ADR 0090)', () => {
 
     expect(board.textContent).toContain('No job orders of the filtered orders in this range');
     expect(board.textContent).not.toContain('No jobs in this range');
+  });
+
+  it('retries a later page of matching orders without losing the board filter', async () => {
+    let attempts = 0;
+    const source: GanttDataSource = {
+      ...g1DataSource,
+      async loadRows(filter, page, options) {
+        if (!filter.search || !('first' in page))
+          return g1DataSource.loadRows(filter, page, options);
+        if (page.after === '0' && ++attempts === 1) throw new Error('Offline');
+        return g1DataSource.loadRows(filter, { ...page, first: 1 }, options);
+      },
+    };
+    renderGanttRoute({ from: '2026-11-02', q: '100' }, source, 'board');
+    const board = await findBoard();
+    const retry = await screen.findByRole('button', { name: 'Try again: matching orders' });
+    await userEvent.click(retry);
+    await waitFor(() => expect(attempts).toBe(2));
+    expect(document.activeElement === screen.getByDisplayValue('100')).toBe(true);
+    expect(await findBoard()).toBe(board);
   });
 
   it('#940 the board says when the matching orders could not be loaded, with Try again', async () => {

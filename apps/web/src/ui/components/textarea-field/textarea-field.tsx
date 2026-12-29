@@ -19,7 +19,7 @@ export interface TextareaFieldProps extends Omit<ComponentProps<'textarea'>, 'cl
 }
 
 /**
- * A multi-line text field with its label, hint and error on shadcn's Field, as TextField is for
+ * A multi-line text field with its label, hint and error on Field, as TextField is for
  * one line: the reason of a change takes it (design core-304). It takes the props of
  * react-hook-form's register, ref included; with a name and no id, its id is fieldId(name).
  */

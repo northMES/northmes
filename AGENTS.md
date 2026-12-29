@@ -7,7 +7,7 @@ The plan lives in `docs/plan/`, the architecture decisions in `docs/adr/` (index
 ## Working rules
 
 - Test-driven, one behaviour at a time: write its failing test, make it pass, then refactor.
-- A test can go red for the regression its name describes: `docs/agents/testing.md` holds the rules and their fixes.
+- Read `docs/agents/testing.md` when writing or reviewing tests. For a test audit, a failure check or a proposed removal, follow `.claude/skills/test-quality/SKILL.md`.
 - Each integration and end-to-end test run starts its own Postgres with `@testcontainers/postgresql`.
 - Each page state that the end-to-end specs reach, loading and empty states included, runs `checkA11y` from `e2e/fixtures.ts` in at least one spec, so a WCAG 2.2 AA violation fails it (ADR 0021). An axe exclusion needs a linked issue and an expiry date.
 - Tests call the mocked AI provider. Tests against a real model live in `*.ai.test.ts` and run only through `pnpm test:ai` or `pnpm test:e2e:ai`.
@@ -16,7 +16,8 @@ The plan lives in `docs/plan/`, the architecture decisions in `docs/adr/` (index
 - Start the subject of a commit that adds a failing test with `test:`.
 - Name and place web components and screens by the "Naming and folders" section of `.claude/skills/web-module/SKILL.md`.
 - Bring a new dependency in its own pull request, at a version older than Renovate's `minimumReleaseAge` window.
-- Open every pull request against `main`, cut small enough to merge on its own, behind a flag or without its screen if need be. Open no pull request on top of another. Work that needs an open pull request may start on a local branch from it, but push it and open its pull request only after the base merged, once the branch is rebuilt on `main` with `git rebase --onto origin/main <the base's last commit>`; a branch that was never pushed needs no force push. A change asked for on the base by a check or a review goes on the base as usual.
+- In direct agent sessions, default to one pull request per complete feature or fix. Keep its database, API, UI, tests and docs together. Build one behaviour at a time in commits. For migrations, group related components that can be tested and rolled back together. Split work when parts need independent rollout or rollback, or when project rules require it (for example, new dependencies and shared package changes under ADR 0022). In handoff, keep one task per pull request within the ADR 0049 budget. Each pull request must work on its own.
+- Open every pull request against `main`. Open no pull request on top of another. Work that needs an open pull request may start on a local branch from it, but push it and open its pull request only after the base merged, once the branch is rebuilt on `main` with `git rebase --onto origin/main <the base's last commit>`; a branch that was never pushed needs no force push. A change asked for on the base by a check or a review goes on the base as usual.
 - Do not run react-doctor, through `pnpm react-doctor` or any other command: it runs in CI only (`CI / react doctor`) until its vendor confirms that agents may run it (ADR 0040).
 - Packages published under MIT (`packages/sdk`, `packages/web-sdk`, `packages/ui`, `packages/contracts`, `packages/testing`, every `modules/*/contracts` package and the generator package) import only MIT or other permissive code, never the AGPL modules.
 
@@ -39,7 +40,7 @@ Deliver what the task or issue asks, at the scope it intends. Make routine judgm
 
 When an issue names a seam (the module boundary or interface to build at), build at that seam.
 
-Before the pull request opens, review the diff in a fresh context against the issue and its ADRs and handle the findings (`CLAUDE.md` gives the Claude Code steps). A low pull request then merges on its checks; a high one is reviewed on the pull request by CodeRabbit and the maintainer ([ADR 0086](docs/adr/0086-risk-tiered-review-and-merge-of-agent-pull-requests.md)). Hand the work over once `pnpm check` passes and the findings are handled.
+Before the pull request opens, review the diff in a fresh context against the issue and its ADRs and handle the findings (`CLAUDE.md` gives the Claude Code steps). Every pull request needs approval on its current head. Only the maintainer can approve `risk:high`; on `risk:low` the gate also accepts CodeRabbit's approval ([ADR 0095](docs/adr/0095-current-head-approval-for-every-agent-pull-request.md)). Hand the work over once `pnpm check` passes and the findings are handled.
 
 ## Subagents
 

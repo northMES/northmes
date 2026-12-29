@@ -24,7 +24,7 @@ async function openGantt(page: Page, signIn: (href: string) => Promise<void>): P
 }
 
 test.describe('the rows of the order Gantt', () => {
-  test('plan 18 G1 shows 6 order rows of 36 px at level 1 and 10 job order rows of 52 px at level 2, headed by operation, machine, quantity and status', async ({
+  test('#893 G1 shows orders and jobs on 40 px rows with the article beside the order number', async ({
     page,
     signIn,
     checkA11y,
@@ -38,8 +38,28 @@ test.describe('the rows of the order Gantt', () => {
     const turn = gantt.locator('[data-row-id="jo-1003-10"]');
     await expect(turn.getByRole('rowheader')).toContainText('1003.10 Turn');
     await expect(turn.getByRole('rowheader')).toContainText('CNC 1, 600 pcs, Planned');
-    expect((await order.boundingBox())?.height).toBeCloseTo(36, 0);
-    expect((await turn.boundingBox())?.height).toBeCloseTo(52, 0);
+    expect((await order.boundingBox())?.height).toBeCloseTo(40, 0);
+    expect((await turn.boundingBox())?.height).toBeCloseTo(40, 0);
+    const header = order.getByRole('rowheader');
+    const number = await header.getByText('1003', { exact: true }).boundingBox();
+    const article = await header.getByText('Gear blank 32', { exact: true }).boundingBox();
+    if (!number || !article) throw new Error('Missing order number or article');
+    expect(article.x).toBeGreaterThan(number.x);
+    expect(article.y + article.height / 2).toBeCloseTo(number.y + number.height / 2, 0);
+    await expect(order.locator('[data-summary-bar]')).toHaveCSS('border-bottom-width', '0px');
+    await expect(order.locator('[data-marker="deadline"] [data-diamond]')).toHaveCSS(
+      'rotate',
+      '45deg',
+    );
+    await expect(order.locator('[data-shading="gap"]').first()).toHaveCSS(
+      'background-image',
+      'none',
+    );
+    const tip = await gantt.locator('[data-link="jo-1003-10-jo-1003-20"] polygon').boundingBox();
+    const successor = await gantt.locator('[data-block="jo-1003-20"]').boundingBox();
+    if (!tip || !successor) throw new Error('Missing link or successor');
+    expect(tip.x + tip.width).toBeLessThan(successor.x);
+    expect(tip.y + tip.height / 2).toBeCloseTo(successor.y + successor.height / 2, 0);
     await checkA11y('the Gantt with order rows and job order rows');
   });
 

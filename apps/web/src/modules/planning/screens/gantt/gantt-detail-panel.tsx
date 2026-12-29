@@ -6,7 +6,7 @@ import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
 import { ChevronRight, CircleCheck, Ellipsis, Layers } from 'lucide-react';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useContext, useId } from 'react';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import {
@@ -35,6 +35,7 @@ import type { InventorySnapshot, PlannedMovement } from '../../inventory-data.ts
 import { type MaterialShortage, roundQuantity } from '../../material-projection.ts';
 import { phase1Reason, planReason } from '../../mock-reasons.ts';
 import { useMoveOf } from '../../move-store.ts';
+import { PlantDraftContext } from '../../planning-draft.tsx';
 import { amountText, quantityWithUnit, signedQuantity, whenText } from '../../stock-facts.ts';
 import { durationsOf, releaseText } from './gantt-block-states.ts';
 import type { ChainView } from './gantt-chain.ts';
@@ -272,7 +273,7 @@ function DetailsHeader({
   readonly exception?: DetailsException | undefined;
   readonly menu: ReactNode;
 }) {
-  const { plant } = useShell();
+  const orderHref = useOrderHref(orderId);
   return (
     <SheetHeader className="gap-1.5 p-0 pe-9">
       <div className="flex items-start gap-2">
@@ -280,7 +281,7 @@ function DetailsHeader({
           <SheetTitle className="font-mono text-base font-semibold">{title}</SheetTitle>
           {orderId !== undefined && orderNumber !== undefined && (
             <Link
-              to={planningLinks.orders.order({ plant, orderId }).href}
+              to={orderHref}
               className="inline-flex min-h-(--nm-target-min) items-center text-data text-link underline-offset-2 hover:underline"
             >
               Order {orderNumber}
@@ -299,9 +300,16 @@ function DetailsHeader({
 }
 
 /** Open order as a menu action: a link to the order's page, as the job order table's menu has. */
-function useOpenOrder(orderId: string): DetailsAction {
+function useOrderHref(orderId?: string) {
   const { plant } = useShell();
-  return { label: 'Open order', href: planningLinks.orders.order({ plant, orderId }).href };
+  const live = useContext(PlantDraftContext);
+  return orderId === undefined
+    ? undefined
+    : planningLinks.orders.order({ plant, orderId }, live ? { source: 'plant' } : {}).href;
+}
+
+function useOpenOrder(orderId: string): DetailsAction {
+  return { label: 'Open order', href: useOrderHref(orderId) };
 }
 
 /**
@@ -605,7 +613,9 @@ function JobOrderDetails({
             )}
           </Field>
           <Field label="Deadline">
-            {formatPlantDateTime(order.deadlineMs, timeZone)}
+            {order.deadlineMs === undefined
+              ? 'Unknown'
+              : formatPlantDateTime(order.deadlineMs, timeZone)}
             {freeFloat !== undefined && `, free float ${freeFloat.value}`}
           </Field>
           {customer !== undefined && <Field label="Customer">{customer.value}</Field>}
@@ -794,16 +804,23 @@ function OrderDetails({
       />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
         <Field label="Deadline">
-          {formatPlantDateTime(order.deadlineMs, timeZone)},{' '}
-          {snapshot.settings.deadlineRule === 'endOfShift' ? 'end of shift' : 'start of day'}
+          {order.deadlineMs === undefined
+            ? order.deadlineDate
+              ? `${order.deadlineDate}, no shift on this date`
+              : 'Unknown'
+            : `${formatPlantDateTime(order.deadlineMs, timeZone)}, ${order.deadlineTime !== undefined ? 'entered time' : snapshot.settings.deadlineRule === 'endOfShift' ? 'end of shift' : 'start of day'}`}
         </Field>
         {span !== undefined && (
           <>
             <Field label="Planned start">{formatPlantDateTime(span.fromMs, timeZone)}</Field>
-            <Field label="Planned end">{formatPlantDateTime(span.toMs, timeZone)}</Field>
+            <Field label="Planned end">
+              {analysis?.plannedEndMs === undefined
+                ? 'Unknown'
+                : formatPlantDateTime(analysis.plannedEndMs, timeZone)}
+            </Field>
           </>
         )}
-        {analysis !== undefined &&
+        {analysis?.slackElapsedS !== undefined &&
           (analysis.late ? (
             analysis.lateByWorking !== undefined && (
               <Field label="Late by, working">
@@ -815,7 +832,9 @@ function OrderDetails({
             <Field label="Slack">{formatDuration(analysis.slackElapsedS)}</Field>
           ))}
         <Field label="Operations">
-          {order.operations.length}: {operations}
+          {order.missingOperations
+            ? 'No saved operations. Check the original order records.'
+            : `${order.operations.length}: ${operations}`}
         </Field>
       </dl>
       {shown ? (
@@ -897,7 +916,7 @@ function RunDetails({ row }: { readonly row: RunRow }) {
         <ul className="grid gap-1 text-[0.8125rem] leading-[1.125rem]">
           {row.subRows.map((order) => (
             <li key={order.id}>
-              {`${order.order.number}, ${quantityText(order.order.quantity)}, due ${formatPlantDateTime(order.order.deadlineMs, timeZone)}`}
+              {`${order.order.number}, ${quantityText(order.order.quantity)}, due ${order.order.deadlineMs === undefined ? 'unknown' : formatPlantDateTime(order.order.deadlineMs, timeZone)}`}
               {order.early !== undefined && `, ${earlyText(order.early)}`}
             </li>
           ))}

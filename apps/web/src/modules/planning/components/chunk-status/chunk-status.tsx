@@ -28,10 +28,11 @@ const bandText = {
 
 /**
  * The tone and pattern of each band, translucent so a focus ring or a block's end under it still
- * shows: stripes while loading, which stop under reduced motion like every pulse here.
+ * shows. The loading stripes stay visible when reduced motion disables the pulse.
  */
 const bandClass = {
-  loading: 'gantt-gap opacity-70 motion-safe:animate-pulse',
+  loading:
+    'bg-off-time bg-[repeating-linear-gradient(135deg,var(--border)_0_2px,transparent_2px_8px)] opacity-70 motion-safe:animate-pulse',
   failed: 'bg-destructive-subtle/70',
   refused: 'bg-warning-subtle/70 border-dashed',
 } as const;
@@ -150,12 +151,14 @@ export function RowsStatus({
   loaded,
   total,
   onRetry,
+  matching = false,
 }: {
   readonly loaded: number;
   readonly total: number | undefined;
   readonly onRetry: () => void;
+  readonly matching?: boolean;
 }) {
-  const text = `Orders could not be loaded: ${loaded} of ${total ?? 'all'} loaded.`;
+  const text = `${matching ? 'Matching orders' : 'Orders'} could not be loaded: ${loaded} of ${total ?? 'all'} loaded.`;
   useEffect(() => {
     announce(text);
   }, [text]);
@@ -164,7 +167,11 @@ export function RowsStatus({
       <p data-rows-status className="text-xs text-muted-foreground">
         {text}
       </p>
-      <Button variant="outline" aria-label="Try again: orders" onClick={onRetry}>
+      <Button
+        variant="outline"
+        aria-label={matching ? 'Try again: matching orders' : 'Try again: orders'}
+        onClick={onRetry}
+      >
         Try again
       </Button>
     </div>
