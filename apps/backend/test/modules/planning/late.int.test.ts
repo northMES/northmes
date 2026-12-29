@@ -143,6 +143,53 @@ describe('E07-S09 committed order facts', () => {
     });
   });
 
+  it('#1110 resolves explicit midnight and overnight shifts across Stockholm clock changes', async () => {
+    const { client, context, plant } = await fixture();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `insert into core.settings_change(scope_id,module_id,version,overrides,actor_id,reason)
+         values ($1,'planning',1,'{"deadlineRule":"endOfShift"}',uuidv7(),'fixture')`,
+        [plant],
+      );
+      await tx.query(
+        `with c as (
+          insert into core.calendar(scope_id,name,is_default) values ($1,'Default',true) returning id
+        ), v as (
+          insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+          select $1,id,'2030-01-07',1,'anchored' from c returning id
+        ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+          select $1,id,0,6,1,'21:00','05:00' from v`,
+        [plant],
+      );
+      await tx.query(
+        `update planning.production_order set
+          deadline_date=case number when 'A' then date '2030-03-30' when 'B' then date '2030-10-26' else date '2030-03-31' end,
+          deadline_time=case when number='C' then time '00:00' end
+         where scope_id=$1`,
+        [plant],
+      );
+    });
+    expect(await client.send(facts)).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          {
+            number: 'A',
+            lateFacts: { deadlineRule: 'endOfShift', deadlineAt: '2030-03-31T03:00:00.000Z' },
+          },
+          {
+            number: 'B',
+            lateFacts: { deadlineRule: 'endOfShift', deadlineAt: '2030-10-27T04:00:00.000Z' },
+          },
+          {
+            number: 'C',
+            lateFacts: { deadlineRule: 'explicit', deadlineAt: '2030-03-30T23:00:00.000Z' },
+          },
+          { number: 'D', lateFacts: { deadlineAt: null } },
+        ],
+      },
+    });
+  });
+
   it('leaves the end and lateness unknown when only part of the order is placed', async () => {
     const { client, context, order } = await fixture();
     const query = `query ($id:ID!) {
@@ -166,6 +213,42 @@ describe('E07-S09 committed order facts', () => {
       },
     });
   });
+  it('#1110 attributes a shared overlap to both saved orders until each job is saved again', async () => {
+    const { client, context, plant } = await fixture();
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.schedule_commit(scope_id,actor_id,revision,source,job_order_ids,conflicts,reason)
+       select $1,uuidv7(),1,'draft',array[a.id,b.id],
+         jsonb_build_array(jsonb_build_object('jobOrderId',a.id,'otherId',b.id,'kind','OVERLAP')),
+         'Overlap confirmed'
+       from planning.job_order_detail a join planning.job_order_detail b on a.scope_id=b.scope_id
+       where a.scope_id=$1 and a.display_number='A' and b.display_number='B'`,
+        [plant],
+      ),
+    );
+    const query = `{planningProductionOrders{number lateFacts{confirmedConflictKinds}}}`;
+    const expected = (second: string[]) => ({
+      data: {
+        planningProductionOrders: [
+          { number: 'A', lateFacts: { confirmedConflictKinds: ['OVERLAP'] } },
+          { number: 'B', lateFacts: { confirmedConflictKinds: second } },
+          { number: 'C', lateFacts: { confirmedConflictKinds: [] } },
+          { number: 'D', lateFacts: { confirmedConflictKinds: [] } },
+        ],
+      },
+    });
+    expect(await client.send(query)).toMatchObject(expected(['OVERLAP']));
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.schedule_commit(scope_id,actor_id,revision,source,job_order_ids,conflicts)
+       select $1,uuidv7(),2,'draft',array[id],'[]' from planning.job_order_detail
+       where scope_id=$1 and display_number='B'`,
+        [plant],
+      ),
+    );
+    expect(await client.send(query)).toMatchObject(expected([]));
+  });
+
   it('reports the saved run and confirmed conflicts without attributing another order’s conflict', async () => {
     const { client, context, plant } = await fixture();
     await db.command(context, (tx) =>
@@ -197,6 +280,36 @@ describe('E07-S09 committed order facts', () => {
           { number: 'B', lateFacts: { confirmedConflictKinds: ['OVERLAP'] } },
           { number: 'C', lateFacts: { operationTimes: [{ sequence: 1, plannedRunS: null }] } },
           { number: 'D', lateFacts: { operationTimes: [] } },
+        ],
+      },
+    });
+  });
+
+  it('#1110 compares active and expired reservations with the same plant clock instant', async () => {
+    const { client, context, plant } = await fixture();
+    const userId = randomUUID();
+    await db.command({ ...context, userId }, (tx) =>
+      tx.query(
+        `with d as (
+          insert into planning.draft(scope_id,owner_user_id) values ($1,$2) returning id,owner_user_id
+        ), clock as (select core.clock_now() as t)
+        insert into planning.soft_lock(scope_id,production_order_id,draft_id,holder_user_id,taken_at,expires_at)
+        select $1,po.id,d.id,d.owner_user_id,t-interval '10 minutes',
+          case po.number when 'A' then t+interval '5 minutes' else t-interval '5 minutes' end
+        from planning.production_order po cross join d cross join clock
+        where po.scope_id=$1 and po.number in ('A','B')`,
+        [plant, userId],
+      ),
+    );
+    expect(
+      await client.send('{planningProductionOrders{number lateFacts{softLocked}}}'),
+    ).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          { number: 'A', lateFacts: { softLocked: true } },
+          { number: 'B', lateFacts: { softLocked: false } },
+          { number: 'C', lateFacts: { softLocked: false } },
+          { number: 'D', lateFacts: { softLocked: false } },
         ],
       },
     });

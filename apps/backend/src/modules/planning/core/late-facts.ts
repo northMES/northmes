@@ -53,7 +53,7 @@ export async function lateFactsForOrders(
     .select([
       'po.id',
       sql<boolean>`exists (select 1 from planning.soft_lock l
-        where l.production_order_id=po.id and l.scope_id=po.scope_id and l.expires_at>${clock.asOf})`.as(
+        where l.production_order_id=po.id and l.scope_id=po.scope_id and l.expires_at>${clock.asOf.toISOString()})`.as(
         'softLocked',
       ),
       sql<string[]>`coalesce(array_agg(j.id order by op.sequence,j.id)

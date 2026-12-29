@@ -96,10 +96,14 @@ it('keeps the jobs visible when article permission is missing', async () => {
 });
 it('distinguishes a late saved plan from an on-time one', async () => {
   open(href, undefined, 3600);
-  await screen.findByText(/^Late by /);
+  await screen.findByText('Late by 1 h');
   cleanup();
   open(href, undefined, 0);
   await screen.findByText('On time');
+});
+it('#1110 shows a positive delay shorter than one second', async () => {
+  open(href, undefined, 0.001);
+  await screen.findByText('Late by less than 1 second');
 });
 it('offers a retry when resolving the article fails unexpectedly', async () => {
   open(href, 'core.internal');

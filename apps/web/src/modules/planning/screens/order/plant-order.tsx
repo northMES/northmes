@@ -123,7 +123,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
                 {delay == null
                   ? 'Unknown'
                   : delay > 0
-                    ? `Late by ${formatDuration(delay)}`
+                    ? `Late by ${delay < 1 ? 'less than 1 second' : formatDuration(delay)}`
                     : 'On time'}
               </dd>
             </div>

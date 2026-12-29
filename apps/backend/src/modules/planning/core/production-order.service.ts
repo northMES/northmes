@@ -83,7 +83,8 @@ export class ProductionOrderService {
       cross join lateral jsonb_array_elements(saved.conflicts) conflict
       where op.scope_id=${plantId} and op.production_order_id=any(${ids}::uuid[])
         and j.status<>'cancelled' and j.equipment_id is not null
-        and conflict->>'jobOrderId'=j.id::text
+        and (conflict->>'jobOrderId'=j.id::text
+          or (conflict->>'kind'='OVERLAP' and conflict->>'otherId'=j.id::text))
       order by id,kind`.execute(tx),
       ),
     );
