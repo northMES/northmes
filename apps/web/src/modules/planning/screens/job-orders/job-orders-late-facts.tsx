@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import {
+  formatDuration,
+  formatPlantDate,
+  formatPlantDateTime,
+  formatPlantTime,
+} from '@northmes/contracts/format';
 import type { ReactNode } from 'react';
 import type { GanttSnapshot, OrderAnalysis } from '../../gantt-data.ts';
+import { plantDateOf } from '../../timeline/time-scale.ts';
 import type { PlantJobPageQuery } from './plant-jobs.graphql.ts';
 
 type SavedOrder = NonNullable<
@@ -23,7 +29,11 @@ export function SavedLateFacts({
 }) {
   const facts = order.lateFacts;
   if (!facts?.delayS || !facts.deadlineAt || !facts.plannedEndAt) return null;
-  const at = (instant: string) => formatPlantDateTime(Date.parse(instant), zone);
+  const at = (instant: string) => {
+    const ms = Date.parse(instant);
+    const year = plantDateOf(ms, zone).slice(0, 4);
+    return `${formatPlantDate(ms, zone)} ${year} ${formatPlantTime(ms, zone)}`;
+  };
   const rule =
     facts.deadlineRule === 'explicit'
       ? 'Time on the order'
