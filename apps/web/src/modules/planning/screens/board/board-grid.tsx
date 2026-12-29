@@ -68,6 +68,7 @@ export interface BoardGridProps {
   readonly notAllowed?: NotAllowed;
   /** The selected order, by id, whose job orders carry aria-selected. */
   readonly selectedOrderId: string | undefined;
+  readonly orderFilter?: string;
   readonly onSelectOrder: (orderId: string) => void;
   /** Opens the Details of a job order, by id. */
   readonly onOpenDetails: (jobOrderId: string) => void;
@@ -234,6 +235,7 @@ export function BoardGrid({
   preview,
   notAllowed,
   selectedOrderId,
+  orderFilter,
   onSelectOrder,
   onOpenDetails,
   onBlockMenu,
@@ -606,6 +608,7 @@ export function BoardGrid({
           {selectedOrderId !== undefined && (
             <BoardLinks
               orderId={selectedOrderId}
+              orderFilter={orderFilter}
               lanes={lanes}
               heightRem={bodyRem}
               scale={scale}

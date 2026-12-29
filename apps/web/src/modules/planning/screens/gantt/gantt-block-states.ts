@@ -57,7 +57,10 @@ export function releaseText(
 }
 
 /** Whether the row starts before its release, which draws the link in the conflict style. */
-export function startsBeforeRelease(row: JobOrderRow, retoolOverlapsLeadTime: boolean): boolean {
+export function startsBeforeRelease(
+  row: Pick<JobOrderRow, 'analysis' | 'jobOrder'>,
+  retoolOverlapsLeadTime: boolean,
+): boolean {
   const release = row.analysis?.release;
   const placement = row.jobOrder.placement;
   if (release === undefined || placement === undefined) return false;

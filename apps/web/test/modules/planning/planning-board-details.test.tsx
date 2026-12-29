@@ -92,8 +92,9 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
       Array.from(board.querySelectorAll('svg [data-link]'), (g) => g.getAttribute('data-link'));
     expect(links()).toEqual([]);
     await user.click(block(board, '1001.20'));
-    expect(links()).toEqual(['jo-1001-10-jo-1001-20', 'split-jo-1001-20']);
+    expect(links().sort()).toEqual(['jo-1001-10-jo-1001-20', 'split-jo-1001-20']);
     expect(board.querySelectorAll('svg [data-lead]')).toHaveLength(1);
+    expect(board.querySelector('[data-link="jo-1001-10-jo-1001-20"] [data-lead]')).not.toBeNull();
     expect(Array.from(board.querySelectorAll('svg text'), (text) => text.textContent)).toEqual([
       '30 min',
     ]);

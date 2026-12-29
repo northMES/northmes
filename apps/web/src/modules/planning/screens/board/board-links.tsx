@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration } from '@northmes/contracts/format';
-import type { GanttSnapshot } from '../../gantt-data.ts';
+import type { GanttJobOrder, GanttOrder, GanttSnapshot } from '../../gantt-data.ts';
+import { matchesOrderFilter } from '../../gantt-search.ts';
 import { operationLinks } from '../../operation-links.ts';
-import type { TimeScale } from '../../timeline/time-scale.ts';
+import type { TimeRange, TimeScale } from '../../timeline/time-scale.ts';
 import { remPx } from '../../use-grid-size.ts';
 import { startsBeforeRelease } from '../gantt/gantt-block-states.ts';
 import { type GanttLink, GanttLinks } from '../gantt/gantt-links.tsx';
@@ -14,63 +15,107 @@ export interface LinkLane {
   readonly centerRem: number;
 }
 
+/** Skip split groups wholly on one side without constructing their Cartesian product. */
+function* intersectingPairs(
+  order: GanttOrder,
+  jobs: GanttJobOrder[],
+  snapshot: GanttSnapshot,
+  { fromMs, toMs }: TimeRange,
+) {
+  const side = (ms: number) => (ms < fromMs ? 'before' : ms >= toMs ? 'after' : 'inside');
+  const endSide = (job: GanttJobOrder) => side(job.placement?.endMs ?? 0);
+  for (const { predecessors, successors, operation } of operationLinks(order, jobs)) {
+    const byEnd = Map.groupBy(predecessors, endSide);
+    const byId = new Map(predecessors.map((job) => [job.id, job]));
+    for (const to of successors) {
+      if (!to.placement) continue;
+      const analysis = snapshot.analysis.jobOrders[to.id];
+      const release = analysis?.release;
+      const start = to.placement.setupStartMs;
+      const broken = startsBeforeRelease(
+        { jobOrder: to, analysis },
+        snapshot.settings.retoolOverlapsLeadTime,
+      );
+      for (const [position, rows] of byEnd) {
+        if (position !== 'inside' && position === side(start)) continue;
+        for (const from of rows) {
+          if (from.id !== release?.fromJobOrderId) yield { from, to, broken };
+        }
+      }
+      // Send-ahead can release the successor inside a block, well before its end.
+      if (
+        !release ||
+        Math.max(release.pointMs, release.atMs, start) < fromMs ||
+        Math.min(release.pointMs, release.atMs, start) >= toMs
+      )
+        continue;
+      const from = byId.get(release.fromJobOrderId);
+      if (from) yield { from, to, broken, release, leadTimeS: operation.leadTimeS };
+    }
+  }
+}
+
 /** IN3: use the drawn cells, including their minimum target widths and the open groups' offsets. */
 export function BoardLinks({
   orderId,
+  orderFilter,
   lanes,
   heightRem,
   scale,
   snapshot,
 }: {
   readonly orderId: string;
+  readonly orderFilter?: string | undefined;
   readonly lanes: ReadonlyMap<string, LinkLane>;
   readonly heightRem: number;
   readonly scale: TimeScale;
   readonly snapshot: GanttSnapshot;
 }) {
   const order = snapshot.productionOrders.find((each) => each.id === orderId);
-  if (!order) return null;
+  if (!order || !matchesOrderFilter(order.number, orderFilter)) return null;
   const rem = remPx();
   const links: GanttLink[] = [];
   const labels = new Map<string, { x: number; y: number; width: number; text: string }>();
-  const blocks = new Map<
-    string,
-    { lane: LinkLane; cell: Extract<BoardCellItem, { kind: 'block' }> }
-  >();
+  const blocks = new Map<string, BoardCellItem>();
   const machines = new Set(order.jobOrders.map((job) => job.equipment));
   for (const machine of machines) {
     const lane = machine && lanes.get(machine);
     if (!lane) continue;
     for (const cell of lane.cells) {
-      if (cell.kind === 'block' && cell.row.order.id === orderId)
-        blocks.set(cell.row.id, { lane, cell });
+      if (cell.kind === 'block' && cell.row.order.id === orderId) blocks.set(cell.row.id, cell);
     }
   }
-  const jobs = order.jobOrders.filter((job) => blocks.has(job.id));
-  const pairs = operationLinks(order, jobs).flatMap(({ predecessors, successors, operation }) =>
-    predecessors.flatMap((from) =>
-      successors.map((to) => ({ from, to, leadTimeS: operation.leadTimeS })),
-    ),
-  );
-  for (const { from, to, leadTimeS } of pairs) {
-    const start = blocks.get(from.id);
-    const end = blocks.get(to.id);
-    if (!start || !end || !from.placement || !to.placement) continue;
-    const { lane: source, cell: before } = start;
-    const { lane: target, cell: after } = end;
-    // Send-ahead can release the successor inside a block. Only the binding row has that point.
-    const release = after.row.analysis?.release;
-    const binding = release?.fromJobOrderId === from.id;
-    const point = binding ? release.pointMs : from.placement.endMs;
-    if (
-      point < scale.range.fromMs ||
-      point >= scale.range.toMs ||
-      to.placement.setupStartMs < scale.range.fromMs
-    )
-      continue;
-    const x1 = binding ? scale.x(point) : before.left + before.width;
-    const x2 = binding ? scale.x(release.atMs) : x1;
-    const x3 = after.left;
+  const { fromMs, toMs } = scale.range;
+  // Keep loaded placements beyond the buffer, but never invent an endpoint for a cluster,
+  // a filtered block or a machine hidden by a collapsed group.
+  const endpoints = new Map<string, { lane: LinkLane; start: number; end: number }>();
+  const jobs = order.jobOrders.filter((job) => {
+    const lane = job.equipment && lanes.get(job.equipment);
+    if (!lane || !job.placement) return false;
+    const { setupStartMs, endMs } = job.placement;
+    const block = blocks.get(job.id);
+    if (!block && endMs > fromMs && setupStartMs < toMs) return false;
+    endpoints.set(job.id, {
+      lane,
+      start: block && setupStartMs >= fromMs ? block.left : scale.x(setupStartMs),
+      end: block && endMs < toMs ? block.left + block.width : scale.x(endMs),
+    });
+    return true;
+  });
+  for (const { from, to, broken, release, leadTimeS } of intersectingPairs(
+    order,
+    jobs,
+    snapshot,
+    scale.range,
+  )) {
+    const before = endpoints.get(from.id);
+    const after = endpoints.get(to.id);
+    if (!before || !after) continue;
+    const source = before.lane;
+    const target = after.lane;
+    const x1 = release ? scale.x(release.pointMs) : before.end;
+    const x2 = release ? scale.x(release.atMs) : x1;
+    const x3 = after.start;
     const y1 = source.centerRem * rem;
     const y2 = target.centerRem * rem;
     links.push({
@@ -85,13 +130,13 @@ export function BoardLinks({
       y2,
       dashed: x2 > x1,
       selected: true,
-      broken: startsBeforeRelease(after.row, snapshot.settings.retoolOverlapsLeadTime),
+      broken,
     });
-    if (!binding || leadTimeS === 0) continue;
+    if (!leadTimeS) continue;
     const text = formatDuration(leadTimeS);
     const width = (text.length * 0.46 + 0.75) * rem;
     const left = Math.min(x2, x3 - 16) - width - 4;
-    const right = before.left + before.width + 6;
+    const right = before.end + 6;
     const clear = (lane: LinkLane, x: number) =>
       x >= 0 &&
       x + width <= scale.widthPx &&
