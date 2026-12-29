@@ -30,7 +30,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     .getByLabel('Article', { exact: true })
     .selectOption({ label: `${code}, Mounting plate` });
   await page.getByLabel('Quantity', { exact: true }).fill('120');
-  await page.getByLabel('Deadline date', { exact: true }).fill('2028-04-04');
+  const deadline = `${new Date().getUTCFullYear() + 1}-04-04`;
+  await page.getByLabel('Deadline date', { exact: true }).fill(deadline);
   await page.getByLabel('Order number', { exact: false }).fill('LIVE-42');
   await page.getByRole('button', { name: 'Create order' }).click();
   const row = page.getByRole('row').filter({ hasText: 'LIVE-42' });
@@ -48,7 +49,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
       .getByLabel('Article', { exact: true })
       .selectOption({ label: `${code}, Mounting plate` });
     await form.getByLabel('Quantity', { exact: true }).fill('1');
-    await form.getByLabel('Deadline date', { exact: true }).fill('2028-04-04');
+    await form.getByLabel('Deadline date', { exact: true }).fill(deadline);
     await form.getByLabel('Order number', { exact: false }).fill(`EARLY-${index}`);
     await form.getByRole('button', { name: 'Create order' }).click();
     await expect(form).toBeHidden();
