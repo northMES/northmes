@@ -121,6 +121,7 @@ export function releaseOf(
   order: PlanOrder,
   operationId: string,
   context: PlanContext,
+  equipment?: string,
 ): Release | undefined {
   const pair = predecessorOf(order, operationId);
   if (pair === undefined) return undefined;
@@ -131,11 +132,11 @@ export function releaseOf(
     context,
   );
   if (point === undefined) return undefined;
-  const later = rowsOfOperation(order, operation)[0];
+  const later = equipment ?? rowsOfOperation(order, operation)[0]?.equipment;
   const atMs = leadForward(
     operation.leadTimeS,
     point.pointMs,
-    availabilityOn(context, later?.equipment),
+    availabilityOn(context, later),
     context,
   );
   if (atMs === null) return undefined;

@@ -35,6 +35,28 @@ const thu = (hour: number, minute = 0, second = 0) => Date.UTC(2026, 10, 5, hour
 const fri = (hour: number, minute = 0, second = 0) => Date.UTC(2026, 10, 6, hour, minute, second);
 
 describe('cascade (plan 18, Cascade)', () => {
+  it('counts working lead time on the destination machine after a move', () => {
+    const order = orderOf('1003');
+    const moved = {
+      ...order,
+      operations: order.operations.map((op) => ({
+        ...op,
+        allowedEquipment: [...op.allowedEquipment, 'MILL2'],
+        leadTimeS: 3600,
+      })),
+    };
+    const result = cascade(
+      moved,
+      { jobOrderId: 'jo-1003-20', equipment: 'MILL2', setupStartMs: wed(10) },
+      {
+        ...withOrder(moved),
+        settings: { ...context.settings, leadTimeBasis: 'working' },
+        availability: { ...context.availability, MILL2: [{ fromMs: wed(14), toMs: wed(22) }] },
+      },
+    );
+    expect(result.moves[0]?.to.setupStartMs).toBe(wed(15));
+  });
+
   it('GT3 with cascade on, moving 1003.10 to Wed 09:00 moves 1003.20 to Wed 13:30, ending Thu 07:00, and the order is late by 57 600 s', () => {
     const result = cascade(
       orderOf('1003'),

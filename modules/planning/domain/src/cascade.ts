@@ -285,7 +285,7 @@ export function cascade(
   let setupStartMs = nextWorkingInstant(windows, move.setupStartMs) ?? move.setupStartMs;
   let reason: MoveReason = 'moved';
   let snappedTo: PlacedMove['snappedTo'];
-  const ownRelease = releaseOf(order, movedOperation.id, context);
+  const ownRelease = releaseOf(order, movedOperation.id, context, equipment);
   if (cascadeOn && ownRelease !== undefined) {
     // A drop before the release is a snap to it, also when the working-time snap of the calendar
     // lands on the release by itself: the reason tells the planner why the row did not go earlier.
