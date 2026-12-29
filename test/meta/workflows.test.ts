@@ -207,7 +207,9 @@ function holdsIdTokenWrite(permissions: Permissions | undefined): boolean {
 
 function installsDependencies({ run }: Step): boolean {
   // An option can take a separate argument, as in --filter web or -C apps/web.
-  return /\bpnpm\s+(?:-\S+\s+(?:(?!-)\S+\s+)?)*(?:install|i|add)\b/.test(run ?? '');
+  return /\bpnpm\s+(?:-\S+\s+(?:(?:"[^"]*"|'[^']*'|(?!-)\S+)\s+)?)*(?:install|i|add)\b/.test(
+    run ?? '',
+  );
 }
 
 // The events a workflow's `on` names, in any of its three forms.
@@ -445,6 +447,8 @@ describe('workflows', () => {
       'pnpm  install',
       'pnpm\t--filter web i',
       'pnpm -C apps/web --offline add x',
+      'pnpm -C "apps/my web" install',
+      "pnpm --filter 'my web' i",
     ]) {
       expect(installsDependencies({ run }), run).toBe(true);
     }
@@ -480,17 +484,23 @@ describe('workflows', () => {
   });
 
   function hasPermissions(permissions: unknown): boolean {
-    return permissions !== undefined && permissions !== null;
+    if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) return false;
+    return Object.entries(permissions).every(
+      ([scope, level]) => scope === 'contents' && level === 'read',
+    );
   }
 
-  it('ADR0050 distinguishes null permissions from an explicit empty map', () => {
-    expect(hasPermissions(null)).toBe(false);
+  it('ADR0050 accepts only empty or contents-read maps for top-level permissions', () => {
+    for (const invalid of [null, undefined, [], false, 'invalid', { contents: 'write' }]) {
+      expect(hasPermissions(invalid)).toBe(false);
+    }
     expect(hasPermissions({})).toBe(true);
+    expect(hasPermissions({ contents: 'read' })).toBe(true);
   });
 
   // Without top-level permissions a job gets the repository's default token permissions; with
   // them, a job that needs more raises its own.
-  it('every workflow sets top-level permissions', () => {
+  it('ADR0050 every workflow grants at most contents read at the top level', () => {
     const all = workflows();
 
     expect(all, 'workflows').not.toHaveLength(0);
@@ -780,7 +790,9 @@ describe('workflows', () => {
     expect(triggersOf(scorecard?.on)).toEqual(
       expect.arrayContaining(['schedule', 'push', 'branch_protection_rule']),
     );
-    expect((scorecard?.on as { push?: { branches?: string[] } }).push?.branches).toEqual(['main']);
+    expect(
+      (scorecard?.on as { push?: { branches?: string[] } } | undefined)?.push?.branches,
+    ).toEqual(['main']);
     expect(scorecard?.permissions).toEqual({ contents: 'read' });
     expect(raw.env, 'workflow env').toBeUndefined();
     expect(raw.defaults, 'workflow defaults').toBeUndefined();
