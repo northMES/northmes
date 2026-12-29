@@ -205,11 +205,13 @@ describe('ScopedDatabase', () => {
         ),
       ),
     ).catch((error: unknown) => error);
-    const afterwards = await runAs(principal, () =>
+    // Keep the committed write out of the two plants used by the visibility checks.
+    const writePlant = given.plant();
+    const afterwards = await runAs(principalAt(writePlant), () =>
       scopedDatabase().transaction((tx) =>
         tx
           .insertInto('scoped_database.work_note')
-          .values({ scope_id: plantA })
+          .values({ scope_id: writePlant })
           .returning('scope_id')
           .execute(),
       ),
@@ -217,6 +219,6 @@ describe('ScopedDatabase', () => {
 
     expect(scopes).toEqual([plantA]);
     expect(write).toMatchObject({ code: '25006' });
-    expect(afterwards).toEqual([{ scope_id: plantA }]);
+    expect(afterwards).toEqual([{ scope_id: writePlant }]);
   });
 });
