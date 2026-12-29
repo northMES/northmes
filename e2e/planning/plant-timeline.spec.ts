@@ -220,11 +220,15 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(savedJob.getByRole('cell', { name: 'planned', exact: true })).toHaveCount(2);
   await checkA11y('Saved placement opened from the board');
   await page.getByRole('link', { name: 'Back to Release orders' }).click();
-  await row.getByRole('button', { name: 'Edit deadline for order LIVE-42' }).click();
+  const editDeadline = row.getByRole('button', { name: 'Edit deadline for order LIVE-42' });
+  await editDeadline.click();
   await page.getByLabel('Deadline date', { exact: true }).fill('2020-01-01');
   await page.getByRole('button', { name: 'Save deadline' }).click();
   await expect(row).toContainText('2020-01-01');
+  await expect(editDeadline).toBeFocused();
+  await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'Plant job orders' }).click();
+  await expect(page).toHaveURL(/job-orders/);
   await lateOnly.click();
   await expect(page).toHaveURL(/late=1/);
   await expect(listedJob).toContainText('Late by');
