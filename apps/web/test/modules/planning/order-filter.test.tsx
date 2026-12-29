@@ -377,6 +377,7 @@ describe('the order filter on the planning board (ADR 0090)', () => {
     expect(
       await screen.findByRole('heading', { level: 2, name: 'No orders match 9999' }),
     ).toBeTruthy();
+    expect(screen.getByText('No order on this board has this text in its number.')).toBeTruthy();
     const clear = screen.getAllByRole('button', { name: 'Clear filter' }).at(-1) as HTMLElement;
     fireEvent.click(clear);
 

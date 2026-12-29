@@ -922,7 +922,7 @@ export function BoardScreen() {
     state = {
       status: 'empty',
       title: `No orders match ${query}`,
-      description: 'No open production order has this text in its number.',
+      description: 'No order on this board has this text in its number.',
       action: (
         <Button variant="outline" onClick={clearFilter}>
           Clear filter
