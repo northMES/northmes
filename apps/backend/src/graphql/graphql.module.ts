@@ -2,9 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Inject, type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
-import { ModuleRef } from '@nestjs/core';
+import { HttpAdapterHost, ModuleRef } from '@nestjs/core';
 import { AbstractGraphQLDriver, type GqlModuleOptions, GraphQLModule } from '@nestjs/graphql';
+import type { Express } from 'express';
 import type { GraphQLSchema } from 'graphql';
+import { type NodeMiddleware, ORIGIN_RULE } from '../http/web-origins.module.ts';
+import { bodyRefusal, graphqlLimits } from './limits.ts';
 import { GRAPHQL_PATH } from './server.ts';
 import { YogaDriver } from './yoga.driver.ts';
 
@@ -50,7 +53,21 @@ export function describeRootTypes(schema: GraphQLSchema): GraphQLSchema {
   ],
 })
 export class GraphqlModule implements NestModule {
-  constructor(@Inject(ModuleRef) private readonly moduleRef: ModuleRef) {}
+  constructor(
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
+    @Inject(HttpAdapterHost) host: HttpAdapterHost,
+    @Inject(ORIGIN_RULE) checkOrigin: NodeMiddleware,
+  ) {
+    // Nest installs the JSON parser before configure() runs. Check the length first.
+    host.httpAdapter?.getInstance<Express>().post(GRAPHQL_PATH, (request, response, next) => {
+      const refusal = bodyRefusal(request.headers['content-length'], graphqlLimits.maxBodyBytes);
+      if (!refusal) return next();
+      // Only this early response skips the normal origin middleware (ADR 0011).
+      checkOrigin(request, response, () => {
+        response.status(refusal.status).json({ errors: refusal.errors });
+      });
+    });
+  }
 
   configure(consumer: MiddlewareConsumer): void {
     consumer

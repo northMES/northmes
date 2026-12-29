@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { fileURLToPath } from 'node:url';
 import type { INestApplication } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { boot } from '../../src/boot/boot.ts';
-import { graphqlLimits } from '../../src/graphql/limits.ts';
 import { GRAPHQL_PATH } from '../../src/graphql/server.ts';
 import { alpha } from '../fixtures/graphql/alpha.ts';
 import { serverEnvKeys, useServerEnv } from '../fixtures/server-env.ts';
@@ -11,12 +11,16 @@ import { serverEnvKeys, useServerEnv } from '../fixtures/server-env.ts';
 // The body cap of #477 through the server's own HTTP stack, where Express parses JSON before Yoga
 // and Yoga reads every other content type itself.
 
-const env = useServerEnv();
+const env = {
+  ...useServerEnv(),
+  NORTHMES_CONFIG: fileURLToPath(new URL('../fixtures/graphql/web-origins.json', import.meta.url)),
+};
 
 let app: INestApplication | undefined;
 
 beforeEach(() => {
   for (const key of serverEnvKeys) vi.stubEnv(key, undefined);
+  vi.stubEnv('NORTHMES_CONFIG', undefined);
 });
 
 afterEach(async () => {
@@ -26,39 +30,92 @@ afterEach(async () => {
 });
 
 describe('the request limits on the HTTP server (B4)', () => {
-  it('B4 a body over the cap is refused before parsing, for each content type', async () => {
+  const query = '{ alphaThing(id: "t-1") { id } }';
+  const json = JSON.stringify({ query });
+
+  let url: string;
+
+  function post(contentType: string, body: string) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': contentType },
+      body,
+    });
+  }
+
+  beforeEach(async () => {
     const log = { info: vi.fn<(line: string) => void>(), error: vi.fn<(line: string) => void>() };
     app = await boot({ env, modules: [alpha], exit: vi.fn(), log });
     if (!app) throw new Error(`boot exited: ${log.error.mock.calls.join('\n')}`);
-    const url = `${await app.getUrl()}${GRAPHQL_PATH}`;
-    const padding = 'x'.repeat(graphqlLimits.maxBodyBytes);
-    const bodies: Record<string, string> = {
-      'application/json': JSON.stringify({
-        query: `{ alphaThing(id: "t-1") { id } } # ${padding}`,
-      }),
-      'application/graphql+json': JSON.stringify({
-        query: `{ alphaThing(id: "t-1") { id } } # ${padding}`,
-      }),
-      'application/graphql': `{ alphaThing(id: "t-1") { id } } # ${padding}`,
-    };
-
-    const statuses = Object.fromEntries(
-      await Promise.all(
-        Object.entries(bodies).map(async ([contentType, body]) => {
-          const response = await fetch(url, {
-            method: 'POST',
-            headers: { 'content-type': contentType },
-            body,
-          });
-          return [contentType, response.status] as const;
-        }),
-      ),
-    );
-
-    expect(statuses).toEqual({
-      'application/json': 413,
-      'application/graphql+json': 413,
-      'application/graphql': 413,
-    });
+    url = `${await app.getUrl()}${GRAPHQL_PATH}`;
   });
+
+  function withoutLength() {
+    return new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{'));
+        controller.close();
+      },
+    });
+  }
+
+  function malformed(body: string | ReadableStream, origin?: string) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(origin && { origin }) },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+  }
+
+  it('B4 refuses malformed JSON without Content-Length before parsing', async () => {
+    expect((await malformed(withoutLength())).status).toBe(411);
+  });
+
+  for (const [status, body, message] of [
+    [411, withoutLength, 'The request body needs a Content-Length.'],
+    [413, () => '{'.padEnd(100_001), 'The request body is over the limit of 100000 bytes.'],
+  ] as const) {
+    it(`B4 lets a configured web origin read the ${status} refusal without credentials`, async () => {
+      const origin = 'https://web.example.com';
+      const response = await malformed(body(), origin);
+      expect(response.status).toBe(status);
+      expect(response.headers.get('access-control-allow-origin')).toBe(origin);
+      expect(response.headers.get('access-control-allow-credentials')).toBeNull();
+      expect(await response.json()).toEqual({ errors: [{ message }] });
+    });
+
+    it(`B4 refuses an unlisted origin before returning ${status}`, async () => {
+      const response = await malformed(body(), 'https://other.example.com');
+      expect(response.status).toBe(403);
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      expect(await response.json()).toMatchObject({
+        errorCode: 'core.origin_forbidden',
+        correlationId: expect.any(String),
+      });
+    });
+  }
+
+  // Plan 05 specifies 100 kB. The query, JSON envelope and padding are all ASCII.
+  for (const [contentType, body] of [
+    ['application/json', json],
+    ['application/graphql+json', json],
+    ['application/graphql', query],
+  ] as const) {
+    it(`B4 executes a 100000-byte ${contentType} query`, async () => {
+      const response = await post(contentType, body.padEnd(100_000));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ data: { alphaThing: { id: 't-1' } } });
+    });
+
+    it(`B4 refuses a 100001-byte ${contentType} request`, async () => {
+      const response = await post(contentType, body.padEnd(100_001));
+      expect(response.status).toBe(413);
+    });
+
+    it(`B4 refuses 100001 bytes of malformed ${contentType} before parsing`, async () => {
+      const response = await post(contentType, '{'.padEnd(100_001));
+      expect(response.status).toBe(413);
+    });
+  }
 });
