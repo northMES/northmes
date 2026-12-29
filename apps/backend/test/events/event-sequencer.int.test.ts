@@ -12,15 +12,17 @@ const db = useTestDatabase();
 it('E05-S09 without consumers only the committed nonempty batch notifies once with its highest position', async () => {
   const plant = given.plant();
   const principal = { type: 'system', id: 'e05-s09-events' } as const;
-  await db.command({ principal, scopes: [plant], reason: 'E05-S09 batch' }, (tx) =>
-    tx.query(
-      `insert into core.event (id, event, entity_type, entity_id, entity_version, scope_id, data, context)
+  const insert = (count: number) =>
+    db.command({ principal, scopes: [plant], reason: 'E05-S09 batch' }, (tx) =>
+      tx.query(
+        `insert into core.event (id, event, entity_type, entity_id, entity_version, scope_id, data, context)
        select uuidv7(), 'test.thing.changed', 'test.thing', uuidv7(), 1, $1, '{}', '{}'
-       from generate_series(1, 10)`,
-      [plant],
-    ),
-  );
+        from generate_series(1, $2::integer)`,
+        [plant, count],
+      ),
+    );
 
+  await insert(10);
   const pool = new Pool({ connectionString: db.appUrl });
   const errors: Error[] = [];
   pool.on('error', (error) => errors.push(error));
@@ -41,6 +43,8 @@ it('E05-S09 without consumers only the committed nonempty batch notifies once wi
       const { app } = await createTestApp({ modules: ['core'], hostFactory, database: db });
       try {
         await expect.poll(() => payloads, { timeout: 5000 }).toEqual(['rolled back', '10']);
+        await insert(2);
+        await expect.poll(() => payloads, { timeout: 5000 }).toEqual(['rolled back', '10', '12']);
       } finally {
         await app.close();
       }
@@ -48,7 +52,7 @@ it('E05-S09 without consumers only the committed nonempty batch notifies once wi
       // A later notification marks the end of delivery, including any from the empty batch.
       await listener.query("notify northmes_events, 'done'");
       await expect.poll(() => payloads.at(-1)).toBe('done');
-      expect(payloads).toEqual(['rolled back', '10', 'done']);
+      expect(payloads).toEqual(['rolled back', '10', '12', 'done']);
     });
     expect(errors).toEqual([]);
   } finally {
