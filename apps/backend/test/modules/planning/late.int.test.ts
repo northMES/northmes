@@ -159,7 +159,7 @@ describe('E07-S09 committed order facts', () => {
       }
     }`;
     const read = (late: boolean) => client.send(query, { late, machine });
-    const { result, statements } = await statementsDuring(app.app, () => read(true));
+    const { result, byClient } = await statementsDuring(app.app, () => read(true));
     expect(result).toMatchObject({
       data: {
         planningJobOrders: {
@@ -168,11 +168,14 @@ describe('E07-S09 committed order facts', () => {
         },
       },
     });
-    expect(statements.some((s) => /repeatable read/i.test(s))).toBe(true);
-    const snapshot = statements.slice(statements.findIndex((s) => /repeatable read/i.test(s)));
+    const connection = byClient.find((queries) => queries.some((s) => /repeatable read/i.test(s)));
+    if (!connection) throw new Error('No repeatable read transaction for the page');
+    const snapshot = connection.slice(connection.findIndex((s) => /repeatable read/i.test(s)));
+    const end = snapshot.findIndex((s) => /^(commit|rollback)/i.test(s));
+    expect(snapshot[end]).toMatch(/^commit/i);
     const facts = snapshot.findIndex((s) => s.includes('fixedJobOrderIds'));
     expect(facts).toBeGreaterThan(0);
-    expect(facts).toBeLessThan(snapshot.findIndex((s) => /^commit/i.test(s)));
+    expect(facts).toBeLessThan(end);
     expect(await read(false)).toMatchObject({ data: { planningJobOrders: { totalCount: 0 } } });
     await db.command(context, async (tx) => {
       await tx.query(
