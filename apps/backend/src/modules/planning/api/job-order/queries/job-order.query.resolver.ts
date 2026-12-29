@@ -56,14 +56,36 @@ export class JobOrderQueryResolver {
 
   @Query(() => jobOrderList.Connection, {
     description:
-      'Jobs of one production order at the request plant. Needs planning.productionOrder:read.',
+      'Open jobs at the request plant by start, or all jobs of one order by sequence. Needs planning.productionOrder:read.',
   })
   planningJobOrders(
-    @Args('productionOrderId', { type: () => ID, description: 'Production order to inspect.' })
-    id: string,
+    @Args('productionOrderId', {
+      type: () => ID,
+      nullable: true,
+      description: 'Production order to inspect.',
+    })
+    productionOrderId: string | null,
+    @Args('equipmentId', {
+      type: () => ID,
+      nullable: true,
+      description: 'Machine ID or none for unplaced. Needs core.equipment:read.',
+    })
+    equipmentId: string | null,
+    @Args('articleId', {
+      type: () => ID,
+      nullable: true,
+      description: 'Article ID. Needs core.article:read.',
+    })
+    articleId: string | null,
+    @Args('status', {
+      type: () => String,
+      nullable: true,
+      description: 'Only jobs with this status, including finished or cancelled.',
+    })
+    status: string | null,
     @Args({ type: () => jobOrderList.Args }) args: JobOrderArgs,
   ) {
-    return this.jobs.list({ orderId: id }, args);
+    return this.jobs.list({ productionOrderId, equipmentId, articleId, status }, args);
   }
 
   @Query(() => jobOrderList.Connection, {

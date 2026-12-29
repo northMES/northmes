@@ -9,8 +9,10 @@ export const jobOrderList = defineList({
   sortFields: {
     SEQUENCE: { column: 'sequence', type: 'integer' },
     NAME: { column: 'name', type: 'text' },
+    START: { column: 'start_key', type: 'timestamptz' },
+    NUMBER: { column: 'display_number', type: 'text' },
   },
   defaultOrderBy: [{ field: 'SEQUENCE' }],
-  search: ['display_number', 'name'],
+  search: ['display_number', 'name', 'order_number'],
 });
 export type JobOrderArgs = Parameters<typeof jobOrderList.page>[2];

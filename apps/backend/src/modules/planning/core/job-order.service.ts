@@ -3,7 +3,7 @@
 import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
-import { sql, type Transaction } from 'kysely';
+import { type InferResult, sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { assignmentsForPlanning, readIn, requestScope } from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
@@ -16,6 +16,12 @@ const maxChunkMs = 93 * 86_400_000;
 const maxJobs = 5000;
 const jobLimit = z.number().int().min(1).max(maxJobs);
 const ganttMaxOrders = 1250;
+const jobFilters = z.object({
+  productionOrderId: z.uuid().nullish(),
+  equipmentId: z.union([z.uuid(), z.literal('none')]).nullish(),
+  articleId: z.uuid().nullish(),
+  status: z.enum(['planned', 'active', 'paused', 'finished', 'cancelled']).nullish(),
+});
 const chunkInput = z.object({
   first: jobLimit,
   from: z.date(),
@@ -283,21 +289,57 @@ export class JobOrderService {
     );
   }
 
-  list(filter: { orderId: string } | 'unplaced', args: JobOrderArgs) {
+  list(
+    filter: (Omit<z.input<typeof jobFilters>, 'status'> & { status: string | null }) | 'unplaced',
+    args: JobOrderArgs,
+  ) {
     const { plantId } = requestScope('planning.productionOrder:read');
-    if (!plantId || (filter !== 'unplaced' && !z.uuid().safeParse(filter.orderId).success))
-      throw new BadRequestException('Choose a plant and a valid production order.');
-    return jobOrderList.page(
-      this.db,
-      (tx) => {
-        const jobs = jobsAt(tx, plantId);
-        return filter === 'unplaced'
-          ? jobs
-              .where('equipment_id', 'is', null)
-              .where('status', 'not in', ['finished', 'cancelled'])
-          : jobs.where('production_order_id', '=', filter.orderId);
-      },
-      args,
-    );
+    const parsed = jobFilters.safeParse(filter === 'unplaced' ? { equipmentId: 'none' } : filter);
+    if (!plantId || !parsed.success)
+      throw new BadRequestException('Choose a plant and valid job order filters.');
+    const { productionOrderId, equipmentId, articleId, status } = parsed.data;
+    if (articleId) requestScope('core.article:read');
+    if (equipmentId && filter !== 'unplaced') requestScope('core.equipment:read');
+    const orderBy: JobOrderArgs['orderBy'] = args.orderBy?.length
+      ? args.orderBy
+      : productionOrderId || filter === 'unplaced'
+        ? [{ field: 'SEQUENCE' }]
+        : [{ field: 'START' }];
+    const start = orderBy.find(({ field }) => field === 'START');
+    // The list kit needs a non-null cursor key, even when crossing into unplaced jobs.
+    const missing = start?.direction === 'DESC' ? '-infinity' : 'infinity';
+    const filtered = (tx: Transaction<PlanningDatabase>) => {
+      let jobs = jobsAt(tx, plantId).select([
+        'display_number',
+        sql<Date>`coalesce(setup_start_at, ${missing}::timestamptz)`.as('start_key'),
+        sql<string>`(select number from planning.production_order po where po.id=production_order_id and po.scope_id=${plantId})`.as(
+          'order_number',
+        ),
+      ]);
+      if (productionOrderId) jobs = jobs.where('production_order_id', '=', productionOrderId);
+      if (status) jobs = jobs.where('status', '=', status);
+      else if (!productionOrderId) jobs = jobs.where('status', 'not in', ['finished', 'cancelled']);
+      if (equipmentId === 'none') jobs = jobs.where('equipment_id', 'is', null);
+      else if (equipmentId) jobs = jobs.where('equipment_id', '=', equipmentId);
+      if (articleId)
+        jobs = jobs.where(
+          'production_order_id',
+          'in',
+          tx
+            .selectFrom('planning.production_order')
+            .select('id')
+            .where('scope_id', '=', plantId)
+            .where('article_id', '=', articleId),
+        );
+      return jobs;
+    };
+    type Derived = { jobs: InferResult<ReturnType<typeof filtered>>[number] };
+    const db: ScopedDatabase<PlanningDatabase & Derived> = {
+      transaction: (fn) => this.db.transaction((tx) => fn(tx.$extendTables<Derived>())),
+    };
+    return jobOrderList.page(db, (tx) => tx.selectFrom(filtered(tx).as('jobs')).selectAll(), {
+      ...args,
+      orderBy: start && orderBy.length === 1 ? [...orderBy, { field: 'NUMBER' }] : orderBy,
+    });
   }
 }
