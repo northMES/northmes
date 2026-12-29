@@ -3,7 +3,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { boot } from '../../src/boot/boot.ts';
-import { graphqlLimits } from '../../src/graphql/limits.ts';
 import { GRAPHQL_PATH } from '../../src/graphql/server.ts';
 import { alpha } from '../fixtures/graphql/alpha.ts';
 import { serverEnvKeys, useServerEnv } from '../fixtures/server-env.ts';
@@ -26,39 +25,46 @@ afterEach(async () => {
 });
 
 describe('the request limits on the HTTP server (B4)', () => {
-  it('B4 a body over the cap is refused before parsing, for each content type', async () => {
+  const query = '{ alphaThing(id: "t-1") { id } }';
+  const json = JSON.stringify({ query });
+
+  let url: string;
+
+  function post(contentType: string, body: string) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': contentType },
+      body,
+    });
+  }
+
+  beforeEach(async () => {
     const log = { info: vi.fn<(line: string) => void>(), error: vi.fn<(line: string) => void>() };
     app = await boot({ env, modules: [alpha], exit: vi.fn(), log });
     if (!app) throw new Error(`boot exited: ${log.error.mock.calls.join('\n')}`);
-    const url = `${await app.getUrl()}${GRAPHQL_PATH}`;
-    const padding = 'x'.repeat(graphqlLimits.maxBodyBytes);
-    const bodies: Record<string, string> = {
-      'application/json': JSON.stringify({
-        query: `{ alphaThing(id: "t-1") { id } } # ${padding}`,
-      }),
-      'application/graphql+json': JSON.stringify({
-        query: `{ alphaThing(id: "t-1") { id } } # ${padding}`,
-      }),
-      'application/graphql': `{ alphaThing(id: "t-1") { id } } # ${padding}`,
-    };
-
-    const statuses = Object.fromEntries(
-      await Promise.all(
-        Object.entries(bodies).map(async ([contentType, body]) => {
-          const response = await fetch(url, {
-            method: 'POST',
-            headers: { 'content-type': contentType },
-            body,
-          });
-          return [contentType, response.status] as const;
-        }),
-      ),
-    );
-
-    expect(statuses).toEqual({
-      'application/json': 413,
-      'application/graphql+json': 413,
-      'application/graphql': 413,
-    });
+    url = `${await app.getUrl()}${GRAPHQL_PATH}`;
   });
+
+  // Plan 05 specifies 100 kB. The query, JSON envelope and padding are all ASCII.
+  for (const [contentType, body] of [
+    ['application/json', json],
+    ['application/graphql+json', json],
+    ['application/graphql', query],
+  ] as const) {
+    it(`B4 executes a 100000-byte ${contentType} query`, async () => {
+      const response = await post(contentType, body.padEnd(100_000));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ data: { alphaThing: { id: 't-1' } } });
+    });
+
+    it(`B4 refuses a 100001-byte ${contentType} request`, async () => {
+      const response = await post(contentType, body.padEnd(100_001));
+      expect(response.status).toBe(413);
+    });
+
+    it(`B4 refuses 100001 bytes of malformed ${contentType} before parsing`, async () => {
+      const response = await post(contentType, '{'.padEnd(100_001));
+      expect(response.status).toBe(413);
+    });
+  }
 });
