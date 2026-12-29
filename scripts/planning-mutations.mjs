@@ -127,7 +127,9 @@ function pilot(root) {
       console.log(JSON.stringify({ name, ...result, ms: Date.now() - start }));
       if (result.outcome === 'error') process.exitCode = 1;
     } catch (error) {
-      console.error(name, 'error', error.message);
+      console.error(
+        JSON.stringify({ name, outcome: 'error', ms: Date.now() - start, message: error.message }),
+      );
       process.exitCode = 1;
     } finally {
       writeFileSync(file, source);
