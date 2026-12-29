@@ -188,7 +188,7 @@ describe('workload (plan 18, Workload)', () => {
     });
   });
 
-  it('overtime added inside a committed span never inflates the load: the run is capped at its planned seconds', () => {
+  it('GT5 overtime inside a committed span increases free capacity without inflating the load', () => {
     // The 11:00 to 11:30 break of Wed 4 Nov becomes plant-wide overtime after 1003.10 was placed
     // across it: the span now holds 16 200 working seconds, the row still loads its 14 400.
     const overtime = {
@@ -211,6 +211,7 @@ describe('workload (plan 18, Workload)', () => {
     expect(bucket).toMatchObject({
       availableS: 31_500,
       loadedS: 21_600,
+      freeS: 9900,
       runS: 21_600,
       overloadS: 0,
       items: [
@@ -245,37 +246,42 @@ describe('workload (plan 18, Workload)', () => {
     });
   });
 
-  it('a row placed wholly in closed time counts its planned seconds as closed in the bucket of its start', () => {
-    const order = orderOf('1006');
-    const weekend: PlanOrder = {
-      ...order,
-      jobOrders: order.jobOrders.map((row) => ({
-        ...row,
-        placement: {
-          setupStartMs: Date.UTC(2026, 10, 7, 9),
-          runStartMs: Date.UTC(2026, 10, 7, 9),
-          endMs: Date.UTC(2026, 10, 7, 12),
-        },
-      })),
-    };
-    const buckets = productionDayBuckets({
-      timeZone,
-      productionDayStart: '06:00',
-      fromMs: Date.UTC(2026, 10, 6, 5),
-      toMs: Date.UTC(2026, 10, 8, 5),
-    });
-    const saturday = workload(withOrder(weekend), buckets).find(
-      (each) => each.equipment === 'MILL1' && each.label === '2026-11-07',
-    );
+  it.each([5, 9])(
+    'GT5 a job wholly in closed time starting at %i:00 UTC counts only against Saturday',
+    (hour) => {
+      const order = orderOf('1006');
+      const weekend: PlanOrder = {
+        ...order,
+        jobOrders: order.jobOrders.map((row) => ({
+          ...row,
+          placement: {
+            setupStartMs: Date.UTC(2026, 10, 7, hour),
+            runStartMs: Date.UTC(2026, 10, 7, hour),
+            endMs: Date.UTC(2026, 10, 7, hour + 3),
+          },
+        })),
+      };
+      const buckets = productionDayBuckets({
+        timeZone,
+        productionDayStart: '06:00',
+        fromMs: Date.UTC(2026, 10, 6, 5),
+        toMs: Date.UTC(2026, 10, 8, 5),
+      });
+      const mill = workload(withOrder(weekend), buckets).filter(
+        (each) => each.equipment === 'MILL1',
+      );
+      expect(mill.find((each) => each.label === '2026-11-06')).toMatchObject({ overloadS: 0 });
+      const saturday = mill.find((each) => each.label === '2026-11-07');
 
-    expect(saturday).toMatchObject({
-      availableS: 0,
-      loadedS: 0,
-      overloadS: 10_800,
-      utilizationPermille: null,
-      items: [],
-    });
-  });
+      expect(saturday).toMatchObject({
+        availableS: 0,
+        loadedS: 0,
+        overloadS: 10_800,
+        utilizationPermille: null,
+        items: [],
+      });
+    },
+  );
 
   it('buckets by shift and by ISO week sum to the same totals as buckets by production day', () => {
     const byDay = workload(

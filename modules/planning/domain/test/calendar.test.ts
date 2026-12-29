@@ -44,6 +44,13 @@ it('E07-S08 TC10 changes the latest start only for date-only deadlines', () => {
   expect(deadlineMs({ ...order, deadlineTime: '15:00' }, settings, a1Input.timeZone)).toBe(
     shiftEnd,
   );
+  expect(
+    deadlineMs(
+      { ...order, deadlineTime: '00:00' },
+      { ...settings, deadlineRule: 'endOfShift' },
+      a1Input.timeZone,
+    ),
+  ).toBe(Date.UTC(2026, 10, 12, 23));
 });
 
 /** Week 45 of 2026 in plant time, Mon 2 Nov 00:00 to Mon 9 Nov 00:00. */
