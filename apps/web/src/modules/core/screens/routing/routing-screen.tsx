@@ -454,13 +454,13 @@ export function RoutingScreen() {
             {`Active routing, ERP routing version ${routing.erpVersion}, imported ${formatPlantDateTime(routing.importedAtMs, snapshot.plant.timeZone)}. One active routing per article.`}
           </p>
           <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex min-h-(--nm-target-min) items-center gap-1.5">
               <SourceTag kind="erp" /> set by the import, read-only
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex min-h-(--nm-target-min) items-center gap-1.5">
               <SourceTag kind="northmes" /> a planner's value
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex min-h-(--nm-target-min) items-center gap-1.5">
               <SourceTag kind="kept" /> the import leaves the operation unchanged
             </span>
             {snapshot.fixture !== undefined && <span>Showing fixture {snapshot.fixture}.</span>}
