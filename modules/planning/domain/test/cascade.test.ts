@@ -35,6 +35,30 @@ const thu = (hour: number, minute = 0, second = 0) => Date.UTC(2026, 10, 5, hour
 const fri = (hour: number, minute = 0, second = 0) => Date.UTC(2026, 10, 6, hour, minute, second);
 
 describe('cascade (plan 18, Cascade)', () => {
+  it('#1108 keeps a manual placement and reports lead beyond the calendar with Cascade off', () => {
+    const source = withRow(orderOf('1003'), '1003.10', {
+      setupStartMs: wed(8),
+      runStartMs: wed(8),
+      endMs: wed(12, 30),
+    });
+    const order = {
+      ...source,
+      operations: source.operations.map((op) => ({ ...op, leadTimeS: 3600 })),
+    };
+    const result = cascade(
+      order,
+      { jobOrderId: 'jo-1003-20', setupStartMs: wed(6) },
+      {
+        ...withOrder(order),
+        settings: { ...context.settings, leadTimeBasis: 'working' },
+        availability: { ...context.availability, MILL1: [{ fromMs: wed(5), toMs: wed(13) }] },
+      },
+      { cascade: false },
+    );
+    expect(result.moves[0]?.to.setupStartMs).toBe(wed(6));
+    expect(result.stop).toBeUndefined();
+    expect(result.conflicts).toContainEqual({ kind: 'LEAD_TIME', rows: ['1003.10', '1003.20'] });
+  });
   it('stops at the successor when its working lead time exceeds the loaded calendar', () => {
     const order = orderOf('1003');
     const longerLead = {

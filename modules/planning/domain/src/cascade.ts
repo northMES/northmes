@@ -220,18 +220,18 @@ export function placeUnderRelease(
 function ruleConflict(
   order: PlanOrder,
   row: PlanJobOrder,
-  release: Release,
+  release: NonNullable<ReturnType<typeof releaseForPlacement>>,
   context: PlanContext,
 ): Conflict | undefined {
   const span = row.placement;
   if (span === undefined) return undefined;
   const pair = predecessorOf(order, row.operationId);
-  if (!satisfiesRelease(span, release, context)) {
+  if (release.atMs === null || !satisfiesRelease(span, release, context)) {
     const sendAhead = (pair?.predecessor.sendAheadQuantity ?? 0) > 0;
     return {
       kind: sendAhead ? 'SEND_AHEAD' : 'LEAD_TIME',
       rows: [release.fromRow, row.displayNumber],
-      clearsAtMs: release.atMs,
+      ...(release.atMs !== null && { clearsAtMs: release.atMs }),
     };
   }
   const minEndMs = lastPieceMinEnd(order, row, context);
@@ -290,7 +290,7 @@ export function cascade(
   let reason: MoveReason = 'moved';
   let snappedTo: PlacedMove['snappedTo'];
   const ownRelease = releaseForPlacement(order, movedOperation.id, context, equipment);
-  if (ownRelease === null) {
+  if (cascadeOn && ownRelease?.atMs === null) {
     return {
       moves: [],
       conflicts: [],
@@ -298,7 +298,7 @@ export function cascade(
       order,
     };
   }
-  if (cascadeOn && ownRelease !== undefined) {
+  if (cascadeOn && ownRelease !== undefined && ownRelease.atMs !== null) {
     // A drop before the release is a snap to it, also when the working-time snap of the calendar
     // lands on the release by itself: the reason tells the planner why the row did not go earlier.
     const underRelease = startUnderRelease(moved, ownRelease, windows, context);
@@ -361,14 +361,14 @@ export function cascade(
       if (row.placement === undefined) continue;
       const release = releaseForPlacement(working, operation.id, ctx, row.equipment);
       if (release === undefined) break successors;
-      if (release === null) {
+      if (cascadeOn && release.atMs === null) {
         stop = { row: row.displayNumber, jobOrderId: row.id, reason: 'horizon' };
         break;
       }
       const current = working.jobOrders.find((each) => each.id === row.id) ?? row;
       const broken = ruleConflict(working, current, release, ctx);
       if (broken === undefined) continue;
-      if (!cascadeOn) {
+      if (!cascadeOn || release.atMs === null) {
         conflicts.push(broken);
         continue;
       }

@@ -122,16 +122,17 @@ export function releaseOf(
   operationId: string,
   context: PlanContext,
 ): Release | undefined {
-  return releaseForPlacement(order, operationId, context) ?? undefined;
+  const release = releaseForPlacement(order, operationId, context);
+  return release?.atMs === null ? undefined : release;
 }
 
-/** Undefined without a predecessor release point, null when the working lead exceeds the horizon. */
+/** Keep the predecessor for conflict reporting when working lead exceeds the horizon. */
 export function releaseForPlacement(
   order: PlanOrder,
   operationId: string,
   context: PlanContext,
   equipment?: string,
-): Release | undefined | null {
+): Release | { readonly fromRow: string; readonly atMs: null } | undefined {
   const pair = predecessorOf(order, operationId);
   if (pair === undefined) return undefined;
   const { operation, predecessor } = pair;
@@ -148,7 +149,7 @@ export function releaseForPlacement(
     availabilityOn(context, later),
     context,
   );
-  if (atMs === null) return null;
+  if (atMs === null) return { fromRow: point.row.displayNumber, atMs: null };
   return {
     fromRow: point.row.displayNumber,
     fromJobOrderId: point.row.id,
