@@ -7,6 +7,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { readIn, requestScope } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { lateFactsForOrders } from './late-facts.ts';
 
 /** Where a production order stands. */
 export type ProductionOrderStatus = 'planned' | 'released';
@@ -54,6 +55,41 @@ export const recordColumns = [
 @Injectable()
 export class ProductionOrderService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
+
+  async lateFacts(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const { plantId, companyId } = scope;
+    if (!plantId || !ids.length) return ids.map(() => null);
+    return readIn(scope, () =>
+      this.db.transaction((tx) => lateFactsForOrders(tx, { plantId, companyId }, ids)),
+    );
+  }
+
+  async confirmedConflictKinds(ids: readonly string[]) {
+    const scope = requestScope('planning.productionOrder:read');
+    const { plantId } = scope;
+    if (!plantId || !ids.length) return ids.map(() => []);
+    const { rows } = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        sql<{ id: string; kind: string }>`
+      select distinct op.production_order_id as id, conflict->>'kind' as kind
+      from planning.production_order_operation op
+      join planning.job_order j on j.production_order_operation_id=op.id
+      join lateral (
+        select conflicts from planning.schedule_commit
+        where scope_id=${plantId} and job_order_ids @> array[j.id]
+        order by revision desc limit 1
+      ) saved on true
+      cross join lateral jsonb_array_elements(saved.conflicts) conflict
+      where op.scope_id=${plantId} and op.production_order_id=any(${ids}::uuid[])
+        and j.status<>'cancelled' and j.equipment_id is not null
+        and conflict->>'jobOrderId'=j.id::text
+      order by id,kind`.execute(tx),
+      ),
+    );
+    const byOrder = Map.groupBy(rows, (row) => row.id);
+    return ids.map((id) => byOrder.get(id)?.map((row) => row.kind) ?? []);
+  }
 
   async byIds(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');

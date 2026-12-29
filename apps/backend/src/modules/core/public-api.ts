@@ -26,6 +26,7 @@ export {
   CalendarService,
   type CalendarVersionRecord,
   calendarForPlanning,
+  deadlineClock,
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
 export { assignmentsForPlanning, routingForRelease } from './core/routing-record.ts';

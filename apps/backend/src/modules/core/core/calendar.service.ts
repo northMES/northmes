@@ -137,6 +137,24 @@ export async function readCalendars(
   return [...calendars.values()];
 }
 
+/** A deadline uses the plant clock even if no machine has a calendar yet. */
+export async function deadlineClock<DB>(
+  transaction: Transaction<DB>,
+  plantId: string,
+  needShifts: boolean,
+) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  const plant = await tx
+    .selectFrom('core.plant')
+    .select(['time_zone', sql<Date>`core.clock_now()`.as('asOf')])
+    .where('id', '=', plantId)
+    .executeTakeFirstOrThrow();
+  const calendar = needShifts
+    ? (await readCalendars(tx, undefined, { scope_id: plantId, calendar_id: null }))[0]
+    : undefined;
+  return { timeZone: plant.time_zone, asOf: plant.asOf, calendar };
+}
+
 /** A machine without its own pattern inherits its plant's default calendar. */
 export async function calendarForPlanning<DB>(
   transaction: Transaction<DB>,

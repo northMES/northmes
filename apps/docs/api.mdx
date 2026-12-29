@@ -76,6 +76,10 @@ Select an order number in **Release orders** to see its saved deadline and relea
 
 Read `routingSnapshotStatus` on the order. `pending` means it has not been released. `recorded` means it has its own operations. `missing` means the order was released without a saved routing. Check the original production records before scheduling that order. Today's routing cannot establish which steps or rates applied at release.
 
+**Saved plan** compares the last saved job end with the order deadline. Private moves have no effect until you save. A deadline with a time uses that plant time, including midnight. For a date alone, the plant rule uses the start of the day or the end of the last shift that starts that day. An overnight shift can end the next day.
+
+Read `lateFacts` on the order for the resolved deadline, planned end and comparison time (`asOf`). Positive `slackS` means time remains. Negative slack gives the delay in `delayS` as a positive number. If the deadline cannot be resolved or any non-cancelled job lacks a saved end, the screen shows **Unknown** and `late`, `delayS` and `slackS` are null. `confirmedConflictKinds` describes the conflicts confirmed at the last save of each placed job. It does not predict current conflicts.
+
 `planningJobOrders(productionOrderId: ID!)` pages through the order's jobs in operation sequence. It needs `planning.productionOrder:read`. The source ID, version and base cycle time come from the release copy. A null `equipmentId` means the job has no machine yet.
 
 On a job or Gantt summary, `operation` gives the quantities and ratios copied at release. `frozenRates`, `plannedSetupS` and `plannedRunS` describe the saved placement and are null before placement. Later routing edits do not change these values.

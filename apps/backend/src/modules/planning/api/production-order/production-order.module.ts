@@ -3,6 +3,7 @@
 import { Module } from '@nestjs/common';
 import { ArticleServiceModule } from '../../../core/public-api.ts';
 import { ProductionOrderServiceModule } from '../../core/production-order-service.module.ts';
+import { OrderLateFactsFieldResolver } from './fields/order-late-facts.field.resolver.ts';
 import { ProductionOrderFieldResolver } from './fields/production-order.field.resolver.ts';
 import { CreateProductionOrder } from './mutations/create-production-order.mutation.ts';
 import { ReleaseProductionOrder } from './mutations/release-production-order.mutation.ts';
@@ -18,6 +19,7 @@ import { ProductionOrderQueryResolver } from './queries/production-order.query.r
   providers: [
     ProductionOrderQueryResolver,
     ProductionOrderFieldResolver,
+    OrderLateFactsFieldResolver,
     CreateProductionOrder,
     ReleaseProductionOrder,
     SetProductionOrderDeadline,
