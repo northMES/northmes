@@ -14,19 +14,19 @@ const tc1 = {
 };
 
 describe('planned duration (ADR 0027, plan 07 TC1 to TC12)', () => {
-  it('ADR0027 seven pieces at two pieces per minute take three and a half minutes', () => {
+  it('E03-S02 seven pieces at seven per minute take exactly one minute despite rounded cycle seconds', () => {
     expect(
       runSecondsFor(7, {
         ...tc1,
         piecesPerCycle: 1,
         planningFactor: 1,
-        cycleSeconds: 30,
-        cycleTimeEntry: { unit: 'PIECES_PER_MINUTE', value: 2 },
+        cycleSeconds: 8.571429,
+        cycleTimeEntry: { unit: 'PIECES_PER_MINUTE', value: 7 },
       }),
-    ).toBe(210);
+    ).toBe(60);
   });
-  it('ADR0027 fixed setup is added once even when the planning factor is below one', () => {
-    expect(plannedSeconds(3, { ...tc1, retoolSeconds: 1200, fixedSeconds: 600 })).toBe(1860);
+  it('E03-S02 two cycles at a planning factor of 0.75 include fixed setup once', () => {
+    expect(plannedSeconds(6, { ...tc1, retoolSeconds: 1200, fixedSeconds: 600 })).toBe(1920);
   });
   it('uses the original reciprocal rate and six-place quantities before rounding', () => {
     const rates = {
