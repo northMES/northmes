@@ -180,5 +180,7 @@ test.describe('the dashboard', () => {
     await page.getByRole('button', { name: 'Edit layout' }).click();
     await moveLateOrders.press('Enter');
     await expect(page.getByRole('status')).toContainText('Late orders picked up. Column 2, row 5.');
+    await checkA11y('a dashboard widget in keyboard move mode');
+    await page.keyboard.press('Escape');
   });
 });
