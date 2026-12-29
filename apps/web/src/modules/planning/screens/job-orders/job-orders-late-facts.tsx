@@ -3,6 +3,56 @@
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
 import type { ReactNode } from 'react';
 import type { GanttSnapshot, OrderAnalysis } from '../../gantt-data.ts';
+import type { PlantJobPageQuery } from './plant-jobs.graphql.ts';
+
+type SavedOrder = NonNullable<
+  PlantJobPageQuery['planningJobOrders']['edges'][number]['node']['productionOrder']
+>;
+
+/** The comparison the server used for Late only, independent of any proposed move. */
+export function SavedLateFacts({
+  order,
+  zone,
+  job,
+  id,
+}: {
+  readonly order: SavedOrder;
+  readonly zone: string;
+  readonly job: string;
+  readonly id: string;
+}) {
+  const facts = order.lateFacts;
+  if (!facts?.delayS || !facts.deadlineAt || !facts.plannedEndAt) return null;
+  const at = (instant: string) => formatPlantDateTime(Date.parse(instant), zone);
+  const rule =
+    facts.deadlineRule === 'explicit'
+      ? 'Time on the order'
+      : facts.deadlineRule === 'endOfShift'
+        ? 'End of shift'
+        : facts.deadlineRule === 'startOfDay'
+          ? 'Start of day'
+          : 'Unknown';
+  const delay = facts.delayS < 1 ? 'less than 1 second' : formatDuration(facts.delayS);
+  return (
+    <section id={id} aria-label={`Late facts for ${job}`} className="grid gap-1.5 text-data">
+      <p className="font-semibold">
+        Order {order.number} is late by {delay}
+      </p>
+      <dl className="grid max-w-3xl grid-cols-[auto_1fr] gap-x-4 gap-y-0.5">
+        <Fact label="Deadline rule">{rule}</Fact>
+        <Fact label="Deadline">{at(facts.deadlineAt)}</Fact>
+        <Fact label="Planned end">{at(facts.plannedEndAt)}</Fact>
+        <Fact label="Delay">{delay} elapsed</Fact>
+        <Fact label="As of">
+          {at(facts.asOf)} ({zone}), saved plan
+        </Fact>
+        <Fact label="Forward scheduling fallback">
+          {facts.forwardFallback == null ? 'Unknown' : facts.forwardFallback ? 'Yes' : 'No'}
+        </Fact>
+      </dl>
+    </section>
+  );
+}
 
 /** A label and its value in the facts grid. */
 function Fact({ label, children }: { readonly label: string; readonly children: ReactNode }) {

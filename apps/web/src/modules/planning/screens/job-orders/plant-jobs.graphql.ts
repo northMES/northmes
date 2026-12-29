@@ -23,7 +23,7 @@ if (false) {
           productionOrder {
             number stockUnit deadlineDate deadlineTime
             article @include(if:$article) { id code name }
-            lateFacts { deadlineAt deadlineRule plannedEndAt delayS }
+            lateFacts { deadlineAt deadlineRule plannedEndAt delayS asOf forwardFallback }
           }
         } }
       }

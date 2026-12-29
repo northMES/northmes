@@ -6,6 +6,7 @@ import { formatPlantDateTime } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
@@ -20,6 +21,7 @@ import { machinesAt } from '../../plant-timeline.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
 import { plantDateOf } from '../../timeline/time-scale.ts';
 import { useBoardRefresh } from '../../use-board-refresh.ts';
+import { SavedLateFacts } from './job-orders-late-facts.tsx';
 import { PlantJobAccess } from './plant-job-access.graphql.ts';
 import { PlantJobPage, type PlantJobPageQuery } from './plant-jobs.graphql.ts';
 
@@ -30,6 +32,7 @@ const label = (status: string) => status.charAt(0).toUpperCase() + status.slice(
 
 /** Capture the event cursor before reading a page, including jobs outside the board's dates. */
 export function PlantJobs() {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const access = useQuery(PlantJobAccess, {
     fetchPolicy: 'no-cache',
     context: { queryDeduplication: false },
@@ -240,7 +243,34 @@ export function PlantJobs() {
       {
         id: 'late',
         header: 'Saved plan',
-        cell: (job) => savedPlanLabel(job.productionOrder?.lateFacts?.delayS),
+        cell: (job) => {
+          const delay = job.productionOrder?.lateFacts?.delayS;
+          const text = savedPlanLabel(delay);
+          if (delay == null || delay <= 0) return text;
+          const open = expanded.has(job.id);
+          return (
+            <span className="inline-flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Late facts for ${job.displayNumber}`}
+                aria-expanded={open}
+                aria-controls={open ? `late-${job.id}` : undefined}
+                onClick={() =>
+                  setExpanded((current) => {
+                    const next = new Set(current);
+                    if (next.has(job.id)) next.delete(job.id);
+                    else next.add(job.id);
+                    return next;
+                  })
+                }
+              >
+                <ChevronRight aria-hidden className={open ? 'size-4 rotate-90' : 'size-4'} />
+              </Button>
+              {text}
+            </span>
+          );
+        },
       },
       {
         id: 'lock',
@@ -295,7 +325,19 @@ export function PlantJobs() {
         },
       });
     return cols;
-  }, [result, zone, machines, plant, canPlan, draft, permissions, connected, loading, show]);
+  }, [
+    result,
+    zone,
+    machines,
+    plant,
+    canPlan,
+    draft,
+    permissions,
+    connected,
+    loading,
+    show,
+    expanded,
+  ]);
   const reset = () => void navigate({ to: '.', search: { source: 'plant' }, replace: true });
   let state: PageState = { status: 'ready' };
   if (access.error)
@@ -426,6 +468,18 @@ export function PlantJobs() {
         rows={rows}
         columns={columns}
         getRowId={(job) => job.id}
+        rowDetails={(job) =>
+          expanded.has(job.id) &&
+          job.productionOrder &&
+          (job.productionOrder.lateFacts?.delayS ?? 0) > 0 ? (
+            <SavedLateFacts
+              order={job.productionOrder}
+              zone={zone ?? 'UTC'}
+              job={job.displayNumber}
+              id={`late-${job.id}`}
+            />
+          ) : null
+        }
         loading={!jobs}
         stale={loading && !!jobs}
         sort={{ id, desc }}

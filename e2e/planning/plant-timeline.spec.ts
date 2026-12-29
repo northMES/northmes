@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { devUsers } from '../../scripts/stack/seed.mjs';
@@ -153,6 +154,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(save).toBeEnabled();
   await expect(drawer).toContainText('LIVE-42.10');
   // Keep a different planner signed in through Save. They see only the committed placement.
+  let savedEnd: number;
   const observer = await browser.newContext({
     baseURL,
     extraHTTPHeaders: {
@@ -178,7 +180,15 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     );
     await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
     await open.click();
+    const commit = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/graphql') &&
+        response.request().postDataJSON().operationName === 'PlanningCommitScheduleChanges',
+    );
     await save.click();
+    savedEnd = Date.parse(
+      (await (await commit).json()).data.planningCommitScheduleChanges.placements[0].endAt,
+    );
     await expect(drawer).toBeHidden();
     await page.getByText(/Saved times for revision/).click();
     await expect(page.getByText(/LIVE-42\.10: setup .*run .*end /)).toBeVisible();
@@ -218,6 +228,34 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await lateOnly.click();
   await expect(page).toHaveURL(/late=1/);
   await expect(listedJob).toContainText('Late by');
+  const whyLate = listedJob.getByRole('button', { name: 'Late facts for LIVE-42.10' });
+  await expect(whyLate).toHaveAttribute('aria-expanded', 'false');
+  await whyLate.press('Enter');
+  await expect(whyLate).toHaveAttribute('aria-expanded', 'true');
+  await expect(whyLate).toBeFocused();
+  const facts = page.getByRole('region', { name: 'Late facts for LIVE-42.10' });
+  await expect(facts).toContainText('Start of day');
+  await expect(facts).toContainText('Forward scheduling fallbackNo');
+  await expect(facts).toContainText(/As of.+Europe\/Stockholm/);
+  await expect(facts).toContainText('DeadlineWed 1 Jan 00:00');
+  const end = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Stockholm',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+    .format(savedEnd)
+    .replaceAll(',', '');
+  await expect(facts).toContainText(`Planned end${end}`);
+  const days = Math.floor((savedEnd - Date.parse('2020-01-01T00:00:00+01:00')) / 86_400_000);
+  await expect(facts).toContainText(`Delay${days} days`);
+  await checkA11y('Saved plan late facts expanded');
+  await page.keyboard.press('Space');
+  await expect(whyLate).toBeFocused();
+  await expect(whyLate).toHaveAttribute('aria-expanded', 'false');
+  await expect(facts).toHaveCount(0);
   await listedJob.getByRole('button', { name: `Filter by article ${code}` }).click();
   await expect(page).toHaveURL(/article=/);
   await page

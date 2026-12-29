@@ -24,6 +24,12 @@ A saved job keeps its recorded duration. Moving it again uses the machine's curr
 
 If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves again. **Reload draft** replaces local edits with the server copy.
 
+## Check why an order is late
+
+Open **Plant job orders** and select **Late only**. In the **Saved plan** column, expand **Late facts** for a job. Compare the order deadline with the last planned end across all its jobs. The delay includes time outside working shifts.
+
+The details show which deadline rule applied, when the server read the plan and whether scheduling fell back to planning forward. A move in **My draft** changes the proposed placement. It affects the saved delay only after you save the draft.
+
 ## Try the example
 
 The example Gantt and order pages use sample data. To try a change on those pages, add `?preview=g1` to the planning rules URL. Preview changes last only in the current tab until a reload. They do not update the plant.
