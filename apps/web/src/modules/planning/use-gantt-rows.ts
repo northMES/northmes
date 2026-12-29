@@ -171,12 +171,18 @@ export function useGanttRows({
         if (cancelled) return;
         setState((current) => {
           if (current.load !== load || current.request !== request) return current;
+          const refused = isPlanningRefusal(error, 'planning.gantt.too_many_orders');
+          if (
+            request.kind === 'first' &&
+            (refused || isPlanningRefusal(error, 'planning.board.range_too_large'))
+          ) {
+            return { ...current, status: refused ? 'refused' : 'failed', next: 'idle', error };
+          }
           // A later page, or the first page of a reload while rows are shown, fails beside the rows.
           if (request.kind === 'next' || current.frame !== undefined) {
             return { ...current, next: 'failed' };
           }
-          const refused = isPlanningRefusal(error, 'planning.gantt.too_many_orders');
-          return { ...current, status: refused ? 'refused' : 'failed', error };
+          return { ...current, status: 'failed', error };
         });
       });
     return () => {

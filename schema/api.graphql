@@ -2819,8 +2819,14 @@ type ProductionOrderOperation {
   """Cycles per piece as decimal text."""
   cyclesPerPiece: String!
 
+  """Fixed time in seconds at release."""
+  fixedTimeS: Float!
+
   """Operation ID on the released order."""
   id: ID!
+
+  """Lead time in seconds at release."""
+  leadTimeS: Float!
 
   """OEE target at release, or null when unset."""
   oeeTargetRatio: Float
@@ -2830,6 +2836,9 @@ type ProductionOrderOperation {
 
   """Total operation quantity before splitting into jobs."""
   quantity: String!
+
+  """Base retool time in seconds at release."""
+  retoolTimeS: Float!
 
   """Quantity before the next operation may start, as decimal text."""
   sendAheadQuantity: String!

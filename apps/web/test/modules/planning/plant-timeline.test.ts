@@ -25,6 +25,9 @@ function savedJob() {
     cycleTimeEntry: { value: 60, unit: 'SECOND' },
     operation: {
       id: 'op',
+      retoolTimeS: 60,
+      fixedTimeS: 0,
+      leadTimeS: 120,
       quantity: '10',
       piecesPerCycle: '1',
       cyclesPerPiece: '1',
@@ -67,6 +70,7 @@ it('resolves cycle and zero setup overrides for the destination without changing
     ]) as Parameters<typeof releasedJob>[2],
   );
   expect(step.allowedEquipment).toEqual(['N']);
+  expect(step.leadTimeS).toBe(120);
   expect(row.plannedRunS).toBe(150);
   expect(row.machineTimes.get('N')).toMatchObject({ plannedRunS: 1200, plannedSetupS: 0 });
 });
@@ -174,6 +178,135 @@ function savedTimeline(
   );
   return { timeline, batches, job, limits, selections, machineReads, contexts };
 }
+
+it('#1116 loads only unplaced, visible and draft orders and reuses their metadata across chunks', async () => {
+  const reads: string[][] = [];
+  let pages = 0;
+  let cancelled = false;
+  const client = {
+    async query({
+      variables,
+    }: {
+      variables: { orderIds?: string[]; after?: string; showArticle?: boolean };
+    }) {
+      const ids = (variables?.orderIds ?? []).filter((id) => !cancelled || id !== 'waiting');
+      if (variables?.showArticle !== undefined) reads.push(variables.orderIds ?? []);
+      if (variables && 'first' in variables && !ids.length) pages++;
+      return {
+        data: {
+          coreEquipmentList: {
+            edges: [
+              { node: { id: 'm', code: 'M', isPlannable: true, group: { id: 'g', code: 'G' } } },
+            ],
+            pageInfo: {},
+          },
+          planningUnplacedJobOrders: {
+            edges: [
+              { node: { id: variables?.after ? 'other' : 'first', productionOrderId: 'waiting' } },
+            ],
+            pageInfo: { hasNextPage: !variables?.after, endCursor: 'next' },
+          },
+          planningGanttRows: {
+            totalCount: variables?.orderIds ? ids.length : 1252,
+            pageInfo: {},
+            edges: ids.map((id) => ({
+              node: {
+                order: { id, number: id, status: 'released', quantity: '10', deadlineDate: null },
+              },
+            })),
+          },
+          planningGanttJobs: ids.flatMap((id) =>
+            ['first', 'other'].map((key) => ({
+              ...savedJob(),
+              id: `${id}-${key}`,
+              productionOrderId: id,
+              equipmentId: id === 'waiting' ? null : 'm',
+            })),
+          ),
+        },
+      };
+    },
+  };
+  const timeline = plantTimeline(
+    client as unknown as Parameters<typeof plantTimeline>[0],
+    'plant',
+    {
+      coreViewer: { plantPermissions: [] },
+      coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
+      planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
+    } as unknown as Parameters<typeof plantTimeline>[2],
+  );
+  const load = timeline.loadBoard;
+  const first = await load(['visible', 'visible', 'draft']);
+  expect(first.orders.map((order) => order.id).sort()).toEqual(['draft', 'visible', 'waiting']);
+  expect(
+    first.orders.every((order) => order.jobOrders.length === 2 && order.operations.length === 1),
+  ).toBe(true);
+  expect(timeline.isPartial()).toBe(true);
+  expect((await load(['next', 'draft'])).orders.map((order) => order.id).sort()).toEqual([
+    'draft',
+    'next',
+    'waiting',
+  ]);
+  expect(reads.map((ids) => ids.sort())).toEqual([['draft', 'visible', 'waiting'], ['next']]);
+  expect(pages).toBe(2);
+  timeline.invalidate(['waiting-first']);
+  await load(['next', 'draft']);
+  expect(reads[2]).toEqual(['waiting']);
+  expect(pages).toBe(2);
+  timeline.invalidate(['incoming']);
+  await load(['incoming-order']);
+  expect(pages).toBe(4);
+  expect(reads[3]?.sort()).toEqual(['incoming-order', 'waiting']);
+  await expect(load(Array.from({ length: 1250 }, (_, i) => String(i)))).rejects.toBeInstanceOf(
+    PlanningRefusal,
+  );
+  cancelled = true;
+  timeline.invalidate(['waiting-first']);
+  expect((await load(['incoming-order'])).orders.map((order) => order.id)).toEqual([
+    'incoming-order',
+  ]);
+  expect((await load([])).orders).toEqual([]);
+});
+
+it('#1116 a reconnect starts fresh even while an older unplaced page is stuck', async () => {
+  const started = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<void>();
+  let pages = 0;
+  const timeline = plantTimeline(
+    {
+      async query({ variables }: { variables: { first?: number } }) {
+        if (variables.first && ++pages === 1) {
+          started.resolve();
+          await pending.promise;
+        }
+        return {
+          data: {
+            coreEquipmentList: { edges: [], pageInfo: {} },
+            planningUnplacedJobOrders: { edges: [], pageInfo: {} },
+          },
+        };
+      },
+    } as unknown as Parameters<typeof plantTimeline>[0],
+    'plant',
+    {
+      coreViewer: { plantPermissions: [] },
+      coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
+      planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
+    } as unknown as Parameters<typeof plantTimeline>[2],
+  );
+  const old = timeline.loadBoard([]);
+  await started.promise;
+  timeline.invalidate(null);
+  const fresh = timeline.loadBoard([]);
+  try {
+    expect((await fresh).orders).toEqual([]);
+    expect(pages).toBe(2);
+  } finally {
+    pending.resolve();
+    await expect(old).rejects.toThrow('Superseded board.');
+  }
+});
 
 it('#1108 a new frame never joins queries from a previous connection', async () => {
   const { timeline, contexts } = savedTimeline(true, ['core.routing:read', 'core.equipment:read']);

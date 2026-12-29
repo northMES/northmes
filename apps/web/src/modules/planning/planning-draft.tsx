@@ -149,6 +149,7 @@ export interface DraftHistory {
  */
 export function usePlanningDraft(
   plan?: GanttSnapshot,
+  ready = true,
 ): readonly [GanttDraft, (draft: GanttDraft) => void, DraftHistory] {
   const [local] = useState(createDraftStore);
   const live = useContext(PlantDraftContext);
@@ -167,10 +168,11 @@ export function usePlanningDraft(
   );
   const phase = session?.get().phase ?? 'ready';
   const canEdit =
-    !live ||
-    (live.connected &&
-      !!session &&
-      (phase === 'ready' || phase === 'writing' || phase === 'refused'));
+    ready &&
+    (!live ||
+      (live.connected &&
+        !!session &&
+        (phase === 'ready' || phase === 'writing' || phase === 'refused')));
   const setDraft = useCallback(
     (next: GanttDraft) => {
       if (!canEdit) return;
@@ -201,7 +203,7 @@ export function usePlanningDraft(
           ...(plan && { timeZone: plan.plant.timeZone }),
           phase,
           error: session?.get().error,
-          canSave: !!session && live.canSave,
+          canSave: ready && !!session && live.canSave,
           save: async (reason?: string) => {
             if (!canEdit || !live.canSave || !(await session?.save(reason))) return false;
             live.refresh();

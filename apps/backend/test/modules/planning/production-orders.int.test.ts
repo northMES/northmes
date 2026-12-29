@@ -289,8 +289,9 @@ describe('planningProductionOrders', () => {
       `with route as (
       insert into core.routing(scope_id,article_id,article_edit_scope_id)
       select company_id,$2,id from core.plant where id=$1 returning scope_id,id
-    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
-      select scope_id,id,10,'Assembly',1,'MINUTE' from route`,
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit,
+      retool_time_entry_value,retool_time_entry_unit,fixed_time_entry_value,fixed_time_entry_unit,lead_time_entry_value,lead_time_entry_unit)
+      select scope_id,id,10,'Assembly',1,'MINUTE',2,'MINUTE',3,'SECOND',1,'HOUR' from route`,
       [plant, articleId],
     );
     for (const invalid of [
@@ -352,7 +353,7 @@ describe('planningProductionOrders', () => {
     expect(rows).toEqual([{ revision: '2', quantity: input.quantity, equipment_id: null }]);
     if (!testApp) throw new Error('Missing host');
     await writeOrder(plant, 'A-legacy', articleId, '1');
-    const batch = `query($ids:[ID!]!){planningGanttJobs(orderIds:$ids){productionOrderId displayNumber sequence equipmentId}}`;
+    const batch = `query($ids:[ID!]!){planningGanttJobs(orderIds:$ids){productionOrderId displayNumber sequence equipmentId operation{retoolTimeS fixedTimeS leadTimeS}}}`;
     for (const query of [
       `query($n:Int!){planningGanttJobs(orderIds:["${input.id}"],first:$n){id}}`,
       `query($n:Int!){planningGanttRows(first:1){edges{node{jobs(first:$n){id}}}}}`,
@@ -380,6 +381,7 @@ describe('planningProductionOrders', () => {
             displayNumber: `${number}.10`,
             sequence: 10,
             equipmentId: null,
+            operation: { retoolTimeS: 120, fixedTimeS: 3, leadTimeS: 3600 },
           },
         ],
       },

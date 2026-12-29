@@ -136,6 +136,9 @@ export class JobOrderService {
             'pieces_per_cycle as piecesPerCycle',
             'cycles_per_piece as cyclesPerPiece',
             'send_ahead_quantity as sendAheadQuantity',
+            'retool_time_s as retoolTimeS',
+            'fixed_time_s as fixedTimeS',
+            'lead_time_s as leadTimeS',
             'oee_target_ratio as oeeTargetRatio',
           ])
           .where('scope_id', '=', plant)

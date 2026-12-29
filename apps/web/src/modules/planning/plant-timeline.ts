@@ -29,6 +29,7 @@ import type { TimelineFrameQuery } from './timeline-frame.graphql.ts';
 import { TimelineJobs, type TimelineJobsQuery } from './timeline-jobs.graphql.ts';
 import { TimelineMachines, type TimelineMachinesQuery } from './timeline-machines.graphql.ts';
 import { TimelineRows, type TimelineRowsQuery } from './timeline-rows.graphql.ts';
+import { TimelineUnplaced } from './timeline-unplaced.graphql.ts';
 
 type Row = TimelineRowsQuery['planningGanttRows']['edges'][number]['node'];
 type Assignment = NonNullable<TimelineJobsQuery['planningGanttAssignments']>[number];
@@ -148,10 +149,6 @@ function deadline(order: Row['order'], frame: GanttFrame) {
   return { deadlineDate, ...(ends.length && { deadlineMs: Math.max(...ends) }) };
 }
 
-function seconds(entry: Job['fixedTimeEntry']) {
-  return entry ? entry.value * { SECOND: 1, MINUTE: 60, HOUR: 3600 }[entry.unit] : 0;
-}
-
 export function releasedJob(
   job: Job,
   settings: TimelineFrameQuery['planningTimelineSettings'],
@@ -172,8 +169,8 @@ export function releasedJob(
     piecesPerCycle: Number(operation.piecesPerCycle),
     cyclesPerPiece: Number(operation.cyclesPerPiece),
     planningFactor: factor,
-    fixedSeconds: seconds(job.fixedTimeEntry),
-    retoolSeconds: seconds(job.retoolTimeEntry),
+    fixedSeconds: operation.fixedTimeS,
+    retoolSeconds: operation.retoolTimeS,
   };
   const machineTimes = new Map<
     string,
@@ -207,7 +204,7 @@ export function releasedJob(
     name: job.name,
     quantity: Number(operation.quantity),
     rates,
-    leadTimeS: seconds(job.leadTimeEntry),
+    leadTimeS: operation.leadTimeS,
     sendAheadQuantity: Number(operation.sendAheadQuantity),
     isLocked: false,
     allowedEquipment: [...machineTimes.keys()],
@@ -302,6 +299,7 @@ export function plantTimeline(
   data: TimelineFrameQuery,
   readOrder?: (orderId: string) => Promise<Placements>,
 ): GanttDataSource & {
+  readonly loadBoard: NonNullable<GanttDataSource['loadBoard']>;
   readonly loadedJobIds: ReadonlySet<string>;
   readonly reservations: Map<string, number>;
   readonly isPartial: () => boolean;
@@ -319,16 +317,23 @@ export function plantTimeline(
   const matches = new Map<string, Page>();
   const chunks = new Map<string, { from: number; to: number; jobs: readonly GanttJobOrder[] }>();
   const dirtyOrders = new Set<string>();
+  const boardOrders = new Map<string, GanttOrder>();
+  let unplaced: Set<string> | undefined;
+  const changedBoardOrders = new Set<string>();
   let patching: Promise<void> | undefined;
   let search: string | undefined;
   let generation = 0;
   let jobsPerOrder = 4;
   function invalidate(ids: readonly string[] | null) {
     generation++;
+    previousBoard = Promise.resolve();
     patching = undefined;
     // Unknown jobs may have entered a partially loaded range. A reconnect or a
     // structural change can also move orders across cursor boundaries.
     if (!ids || ids.some((id) => !orderOf.has(id))) {
+      boardOrders.clear();
+      unplaced = undefined;
+      changedBoardOrders.clear();
       pages.clear();
       matches.clear();
       chunks.clear();
@@ -346,6 +351,8 @@ export function plantTimeline(
     if (!readOrder) chunks.clear();
     for (const id of changed) {
       if (!id) continue;
+      if (unplaced) changedBoardOrders.add(id);
+      boardOrders.delete(id);
       details.delete(id);
       if (chunks.size) dirtyOrders.add(id);
     }
@@ -384,7 +391,7 @@ export function plantTimeline(
     }
     const withJobsOnly = options?.withJobsOnly ?? false;
     const key = JSON.stringify([filter, page, pageSize, options?.summariesOnly, withJobsOnly]);
-    const cached = cache.get(key);
+    const cached = options?.orderIds ? undefined : cache.get(key);
     if (cached) return cached;
     const [{ frame, machines }, result] = await Promise.all([
       context(),
@@ -399,6 +406,7 @@ export function plantTimeline(
             ? { first: Math.min(page.first, pageSize) }
             : { last: Math.min(page.last, pageSize) }),
           search: filter.search,
+          ...(options?.orderIds && { orderIds: [...options.orderIds] }),
           withJobsOnly,
           showArticle: permissions.includes('core.article:read'),
         },
@@ -423,7 +431,6 @@ export function plantTimeline(
           variables: {
             orderIds,
             jobLimit,
-            // Cover three alternative machines per job without a second batch on every page.
             assignmentLimit: showAssignments ? jobLimit * 3 : 1,
             showAssignments,
           },
@@ -477,7 +484,7 @@ export function plantTimeline(
       await readBatch(orderIds);
     }
     if (revision !== generation) throw new Error('Superseded order page.');
-    if (!filter.search && !filter.lateOnly && !options?.summariesOnly) {
+    if (!filter.search && !filter.lateOnly && !options?.summariesOnly && !options?.orderIds) {
       orderCount = totalCount;
       for (const { node } of edges) knownOrders.add(node.order.id);
     }
@@ -530,9 +537,122 @@ export function plantTimeline(
         ...(endCursor && { endCursor }),
       },
     };
-    if (!filter.search || search === filter.search) cache.set(key, answer);
+    if (!options?.orderIds && (!filter.search || search === filter.search)) cache.set(key, answer);
     return answer;
   };
+  async function loadBoardFrame(): Promise<Page> {
+    const { frame } = await context();
+    return {
+      frame,
+      orders: [],
+      totalCount: 0,
+      pageInfo: { hasNextPage: false, hasPreviousPage: false },
+    };
+  }
+  async function unplacedOrders(revision: number) {
+    const ids = new Set<string>();
+    const jobs = new Set<string>();
+    const seen = new Set<string>();
+    let after: string | null = null;
+    const read = (after: string | null) =>
+      client.query({
+        query: TimelineUnplaced,
+        variables: { first: ganttPageSize, after },
+        context: { queryDeduplication: false },
+        fetchPolicy: 'no-cache',
+      });
+    for (;;) {
+      const result = await read(after);
+      if (revision !== generation) throw new Error('Superseded board.');
+      if (!result.data) throw new Error('Missing unplaced jobs.');
+      const { edges, pageInfo } = result.data.planningUnplacedJobOrders;
+      for (const { node } of edges) {
+        if (jobs.has(node.id)) throw new Error('Unplaced jobs changed during paging.');
+        jobs.add(node.id);
+        ids.add(node.productionOrderId);
+      }
+      if (ids.size > ganttMaxOrders) throw new PlanningRefusal('planning.gantt.too_many_orders');
+      if (jobs.size > 5000 || (jobs.size === 5000 && pageInfo.hasNextPage))
+        throw new PlanningRefusal('planning.board.range_too_large');
+      if (!pageInfo.hasNextPage) return ids;
+      after = pageInfo.endCursor;
+      if (!after || !edges.length || seen.has(after)) throw new Error('Invalid unplaced cursor.');
+      seen.add(after);
+    }
+  }
+  // Serialize overlapping scroll requests so each missing order is fetched once.
+  let previousBoard: Promise<void> = Promise.resolve();
+  function loadBoard(orderIds: readonly string[]) {
+    const revision = generation;
+    const result = previousBoard.then(async () => {
+      if (revision !== generation) throw new Error('Superseded board.');
+      const [base, waiting] = await Promise.all([
+        loadBoardFrame(),
+        unplaced ?? unplacedOrders(revision),
+      ]);
+      if (revision !== generation) throw new Error('Superseded board.');
+      unplaced = waiting;
+      // Recheck the whole changed order. Its last unplaced job may have moved
+      // away, or a previously placed sibling may now belong in Not placed.
+      const wanted = new Set([...waiting, ...orderIds]);
+      if (wanted.size > ganttMaxOrders + changedBoardOrders.size)
+        throw new PlanningRefusal('planning.gantt.too_many_orders');
+      const missing = [...new Set([...changedBoardOrders, ...wanted])].filter(
+        (id) => !boardOrders.has(id),
+      );
+      for (let start = 0; start < missing.length; start += ganttPageSize) {
+        const batch = missing.slice(start, start + ganttPageSize);
+        const page = await loadRows(
+          {},
+          { first: batch.length },
+          { fullPages: true, withJobsOnly: true, orderIds: batch },
+        );
+        if (revision !== generation) throw new Error('Superseded board.');
+        if (
+          page.pageInfo.hasNextPage ||
+          page.orders.some((order) => !batch.includes(order.id) || !order.jobOrders.length)
+        )
+          throw new Error('Board orders changed during loading.');
+        // A cancelled last job removes the order from withJobsOnly. Keep the
+        // private draft in its session so the planner can discard stale moves.
+        for (const id of batch) {
+          if (!page.orders.some((order) => order.id === id)) waiting.delete(id);
+        }
+        for (const order of page.orders) {
+          boardOrders.set(order.id, order);
+          if (order.jobOrders.some((job) => !job.equipment && job.status !== 'finished'))
+            waiting.add(order.id);
+          else waiting.delete(order.id);
+        }
+      }
+      changedBoardOrders.clear();
+      const selected = new Set([...waiting, ...orderIds]);
+      if (selected.size > ganttMaxOrders)
+        throw new PlanningRefusal('planning.gantt.too_many_orders');
+      const orders: GanttOrder[] = [];
+      let waitingJobs = 0;
+      for (const id of selected) {
+        const order = boardOrders.get(id);
+        if (!order) continue;
+        orders.push(order);
+        for (const job of order.jobOrders) {
+          if (!job.equipment && job.status !== 'finished') waitingJobs++;
+        }
+      }
+      if (waitingJobs > 5000) throw new PlanningRefusal('planning.board.range_too_large');
+      for (const id of boardOrders.keys()) {
+        if (selected.has(id)) continue;
+        boardOrders.delete(id);
+        details.delete(id);
+      }
+      return { ...base, orders, totalCount: orders.length };
+    });
+    previousBoard = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
   function placed(job: Placements[number], frame: GanttFrame, machines: Map<string, Machine>) {
     remember(job);
     if (job.plannedRunS == null || job.plannedSetupS == null)
@@ -631,6 +751,8 @@ export function plantTimeline(
     return { jobOrders: chunk.jobs };
   };
   return {
+    loadBoardFrame,
+    loadBoard,
     invalidate,
     loadedJobIds,
     isPartial: () => orderCount === undefined || knownOrders.size < orderCount,
