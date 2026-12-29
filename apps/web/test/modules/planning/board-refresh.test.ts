@@ -1,7 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { afterEach, expect, it, vi } from 'vitest';
-import { boardRefresh, watchBoard } from '../../../src/modules/planning/board-refresh.ts';
+import {
+  boardRefresh,
+  frameRefresh,
+  watchBoard,
+} from '../../../src/modules/planning/board-refresh.ts';
+
+it('#1108 releases the frame queue when starting the request throws', async () => {
+  const refresh = frameRefresh();
+  await expect(
+    refresh(() => {
+      throw new Error('Offline');
+    }),
+  ).rejects.toThrow('Offline');
+  const retry = vi.fn(async () => {});
+  await refresh(retry);
+  expect(retry).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])(
+  '#1108 serializes frame reads and retains the latest invalidation after failure: %s',
+  async (fails) => {
+    const refresh = frameRefresh();
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const obsolete = vi.fn(async () => {});
+    const latest = vi.fn(() => second.promise);
+    const pending = refresh(() => first.promise);
+    const queued = refresh(obsolete);
+    const last = refresh(latest);
+    expect(obsolete).not.toHaveBeenCalled();
+    expect(latest).not.toHaveBeenCalled();
+    if (fails) first.reject(new Error('Offline'));
+    else first.resolve();
+    await Promise.resolve();
+    expect(latest).toHaveBeenCalledTimes(1);
+    expect(obsolete).not.toHaveBeenCalled();
+    second.resolve();
+    await Promise.all([pending, queued, last]);
+    await refresh(obsolete);
+    expect(obsolete).toHaveBeenCalledTimes(1);
+  },
+);
+
 import { readChanges } from '../../../src/modules/planning/use-board-refresh.ts';
 
 it('aborts a stalled read and resumes polling from the last successful cursor', async () => {

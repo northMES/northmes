@@ -5,6 +5,38 @@ export interface Change {
   readonly changedJobOrderIds: readonly string[] | null;
 }
 
+/** One queue per mounted plant, even when a new frame replaces its polling cursor. */
+export function frameRefresh() {
+  type Read = () => Promise<unknown>;
+  let queued: Read | undefined;
+  let pending: Promise<void> | undefined;
+
+  async function drain() {
+    try {
+      while (queued) {
+        const read = queued;
+        queued = undefined;
+        try {
+          await read();
+        } catch (error) {
+          // A newer invalidation still requires a read after a failed request.
+          if (!queued) throw error;
+        }
+      }
+    } finally {
+      pending = undefined;
+    }
+  }
+  return (read: Read) => {
+    queued = read;
+    if (pending) return pending;
+    const batch = Promise.withResolvers<void>();
+    pending = batch.promise;
+    void drain().then(batch.resolve, batch.reject);
+    return batch.promise;
+  };
+}
+
 /** Draft actions and polling share the same refresh callback. Local saves and
  * transfers have no ID list, so read their delta from the last applied cursor. */
 export function boardRefresh(

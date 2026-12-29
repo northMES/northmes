@@ -10,7 +10,7 @@ import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { Checkbox } from '../../../../ui/primitives/checkbox.tsx';
-import { boardRefresh } from '../../board-refresh.ts';
+import { boardRefresh, frameRefresh } from '../../board-refresh.ts';
 import { FirstCalendar } from '../../first-calendar.graphql.ts';
 import { ganttSearch } from '../../gantt-search.ts';
 import { GanttSourceProvider } from '../../gantt-source-context.ts';
@@ -142,6 +142,8 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
   } = useQuery(TimelineFrame, { fetchPolicy: 'no-cache', context: { queryDeduplication: false } });
   const data = current ?? previousData;
   const [revision, setRevision] = useState(0);
+  const [refreshFrame] = useState(frameRefresh);
+  const reload = useMemo(() => () => refreshFrame(() => refetch()), [refreshFrame, refetch]);
   const timeline = useMemo(() => {
     if (!data) return;
     const source = plantTimeline(client, plant, data, async (orderId) => {
@@ -175,7 +177,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
         if (!ids) {
           // A reconnect can cross a calendar, permission or planning rule change.
           // Even an identical frame needs fresh order and machine reads.
-          void refetch().then(
+          void reload().then(
             () => setRevision((n) => n + 1),
             () => {
               /* useQuery renders the retry state. */
@@ -187,7 +189,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
       },
     );
     return { source, changes };
-  }, [client, plant, data, refetch]);
+  }, [client, plant, data, reload]);
   const source = useMemo(() => timeline && { ...timeline.source, revision }, [timeline, revision]);
   if (error)
     return (
@@ -197,7 +199,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
           status: 'error',
           title: 'Could not load plant settings',
           error,
-          onRetry: () => refetch(),
+          onRetry: reload,
         }}
       >
         {null}
@@ -211,7 +213,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
     );
   if (!data.coreCalendars.length) {
     return data.coreViewer.plantPermissions.includes('core.calendar:manage') ? (
-      <ConfirmCalendar reload={refetch} />
+      <ConfirmCalendar reload={reload} />
     ) : (
       <PageFrame title="Plant calendar required">
         <p>Ask a plant administrator to confirm the plant time zone and working hours.</p>
