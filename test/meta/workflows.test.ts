@@ -3,7 +3,7 @@
 import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
+import { isScalar, parse, parseDocument, visit } from 'yaml';
 import {
   optionalJobs,
   workflowFiles as rulesetWorkflowFiles,
@@ -190,9 +190,7 @@ const requiredWorkflowPaths = rulesetWorkflowFiles.map((file) => `.github/workfl
 // The jobs of the CI workflow, which GitHub shows as CI / <job name>.
 const ciJobs = ['lint', 'typecheck', 'build', 'test', 'react doctor', 'e2e', 'gate'];
 
-// The jobs of the PR workflow, which GitHub shows as PR / <job name>. They keep the names they had
-// in the CI workflow, since the ruleset requires each by its job name. PR / pull request reads the
-// pull request for the others (ADR 0093).
+// PR / pull request reads the pull request for the other jobs (ADR 0093).
 const prJobs = ['pull request', ...pullRequestChecks, 'pr gate'];
 
 // The required workflows run on each event the merge queue asks for checks on, as a type list so
@@ -208,7 +206,10 @@ function holdsIdTokenWrite(permissions: Permissions | undefined): boolean {
 }
 
 function installsDependencies({ run }: Step): boolean {
-  return /\bpnpm (?:install|i|add)\b/.test(run ?? '');
+  // An option can take a separate argument, as in --filter web or -C apps/web.
+  return /\bpnpm\s+(?:-\S+\s+(?:(?:"[^"]*"|'[^']*'|(?!-)\S+)\s+)?)*(?:install|i|add)\b/.test(
+    run ?? '',
+  );
 }
 
 // The events a workflow's `on` names, in any of its three forms.
@@ -361,21 +362,54 @@ function vitestRunsOf(job: Job): VitestRun[] {
   );
 }
 
+function actionPins(source: string) {
+  const document = parseDocument(source);
+  if (document.errors.length > 0) throw document.errors[0];
+  const unpinned: string[] = [];
+  let count = 0;
+  visit(document, {
+    Pair(_, { key, value }) {
+      if (!isScalar(key) || key.value !== 'uses') return;
+      count++;
+      const ref = String(value);
+      if (
+        !isScalar(value) ||
+        !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/.test(ref) ||
+        !/^ v\d+(?:\.\d+)*$/.test(value.comment ?? '')
+      ) {
+        unpinned.push(ref);
+      }
+    },
+  });
+  return { count, unpinned };
+}
+
 describe('workflows', () => {
+  it('ADR0050 rejects tags under quoted and inline uses keys and pins without a version', () => {
+    const sha = 'a'.repeat(40);
+    const source = `steps:
+  - uses: actions/checkout@${sha} # v4
+  - "uses": actions/checkout@main
+  - { uses: actions/setup-node@v4 }
+  - uses: actions/checkout@${sha}`;
+
+    expect(actionPins(source).unpinned).toEqual([
+      'actions/checkout@main',
+      'actions/setup-node@v4',
+      `actions/checkout@${sha}`,
+    ]);
+  });
+
   // A tag can move to other code; a commit SHA cannot. Renovate keeps the version comment next to
   // the SHA current (docs/adr/0050-github-organization-rulesets-ci-runners-and-supply-chain.md).
-  it('every uses: line pins a 40-character SHA', () => {
-    const uses = workflowPaths().flatMap((path) =>
-      readFileSync(`${root}${path}`, 'utf8')
-        .split('\n')
-        .map((line, index) => ({ where: `${path}:${index + 1}`, line }))
-        .filter(({ line }) => /^\s*(?:- +)?uses:/.test(line)),
-    );
-
-    expect(uses, 'uses: lines').not.toHaveLength(0);
-    for (const { where, line } of uses) {
-      expect(line, where).toMatch(/uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+(?:\.\d+)*$/);
+  it('ADR0050 every uses key pins a 40-character SHA with a version comment', () => {
+    let total = 0;
+    for (const path of workflowPaths()) {
+      const { count, unpinned } = actionPins(readFileSync(`${root}${path}`, 'utf8'));
+      expect(unpinned, path).toEqual([]);
+      total += count;
     }
+    expect(total).toBeGreaterThan(0);
   });
 
   // pull_request_target runs with a write token and secrets in the context of the base repository,
@@ -408,6 +442,19 @@ describe('workflows', () => {
     }
   });
 
+  it('ADR0050 detects pnpm installs with extra whitespace or options before the command', () => {
+    for (const run of [
+      'pnpm  install',
+      'pnpm\t--filter web i',
+      'pnpm -C apps/web --offline add x',
+      'pnpm -C "apps/my web" install',
+      "pnpm --filter 'my web' i",
+    ]) {
+      expect(installsDependencies({ run }), run).toBe(true);
+    }
+    expect(installsDependencies({ run: 'pnpm exec playwright install' })).toBe(false);
+  });
+
   // Install scripts of dependencies run in the job, and with id-token: write they could mint an
   // OIDC token for the repository. A job that uploads or publishes with OIDC installs nothing.
   it('no job both runs pnpm install and holds id-token: write', () => {
@@ -436,14 +483,29 @@ describe('workflows', () => {
     }
   });
 
+  function hasPermissions(permissions: unknown): boolean {
+    if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) return false;
+    return Object.entries(permissions).every(
+      ([scope, level]) => scope === 'contents' && level === 'read',
+    );
+  }
+
+  it('ADR0050 accepts only empty or contents-read maps for top-level permissions', () => {
+    for (const invalid of [null, undefined, [], false, 'invalid', { contents: 'write' }]) {
+      expect(hasPermissions(invalid)).toBe(false);
+    }
+    expect(hasPermissions({})).toBe(true);
+    expect(hasPermissions({ contents: 'read' })).toBe(true);
+  });
+
   // Without top-level permissions a job gets the repository's default token permissions; with
   // them, a job that needs more raises its own.
-  it('every workflow sets top-level permissions', () => {
+  it('ADR0050 every workflow grants at most contents read at the top level', () => {
     const all = workflows();
 
     expect(all, 'workflows').not.toHaveLength(0);
     for (const { path, permissions } of all) {
-      expect(permissions, path).toBeDefined();
+      expect(hasPermissions(permissions), path).toBe(true);
     }
   });
 
@@ -728,7 +790,9 @@ describe('workflows', () => {
     expect(triggersOf(scorecard?.on)).toEqual(
       expect.arrayContaining(['schedule', 'push', 'branch_protection_rule']),
     );
-    expect((scorecard?.on as { push?: { branches?: string[] } }).push?.branches).toEqual(['main']);
+    expect(
+      (scorecard?.on as { push?: { branches?: string[] } } | undefined)?.push?.branches,
+    ).toEqual(['main']);
     expect(scorecard?.permissions).toEqual({ contents: 'read' });
     expect(raw.env, 'workflow env').toBeUndefined();
     expect(raw.defaults, 'workflow defaults').toBeUndefined();
@@ -925,11 +989,9 @@ describe('workflows', () => {
     ]);
   });
 
-  // A newer commit or edit on a pull request cancels the older PR run of that pull request only.
-  // The group starts with the workflow name, so it never cancels a CI run.
-  // ADR 0069: the ruleset names each PR job, so the list is pinned on purpose; a renamed, added or
-  // removed job needs a ruleset edit timed to its merge.
-  it('ADR0069 the job list of the PR workflow is pinned, because the main ruleset names each job: pull request, pr title, linked issue, pr security, pr docs, pr tests, openapi diff and pr gate', () => {
+  // Pin both complete job lists. The ruleset requires a subset by name: check-ruleset
+  // excludes optionalJobs, including jobs that still feed a gate.
+  it('ADR0069 pins all PR jobs: pull request, pr title, linked issue, pr security, pr docs, pr tests, openapi diff and pr gate', () => {
     const { workflow } = jobNamed('pr gate');
 
     expect(
@@ -966,11 +1028,7 @@ describe('workflows', () => {
     });
   });
 
-  // GitHub counts a skipped required check as passed, so CI / gate needs every job to fail a pull
-  // request on which one of them did not run.
-  // ADR 0069: the ruleset names each CI job, so the list is pinned on purpose; a renamed, added or
-  // removed job needs a ruleset edit timed to its merge.
-  it('ADR0069 the job list of the CI workflow is pinned, because the main ruleset names each job: lint, typecheck, build, test, react doctor, e2e, gate and cla', () => {
+  it('ADR0069 pins all CI jobs: lint, typecheck, build, test, react doctor, e2e, gate and cla', () => {
     const ci = workflows().find(({ name }) => name === 'CI');
 
     expect(ci, 'a workflow named CI').toBeDefined();
