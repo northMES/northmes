@@ -158,6 +158,8 @@ export class JobOrderService {
                 'in',
                 tx
                   .selectFrom('planning.job_order_detail')
+                  // Deduplicate once. Before autoanalyze a semi-join can scan all jobs per order.
+                  .distinct()
                   .select('production_order_id')
                   .where('scope_id', '=', plant)
                   .where('status', '!=', 'cancelled'),

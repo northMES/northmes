@@ -45,6 +45,17 @@ describe('job lookups after a bulk load', () => {
         // Allow 20 buffer visits per job in the plant, independent of host timing.
         const visits = Number(plan?.['Shared Hit Blocks']) + Number(plan?.['Shared Read Blocks']);
         expect(visits).toBeLessThan(100_000);
+        const board = await tx.query<{ 'QUERY PLAN': { Plan: Record<string, number> }[] }>(
+          `explain (analyze,buffers,format json) select id from planning.production_order
+          where scope_id=$1 and id in (select distinct production_order_id from planning.job_order_detail
+          where scope_id=$1 and status!='cancelled') order by number,id limit 101`,
+          [plant],
+        );
+        const root = board.rows[0]?.['QUERY PLAN'][0]?.Plan;
+        expect(root?.['Actual Rows']).toBe(101);
+        expect(
+          Number(root?.['Shared Hit Blocks']) + Number(root?.['Shared Read Blocks']),
+        ).toBeLessThan(100_000);
       },
     );
   });
