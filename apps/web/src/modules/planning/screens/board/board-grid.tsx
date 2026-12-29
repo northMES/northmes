@@ -553,7 +553,17 @@ export function BoardGrid({
                 onFocus={() => onFocusTarget(focusKeys.block(row.jobOrder.id))}
                 onClick={() => onSelectOrder(row.order.id)}
                 onDoubleClick={() => onOpenDetails(row.jobOrder.id)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onBlockMenu(row.jobOrder.id, event.currentTarget);
+                }}
                 onKeyDown={(event) => {
+                  if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onBlockMenu(row.jobOrder.id, event.currentTarget);
+                    return;
+                  }
                   if (event.key !== 'Enter' && event.key !== ' ') return;
                   event.preventDefault();
                   if (event.key === 'Enter') onOpenDetails(row.jobOrder.id);

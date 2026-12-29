@@ -230,6 +230,10 @@ describe('planningReleaseProductionOrder', () => {
     const query = `query ($id:ID!){planningJobOrders(productionOrderId:$id,first:10){
       edges{node{sourceOperationId cycleTime eligibleEquipmentIds assignments{equipmentId piecesPerCycle}}}
     }}`;
+    const rates = `query ($id:ID!){planningGanttAssignments(orderIds:[$id],first:10){
+      equipmentId routingOperationId cycleTime retoolTime piecesPerCycle cyclesPerPiece
+    }}`;
+    expect((await client.send(rates, { id })).errors).toBeUndefined();
     const gantt = `query ($id:ID!){planningGanttJobs(orderIds:[$id],first:10){
       eligibleEquipmentIds operation{piecesPerCycle}
     }}`;
@@ -241,6 +245,9 @@ describe('planningReleaseProductionOrder', () => {
         headers: { authorization, 'x-northmes-plant': slug },
       });
       expect((await reader.send(query, { id })).errors?.[0]?.extensions).toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect((await reader.send(rates, { id })).errors?.[0]?.extensions).toMatchObject({
         code: 'FORBIDDEN',
       });
       expect((await reader.send(gantt, { id })).errors?.[0]?.extensions).toMatchObject({
@@ -299,6 +306,11 @@ describe('planningReleaseProductionOrder', () => {
             { node: { assignments: [] } },
           ],
         },
+      },
+    });
+    expect(await client.send(rates, { id })).toMatchObject({
+      data: {
+        planningGanttAssignments: [{ routingOperationId, equipmentId, piecesPerCycle: '2.000000' }],
       },
     });
     expect(await client.send(gantt, { id })).toMatchObject({

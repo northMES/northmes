@@ -368,6 +368,36 @@ describe('combineIntoRun (ADR 0083, plan 18 Runs)', () => {
 });
 
 describe('splitRun (ADR 0083 rule 7)', () => {
+  it('keeps only the destination fixed time in a run and restores the original rates on split', () => {
+    const original = orderOf('1005');
+    const second = {
+      ...original,
+      jobOrders: original.jobOrders.map((row) => {
+        if (row.displayNumber !== '1005.10') return row;
+        const times = {
+          rates: { ...row.rates, fixedSeconds: 600, retoolSeconds: 1200 },
+          plannedSetupS: 1800,
+          plannedRunS: 3600,
+        };
+        return { ...row, equipment: 'CNC2', machineTimes: new Map([['CNC1', times]]) };
+      }),
+    };
+    const result = combineIntoRun([orderOf('1001'), second], context);
+    const run = result.run;
+    if (run === undefined) throw new Error('no run');
+    expect(rowOf(result, '1005.10')).toMatchObject({
+      equipment: 'CNC1',
+      plannedSetupS: 600,
+      plannedRunS: 3600,
+      placement: { setupStartMs: wedUtc(7), runStartMs: wedUtc(7, 10) },
+    });
+    expect(result.moves[0]).toMatchObject({ setupS: 600, runS: 3600 });
+    expect(run.savedSetups[0]?.setupS).toBe(1200);
+    const split = splitRun(run, result.orders);
+    expect(split.orders[1]).toEqual(second);
+    expect(split.moves[0]).toMatchObject({ setupS: 1800, runS: 18000 });
+  });
+
   const combined = combineIntoRun([orderOf('1001'), orderOf('1005')], context);
 
   it('GT10 puts both rows of 1005 back to their week 46 placements, the 30 min retool of 1005.10 with them', () => {

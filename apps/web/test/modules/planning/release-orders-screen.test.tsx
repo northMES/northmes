@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { MockLink } from '@apollo/client/testing';
 import { MockedProvider } from '@apollo/client/testing/react';
+import { planningLinks } from '@northmes/planning-contracts';
 import { ShellProvider } from '@northmes/web-sdk';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -12,6 +13,8 @@ import { ReleaseOrdersScreen } from '../../../src/modules/planning/screens/relea
 import { PlanningReleaseProductionOrder } from '../../../src/modules/planning/screens/release-orders/release.graphql.ts';
 import { PlanningSetProductionOrderDeadline } from '../../../src/modules/planning/screens/release-orders/set-deadline.graphql.ts';
 import { StockArticles } from '../../../src/modules/planning/screens/release-orders/stock-articles.graphql.ts';
+import { shellModules } from '../../../src/modules.ts';
+import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -107,6 +110,55 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it('links to both plant timelines when only article access is denied', async () => {
+    const plantPermissions = [
+      'planning.productionOrder:read',
+      'core.calendar:read',
+      'core.equipment:read',
+      'core.equipmentGroup:read',
+    ];
+    const api = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(plantPermissions, []),
+    });
+    renderShellAt(planningLinks.release({ plant: 'plant-a' }).href, shellModules, {
+      fetch: async (url, init) => {
+        if (JSON.parse(String(init?.body)).operationName !== 'PlanningBoard')
+          return api.fetch(url, init);
+        return new Response(
+          JSON.stringify({
+            data: {
+              coreViewer: {
+                userId: 'reader',
+                plants: [{ plantId: 'plant' }],
+                __typename: 'Viewer',
+                plantPermissions,
+              },
+              planningDeadlineRule: {
+                __typename: 'PlanningDeadlineRule',
+                value: 'endOfShift',
+                source: 'company',
+              },
+              planningProductionOrders: [order('7103', '5.000000', 'released', null)],
+            },
+            errors: [
+              {
+                message: 'Forbidden',
+                path: ['planningProductionOrders', 0, 'article'],
+                extensions: { errorCode: 'core.forbidden' },
+              },
+            ],
+          }),
+          { headers: { 'content-type': 'application/graphql-response+json' } },
+        );
+      },
+    });
+    await rowOf('7103');
+    for (const name of ['Plant order Gantt', 'Plant planning board']) {
+      expect(screen.getByRole('link', { name }).getAttribute('href')).toContain('source=plant');
+    }
+  });
+
   it('asks for an original unit only when release reports an older stock order', async () => {
     const old = order('OLD', '4', 'planned', bracket);
     renderBoard([
@@ -172,6 +224,38 @@ describe('ReleaseOrdersScreen', () => {
     ]);
     expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12.5 m');
   });
+  it('keeps orders readable without offering plant timelines to a reader without calendar access', async () => {
+    const coreViewer = {
+      userId: 'planner',
+      plants: [{ plantId: 'plant' }],
+      __typename: 'Viewer',
+      plantPermissions: [
+        'planning.productionOrder:read',
+        'core.article:read',
+        'core.equipment:read',
+        'core.equipmentGroup:read',
+      ],
+    };
+    renderBoard([
+      {
+        request: { query: PlanningBoard },
+        result: {
+          data: {
+            coreViewer,
+            planningDeadlineRule: {
+              __typename: 'PlanningDeadlineRule',
+              value: 'startOfDay',
+              source: 'default',
+            },
+            planningProductionOrders: [order('7105', '40', 'planned', bracket)],
+          },
+        },
+      },
+    ]);
+    expect(await rowOf('7105')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Plant (order Gantt|planning board)/ })).toBeNull();
+  });
+
   it.each([
     ['other', 'plant'],
     ['planner', 'other'],
@@ -205,6 +289,12 @@ describe('ReleaseOrdersScreen', () => {
       sessionStorage.removeItem(key);
     }
   });
+  it('ADR0023 shows the unit recorded on the production order even when the article is hidden', async () => {
+    renderBoard([
+      boardQuery({ ...order('SKU1', '12.500000', 'planned', null), stockUnit: 'METRE' }),
+    ]);
+    expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12.5 m');
+  });
   it('creates the first stock order using just an article, quantity and deadline date', async () => {
     const user = userEvent.setup();
     const coreViewer = {
@@ -228,7 +318,17 @@ describe('ReleaseOrdersScreen', () => {
     renderBoard([
       {
         request: { query: PlanningBoard },
-        result: { data: { coreViewer, planningProductionOrders: [] } },
+        result: {
+          data: {
+            coreViewer,
+            planningDeadlineRule: {
+              __typename: 'PlanningDeadlineRule',
+              value: 'startOfDay',
+              source: 'default',
+            },
+            planningProductionOrders: [],
+          },
+        },
       },
       {
         request: { query: StockArticles, variables: { search: '' } },
@@ -296,7 +396,17 @@ describe('ReleaseOrdersScreen', () => {
       },
       {
         request: { query: PlanningBoard },
-        result: { data: { coreViewer, planningProductionOrders: [created] } },
+        result: {
+          data: {
+            coreViewer,
+            planningDeadlineRule: {
+              __typename: 'PlanningDeadlineRule',
+              value: 'startOfDay',
+              source: 'default',
+            },
+            planningProductionOrders: [created],
+          },
+        },
       },
     ]);
     await user.click(await screen.findByRole('button', { name: 'New stock order' }));

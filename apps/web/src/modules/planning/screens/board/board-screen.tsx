@@ -19,6 +19,7 @@ import {
 import { MoveDialog } from '../../components/move-dialog/index.ts';
 import { OrderFilterField } from '../../components/order-filter/index.ts';
 import { ZoomOverlay } from '../../components/range-controls/index.ts';
+import { DraftNotice } from '../../draft-notice.tsx';
 import { type GanttPageRequest, ganttMaxOrders } from '../../gantt-data.ts';
 import {
   applyDraft,
@@ -177,20 +178,26 @@ export function BoardScreen() {
     [search.preview],
   );
   const loadRows = useCallback(
-    (page: GanttPageRequest) => source.loadRows({}, page, loadOptions),
+    (page: GanttPageRequest) => source.loadRows({}, page, { ...loadOptions, fullPages: true }),
     [source, loadOptions],
   );
   const loadChunk = useCallback(
     (from: string, to: string) => source.loadChunk(from, to, {}, loadOptions),
     [source, loadOptions],
   );
-  const rowList = useGanttRows({ load: loadRows, all: true, resetKey: search.preview ?? '' });
+  const rowList = useGanttRows({
+    load: loadRows,
+    all: true,
+    batchRemaining: true,
+    resetKey: search.preview ?? '',
+  });
   // The order filter decides what is drawn (ADR 0090): the machine rows stay, the job orders of
   // the orders whose number matches show, and its own row list of the matching orders names the
   // first match and says when nothing matches. The move rules keep every job order.
   const query = search.q ?? '';
   const loadMatching = useCallback(
-    (page: GanttPageRequest) => source.loadRows({ search: query }, page, loadOptions),
+    (page: GanttPageRequest) =>
+      source.loadRows({ search: query }, page, { ...loadOptions, summariesOnly: true }),
     [source, query, loadOptions],
   );
   const matchList = useGanttRows({
@@ -202,8 +209,6 @@ export function BoardScreen() {
   const frame = rowList.frame;
   const loadError = rowList.status === 'failed' ? rowList.error : undefined;
   // The planner's draft, which the Gantt and the job order table share (plan 07, Drafts).
-  const [draft, setDraft, history] = usePlanningDraft();
-  const showDraft = history.undo !== undefined || history.redo !== undefined;
   const [draftOpen, setDraftOpen] = useState(false);
   /** The element that opened the My draft drawer, which takes focus back when it closes. */
   const draftOpener = useRef<HTMLElement | undefined>(undefined);
@@ -330,6 +335,12 @@ export function BoardScreen() {
     [frame, rowList.orders, chunks.jobOrders, range],
   );
 
+  const [draft, setDraft, history] = usePlanningDraft(committed);
+  const showDraft =
+    draft.changes.length > 0 ||
+    history.server?.phase === 'failed' ||
+    history.undo !== undefined ||
+    history.redo !== undefined;
   // Everything the board draws reads the plan with the draft applied, analysed over the buffer.
   const snapshot = useMemo(
     () =>
@@ -575,8 +586,13 @@ export function BoardScreen() {
   const [pendingPage, setPendingPage] = useState<
     { readonly from: string; readonly view: TimeRange } | undefined
   >(undefined);
+  const canMove =
+    history.canEdit &&
+    committed?.versionsMatch === true &&
+    !rowList.refreshing &&
+    !chunks.refreshing;
   const { actions: moveActions, store: moveStore } = useMoveActions({
-    committed,
+    committed: canMove ? committed : undefined,
     snapshot,
     draft,
     setDraft,
@@ -594,15 +610,13 @@ export function BoardScreen() {
   // The Move dialog's job order, and the block that takes focus when it closes.
   const moveDialogReturn = useRef<string | undefined>(undefined);
   const moveDialogRow =
-    moveDialogFor === undefined || model === undefined
+    moveDialogFor === undefined
       ? undefined
-      : model.groups
-          .flatMap((group) => group.machines.flatMap((machine) => machine.blocks))
-          .find((row) => row.jobOrder.id === moveDialogFor);
+      : allRows.find((row) => row.jobOrder.id === moveDialogFor);
   // Move in the dialog goes through the same draft move as a drag (plan 07, Moving without
   // dragging), with its announcement, and focus returns to the block by id.
   const moveFromDialog = (jobOrderId: string, equipment: string, setupStartMs: number) => {
-    if (committed === undefined || snapshot === undefined) return;
+    if (!canMove || committed === undefined || snapshot === undefined) return;
     const state = { jobOrderId, setupStartMs, equipment, source: 'keyboard' } as const;
     const preview = previewOf(snapshot, state, true);
     if (preview === undefined) return;
@@ -769,7 +783,8 @@ export function BoardScreen() {
   const forbidden =
     (loadError !== undefined && isRefusal(loadError)) ||
     chunks.chunks.some((chunk) => chunk.status === 'failed' && isRefusal(chunk.error));
-  const noMachines = model !== undefined && model.groups.length === 0;
+  const noMachines =
+    fullModel !== undefined && fullModel.groups.length === 0 && fullModel.notPlaced.length === 0;
   let state: PageState = { status: 'ready' };
   if (forbidden) {
     state = {
@@ -902,6 +917,7 @@ export function BoardScreen() {
         erpNote === undefined && fixtureNote === undefined && !chunksShown ? undefined : (
           <>
             {erpNote}
+            {!draftOpen && history.server && <DraftNotice history={history} draft={draft} />}
             {chunksShown ? (
               <ChunkStatus
                 chunks={unloaded}
@@ -951,7 +967,21 @@ export function BoardScreen() {
         <RowsStatus
           loaded={rowList.orders.length}
           total={rowList.totalCount}
-          onRetry={rowList.retry}
+          onRetry={() => {
+            filterInput.current?.focus();
+            rowList.retry();
+          }}
+        />
+      )}
+      {gridShown && query !== '' && matchList.next === 'failed' && (
+        <RowsStatus
+          matching
+          loaded={matchList.orders.length}
+          total={matchList.totalCount}
+          onRetry={() => {
+            filterInput.current?.focus();
+            matchList.retry();
+          }}
         />
       )}
       {state.status === 'loading' && (
@@ -1026,6 +1056,7 @@ export function BoardScreen() {
               />
             </div>
             <BlockMenu
+              canMove={canMove}
               menu={menu}
               open={menuOpen}
               snapshot={snapshot}
@@ -1039,7 +1070,7 @@ export function BoardScreen() {
               }}
             />
             <MoveDialog
-              open={moveDialogOpen}
+              open={moveDialogOpen && canMove}
               row={moveDialogRow}
               snapshot={snapshot}
               machineName={view.machineName}
@@ -1072,7 +1103,13 @@ export function BoardScreen() {
                 void navigate({
                   href: planningLinks.gantt(
                     { plant },
-                    { ...linkZoom, from, order: orderId, chain: '1' },
+                    {
+                      ...linkZoom,
+                      from,
+                      order: orderId,
+                      chain: '1',
+                      ...(search.source && { source: search.source }),
+                    },
                   ).href,
                 })
               }
@@ -1096,7 +1133,10 @@ export function BoardScreen() {
               timeZone={timeZone}
               machineName={view.machineName}
               onCascadeFromHere={(conflict: DraftConflict) => {
-                if (committed === undefined) return;
+                if (!canMove || committed === undefined) {
+                  announce('Wait for the plan to refresh before cascading.');
+                  return;
+                }
                 const { draft: next, refused } = cascadeFromHere(committed, draft, conflict);
                 if (refused !== undefined) announce(refusalMessage(conflict.rows[0], refused));
                 else setDraft(next);

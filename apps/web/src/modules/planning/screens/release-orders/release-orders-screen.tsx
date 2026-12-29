@@ -4,16 +4,38 @@ import { useQuery } from '@apollo/client/react';
 import { unitOf } from '@northmes/contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
+import { Link } from '@tanstack/react-router';
 import { EyeOff } from 'lucide-react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { StatusBadge, type StatusTone } from '../../../../ui/components/status-badge/index.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
+import { buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
 import { OrderDeadline } from './order-deadline.tsx';
 import { ReleaseOrderButton } from './release-order-button.tsx';
 import { StockOrderDialog } from './stock-order-dialog.tsx';
+
+function TimelineLinks() {
+  const { plant } = useShell();
+  return (
+    <>
+      <Link
+        className={buttonVariants({ variant: 'outline' })}
+        to={planningLinks.gantt({ plant }, { source: 'plant' }).href}
+      >
+        Plant order Gantt
+      </Link>
+      <Link
+        className={buttonVariants({ variant: 'outline' })}
+        to={planningLinks.board({ plant }, { source: 'plant' }).href}
+      >
+        Plant planning board
+      </Link>
+    </>
+  );
+}
 
 /**
  * The words and tone of each status the API returns: Planned as the job table of planning-221
@@ -162,14 +184,19 @@ export function ReleaseOrdersScreen() {
       title="Release orders"
       state={state}
       actions={
-        canCreate && plantId && orders ? (
-          <StockOrderDialog
-            key={recoveryKey}
-            recoveryKey={recoveryKey}
-            orders={orders}
-            refresh={refetch}
-          />
-        ) : undefined
+        <>
+          {['core.calendar:read', 'core.equipment:read', 'core.equipmentGroup:read'].every((key) =>
+            data?.coreViewer.plantPermissions.includes(key),
+          ) && <TimelineLinks />}
+          {canCreate && plantId && orders && (
+            <StockOrderDialog
+              key={recoveryKey}
+              recoveryKey={recoveryKey}
+              orders={orders}
+              refresh={refetch}
+            />
+          )}
+        </>
       }
     >
       <DataTable

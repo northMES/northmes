@@ -13,6 +13,7 @@ import { clampZoom, roundZoom, zoomLevelIds, zoomLevels } from './timeline/time-
  * screen drops it with the polite status message when the order is missing.
  */
 export interface GanttSearch {
+  readonly source?: 'plant';
   /** Pilot-size G1 preview for the scrolling measurement (ADR 0030). */
   readonly volume?: 'pilot';
   /**
@@ -70,6 +71,7 @@ export const maxFilterLength = 100;
 
 /** The URL keys, each of which falls back to its default on its own (ADR 0062). */
 const searchKeys = z.object({
+  source: z.literal('plant').optional().catch(undefined),
   volume: z.literal('pilot').optional().catch(undefined),
   zoom: zoomKey.optional().catch(undefined),
   from: z.union([z.iso.date(), plantDateTime]).optional().catch(undefined),
@@ -95,8 +97,9 @@ const searchKeys = z.object({
 
 /** The view state that a URL's search describes, for the Gantt route's validateSearch. */
 export function ganttSearch(raw: Record<string, unknown>): GanttSearch {
-  const { zoom, from, order, chain, q, volume } = searchKeys.parse(raw);
+  const { zoom, from, order, chain, q, volume, source } = searchKeys.parse(raw);
   return {
+    ...(source && { source }),
     ...(volume !== undefined && { volume }),
     ...(zoom !== undefined && { zoom }),
     ...(from !== undefined && { from }),

@@ -2,22 +2,24 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useId, useRef } from 'react';
+import { useContext, useEffect, useId, useRef } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
 } from '../../../../ui/primitives/dropdown-menu.tsx';
 import type { GanttSnapshot } from '../../gantt-data.ts';
+import { PlantDraftContext } from '../../planning-draft.tsx';
 import { moveRefusalOf, refusalMessage } from '../gantt/gantt-move.ts';
 
 /**
  * The block menu (plan 07, Moving without dragging; design D3, IN7): Move, which opens the Move
  * dialog, and Open order, at the block that Shift+F10, the context menu key or a right click opened
  * it from; Escape returns focus to the block. A job order that cannot move keeps Move, disabled and
- * named with the reason. Lock and Break soft lock wait for the plan server.
+ * named with the reason. A planner with transfer permission can take over a held order.
  */
 export function BlockMenu({
+  canMove,
   menu,
   open,
   snapshot,
@@ -29,11 +31,13 @@ export function BlockMenu({
   readonly menu: { readonly jobOrderId: string; readonly anchor: HTMLElement } | undefined;
   readonly open: boolean;
   readonly snapshot: GanttSnapshot;
+  readonly canMove: boolean;
   readonly plant: string;
   readonly onClose: () => void;
   readonly onMove: (jobOrderId: string) => void;
 }) {
   const navigate = useNavigate();
+  const live = useContext(PlantDraftContext);
   const order =
     menu === undefined
       ? undefined
@@ -41,6 +45,9 @@ export function BlockMenu({
           each.jobOrders.some((row) => row.id === menu.jobOrderId),
         );
   const row = order?.jobOrders.find((each) => each.id === menu?.jobOrderId);
+  const noMachine =
+    order?.operations.find((operation) => operation.id === row?.operationId)?.allowedEquipment
+      .length === 0;
   const refused = menu === undefined ? undefined : moveRefusalOf(snapshot, menu.jobOrderId);
   const reasonId = useId();
   // Move hands focus to the Move dialog: the menu then returns none to the block when its exit
@@ -63,27 +70,55 @@ export function BlockMenu({
         className="w-56"
       >
         {/* A Move that cannot run keeps its place, named Move and described by its reason (D3). */}
-        <DropdownMenuItem
-          disabled={refused !== undefined}
-          aria-describedby={refused === undefined ? undefined : reasonId}
-          onClick={() => {
-            if (menu === undefined || refused !== undefined) return;
-            toDialog.current = true;
-            onMove(menu.jobOrderId);
-          }}
-        >
-          Move
-        </DropdownMenuItem>
-        {refused !== undefined && row !== undefined && (
+        {canMove && (
+          <DropdownMenuItem
+            disabled={refused !== undefined || noMachine}
+            aria-describedby={refused === undefined && !noMachine ? undefined : reasonId}
+            onClick={() => {
+              if (menu === undefined || refused !== undefined || noMachine) return;
+              toDialog.current = true;
+              onMove(menu.jobOrderId);
+            }}
+          >
+            Move
+          </DropdownMenuItem>
+        )}
+        {canMove && (noMachine || refused !== undefined) && row !== undefined && (
           <p id={reasonId} className="px-2 pb-1 text-xs text-muted-foreground">
-            {refusalMessage(row.displayNumber, refused)}
+            {refused
+              ? refusalMessage(row.displayNumber, refused)
+              : 'No allowed machine at this plant.'}
           </p>
+        )}
+        {live?.requestTransfer && row?.holderId && row.reservationId && order && menu && (
+          <DropdownMenuItem
+            disabled={live.session?.get().phase !== 'ready'}
+            onClick={() => {
+              if (!row.holderId || !row.reservationId) return;
+              toDialog.current = true;
+              onClose();
+              live.requestTransfer?.({
+                productionOrderId: order.id,
+                number: order.number,
+                expectedHolderId: row.holderId,
+                expectedReservationId: row.reservationId,
+                anchor: menu.anchor,
+              });
+            }}
+          >
+            Break soft lock
+          </DropdownMenuItem>
         )}
         <DropdownMenuItem
           onClick={() => {
             if (order === undefined) return;
             onClose();
-            void navigate({ href: planningLinks.orders.order({ plant, orderId: order.id }).href });
+            void navigate({
+              href: planningLinks.orders.order(
+                { plant, orderId: order.id },
+                live ? { source: 'plant' } : {},
+              ).href,
+            });
           }}
         >
           Open order

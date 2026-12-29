@@ -10,6 +10,7 @@ import type {
   BindingConstraint,
   BindingConstraintKind,
   CalendarDeviation,
+  CalendarVersion,
   ChainRow,
   ConstraintCode,
   ConstraintKind,
@@ -75,23 +76,30 @@ export interface GanttLoadInput {
   readonly preview?: PlanningPreview;
 }
 
-/** A working-time calendar of the plant (ADR 0025): weekdays, one shift and its breaks. */
-export interface GanttCalendar {
+/** A machine without its own shift pattern inherits the plant versions (ADR 0025). */
+export type GanttCalendar = {
   readonly name: string;
-  /** ISO weekdays, 1 for Monday to 7 for Sunday, that are working days. */
-  readonly weekdays: readonly number[];
-  readonly shift: { readonly start: string; readonly end: string };
-  readonly breaks: readonly { readonly start: string; readonly end: string }[];
-  readonly workingSecondsPerDay: number;
-  /** The plant's deviations: overtime and non-working time, plant-wide or per machine (ADR 0025). */
+  readonly machineVersions?: ReadonlyMap<string, readonly CalendarVersion[]>;
   readonly deviations?: readonly CalendarDeviation[];
-}
+} & (
+  | { readonly versions: readonly CalendarVersion[] }
+  | {
+      /** ISO weekdays, 1 for Monday to 7 for Sunday, that are working days. */
+      readonly weekdays: readonly number[];
+      readonly shift: { readonly start: string; readonly end: string };
+      readonly breaks: readonly { readonly start: string; readonly end: string }[];
+      readonly workingSecondsPerDay: number;
+    }
+);
 
 export interface GanttEquipment {
+  readonly id?: string;
   readonly code: string;
   readonly name: string;
   readonly group: string;
   readonly isPlannable: boolean;
+  /** Existing placements remain visible even after this machine stops accepting work. */
+  readonly unavailableReason?: 'archived' | 'not plannable';
   /** The name of the machine's calendar. */
   readonly calendar: string;
 }
@@ -136,6 +144,11 @@ export interface GanttPlacement {
 export type JobOrderStatus = 'planned' | 'started' | 'finished';
 
 export interface GanttJobOrder {
+  readonly machineTimes?: ReadonlyMap<
+    string,
+    Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
+  >;
+  readonly version?: number;
   readonly id: string;
   readonly orderId: string;
   readonly operationId: string;
@@ -156,6 +169,9 @@ export interface GanttJobOrder {
   readonly actualStartMs?: number;
   /** Whether another planner's live soft lock holds the row (plan 07, Held). */
   readonly held?: boolean;
+  readonly holderId?: string;
+  readonly reservationId?: string;
+  readonly reservedByMe?: boolean;
   /**
    * Whether the row is placed but its placement comes with a time chunk the view has not loaded
    * (ADR 0089): it is not in the Not placed row, and its order shows the row list's span.
@@ -172,6 +188,8 @@ export interface GanttOrder {
   readonly quantity: number;
   /** The deadline as a plant date, "2026-11-06". */
   readonly deadlineDate?: string;
+  readonly deadlineTime?: string;
+  readonly missingOperations?: true;
   /** The deadline instant the server computed with the plant's deadline rule (plan 18). */
   readonly deadlineMs?: number;
   readonly priority: number | null;
@@ -512,7 +530,12 @@ export interface GanttDataSource {
   readonly loadRows: (
     filter: GanttFilter,
     page: GanttPageRequest,
-    options?: GanttLoadOptions,
+    options?: GanttLoadOptions & {
+      /** The board loads the entire plant, so use full order pages. */
+      readonly fullPages?: boolean;
+      /** The board filter only needs order numbers and spans. */
+      readonly summariesOnly?: boolean;
+    },
   ) => Promise<GanttRowsPage>;
   /** The job orders placed in a chunk, [from, to) as ISO 8601 instants. */
   readonly loadChunk: (

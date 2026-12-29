@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
+import { applyDraft, emptyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
 import {
   notAllowedOf,
   pointerStart,
@@ -23,7 +24,31 @@ const nowMs = committed.nowMs;
 const move = (setupStartMs: number, jobOrderId = 'jo-1001-10', equipment = 'CNC1') =>
   ({ jobOrderId, setupStartMs, equipment, source: 'pointer' }) as const;
 
+it('#1108 previews and drafts an undated job six weeks away, keeping the break in its working segments', () => {
+  const snapshot = {
+    ...committed,
+    productionOrders: committed.productionOrders.slice(0, 1).map(({ deadlineMs, ...order }) => ({
+      ...order,
+      jobOrders: order.jobOrders.slice(0, 1).map(({ equipment, placement, ...job }) => job),
+    })),
+  };
+  const request = move(Date.UTC(2026, 11, 14, 10, 30));
+  const preview = previewOf(snapshot, request, true);
+  const { draft } = moveInDraft(snapshot, emptyDraft, request);
+  expect(preview?.span.setupStartMs).toBe(request.setupStartMs);
+  expect(draft.changes[0]?.to).toEqual(preview?.span);
+  const applied = applyDraft(snapshot, draft);
+  expect(applied.productionOrders[0]?.jobOrders[0]?.placement?.segments.length).toBeGreaterThan(1);
+});
+
 describe('a move before now is refused with PAST (ADR 0089, Time before now)', () => {
+  it('#1108 refuses a plant move whose start passed since the plan loaded', () => {
+    const { fixture, ...plant } = committed;
+    const now = Date.now();
+    const snapshot = { ...plant, nowMs: now - 2 * minute, fenceMs: now };
+    expect(previewOf(snapshot, move(now - minute), true)?.refused).toBe('PAST');
+  });
+
   it('ADR0089 a setup start exactly at now is no refusal', () => {
     const preview = previewOf(committed, move(nowMs), true);
 

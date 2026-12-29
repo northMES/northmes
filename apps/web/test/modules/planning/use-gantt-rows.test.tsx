@@ -55,6 +55,22 @@ async function pagedRows(
 }
 
 describe('ADR0089 useGanttRows (the row list by page)', () => {
+  it('shows the first board page then publishes the remaining rows together, including after retry', async () => {
+    let offline = true;
+    const source = await pagedRows(350, (after) =>
+      offline && after === '199' ? new Error('Offline') : undefined,
+    );
+    const { result } = renderHook(() =>
+      useGanttRows({ load: source.load, all: true, batchRemaining: true }),
+    );
+    await waitFor(() => expect(result.current.next).toBe('failed'));
+    expect(result.current.orders).toHaveLength(100);
+    offline = false;
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.next).toBe('done'));
+    expect(result.current.orders).toHaveLength(350);
+    expect(source.pages).toEqual([undefined, '99', '199', '199', '299']);
+  });
   it('stops at a repeated page cursor and retries from the last good page', async () => {
     const source = await pagedRows(250, () => undefined);
     let repeat = true;
@@ -86,7 +102,9 @@ describe('ADR0089 useGanttRows (the row list by page)', () => {
     await waitFor(() => expect(view.result.current.next).toBe('done'));
     const previous = view.result.current.orders;
     view.rerender(second.load);
+    expect(view.result.current.refreshing).toBe(true);
     await waitFor(() => expect(view.result.current.next).toBe('failed'));
+    expect(view.result.current.refreshing).toBe(true);
     expect(view.result.current.orders).toBe(previous);
     expect(view.result.current.totalCount).toBe(250);
     fail = false;
@@ -96,6 +114,7 @@ describe('ADR0089 useGanttRows (the row list by page)', () => {
       Array.from({ length: 230 }, (_, index) => `replacement-${index}`),
     );
     expect(view.result.current.totalCount).toBe(230);
+    expect(view.result.current.refreshing).toBe(false);
     expect(second.pages).toEqual([undefined, '99', '99', '199']);
   });
   it('continues after the last page when workload opens and keeps each order once when it closes', async () => {

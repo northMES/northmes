@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Ellipsis } from 'lucide-react';
+import { useContext, useRef } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,6 +10,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '../../../../ui/primitives/dropdown-menu.tsx';
+import { PlantDraftContext } from '../../planning-draft.tsx';
 import { useGanttView } from './gantt-context.ts';
 import type { OrderRow, RunRow } from './gantt-rows.ts';
 
@@ -32,12 +34,21 @@ export function rowMenuLabel(row: RunRow | OrderRow): string {
 export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
   const { runActions, toggleChain } = useGanttView();
   const label = rowMenuLabel(row);
+  const live = useContext(PlantDraftContext);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const reservation =
+    row.kind === 'order'
+      ? row.order.jobOrders.find((job) => job.holderId && job.reservationId)
+      : undefined;
+  const holder = reservation?.holderId;
+  const reservationId = reservation?.reservationId;
   const check = row.kind === 'order' ? runActions?.canCombine(row.order.id) : undefined;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <button
+            ref={anchor}
             type="button"
             tabIndex={-1}
             data-row-menu
@@ -73,6 +84,23 @@ export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
             <DropdownMenuItem onClick={() => toggleChain?.(row.order.id)}>
               Show critical chain
             </DropdownMenuItem>
+            {live?.requestTransfer && holder && reservationId && (
+              <DropdownMenuItem
+                disabled={live.session?.get().phase !== 'ready'}
+                onClick={() => {
+                  if (anchor.current)
+                    live.requestTransfer?.({
+                      productionOrderId: row.order.id,
+                      number: row.order.number,
+                      expectedHolderId: holder,
+                      expectedReservationId: reservationId,
+                      anchor: anchor.current,
+                    });
+                }}
+              >
+                Break soft lock
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem disabled>Plan this order</DropdownMenuItem>
             <DropdownMenuItem disabled>Move all later by</DropdownMenuItem>
             <DropdownMenuLabel className="pt-0 text-xs font-normal text-muted-foreground">

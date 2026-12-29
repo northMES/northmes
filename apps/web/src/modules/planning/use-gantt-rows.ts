@@ -12,6 +12,8 @@ import { isPlanningRefusal } from './planning-preview.ts';
 export type LoadRows = (page: GanttPageRequest) => Promise<GanttRowsPage>;
 
 export interface GanttRows {
+  /** Rows from the previous source remain on screen until their replacement succeeds. */
+  readonly refreshing: boolean;
   /** The plant, its calendar and its machines, from the first page. */
   readonly frame: GanttFrame | undefined;
   /** The orders of the pages loaded, in the row list's order. */
@@ -40,6 +42,7 @@ interface PageRequest {
 }
 
 interface RowsState {
+  readonly refreshing: boolean;
   readonly load: LoadRows;
   readonly frame?: GanttFrame;
   readonly orders: readonly GanttOrder[];
@@ -59,6 +62,7 @@ interface RowsState {
 const firstRequest = (): PageRequest => ({ kind: 'first', page: { first: ganttPageSize } });
 
 const firstPage = (load: LoadRows, resetKey: string | undefined): RowsState => ({
+  refreshing: false,
   load,
   orders: [],
   status: 'loading',
@@ -83,11 +87,14 @@ const nextRequest = (state: RowsState): PageRequest => ({
 export function useGanttRows({
   load,
   all = false,
+  batchRemaining = false,
   resetKey,
   enabled = true,
 }: {
   readonly load: LoadRows;
   readonly all?: boolean;
+  /** Keep the initial board visible while collecting later pages for one analysis pass. */
+  readonly batchRemaining?: boolean;
   /** A key whose change drops the rows shown, as the board's preview of a page state does. */
   readonly resetKey?: string;
   /** Whether the list loads at all, as the rows of the order filter only while there is one. */
@@ -108,6 +115,7 @@ export function useGanttRows({
         ? firstPage(load, resetKey)
         : {
             ...firstPage(load, resetKey),
+            refreshing: true,
             frame: previous.frame,
             orders: previous.orders,
             ...(previous.totalCount !== undefined && { totalCount: previous.totalCount }),
@@ -139,12 +147,17 @@ export function useGanttRows({
           const orders =
             request.kind === 'first' ? answer.orders : [...previous.orders, ...answer.orders];
           const frame = request.kind === 'first' ? answer.frame : (previous.frame ?? answer.frame);
-          if (more && orders.length < current.orders.length) {
+          if (
+            more &&
+            (orders.length < current.orders.length ||
+              (batchRemaining && current.frame !== undefined))
+          ) {
             const loading = { ...current, replacement: { frame, orders }, endCursor: cursor };
             return { ...loading, request: nextRequest(loading) };
           }
           return {
             ...settled,
+            refreshing: false,
             frame,
             orders,
             totalCount: answer.totalCount,
@@ -169,7 +182,7 @@ export function useGanttRows({
     return () => {
       cancelled = true;
     };
-  }, [load, request, enabled]);
+  }, [load, request, enabled, batchRemaining]);
 
   const loadNext = useCallback(
     () =>
@@ -201,6 +214,7 @@ export function useGanttRows({
   );
 
   return {
+    refreshing: state.refreshing,
     frame: state.frame,
     orders: state.orders,
     totalCount: state.totalCount,

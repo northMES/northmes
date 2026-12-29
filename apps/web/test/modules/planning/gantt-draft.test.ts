@@ -23,6 +23,85 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
 
+  it.each([true, false])(
+    '#1108 uses current machine rates before cascading, same machine: %s',
+    (same) => {
+      const jobOrderId = 'jo-1003-10';
+      const equipment = committed.equipment.find(
+        (machine) =>
+          same ===
+          (machine.code ===
+            committed.productionOrders
+              .flatMap((order) => order.jobOrders)
+              .find((row) => row.id === jobOrderId)?.equipment),
+      )?.code;
+      if (!equipment) throw new Error('Expected another machine');
+      const plan = {
+        ...committed,
+        productionOrders: committed.productionOrders.map((order) => ({
+          ...order,
+          operations: order.operations.map((op) => ({
+            ...op,
+            allowedEquipment: [...op.allowedEquipment, equipment],
+          })),
+          jobOrders: order.jobOrders.map((row) =>
+            row.id === jobOrderId
+              ? {
+                  ...row,
+                  machineTimes: new Map([
+                    [
+                      equipment,
+                      {
+                        plannedSetupS: 0,
+                        plannedRunS: 18000,
+                        rates: { ...row.rates, cycleSeconds: row.rates.cycleSeconds * 1.25 },
+                      },
+                    ],
+                  ]),
+                }
+              : row,
+          ),
+        })),
+      };
+      const { draft } = moveInDraft(plan, emptyDraft, {
+        jobOrderId,
+        equipment,
+        setupStartMs: wed(8),
+      });
+      expect(draft.changes.map((change) => change.to.setupStartMs)).toEqual([wed(8), wed(13, 30)]);
+      expect(
+        applyDraft(plan, draft)
+          .productionOrders.flatMap((order) => order.jobOrders)
+          .find((row) => row.id === jobOrderId)?.plannedRunS,
+      ).toBe(18000);
+    },
+  );
+
+  it('#1108 keeps the restored machine run time when a planner changes only the start', () => {
+    const jobOrderId = 'jo-1003-10';
+    const first = moveInDraft(
+      committed,
+      emptyDraft,
+      { jobOrderId, setupStartMs: wed(8) },
+      { cascade: false },
+    ).draft;
+    const restored = {
+      ...first,
+      changes: first.changes.map((change) => ({ ...change, runS: 900 })),
+    };
+    const next = moveInDraft(
+      committed,
+      restored,
+      { jobOrderId, setupStartMs: wed(9) },
+      { cascade: false },
+    ).draft;
+    const job = applyDraft(committed, next)
+      .productionOrders.flatMap((order) => order.jobOrders)
+      .find((row) => row.id === jobOrderId);
+    expect(job?.plannedRunS).toBe(900);
+    expect(job?.placement?.endMs).toBe(wed(9, 15));
+  });
+
   it('#900 undo and redo restore both rows of a cascade over an earlier move', () => {
     const store = createDraftStore();
     const first = moveInDraft(committed, emptyDraft, {

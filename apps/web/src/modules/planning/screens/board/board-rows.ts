@@ -47,7 +47,7 @@ function byStart(a: JobOrderRow, b: JobOrderRow): number {
  * The board of a snapshot over a range (plan 07, Planning board in release 1; design D3): the
  * plannable machines grouped by equipment group in the snapshot's order, each with the job orders
  * whose span touches the range in time order and its closed time from the machine's availability,
- * so a machine deviation shades only its own row. A group without a plannable machine is left out.
+ * so a machine deviation shades only its own row. Retired machines keep their saved blocks.
  */
 export function boardModelOf(snapshot: GanttSnapshot, range: TimeRange): BoardModel {
   const rows = buildGanttRows(snapshot).flatMap((row) => jobOrderRowsOf(row));
@@ -69,10 +69,16 @@ export function boardModelOf(snapshot: GanttSnapshot, range: TimeRange): BoardMo
       closed: closedOf(equipment.code),
     };
   };
+  const occupied = new Set(rows.map((row) => row.jobOrder.equipment));
   const groups = snapshot.equipmentGroups.flatMap((group) => {
     const machines = snapshot.equipment
-      .filter((equipment) => equipment.group === group.code && equipment.isPlannable)
-      .map(machineOf);
+      .filter(
+        (equipment) =>
+          equipment.group === group.code &&
+          (equipment.isPlannable || (equipment.unavailableReason && occupied.has(equipment.code))),
+      )
+      .map(machineOf)
+      .filter((machine) => machine.equipment.isPlannable || machine.blocks.length > 0);
     return machines.length === 0
       ? []
       : [

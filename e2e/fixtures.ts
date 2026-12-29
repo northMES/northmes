@@ -52,6 +52,7 @@ interface Stack {
 }
 
 interface WorkerOptions {
+  readonly volumeOrders: boolean;
   /**
    * The example plugins under examples/ that the worker's server loads, by id, such as
    * example-sidebar-page. The worker builds each with pnpm plugin:build and lists it in a
@@ -104,16 +105,20 @@ interface Fixtures {
 }
 
 /**
- * Runs sql as the container's superuser on the stack's server, against its postgres database.
+ * Runs fixture SQL in the container against postgres or the worker's private clone.
  */
-async function asSuperuser(env: Record<string, string>, sql: string): Promise<void> {
+async function asSuperuser(
+  env: Record<string, string>,
+  sql: string,
+  database = 'postgres',
+): Promise<void> {
   const url = new URL(env.DATABASE_URL ?? '');
   const client = new pg.Client({
     host: url.hostname,
     port: Number(url.port),
     user: 'postgres',
     password: readSecret(env.POSTGRES_PASSWORD_FILE ?? ''),
-    database: 'postgres',
+    database,
   });
   client.on('error', () => {});
   await client.connect();
@@ -149,9 +154,10 @@ function listening(server: ChildProcess): Promise<void> {
 }
 
 export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
+  volumeOrders: [false, { option: true, scope: 'worker' }],
   plugins: [[], { option: true, scope: 'worker' }],
   stack: [
-    async ({ plugins }, use, workerInfo) => {
+    async ({ plugins, volumeOrders }, use, workerInfo) => {
       const env = stackEnv();
       const database = `e2e_${workerInfo.parallelIndex}`;
       // A worker that replaces a failed one gets the same parallelIndex, so an earlier clone goes
@@ -161,6 +167,10 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
       await asSuperuser(env, `drop database if exists ${database} with (force)`);
       await asSuperuser(env, `create database ${database} template ${template}`);
       await asSuperuser(env, `grant create on database ${database} to nm_owner`);
+      if (volumeOrders) {
+        const { volumeSql } = await import('./planning/volume.ts');
+        await asSuperuser(env, volumeSql, database);
+      }
 
       const databaseUrl = new URL(env.DATABASE_URL ?? '');
       databaseUrl.pathname = `/${database}`;

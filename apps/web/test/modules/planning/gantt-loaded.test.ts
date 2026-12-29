@@ -48,6 +48,29 @@ async function rowsWithEntered() {
 }
 
 describe('ADR0089 the plan of the loaded rows and chunks', () => {
+  it('only uses machine times and allows moves when the row and placement versions agree', async () => {
+    const rows = await rowsWithEntered();
+    const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
+    const job = chunk.jobOrders[0];
+    if (!job) throw new Error('Missing placement');
+    const machineTimes = new Map([['CNC1', job]]);
+    const orders = rows.orders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((row) =>
+        row.id === job.id ? { ...row, version: 2, machineTimes } : row,
+      ),
+    }));
+    for (const version of [1, 2, 3]) {
+      const plan = loadedSnapshot(rows.frame, orders, [{ ...job, version }], w45);
+      const loaded = plan.productionOrders
+        .flatMap((order) => order.jobOrders)
+        .find((row) => row.id === job.id);
+      expect(loaded?.placement).toEqual(job.placement);
+      expect(loaded?.machineTimes).toBe(version === 2 ? machineTimes : undefined);
+      expect(plan.versionsMatch).toBe(version === 2);
+    }
+  });
+
   it('uses the entire saved order span for lateness when its final job is outside loaded chunks', async () => {
     const rows = await rowsWithEntered();
     const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
@@ -108,6 +131,23 @@ describe('ADR0089 the plan of the loaded rows and chunks', () => {
       boardHoverFields(row.subRows[0], snapshot, 'CNC 1').find((field) => field.id === 'lateBy')
         ?.value,
     ).toBe('Unknown');
+  });
+  it('keeps saved blocks on unavailable plant machines and hides their empty rows', async () => {
+    const rows = await rowsWithEntered();
+    const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});
+    const snapshot = loadedSnapshot(rows.frame, rows.orders, chunk.jobOrders, w45);
+    const equipment = snapshot.equipment.map((machine) => ({
+      ...machine,
+      isPlannable: false,
+      unavailableReason: 'archived' as const,
+    }));
+    const model = boardModelOf({ ...snapshot, equipment }, w45);
+    const machines = model.groups.flatMap((group) => group.machines);
+    expect(machines.length).toBeGreaterThan(0);
+    expect(machines.every((machine) => machine.blocks.length > 0)).toBe(true);
+    expect(
+      machines.flatMap((machine) => machine.blocks.map((row) => row.jobOrder.id)).sort(),
+    ).toEqual(chunk.jobOrders.map((job) => job.id).sort());
   });
   it('ADR0089 takes each placement from the loaded chunks and marks a placed job order whose chunk is not loaded as awaiting it', async () => {
     const rows = await rowsWithEntered();

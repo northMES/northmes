@@ -273,6 +273,27 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
     expect(machineOf(block(board, '1001.10'))).toBe('CNC 2');
   });
 
+  it('IN9 keeps the dialog open and focuses the error summary when the requested start has no preview', async () => {
+    const user = userEvent.setup();
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');
+    const board = await findBoard();
+    block(board, '1001.10').focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    await user.click(await screen.findByRole('menuitem', { name: 'Move' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Move 1001.10 Bracket L' });
+    const start = within(dialog).getByRole('textbox', { name: /^Start, plant time/ });
+    fireEvent.change(start, { target: { value: '9999-12-01 10:00' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+
+    expect(dialog.isConnected).toBe(true);
+    const summary = within(dialog).getByRole('group', { name: '1 field needs attention' });
+    await waitFor(() => expect(document.activeElement).toBe(summary));
+    expect(start.getAttribute('aria-invalid')).toBe('true');
+    expect(within(dialog).getByText(/Try another start or machine/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: /^My draft/ })).toBeNull();
+  });
+
   it('IN9 Move with a start that is not a date and time keeps the dialog open with the field error', async () => {
     const user = userEvent.setup();
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');

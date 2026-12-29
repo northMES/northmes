@@ -2,7 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
 import type { GanttCalendar } from '../gantt-data.ts';
-import { closedWindows, openWindows, workingMsBetween } from './availability-shading.ts';
+import {
+  axisGaps,
+  closedWindows,
+  openWindows,
+  rowShading,
+  workingMsBetween,
+} from './availability-shading.ts';
 import { rangeOf } from './time-scale.ts';
 
 const stockholm = 'Europe/Stockholm';
@@ -22,6 +28,41 @@ const a1: GanttCalendar = {
 const week45 = rangeOf('2026-11-02', 'week', stockholm, '06:00');
 
 describe('availability shading (plan 18, Working-time calendars on the timeline)', () => {
+  it('#1108 keeps dates before the first calendar visible without offering working hours', () => {
+    const calendar: GanttCalendar = {
+      name: 'New plant',
+      versions: [
+        {
+          effectiveFrom: '2026-11-09',
+          cycleAnchor: '2026-11-09',
+          weeks: [[{ isoWeekday: 1, start: '06:00', end: '15:00', breaks: [] }]],
+        },
+      ],
+    };
+    expect(openWindows(calendar, stockholm, week45)).toEqual([]);
+    expect(axisGaps(calendar, stockholm, week45)).toEqual([]);
+  });
+  it('#1108 keeps an evening machine shift visible while other rows inherit the plant day shift', () => {
+    const version = (start: string, end: string) => ({
+      effectiveFrom: '2026-11-02',
+      cycleAnchor: '2026-11-02',
+      weeks: [[{ isoWeekday: 1, start, end, breaks: [] }]],
+    });
+    const calendar: GanttCalendar = {
+      name: 'Day',
+      versions: [version('06:00', '14:00')],
+      machineVersions: new Map([['MILL1', [version('14:00', '22:00')]]]),
+    };
+    const fromMs = Date.UTC(2026, 10, 2, 5);
+    const split = Date.UTC(2026, 10, 2, 13);
+    const toMs = Date.UTC(2026, 10, 2, 21);
+    const range = { fromMs, toMs };
+    const shade = rowShading(calendar, stockholm, range);
+    expect(shade()).toEqual([{ fromMs: split, toMs }]);
+    expect(shade('MILL2')).toEqual(shade());
+    expect(shade('MILL1')).toEqual([{ fromMs, toMs: split }]);
+    expect(axisGaps(calendar, stockholm, range)).toEqual([]);
+  });
   it('GT7 shades a plant holiday on summary rows even during a machine override', () => {
     const calendar: GanttCalendar = {
       ...a1,

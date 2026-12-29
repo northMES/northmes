@@ -46,6 +46,17 @@ export interface AnalysisRange {
 
 const day = 86_400_000;
 
+/** Reuse a week's calendar during a drag. A typed year must not expand thousands of years
+ * of shifts, so extend the plan by at most a year from now, plus the usual cascade margin. */
+export function moveRangeOf(base: GanttSnapshotBase, startMs: number): AnalysisRange {
+  const week = 7 * day;
+  const weeks = Math.ceil((startMs - base.nowMs) / week);
+  return {
+    fromMs: base.nowMs,
+    toMs: Math.max(base.fenceMs, base.nowMs + Math.min(weeks, 53) * week),
+  };
+}
+
 /**
  * The horizon the analysis expands availability over: the visible range, every placement and
  * every deadline of the snapshot, with a day before and four weeks after, so a latest placement
@@ -68,17 +79,15 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
 /**
  * The plan context of a snapshot: its orders as they are (the snapshot's shapes are the domain's),
  * availability per machine from the plant calendar over the horizon, now, the fence, the settings
- * and the machines. A machine's own calendar comes with core's availability query; until then
- * every machine shares the plant calendar, with its own deviations applied.
+ * and the machines. Machines inherit the plant calendar unless they have an override.
  */
 export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): PlanContext {
-  const calendar = workingCalendarOf(base.calendar, base.plant.timeZone);
   const horizon = horizonOf(base, range);
   const availability: Record<string, Windows> = {};
   const equipment: Record<string, PlanEquipment> = {};
   for (const machine of base.equipment) {
     availability[machine.code] = availabilityOf(
-      calendar,
+      workingCalendarOf(base.calendar, base.plant.timeZone, machine.code),
       machine.code,
       horizon.fromMs,
       horizon.toMs,

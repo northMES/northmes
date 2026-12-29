@@ -182,6 +182,23 @@ export class JobOrderService {
     return ids.map((id) => byOrder.get(id) ?? null);
   }
 
+  async pageAssignments(ids: readonly string[], first: number) {
+    const scope = requestScope('planning.productionOrder:read');
+    requestScope('core.routing:read');
+    requestScope('core.equipment:read');
+    const plant = scope.plantId;
+    if (!plant || !jobLimit.safeParse(first).success)
+      throw new BadRequestException('Choose a plant and 1 to 5,000 assignments.');
+    const jobs = await this.pageJobs(ids, maxJobs);
+    const operations = [...new Set(jobs.map((job) => job.sourceOperationId))];
+    if (!operations.length) return [];
+    const rows = await readIn(scope, () =>
+      this.db.transaction((tx) => assignmentsForPlanning(tx, plant, operations, first + 1)),
+    );
+    if (rows.length > first) throw oversized();
+    return rows;
+  }
+
   async pageJobs(ids: readonly string[], first: number) {
     const parsed = z.array(z.uuid()).min(1).max(100).safeParse(ids);
     if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
