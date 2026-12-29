@@ -11,7 +11,13 @@ describe('the backend test fixtures', () => {
   let testApp: TestApp | undefined;
 
   beforeAll(async () => {
-    testApp = await createTestApp({ modules: ['core'], hostFactory, database: db });
+    // The sequencer would add unrelated statements to the pool-wide recording.
+    testApp = await createTestApp({
+      modules: ['core'],
+      hostFactory,
+      database: db,
+      env: { NORTHMES_ROLE: 'api' },
+    });
     await testApp.app.listen(0, '127.0.0.1');
   });
 
