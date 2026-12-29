@@ -16,7 +16,10 @@ import {
 import { CycleTimeUnit, loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { OperationEquipment } from '../../../../core/public-api.ts';
 import { JobOrderService } from '../../../core/job-order.service.ts';
-import { ProductionOrderService } from '../../../core/production-order.service.ts';
+import {
+  type ProductionOrderRecord,
+  ProductionOrderService,
+} from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
 import { JobOrder } from '../types/job-order.type.ts';
 import { OrderReservation } from '../types/order-reservation.type.ts';
@@ -155,7 +158,11 @@ export class JobOrderQueryResolver {
     nullable: true,
     description: 'The production order at this plant, if visible.',
   })
-  productionOrder(@Parent() job: JobOrder, @Context() context: RequestContext) {
+  productionOrder(
+    @Parent() job: JobOrder & { savedOrder?: ProductionOrderRecord },
+    @Context() context: RequestContext,
+  ) {
+    if (job.savedOrder) return job.savedOrder;
     return loaderFor(context, 'planning.productionOrder', (ids: readonly string[]) =>
       this.orders.byIds(ids),
     ).load(job.productionOrderId);

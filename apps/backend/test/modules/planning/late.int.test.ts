@@ -155,15 +155,24 @@ describe('E07-S09 committed order facts', () => {
     const { client, context, machine, order } = await fixture();
     const query = `query($late:Boolean!,$machine:ID!){
       planningJobOrders(first:1,late:$late,equipmentId:$machine){
-        totalCount edges{node{displayNumber}}
+        totalCount edges{node{displayNumber productionOrder{lateFacts{late}}}}
       }
     }`;
     const read = (late: boolean) => client.send(query, { late, machine });
     const { result, statements } = await statementsDuring(app.app, () => read(true));
     expect(result).toMatchObject({
-      data: { planningJobOrders: { totalCount: 1, edges: [{ node: { displayNumber: 'A' } }] } },
+      data: {
+        planningJobOrders: {
+          totalCount: 1,
+          edges: [{ node: { displayNumber: 'A', productionOrder: { lateFacts: { late: true } } } }],
+        },
+      },
     });
     expect(statements.some((s) => /repeatable read/i.test(s))).toBe(true);
+    const snapshot = statements.slice(statements.findIndex((s) => /repeatable read/i.test(s)));
+    const facts = snapshot.findIndex((s) => s.includes('fixedJobOrderIds'));
+    expect(facts).toBeGreaterThan(0);
+    expect(facts).toBeLessThan(snapshot.findIndex((s) => /^commit/i.test(s)));
     expect(await read(false)).toMatchObject({ data: { planningJobOrders: { totalCount: 0 } } });
     await db.command(context, async (tx) => {
       await tx.query(

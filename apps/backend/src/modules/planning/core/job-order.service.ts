@@ -10,7 +10,7 @@ import { assignmentsForPlanning, readIn, requestScope } from '../../core/public-
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
-import { ordersMatchingLate } from './late-facts.ts';
+import { lateFactsForOrders, ordersMatchingLate } from './late-facts.ts';
 import { recordColumns } from './production-order.service.ts';
 
 // A calendar quarter may include a fall clock change. Allow one extra day.
@@ -364,7 +364,29 @@ export class JobOrderService {
         paging,
       );
       const count = await page.count();
-      return { ...page, count: async () => count };
+      // The order resolver runs after this transaction commits. Carry the matching
+      // records on these edges only, so another page or alias has its own snapshot.
+      const visible = [...new Set(page.edges.map((edge) => edge.node.productionOrderId))];
+      if (!visible.length) return { ...page, count: async () => count };
+      const orders = await tx
+        .selectFrom('planning.production_order')
+        .select(recordColumns)
+        .where('scope_id', '=', plantId)
+        .where('id', 'in', visible)
+        .execute();
+      const facts = await lateFactsForOrders(tx, { plantId, companyId }, visible);
+      const byId = new Map(visible.map((id, i) => [id, facts[i]]));
+      const saved = new Map(
+        orders.map((order) => [order.id, { ...order, savedFacts: byId.get(order.id) }]),
+      );
+      return {
+        ...page,
+        edges: page.edges.map((edge) => ({
+          ...edge,
+          node: { ...edge.node, savedOrder: saved.get(edge.node.productionOrderId) },
+        })),
+        count: async () => count,
+      };
     }, 'repeatable read');
   }
 }
