@@ -24,7 +24,7 @@ const nowMs = committed.nowMs;
 const move = (setupStartMs: number, jobOrderId = 'jo-1001-10', equipment = 'CNC1') =>
   ({ jobOrderId, setupStartMs, equipment, source: 'pointer' }) as const;
 
-it('previews and drafts an undated job six weeks away, keeping the break in its working segments', () => {
+it('#1108 previews and drafts an undated job six weeks away, keeping the break in its working segments', () => {
   const snapshot = {
     ...committed,
     productionOrders: committed.productionOrders.slice(0, 1).map(({ deadlineMs, ...order }) => ({
@@ -42,7 +42,7 @@ it('previews and drafts an undated job six weeks away, keeping the break in its 
 });
 
 describe('a move before now is refused with PAST (ADR 0089, Time before now)', () => {
-  it('refuses a plant move whose start passed since the plan loaded', () => {
+  it('#1108 refuses a plant move whose start passed since the plan loaded', () => {
     const { fixture, ...plant } = committed;
     const now = Date.now();
     const snapshot = { ...plant, nowMs: now - 2 * minute, fenceMs: now };

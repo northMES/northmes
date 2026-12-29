@@ -24,7 +24,7 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
   const committed = g1Snapshot();
 
   it.each([true, false])(
-    'uses current machine rates before cascading, same machine: %s',
+    '#1108 uses current machine rates before cascading, same machine: %s',
     (same) => {
       const jobOrderId = 'jo-1003-10';
       const equipment = committed.equipment.find(
@@ -77,7 +77,7 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     },
   );
 
-  it('keeps the restored machine run time when a planner changes only the start', () => {
+  it('#1108 keeps the restored machine run time when a planner changes only the start', () => {
     const jobOrderId = 'jo-1003-10';
     const first = moveInDraft(
       committed,

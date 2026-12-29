@@ -28,7 +28,7 @@ const a1: GanttCalendar = {
 const week45 = rangeOf('2026-11-02', 'week', stockholm, '06:00');
 
 describe('availability shading (plan 18, Working-time calendars on the timeline)', () => {
-  it('keeps dates before the first calendar visible without offering working hours', () => {
+  it('#1108 keeps dates before the first calendar visible without offering working hours', () => {
     const calendar: GanttCalendar = {
       name: 'New plant',
       versions: [
@@ -42,7 +42,7 @@ describe('availability shading (plan 18, Working-time calendars on the timeline)
     expect(openWindows(calendar, stockholm, week45)).toEqual([]);
     expect(axisGaps(calendar, stockholm, week45)).toEqual([]);
   });
-  it('keeps an evening machine shift visible while other rows inherit the plant day shift', () => {
+  it('#1108 keeps an evening machine shift visible while other rows inherit the plant day shift', () => {
     const version = (start: string, end: string) => ({
       effectiveFrom: '2026-11-02',
       cycleAnchor: '2026-11-02',
