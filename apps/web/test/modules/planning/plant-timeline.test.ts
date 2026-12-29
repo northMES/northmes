@@ -84,6 +84,7 @@ function savedTimeline(
   };
   const batches: string[][] = [];
   const limits: number[] = [];
+  const contexts: unknown[] = [];
   const selections: { showArticle?: boolean; showAssignments?: boolean }[] = [];
   const client = {
     query: async ({
@@ -101,6 +102,7 @@ function savedTimeline(
         showAssignments?: boolean;
       };
     }) => {
+      contexts.push(context);
       if (variables?.first || variables?.orderIds) selections.push(variables);
       else if (!variables?.from) machineReads.push(context);
       if (overflow && variables?.showAssignments && (variables.assignmentLimit ?? 0) < 1200)
@@ -170,8 +172,16 @@ function savedTimeline(
     data as unknown as Parameters<typeof plantTimeline>[2],
     readOrder,
   );
-  return { timeline, batches, job, limits, selections, machineReads };
+  return { timeline, batches, job, limits, selections, machineReads, contexts };
 }
+
+it('#1108 a new frame never joins queries from a previous connection', async () => {
+  const { timeline, contexts } = savedTimeline(true, ['core.routing:read', 'core.equipment:read']);
+  await timeline.loadRows({}, { first: 20 });
+  await timeline.loadChunk('2030-01-01T00:00:00Z', '2030-01-02T00:00:00Z', {});
+  expect(contexts).toHaveLength(7);
+  for (const context of contexts) expect(context).toMatchObject({ queryDeduplication: false });
+});
 
 it('does not join machine reads from before a full reset', async () => {
   const { timeline, machineReads } = savedTimeline();

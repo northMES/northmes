@@ -387,7 +387,7 @@ export function plantTimeline(
       client.query({
         query: TimelineRows,
         // A refresh must not join an identical request started before the event.
-        context: { queryDeduplication: revision === 0 },
+        context: { queryDeduplication: false },
         variables: {
           // Bound the number of job summaries needed for one page.
           ...page,
@@ -414,7 +414,7 @@ export function plantTimeline(
       const readJobs = (orderIds: string[], jobLimit: number, showAssignments: boolean) =>
         client.query({
           query: TimelineJobs,
-          context: { queryDeduplication: revision === 0 },
+          context: { queryDeduplication: false },
           variables: {
             orderIds,
             jobLimit,
@@ -433,7 +433,7 @@ export function plantTimeline(
           if (retry && allowed) {
             const result = await client.query({
               query: TimelineAssignments,
-              context: { queryDeduplication: revision === 0 },
+              context: { queryDeduplication: false },
               variables: { orderIds: ids, assignmentLimit: 5000 },
               fetchPolicy: 'no-cache',
             });
@@ -589,7 +589,7 @@ export function plantTimeline(
         boundedRead(250, 5000, (jobLimit) =>
           client.query({
             query: TimelineChunk,
-            context: { queryDeduplication: revision === 0 },
+            context: { queryDeduplication: false },
             variables: { from, to, jobLimit },
             fetchPolicy: 'no-cache',
           }),
