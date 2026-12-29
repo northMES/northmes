@@ -57,6 +57,8 @@ function drawer(errorCode: string, canSave = true, writing = false) {
                           ? {
                               conflicts: [
                                 { jobOrderId: 'j', kind: 'FROZEN', otherId: null },
+                                { jobOrderId: 'j', kind: 'PAST', otherId: null },
+                                { jobOrderId: 'j', kind: 'PRECEDENCE', otherId: 'missing-id' },
                                 {
                                   jobOrderId: 'j',
                                   kind: 'OVERLAP',
@@ -102,6 +104,9 @@ it('DR2 permits a confirmed conflict only with a reason', async () => {
   const review = screen.getByRole('dialog').textContent;
   expect(review).toContain('42.10: Inside the frozen window');
   expect(review).toContain('42.10: Machine overlap with PRESS-42.1');
+  expect(review).toContain('42.10: Starts in the past');
+  expect(review).toContain('42.10: Operation sequence conflict with another job');
+  expect(review).not.toContain('missing-id');
   expect(review).not.toContain('outside-draft');
   await userEvent.click(button);
   expect(save).not.toHaveBeenCalled();
