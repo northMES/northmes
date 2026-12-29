@@ -62,6 +62,25 @@ function renderSplitOrder() {
 }
 
 describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)', () => {
+  it('E08-S05 Details lists both predecessors by machine and the successor with its lead time', async () => {
+    const user = userEvent.setup();
+    const board = await renderSplitOrder();
+    block(board, '1001.20').focus();
+    await user.keyboard('{Enter}');
+    const glance = within(await findDetails()).getByRole('region', { name: 'At a glance' });
+    expect(within(glance).getAllByText('Before').map((term) => term.nextElementSibling?.textContent)).toEqual([
+      '1001.10 on CNC 1, ends Wed 4 Nov 08:00, lead time 30 min',
+      '1001.10 on CNC 2, ends Wed 4 Nov 08:00, lead time 30 min',
+    ]);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(detailsOpen()).toBe(false));
+    block(board, '1001.10').focus();
+    await user.keyboard('{Enter}');
+    expect(within(await findDetails()).getByText('After').nextElementSibling?.textContent).toBe(
+      '1001.20 on Mill 1, starts Wed 4 Nov 09:00, lead time 30 min',
+    );
+  });
+
   it('E08-S05 links both split rows to the successor with one lead label, only for the selected order', async () => {
     const user = userEvent.setup();
     const board = await renderSplitOrder();
