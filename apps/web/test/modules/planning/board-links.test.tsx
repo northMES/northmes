@@ -37,3 +37,40 @@ it('E08-S05 keeps the lead across the buffer with both blocks culled and drops i
   const outside = draw('2026-11-04T08:01Z', '2026-11-04T08:31Z', 120);
   expect(outside.querySelector('[data-link]')).toBeNull();
 });
+
+it('E08-S05 omits the lead label when both candidate lanes have a block in the gap', () => {
+  const snapshot = g1Snapshot();
+  // 1003.10 begins as 1001.10 ends. Put another job on CNC 2 until 1001.20 starts.
+  const busy = {
+    ...snapshot,
+    productionOrders: snapshot.productionOrders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.flatMap((job) =>
+        job.id === 'jo-1003-10' && job.placement
+          ? [
+              job,
+              {
+                ...job,
+                id: 'other',
+                equipment: 'CNC2',
+                placement: { ...job.placement, endMs: Date.parse('2026-11-04T08:00Z') },
+              },
+            ]
+          : [job],
+      ),
+    })),
+  };
+  const board = draw('2026-11-04T06:00Z', '2026-11-04T10:00Z', 240, busy);
+  expect(board.querySelector('[data-lead]')).not.toBeNull();
+  expect(board.querySelector('text')).toBeNull();
+});
+
+it('E08-S05 leaves the outside label of a narrow predecessor clear when the successor has no room', () => {
+  const snapshot = g1Snapshot();
+  const board = draw('2026-11-04T05:00Z', '2026-11-04T17:00Z', 160, {
+    ...snapshot,
+    productionOrders: snapshot.productionOrders.filter((order) => order.number === '1001'),
+  });
+  expect(board.querySelector('[data-lead]')).not.toBeNull();
+  expect(board.querySelector('text')).toBeNull();
+});
