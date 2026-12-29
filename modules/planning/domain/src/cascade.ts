@@ -30,6 +30,8 @@ export interface Move {
 export interface CascadeOptions {
   /** The Cascade switch of Board options; on by default (plan 18, working default). */
   readonly cascade?: boolean;
+  /** Setup remaining on the moved row after a run saves its retool (ADR 0083). */
+  readonly runSetupS?: number;
 }
 
 export type MoveReason = 'moved' | 'snappedToRelease' | 'snappedToLastPiece' | 'cascade' | 'run';
@@ -101,16 +103,14 @@ function withOrder(context: PlanContext, order: PlanOrder): PlanContext {
 
 function withPlacement(
   order: PlanOrder,
-  rowId: string,
+  placed: PlanJobOrder,
   equipment: string,
   span: JobOrderSpan,
 ): PlanOrder {
   return {
     ...order,
     jobOrders: order.jobOrders.map((row) =>
-      row.id === rowId
-        ? { ...row, ...row.machineTimes?.get(equipment), equipment, placement: span }
-        : row,
+      row.id === placed.id ? { ...placed, equipment, placement: span } : row,
     ),
   };
 }
@@ -261,7 +261,11 @@ export function cascade(
   const original = order.jobOrders.find((row) => row.id === move.jobOrderId);
   const destination = move.equipment ?? original?.equipment;
   const times = destination ? original?.machineTimes?.get(destination) : undefined;
-  const moved = original && times ? { ...original, ...times } : original;
+  const moved = original && {
+    ...original,
+    ...times,
+    ...(options.runSetupS !== undefined && { plannedSetupS: options.runSetupS }),
+  };
   const movedOperation = operations.find((each) => each.id === moved?.operationId);
   if (moved === undefined || movedOperation === undefined) {
     return { moves: [], conflicts: [], order };
@@ -332,11 +336,11 @@ export function cascade(
     equipment,
     ...(moved.placement !== undefined && { from: moved.placement }),
     to: span,
-    ...(times && { setupS: times.plannedSetupS, runS: times.plannedRunS }),
+    ...(times && { setupS: moved.plannedSetupS, runS: moved.plannedRunS }),
     reason,
     ...(snappedTo !== undefined && { snappedTo }),
   });
-  working = withPlacement(working, moved.id, equipment, span);
+  working = withPlacement(working, moved, equipment, span);
   let ctx = withOrder(context, working);
 
   if (span.setupStartMs >= context.nowMs && span.setupStartMs < context.fenceMs) {
@@ -377,7 +381,8 @@ export function cascade(
       const nextTimes = current.equipment
         ? current.machineTimes?.get(current.equipment)
         : undefined;
-      const placed = placeUnderRelease(working, { ...current, ...nextTimes }, release, ctx);
+      const successor = { ...current, ...nextTimes };
+      const placed = placeUnderRelease(working, successor, release, ctx);
       if (placed === null || current.equipment === undefined) {
         conflicts.push(broken);
         stop = { row: current.displayNumber, jobOrderId: current.id, reason: 'horizon' };
@@ -392,7 +397,7 @@ export function cascade(
         ...(nextTimes && { setupS: nextTimes.plannedSetupS, runS: nextTimes.plannedRunS }),
         reason: 'cascade',
       });
-      working = withPlacement(working, current.id, current.equipment, placed);
+      working = withPlacement(working, successor, current.equipment, placed);
       ctx = withOrder(context, working);
     }
   }
