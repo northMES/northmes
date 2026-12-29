@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { applyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
-import { createServerDraft } from '../../../src/modules/planning/server-draft.ts';
+import { createServerDraft, transferredJobs } from '../../../src/modules/planning/server-draft.ts';
 
 const g1 = g1Snapshot();
 const plan = {
@@ -29,9 +29,28 @@ const row = {
   endAt: '2026-11-04T10:00:00.000Z',
   expiresAt: null,
   holderId: null,
+  heldByOther: false,
+  holderIsMe: false,
   takenAt: null,
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
+
+it('announces a retained stale reservation only when the holder changes', async () => {
+  const stale = { ...row, status: 'STALE', holderIsMe: true, holderId: 'self' };
+  let latest = stale;
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [latest] }),
+    replace: async () => restored,
+    commit: async () => restored,
+  });
+  await session.load();
+  const before = session.get().draft;
+  latest = { ...stale, heldByOther: true, holderIsMe: false, holderId: 'other' };
+  await session.load();
+  const after = session.get().draft;
+  expect(transferredJobs(before, after)).toEqual(['1003.10']);
+  expect(transferredJobs(after, after)).toEqual([]);
+});
 
 it('keeps the committed revision and server times after the draft clears', async () => {
   const placement = {

@@ -13,7 +13,7 @@ if (false) {
     query PlanningMyDraft {
       planningMyDraft {
         version
-        changes { jobOrderId displayNumber productionOrderId equipmentId baseVersion status setupStartAt runStartAt endAt plannedSetupS plannedRunS holderId takenAt expiresAt }
+        changes { jobOrderId displayNumber productionOrderId equipmentId baseVersion status heldByOther holderIsMe setupStartAt runStartAt endAt plannedSetupS plannedRunS holderId takenAt expiresAt }
       }
     }
   `;

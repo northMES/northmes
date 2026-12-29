@@ -32,6 +32,14 @@ interface Transport {
   ): Promise<Pick<Saved, 'version'> & Partial<Pick<Commit, 'revision' | 'placements'>>>;
 }
 
+/** Reservation ownership is independent of whether the job version is still current. */
+export function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
+  const owned = new Set(previous.changes.filter((row) => row.holderIsMe).map((row) => row.orderId));
+  return draft.changes
+    .filter((row) => row.heldByOther && owned.has(row.orderId))
+    .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
+}
+
 function restored(saved: Saved, previous: GanttDraft): GanttDraft {
   const before = new Map(previous.changes.map((change) => [change.jobOrderId, change]));
   return {
@@ -52,6 +60,8 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
         status: row.status,
         expiresAt: row.expiresAt ?? null,
         holderId: row.holderId ?? null,
+        heldByOther: row.heldByOther,
+        holderIsMe: row.holderIsMe,
         to: {
           setupStartMs: Date.parse(row.setupStartAt),
           runStartMs: Date.parse(row.runStartAt),

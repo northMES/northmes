@@ -17,8 +17,8 @@ function indexBody(): string {
 }
 
 /** The text of the polite region after each timer, with repeats in a row folded into one. */
-async function spoken(): Promise<string[]> {
-  const region = () => document.querySelector('[aria-live="polite"]')?.textContent ?? null;
+async function spoken(priority = 'polite'): Promise<string[]> {
+  const region = () => document.querySelector(`[aria-live="${priority}"]`)?.textContent ?? null;
   const states = [region()];
   while (vi.getTimerCount() > 0) {
     await vi.advanceTimersToNextTimerAsync();
@@ -43,12 +43,28 @@ describe('announce', () => {
     await spoken();
 
     const regions = document.querySelectorAll('[aria-live]');
-    expect(regions).toHaveLength(1);
+    expect(regions).toHaveLength(2);
     const region = regions[0] as HTMLElement;
     expect(region.getAttribute('aria-live')).toBe('polite');
     expect(region.getAttribute('aria-atomic')).toBe('true');
     expect(region.closest('#root')).toBeNull();
     expect(region.textContent).toBe('Article AX-20410 saved');
+  });
+
+  it('ADR0021 queues repeated transfers separately from polite messages', async () => {
+    announce('Saved');
+    announce('Reservation lost', 'assertive');
+    announce('Reservation lost', 'assertive');
+    announce('Second transfer', 'assertive');
+    expect(await spoken('assertive')).toEqual([
+      '',
+      'Reservation lost',
+      '',
+      'Reservation lost',
+      '',
+      'Second transfer',
+    ]);
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe('Saved');
   });
 
   it('E04-S07 a repeated message is cleared and set again, so it is read again', async () => {

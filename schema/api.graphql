@@ -1388,8 +1388,14 @@ type DraftChange {
   """Lock expiry."""
   expiresAt: DateTime
 
+  """Another planner currently reserves this order."""
+  heldByOther: Boolean!
+
   """Lock holder."""
   holderId: ID
+
+  """The recorded holder is the current planner, even after expiry."""
+  holderIsMe: Boolean!
 
   """Job being moved."""
   jobOrderId: ID!

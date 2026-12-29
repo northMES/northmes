@@ -24,6 +24,8 @@ A saved job keeps its recorded duration. Moving it again uses the machine's curr
 
 If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves again. **Reload draft** replaces local edits with the server copy.
 
+If another planner takes your reservation, the board and Gantt announce the affected jobs. Your moves stay in **My draft**. After the other planner releases the order, choose **Extend lock** to reserve it again. You can also discard the affected moves. If your own reservation expires and nobody takes it, Save can reserve the order again.
+
 ## Try the example
 
 The example Gantt and order pages use sample data. To try a change on those pages, add `?preview=g1` to the planning rules URL. Preview changes last only in the current tab until a reload. They do not update the plant.

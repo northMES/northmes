@@ -5,7 +5,7 @@ import { useApolloClient } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { TextField } from '../../ui/components/text-field/index.ts';
-import { announce } from '../../ui/lib/announce.ts';
+import { announce, clearAlerts } from '../../ui/lib/announce.ts';
 import { Button } from '../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -21,7 +21,7 @@ import { PlanningMyDraft } from './my-draft.graphql.ts';
 import { PlantDraftContext, type ReservationTarget } from './planning-draft.tsx';
 import { ReapplyJob } from './reapply-job.graphql.ts';
 import { PlanningReplaceDraft } from './replace-draft.graphql.ts';
-import { createServerDraft, type ServerDraft } from './server-draft.ts';
+import { createServerDraft, type ServerDraft, transferredJobs } from './server-draft.ts';
 import { useBoardRefresh } from './use-board-refresh.ts';
 
 const sessions = new WeakMap<ApolloClient, Map<string, ServerDraft>>();
@@ -194,7 +194,24 @@ export function PlantDraft({
     [client, plant, lock],
   );
   useEffect(() => {
-    void session?.load();
+    if (!session) return;
+    let previous = session.get().draft;
+    const unsubscribe = session.subscribe(() => {
+      const { phase, draft } = session.get();
+      if (phase !== 'ready') return;
+      const jobs = transferredJobs(previous, draft);
+      previous = draft;
+      if (!jobs.length) return;
+      announce(
+        `Another planner took the reservation for ${jobs.join(', ')}. ${jobs.length === 1 ? 'Your move is' : 'Your moves are'} still in My draft.`,
+        'assertive',
+      );
+    });
+    void session.load();
+    return () => {
+      unsubscribe();
+      clearAlerts();
+    };
   }, [session]);
   const live = useBoardRefresh(
     initialCursor,

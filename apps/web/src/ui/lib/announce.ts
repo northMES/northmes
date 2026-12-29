@@ -7,24 +7,20 @@ export const politeRegionId = 'announcer-polite';
 /** The pause between clearing the region and setting a message, and before the next message. */
 const step = 150;
 
-const queue: string[] = [];
-let speaking = false;
-/** The timer of the step in progress, so a reset can clear it. */
-let pending: ReturnType<typeof setTimeout> | undefined;
+type Priority = 'polite' | 'assertive';
 
 /**
- * The polite live region; created at the end of body when the page has none, as in tests. It has
- * role status, so a spec reads it by role; while a modal dialog hides the rest of the page from
- * the accessibility tree, a role query needs includeHidden to reach it.
+ * Create the live region at the end of body when the page has none, as in tests.
  */
-function politeRegion(): HTMLElement {
-  const existing = document.getElementById(politeRegionId);
+function liveRegion(priority: Priority): HTMLElement {
+  const id = `announcer-${priority}`;
+  const existing = document.getElementById(id);
   if (existing !== null) return existing;
   const region = document.createElement('div');
-  region.id = politeRegionId;
+  region.id = id;
   region.className = 'sr-only';
-  region.setAttribute('role', 'status');
-  region.setAttribute('aria-live', 'polite');
+  region.setAttribute('role', priority === 'polite' ? 'status' : 'alert');
+  region.setAttribute('aria-live', priority);
   region.setAttribute('aria-atomic', 'true');
   document.body.append(region);
   return region;
@@ -40,30 +36,50 @@ function pageGone(): boolean {
   return true;
 }
 
-function speakNext(): void {
-  if (pageGone()) return;
-  const message = queue.shift();
-  if (message === undefined) {
-    speaking = false;
-    return;
-  }
-  speaking = true;
-  politeRegion().textContent = '';
-  pending = setTimeout(() => {
+function channel(priority: Priority) {
+  const queue: string[] = [];
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  function speakNext(): void {
     if (pageGone()) return;
-    politeRegion().textContent = message;
-    pending = setTimeout(speakNext, step);
-  }, step);
+    const message = queue.shift();
+    if (message === undefined) {
+      pending = undefined;
+      return;
+    }
+    liveRegion(priority).textContent = '';
+    pending = setTimeout(() => {
+      if (pageGone()) return;
+      liveRegion(priority).textContent = message;
+      pending = setTimeout(speakNext, step);
+    }, step);
+  }
+  return {
+    send(message: string) {
+      queue.push(message);
+      if (pending === undefined) speakNext();
+    },
+    reset() {
+      clearTimeout(pending);
+      pending = undefined;
+      queue.length = 0;
+    },
+  };
 }
+const channels = { polite: channel('polite'), assertive: channel('assertive') };
 
 /**
- * Says a status message once through the polite live region (ADR 0021, WCAG 4.1.3). Messages go
+ * Use the assertive region for urgent interruptions such as a lost reservation. Messages go
  * through a queue that clears the region and then sets the text, so a repeated message is read
  * again and two calls in one tick arrive in order. Toasts never carry the only copy of a message.
  */
-export function announce(message: string): void {
-  queue.push(message);
-  if (!speaking) speakNext();
+export function announce(message: string, priority: Priority = 'polite'): void {
+  channels[priority].send(message);
+}
+
+export function clearAlerts(): void {
+  channels.assertive.reset();
+  const region = typeof document !== 'undefined' && document.getElementById('announcer-assertive');
+  if (region) region.textContent = '';
 }
 
 /**
@@ -72,8 +88,6 @@ export function announce(message: string): void {
  * neither speaks into the next test nor fires after the test file has ended.
  */
 export function resetAnnouncements(): void {
-  clearTimeout(pending);
-  pending = undefined;
-  queue.length = 0;
-  speaking = false;
+  channels.polite.reset();
+  clearAlerts();
 }
