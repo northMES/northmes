@@ -20,8 +20,16 @@ export class GanttRowQueryResolver {
     description:
       'Order rows at this plant, including undated and unplaced orders. Needs planning.productionOrder:read.',
   })
-  async planningGanttRows(@Args({ type: () => ganttRowList.Args }) args: GanttRowArgs) {
-    const page = await this.service.rows(args);
+  async planningGanttRows(
+    @Args({ type: () => ganttRowList.Args }) args: GanttRowArgs,
+    @Args('withJobsOnly', {
+      type: () => Boolean,
+      defaultValue: false,
+      description: 'Only orders with at least one non-cancelled job, including unplaced work.',
+    })
+    withJobsOnly: boolean,
+  ) {
+    const page = await this.service.rows(args, withJobsOnly);
     // Aliased pages have independent job limits even if their loads run in the same tick.
     const pageKey = page.edges.map(({ node }) => node.id).join(',');
     return {

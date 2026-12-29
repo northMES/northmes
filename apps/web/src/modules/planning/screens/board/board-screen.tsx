@@ -180,7 +180,10 @@ export function BoardScreen() {
   // page state; a change of it drops the rows shown and loads everything again, so the state it
   // asks for shows at once.
   const loadOptions = useMemo(
-    () => (search.preview === undefined ? {} : { preview: search.preview }),
+    () => ({
+      withJobsOnly: true,
+      ...(search.preview === undefined ? {} : { preview: search.preview }),
+    }),
     [search.preview],
   );
   const loadRows = useCallback(

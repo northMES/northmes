@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 
-// Fill Plant A to the order limit, including its existing demo orders.
+// Fill Plant A to the board limit and add an unreleased order outside that limit.
 export const volumeSql = `
   insert into planning.production_order(scope_id, article_id, number, quantity)
     select scope_id, article_id, 'VOL-' || lpad(n::text,4,'0'), 1
@@ -21,4 +21,6 @@ export const volumeSql = `
     returning id,scope_id,quantity
   ) insert into planning.job_order(scope_id,production_order_operation_id,quantity)
     select scope_id,id,quantity from ops;
+  insert into planning.production_order(scope_id, article_id, number, quantity)
+    select scope_id, article_id, 'VOL-PENDING', 1 from planning.production_order where number='DEV-1001';
 `;

@@ -96,7 +96,9 @@ Request `eligibleEquipmentIds` for the machines currently available to assign at
 
 ## Read a board time chunk
 
-Load the order list separately with `planningGanttRows(first: 20)`. If more than 1,250 orders match, the first page returns `planning.gantt.too_many_orders`. Narrow `search` by order number. Each `edges.node` has the `order` and its `jobs` in operation sequence. A planned order or a historical release with no saved operations has an empty `jobs` list. Use `order.routingSnapshotStatus` to distinguish them. Narrow the order search or reduce the page size if the page exceeds 5,000 jobs.
+Load the order list separately with `planningGanttRows(first: 20)`. The board passes `withJobsOnly: true` to count only orders with at least one job that has not been cancelled. This includes unplaced jobs. If more than 1,250 orders match, the first page returns `planning.gantt.too_many_orders`. Narrow `search` by order number.
+
+Each `edges.node` has the `order` and its `jobs` in operation sequence. The Gantt also shows planned orders and historical releases with no saved operations. Both have an empty `jobs` list. Use `order.routingSnapshotStatus` to distinguish them. Narrow the order search or reduce the page size if the page exceeds 5,000 jobs.
 
 For a large timeline, omit nested `jobs` and send the IDs of released orders on each page to `planningGanttJobs(orderIds: ...)`. Pass 1 to 100 order IDs and group the returned summaries by `productionOrderId`. The query ignores duplicate IDs and orders outside the selected plant. It requires `planning.productionOrder:read` and returns at most 5,000 jobs.
 

@@ -529,6 +529,9 @@ describe('planningProductionOrders', () => {
     expect(await client.send(query)).toMatchObject({
       errors: [{ extensions: { errorCode: 'planning.gantt.too_many_orders' } }],
     });
+    expect(await client.send(`{planningGanttRows(withJobsOnly:true){totalCount}}`)).toMatchObject({
+      data: { planningGanttRows: { totalCount: 0 } },
+    });
   });
 
   it('E07-S09 refuses inverted and oversized board chunks before reading jobs', async () => {
@@ -574,6 +577,13 @@ describe('planningProductionOrders', () => {
         ),
       ).toMatchObject({ data: { planningReleaseProductionOrder: { status: 'released' } } });
     const batch = `query($ids:[ID!]!,$n:Int!){planningGanttJobs(orderIds:$ids,first:$n){id}}`;
+    await writeOrder(plant, 'BB', article, '1');
+    expect(
+      await client.send(`{
+      board:planningGanttRows(withJobsOnly:true){totalCount}
+      gantt:planningGanttRows{totalCount}
+    }`),
+    ).toMatchObject({ data: { board: { totalCount: 3 }, gantt: { totalCount: 4 } } });
     const ids = rows.map(({ id }) => id);
     expect(await client.send(batch, { ids, n: 2 })).toMatchObject({
       data: null,

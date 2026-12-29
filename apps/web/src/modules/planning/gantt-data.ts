@@ -533,6 +533,8 @@ export interface GanttDataSource {
     options?: GanttLoadOptions & {
       /** The board loads the entire plant, so use full order pages. */
       readonly fullPages?: boolean;
+      /** The plant board only draws orders with jobs, including unplaced work. */
+      readonly withJobsOnly?: boolean;
       /** The board filter only needs order numbers and spans. */
       readonly summariesOnly?: boolean;
     },

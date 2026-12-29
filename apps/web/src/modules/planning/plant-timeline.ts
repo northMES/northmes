@@ -382,7 +382,8 @@ export function plantTimeline(
       matches.clear();
       search = filter.search;
     }
-    const key = JSON.stringify([filter, page, pageSize, options?.summariesOnly]);
+    const withJobsOnly = options?.withJobsOnly ?? false;
+    const key = JSON.stringify([filter, page, pageSize, options?.summariesOnly, withJobsOnly]);
     const cached = cache.get(key);
     if (cached) return cached;
     const [{ frame, machines }, result] = await Promise.all([
@@ -398,6 +399,7 @@ export function plantTimeline(
             ? { first: Math.min(page.first, pageSize) }
             : { last: Math.min(page.last, pageSize) }),
           search: filter.search,
+          withJobsOnly,
           showArticle: permissions.includes('core.article:read'),
         },
         fetchPolicy: 'no-cache',
