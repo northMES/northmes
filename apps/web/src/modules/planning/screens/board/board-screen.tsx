@@ -1153,6 +1153,7 @@ export function BoardScreen() {
             />
             <GanttDetailDrawer
               row={detailRow}
+              showAllLinks
               chain={undefined}
               onClose={() => {
                 // A move begun in Details ends with it, without a change (plan 07, the Escape stack).

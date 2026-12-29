@@ -68,7 +68,11 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
     block(board, '1001.20').focus();
     await user.keyboard('{Enter}');
     const glance = within(await findDetails()).getByRole('region', { name: 'At a glance' });
-    expect(within(glance).getAllByText('Before').map((term) => term.nextElementSibling?.textContent)).toEqual([
+    expect(
+      within(glance)
+        .getAllByText('Before')
+        .map((term) => term.nextElementSibling?.textContent),
+    ).toEqual([
       '1001.10 on CNC 1, ends Wed 4 Nov 08:00, lead time 30 min',
       '1001.10 on CNC 2, ends Wed 4 Nov 08:00, lead time 30 min',
     ]);

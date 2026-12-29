@@ -7,6 +7,7 @@ import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format'
 import { type ShownField, shownFields } from '../../board-fields.ts';
 import type { ConstraintLine, GanttSnapshot, OrderAnalysis } from '../../gantt-data.ts';
 import type { MaterialShortage } from '../../material-projection.ts';
+import { operationLinks } from '../../operation-links.ts';
 import { materialShortText } from './gantt-block-states.ts';
 import type { JobOrderRow } from './gantt-rows.ts';
 
@@ -82,6 +83,7 @@ export function openSectionsOf(exception: DetailsException | undefined): {
 
 /** A job order of the operation before or after, as At a glance names it (design D3). */
 export interface LinkedJobOrder {
+  readonly id: string;
   readonly label: 'Before' | 'After';
   readonly text: string;
 }
@@ -89,43 +91,55 @@ export interface LinkedJobOrder {
 /**
  * The job orders of the operations before and after the row's in its order (design D3, "Linked
  * job orders"): the one before by its end, which the row waits for, and the one after by its start.
- * An operation split into several job orders names the last to end, or the first to start.
+ * The Gantt names the last to end or first to start. The board lists every linked job order.
  */
 export function linkedJobOrdersOf(
   row: JobOrderRow,
   machineName: (code: string | undefined) => string,
   timeZone: string,
+  showAllLinks = false,
 ): LinkedJobOrder[] {
-  const operations = [...row.order.operations].sort((a, b) => a.sequence - b.sequence);
-  const index = operations.findIndex((each) => each.id === row.operation.id);
-  const jobOrdersOf = (operationId: string | undefined) =>
-    row.order.jobOrders.filter((each) => each.operationId === operationId);
+  const pairs = operationLinks(row.order);
+  const lead = (seconds: number) =>
+    showAllLinks && seconds > 0 ? `, lead time ${formatDuration(seconds)}` : '';
   const linked: LinkedJobOrder[] = [];
-  const before = jobOrdersOf(operations[index - 1]?.id).sort(
-    (a, b) => (b.placement?.endMs ?? 0) - (a.placement?.endMs ?? 0),
-  )[0];
-  if (before !== undefined) {
+  const predecessors = pairs
+    .filter(({ to }) => to.id === row.id)
+    .sort((a, b) => (b.from.placement?.endMs ?? 0) - (a.from.placement?.endMs ?? 0));
+  for (const { from: before, leadTimeS } of predecessors) {
     linked.push({
+      id: before.id,
       label: 'Before',
       text:
-        before.placement === undefined
-          ? `${before.displayNumber}, not placed`
-          : `${before.displayNumber} on ${machineName(before.equipment)}, ends ${formatPlantDateTime(before.placement.endMs, timeZone)}`,
+        (before.awaitingPlacement
+          ? `${before.displayNumber}, loading`
+          : before.placement === undefined
+            ? `${before.displayNumber}, not placed`
+            : `${before.displayNumber} on ${machineName(before.equipment)}, ends ${formatPlantDateTime(before.placement.endMs, timeZone)}`) +
+        lead(leadTimeS),
     });
+    if (!showAllLinks) break;
   }
-  const after = jobOrdersOf(index < 0 ? undefined : operations[index + 1]?.id).sort(
-    (a, b) =>
-      (a.placement?.setupStartMs ?? Number.POSITIVE_INFINITY) -
-      (b.placement?.setupStartMs ?? Number.POSITIVE_INFINITY),
-  )[0];
-  if (after !== undefined) {
+  const successors = pairs
+    .filter(({ from }) => from.id === row.id)
+    .sort(
+      (a, b) =>
+        (a.to.placement?.setupStartMs ?? Number.POSITIVE_INFINITY) -
+        (b.to.placement?.setupStartMs ?? Number.POSITIVE_INFINITY),
+    );
+  for (const { to: after, leadTimeS } of successors) {
     linked.push({
+      id: after.id,
       label: 'After',
       text:
-        after.placement === undefined
-          ? `${after.displayNumber}, not placed`
-          : `${after.displayNumber} on ${machineName(after.equipment)}, starts ${formatPlantDateTime(after.placement.setupStartMs, timeZone)}`,
+        (after.awaitingPlacement
+          ? `${after.displayNumber}, loading`
+          : after.placement === undefined
+            ? `${after.displayNumber}, not placed`
+            : `${after.displayNumber} on ${machineName(after.equipment)}, starts ${formatPlantDateTime(after.placement.setupStartMs, timeZone)}`) +
+        lead(leadTimeS),
     });
+    if (!showAllLinks) break;
   }
   return linked;
 }
