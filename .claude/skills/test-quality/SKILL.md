@@ -25,4 +25,4 @@ For an editing task without that evidence:
 
 Apply the removal rules in `docs/agents/testing.md`. For a duplicate, repeat the same failure check on the surviving test after consolidation. Keep both if the evidence is inconclusive.
 
-In the pull request, name the requirement, the surviving test, the observed failure and the result after restoration. State which suites you ran and what remains uncertain.
+Give the reviewer the requirement, the surviving test, the observed failure and the result after restoration in the review prompt. Include the same evidence in the pull request. State which suites you ran and what remains uncertain.
