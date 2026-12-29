@@ -89,7 +89,7 @@ it('disables Reapply while autosave writes the draft', async () => {
 it('DR2 permits a confirmed conflict only with a reason', async () => {
   const save = drawer('planning.confirm_conflicts');
   const button = await screen.findByRole('button', { name: 'Save changes' });
-  expect(screen.getByRole('alert').textContent).toContain('42.10: FROZEN');
+  expect(screen.getByRole('dialog').textContent).toContain('42.10: FROZEN');
   await userEvent.click(button);
   expect(save).not.toHaveBeenCalled();
   await userEvent.type(screen.getByLabelText('Reason'), 'Rush order');
@@ -133,7 +133,11 @@ it('DR4 warns before expiry and only extends the lock on request', async () => {
       }}
     />,
   );
-  expect(screen.getByRole('alert').textContent).toContain('expires');
+  expect(screen.getByText(/expires in less than a minute/)).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(
+    await screen.findByText(/expires in less than a minute/, { selector: '#announcer-polite' }),
+  ).toBeTruthy();
   expect(retry).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Extend lock' }));
   expect(retry).toHaveBeenCalledTimes(1);
@@ -141,7 +145,7 @@ it('DR4 warns before expiry and only extends the lock on request', async () => {
 
 it('DR2 identifies the conflicting job without offering to override it', async () => {
   const save = drawer('planning.schedule_conflict');
-  expect((await screen.findByRole('alert')).textContent).toContain('42.10: Machine unavailable');
+  expect((await screen.findByRole('dialog')).textContent).toContain('42.10: Machine unavailable');
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(save).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Reason')).toBeNull();
@@ -149,7 +153,7 @@ it('DR2 identifies the conflicting job without offering to override it', async (
 
 it('requires a reload before saving when the reviewed conflicts disappeared', async () => {
   const save = drawer('planning.review_changed');
-  expect((await screen.findByRole('alert')).textContent).toContain('Reload the draft');
+  expect((await screen.findByRole('dialog')).textContent).toContain('Reload the draft');
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(save).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Reason')).toBeNull();

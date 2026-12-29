@@ -3,11 +3,13 @@
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Temporal } from 'temporal-polyfill';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
+import { Checkbox } from '../../../../ui/primitives/checkbox.tsx';
 import { boardRefresh } from '../../board-refresh.ts';
 import { FirstCalendar } from '../../first-calendar.graphql.ts';
 import { ganttSearch } from '../../gantt-search.ts';
@@ -24,6 +26,10 @@ function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }
   const [id] = useState(() => crypto.randomUUID());
   const [save, { loading, error }] = useMutation(FirstCalendar);
   const [message, setMessage] = useState('');
+  const validation = error?.message ?? message;
+  useEffect(() => {
+    if (validation) announce(validation);
+  }, [validation]);
   const today = Temporal.Now.plainDateISO();
   async function submit(form: FormData) {
     const start = String(form.get('start'));
@@ -91,8 +97,17 @@ function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }
           <legend className="text-sm font-medium">Working days</legend>
           <div className="flex flex-wrap gap-3">
             {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => (
-              <label key={day} className="flex min-h-8 items-center gap-1">
-                <input type="checkbox" name="weekday" value={i + 1} defaultChecked={i < 5} />
+              <label
+                key={day}
+                htmlFor={`weekday-${day}`}
+                className="flex min-h-(--nm-target-min) items-center gap-1"
+              >
+                <Checkbox
+                  id={`weekday-${day}`}
+                  name="weekday"
+                  value={String(i + 1)}
+                  defaultChecked={i < 5}
+                />
                 {day}
               </label>
             ))}
@@ -106,7 +121,7 @@ function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }
           This shift has no breaks. A shift that ends earlier than it starts runs overnight. Once
           the pattern takes effect, corrections require a new version.
         </p>
-        {(message || error) && <p role="alert">{error?.message ?? message}</p>}
+        {validation && <p>{validation}</p>}
         <Button type="submit" loading={loading}>
           Save plant calendar
         </Button>

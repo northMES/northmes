@@ -147,7 +147,7 @@ function TransferDialog({
             disabled={busy || failed}
             onChange={(event) => setReason(event.target.value)}
           />
-          {!connected && <p role="alert">Live updates paused. Reconnecting…</p>}
+          {!connected && <p>Live updates paused. Reconnecting…</p>}
           {failed && (
             <p>Could not confirm the reservation. Reload the draft and check the holder.</p>
           )}

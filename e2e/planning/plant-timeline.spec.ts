@@ -57,6 +57,11 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeVisible();
   await checkA11y('Confirm the first plant shift');
   await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  const monday = page.getByRole('checkbox', { name: 'Mon', exact: true });
+  await expect(monday).toHaveAttribute('aria-checked', 'true');
+  await monday.click();
+  await expect(monday).toHaveAttribute('aria-checked', 'false');
+  await monday.click();
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const filter = page.getByRole('searchbox', { name: 'Filter orders' });
   await filter.fill('LIVE-42');
@@ -95,7 +100,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(scheduled).toBeFocused();
   const open = page.getByRole('button', { name: 'My draft, 1 change' });
   // The title row changes width when autosave finishes. Click after it settles.
-  await expect(page.getByText('Saving draft…', { exact: true })).toBeHidden();
+  await expect(page.locator('main').getByText('Saving draft…', { exact: true })).toBeHidden();
   await open.click();
   const save = page.getByRole('button', { name: 'Save changes' });
   await expect(save).toBeEnabled();
@@ -211,7 +216,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await move.getByRole('button', { name: /Start .* later/ }).click();
   await move.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(open).toBeVisible();
-  await expect(page.getByText('Saving draft…', { exact: true })).toBeHidden();
+  await expect(page.locator('main').getByText('Saving draft…', { exact: true })).toBeHidden();
   await checkA11y('Planner holding a private order reservation');
   await signOut();
   await signIn(planningLinks.gantt({ plant }, { source: 'plant' }).href);
@@ -241,7 +246,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await signOut();
   await signIn(board, devUsers.planner);
   await expect(open).toBeVisible();
-  await expect(page.getByText(/Order lock expired or lost/)).toBeVisible();
+  await expect(page.locator('main').getByText(/Order lock expired or lost/)).toBeVisible();
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
   await expect(page.getByRole('menuitem', { name: 'Break soft lock' })).toHaveCount(0);

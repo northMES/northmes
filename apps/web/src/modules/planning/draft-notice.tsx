@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatPlantDateTime } from '@northmes/contracts/format';
 import { useEffect, useState } from 'react';
+import { announce } from '../../ui/lib/announce.ts';
 import { detailsOf, hasErrorCode, refusalMessage } from '../../ui/lib/graphql-errors.ts';
 import { Button } from '../../ui/primitives/button.tsx';
 import type { GanttDraft } from './gantt-draft.ts';
@@ -57,6 +58,11 @@ function failure(error: unknown, draft: GanttDraft) {
   return refusalMessage(error) ?? 'Could not reach the plan server.';
 }
 
+function DraftMessage({ text }: { readonly text: string }) {
+  useEffect(() => announce(text), [text]);
+  return <span>{text}</span>;
+}
+
 export function DraftNotice({
   draft,
   history,
@@ -87,12 +93,13 @@ export function DraftNotice({
     return () => clearTimeout(timer);
   }, [expiry]);
   if (!server) return null;
-  if (server.paused) return <span role="alert">Live updates paused. Reconnecting…</span>;
+  if (server.paused) return <DraftMessage text="Live updates paused. Reconnecting…" />;
   if (server.phase === 'failed' || server.phase === 'refused')
     return (
-      <div role="alert" className="text-sm">
-        {server.phase === 'failed' ? 'Draft not synced. ' : 'Plan not saved. '}
-        {failure(server.error, draft)}
+      <div className="text-sm">
+        <DraftMessage
+          text={`${server.phase === 'failed' ? 'Draft not synced.' : 'Plan not saved.'} ${failure(server.error, draft)}`}
+        />
         {server.phase === 'failed' &&
           server.retryWrite &&
           !hasErrorCode(server.error, 'planning.draft_stale') && (
@@ -106,15 +113,19 @@ export function DraftNotice({
         {server.phase === 'failed' && ' Reload replaces local changes.'}
       </div>
     );
-  if (server.phase === 'writing') return <span role="status">Saving draft…</span>;
-  if (server.phase === 'loading') return <span role="status">Loading draft…</span>;
-  if (server.phase === 'saving') return <span role="status">Saving changes…</span>;
+  if (server.phase === 'writing') return <DraftMessage text="Saving draft…" />;
+  if (server.phase === 'loading') return <DraftMessage text="Loading draft…" />;
+  if (server.phase === 'saving') return <DraftMessage text="Saving changes…" />;
   if (expiry - now <= 60000 || draft.changes.some((change) => change.status === 'LOCK_LOST'))
     return (
-      <div role="alert" className="text-sm">
-        {expiry <= now || draft.changes.some((change) => change.status === 'LOCK_LOST')
-          ? 'Order lock expired or lost.'
-          : 'Order lock expires in less than a minute.'}
+      <div className="text-sm">
+        <DraftMessage
+          text={
+            expiry <= now || draft.changes.some((change) => change.status === 'LOCK_LOST')
+              ? 'Order lock expired or lost.'
+              : 'Order lock expires in less than a minute.'
+          }
+        />
         <Button variant="outline" onClick={server.retry}>
           Extend lock
         </Button>
