@@ -41,10 +41,8 @@ export interface IconMarkProps {
 export function IconMark({ icon: Icon, label, reason, tone = 'neutral' }: IconMarkProps) {
   const hasReason = reason !== undefined && reason !== null && reason !== '';
   return (
-    <Popover>
+    <Popover openOnHover delay={150}>
       <PopoverTrigger
-        openOnHover
-        delay={150}
         data-mark-tone={tone}
         className={cn(
           'my-[calc((1em_-_var(--nm-target-min))/2)] inline-flex size-(--nm-target-min) shrink-0 cursor-help items-center justify-center rounded-sm align-middle hover:bg-muted',

@@ -15,6 +15,8 @@ import type { RenderProp } from '#ui/lib/use-render.ts';
 type PopoverProps = {
   open?: boolean;
   defaultOpen?: boolean;
+  openOnHover?: boolean;
+  delay?: number;
   onOpenChange?: (open: boolean) => void;
   onOpenChangeComplete?: (open: boolean) => void;
   /** True traps focus, locks scroll and makes the page outside inert, as Base UI's modal did. */
