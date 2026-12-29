@@ -104,6 +104,7 @@ Root scripts:
 | `pnpm test:unit`, `pnpm test:int` | One project | Local work |
 | `pnpm test:watch` | `vitest --project unit` | The TDD loop |
 | `pnpm test:coverage` | `vitest run --coverage` over `unit`, `integration`, `web` and `types` | The UTC leg of `CI / test`, in a fresh git worktree |
+| `pnpm test:mutations` | Run the planning domain tests on a temporary copy, then repeat with each of ten deliberate mistakes in `scripts/planning-mutations.mjs` | Local pilot only. A surviving change calls for review. A failed baseline, a missing source expression or an inconclusive run exits with an error. |
 | `pnpm test:tz` | Unit and integration with `TZ=Europe/Stockholm` and `NM_TEST_PG_TZ=Europe/Stockholm` | The Stockholm leg |
 | `pnpm e2e` | Build, then `playwright test` | Local end-to-end runs |
 | `pnpm test:ai`, `pnpm test:e2e:ai` | The live AI suites | A person, or the scheduled live workflow |
