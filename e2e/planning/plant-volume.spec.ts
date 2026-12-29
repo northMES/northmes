@@ -88,8 +88,17 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
   await expect(table.getByRole('link', { name: /^Move / })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Machine' })).toHaveCount(0);
   await checkA11y('Read-only plant job list');
-  await page.goto(
+});
+
+test('#94 a shared board table link keeps the saved job search through sorting and reload', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  const table = page.getByRole('table', { name: 'Job orders' });
+  await signIn(
     planningLinks.board({ plant }, { source: 'plant', view: 'table', q: 'VOL-1000' }).href,
+    devUsers.viewer,
   );
   await expect(table.locator('tbody tr')).toHaveCount(4);
   await table.getByRole('button', { name: 'Job', exact: true }).press('Enter');
@@ -97,6 +106,7 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
   await expect(page).toHaveURL(/view=table/);
   await page.reload();
   await expect(table.getByRole('link', { name: 'VOL-1000.10' })).toBeVisible();
+  await expect(table.locator('tbody tr')).toHaveCount(4);
   await checkA11y('Shared plant board link in table view');
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(table.locator('tbody tr')).toHaveCount(25);
