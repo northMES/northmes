@@ -69,14 +69,18 @@ test.describe('users', () => {
 
     await page.getByRole('link', { name: sara.name }).click();
     await page.getByRole('tab', { name: 'Access' }).click();
-    await expect(page.getByRole('table', { name: `Roles of ${sara.name}` })).toBeVisible();
+    const roles = page.getByRole('table', { name: `Roles of ${sara.name}` });
+    const viewer = roles.getByRole('row', { name: /^Viewer\b/ });
+    const planner = roles.getByRole('row', { name: /^Planner\b/ });
+    await expect(viewer).toBeVisible();
+    await expect(planner).toHaveCount(0);
     await checkA11y("a user's Access tab, read by a Plant admin");
 
     await page.getByRole('link', { name: 'Add role' }).click();
     await page.getByRole('combobox', { name: 'Role' }).click();
     await page.getByRole('option', { name: /^Planner/ }).click();
     await page.getByRole('button', { name: 'Add role' }).click();
-    const remove = page.getByRole('button', { name: 'Remove Planner at Plant A' });
+    const remove = planner.getByRole('button', { name: 'Remove Planner at Plant A' });
     await expect(remove).toBeVisible();
 
     await remove.click();
@@ -85,7 +89,8 @@ test.describe('users', () => {
     await checkA11y('the Remove role dialog for a Plant admin');
     await dialog.getByRole('button', { name: 'Remove role' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(remove).toHaveCount(0);
+    await expect(viewer).toBeVisible();
+    await expect(planner).toHaveCount(0);
   });
 
   test('ADR0092 the users list at a plant while it loads, empty and filtered to the company', async ({
@@ -96,7 +101,9 @@ test.describe('users', () => {
     const users = await routeUsers(page);
     users.hold();
     await signIn(usersHref, devUsers.plantAdmin);
-    await expect(page.locator('main [aria-busy="true"]').first()).toBeVisible();
+    const table = page.getByRole('table', { name: 'Users' });
+    await expect(table).toBeVisible();
+    await expect(table).toHaveAttribute('aria-busy', 'true');
     await checkA11y('the users list at a plant while it loads', { busy: true });
     users.pass();
 
