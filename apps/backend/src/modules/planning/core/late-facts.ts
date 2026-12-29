@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { BadRequestException } from '@nestjs/common';
 import { resolvePlanningSettings } from '@northmes/planning-contracts';
 import { resolveLocalDateTime, shiftsOn } from '@northmes/planning-domain';
-import { sql, type Transaction } from 'kysely';
+import { type Expression, sql, type Transaction } from 'kysely';
 import { Temporal } from 'temporal-polyfill';
 import { deadlineClock, type SettingsDatabase } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
@@ -30,12 +31,9 @@ function resolveDeadline(
   return ends.length ? new Date(Math.max(...ends)) : null;
 }
 
-/** Evaluate whole orders, including jobs outside the requested time chunk. */
-export async function lateFactsForOrders(
-  tx: Transaction<PlanningDatabase>,
-  scope: { plantId: string; companyId: string },
-  ids: readonly string[],
-) {
+type Scope = { plantId: string; companyId: string };
+
+async function deadlines(tx: Transaction<PlanningDatabase>, scope: Scope) {
   const { company, plant } = await loadSettings(
     tx as unknown as Transaction<SettingsDatabase>,
     scope,
@@ -44,14 +42,62 @@ export async function lateFactsForOrders(
     values: { deadlineRule },
   } = resolvePlanningSettings(company.overrides, plant.overrides);
   const clock = await deadlineClock(tx, scope.plantId, deadlineRule === 'endOfShift');
-  const orders = await tx
+  return { clock, deadlineRule };
+}
+
+function orderEnds(tx: Transaction<PlanningDatabase>, plantId: string) {
+  return tx
     .selectFrom('planning.production_order as po')
     .leftJoin('planning.production_order_operation as op', 'op.production_order_id', 'po.id')
     .leftJoin('planning.job_order as j', 'j.production_order_operation_id', 'op.id')
-    .where('po.scope_id', '=', scope.plantId)
-    .where('po.id', 'in', ids)
+    .where('po.scope_id', '=', plantId)
     .select([
       'po.id',
+      sql<string | null>`to_char(po.deadline_date,'YYYY-MM-DD')`.as('date'),
+      sql<string | null>`to_char(po.deadline_time,'HH24:MI')`.as('time'),
+      // MAX alone would make a partially placed order look complete.
+      sql<Date | null>`case when bool_and(j.end_at is not null) filter (where j.status is distinct from 'cancelled')
+        then max(j.end_at) filter (where j.status <> 'cancelled') end`.as('plannedEndAt'),
+    ])
+    .groupBy('po.id');
+}
+
+/** Only the order totals cross the database boundary, regardless of jobs per order. */
+export async function ordersMatchingLate(
+  tx: Transaction<PlanningDatabase>,
+  scope: Scope,
+  ids: Expression<string>,
+  late: boolean,
+) {
+  const orders = await orderEnds(tx, scope.plantId)
+    .where('po.id', 'in', ids)
+    .where('po.deadline_date', 'is not', null)
+    .limit(5001)
+    .execute();
+  if (orders.length > 5000)
+    throw new BadRequestException('Narrow the late filter to 5,000 orders or fewer.');
+  if (!orders.length) return [];
+  const { clock, deadlineRule } = await deadlines(tx, scope);
+  return orders
+    .filter(({ date, time, plannedEndAt }) => {
+      const deadline = resolveDeadline(clock, deadlineRule, date, time);
+      if (!deadline || !plannedEndAt) return false;
+      const isLate = plannedEndAt > deadline;
+      return isLate === late;
+    })
+    .map(({ id }) => id);
+}
+
+/** Evaluate whole orders, including jobs outside the requested time chunk. */
+export async function lateFactsForOrders(
+  tx: Transaction<PlanningDatabase>,
+  scope: Scope,
+  ids: readonly string[],
+) {
+  const { clock, deadlineRule } = await deadlines(tx, scope);
+  const orders = await orderEnds(tx, scope.plantId)
+    .where('po.id', 'in', ids)
+    .select([
       sql<boolean>`exists (select 1 from planning.soft_lock l
         where l.production_order_id=po.id and l.scope_id=po.scope_id and l.expires_at>${clock.asOf.toISOString()})`.as(
         'softLocked',
@@ -63,13 +109,7 @@ export async function lateFactsForOrders(
         order by op.sequence) filter (where op.id is not null and j.status is distinct from 'cancelled'), '[]')`.as(
         'jobs',
       ),
-      sql<string | null>`to_char(po.deadline_date,'YYYY-MM-DD')`.as('date'),
-      sql<string | null>`to_char(po.deadline_time,'HH24:MI')`.as('time'),
-      // MAX alone would make a partially placed order look complete.
-      sql<Date | null>`case when bool_and(j.end_at is not null) filter (where j.status is distinct from 'cancelled')
-        then max(j.end_at) filter (where j.status <> 'cancelled') end`.as('plannedEndAt'),
     ])
-    .groupBy('po.id')
     .execute();
   const facts = new Map(
     orders.map(({ id, date, time, plannedEndAt, softLocked, fixedJobOrderIds, jobs }) => {

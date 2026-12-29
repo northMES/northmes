@@ -55,6 +55,7 @@ import {
   sortedJobOrderRows,
 } from './job-orders-rows.ts';
 import { JobOrdersTable, jobOrdersColumnChoices, jobOrdersColumns } from './job-orders-table.tsx';
+import { PlantJobs } from './plant-jobs.tsx';
 
 /** The id of the search input, where Clear filters moves focus. */
 const searchFieldId = 'job-orders-search';
@@ -86,6 +87,12 @@ function sortText(sort: ReturnType<typeof sortOf>): string {
  * local. Move is drawn but disabled while the page reads the fixture G1.
  */
 export function JobOrdersScreen() {
+  const { plant } = useShell();
+  const search = useSearch({ strict: false });
+  return search.source === 'plant' ? <PlantJobs key={plant} /> : <FixtureJobs />;
+}
+
+function FixtureJobs() {
   const { plant } = useShell();
   const search = useSearch({ strict: false });
   const view = useMemo(() => jobOrdersSearch(search), [search]);

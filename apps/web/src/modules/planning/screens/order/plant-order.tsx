@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
 import { unitOf } from '@northmes/contracts';
-import { formatDuration } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -12,6 +11,7 @@ import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
+import { savedPlanLabel } from '../../saved-plan-label.ts';
 import { PlantOrderDetails, type PlantOrderDetailsQuery } from './plant-order.graphql.ts';
 
 type Job = PlantOrderDetailsQuery['planningJobOrders']['edges'][number]['node'];
@@ -119,13 +119,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
             </div>
             <div>
               <dt className="text-muted-foreground">Saved plan</dt>
-              <dd>
-                {delay == null
-                  ? 'Unknown'
-                  : delay > 0
-                    ? `Late by ${delay < 1 ? 'less than 1 second' : formatDuration(delay)}`
-                    : 'On time'}
-              </dd>
+              <dd>{savedPlanLabel(delay)}</dd>
             </div>
           </dl>
           {order.routingSnapshotStatus === 'pending' ? (

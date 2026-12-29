@@ -12,6 +12,7 @@ import {
   sortedBy as sortedListBy,
   sortKeys,
 } from './order-list-search.ts';
+import { orderPageSearch } from './order-page-search.ts';
 
 /** The sortable columns of the job order table, by their column ids. */
 export const jobOrdersSortIds = [
@@ -81,6 +82,29 @@ const searchKeys = z.object({
 /** The view state that a URL's search describes, for the job orders route's validateSearch. */
 export function jobOrdersSearch(raw: Record<string, unknown>): JobOrdersSearch {
   return defined(searchKeys.parse(raw));
+}
+
+const plantFilters = z.object({
+  q: searchText,
+  late: lateOnlyKey,
+  equipment: z
+    .union([z.uuid(), z.literal('none')])
+    .optional()
+    .catch(undefined),
+  article: z.uuid().optional().catch(undefined),
+  status: z
+    .enum(['planned', 'active', 'paused', 'finished', 'cancelled'])
+    .optional()
+    .catch(undefined),
+  sort: z
+    .enum(['start', '-start', 'name', '-name', 'sequence', '-sequence', 'job', '-job'])
+    .optional()
+    .catch(undefined),
+});
+
+export function plantJobsSearch(raw: Record<string, unknown>) {
+  const { page, after, before } = orderPageSearch(raw);
+  return defined({ source: 'plant' as const, page, after, before, ...plantFilters.parse(raw) });
 }
 
 /** The column and direction of a view's sort; the default, Start ascending, without a key. */

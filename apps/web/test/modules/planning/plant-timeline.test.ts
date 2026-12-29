@@ -191,10 +191,10 @@ it('does not join machine reads from before a full reset', async () => {
   expect(machineReads[1]).toMatchObject({ queryDeduplication: false });
 });
 
-it.each([4, 21])(
+it.each([4, 5, 21])(
   'refreshes only affected orders across successive events with %i jobs per order',
   async (count) => {
-    const total = count === 4 ? 1250 : 100;
+    const total = count === 21 ? 100 : 1250;
     const reads: string[][] = [];
     const pages: number[] = [];
     let version = 1;
@@ -278,6 +278,11 @@ it.each([4, 21])(
     }
     const rows = await board();
     expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(total * count);
+    if (count === 5) {
+      // Only the first page probes four jobs per order. Later pages keep the higher bound.
+      expect(reads).toHaveLength(14);
+      return;
+    }
     if (count === 21) {
       expect(rows[99]?.jobOrders[20]?.id).toBe('99.20');
       timeline.invalidate(['99.20']);

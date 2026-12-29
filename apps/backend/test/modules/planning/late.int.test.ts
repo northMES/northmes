@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
-import { givenArticle, givenCompany, hostFactory, signInAt } from '@northmes/backend/testing';
+import {
+  givenArticle,
+  givenCompany,
+  hostFactory,
+  signIn,
+  signInAt,
+  statementsDuring,
+} from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -20,6 +27,7 @@ describe('E07-S09 committed order facts', () => {
     const {
       company,
       plants: [plant],
+      slugs: [slug],
     } = await givenCompany(db.ownerUrl);
     if (!plant) throw new Error('Missing plant');
     const article = await givenArticle(db.ownerUrl, { plants: [plant], code: 'A', name: 'Plate' });
@@ -82,8 +90,105 @@ describe('E07-S09 committed order facts', () => {
       order,
       context,
       machine,
+      article,
+      slug,
     };
   }
+
+  it('#86 pages open jobs at this plant by start, with unplaced jobs last in both directions', async () => {
+    const { client, context, plant, slug, article, machine, order } = await fixture();
+    const other = await fixture();
+    const { authorization } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read'] },
+    ]);
+    const reader = gqlClient(await app.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': String(slug) },
+    });
+    for (const filter of [`articleId:"${article}"`, `equipmentId:"${machine}"`]) {
+      const result = await reader.send(`{planningJobOrders(${filter}){totalCount}}`);
+      expect(result.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    }
+    const page = async (args: string) => {
+      const result = await client.send<{
+        planningJobOrders: {
+          edges: { node: { displayNumber: string } }[];
+          totalCount: number;
+          pageInfo: { endCursor: string };
+        };
+      }>(`{planningJobOrders(${args}){totalCount edges{node{displayNumber}} pageInfo{endCursor}}}`);
+      expect(result.errors).toBeUndefined();
+      const list = result.data?.planningJobOrders;
+      return {
+        numbers: list?.edges.map(({ node }) => node.displayNumber),
+        total: list?.totalCount,
+        cursor: list?.pageInfo.endCursor,
+      };
+    };
+    expect(await page('first:3')).toMatchObject({ numbers: ['A', 'B', 'C'], total: 3 });
+    expect(await page(`articleId:"${other.article}"`)).toMatchObject({ total: 0 });
+    await db.command(context, async (tx) => {
+      await tx.query(`update planning.production_order set number='Special' where id=$1`, [order]);
+      await tx.query(`update planning.job_order set setup_start_at='2029-12-01T08:00Z'
+        where production_order_operation_id in
+        (select id from planning.production_order_operation where display_number='B')`);
+    });
+    expect(await page('first:3')).toMatchObject({ numbers: ['B', 'A', 'C'] });
+    const desc = 'orderBy:[{field:START,direction:DESC}]';
+    const first = await page(`first:2,${desc}`);
+    expect(first.numbers).toEqual(['A', 'B']);
+    expect((await page(`after:"${first.cursor}",${desc}`)).numbers).toEqual(['C']);
+    expect((await page(`search:"pec",equipmentId:"${machine}"`)).numbers).toEqual(['A']);
+    expect((await page('search:"sAw",equipmentId:"none"')).numbers).toEqual(['C']);
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity,status)
+      select scope_id,id,1,'finished' from planning.production_order_operation where production_order_id=$1`,
+        [order],
+      ),
+    );
+    expect(await page('first:4')).toMatchObject({ total: 3 });
+    expect(await page('status:"finished"')).toMatchObject({ total: 1 });
+    expect((await page(`productionOrderId:"${order}"`)).numbers).toEqual(['A', 'A']);
+  });
+
+  it('#86 tests lateness on the complete saved order in the page snapshot', async () => {
+    const { client, context, machine, order } = await fixture();
+    const query = `query($late:Boolean!,$machine:ID!){
+      planningJobOrders(first:1,late:$late,equipmentId:$machine){
+        totalCount edges{node{displayNumber productionOrder{lateFacts{late}}}}
+      }
+    }`;
+    const read = (late: boolean) => client.send(query, { late, machine });
+    const { result, statements } = await statementsDuring(app.app, () => read(true));
+    expect(result).toMatchObject({
+      data: {
+        planningJobOrders: {
+          totalCount: 1,
+          edges: [{ node: { displayNumber: 'A', productionOrder: { lateFacts: { late: true } } } }],
+        },
+      },
+    });
+    expect(statements.some((s) => /repeatable read/i.test(s))).toBe(true);
+    const snapshot = statements.slice(statements.findIndex((s) => /repeatable read/i.test(s)));
+    const facts = snapshot.findIndex((s) => s.includes('fixedJobOrderIds'));
+    expect(facts).toBeGreaterThan(0);
+    expect(facts).toBeLessThan(snapshot.findIndex((s) => /^commit/i.test(s)));
+    expect(await read(false)).toMatchObject({ data: { planningJobOrders: { totalCount: 0 } } });
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity)
+        select scope_id,id,1 from planning.production_order_operation where production_order_id=$1`,
+        [order],
+      );
+      await tx.query(
+        `update planning.production_order set deadline_date='2030-01-07',deadline_time='09:08' where number='B'`,
+      );
+    });
+    expect(await read(true)).toMatchObject({ data: { planningJobOrders: { totalCount: 0 } } });
+    expect(await read(false)).toMatchObject({
+      data: { planningJobOrders: { totalCount: 1, edges: [{ node: { displayNumber: 'B' } }] } },
+    });
+  });
 
   const facts = `{planningProductionOrders { number routingSnapshotStatus lateFacts {
     asOf deadlineAt deadlineRule plannedEndAt late delayS slackS forwardFallback

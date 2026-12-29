@@ -23,7 +23,11 @@ export class ProductionOrderFieldResolver {
     nullable: true,
     description: 'Committed order timing at the request plant, if visible.',
   })
-  lateFacts(@Parent() order: ProductionOrderRecord, @Context() context: RequestContext) {
+  lateFacts(
+    @Parent() order: ProductionOrderRecord & { savedFacts?: OrderLateFacts | null },
+    @Context() context: RequestContext,
+  ) {
+    if (order.savedFacts !== undefined) return order.savedFacts;
     return loaderFor(context, 'planning.lateFacts', (ids: readonly string[]) =>
       this.orders.lateFacts(ids),
     ).load(order.id);

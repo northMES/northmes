@@ -16,7 +16,10 @@ import {
 import { CycleTimeUnit, loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { OperationEquipment } from '../../../../core/public-api.ts';
 import { JobOrderService } from '../../../core/job-order.service.ts';
-import { ProductionOrderService } from '../../../core/production-order.service.ts';
+import {
+  type ProductionOrderRecord,
+  ProductionOrderService,
+} from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
 import { JobOrder } from '../types/job-order.type.ts';
 import { OrderReservation } from '../types/order-reservation.type.ts';
@@ -56,14 +59,43 @@ export class JobOrderQueryResolver {
 
   @Query(() => jobOrderList.Connection, {
     description:
-      'Jobs of one production order at the request plant. Needs planning.productionOrder:read.',
+      'Open jobs at the request plant by start, or all jobs of one order by sequence. Needs planning.productionOrder:read.',
   })
   planningJobOrders(
-    @Args('productionOrderId', { type: () => ID, description: 'Production order to inspect.' })
-    id: string,
+    @Args('productionOrderId', {
+      type: () => ID,
+      nullable: true,
+      description: 'Production order to inspect.',
+    })
+    productionOrderId: string | null,
+    @Args('equipmentId', {
+      type: () => ID,
+      nullable: true,
+      description: 'Machine ID or none for unplaced. Needs core.equipment:read.',
+    })
+    equipmentId: string | null,
+    @Args('articleId', {
+      type: () => ID,
+      nullable: true,
+      description: 'Article ID. Needs core.article:read.',
+    })
+    articleId: string | null,
+    @Args('status', {
+      type: () => String,
+      nullable: true,
+      description: 'Only jobs with this status, including finished or cancelled.',
+    })
+    status: string | null,
+    @Args('late', {
+      type: () => Boolean,
+      nullable: true,
+      description:
+        'Match the whole saved order. Both values exclude unknown lateness. Narrow to 5,000 orders with deadlines or fewer.',
+    })
+    late: boolean | null,
     @Args({ type: () => jobOrderList.Args }) args: JobOrderArgs,
   ) {
-    return this.jobs.list({ orderId: id }, args);
+    return this.jobs.list({ productionOrderId, equipmentId, articleId, status, late }, args);
   }
 
   @Query(() => jobOrderList.Connection, {
@@ -126,7 +158,11 @@ export class JobOrderQueryResolver {
     nullable: true,
     description: 'The production order at this plant, if visible.',
   })
-  productionOrder(@Parent() job: JobOrder, @Context() context: RequestContext) {
+  productionOrder(
+    @Parent() job: JobOrder & { savedOrder?: ProductionOrderRecord },
+    @Context() context: RequestContext,
+  ) {
+    if (job.savedOrder) return job.savedOrder;
     return loaderFor(context, 'planning.productionOrder', (ids: readonly string[]) =>
       this.orders.byIds(ids),
     ).load(job.productionOrderId);

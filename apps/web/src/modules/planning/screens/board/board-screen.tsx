@@ -68,7 +68,13 @@ import { useMoveActions } from '../../use-move-actions.ts';
 import { type GanttViewContext, GanttViewProvider } from '../gantt/gantt-context.ts';
 import { GanttDetailDrawer } from '../gantt/gantt-detail-panel.tsx';
 import { changesText, GanttDraftDrawer } from '../gantt/gantt-draft-drawer.tsx';
-import { movedMessage, previewOf, refusalMessage, staysOverdue } from '../gantt/gantt-move.ts';
+import {
+  movedMessage,
+  moveRefusalOf,
+  previewOf,
+  refusalMessage,
+  staysOverdue,
+} from '../gantt/gantt-move.ts';
 import type { JobOrderRow } from '../gantt/gantt-rows.ts';
 import { BlockMenu } from './board-block-menu.tsx';
 import { type BoardCellItem, cellsOf } from './board-cells.ts';
@@ -609,6 +615,42 @@ export function BoardScreen() {
 
   // The Move dialog's job order, and the block that takes focus when it closes.
   const moveDialogReturn = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!search.move || !snapshot || !canMove || rowList.next !== 'done' || chunksLoading) return;
+    const { move, ...rest } = search;
+    const row = allRows.find((each) => each.jobOrder.id === move);
+    // A missing placement is inconclusive while part of the buffer needs a retry.
+    if (!row && (!chunks.chunks.length || banded.length)) return;
+    void setSearch(rest);
+    if (!row) {
+      announce('This job is no longer in view. Reopen it from Job orders.');
+      return;
+    }
+    const reason = moveRefusalOf(snapshot, move);
+    if (reason || !row.operation.allowedEquipment.length) {
+      announce(
+        reason
+          ? refusalMessage(row.jobOrder.displayNumber, reason)
+          : 'No allowed machine at this plant.',
+      );
+      detailReturn.current = move;
+      setDetailFor(move);
+      return;
+    }
+    moveDialogReturn.current = move;
+    setMoveDialogFor(move);
+    setMoveDialogOpen(true);
+  }, [
+    search,
+    snapshot,
+    canMove,
+    rowList.next,
+    chunksLoading,
+    chunks.chunks.length,
+    banded.length,
+    allRows,
+    setSearch,
+  ]);
   const moveDialogRow =
     moveDialogFor === undefined
       ? undefined
@@ -835,7 +877,10 @@ export function BoardScreen() {
       action: (
         <Link
           to={
-            planningLinks.jobOrders({ plant }, search.q === undefined ? {} : { q: search.q }).href
+            planningLinks.jobOrders(
+              { plant },
+              { ...(search.source && { source: search.source }), ...(search.q && { q: search.q }) },
+            ).href
           }
           className={buttonVariants({ variant: 'outline' })}
         >
@@ -944,6 +989,19 @@ export function BoardScreen() {
               Go to now
             </Button>
             <OrderFilterField value={query} onChange={setQuery} inputRef={filterInput} />
+            {search.source === 'plant' && (
+              <Link
+                className={buttonVariants({ variant: 'outline' })}
+                to={
+                  planningLinks.jobOrders(
+                    { plant },
+                    { source: 'plant', ...(query && { q: query }) },
+                  ).href
+                }
+              >
+                Plant job orders
+              </Link>
+            )}
             <span className="grow" />
             {gridShown && showDraft && (
               <Button

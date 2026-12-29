@@ -253,6 +253,9 @@ describe('ReleaseOrdersScreen', () => {
       },
     ]);
     expect(await rowOf('7105')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Plant job orders' }).getAttribute('href')).toContain(
+      'source=plant',
+    );
     expect(screen.queryByRole('link', { name: /Plant (order Gantt|planning board)/ })).toBeNull();
   });
 

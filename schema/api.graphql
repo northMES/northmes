@@ -1999,8 +1999,14 @@ enum JobOrderSortField {
   """Sorts by name."""
   NAME
 
+  """Sorts by number."""
+  NUMBER
+
   """Sorts by sequence."""
   SEQUENCE
+
+  """Sorts by start."""
+  START
 }
 
 """
@@ -3508,7 +3514,7 @@ type Query {
   ): GanttRowConnection!
 
   """
-  Jobs of one production order at the request plant. Needs planning.productionOrder:read.
+  Open jobs at the request plant by start, or all jobs of one order by sequence. Needs planning.productionOrder:read.
   """
   planningJobOrders(
     """
@@ -3516,10 +3522,16 @@ type Query {
     """
     after: String
 
+    """Article ID. Needs core.article:read."""
+    articleId: ID
+
     """
     Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
     """
     before: String
+
+    """Machine ID or none for unplaced. Needs core.equipment:read."""
+    equipmentId: ID
 
     """
     How many items to read forward, from 1 to 100. Ignored when last or before is given.
@@ -3531,16 +3543,24 @@ type Query {
     """
     last: Int
 
+    """
+    Match the whole saved order. Both values exclude unknown lateness. Narrow to 5,000 orders with deadlines or fewer.
+    """
+    late: Boolean
+
     """The order of the list, at most 3 entries; the id breaks ties."""
     orderBy: [JobOrderOrderBy!]
 
     """Production order to inspect."""
-    productionOrderId: ID!
+    productionOrderId: ID
 
     """
     Only the items whose text contains this, ignoring case; at most 100 characters.
     """
     search: String
+
+    """Only jobs with this status, including finished or cancelled."""
+    status: String
   ): JobOrderConnection!
 
   """
