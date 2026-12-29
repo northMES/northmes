@@ -72,9 +72,9 @@ describe('the request limits on the HTTP server (B4)', () => {
     expect((await malformed(withoutLength())).status).toBe(411);
   });
 
-  for (const [status, body] of [
-    [411, withoutLength],
-    [413, () => '{'.padEnd(100_001)],
+  for (const [status, body, message] of [
+    [411, withoutLength, 'The request body needs a Content-Length.'],
+    [413, () => '{'.padEnd(100_001), 'The request body is over the limit of 100000 bytes.'],
   ] as const) {
     it(`B4 lets a configured web origin read the ${status} refusal without credentials`, async () => {
       const origin = 'https://web.example.com';
@@ -82,6 +82,7 @@ describe('the request limits on the HTTP server (B4)', () => {
       expect(response.status).toBe(status);
       expect(response.headers.get('access-control-allow-origin')).toBe(origin);
       expect(response.headers.get('access-control-allow-credentials')).toBeNull();
+      expect(await response.json()).toEqual({ errors: [{ message }] });
     });
 
     it(`B4 refuses an unlisted origin before returning ${status}`, async () => {
