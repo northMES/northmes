@@ -139,8 +139,9 @@ export class JobOrderService {
     return ids.map((id) => byId.get(id) ?? null);
   }
 
-  rows(args: GanttRowArgs) {
+  rows(args: GanttRowArgs, withJobsOnly = false) {
     const scope = requestScope('planning.productionOrder:read');
+    const requireJob = z.boolean().parse(withJobsOnly);
     const plant = scope.plantId;
     if (!plant) throw new BadRequestException('Choose a plant.');
     return readIn(scope, async () => {
@@ -150,7 +151,20 @@ export class JobOrderService {
           tx
             .selectFrom('planning.production_order')
             .select(recordColumns)
-            .where('scope_id', '=', plant),
+            .where('scope_id', '=', plant)
+            .$if(requireJob, (q) =>
+              q.where(
+                'id',
+                'in',
+                tx
+                  .selectFrom('planning.job_order_detail')
+                  // Deduplicate once. Before autoanalyze a semi-join can scan all jobs per order.
+                  .distinct()
+                  .select('production_order_id')
+                  .where('scope_id', '=', plant)
+                  .where('status', '!=', 'cancelled'),
+              ),
+            ),
         args,
       );
       if (args.after != null || args.before != null) return page;

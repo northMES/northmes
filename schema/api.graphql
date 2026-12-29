@@ -3511,6 +3511,11 @@ type Query {
     Only the items whose text contains this, ignoring case; at most 100 characters.
     """
     search: String
+
+    """
+    Only orders with at least one non-cancelled job, including unplaced work.
+    """
+    withJobsOnly: Boolean! = false
   ): GanttRowConnection!
 
   """

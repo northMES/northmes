@@ -9,8 +9,8 @@ export {
 
 if (false) {
   gql`
-    query TimelineRows($first:Int,$after:String,$last:Int,$before:String,$search:String,$showArticle:Boolean!) {
-      planningGanttRows(first:$first,after:$after,last:$last,before:$before,search:$search){
+    query TimelineRows($first:Int,$after:String,$last:Int,$before:String,$search:String,$showArticle:Boolean!,$withJobsOnly:Boolean!) {
+      planningGanttRows(first:$first,after:$after,last:$last,before:$before,search:$search,withJobsOnly:$withJobsOnly){
         totalCount
         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
         edges { node {

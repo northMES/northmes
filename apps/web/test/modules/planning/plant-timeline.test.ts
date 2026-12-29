@@ -322,6 +322,23 @@ it.each([
   },
 );
 
+it('keeps board orders separate from Gantt rows even at the same page size', async () => {
+  const { timeline, selections } = savedTimeline(false);
+  await timeline.loadRows({}, { first: 100 }, { fullPages: true });
+  await timeline.loadRows({}, { first: 100 }, { fullPages: true, withJobsOnly: true });
+  await timeline.loadRows(
+    { search: 'ABC' },
+    { first: 100 },
+    { summariesOnly: true, withJobsOnly: true },
+  );
+  expect(selections).toMatchObject([
+    { withJobsOnly: false },
+    {},
+    { withJobsOnly: true },
+    { withJobsOnly: true, search: 'ABC' },
+  ]);
+});
+
 it('can load a page with 1200 assignments without exceeding the single request limit', async () => {
   const { timeline, selections } = savedTimeline(true, [
     'core.routing:read',
