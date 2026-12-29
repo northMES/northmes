@@ -175,5 +175,32 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   await page.getByRole('combobox', { name: 'Machine', exact: true }).selectOption('none');
   await expect(page).toHaveURL(/equipment=none/);
   await checkA11y('Search and sort the saved plant job table');
+  for (const [label, field, key] of [
+    ['Deadline', 'DEADLINE', 'deadline'],
+    ['Order end', 'PLANNED_END', 'plannedEnd'],
+    ['Saved plan', 'DELAY', 'lateBy'],
+  ] as const) {
+    const header = table.getByRole('columnheader', { name: label, exact: true });
+    const button = header.getByRole('button');
+    const sorted = page.waitForResponse((response) => {
+      if (!response.url().endsWith('/graphql')) return false;
+      const request = response.request().postDataJSON();
+      return request.operationName === 'PlantJobPage' && request.variables.sort[0].field === field;
+    });
+    await button.press('Enter');
+    await expect(header).toHaveAttribute('aria-sort', 'ascending');
+    await expect(page).toHaveURL(new RegExp(`sort=${key}`));
+    expect((await (await sorted).json()).data.planningJobOrders.totalCount).toBe(4);
+    await expect(button).toBeFocused();
+  }
+  await table.getByRole('button', { name: 'Saved plan', exact: true }).press('Space');
+  await expect(page).toHaveURL(/sort=-lateBy/);
+  await page.reload();
+  await expect(table.getByRole('columnheader', { name: 'Saved plan' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  );
+  await expect(table.locator('tbody tr')).toHaveCount(4);
+  await checkA11y('Saved plan sorted by delay after reload');
   expect(limited).toEqual([]);
 });
