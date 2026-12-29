@@ -233,6 +233,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(page).toHaveURL(/late=1/);
   await expect(listedJob).toContainText('Late by');
   const whyLate = listedJob.getByRole('button', { name: 'Late facts for LIVE-42.10' });
+  await expect(whyLate).toHaveText('Late facts', { useInnerText: true });
   await expect(whyLate).toHaveAttribute('aria-expanded', 'false');
   await whyLate.press('Enter');
   await expect(whyLate).toHaveAttribute('aria-expanded', 'true');
