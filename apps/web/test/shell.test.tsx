@@ -197,6 +197,8 @@ function PingScreen() {
   );
 }
 
+const inspections = ({ plant }: { plant: string }) => ({ href: `/${plant}/quality` });
+
 const quality: ShellModule = {
   label: 'Quality',
   order: 10,
@@ -204,7 +206,7 @@ const quality: ShellModule = {
     {
       label: 'Inspections',
       icon: 'ListChecks',
-      link: ({ plant }) => ({ href: `/${plant}/quality` }),
+      link: inspections,
     },
     {
       label: 'Deviations',
@@ -917,7 +919,7 @@ describe('the shell', () => {
         },
       });
       await screen.findByLabelText('Factor');
-      await act(() => router.navigate({ href: '/plant-b/quality' }));
+      await act(() => router.navigate(inspections({ plant: 'plant-b' })));
       expectLoading();
       modules.resolve();
       await waitFor(() => expect(reads).toBe(2));
@@ -1027,7 +1029,7 @@ describe('the shell', () => {
       },
     });
     await screen.findByRole('heading', { name: 'Page not found' });
-    await act(() => router.navigate({ href: '/plant-a/quality' }));
+    await act(() => router.navigate(inspections({ plant: 'plant-a' })));
     expect(document.title).not.toContain('Page not found');
     expect(within(screen.getByRole('main')).getByText('Loading plant formats…')).toBeDefined();
     modules.resolve();
@@ -1121,7 +1123,7 @@ describe('the shell', () => {
     });
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(screen.queryByLabelText('Draft')).toBeNull();
-    await act(() => router.navigate({ href: '/west/works/quality' }));
+    await act(() => router.navigate(inspections({ plant: 'west/works' })));
     await screen.findByText('25.10.2026 23:05');
     await act(async () => pending.resolve(answer('east', 'dmySlash')));
     expect(screen.getByText('25.10.2026 23:05')).toBeDefined();
