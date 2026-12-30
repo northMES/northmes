@@ -87,7 +87,7 @@ export function ToolForm({
           <TextField
             label="Code"
             autoComplete="off"
-            readOnly={!editable}
+            readOnly={!editable || isSubmitting}
             hint={
               companyTool || scope === 'company'
                 ? 'Use 1 to 32 characters. The code must be free across the whole company.'
@@ -98,7 +98,7 @@ export function ToolForm({
           <TextField
             label="Name"
             autoComplete="off"
-            readOnly={!editable}
+            readOnly={!editable || isSubmitting}
             {...fieldProps(form, 'name')}
           />
           {scopes !== undefined && (
@@ -107,6 +107,7 @@ export function ToolForm({
                 Scope
               </span>
               <RadioGroup
+                disabled={!editable || isSubmitting}
                 aria-labelledby={scopeId}
                 aria-describedby={`${scopeId}-hint`}
                 value={scope ?? ''}

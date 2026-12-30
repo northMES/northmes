@@ -11,7 +11,7 @@ import { CoreCreateTool } from '../../../src/modules/core/screens/new-tool/creat
 import { CoreTool } from '../../../src/modules/core/tool.graphql.ts';
 import { CoreTools } from '../../../src/modules/core/tools.graphql.ts';
 import { companiesQuery, viewerQuery } from './access-fixtures.ts';
-import { answeredAfter, lastChanged, plant, renderCoreAt } from './core-app.tsx';
+import { answeredAfter, holdRequests, lastChanged, plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(cleanup);
 
@@ -267,6 +267,33 @@ describe('Tools', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(router.state.location.search).toEqual({}));
     expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+  });
+
+  it('#729 locks code, name and scope while saving a tool', async () => {
+    const user = userEvent.setup();
+    const held = holdRequests(({ operationName }) => operationName === 'CoreCreateTool');
+    renderCoreAt(
+      newTool,
+      [
+        companiesQuery(),
+        admin(true),
+        {
+          request: { query: CoreCreateTool, variables: () => true },
+          error: new Error('Offline'),
+        },
+      ],
+      { hold: held.link },
+    );
+    await user.type(await screen.findByRole('textbox', { name: 'Code' }), 'ASM');
+    await user.type(field('Name'), 'Assembly die');
+    await user.click(screen.getByRole('button', { name: 'Save tool' }));
+    await user.click(screen.getByRole('radio', { name: /^Acme AB/ }));
+    expect(screen.getByRole('radio', { name: 'Plant A', checked: true })).toBeTruthy();
+    expect(field('Code').readOnly).toBe(true);
+    expect(field('Name').readOnly).toBe(true);
+    held.release();
+    await screen.findByText('Could not save the tool');
+    expect(field('Name').readOnly).toBe(false);
   });
 
   it('#729 New tool puts a taken code on Code and keeps the entries', async () => {
