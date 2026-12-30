@@ -79,6 +79,7 @@ export function watchBoard(
     expires?: Map<string, number> | undefined;
     partial?: boolean;
     hasApplied?: ((revision: string) => boolean) | undefined;
+    reconcileDraft?: (() => void) | undefined;
   },
   initialCursor?: string,
   connectionChanged?: (connected: boolean) => void,
@@ -114,16 +115,21 @@ export function watchBoard(
       const reconnect = !connected;
       if (reconnect || expired.length || ids?.length !== 0) {
         pending = setTimeout(() => {
-          const { loaded, refresh, partial, hasApplied } = current();
+          const { loaded, refresh, partial, hasApplied, reconcileDraft } = current();
           if (loaded) {
-            if (reconnect || ids === null) refresh(null, change.cursor);
-            else {
-              // Save can apply this revision during the debounce. Expiry is independent of it.
-              const affected = hasApplied?.(change.cursor)
-                ? []
-                : ids.filter((id) => partial || loaded.has(id));
-              if (affected.length || expired.length)
-                refresh([...new Set([...affected, ...expired])], change.cursor);
+            if (reconnect || ids === null) {
+              refresh(null, change.cursor);
+              reconcileDraft?.();
+            } else {
+              const affected = ids.filter((id) => partial || loaded.has(id));
+              if (affected.length || expired.length) {
+                // A local command may have refreshed the board without reading a transfer.
+                const pendingIds = hasApplied?.(change.cursor)
+                  ? expired
+                  : [...affected, ...expired];
+                if (pendingIds.length) refresh([...new Set(pendingIds)], change.cursor);
+                reconcileDraft?.();
+              }
             }
           }
           if (reconnect) {
