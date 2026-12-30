@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { gql, type TypedDocumentNode } from '@apollo/client';
 import { useQuery } from '@apollo/client/react';
-import { defineWebModule, useShell } from '@northmes/web-sdk';
+import { defineWebModule, usePlantTime, useShell } from '@northmes/web-sdk';
 import { createRoute, useNavigate } from '@tanstack/react-router';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ShellModule, shellModules } from '../src/modules.ts';
@@ -143,8 +143,15 @@ const pingQuery: TypedDocumentNode<{ ping: string }> = gql`
 
 function PingScreen() {
   const { data, error } = useQuery(pingQuery);
+  const time = usePlantTime();
   if (error) return <p>{error.message}</p>;
-  return <p>{data ? `The API answered ${data.ping}` : 'Loading'}</p>;
+  return (
+    <>
+      <p>{data ? `The API answered ${data.ping}` : 'Loading'}</p>
+      <p>{time.formatDateTime('2026-10-25T23:05:00Z')}</p>
+      <input aria-label="Draft" />
+    </>
+  );
 }
 
 const quality: ShellModule = {
@@ -605,15 +612,83 @@ describe('the shell', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')));
   });
 
-  it("E02-S05 a module's screen queries the API at apiUrl with the client for the plant in the URL", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(
-      async () =>
-        new Response(JSON.stringify({ data: { ping: 'pong' } }), {
-          headers: { 'content-type': 'application/graphql-response+json' },
-        }),
+  it('E06-S13 keeps formats separate for identical plant slugs and refreshes in place', async () => {
+    const calls: string[] = [];
+    const pending = Promise.withResolvers<Response>();
+    const graphql = fakeApi({
+      Ping: () => ({ ping: 'pong' }),
+      CoreCompanies: () => ({
+        coreCompanies: ['east', 'west'].map((slug) => ({
+          __typename: 'Company',
+          id: slug,
+          name: slug,
+          slug,
+          dataLanguage: null,
+          plants: [{ __typename: 'Plant', id: `${slug}-id`, slug: 'works', name: 'Works' }],
+        })),
+      }),
+    });
+    const answer = (owner: string, dateFormat: string) =>
+      Response.json({
+        plant: {
+          id: `${owner}-id`,
+          slug: 'works',
+          timeZone: null,
+          presentation: { dateFormat, hourCycle: 'h23', numberFormat: 'commaPoint' },
+        },
+      });
+    const router = renderShellAt('/east/works/quality', [quality], {
+      companyScoped: true,
+      fetch: async (url, init) => {
+        if (init?.body) return graphql.fetch(url, init);
+        calls.push(String(url));
+        if (calls.length === 1) return pending.promise;
+        return answer('west', calls.length === 2 ? 'dmyDot' : 'mdySlash');
+      },
+    });
+    expect(await screen.findByText('The API answered pong')).toBeDefined();
+    await act(() => router.navigate({ href: '/west/works/quality' }));
+    await screen.findByText('25.10.2026 23:05');
+    await act(async () => pending.resolve(answer('east', 'dmySlash')));
+    expect(screen.getByText('25.10.2026 23:05')).toBeDefined();
+    await userEvent.setup().type(screen.getByLabelText('Draft'), 'unfinished');
+    window.dispatchEvent(new Event('online'));
+    await screen.findByText('10/25/2026 23:05');
+    expect(screen.getByDisplayValue('unfinished')).toBeDefined();
+    expect(calls).toEqual([
+      '/api/v1/web/modules?plant=east%2Fworks',
+      '/api/v1/web/modules?plant=west%2Fworks',
+      '/api/v1/web/modules?plant=west%2Fworks',
+    ]);
+  });
+
+  it('loads signed-in plant formats at apiUrl even when no navigation entry needs permissions', async () => {
+    const modulesUrl = 'https://api.northmes.test/base/api/v1/web/modules?plant=plant-b';
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url) =>
+      url === modulesUrl
+        ? new Response(
+            JSON.stringify({
+              plant: {
+                id: 'plant-b-id',
+                slug: 'plant-b',
+                timeZone: 'Europe/Stockholm',
+                presentation: {
+                  dateFormat: 'dmyDot',
+                  hourCycle: 'h12',
+                  numberFormat: 'spaceComma',
+                },
+              },
+            }),
+          )
+        : new Response(JSON.stringify({ data: { ping: 'pong' } }), {
+            headers: { 'content-type': 'application/graphql-response+json' },
+          }),
     );
 
-    renderShellAt('/plant-b/quality', [quality], { fetch, apiUrl: 'https://api.northmes.test' });
+    renderShellAt('/plant-b/quality', [quality], {
+      fetch,
+      apiUrl: 'https://api.northmes.test/base/',
+    });
 
     expect(await screen.findByText('The API answered pong')).toBeDefined();
     // The shell also reads the user's plants, with a client that names no plant.
@@ -621,11 +696,16 @@ describe('the shell', () => {
       (JSON.parse(String(init?.body)) as { operationName: string }).operationName,
       new Headers(init?.headers).get('x-northmes-plant'),
     ];
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-      'https://api.northmes.test/graphql',
-      'https://api.northmes.test/graphql',
+    const boot = fetch.mock.calls.filter(([url]) => url === modulesUrl);
+    expect(boot).toHaveLength(1);
+    expect(new Headers(boot[0]?.[1]?.headers).get('authorization')).toBe('Bearer jwt-1');
+    expect(await screen.findByText('26.10.2026 12:05 am')).toBeDefined();
+    const graphql = fetch.mock.calls.filter(([url]) => url !== modulesUrl);
+    expect(graphql.map(([url]) => url)).toEqual([
+      'https://api.northmes.test/base/graphql',
+      'https://api.northmes.test/base/graphql',
     ]);
-    expect(fetch.mock.calls.map(plantOf).sort()).toEqual([
+    expect(graphql.map(plantOf).sort()).toEqual([
       ['CoreCompanies', null],
       ['Ping', 'plant-b'],
     ]);

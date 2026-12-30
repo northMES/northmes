@@ -90,11 +90,13 @@ function renderAt(
   path: string,
   session: ReturnType<typeof fakeSession>,
   fetch = vi.fn<typeof globalThis.fetch>(async () => pong()),
+  modules = () => new Response(null, { status: 503 }),
 ) {
   const router = createShellRouter([quality], {
     companyScoped: false,
     session,
-    fetch,
+    fetch: (url, init) =>
+      String(url).includes('/web/modules?') ? Promise.resolve(modules()) : fetch(url, init),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   render(<RouterProvider router={router} />);
@@ -109,6 +111,65 @@ async function signIn(user: ReturnType<typeof userEvent.setup>, email: string, p
 }
 
 describe('sign-in', () => {
+  it('returns to sign-in when boot cannot renew the JWT', async () => {
+    const session = fakeSession();
+    session.token.mockResolvedValue(undefined);
+    const modules = vi.fn(() => new Response(null, { status: 503 }));
+    renderAt('/plant-a/quality', session, undefined, modules);
+    await screen.findByRole('heading', { name: 'Sign in to NorthMES' });
+    expect(session.forget).toHaveBeenCalledOnce();
+    expect(modules).not.toHaveBeenCalled();
+  });
+
+  it('ends the session when JWT renewal returns no token on reconnect', async () => {
+    const session = fakeSession();
+    const modules = vi.fn(() => new Response(null, { status: 503 }));
+    renderAt('/plant-a/quality', session, undefined, modules);
+    await screen.findByRole('heading', { name: 'The API answered pong' });
+    session.token.mockResolvedValue(undefined);
+    window.dispatchEvent(new Event('online'));
+    await screen.findByRole('heading', { name: 'Sign in to NorthMES' });
+    expect(session.forget).toHaveBeenCalledOnce();
+    expect(modules).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the session through a network failure during renewal and retries on reconnect', async () => {
+    const session = fakeSession();
+    const modules = vi.fn(() => new Response(null, { status: 503 }));
+    renderAt('/plant-a/quality', session, undefined, modules);
+    await screen.findByRole('heading', { name: 'The API answered pong' });
+    session.token.mockRejectedValueOnce(new Error('Connection interrupted'));
+    window.dispatchEvent(new Event('online'));
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    expect(session.forget).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(modules).toHaveBeenCalledTimes(2));
+    expect(session.forget).not.toHaveBeenCalled();
+  });
+
+  it.each(['boot', 'reconnect'])(
+    'handles a required password change on modules %s',
+    async (when) => {
+      const session = fakeSession();
+      let errorCode = when === 'boot' ? 'core.password_change_required' : 'core.plant_forbidden';
+      renderAt(
+        '/plant-a/quality',
+        session,
+        undefined,
+        () => new Response(JSON.stringify({ errorCode }), { status: 403 }),
+      );
+      if (when === 'reconnect') {
+        await screen.findByRole('heading', { name: 'The API answered pong' });
+        expect(session.signOut).not.toHaveBeenCalled();
+        errorCode = 'core.password_change_required';
+        window.dispatchEvent(new Event('online'));
+      }
+      await screen.findByRole('heading', { name: 'Sign in to NorthMES' });
+      expect(session.signOut).toHaveBeenCalledOnce();
+      expect(session.forget).not.toHaveBeenCalled();
+    },
+  );
+
   it('E05-S05 a viewer without a session who opens a plant page gets the sign-in page, and signing in returns them to that page', async () => {
     const user = userEvent.setup();
     const session = fakeSession({ signedIn: false });
