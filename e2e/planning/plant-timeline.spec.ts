@@ -243,11 +243,18 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     await expect(actions).toBeHidden();
     await page.reload();
     await expect(scheduled).toBeVisible();
+    // Reloading the selected order opens Details again.
+    const details = page.getByRole('dialog').filter({ has: actions });
+    await expect(details).toHaveCSS('opacity', '1');
+    await checkA11y(`${label} result in restored Details`);
+    await details.press('Escape');
+    await expect(details).toBeHidden();
   };
   await changeLock('Lock');
   await expect(scheduled).toHaveAccessibleName(/locked/i);
+  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
   await checkA11y('Hard lock after reload');
-  const lockedBoard = page.url();
+  const lockedBoard = planningLinks.board({ plant }, { source: 'plant' }).href;
   await page.goto(jobsUrl);
   await page.getByRole('searchbox', { name: 'Search job orders' }).fill('LIVE-42');
   await expect(listedJob).toContainText('Hard lock');

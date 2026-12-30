@@ -45,6 +45,7 @@ import { useGanttView } from './gantt-context.ts';
 import {
   brokenFirst,
   type DetailsException,
+  draftBlocksLockChange,
   exceptionOf,
   linkedJobOrdersOf,
   openSectionsOf,
@@ -560,10 +561,7 @@ function JobOrderDetails({
         ? 'You need permission to lock operations.'
         : jobOrder.held
           ? 'Another planner holds this order.'
-          : moving ||
-              order.jobOrders.some(
-                (job) => job.operationId === operation.id && draftRowIds?.has(job.id),
-              )
+          : moving || draftBlocksLockChange(row, draftRowIds)
             ? 'Finish or discard your move before changing the lock.'
             : operation.version === undefined
               ? 'Reload the operation to change its lock.'
