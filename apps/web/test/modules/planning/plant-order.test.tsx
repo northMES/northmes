@@ -212,7 +212,10 @@ function open(
           stockUnit: 'METRE',
           lateFacts: { delayS },
           quantity: '1234.500001',
-          article: null,
+          article:
+            !errorCode && permissions.includes('core.article:read')
+              ? { id: 'rail', name: 'Guide rail', code: 'GR-800-R02' }
+              : null,
           status: 'released',
           deadlineDate: '2027-01-15',
           deadlineTime: '14:05',
@@ -259,6 +262,12 @@ function open(
     },
   });
 }
+it('E02-S05 order details read the article name and full variant code in release list order', async () => {
+  open(href, undefined, null, ['planning.productionOrder:read', 'core.article:read']);
+  await screen.findByText('LIVE.1');
+  expect(screen.getByText('Article').nextElementSibling?.textContent).toBe('Guide rail GR-800-R02');
+});
+
 it('#75 shows order and released job values in the plant format', async () => {
   open(href, undefined, null, undefined, undefined, false, undefined, () => 'pointComma');
   await screen.findByText('LIVE.1');
