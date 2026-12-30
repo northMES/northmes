@@ -10,7 +10,7 @@ import { assignmentsForPlanning, readIn, requestScope } from '../../core/public-
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
-import { deadlines, lateFactsForOrders, orderTimings, resolveDeadline } from './late-facts.ts';
+import { deadlines, lateFactsForOrders, orderTimings } from './late-facts.ts';
 import { recordColumns } from './production-order.service.ts';
 
 // A calendar quarter may include a fall clock change. Allow one extra day.
@@ -207,11 +207,8 @@ export class JobOrderService {
               : undefined;
           const missingDate = directions.get('DEADLINE') === 'DESC' ? '-infinity' : 'infinity';
           const missingPriority = directions.get('PRIORITY') === 'DESC' ? 0 : 10000;
-          const dates = candidates.map(({ date, time }) =>
-            rules
-              ? (resolveDeadline(rules.clock, rules.deadlineRule, date, time)?.toISOString() ??
-                missingDate)
-              : missingDate,
+          const dates = candidates.map(
+            ({ date, time }) => rules?.resolve(date, time)?.toISOString() ?? missingDate,
           );
           type Keys = { order_id: string; deadline_key: Date; priority_key: number };
           type Derived = PlanningDatabase & { keys: Keys };
@@ -440,7 +437,12 @@ export class JobOrderService {
       const snapshot = tx.$extendTables<Derived>();
       const listed = jobOrderList.listed(query, args);
       const candidates = listed(snapshot).clearSelect().select('productionOrderId').$asScalar();
-      const ordersWithTiming = await orderTimings(tx, { plantId, companyId }, candidates, late);
+      const { timings: ordersWithTiming, rules } = await orderTimings(
+        tx,
+        { plantId, companyId },
+        candidates,
+        late,
+      );
       const ids = ordersWithTiming.map(({ id }) => id);
       // The kit normally opens another transaction for totalCount. Keep both reads
       // on the snapshot that supplied the deadlines and complete order ends.
@@ -477,7 +479,7 @@ export class JobOrderService {
         .where('scope_id', '=', plantId)
         .where('id', 'in', visible)
         .execute();
-      const facts = await lateFactsForOrders(tx, { plantId, companyId }, visible);
+      const facts = await lateFactsForOrders(tx, { plantId, companyId }, visible, rules);
       const byId = new Map(visible.map((id, i) => [id, facts[i]]));
       const saved = new Map(
         orders.map((order) => [order.id, { ...order, savedFacts: byId.get(order.id) }]),
