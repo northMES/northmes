@@ -57,6 +57,12 @@ You need permission to lock operations. Finish or discard your move before locki
 
 Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The table keeps its search and filters when you share the link. Timeline dates and zoom levels do not limit the list.
 
+## Check why an order is late
+
+Open **Plant job orders** and select **Late only**. In the **Saved plan** column, expand **Late facts** for a job. Compare the order deadline with the latest planned end among jobs that have not been cancelled. The delay includes time outside working shifts.
+
+The details show which deadline rule applied, when the server read the plan and whether scheduling fell back to planning forward. A move in **My draft** changes the proposed placement. It affects the saved delay only after you save the draft.
+
 ## Try the example
 
 The example board, Gantt and order pages use sample data. To try a change on those pages, add `?preview=g1` to the Planning rules or Board fields URL. Only this example offers sample ERP keys and module fields such as **ERP change** and **Tool life**. Preview changes last only in the current tab until a reload. They do not update the plant.
