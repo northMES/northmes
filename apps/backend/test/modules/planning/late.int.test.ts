@@ -169,6 +169,39 @@ describe('E07-S09 committed order facts', () => {
     expect(facet.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
   });
 
+  it('keeps authorized status counts when sibling facets are forbidden or invalid', async () => {
+    const { plant, slug } = await fixture();
+    const { authorization } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read'] },
+    ]);
+    const reader = gqlClient(await app.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': String(slug) },
+    });
+    const result = await reader.send(`{
+      machines:planningJobOrderFacets(field:"equipment"){value count}
+      statuses:planningJobOrderFacets(field:"status"){value count}
+      invalid:planningJobOrderFacets(field:"status",statuses:["unknown"]){value count}
+    }`);
+    expect(result.data).toMatchObject({
+      machines: null,
+      statuses: expect.arrayContaining([{ value: 'planned', count: 3 }]),
+      invalid: null,
+    });
+    expect(result.errors).toHaveLength(2);
+    expect(result.errors).toContainEqual(
+      expect.objectContaining({
+        path: ['machines'],
+        extensions: expect.objectContaining({ code: 'FORBIDDEN' }),
+      }),
+    );
+    expect(result.errors).toContainEqual(
+      expect.objectContaining({
+        path: ['invalid'],
+        extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }),
+      }),
+    );
+  });
+
   it('#86 pages open jobs at this plant by start, with unplaced jobs last in both directions', async () => {
     const { client, context, plant, slug, article, machine, order } = await fixture();
     const other = await fixture();
