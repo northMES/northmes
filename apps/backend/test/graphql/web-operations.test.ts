@@ -125,12 +125,8 @@ describe('the web operations under the request limits (B4)', () => {
     const boardOpen = frame + 12 * batch(100) + batch(50);
     // The first of 100 orders has 100 operations with 51 tools each. Price the
     // subdivision trace in plant-timeline.test.ts, including unsuccessful reads.
-    const oversized =
-      jobs(400, 400) +
-      jobs(500, 500) +
-      jobs(500, 2000) +
-      jobs(500, 5000) +
-      [345, 220, 160, 130, 115, 105, 100, 100, 105, 110, 125, 155, 220, 345].reduce(
+    const half =
+      [345, 220, 160, 130, 115, 105, 100, 100, 105, 110, 125, 155, 220].reduce(
         (sum, size) => sum + jobs(size, size === 100 ? 5000 : size * 5),
         0,
       ) +
@@ -141,10 +137,11 @@ describe('the web operations under the request limits (B4)', () => {
         showTools: false,
         toolLimit: 1,
       });
-    expect(
-      2 * (frame + charge('rows', { first: 100, showArticle: true }) + oversized) +
-        60 * charge('board-changes', {}),
-    ).toBeLessThan(graphqlLimits.rateBudget);
+    const page = frame + charge('rows', { first: 100, showArticle: true }) + jobs(400, 400) + jobs(500, 500);
+    const one = page + jobs(500, 2000) + jobs(500, 5000) + half + jobs(345, 1725);
+    // Two such orders in opposite halves exceed the job limit before the tool probe.
+    const two = page + 2 * half;
+    expect(2 * Math.max(one, two) + 60 * charge('board-changes', {})).toBeLessThan(graphqlLimits.rateBudget);
     // Five opening chunks twice and four additional chunks while scrolling.
     const initial = charge('jobs', {
       jobLimit: 400,
