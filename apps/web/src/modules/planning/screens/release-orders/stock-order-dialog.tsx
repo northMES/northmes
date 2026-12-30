@@ -2,12 +2,21 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
+import {
+  dateFormatHint,
+  formatNumber,
+  parsePlantDate,
+  parsePlantTime,
+  parseQuantity,
+} from '@northmes/contracts/format';
 import { createProductionOrder } from '@northmes/planning-contracts';
-import { useEffect, useRef, useState } from 'react';
+import { usePresentation } from '@northmes/ui';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { PlantFormatsPending } from '../../../../ui/lib/plant-formats-pending.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -54,6 +63,9 @@ function StockOrderForm({
   readonly remember: () => boolean;
   readonly rejected: () => void;
 }) {
+  // The form mounts on open. A reconnect must not reinterpret a draft or its retry.
+  const presentation = usePresentation();
+  const [formats] = useState(presentation);
   const [search, setSearch] = useState('');
   const { data, loading, error, refetch } = useQuery(StockArticles, {
     variables: { search },
@@ -92,22 +104,28 @@ function StockOrderForm({
 
   async function submit(form: FormData) {
     if (saving || loading) return;
-    const time = form.get('deadlineTime');
+    const time = String(form.get('deadlineTime') ?? '').trim();
     const number = form.get('number');
     const priority = String(form.get('priority') ?? '');
     if (priority !== '' && !/^[1-9]\d{0,3}$/.test(priority.trim())) {
       fail(priorityError);
       return;
     }
-    const parsed = createProductionOrder.input.safeParse({
-      id,
-      articleId: form.get('articleId'),
-      quantity: form.get('quantity'),
-      deadlineDate: form.get('deadlineDate'),
-      ...(time ? { deadlineTime: time } : {}),
-      ...(priority ? { priority: Number(priority) } : {}),
-      ...(number ? { number } : {}),
-    });
+    let parsed: ReturnType<typeof createProductionOrder.input.safeParse>;
+    try {
+      parsed = createProductionOrder.input.safeParse({
+        id,
+        articleId: form.get('articleId'),
+        quantity: parseQuantity(String(form.get('quantity')).trim(), formats),
+        deadlineDate: parsePlantDate(String(form.get('deadlineDate')).trim(), formats),
+        ...(time ? { deadlineTime: parsePlantTime(time, formats) } : {}),
+        ...(priority ? { priority: Number(priority) } : {}),
+        ...(number ? { number } : {}),
+      });
+    } catch (error) {
+      fail(error instanceof RangeError ? error.message : 'Check the quantity and deadline.');
+      return;
+    }
     if (!parsed.success) {
       const field = parsed.error.issues[0]?.path[0];
       fail(
@@ -115,7 +133,7 @@ function StockOrderForm({
           ? 'Enter a positive quantity with up to 12 whole digits and 6 decimal places.'
           : field === 'number'
             ? 'Choose another number, up to 32 letters, digits, underscores or hyphens.'
-            : 'Enter a valid plant date as YYYY-MM-DD and an optional time as HH:MM.',
+            : `Enter a valid plant date as ${dateFormatHint(formats)} and an optional time.`,
       );
       return;
     }
@@ -191,7 +209,7 @@ function StockOrderForm({
       <TextField
         name="quantity"
         label="Quantity"
-        hint="Use the article's stock unit."
+        hint={`Use the article's stock unit. Example: ${formatNumber(1234.5, formats)}.`}
         disabled={saving}
         required
       />
@@ -199,14 +217,14 @@ function StockOrderForm({
         <TextField
           name="deadlineDate"
           label="Deadline date"
-          placeholder="YYYY-MM-DD"
+          hint={dateFormatHint(formats)}
           disabled={saving}
           required
         />
         <TextField
           name="deadlineTime"
           label="Deadline time"
-          placeholder="HH:MM"
+          hint={formats.hourCycle === 'h12' ? '2:05 pm or 14:05' : 'HH:mm'}
           optional
           disabled={saving}
         />
@@ -267,6 +285,7 @@ export function StockOrderDialog({
       return null;
     }
   });
+  const formatsPending = useContext(PlantFormatsPending);
   const [id, setId] = useState<string | null>(null);
   const [createdNumber, setCreatedNumber] = useState('');
   const [failure, setFailure] = useState('');
@@ -348,7 +367,7 @@ export function StockOrderDialog({
       <Dialog
         open={id !== null}
         onOpenChange={(open) => {
-          if (saving) return;
+          if (saving || (open && formatsPending)) return;
           if (open) {
             setCreatedNumber('');
             setId(pending ?? crypto.randomUUID());
@@ -356,7 +375,8 @@ export function StockOrderDialog({
         }}
       >
         <DialogTrigger
-          render={<Button ref={trigger} disabled={!listAvailable} loading={lookup.loading} />}
+          disabled={formatsPending || !listAvailable}
+          render={<Button ref={trigger} loading={lookup.loading} />}
         >
           {pending && !id ? 'Retry stock order' : 'New stock order'}
         </DialogTrigger>
@@ -368,7 +388,7 @@ export function StockOrderDialog({
               the list when ready.
               {pending &&
                 !saving &&
-                ' A previous attempt is unconfirmed. Reuse its original details. This tab will send the same order ID.'}
+                ' A previous attempt is unconfirmed. This tab saved only the order ID. Enter the original values using the formats shown. The retry uses the same ID.'}
             </DialogDescription>
           </DialogHeader>
           {id && (
