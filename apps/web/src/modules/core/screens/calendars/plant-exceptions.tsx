@@ -77,6 +77,10 @@ function Exceptions({
   );
   const rows = data.coreCalendarDeviations;
 
+  function scopeLabel(ids: readonly string[]) {
+    return ids.length ? ids.map((id) => names.get(id) ?? id).join('; ') : 'Whole plant';
+  }
+
   async function add(form: HTMLFormElement) {
     if (busy) return;
     const values = new FormData(form);
@@ -196,13 +200,7 @@ function Exceptions({
               {rows.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell>{row.kind === 'overtime' ? 'Overtime' : 'Closure'}</TableCell>
-                  <TableCell>
-                    {row.equipmentIds.length
-                      ? row.equipmentIds
-                          .map((id) => names.get(id) ?? 'Unavailable machine')
-                          .join(', ')
-                      : 'Whole plant'}
-                  </TableCell>
+                  <TableCell>{scopeLabel(row.equipmentIds)}</TableCell>
                   <TableCell>{row.startsLocal.replace('T', ' ')}</TableCell>
                   <TableCell>{row.endsLocal.replace('T', ' ')}</TableCell>
                   <TableCell className="whitespace-normal">{row.reason}</TableCell>
@@ -219,7 +217,7 @@ function Exceptions({
                           </Button>
                         }
                         title="Remove calendar exception?"
-                        description={`Remove ${row.reason} from ${row.startsLocal.replace('T', ' ')} to ${row.endsLocal.replace('T', ' ')}? This changes available working time.`}
+                        description={`Remove ${row.reason} from ${row.startsLocal.replace('T', ' ')} to ${row.endsLocal.replace('T', ' ')}? Applies to: ${scopeLabel(row.equipmentIds)}. This changes available working time.`}
                         destructive
                         confirmLabel="Remove exception"
                         focusAfterConfirm={() => title.current}
