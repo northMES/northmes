@@ -327,7 +327,7 @@ export function GanttDraftDrawer({
                   <ChangeLine
                     canEdit={history.canEdit}
                     past={past?.jobOrderId === change.jobOrderId}
-                    rebase={server?.phase === 'writing' ? undefined : server?.rebase}
+                    rebase={past || server?.phase === 'writing' ? undefined : server?.rebase}
                     key={change.jobOrderId}
                     change={change}
                     timeZone={timeZone}

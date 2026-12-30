@@ -27,7 +27,9 @@ function drawer(errorCode: string, canSave = true, writing = false) {
             equipment: 'press',
             to: { setupStartMs: 1, runStartMs: 2, endMs: 3 },
             reason: 'moved',
-            ...(writing && { status: 'STALE' as const }),
+            ...((writing || errorCode === 'planning.job_order.past') && {
+              status: 'STALE' as const,
+            }),
           },
         ],
       }}
@@ -92,6 +94,9 @@ it('ADR0089 names the elapsed move and explains how to correct it before Save', 
     'Draft not synced. The setup start for 42.10 has passed. Move it to now or later, undo it or discard the change.',
   );
   expect(screen.queryByRole('button', { name: 'Retry autosave' })).toBeNull();
+  expect(
+    screen.getByRole('button', { name: 'Reapply to latest job' }).hasAttribute('disabled'),
+  ).toBe(true);
   expect(screen.getByRole('button', { name: 'Discard draft' }).hasAttribute('disabled')).toBe(
     false,
   );

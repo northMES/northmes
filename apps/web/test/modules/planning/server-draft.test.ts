@@ -260,8 +260,15 @@ const past = new CombinedGraphQLErrors({
 
 it('ADR0089 keeps an expired autosave editable and blocks Save until undo syncs', async () => {
   const writes: string[] = [];
+  const stale = {
+    ...row,
+    jobOrderId: 'jo-1001-10',
+    productionOrderId: 'po-1001',
+    displayNumber: '1001.10',
+    status: 'STALE',
+  };
   const session = createServerDraft({
-    read: async () => restored,
+    read: async () => ({ ...restored, changes: [row, stale] }),
     replace: async ({ moves }) => {
       writes.push(moves);
       if (writes.length === 1) throw past;
@@ -283,10 +290,15 @@ it('ADR0089 keeps an expired autosave editable and blocks Save until undo syncs'
   await session.load();
   expect(session.get().draft.changes[0]?.to.setupStartMs).toBe(Date.UTC(2026, 10, 4, 9));
   expect(await session.save()).toBe(false);
+  await session.rebase(stale.jobOrderId, plan);
+  expect(session.get().phase).toBe('refused');
   await session.retry();
   expect(writes).toHaveLength(1);
   expect(session.step('undo')).toBe(true);
-  expect(JSON.parse(writes[1] ?? '[]')).toMatchObject([{ setupStartAt: row.setupStartAt }]);
+  expect(JSON.parse(writes[1] ?? '[]')).toMatchObject([
+    { setupStartAt: row.setupStartAt },
+    { jobOrderId: stale.jobOrderId, baseVersion: stale.baseVersion },
+  ]);
 });
 
 it('ADR0089 sends a queued correction at the unchanged version after a past refusal', async () => {

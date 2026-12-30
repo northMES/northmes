@@ -211,6 +211,8 @@ export function createServerDraft(api: Transport, plant = '') {
     },
     async rebase(jobOrderId: string, plan: GanttSnapshot) {
       if (state.phase !== 'ready' && state.phase !== 'refused') return;
+      // Reapply replaces undo history. Keep it until the elapsed move is corrected.
+      if (hasErrorCode(state.error, 'planning.job_order.past')) return;
       const draft = current();
       const row = draft.changes.find((change) => change.jobOrderId === jobOrderId);
       if (row?.status !== 'STALE') return;
