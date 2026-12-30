@@ -290,10 +290,12 @@ describe('E07-S03 planner drafts', () => {
   async function reservation(client: Awaited<ReturnType<typeof setup>>['client'], id: string) {
     const result = await client.send<{
       planningJobOrders: {
-        edges: { node: { softLock: { reservationId: string; holderId: string } } }[];
+        edges: {
+          node: { softLock: { reservationId: string; holderId: string; takenAt: string } };
+        }[];
       };
     }>(
-      `query($id:ID!){planningJobOrders(productionOrderId:$id,first:2){edges{node{softLock{reservationId holderId}}}}}`,
+      `query($id:ID!){planningJobOrders(productionOrderId:$id,first:2){edges{node{softLock{reservationId holderId takenAt}}}}}`,
       { id },
     );
     const lock = result.data?.planningJobOrders.edges[0]?.node.softLock;
@@ -306,7 +308,10 @@ describe('E07-S03 planner drafts', () => {
     expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
     const seen = await reservation(other, orderId);
     expect((await client.send(replace, input(1, first))).errors).toBeUndefined();
-    expect(await reservation(other, orderId)).toEqual(seen);
+    const renewed = await reservation(other, orderId);
+    expect(renewed.takenAt).toBe(seen.takenAt);
+    expect(renewed.reservationId).toBe(seen.reservationId);
+    expect(renewed.holderId).toBe(seen.holderId);
     await db.command(
       { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
       (tx) =>
@@ -316,7 +321,9 @@ describe('E07-S03 planner drafts', () => {
         ),
     );
     expect((await client.send(replace, input(2, first))).errors).toBeUndefined();
-    expect((await reservation(other, orderId)).reservationId).not.toBe(seen.reservationId);
+    const reacquired = await reservation(other, orderId);
+    expect(reacquired.reservationId).not.toBe(seen.reservationId);
+    expect(Date.parse(reacquired.takenAt)).toBeGreaterThan(Date.parse(seen.takenAt));
     const reply = await other.send(
       `mutation($input:PlanningBreakSoftLockInput!){planningBreakSoftLock(input:$input){version}}`,
       {
@@ -339,6 +346,7 @@ describe('E07-S03 planner drafts', () => {
     const state = await client.send<{ planningMyDraft: { changes: { holderId: string }[] } }>(
       '{planningMyDraft{changes{holderId}}}',
     );
+    const beforeTransfer = await reservation(other, orderId);
     const transfer = await other.send(
       `mutation($input:PlanningBreakSoftLockInput!){planningBreakSoftLock(input:$input){version}}`,
       {
@@ -346,15 +354,17 @@ describe('E07-S03 planner drafts', () => {
           version: 0,
           productionOrderId: orderId,
           expectedHolderId: state.data?.planningMyDraft.changes[0]?.holderId,
-          expectedReservationId: (await reservation(other, orderId)).reservationId,
+          expectedReservationId: beforeTransfer.reservationId,
           reason: 'Urgent repair',
         },
       },
     );
     expect(transfer.errors).toBeUndefined();
+    const transferred = await reservation(client, orderId);
+    expect(Date.parse(transferred.takenAt)).toBeGreaterThan(Date.parse(beforeTransfer.takenAt));
     const unrelated = await release();
     expect((await other.send(replace, input(1, unrelated.first))).errors).toBeUndefined();
-    const transferred = await reservation(client, orderId);
+    expect(await reservation(client, orderId)).toEqual(transferred);
     expect((await other.send(save, { input: { version: 2 } })).errors).toBeUndefined();
     expect(await reservation(client, orderId)).toEqual(transferred);
     expect((await reservation(client, orderId)).holderId).not.toBe(
