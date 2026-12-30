@@ -2174,6 +2174,11 @@ type JobOrder {
   """Rates saved on the job, or null before placement."""
   frozenRates: FrozenRates
 
+  """
+  Matching jobs before paging when ordered first by EQUIPMENT (needs core.equipment:read) or START_DAY (needs core.calendar:read).
+  """
+  groupCount: Int
+
   """Stable job order id."""
   id: ID!
 
@@ -2227,6 +2232,11 @@ type JobOrder {
 
   """Original routing operation version at release."""
   sourceOperationVersion: Int!
+
+  """
+  Plant time zone used by a START_DAY sort. Needs core.calendar:read. Null for other sorts.
+  """
+  startDayTimeZone: String
 
   """Production status, independent of placement."""
   status: String!
@@ -2287,6 +2297,9 @@ enum JobOrderSortField {
   """Sorts by delay."""
   DELAY
 
+  """Sorts by equipment."""
+  EQUIPMENT
+
   """Sorts by name."""
   NAME
 
@@ -2301,6 +2314,9 @@ enum JobOrderSortField {
 
   """Sorts by start."""
   START
+
+  """Sorts by startDay."""
+  START_DAY
 }
 
 """Working time of one machine in the requested range."""

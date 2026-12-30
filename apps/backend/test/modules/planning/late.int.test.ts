@@ -203,6 +203,62 @@ describe('E07-S09 committed order facts', () => {
     );
   });
 
+  it('ADR0091 pages by machine code or Stockholm setup date and counts before seeking', async () => {
+    const { client, context, machine } = await fixture(1);
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `with bench as (
+        insert into core.equipment(company_id,scope_id,scope_span,code,name,equipment_group_id)
+        select company_id,scope_id,scope_span,'B','Zinc',equipment_group_id from core.equipment where id=$1 returning id
+      ) update planning.job_order set equipment_id=(select id from bench),
+        setup_start_at='2030-01-06T23:15Z' where production_order_operation_id in
+        (select id from planning.production_order_operation where display_number='B')`,
+        [machine],
+      );
+      await tx.query(`update planning.job_order set setup_start_at='2030-01-06T22:15Z'
+        where production_order_operation_id in
+        (select id from planning.production_order_operation where display_number='Extra-1')`);
+    });
+    const page = async (field: string, slice: string) => {
+      const result = await client.send<{
+        planningJobOrders: {
+          edges: {
+            cursor: string;
+            node: { displayNumber: string; groupCount: number; startDayTimeZone: string | null };
+          }[];
+        };
+      }>(`{planningJobOrders(${slice},orderBy:[{field:${field}},{field:NUMBER,direction:DESC}]){
+        edges{cursor node{displayNumber groupCount startDayTimeZone}}}}`);
+      expect(result.errors).toBeUndefined();
+      const edges = result.data?.planningJobOrders.edges ?? [];
+      expect(edges[0]?.node.startDayTimeZone).toBe(
+        field === 'START_DAY' ? 'Europe/Stockholm' : null,
+      );
+      return {
+        cursor: edges.at(-1)?.cursor,
+        rows: edges.map(({ node }) => [node.displayNumber, node.groupCount]),
+      };
+    };
+    const first = await page('EQUIPMENT', 'first:2');
+    expect(first.rows).toEqual([
+      ['B', 1],
+      ['Extra-1', 2],
+    ]);
+    expect((await page('EQUIPMENT', `after:"${first.cursor}"`)).rows).toEqual([
+      ['A', 2],
+      ['C', 1],
+    ]);
+    const day = await page('START_DAY', 'first:3');
+    expect(day.rows).toEqual([
+      ['Extra-1', 1],
+      ['B', 2],
+      ['A', 2],
+    ]);
+    expect((await page('START_DAY', `before:"${day.cursor}",last:1`)).rows).toEqual([['B', 2]]);
+    expect((await page('START_DAY', 'search:"Extra"')).rows).toEqual([['Extra-1', 1]]);
+    expect((await page('EQUIPMENT', 'search:"Extra"')).rows).toEqual([['Extra-1', 1]]);
+  });
+
   it('#86 pages open jobs at this plant by start, with unplaced jobs last in both directions', async () => {
     const { client, context, plant, slug, article, machine, order } = await fixture();
     const other = await fixture();
@@ -213,6 +269,8 @@ describe('E07-S09 committed order facts', () => {
       headers: { authorization, 'x-northmes-plant': String(slug) },
     });
     for (const filter of [
+      'orderBy:[{field:EQUIPMENT}]',
+      'orderBy:[{field:START_DAY}]',
       `articleId:"${article}"`,
       `equipmentId:"${machine}"`,
       `articleIds:["${article}"]`,
@@ -432,6 +490,23 @@ describe('E07-S09 committed order facts', () => {
     expect(
       byClient.flat().filter((s) => s.includes('group by "op"."production_order_id"')).length,
     ).toBe(2);
+    const grouped = await client.send(
+      `query($machines:[ID!]){
+      planningJobOrders(first:1,late:true,equipmentIds:$machines,orderBy:[{field:EQUIPMENT},{field:START}]){
+        totalCount edges{node{displayNumber groupCount}}
+      }
+      machines:planningJobOrderFacets(field:"equipment",late:true){value count}
+    }`,
+      { machines: [machine] },
+    );
+    expect(grouped.errors).toBeUndefined();
+    expect(grouped.data).toMatchObject({
+      planningJobOrders: {
+        totalCount: 2,
+        edges: [{ node: { displayNumber: 'A', groupCount: 2 } }],
+      },
+      machines: null,
+    });
   });
 
   it('ADR0091 counts every matching job for an article before the first page loads', async () => {
@@ -493,6 +568,12 @@ describe('E07-S09 committed order facts', () => {
       }
     }`;
     const read = (late: boolean) => client.send(query, { late, machine });
+    expect(
+      await client.send(`{planningJobOrders(late:true,orderBy:[{field:START_DAY},{field:DELAY}]){
+      edges{node{displayNumber groupCount}}}}`),
+    ).toMatchObject({
+      data: { planningJobOrders: { edges: [{ node: { displayNumber: 'A', groupCount: 1 } }] } },
+    });
     const lateCounts = `{planningJobOrderFacets(field:"status",late:true,equipmentIds:["${machine}"]){value count}}`;
     expect(await client.send(lateCounts)).toMatchObject({
       data: { planningJobOrderFacets: [{ value: 'planned', count: 1 }] },

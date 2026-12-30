@@ -8,6 +8,8 @@ import { z } from 'zod';
 import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
 import {
   assignmentsForPlanning,
+  planningMachineCodes,
+  planningTimeZone,
   readIn,
   requestScope,
   reservationHolderName,
@@ -618,12 +620,59 @@ export class JobOrderService {
     const db: ScopedDatabase<PlanningDatabase & Derived> = {
       transaction: (fn) => this.db.transaction((tx) => fn(tx.$extendTables<Derived>())),
     };
-    const query = (tx: Transaction<PlanningDatabase & Derived>) =>
+    const machines = directions.has('EQUIPMENT') ? planningMachineCodes() : undefined;
+    const zone = directions.has('START_DAY') ? planningTimeZone() : undefined;
+    const primary = orderBy[0]?.field;
+    const partition =
+      primary === 'EQUIPMENT'
+        ? sql`machine_key`
+        : primary === 'START_DAY'
+          ? sql`day_key`
+          : undefined;
+    const base = (tx: Transaction<PlanningDatabase & Derived>) =>
       tx.selectFrom(filtered(tx).as('jobs')).selectAll();
+    const listed = jobOrderList.listed(base, args);
+    // Apply search and saved lateness inside the window, and the cursor outside it.
+    const query = (tx: Transaction<PlanningDatabase & Derived>, ids?: string[]) => {
+      let matches = listed(tx);
+      if (ids) matches = matches.where(sql<boolean>`"productionOrderId" = any(${ids}::uuid[])`);
+      if (!machines && !zone) return matches;
+      const local = matches.select(
+        (zone ? sql<string>`coalesce(${zone}, 'UTC')` : sql`null`).as('startDayTimeZone'),
+      );
+      const placed = tx.selectFrom(local.as('placed')).selectAll('placed');
+      const keyed = (
+        machines
+          ? placed
+              .leftJoin(machines.as('machines'), 'machine_id', 'placed.equipmentId')
+              .select(
+                sql<string>`coalesce('0' || machine_code, ${directions.get('EQUIPMENT') === 'DESC' ? '-' : '1'})`.as(
+                  'machine_key',
+                ),
+              )
+          : placed
+      ).select(
+        zone
+          ? sql<string>`coalesce('0' || to_char("setupStartAt" at time zone "startDayTimeZone", 'YYYY-MM-DD'), ${directions.get('START_DAY') === 'DESC' ? '-' : '1'})`.as(
+              'day_key',
+            )
+          : sql`null`.as('day_key'),
+      );
+      const counted = tx
+        .selectFrom(keyed.as('keyed'))
+        .selectAll()
+        .select(
+          (partition ? sql<number>`count(*) over (partition by ${partition})::int` : sql`null`).as(
+            'groupCount',
+          ),
+        );
+      return tx.selectFrom(counted.as('jobs')).selectAll();
+    };
     const paging: JobOrderArgs = {
       ...args,
+      search: null,
       orderBy:
-        (directions.has('START') || sortTiming) && orderBy.length === 1
+        (directions.has('START') || sortTiming) && orderBy.length === (partition ? 2 : 1)
           ? [...orderBy, { field: 'NUMBER' }]
           : orderBy,
     };
@@ -631,7 +680,6 @@ export class JobOrderService {
 
     return this.db.transaction(async (tx) => {
       const snapshot = tx.$extendTables<Derived>();
-      const listed = jobOrderList.listed(query, args);
       // Resolve matching orders once. A semi-join can otherwise repeat the job
       // search and draft lookup for every order before Postgres has statistics.
       const candidates = listed(snapshot)
@@ -653,7 +701,7 @@ export class JobOrderService {
       };
       // Join one row per order so the kit can seek on the same keys it sorts.
       const timed = (t: Transaction<PlanningDatabase & Derived>) =>
-        query(t).innerJoin(
+        query(t, late == null ? undefined : ids).innerJoin(
           sql<Derived['timing']>`(select * from unnest(
               ${ids}::uuid[],
               ${ordersWithTiming.map((o) => o.deadlineAt?.toISOString() ?? missing('DEADLINE'))}::timestamptz[],
@@ -665,11 +713,7 @@ export class JobOrderService {
         );
       const page = sortTiming
         ? await jobOrderList.page(same, timed, paging)
-        : await jobOrderList.page(
-            same,
-            (t) => query(t).where(sql<boolean>`"productionOrderId" = any(${ids}::uuid[])`),
-            paging,
-          );
+        : await jobOrderList.page(same, (t) => query(t, ids), paging);
       const count = await page.count();
       // The order resolver runs after this transaction commits. Carry the matching
       // records on these edges only, so another page or alias has its own snapshot.
