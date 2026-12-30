@@ -23,6 +23,7 @@ import { PendingStockOrder } from './pending-stock-order.graphql.ts';
 import { StockArticles } from './stock-articles.graphql.ts';
 
 const priorityError = 'Enter a whole number from 1 to 9999 for priority, or leave it empty.';
+const loadingArticles = 'Loading articles…';
 
 function useReadFeedback(message: string | undefined) {
   const previous = useRef<string | undefined>(undefined);
@@ -69,13 +70,20 @@ function StockOrderForm({
   const articleMessage = error
     ? 'Could not load articles.'
     : loading
-      ? 'Loading articles…'
+      ? loadingArticles
       : options.length
         ? undefined
         : search
           ? 'No matching articles. Change the search.'
           : 'Assign an article to this plant and add a routing operation first.';
-  useReadFeedback(articleMessage);
+  useReadFeedback(loading ? undefined : articleMessage);
+  // Keep short reads and superseded searches out of the announcement queue.
+  const pendingSearch = loading ? search : undefined;
+  useEffect(() => {
+    if (pendingSearch === undefined) return;
+    const timer = setTimeout(() => announce(loadingArticles), 300);
+    return () => clearTimeout(timer);
+  }, [pendingSearch]);
 
   function fail(message: string) {
     setFailure(message);

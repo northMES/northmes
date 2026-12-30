@@ -143,6 +143,11 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 const spoken = () => document.getElementById(politeRegionId)?.textContent;
+const stockPermissions = [
+  'core.article:read',
+  'core.routing:read',
+  'planning.productionOrder:create',
+];
 
 describe('ReleaseOrdersScreen', () => {
   it('#1190 announces the same count again when another search completes', async () => {
@@ -474,13 +479,62 @@ describe('ReleaseOrdersScreen', () => {
     },
   );
 
+  it('#1226 skips stale loading notices when successive article searches finish quickly', async () => {
+    const user = userEvent.setup();
+    const articleId = crypto.randomUUID();
+    const match = (number: string) => ({
+      node: {
+        id: articleId,
+        articleId,
+        articleNumber: number,
+        articleName: 'Bracket',
+        operationCount: 1,
+      },
+    });
+    renderBoard([
+      pageQuery(connection([]), {}, stockPermissions),
+      ...['', 'B', 'BX'].map((search) => ({
+        request: { query: StockArticles, variables: { search } },
+        delay: 0,
+        result: {
+          data: {
+            coreRoutings: {
+              edges: search === 'BX' ? [] : [match(search ? 'BR' : 'AR')],
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        },
+      })),
+    ]);
+    await waitFor(() => expect(spoken()).toBe('0 matching production orders. Page 1.'));
+    const messages: string[] = [];
+    const observer = new MutationObserver(() => {
+      const message = spoken();
+      if (message) messages.push(message);
+    });
+    observer.observe(screen.getByText('0 matching production orders. Page 1.'), {
+      childList: true,
+    });
+    try {
+      await user.click(screen.getByRole('button', { name: 'New stock order' }));
+      const dialog = within(screen.getByRole('dialog'));
+      const search = dialog.getByLabelText(/Find an article/);
+      await dialog.findByRole('option', { name: 'AR, Bracket' });
+      await user.type(search, 'B');
+      await dialog.findByRole('option', { name: 'BR, Bracket' });
+      await user.type(search, 'X');
+      await waitFor(() => expect(messages).toContain('No matching articles. Change the search.'), {
+        timeout: 2000,
+      });
+      expect(messages).not.toContain('Loading articles…');
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   it('#1226 announces article loading while the stock order dialog waits for its choices', async () => {
     renderBoard([
-      pageQuery(connection([]), {}, [
-        'core.article:read',
-        'core.routing:read',
-        'planning.productionOrder:create',
-      ]),
+      pageQuery(connection([]), {}, stockPermissions),
       { request: { query: StockArticles, variables: { search: '' } }, delay: Infinity },
     ]);
     await userEvent.click(await screen.findByRole('button', { name: 'New stock order' }));
