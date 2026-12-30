@@ -42,8 +42,8 @@ export const assignRoleHandler = {
       if (
         assignment.companyId !== companyId ||
         assignment.scope.id !== scopeId ||
-        assignment.user.id !== userId ||
-        assignment.roleId !== roleId
+        assignment.user.id !== userId.toLowerCase() ||
+        assignment.roleId !== roleId.toLowerCase()
       ) {
         throw new NotFoundException(`Role assignment ${id} was not found`);
       }
