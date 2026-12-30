@@ -118,10 +118,11 @@ it.each([true, false])(
     });
     await session.load();
     session.takeTransfers();
-    const changes = session
-      .view(plan)
-      .changes.map((change) => ({ ...change, equipmentId: 'new-machine' }));
-    const pending = session.set({ changes, runs: [] }, plan);
+    const alerts: string[] = [];
+    const detach = session.subscribe(() => alerts.push(...session.takeTransfers()));
+    const setupStartMs = Date.UTC(2026, 10, 4, 9);
+    const next = moveInDraft(plan, session.view(plan), { jobOrderId: row.jobOrderId, setupStartMs }, { cascade: false });
+    const pending = session.set(next.draft, plan);
     void session.load();
     void session.load();
     await pending;
@@ -129,9 +130,10 @@ it.each([true, false])(
       phase: success ? 'ready' : 'failed',
       retryWrite: !success,
       canUndo: true,
-      draft: { changes: [{ heldByOther: true, ...(!success && { equipmentId: 'new-machine' }) }] },
+      draft: { changes: [{ heldByOther: true, ...(!success && { to: { setupStartMs } }) }] },
     });
-    expect(session.takeTransfers()).toEqual(['1003.10']);
+    detach();
+    expect(alerts).toEqual(['1003.10']);
     expect(reads).toBe(2);
   },
 );
