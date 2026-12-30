@@ -17,8 +17,7 @@ reviews:
   # coder, so a nitpicky profile would mean more fix rounds per task.
   profile: chill
 
-  # Risk accepts the app's review of the current commit only outside the
-  # protected paths. Missing risk assessments need human approval (ADR 0095).
+  # GitHub also requires the code owner's approval on protected paths.
   auto_approvals:
     enabled: true
     max_merge_risk: low
