@@ -10,14 +10,13 @@ import { findDetails, planningHref, plant, renderPlanningAt } from './gantt-fixt
 afterEach(cleanup);
 
 describe('planning web module', () => {
-  function plantBoard(move?: string) {
+  function plantBoard(move?: string, { routing = true, locked = false } = {}) {
     const permissions = [
       'planning.productionOrder:read',
       'core.calendar:read',
       'core.equipment:read',
-      ...(move
-        ? ['core.routing:read', 'planning.jobOrder:lock', 'planning.jobOrder:schedule']
-        : []),
+      ...(move ? ['planning.jobOrder:lock', 'planning.jobOrder:schedule'] : []),
+      ...(move && routing ? ['core.routing:read'] : []),
     ];
     const { fetch, seen } = fakeApi({
       CoreCompanies: companies,
@@ -76,8 +75,8 @@ describe('planning web module', () => {
           totalCount: 1,
         },
       }),
-      TimelineJobs: () => ({
-        planningGanttAssignments: [],
+      TimelineJobs: ({ showAssignments }) => ({
+        ...(showAssignments === true && { planningGanttAssignments: [] }),
         planningGanttJobs: [
           {
             id: move,
@@ -96,7 +95,7 @@ describe('planning web module', () => {
             operation: {
               id: 'op',
               version: 1,
-              isLocked: false,
+              isLocked: locked,
               quantity: '10',
               piecesPerCycle: '1',
               cyclesPerPiece: '1',
@@ -128,15 +127,27 @@ describe('planning web module', () => {
     return seen;
   }
 
-  it('#1109 explains the missing allowed machine in Details when a plant move link opens an unplaced job', async () => {
-    plantBoard('019a0000-0000-7000-8000-000000000001');
-    const details = await findDetails();
-    const machine = within(details).getByLabelText('Machine');
-    expect(
-      document.getElementById(machine.getAttribute('aria-describedby') ?? '')?.textContent,
-    ).toBe('No allowed machine at this plant.');
-    expect(details.textContent).not.toContain('fixture G1');
-  });
+  it.each([
+    { routing: true, locked: false, reason: 'No allowed machine at this plant.' },
+    { routing: false, locked: false, reason: 'Machine is read-only in Details.' },
+    { routing: false, locked: true, reason: 'Cannot move 101.10: locked.' },
+  ])(
+    '#1109 plant move link explains "$reason" in Details (routing read: $routing, locked: $locked)',
+    async ({ routing, locked, reason }) => {
+      plantBoard('019a0000-0000-7000-8000-000000000001', { routing, locked });
+      const details = await findDetails();
+      const machine = within(details).getByLabelText('Machine');
+      expect(
+        document.getElementById(machine.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toBe(reason);
+      expect(details.textContent).not.toContain('fixture G1');
+      await waitFor(() =>
+        expect(document.getElementById('announcer-polite')?.textContent).toBe(
+          routing || locked ? reason : 'Machine assignments are unavailable.',
+        ),
+      );
+    },
+  );
 
   it('#97 polls past an outside change on a loaded plant board without rereading chunks or unplaced jobs', async () => {
     const seen = plantBoard();
