@@ -223,6 +223,9 @@ test('IN8 Move keeps focus and Start as refreshes remove successive machines', a
   await refreshBoard(page, () => checkA11y('Refreshing machine choices', { busy: true }));
   await expect(choices).toHaveCount(2);
   await expect(choices.first()).toBeFocused();
+  const alert = page.locator('#announcer-assertive');
+  await expect(alert).toContainText('Choose another machine.');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
   await checkA11y('Selected machine removed');
   removed = 2;
   await refreshBoard(page, () => expect(choices.first()).toBeFocused());
@@ -235,10 +238,12 @@ test('IN8 Move keeps focus and Start as refreshes remove successive machines', a
   await expect(choices).toHaveCount(0);
   await expect(machines).toBeFocused();
   await expect(machines).toHaveAccessibleDescription(/No machines are available/);
+  await expect(alert).toContainText('No machines are available');
   await checkA11y('No machines left');
   removed = 2;
   await refreshBoard(page, () => expect(machines).toBeFocused());
   await expect(choices).toBeFocused();
+  await expect(alert).toContainText('Choose another machine.');
   await submit.press('Enter');
   await expect(machines).toHaveAccessibleDescription(/no longer allowed/i);
   await expect(choices).toBeFocused();
