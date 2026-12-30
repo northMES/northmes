@@ -515,6 +515,8 @@ The API prices an operation before it runs any field:
 - each object costs 1, and a scalar field costs nothing;
 - a list multiplies the cost of one item by the number of items it may return: `first` or `last` for a connection's edges, else 25.
 
+`Role.holders` and `User.roleAssignments` return unpaged lists. Nesting either field inside itself or the other exceeds the operation limit, even through a fragment. Read the second list in a separate request. Sibling lists still count toward the normal cost limit.
+
 `coreArticles(first: 50)` with `totalCount`, `pageInfo` and each article's `articleGroup` costs 152: the connection 1, 50 edges times 3 (the edge, the article and its group), and `pageInfo` 1. `coreArticles(first: 100)` that selects only `edges { node { id plants { slug } } }` costs 2,701: the connection 1, then 100 edges times 27 (the edge 1, the article 1 and its `plants` 25, since `plants` takes no `first`).
 
 ### Rate

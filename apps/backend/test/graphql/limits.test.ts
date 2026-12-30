@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { buildSchema, type GraphQLObjectType } from 'graphql';
+import { buildSchema, type GraphQLObjectType, parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
+import { operationCost } from '../../src/graphql/cost.ts';
 import { graphqlLimits } from '../../src/graphql/limits.ts';
 import { createGraphqlServer, GRAPHQL_PATH } from '../../src/graphql/server.ts';
 
@@ -67,6 +68,34 @@ function friendsDeep(levels: number): string {
 }
 
 describe('the limits of a GraphQL request (B4)', () => {
+  it('B4 prices a shared fragment once per page size and charges every spread', () => {
+    let reads = 0;
+    const variables = {
+      get count() {
+        reads++;
+        return 1;
+      },
+    };
+    const price = (extra: string) =>
+      operationCost(
+        schema,
+        parse(`query($count:Int) {
+          orders(first:2) { ...Page }
+          other: orders(first:3) { ...Page }
+          ${extra}
+        }
+        fragment Page on OrderConnection {
+          edges { node { operations(first:$count) { __typename } } }
+        }`),
+        { variables, defaultListSize: 25 },
+      );
+    expect(price('')).toBe(17);
+    const baseline = reads;
+    reads = 0;
+    expect(price('again: orders(first:2) { ...Page }')).toBe(24);
+    expect(reads).toBe(baseline);
+  });
+
   it('B4 a query deeper than the depth limit is refused, and one at the limit runs', async () => {
     // me is depth 1 and each friend adds one, so name sits one deeper than the last friend.
     const atLimit = await run(friendsDeep(graphqlLimits.maxDepth - 2));

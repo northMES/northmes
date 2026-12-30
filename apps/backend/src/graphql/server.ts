@@ -132,6 +132,8 @@ export function createGraphqlServer(
   return createYoga<Record<string, unknown>, ServerContext>({
     schema,
     graphqlEndpoint: GRAPHQL_PATH,
+    // WebOriginsModule applies the credential-free origin policy before GraphQL (ADR 0011).
+    cors: false,
     plugins: [
       ...limitPlugins(limits),
       principalPlugin(resolvePrincipal),
