@@ -344,7 +344,7 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
           order = result.order;
           after = order.jobOrders.find((each) => each.id === current.id);
         } else {
-          const release = releaseOf(order, operation.id, ctx);
+          const release = releaseOf(order, operation.id, ctx, current.equipment);
           if (release === undefined) continue;
           const placed = placeUnderRelease(order, current, release, ctx);
           if (placed === null || current.equipment === undefined) {
