@@ -22,7 +22,8 @@ async function save(page: Page) {
     await page.keyboard.press('Tab');
   }
   await expect(submit).toBeFocused();
-  await page.keyboard.press('Enter');
+  // A board refresh can disable Save while we tab through the drawer.
+  await submit.and(page.locator(':focus[aria-disabled="false"]')).press('Enter');
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByText(/Saved times for revision/)).toBeVisible();
 }
