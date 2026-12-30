@@ -153,12 +153,12 @@ it('E06-S08 settings named reason and error stay distinct from the command reaso
   submit('');
   const alert = await screen.findByRole('alert');
   expect(alert.id).not.toBe(error.id);
-  expect(document.activeElement).toBe(code);
+  await vi.waitFor(() => expect(document.activeElement).toBe(code));
   expect(reason.getAttribute('aria-invalid')).toBe('false');
   fireEvent.change(code, { target: { value: 'EF' } });
   submit('');
   await screen.findByText('Enter a reason.');
-  expect(document.activeElement).toBe(reason);
+  await vi.waitFor(() => expect(document.activeElement).toBe(reason));
   expect(code.getAttribute('aria-invalid')).toBe('false');
   submit('New code');
   await screen.findByText('Settings saved.');
@@ -386,7 +386,7 @@ it('E06-S08 clearing a plant override previews the company value and sends a nul
   ).toHaveProperty('value', '12h');
   submit('  ');
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Enter a reason.');
-  expect(document.activeElement).toBe(screen.getByLabelText('Reason'));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Reason')));
   expect(save).not.toHaveBeenCalled();
   submit('  Follow company  ');
   await screen.findByText('Settings saved.');
@@ -429,7 +429,7 @@ it('E06-S08 focuses a safe save error even when telemetry receives the cause', a
   submit('Set clock');
   const alert = await screen.findByRole('alert');
   expect(alert.textContent).toBe('Could not save settings. Your entries are kept.');
-  expect(document.activeElement).toBe(alert);
+  await vi.waitFor(() => expect(document.activeElement).toBe(alert));
   expect(report).toHaveBeenCalledExactlyOnceWith(cause);
 });
 
