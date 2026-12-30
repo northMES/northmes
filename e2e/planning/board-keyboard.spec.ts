@@ -147,10 +147,12 @@ test.describe('the planning board keyboard', () => {
     const block = board.locator('[role="gridcell"][data-job-order="1001.10"]');
     await expect(block).toBeVisible();
     await expect(block).toHaveAccessibleName(/^1001\.10 Bracket L\s*, 600 pcs/);
-    await expect(block.locator('[id$="-article"]')).toBeInViewport({ ratio: 0.5 });
+    const article = block.locator('[id$="-article"]');
+    await expect(article).toContainText('Bracket L');
+    await expect(article).toBeInViewport({ ratio: 1 });
     const articleWidth = await block.evaluate((cell) => {
-      const article = cell.getAttribute('aria-labelledby')?.split(' ')[1];
-      return document.getElementById(article ?? '')?.getBoundingClientRect().width ?? 0;
+      const articleId = cell.getAttribute('aria-labelledby')?.split(' ')[1];
+      return document.getElementById(articleId ?? '')?.getBoundingClientRect().width ?? 0;
     });
     expect(articleWidth).toBeGreaterThan(1);
     await block.focus();
