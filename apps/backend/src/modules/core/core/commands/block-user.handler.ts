@@ -28,8 +28,8 @@ import { refuseOtherCompanies, userById, userOfCompany } from './user-rules.ts';
 export const blockUserHandler = {
   scope: requestCompany,
   async handle(input: z.output<typeof blockUser.input>, context: CoreContext): Promise<UserRecord> {
-    const { id, reason } = input;
     const user = await userOfCompany(context, input);
+    const { id } = user;
     if (currentPrincipal()?.userId === id) {
       throw new DomainError({
         code: 'core.cannot_block_self',
@@ -39,7 +39,7 @@ export const blockUserHandler = {
     }
     await refuseOtherCompanies(context, id, 'core.user:block');
     await refuseBlockingLastAdmin(context.tx, id);
-    await userAccounts().block(id, reason);
+    await userAccounts().block(id, input.reason);
     return userById(context.tx, id, user.companyId ?? '');
   },
 };
