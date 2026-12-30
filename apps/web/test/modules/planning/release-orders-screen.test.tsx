@@ -213,7 +213,7 @@ describe('ReleaseOrdersScreen', () => {
     expect(table.getAttribute('aria-busy')).toBe('true');
   });
 
-  it.each(['1e3', '9007199254740993'])(
+  it.each(['1e3', '9007199254740993', 'true', 'false', 'null', '[12]', '{"id":3}'])(
     '#1226 sends the exact order number %s from a shared release link',
     async (q) => {
       const { first, router } = releaseShell({ q });
@@ -222,7 +222,7 @@ describe('ReleaseOrdersScreen', () => {
         first.seen.find(({ operationName }) => operationName === 'PlanningBoard')?.variables,
       ).toEqual({ search: q });
       expect(screen.getByDisplayValue(q)).toBeTruthy();
-      expect(router.history.location.search).toContain(q);
+      expect(new URLSearchParams(router.history.location.search).get('q')).toBe(q);
     },
   );
 
