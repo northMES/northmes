@@ -7,7 +7,8 @@ import {
   formatPlantDateTime,
   formatPlantTime,
 } from '@northmes/contracts/format';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import type { GanttSnapshot, OrderAnalysis } from '../../gantt-data.ts';
@@ -39,6 +40,16 @@ export function SavedLateFacts({
     fetchPolicy: 'no-cache',
   });
   const details = data?.planningOrderLateDetails;
+  const message = loading
+    ? 'Loading operation times…'
+    : hasErrorCode(error, 'planning.job_order_limit')
+      ? 'Late facts unavailable. This order exceeds the 100-job limit.'
+      : error || !details
+        ? 'Operation details unavailable. Select Refresh to try again.'
+        : null;
+  useEffect(() => {
+    announce(`${job}: ${message ?? 'Late facts refreshed.'}`);
+  }, [job, message]);
   return (
     <section id={id} aria-label={`Late facts for ${job}`} className="grid gap-1.5 text-data">
       <div className="flex flex-wrap items-center gap-2">
@@ -57,12 +68,8 @@ export function SavedLateFacts({
           Refresh
         </Button>
       </div>
-      {loading ? (
-        <p role="status">Loading operation times…</p>
-      ) : hasErrorCode(error, 'planning.job_order_limit') ? (
-        <p role="status">Late facts unavailable. This order exceeds the 100-job limit.</p>
-      ) : error || !details ? (
-        <p role="alert">Operation details unavailable. Select Refresh to try again.</p>
+      {message || !details ? (
+        <p>{message}</p>
       ) : (
         <SavedComparison details={details} zone={zone} orderNumber={orderNumber} jobId={jobId} />
       )}

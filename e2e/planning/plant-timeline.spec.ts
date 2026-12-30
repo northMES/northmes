@@ -286,7 +286,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(whyLate).toHaveAttribute('aria-expanded', 'true');
   await expect(whyLate).toBeFocused();
   const facts = page.getByRole('region', { name: 'Late facts for LIVE-42.10' });
-  await expect(facts.getByRole('status')).toContainText('Loading operation times');
+  await expect(facts).toContainText('Loading operation times');
   await checkA11y('Loading saved operation times');
   details.resolve();
   await expect(facts).toContainText('Start of day');
