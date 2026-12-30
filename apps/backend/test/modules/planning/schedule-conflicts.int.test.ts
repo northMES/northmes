@@ -221,6 +221,25 @@ describe('E07-S05 precedence after a move', () => {
     expect(await check(move(second, '08:40', '09:20'))).toEqual([]);
   });
 
+  it('E06-S10 excludes a machine closure from working lead on an override calendar', async () => {
+    const { check, move, second, conflict, plant, run } = await fixture({
+      send: 2,
+      lead: 600,
+      working: true,
+    });
+    const early = move(second, '08:40', '09:20');
+    await run((tx) =>
+      sql`with closure as (
+      insert into core.calendar_deviation(scope_id,kind,starts_local,ends_local,applies_to_all,reason)
+      values (${plant},'nonWorking','2030-01-07 08:30','2030-01-07 08:35',false,'Service')
+      returning id
+    ) insert into core.calendar_deviation_equipment(scope_id,deviation_id,equipment_id)
+      select ${plant},id,${early.equipmentId} from closure`.execute(tx),
+    );
+    expect(await check(early)).toEqual(conflict);
+    expect(await check(move(second, '08:45', '09:25'))).toEqual([]);
+  });
+
   it('uses the moved predecessor for send-ahead and the last piece plus one successor cycle', async () => {
     const { check, move, first, second, conflict } = await fixture({ send: 2 });
     const later = move(first, '08:20', '09:00');

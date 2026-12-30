@@ -129,15 +129,15 @@ function calendarReader(tx: DraftTx, plantId: string) {
     return machines.get(id);
   }
   async function windows(id: string, from: number, until: number) {
-    const calendar = (await machine(id))?.calendar;
-    if (!calendar) return [];
+    const equipment = await machine(id);
+    if (!equipment?.calendar) return [];
     const to = Math.min(until, from + 26 * chunkMs);
     const result = [];
     for (let start = Math.floor(from / chunkMs) * chunkMs; start < to; start += chunkMs) {
       const key = `${id}:${start}`;
       let chunk = chunks.get(key);
       if (!chunk) {
-        chunk = availabilityOf(calendar, id, start, start + chunkMs);
+        chunk = availabilityOf(equipment.calendar, equipment.code, start, start + chunkMs);
         chunks.set(key, chunk);
       }
       result.push(...clipWindows(chunk, from, to));

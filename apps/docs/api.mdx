@@ -228,6 +228,28 @@ If `errorCode` is `core.calendar_confirmation_required`, confirm the non-Monday 
 
 `Equipment.calendarId` is null when the machine uses the plant default. To override it, send `coreSetEquipmentCalendar` with the machine's `id`, `expectedVersion` and a `calendarId` from the same plant. Omit `calendarId` to restore the default. This needs `core.equipment:update` at the machine's plant.
 
+### Calendar deviations
+
+With `core.calendar:read`, query `coreCalendarDeviations { id kind startsLocal endsLocal reason equipmentIds }` at the selected plant. The list holds up to 500 deviations, ordered by local start and then id.
+
+After calendar setup, `core.calendar:manage` lets you add and remove deviations. For example, to close the plant for Easter Sunday:
+
+```graphql
+mutation {
+  coreCreateCalendarDeviation(input: {
+    kind: "nonWorking"
+    startsLocal: "2027-03-28T00:00"
+    endsLocal: "2027-03-29T00:00"
+    reason: "Easter Sunday"
+    equipmentIds: []
+  }) { id }
+}
+```
+
+Use plant-local times without an offset. The end is exclusive. Supply a reason of 1 to 500 characters. An empty `equipmentIds` list covers the whole plant, including machines with their own calendar. To open selected machines during the holiday, send another deviation with `kind: "overtime"` and up to 100 distinct machine ids at this plant. Machine deviations take precedence over plant deviations. Within either scope, `nonWorking` wins over `overtime`.
+
+To remove a deviation, send `coreDeleteCalendarDeviation(input: { id: "…" }) { id }` with the id returned on creation. Each change increments the plant calendar revision.
+
 ## Lists and paging
 
 Lists such as `coreArticles`, `coreArticleGroups` and `coreUsers` are Relay connections, paged by opaque cursors.

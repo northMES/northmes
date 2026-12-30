@@ -173,8 +173,67 @@ describe('E06-S09 calendar versions', () => {
       });
     });
 
-    it('rejects invalid local minutes, reversed intervals, unknown kinds and blank reasons', async () => {
+    it('publishes the affected machines and local range on creation and deletion', async () => {
+      const { client, plant } = await configured();
+      const equipmentIds = [await machine(client, 'M1'), await machine(client, 'M2')].sort();
+      const id = await save(client, { ...holiday, equipmentIds });
+      expect((await client.send(list)).data).toMatchObject({
+        coreCalendarDeviations: [{ id, ...holiday, equipmentIds }],
+      });
+      expect((await client.send(remove, { input: { id } })).errors).toBeUndefined();
+      const events = await db.command(
+        {
+          principal: { type: 'system', id: 'calendar' },
+          scopes: [plant],
+          reason: 'Check deviation events',
+        },
+        (tx) =>
+          tx.query(
+            `select entity_version::int as revision,data from core.event
+        where scope_id=$1 and event='core.calendar.availability_changed' and entity_version>1 order by seq`,
+            [plant],
+          ),
+      );
+      const data = {
+        plantId: plant,
+        all: false,
+        equipmentIds,
+        fromLocal: holiday.startsLocal,
+        toLocal: holiday.endsLocal,
+      };
+      expect(events.rows).toEqual([
+        { revision: 2, data },
+        { revision: 3, data },
+      ]);
+    });
+
+    it('keeps the complete list readable when a plant reaches 500 deviations', async () => {
+      const { client, plant } = await configured();
+      await db.command(
+        {
+          principal: { type: 'system', id: 'calendar' },
+          scopes: [plant],
+          reason: 'Fill the plant calendar',
+        },
+        (tx) =>
+          tx.query(
+            `insert into core.calendar_deviation(scope_id,kind,starts_local,ends_local,applies_to_all,reason)
+          select $1,'nonWorking',day,day+interval '1 hour',true,'Service'
+          from generate_series(timestamp '2027-01-01',timestamp '2027-01-01'+interval '498 days',interval '1 day') day`,
+            [plant],
+          ),
+      );
+      await save(client, holiday);
+      expect((await client.send(add, { input: holiday })).errors?.[0]?.extensions).toMatchObject({
+        errorCode: 'core.calendar_deviation_limit',
+      });
+      const answer = await client.send<{ coreCalendarDeviations: unknown[] }>(list);
+      expect(answer.data?.coreCalendarDeviations).toHaveLength(500);
+    });
+
+    it('rejects invalid local minutes, reversed intervals, unknown kinds, invalid machines and blank reasons', async () => {
       const { client } = await configured();
+      const duplicate = randomUUID();
       for (const invalid of [
         { startsLocal: '2027-02-29T00:00' },
         { endsLocal: '2027-03-28T06:00Z' },
@@ -182,6 +241,8 @@ describe('E06-S09 calendar versions', () => {
         { startsLocal: '2027-03-29T00:00' },
         { reason: ' ' },
         { kind: 'holiday' },
+        { equipmentIds: ['invalid'] },
+        { equipmentIds: [duplicate, duplicate.toUpperCase()] },
       ]) {
         expect(
           (await client.send(add, { input: { ...holiday, ...invalid } })).errors?.[0]?.extensions,

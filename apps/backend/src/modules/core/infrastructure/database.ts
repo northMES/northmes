@@ -259,6 +259,18 @@ interface CalendarSpan extends CalendarRow {
 
 export interface CoreDatabase {
   'core.calendar': CalendarRow & { name: string; is_default: boolean };
+  'core.calendar_deviation': CalendarRow & {
+    kind: 'overtime' | 'nonWorking';
+    starts_local: string;
+    ends_local: string;
+    reason: string;
+    applies_to_all: boolean;
+  };
+  'core.calendar_deviation_equipment': CalendarRow & {
+    deviation_id: string;
+    equipment_id: string;
+    applies_to_all: Generated<boolean>;
+  };
   'core.calendar_version': CalendarRow & {
     calendar_id: string;
     effective_from: string;

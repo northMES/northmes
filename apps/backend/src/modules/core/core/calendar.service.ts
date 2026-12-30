@@ -6,6 +6,7 @@ import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { sql, type Transaction } from 'kysely';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { forbidden, requestScope } from './access/request-scope.ts';
+import { deviationLimit, deviationsAt, machineDeviations } from './calendar-deviations.ts';
 
 type Week = CalendarShift[];
 export type CalendarVersionRecord = {
@@ -26,7 +27,7 @@ export interface CalendarRecord {
   productionDayStart: string;
   revision: number;
   versions: CalendarVersionRecord[];
-  deviations: [];
+  deviations: Awaited<ReturnType<typeof machineDeviations>>;
 }
 
 /** Read the complete pattern in one statement so an edit cannot split the snapshot. */
@@ -164,7 +165,13 @@ export async function calendarForPlanning<DB>(
   const tx = transaction as unknown as Transaction<CoreDatabase>;
   const machine = await tx
     .selectFrom('core.equipment')
-    .select(['scope_id', 'company_id', 'calendar_id', sql<Date>`core.clock_now()`.as('now')])
+    .select([
+      'scope_id',
+      'company_id',
+      'calendar_id',
+      'code',
+      sql<Date>`core.clock_now()`.as('now'),
+    ])
     .where('id', '=', equipmentId)
     .where('scope_id', '=', plantId)
     .where('archived_at', 'is', null)
@@ -172,12 +179,28 @@ export async function calendarForPlanning<DB>(
     .executeTakeFirst();
   if (!machine) return;
   const [calendar] = await readCalendars(tx, undefined, machine);
-  return { calendar, companyId: machine.company_id, now: machine.now };
+  if (calendar) {
+    calendar.deviations = await machineDeviations(tx, plantId, equipmentId, machine.code);
+  }
+  return { calendar, code: machine.code, companyId: machine.company_id, now: machine.now };
 }
 
 @Injectable()
 export class CalendarService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
+
+  deviations() {
+    const { plantId } = requestScope('core.calendar:read');
+    if (!plantId) throw forbidden('Choose a plant to read deviations.');
+    return this.db.transaction(async (tx) => {
+      const rows = await deviationsAt(tx, plantId)
+        .orderBy('d.starts_local')
+        .orderBy('d.id')
+        .limit(deviationLimit)
+        .execute();
+      return rows.filter((row) => row.all || row.equipmentIds.length > 0);
+    });
+  }
 
   list(): Promise<CalendarRecord[]> {
     const { plantId } = requestScope('core.calendar:read');

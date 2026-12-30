@@ -151,8 +151,7 @@ export async function preparePlacement(
   const plannedSetupS = rates.retoolSeconds + rates.fixedSeconds;
   const plannedRunS = runSecondsFor(job.jobQuantity, rates);
   const times =
-    machine.calendar &&
-    span(machine.calendar, override.machineCode, start, plannedSetupS, plannedRunS);
+    machine.calendar && span(machine.calendar, machine.code, start, plannedSetupS, plannedRunS);
   if (!times)
     throw refusal(
       jobOrderId,
