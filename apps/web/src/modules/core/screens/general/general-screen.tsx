@@ -3,8 +3,7 @@
 import { useMutation, useQuery } from '@apollo/client/react';
 import { saveDataLanguage } from '@northmes/core-contracts';
 import { useEffect, useState } from 'react';
-import { useWatch } from 'react-hook-form';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { FormActions } from '../../../../ui/components/form-actions/index.ts';
@@ -36,40 +35,12 @@ const editable = saveDataLanguage.fields.pick({ dataLanguage: true, reason: true
 const options = [...dataLanguages, { value: 'other', label: 'Other language' }];
 type Settings = CoreDataLanguageSettingsQuery['coreDataLanguageSettings'];
 
-const fields = z
-  .object({
-    dataLanguage: z.string(),
-    tag: z.string(),
-    reason: z.string(),
-  })
-  .transform(({ dataLanguage, tag, reason }, ctx) => {
-    const custom = dataLanguage === 'other';
-    const result = editable.safeParse({
-      dataLanguage: custom ? tag : dataLanguage || undefined,
-      reason,
-    });
-    if (!result.success) {
-      for (const issue of result.error.issues) {
-        const invalidTag = custom && issue.path[0] === 'dataLanguage';
-        ctx.addIssue({
-          code: 'custom',
-          path: invalidTag ? ['tag'] : issue.path,
-          message: invalidTag ? 'Enter a language tag such as en-GB.' : issue.message,
-        });
-      }
-      return z.NEVER;
-    }
-    return { dataLanguage: result.data.dataLanguage ?? null, reason: result.data.reason };
-  });
-
 function values({ dataLanguage }: Settings) {
-  const custom =
-    dataLanguage !== null && !dataLanguages.some(({ value }) => value === dataLanguage);
-  return {
-    dataLanguage: custom ? 'other' : (dataLanguage ?? ''),
-    tag: custom ? dataLanguage : '',
-    reason: '',
-  };
+  return { dataLanguage: dataLanguage ?? undefined, reason: '' };
+}
+
+function isCustom({ dataLanguage }: Settings) {
+  return dataLanguage !== null && !dataLanguages.some(({ value }) => value === dataLanguage);
 }
 
 function LanguageForm({
@@ -81,11 +52,33 @@ function LanguageForm({
   settings: Settings;
   reload: () => Promise<Settings | undefined>;
 }) {
-  const form = useZodForm(fields, { defaultValues: values(settings) });
-  const [version, setVersion] = useState(settings.version);
+  const form = useZodForm(editable, {
+    defaultValues: values(settings),
+    // A partial tag such as "fr-" is invalid while typing. Keep focus in the input until submit.
+    reValidateMode: 'onSubmit',
+  });
+  const [baseline, setBaseline] = useState(settings);
+  const [custom, setCustom] = useState(() => isCustom(settings));
   const [message, setMessage] = useState('');
   const [conflict, setConflict] = useState(false);
-  const language = useWatch({ control: form.control, name: 'dataLanguage' });
+  const [reloading, setReloading] = useState(false);
+  const language = {
+    ...form.register('dataLanguage', {
+      setValueAs: (value: string) => {
+        if (custom) return value;
+        // A blank custom tag must fail validation. Only Not set clears the language.
+        return value === 'other' ? '' : value || undefined;
+      },
+    }),
+    error: form.formState.errors.dataLanguage?.message,
+  };
+  function reset(saved: Settings) {
+    form.reset(values(saved));
+    setBaseline(saved);
+    setCustom(isCustom(saved));
+    setConflict(false);
+    setMessage('');
+  }
   const { isDirty, isSubmitting, errors, submitCount } = form.formState;
   const [save] = useMutation(CoreSaveDataLanguage, {
     update(cache, { data }) {
@@ -98,15 +91,23 @@ function LanguageForm({
       });
     },
   });
-  const submit = async (input: z.output<typeof fields>) => {
+  const submit = async ({ dataLanguage, reason }: z.output<typeof editable>) => {
     setMessage('');
     setConflict(false);
     try {
-      const { data } = await save({ variables: { input: { companyId, version, ...input } } });
+      const { data } = await save({
+        variables: {
+          input: {
+            companyId,
+            version: baseline.version,
+            dataLanguage: dataLanguage ?? null,
+            reason,
+          },
+        },
+      });
       if (!data) return;
       const saved = data.coreSaveDataLanguage;
-      form.reset(values(saved));
-      setVersion(saved.version);
+      reset(saved);
       setMessage(saved.dataLanguage === null ? 'Data language cleared.' : 'Data language saved.');
     } catch (error) {
       if (hasErrorCode(error, 'core.version_conflict')) {
@@ -126,15 +127,15 @@ function LanguageForm({
     }
   };
   const onReload = async () => {
+    setReloading(true);
     const saved = await reload().catch(() => undefined);
+    setReloading(false);
     if (!saved) {
       form.setError('root.server', { message: 'Could not reload the data language. Try again.' });
       return;
     }
-    form.reset(values(saved));
-    setVersion(saved.version);
-    setConflict(false);
-    form.setFocus('dataLanguage');
+    reset(saved);
+    requestAnimationFrame(() => form.setFocus('dataLanguage'));
   };
   return (
     <form noValidate onSubmit={form.handleSubmit(submit)} className="flex max-w-190 flex-col gap-4">
@@ -147,38 +148,45 @@ function LanguageForm({
           focusKey={submitCount}
         />
       )}
-      <FormSection title="Company">
-        <SelectField
-          label="Data language"
-          options={options}
-          placeholder="Not set"
-          hint="The language of article names and other master data at every plant. Choose Not set to clear it."
-          {...fieldProps(form, 'dataLanguage')}
-        />
-        {language === 'other' && (
-          <TextField
-            label="Language tag"
-            hint="Use a BCP 47 tag, such as zh-Hant-TW."
-            {...fieldProps(form, 'tag')}
+      <fieldset disabled={isSubmitting || reloading} className="flex min-w-0 flex-col gap-4">
+        <FormSection title="Company">
+          <SelectField
+            label="Data language"
+            options={options}
+            placeholder="Not set"
+            hint="The language of article names and other master data at every plant. Choose Not set to clear it."
+            {...(custom ? {} : language)}
+            value={custom ? 'other' : (form.watch('dataLanguage') ?? '')}
+            onChange={(event) => {
+              const choice = event.target.value;
+              setCustom(choice === 'other');
+              form.setValue('dataLanguage', choice || undefined, {
+                shouldDirty: true,
+                shouldValidate: submitCount > 0,
+              });
+            }}
           />
-        )}
-        <TextareaField
-          label="Reason"
-          hint="Why are you changing the data language? Up to 500 characters."
-          {...fieldProps(form, 'reason')}
+          {custom && (
+            <TextField
+              label="Language tag"
+              hint="Use a BCP 47 tag, such as zh-Hant-TW."
+              {...language}
+            />
+          )}
+          <TextareaField
+            label="Reason"
+            hint="Why are you changing the data language? Up to 500 characters."
+            {...fieldProps(form, 'reason')}
+          />
+        </FormSection>
+        <p role="status">{!isDirty && message}</p>
+        <FormActions
+          saveLabel="Save company"
+          saving={isSubmitting}
+          dirty={isDirty}
+          onCancel={() => reset(baseline)}
         />
-      </FormSection>
-      <p role="status">{!isDirty && message}</p>
-      <FormActions
-        saveLabel="Save company"
-        saving={isSubmitting}
-        dirty={isDirty}
-        onCancel={() => {
-          form.reset();
-          setConflict(false);
-          setMessage('');
-        }}
-      />
+      </fieldset>
       <UnsavedChangesGuard when={isDirty && !isSubmitting} />
     </form>
   );

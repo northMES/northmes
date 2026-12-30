@@ -8,6 +8,7 @@ import {
   companies,
   companyId,
   fakeApi,
+  forbidden,
   Refusal,
   renderShellAt,
   viewer,
@@ -19,6 +20,89 @@ const permission = 'core.settings:manage';
 const path = '/plant-a/settings/general';
 
 describe('#89 General company settings', () => {
+  it('locks editing and Cancel until a pending save returns, keeping the draft if access was revoked', async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const api = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer([], [permission]),
+      CoreDataLanguageSettings: () => ({
+        coreDataLanguageSettings: { dataLanguage: 'sv', version: 1 },
+      }),
+      CoreSaveDataLanguage: forbidden,
+    });
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      if (JSON.parse(String(init?.body)).operationName === 'CoreSaveDataLanguage') {
+        started.resolve();
+        await pending.promise;
+      }
+      return api.fetch(url, init);
+    };
+    renderShellAt(path, shellModules, { fetch });
+    const language = await screen.findByRole('combobox', { name: 'Data language' });
+    await user.selectOptions(language, 'other');
+    const tag = screen.getByLabelText('Language tag');
+    const reason = screen.getByLabelText('Reason');
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    await user.type(tag, 'fr-CA');
+    await user.type(reason, 'Printed labels');
+    await user.click(screen.getByRole('button', { name: 'Save company' }));
+    await started.promise;
+    await user.type(reason, ' late');
+    await user.type(tag, '-x-late');
+    await user.selectOptions(language, 'de');
+    await user.click(cancel);
+    expect(screen.getByDisplayValue('fr-CA')).toBe(tag);
+    expect(screen.getByDisplayValue('Printed labels')).toBe(reason);
+    pending.resolve();
+    expect(
+      await screen.findByText('You need permission to manage settings at the company.'),
+    ).toBeDefined();
+    expect(screen.getByDisplayValue('fr-CA')).toBe(tag);
+    expect(screen.getByDisplayValue('Printed labels')).toBe(reason);
+    await user.click(cancel);
+    expect(screen.getByDisplayValue('Swedish')).toBe(language);
+    expect(screen.queryByLabelText('Language tag')).toBeNull();
+  });
+
+  it('links a server dataLanguage refusal to the custom tag and keeps the entered value', async () => {
+    const user = userEvent.setup();
+    const message = 'Choose a different language tag.';
+    const { fetch, seen } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer([], [permission]),
+      CoreDataLanguageSettings: () => ({
+        coreDataLanguageSettings: { dataLanguage: 'sv', version: 1 },
+      }),
+      CoreSaveDataLanguage: () =>
+        new Refusal({
+          message: 'Invalid input',
+          extensions: {
+            code: 'BAD_USER_INPUT',
+            fieldErrors: [{ path: ['dataLanguage'], message }],
+          },
+        }),
+    });
+    renderShellAt(path, shellModules, { fetch });
+    const language = await screen.findByRole('combobox', { name: 'Data language' });
+    await user.selectOptions(language, 'other');
+    const tag = screen.getByLabelText('Language tag');
+    await user.type(screen.getByLabelText('Reason'), 'Match labels');
+    await user.click(screen.getByRole('button', { name: 'Save company' }));
+    expect(await screen.findByRole('link', { name: 'Choose a language.' })).toBeDefined();
+    expect(seen.some((r) => r.operationName === 'CoreSaveDataLanguage')).toBe(false);
+    expect((tag as HTMLInputElement).value).toBe('');
+    await user.type(tag, 'fr-CA');
+    expect((tag as HTMLInputElement).value).toBe('fr-CA');
+    await user.click(screen.getByRole('button', { name: 'Save company' }));
+    await user.click(await screen.findByRole('link', { name: message }));
+    expect(document.activeElement).toBe(tag);
+    expect(tag.getAttribute('aria-invalid')).toBe('true');
+    expect(language.getAttribute('aria-invalid')).toBeNull();
+    expect(screen.getByDisplayValue('fr-CA')).toBe(tag);
+  });
+
   it('keeps the draft on conflict and uses the reloaded version for a new custom tag', async () => {
     let version = 0;
     const user = userEvent.setup();
@@ -53,7 +137,7 @@ describe('#89 General company settings', () => {
     await user.type(screen.getByLabelText('Language tag'), 'en_US');
     await user.click(save);
     expect(
-      await screen.findByText('Enter a language tag such as en-GB.', {
+      await screen.findByText('Choose a language.', {
         selector: '[id$="-error"]',
       }),
     ).toBeDefined();
@@ -98,9 +182,12 @@ describe('#89 General company settings', () => {
     await user.click(save);
     expect(await screen.findByText('Data language saved.')).toBeDefined();
     await user.selectOptions(language, '');
+    expect(screen.getByDisplayValue('Not set')).toBe(language);
     await user.type(reason, 'Mixed');
     await user.click(save);
     expect(await screen.findByText('Data language cleared.')).toBeDefined();
+    expect((language as HTMLSelectElement).value).toBe('');
+    expect(screen.queryByText('Changes not saved')).toBeNull();
     expect(seen.filter((r) => r.operationName === 'CoreSaveDataLanguage')).toMatchObject([
       {
         plant: null,
