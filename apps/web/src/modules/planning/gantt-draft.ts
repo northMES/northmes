@@ -378,7 +378,10 @@ export function cascadeFromHere(
   committed: GanttSnapshot,
   draft: GanttDraft,
   conflict: DraftConflict,
-): { readonly draft: GanttDraft; readonly refused?: MoveRefusal | 'SPLIT_PENDING' | 'UNAVAILABLE' } {
+): {
+  readonly draft: GanttDraft;
+  readonly refused?: MoveRefusal | 'SPLIT_PENDING' | 'UNAVAILABLE';
+} {
   const applied = applyDraft(committed, draft);
   const order = applied.productionOrders.find((each) => each.id === conflict.orderId);
   const earlier = order?.jobOrders.find((row) => row.displayNumber === conflict.rows[0]);

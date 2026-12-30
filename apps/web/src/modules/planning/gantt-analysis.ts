@@ -166,7 +166,10 @@ function workloadHistoryOf(base: GanttSnapshotBase, untilMs: number) {
         if (blocks > Math.ceil(maxRange / block)) return consumedS;
         let windows = history.get(start);
         if (!windows) {
-          windows = windowsForRange(base.calendar, timeZone, { fromMs: start, toMs: start + block });
+          windows = windowsForRange(base.calendar, timeZone, {
+            fromMs: start,
+            toMs: start + block,
+          });
           history.set(start, windows);
         }
         consumedS += workBetween(windows(equipment), span.fromMs, span.toMs);
