@@ -432,7 +432,7 @@ export function DataTable<TRow extends RowData>({
           aria-label={scrollLabel}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls sideways takes focus, so the keyboard scrolls it (WCAG 2.1.1).
           tabIndex={0}
-          className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-(--focus-outline) [&>[data-slot=table-container]]:overflow-visible"
+          className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-(--focus-outline) focus-visible:outline-offset-[-4px] [&>[data-slot=table-container]]:overflow-visible"
         >
           {grid}
         </section>
