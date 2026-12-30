@@ -80,9 +80,12 @@ function createMountRoutes({
       },
       stringify: (params) => {
         if (!companyScoped) return params;
-        const [owner, local, extra] = params.plant.split('/');
+        const [owner, local, extra] =
+          typeof params.plant === 'string' ? params.plant.split('/') : [];
         if (!owner || !local || extra !== undefined || !allowed(owner) || !allowed(local)) {
-          throw new Error('Expected a company and plant slug');
+          // A thrown stringify error leaves inherited params in place. Replace both
+          // segments with values the route parser always rejects.
+          return { company: '_', plant: '_' };
         }
         return { company: owner, plant: local };
       },

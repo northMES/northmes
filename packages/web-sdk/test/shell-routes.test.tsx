@@ -150,6 +150,20 @@ describe('createShellRoutes', () => {
     ).toBe('/demo/stockholm/quality');
   });
 
+  it('E02-S05 rejects a bare plant param instead of inheriting the last company', async () => {
+    const router = createRouter({
+      routeTree: createShellRoutes({ modules: [quality], companyScoped: true }),
+      defaultNotFoundComponent: () => <p>Unknown plant</p>,
+      history: createMemoryHistory({ initialEntries: ['/acme/stockholm/quality'] }),
+    });
+    render(<RouterProvider router={router} />);
+    await screen.findByText('Quality screen');
+    await router.navigate({ to: '/$company/$plant/quality', params: { plant: 'gothenburg' } });
+    expect(router.state.location.pathname).not.toBe('/acme/gothenburg/quality');
+    await screen.findByText('Unknown plant');
+    expect(screen.queryByText('Quality screen')).toBeNull();
+  });
+
   it("E02-S05 createShellRoutes renders the root and $plant components around a module's screen", async () => {
     const router = createRouter({
       routeTree: createShellRoutes({
