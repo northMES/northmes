@@ -17,11 +17,13 @@ export function defineSettings<Fields extends Record<string, z.ZodType>>(fields:
 
 export type SettingSource = 'default' | 'company' | 'plant';
 
+// A dictionary describes the values it contains, but guarantees no particular key.
+type DeclaredDefaults<T> = { [K in keyof T as string extends K ? never : K]: T[K] };
+
 type Resolved<Values, Defaults> = Partial<Values> & {
-  [K in keyof Values & keyof Defaults as undefined extends Defaults[K] ? never : K]-?: Exclude<
-    Values[K],
-    undefined
-  >;
+  [K in keyof Values & keyof DeclaredDefaults<Defaults> as undefined extends Defaults[K]
+    ? never
+    : K]-?: Exclude<Values[K], undefined>;
 };
 
 /** Resolve validated overrides. Only fields with a defined default are guaranteed a value. */
