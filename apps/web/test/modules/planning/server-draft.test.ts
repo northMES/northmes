@@ -203,6 +203,37 @@ it.each(['ready', 'failed', 'refused'] as const)(
   },
 );
 
+it.each(['failed', 'refused'] as const)(
+  'restores only names confirmed by a fresh read after a forbidden write: %s',
+  async (phase) => {
+    const denied = new CombinedGraphQLErrors({
+      errors: [{ message: 'Denied', extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
+    });
+    const refuse = async () => { throw denied; };
+    const session = createServerDraft({
+      read: vi.fn().mockResolvedValueOnce(namedConflicts).mockResolvedValue({
+        ...namedConflicts,
+        changes: [{ ...taken, holderName: 'Planner D' }],
+        splits: namedConflicts.splits.map((split) => ({ ...split, changedByName: null })),
+      }),
+      replace: refuse,
+      commit: refuse,
+    });
+    await session.load();
+    if (phase === 'failed') await session.set(session.view(plan), plan);
+    else await session.save();
+    expect(session.get().draft.changes[0]?.holderName).toBeNull();
+    await session.load();
+    expect(session.get()).toMatchObject({
+      phase, error: denied, retryWrite: phase === 'failed',
+      draft: {
+        changes: [{ holderName: 'Planner D' }],
+        splits: [{ quantity: '1.25', changedByName: null }],
+      },
+    });
+  },
+);
+
 it.each(['undo', 'redo'] as const)(
   'keeps revoked names hidden through %s and a failed autosave',
   async (direction) => {
