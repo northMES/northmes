@@ -3,6 +3,7 @@
 import type { ApolloClient } from '@apollo/client';
 import { calendarWeeks } from '@northmes/core-contracts';
 import {
+  type CalendarDeviation,
   type CalendarVersion,
   deadlineMs,
   resolveLocalDateTime,
@@ -80,6 +81,24 @@ function frameOf(
   const base = data.coreCalendars.find((c) => c.isDefault);
   if (!base) throw new Error('Confirm plant working hours.');
   const { timeZone, productionDayStart } = base;
+  const deviations: CalendarDeviation[] = [];
+  for (const {
+    kind,
+    startsLocal,
+    endsLocal,
+    equipmentIds,
+    reason,
+  } of data.coreCalendarDeviations) {
+    if (kind !== 'nonWorking' && kind !== 'overtime')
+      throw new Error('Invalid calendar deviation.');
+    const equipment = equipmentIds.flatMap((id) => {
+      const machine = machines.get(id);
+      return machine ? [machine.code] : [];
+    });
+    // The domain treats an empty list as plant-wide. Never broaden a machine exception.
+    if (equipmentIds.length && !equipment.length) continue;
+    deviations.push({ kind, startsLocal, endsLocal, equipment, ...(reason && { reason }) });
+  }
   const calendars = new Map(
     data.coreCalendars.map((c) => [c.id, { name: c.name, versions: versionsOf(c) }]),
   );
@@ -125,7 +144,7 @@ function frameOf(
       frozenHours: frozenHours ?? 0,
       shiftEndForDeadline: '',
     },
-    calendar: { name: base.name, versions: versionsOf(base), machineVersions },
+    calendar: { name: base.name, versions: versionsOf(base), machineVersions, deviations },
     equipment,
     equipmentGroups: [...groups.values()],
   };

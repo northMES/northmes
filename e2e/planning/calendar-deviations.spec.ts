@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { coreLinks } from '@northmes/core-contracts';
+import { planningLinks } from '@northmes/planning-contracts';
+import { newGroup, newMachine } from '../equipment.ts';
+import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+
+// A separate worker starts with no plant calendar, independent of the other planning specs.
+test.use({ plugins: [], actionTimeout: 10000 });
+
+test('#72 keep machine overtime separate from a plant holiday after reload', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
+  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await page.getByRole('button', { name: 'Save plant calendar' }).click();
+  await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeHidden();
+  const group = uniqueCode('GROUP');
+  const machine = uniqueCode('LATHE');
+  await newGroup(page, plant, { code: group, name: 'Turning', scope: /^Plant A$/ });
+  await newMachine(page, plant, { code: machine, name: 'Lathe', group: `Turning (${group})` });
+  await page.goto(coreLinks.settings.calendars({ plant }).href);
+  await checkA11y('Calendars with plant exceptions link');
+  await page.getByRole('link', { name: 'Plant exceptions' }).click();
+  await expect(page.getByText('No calendar exceptions yet.')).toBeVisible();
+  await checkA11y('Plant exceptions before the first holiday');
+  await page.getByLabel('Start in plant time').fill('2030-01-08T00:00');
+  await page.getByLabel('End in plant time').fill('2030-01-07T00:00');
+  await page.getByLabel('Machine', { exact: true }).selectOption({ label: 'Whole plant' });
+  await page.getByLabel('Reason').fill('Plant holiday');
+  await page.getByRole('button', { name: 'Add exception' }).click();
+  await expect(page.getByText('End must be later than start.')).toBeVisible();
+  await checkA11y('Calendar exception with reversed dates');
+  const add = async (reason: string, overtime: boolean) => {
+    await page.getByLabel('Start in plant time').fill('2030-01-07T00:00');
+    await page
+      .getByLabel('End in plant time')
+      .fill(overtime ? '2030-01-07T06:00' : '2030-01-08T00:00');
+    if (!overtime)
+      await page.getByLabel('Machine', { exact: true }).selectOption({ label: 'Whole plant' });
+    if (overtime) {
+      await page.getByLabel('Kind').selectOption({ label: 'Overtime' });
+      await page
+        .getByLabel('Machine', { exact: true })
+        .selectOption({ label: `${machine}, Lathe` });
+    }
+    await page.getByLabel('Reason').fill(reason);
+    await page.getByRole('button', { name: 'Add exception' }).click();
+    await expect(page.getByText(reason, { exact: true })).toBeVisible();
+  };
+  await add('Plant holiday', false);
+  await add('Extra turning shift', true);
+  await page.reload();
+  const holiday = page.getByRole('row').filter({ hasText: 'Plant holiday' });
+  const extra = page.getByRole('row').filter({ hasText: 'Extra turning shift' });
+  await expect(holiday).toContainText('Whole plant');
+  await expect(extra).toContainText(machine);
+  await expect(extra).toContainText('2030-01-07 06:00');
+  await checkA11y('Machine overtime during a plant holiday');
+  await extra.getByRole('button', { name: /Remove/ }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Extra turning shift');
+  await checkA11y('Confirm removal of machine overtime');
+  await dialog.getByRole('button', { name: 'Remove exception' }).click();
+  await expect(extra).toHaveCount(0);
+  await page.reload();
+  await expect(holiday).toBeVisible();
+  await expect(extra).toHaveCount(0);
+});

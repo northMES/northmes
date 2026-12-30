@@ -5,6 +5,7 @@ export { Article, StockUnit } from './api/article/types/article.type.ts';
 export { CycleTimeEntry } from './api/routing/types/cycle-time-entry.type.ts';
 export { DurationEntry } from './api/routing/types/duration-entry.type.ts';
 export { OperationEquipment } from './api/routing/types/operation-equipment.type.ts';
+export { can } from './core/access/access.ts';
 export { readIn, requestScope } from './core/access/request-scope.ts';
 export {
   type AddedCompanyAdmin,

@@ -3,6 +3,7 @@
 import { expect, it } from 'vitest';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
 import { plantTimeline, releasedJob } from '../../../src/modules/planning/plant-timeline.ts';
+import { openWindows } from '../../../src/modules/planning/timeline/availability-shading.ts';
 
 function savedJob() {
   return {
@@ -174,6 +175,7 @@ function savedTimeline(
   };
   const data = {
     coreViewer: { plantPermissions },
+    coreCalendarDeviations: [],
     coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
     planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
   };
@@ -184,7 +186,7 @@ function savedTimeline(
     readOrder,
     refreshBoard,
   );
-  return { timeline, batches, job, limits, selections, machineReads, contexts };
+  return { timeline, batches, job, limits, selections, machineReads, contexts, data };
 }
 
 it.each(['initial', 'realtime', 'already patched'])(
@@ -367,6 +369,27 @@ it('#1116 a reconnect starts fresh even while an older unplaced page is stuck', 
   }
 });
 
+it('#72 keeps machine overtime on a plant holiday without opening time on another machine', async () => {
+  const { timeline, data } = savedTimeline();
+  const span = { startsLocal: '2026-10-25T00:00', endsLocal: '2026-10-25T06:00' };
+  Object.assign(data, {
+    coreCalendarDeviations: [
+      { ...span, kind: 'nonWorking', equipmentIds: [] },
+      { ...span, kind: 'overtime', equipmentIds: ['m'] },
+      { ...span, kind: 'overtime', equipmentIds: ['missing'], endsLocal: '2026-10-25T08:00' },
+    ],
+  });
+  const base = data.coreCalendars[0];
+  if (!base) throw new Error('Missing test calendar');
+  base.timeZone = 'Europe/Stockholm';
+  const { frame } = await timeline.loadRows({}, { first: 20 });
+  const range = { fromMs: Date.parse('2026-10-24T22:00Z'), toMs: Date.parse('2026-10-25T07:00Z') };
+  expect(openWindows(frame.calendar, frame.plant.timeZone, range, 'M')).toEqual([
+    { fromMs: range.fromMs, toMs: Date.parse('2026-10-25T05:00Z') },
+  ]);
+  expect(openWindows(frame.calendar, frame.plant.timeZone, range, 'N')).toEqual([]);
+});
+
 it('#1108 a new frame never joins queries from a previous connection', async () => {
   const { timeline, contexts } = savedTimeline(true, ['core.routing:read', 'core.equipment:read']);
   await timeline.loadRows({}, { first: 20 });
@@ -451,6 +474,7 @@ it.each([4, 5, 21])(
       'plant',
       {
         coreViewer: { plantPermissions: ['core.routing:read', 'core.equipment:read'] },
+        coreCalendarDeviations: [],
         coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
         planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
       } as unknown as Parameters<typeof plantTimeline>[2],

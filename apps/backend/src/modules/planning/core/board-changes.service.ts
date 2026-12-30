@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { calendarChanged } from '@northmes/core-contracts';
 import { lockChanged, lockRenewed, planRevised } from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { z } from 'zod';
-import { requestScope } from '../../core/public-api.ts';
+import { can, requestScope } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 
 interface EventLog extends PlanningDatabase {
@@ -27,16 +28,22 @@ export class BoardChangesService {
 
   /** Page by published position, but expose only a plant-local event id, never a global count. */
   read(after?: string | null) {
-    const { plantId } = requestScope('planning.productionOrder:read');
+    const { plantId, principal } = requestScope('planning.productionOrder:read');
     if (!plantId || !cursor.safeParse(after).success)
       throw new BadRequestException('Choose a plant and a valid board cursor.');
+    const contracts = [
+      planRevised,
+      lockChanged,
+      lockRenewed,
+      ...(can(principal, 'core.calendar:read', plantId) ? [calendarChanged] : []),
+    ];
     return this.db.transaction(async (tx) => {
       const events = tx
         .selectFrom('core.event')
         .where('scope_id', '=', plantId)
         .where((eb) =>
           eb.or(
-            [planRevised, lockChanged, lockRenewed].map((contract) =>
+            contracts.map((contract) =>
               eb.and([
                 eb('event', '=', contract.name),
                 eb('schema_version', '=', contract.version),
@@ -64,6 +71,7 @@ export class BoardChangesService {
       const jobs = new Set<string>();
       const orders = new Set<string>();
       for (const row of rows) {
+        if (row.event === calendarChanged.name) return { cursor: next, changedJobOrderIds: null };
         if (row.event === lockChanged.name || row.event === lockRenewed.name) {
           orders.add(row.entity_id);
           continue;

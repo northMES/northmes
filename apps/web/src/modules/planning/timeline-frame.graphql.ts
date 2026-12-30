@@ -12,6 +12,7 @@ if (false) {
     query TimelineFrame {
       planningBoardChanges { cursor }
       coreViewer { plantPermissions }
+      coreCalendarDeviations { kind startsLocal endsLocal reason equipmentIds }
       coreCalendars {
         id name isDefault timeZone productionDayStart revision
         versions { id effectiveFrom cycleAnchor weekRule weeksJson }

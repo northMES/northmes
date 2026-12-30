@@ -29,13 +29,52 @@ describe('E07-S09 board changes', () => {
     const client = gqlClient(await host.app.getUrl(), {
       headers: { authorization, 'x-northmes-plant': slug },
     });
-    return { client, plantId, other };
+    return { client, plantId, other, slug };
   }
 
   it('refuses a member without order read', async () => {
     const { client } = await subscriber('core.article:read');
     const refusal = { errors: [{ extensions: { code: 'FORBIDDEN' } }] };
     expect(await client.send(changes)).toMatchObject(refusal);
+  });
+
+  it('#72 reloads the board after a calendar change only for calendar readers', async () => {
+    const { client, plantId, slug } = await subscriber('planning.productionOrder:read');
+    await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plantId], reason: 'holiday' },
+      (tx) =>
+        tx.query(
+          `insert into core.event (id,event,entity_type,entity_id,entity_version,scope_id,data,context)
+        values (gen_random_uuid(),'core.calendar.availability_changed','core.calendar',$1,1,$1,$2,'{}')`,
+          [
+            plantId,
+            JSON.stringify({
+              plantId,
+              all: true,
+              fromLocal: '2030-01-07T00:00',
+              toLocal: '2030-01-08T00:00',
+            }),
+          ],
+        ),
+    );
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    expect(await client.send(changes, { after: 'start' })).toMatchObject({
+      data: { planningBoardChanges: { cursor: 'start', changedJobOrderIds: [] } },
+    });
+    const { authorization } = await signIn(host.app, db.ownerUrl, [
+      { scopeId: plantId, permissions: ['planning.productionOrder:read', 'core.calendar:read'] },
+    ]);
+    const reader = gqlClient(await host.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    expect(await reader.send(changes, { after: 'start' })).toMatchObject({
+      data: {
+        planningBoardChanges: {
+          cursor: expect.not.stringMatching(/^start$/),
+          changedJobOrderIds: null,
+        },
+      },
+    });
   });
 
   it('resumes after 100 revisions and requests a full reload above 200 IDs or for a changed order', async () => {
