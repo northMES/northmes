@@ -347,6 +347,7 @@ export function plantTimeline(
   let search: string | undefined;
   let generation = 0;
   let jobsPerOrder = 4;
+  let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {
     generation++;
     previousBoard = Promise.resolve();
@@ -354,6 +355,7 @@ export function plantTimeline(
     // Unknown jobs may have entered a partially loaded range. A reconnect or a
     // structural change can also move orders across cursor boundaries.
     if (!ids || ids.some((id) => !orderOf.has(id))) {
+      assignmentsPerOrder = undefined;
       boardOrders.clear();
       unplaced = undefined;
       changedBoardOrders.clear();
@@ -463,22 +465,16 @@ export function plantTimeline(
     if (!options?.summariesOnly && orderIds.length) {
       const allowed =
         permissions.includes('core.routing:read') && permissions.includes('core.equipment:read');
-      const readJobs = (orderIds: string[], jobLimit: number, showAssignments: boolean) =>
-        client.query({
-          query: TimelineJobs,
-          context: { queryDeduplication: false },
-          variables: {
-            orderIds,
-            jobLimit,
-            assignmentLimit: showAssignments ? jobLimit * 3 : 1,
-            showAssignments,
-          },
-          fetchPolicy: 'no-cache',
-        });
       // Leave room for a reconnect and a job list in the same rate window.
       let initial = Math.max(100, orderIds.length * jobsPerOrder);
       async function readBatch(ids: string[], retry = false): Promise<void> {
         if (revision !== generation) throw new Error('Superseded order page.');
+        // The reader pays for the requested bound even if many orders share
+        // a routing. Use the first batch to size later assignment reads.
+        const showAssignments = !retry && allowed;
+        const assignmentLimit = showAssignments
+          ? Math.min(initial * 3, (assignmentsPerOrder ?? Infinity) * ids.length)
+          : 1;
         try {
           // The largest job and assignment selections exceed the cost limit together.
           let overrides: readonly Assignment[] | undefined;
@@ -493,8 +489,24 @@ export function plantTimeline(
             overrides = result.data.planningGanttAssignments;
           }
           if (revision !== generation) throw new Error('Superseded order page.');
-          const batch = await readJobs(ids, retry ? 2000 : initial, !retry && allowed);
+          const batch = await client.query({
+            query: TimelineJobs,
+            context: { queryDeduplication: false },
+            variables: {
+              orderIds: ids,
+              jobLimit: retry ? 2000 : initial,
+              assignmentLimit,
+              showAssignments,
+            },
+            fetchPolicy: 'no-cache',
+          });
           if (!batch.data) throw new Error('Missing order jobs.');
+          if (revision !== generation) throw new Error('Superseded order page.');
+          if (showAssignments && batch.data.planningGanttAssignments)
+            assignmentsPerOrder ??= Math.max(
+              1,
+              Math.ceil(batch.data.planningGanttAssignments.length / ids.length),
+            );
           const assignments = Map.groupBy(
             overrides ?? batch.data.planningGanttAssignments ?? [],
             (assignment) => assignment.routingOperationId,
@@ -506,11 +518,16 @@ export function plantTimeline(
           }
         } catch (error) {
           if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+          if (revision !== generation) throw new Error('Superseded order page.');
+          // Either list may have overflowed. Restore the full bound before splitting.
+          const underestimated = showAssignments && assignmentLimit < initial * 3;
+          if (underestimated) assignmentsPerOrder = Infinity;
           if (!retry && initial < ids.length * 5) {
             jobsPerOrder = 5;
             initial = ids.length * jobsPerOrder;
             return readBatch(ids);
           }
+          if (underestimated) return readBatch(ids);
           if (ids.length === 1) {
             if (retry) throw error;
             return readBatch(ids, true);

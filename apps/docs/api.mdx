@@ -146,6 +146,8 @@ For a large timeline, omit nested `jobs` and send the IDs of released orders on 
 
 On `GanttJob` and `FrozenRates`, `cycleTimeEntryValue` and `cycleTimeEntryUnit` return the same values as `cycleTimeEntry { value unit }`. The two scalar fields save one unit of query cost per requested job. Read them on `GanttJob` for the release rate and on `frozenRates` for the rate used when the placement was saved.
 
+For current machine rates, pass the same IDs to `planningGanttAssignments(orderIds: ..., first: ...)`. This also requires `core.routing:read` and `core.equipment:read`. Match `routingOperationId` to each job's `sourceOperationId`. The budget counts the requested `first` even if several orders share a routing. Use the first page's assignment count to estimate later pages. If the API returns `planning.board.range_too_large`, increase `first` up to 5,000 or split the order IDs into smaller batches.
+
 Read `span { setupStartAt endAt }` for the first setup and last end across all dates. The span is null until at least one job is placed. Job summaries omit individual placement times. Request `operation { retoolTimeS fixedTimeS leadTimeS }` for the base durations in seconds at release. A saved placement can have different machine rates.
 
 `planningBoard(from: DateTime!, to: DateTime!, equipmentIds: [ID!], first: Int! = 5000)` returns placed jobs whose setup starts before `to` and whose end falls after `from`. Send instants with a UTC offset. Omit the machine filter for all machines at the request plant. An empty list selects none. Until the placement migration is installed, released jobs stay unplaced and board chunks are empty.
