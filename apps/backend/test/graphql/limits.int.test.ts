@@ -97,6 +97,9 @@ describe('the request limits on the HTTP server (B4)', () => {
       expect(response.status).toBe(status);
       expect(response.headers.get('access-control-allow-origin')).toBe(origin);
       expect(response.headers.get('access-control-allow-credentials')).toBeNull();
+      expect(response.headers.get('x-northmes-correlation-id')).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
       expect(await response.json()).toEqual({ errors: [{ message }] });
     });
 
@@ -104,9 +107,11 @@ describe('the request limits on the HTTP server (B4)', () => {
       const response = await malformed(body(), 'https://other.example.com');
       expect(response.status).toBe(403);
       expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      const id = response.headers.get('x-northmes-correlation-id');
+      expect(id).toBeTruthy();
       expect(await response.json()).toMatchObject({
         errorCode: 'core.origin_forbidden',
-        correlationId: expect.any(String),
+        correlationId: id,
       });
     });
   }
