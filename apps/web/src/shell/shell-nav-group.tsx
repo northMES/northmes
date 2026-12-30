@@ -92,7 +92,7 @@ export function ShellNavGroup({
   const pathname = useRouterState({ select: (router) => router.location.pathname });
   const links = entries.map(({ label, icon, link }) => {
     const href = link({ plant }).href;
-    return { label, icon, href, current: currentOf(href, pathname) };
+    return { label, icon, href, current: currentOf(href, pathname, plant) };
   });
   const holdsCurrent = links.some(({ current }) => current !== undefined);
   if (state === 'collapsed' && !isMobile) {

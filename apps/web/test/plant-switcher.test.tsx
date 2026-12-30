@@ -24,12 +24,13 @@ function company(name: string, plants: readonly PlantNode[]) {
   return {
     __typename: 'Company',
     id: `company-${name}`,
+    dataLanguage: null,
     name,
-    plants: plants.map(({ slug, name }) => ({
+    plants: plants.map(({ slug, name: plantName }) => ({
       __typename: 'Plant',
-      id: `plant-${slug}`,
+      id: `plant-${name}-${slug}`,
       slug,
-      name,
+      name: plantName,
     })),
   };
 }
@@ -106,11 +107,12 @@ function apiWith(companies: readonly ReturnType<typeof company>[]) {
 /** Renders the shell at path for a signed-in viewer whose plants are those of companies. */
 function renderAt(
   path: string,
-  companies: readonly ReturnType<typeof company>[],
+  companies: readonly (ReturnType<typeof company> & { slug?: string })[],
   modules: readonly ShellModule[] = [planning],
 ) {
   const api = apiWith(companies);
   const router = createShellRouter(modules, {
+    companyScoped: companies.some((company) => 'slug' in company),
     session: fakeSession(),
     fetch: api.fetch,
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -141,6 +143,22 @@ function plantLinks(group: HTMLElement) {
 }
 
 describe('the plant switcher', () => {
+  it('E04-S04 switches between companies with the same plant slug and preserves list search', async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt('/acme/plant-a/planning/orders?q=test', [
+      { ...company('Demo Works', [{ ...plantA, name: 'Demo A' }]), slug: 'demo' },
+      { ...company('Acme', [plantA]), slug: 'acme' },
+    ]);
+    const { menu } = await openSwitcher(user, 'Acme, Plant A, switch plant');
+    const [other, current] = within(menu).getAllByRole('menuitem');
+    expect(current?.getAttribute('aria-current')).toBe('page');
+    expect(other?.getAttribute('href')).toBe('/demo/plant-a/planning/orders?q=test');
+    if (!other) throw new Error('Missing plant link');
+    await user.click(other);
+    await screen.findByRole('heading', { name: 'Production orders of demo/plant-a' });
+    expect(router.state.location.href).toBe('/demo/plant-a/planning/orders?q=test');
+  });
+
   it('E04-S04 the switcher is the first item of the sidebar, named by its company and plant', async () => {
     const user = userEvent.setup();
     renderAt('/plant-a/planning/orders', twoCompanies);

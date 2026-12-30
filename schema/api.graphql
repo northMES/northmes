@@ -350,6 +350,9 @@ type Company {
   The plants of the company that the signed-in user may open, sorted by name.
   """
   plants: [Plant!]!
+
+  """The company's stable first URL segment."""
+  slug: String!
 }
 
 """The input of coreAddOperationEquipment."""
@@ -728,6 +731,29 @@ input CoreCreateIntegrationTokenInput {
   The company or the plant of the company where the token holds its roles.
   """
   scopeId: ID!
+}
+
+"""The input of coreCreatePlant."""
+input CoreCreatePlantInput {
+  """Company that owns the new plant."""
+  companyId: ID!
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Plant name."""
+  name: String!
+
+  """Local production day start, HH:mm."""
+  productionDayStart: String!
+
+  """Plant URL segment, unique within the company."""
+  slug: String!
+
+  """IANA zone from corePlantTimeZones."""
+  timeZone: String!
 }
 
 """The input of coreCreateRole."""
@@ -2603,6 +2629,14 @@ type Mutation {
   ): CreatedIntegrationToken!
 
   """
+  Create a plant without a plant header. Needs core.plant:create at the company.
+  """
+  coreCreatePlant(
+    """The input of the command core.createPlant."""
+    input: CoreCreatePlantInput!
+  ): Plant!
+
+  """
   Creates a custom role of the company. Needs core.role:manage at the company. A retry returns the stored role only for the same company and also needs core.role:read at the request's plant or, without a plant, at the company. A name that another role of the company has is refused with core.role_name_taken.
   """
   coreCreateRole(
@@ -3559,9 +3593,18 @@ type Plant {
   name: String!
 
   """
-  The plant's segment of the web's URLs, unique per installation. The x-northmes-plant header names a plant by it.
+  The plant's URL segment, unique within its company. Use companySlug/plantSlug in x-northmes-plant.
   """
   slug: String!
+}
+
+"""The clock shared by the plant calendars."""
+type PlantClock {
+  """Local production day start, HH:mm."""
+  productionDayStart: String!
+
+  """The plant IANA time zone."""
+  timeZone: String!
 }
 
 """A presentation setting and where its value comes from."""
@@ -4183,9 +4226,20 @@ type Query {
   ): [PermissionModule!]!
 
   """
+  The plant clock, if set before the first calendar. Needs core.calendar:read.
+  """
+  corePlantClock: PlantClock
+
+  """
   Every role assignment at the request's plant, by the holder's name. Roles at the company are left out. Needs core.user:read at the plant.
   """
   corePlantRoleAssignments: [RoleAssignment!]!
+
+  """Zones for a new plant. Needs core.plant:create at the company."""
+  corePlantTimeZones(
+    """The company that will own the plant."""
+    companyId: ID!
+  ): [String!]!
 
   """Formats at the request plant or company. Needs core.settings:manage."""
   corePresentationSettings(

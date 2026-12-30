@@ -271,6 +271,7 @@ The remaining administrator questions (installation, polling rate, response size
 | M-109 | Does the move to UI SDK enter release 1, with a row in the ledger of ADR 0055? | Answered 2026-12-02 by Krister: yes | [0094][adr-0094], [0055][adr-0055], 14 |
 | M-110 | Do UI SDK's constructed style sheets under an unchanged `style-src 'self'`, and the migration order of ADR 0094 (one primitive per pull request, overlays from the inside out, each one high tier for the Argos review), stand? | Answered 2026-12-02 by Krister: yes | [0094][adr-0094], [0077][adr-0077], 06 |
 | M-111 | What must a planner enter to start planning a stock order? | Confirm the plant's working hours. Machines inherit the plant calendar unless they have an override. For a stock order, enter an article with an active routing, a quantity and a deadline date. Suggest an order number and use the effective planning rule for the deadline time. Keep unplaced job orders visible under Not placed. | [0096][adr-0096], 07 |
+| M-112 | Which stable minor lines qualify for each class of fix, which get five years of LTS, and when does support end for each line? | Keep ADR 0038's working default of one minor per year with 12 months of fixes. Confirm the proposed three-major coverage and LTS terms before publishing stable support dates. | [0098][adr-0098], [0038][adr-0038], 13 |
 
 ### Later modules
 
@@ -342,3 +343,4 @@ The remaining administrator questions (installation, polling rate, response size
 [adr-0092]: ../adr/0092-one-users-page-for-the-company-and-its-plants-read-at-the-plant-by-a-plant-reader.md
 [adr-0094]: ../adr/0094-ui-sdk-as-the-component-base-of-the-web-app-in-place-of-shadcn-on-base-ui.md
 [adr-0096]: ../adr/0096-start-planning-with-inherited-settings-and-add-detail-as-needed.md
+[adr-0098]: ../adr/0098-backport-fixes-to-supported-release-lines.md

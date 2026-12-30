@@ -240,7 +240,7 @@ export function moveInDraft(
   if (order === undefined) {
     throw new Error(`No job order ${move.jobOrderId} in the plan`);
   }
-  const context = planContextOf(applied, moveRangeOf(applied, move.setupStartMs));
+  const context = planContextOf(applied, moveRangeOf(applied, move.setupStartMs, move.jobOrderId));
   const result = cascade(order, move, context, options);
   if (result.moves.some((m) => applied.pendingSplits?.has(m.jobOrderId)))
     return { draft, result: { moves: [], conflicts: [], order, refused: 'SPLIT_PENDING' } };
@@ -378,12 +378,18 @@ export function cascadeFromHere(
   committed: GanttSnapshot,
   draft: GanttDraft,
   conflict: DraftConflict,
-): { readonly draft: GanttDraft; readonly refused?: MoveRefusal | 'SPLIT_PENDING' } {
+): {
+  readonly draft: GanttDraft;
+  readonly refused?: MoveRefusal | 'SPLIT_PENDING' | 'UNAVAILABLE';
+} {
   const applied = applyDraft(committed, draft);
   const order = applied.productionOrders.find((each) => each.id === conflict.orderId);
   const earlier = order?.jobOrders.find((row) => row.displayNumber === conflict.rows[0]);
   if (order === undefined || earlier?.placement === undefined) return { draft };
-  const context = planContextOf(applied, { fromMs: applied.nowMs, toMs: applied.fenceMs });
+  const context = planContextOf(
+    applied,
+    moveRangeOf(applied, earlier.placement.setupStartMs, earlier.id),
+  );
   const result = cascade(
     order,
     {
@@ -395,6 +401,7 @@ export function cascadeFromHere(
     { cascade: true },
   );
   if (result.refused !== undefined) return { draft, refused: result.refused };
+  if (result.stop?.reason === 'horizon') return { draft, refused: 'UNAVAILABLE' };
   const inDraft = draftRowIds(draft);
   const moved = result.moves.filter((move) => {
     if (inDraft.has(move.jobOrderId)) return true;

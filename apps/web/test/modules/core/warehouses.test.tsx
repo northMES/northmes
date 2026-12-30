@@ -61,11 +61,15 @@ function list(name = row.name, filters = {}, version = row.version) {
 }
 
 it('E06-S07 a company reader sees the filtered mapping without inventory or management actions', async () => {
-  renderCoreAt(`${href}?plant=plant-a&q=Rec`, [
-    companiesQuery(),
-    settingsViewerQuery(['core.warehouse:read']),
-    list(row.name, { plantId: plantA.id, search: 'Rec' }),
-  ]);
+  renderCoreAt(
+    '/acme/plant-a/settings/warehouses?plant=plant-a&q=Rec',
+    [
+      companiesQuery(),
+      settingsViewerQuery(['core.warehouse:read']),
+      list(row.name, { plantId: plantA.id, search: 'Rec' }),
+    ],
+    { companyScoped: true },
+  );
   const record = await screen.findByRole('row', { name: /WH-8.*Receiving.*Plant A/ });
   const filter = screen.getByRole('combobox', { name: 'Filter by plant' });
   expect(screen.getByText('Filter by plant').getAttribute('for')).toBe(filter.id);

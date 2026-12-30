@@ -17,8 +17,9 @@ import { startStack } from './stack.mjs';
  * desktop preview set, and else on the PORT that the stack took.
  * @param {Readonly<Record<string, string | undefined>>} stackEnv The stack's environment.
  * @param {Readonly<Record<string, string | undefined>>} env pnpm demo's own environment.
+ * @param {string} boardPlant The seeded plant's address.
  */
-export async function demoPlan(stackEnv, env) {
+export async function demoPlan(stackEnv, env, boardPlant) {
   const port = env.PORT || stackEnv.PORT || '';
   const origin = `http://127.0.0.1:${port}`;
   return {
@@ -31,7 +32,7 @@ export async function demoPlan(stackEnv, env) {
       args: ['apps/backend/dist/main.js'],
       env: { NORTHMES_ROLE: 'all', PORT: port, NORTHMES_PUBLIC_ORIGIN: origin },
     },
-    boardUrl: await boardUrl(origin),
+    boardUrl: await boardUrl(origin, boardPlant),
   };
 }
 
@@ -59,7 +60,7 @@ async function demo() {
   onStopSignal(() => stop(0));
 
   try {
-    const plan = await demoPlan(stack.env, process.env);
+    const plan = await demoPlan(stack.env, process.env, stack.boardPlant);
     // The build runs without the stack's environment: its NODE_ENV=development would make Vite
     // build React for development.
     log('Building the server and the web: pnpm build');

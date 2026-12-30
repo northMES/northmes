@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { shellModules } from '../src/modules.ts';
@@ -11,6 +11,7 @@ import {
   companyId,
   fakeApi,
   linksIn,
+  Refusal,
   renderShellAt,
   unreachable,
   viewer,
@@ -62,7 +63,119 @@ function api(answer: () => unknown, companyPermissions: readonly string[] = []) 
 /** Permissions that give a Company admin of Acme AB the Users and Roles pages of its settings. */
 const companyAdmin = ['core.role:read', 'core.user:read'];
 
+async function submitFirstPlant(failure: 'create' | 'refresh' | 'masked') {
+  const inputs: unknown[] = [];
+  const { fetch } = fakeApi({
+    CoreCompanies: () => (inputs.length && failure === 'refresh' ? unreachable : companiesWith([])),
+    CoreViewer: () => viewer([], ['core.plant:create']),
+    CorePlantTimeZones: () => ({ corePlantTimeZones: ['UTC'] }),
+    CoreCreatePlant: ({ input }) => {
+      inputs.push(input);
+      if (failure === 'masked' && inputs.length === 1)
+        return new Refusal({
+          message: 'Unexpected error.',
+          extensions: { code: 'INTERNAL_SERVER_ERROR', errorCode: 'core.internal' },
+        });
+      return failure === 'create' && inputs.length === 1
+        ? unreachable
+        : { coreCreatePlant: nordic.plants[0] };
+    },
+  });
+  renderShellAt(`/settings/${companyId}/core/plants`, shellModules, { fetch });
+  const user = userEvent.setup();
+  const name = await screen.findByLabelText(/Plant name/, {}, { timeout: 15000 });
+  await user.type(name, 'Plant N');
+  await user.type(screen.getByLabelText(/Slug/), 'plant-n');
+  await user.selectOptions(screen.getByLabelText('Time zone'), 'UTC');
+  fireEvent.change(screen.getByLabelText('Production day start'), { target: { value: '06:00' } });
+  const button = screen.getByRole('button', { name: 'Create plant' });
+  if (failure === 'refresh') {
+    const form = (button as HTMLButtonElement).form;
+    if (!form) throw new Error('Missing plant form');
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+  } else {
+    await user.click(button);
+  }
+  return { inputs, user, name };
+}
+
 describe('the landing at /', () => {
+  it('E05-S15 the only plant opens under its company and sends both slugs to the API', async () => {
+    const { fetch, seen } = api(() => ({
+      coreCompanies: [{ ...nordic, slug: 'nordic', dataLanguage: null }],
+    }));
+    const router = renderShellAt('/', shellModules, { fetch, companyScoped: true });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/nordic/plant-n'));
+    await waitFor(() =>
+      expect(seen).toContainEqual(
+        expect.objectContaining({ operationName: 'CoreViewer', plant: 'nordic/plant-n' }),
+      ),
+    );
+  });
+
+  it('E05-S15 failed refresh keeps the confirmation and offers reload without another create', async () => {
+    const { inputs } = await submitFirstPlant('refresh');
+    const main = within(screen.getByRole('main'));
+    await main.findByText('Plant N created. Reload to see it.');
+    expect(inputs).toHaveLength(1);
+    expect(main.queryByRole('button', { name: 'Create plant' })).toBeNull();
+    expect(main.getByRole('button', { name: 'Reload' })).toBeDefined();
+  });
+  it.each(['create', 'masked'] as const)(
+    'E05-S15 an unconfirmed response locks the values until the same request succeeds: %s',
+    async (failure) => {
+      const { inputs, user, name } = await submitFirstPlant(failure);
+      const retry = await screen.findByRole('button', { name: 'Retry creation' });
+      await waitFor(() =>
+        expect(document.getElementById('announcer-polite')?.textContent).toContain(
+          'Creation is unconfirmed.',
+        ),
+      );
+      await user.type(name, 'changed');
+      expect((name as HTMLInputElement).value).toBe('Plant N');
+      await user.click(retry);
+      await within(screen.getByRole('main')).findByText('Plant N created.');
+      expect(inputs).toEqual([expect.objectContaining({ id: expect.any(String) }), inputs[0]]);
+      await waitFor(() =>
+        expect(document.getElementById('announcer-polite')?.textContent).toBe('Plant N created.'),
+      );
+    },
+  );
+  it('E05-S15 one plant still opens if the empty company permission read fails', async () => {
+    const { fetch } = fakeApi({
+      CoreCompanies: () => companiesWith(['plant-a'], [{ ...nordic, plants: [] }]),
+      CoreViewer: ({ companyId: asked }) => (asked === nordicId ? unreachable : viewer([], [])),
+    });
+    const router = renderShellAt('/', shellModules, { fetch });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/plant-a'));
+  });
+  it('E05-S15 one plant elsewhere keeps the first plant link reachable', async () => {
+    const { fetch } = api(() => companiesWith([], [nordic]), ['core.plant:create']);
+    renderShellAt('/', shellModules, { fetch });
+    await screen.findByRole('link', { name: 'Create first plant for Acme AB' });
+    expect(screen.getByRole('link', { name: 'Plant N' }).getAttribute('href')).toBe('/plant-n');
+  });
+  it('E05-S15 a plant grant cannot open the company Plants form by deep link', async () => {
+    const { fetch } = fakeApi({
+      CoreCompanies: () => companiesWith(['plant-a']),
+      CoreViewer: () => viewer(['core.plant:create'], []),
+    });
+    renderShellAt(`/settings/${companyId}/core/plants`, shellModules, { fetch });
+    await screen.findByRole('heading', { name: 'No access to Plants' }, { timeout: 15000 });
+    expect(screen.queryByRole('button', { name: 'Create plant' })).toBeNull();
+    expect(document.title).toBe('No access to Plants · Acme AB · NorthMES');
+  });
+  it('E05-S15 a company creator can add the first plant from /', async () => {
+    const { fetch } = api(() => companiesWith([]), ['core.plant:create']);
+    renderShellAt('/', shellModules, { fetch });
+    expect(
+      (await screen.findByRole('link', { name: 'Create first plant for Acme AB' })).getAttribute(
+        'href',
+      ),
+    ).toBe(`/settings/${companyId}/core/plants`);
+  });
+
   it('#89 links General from the company picker with a company permission and no plant header', async () => {
     const { fetch, seen } = api(
       () => companiesWith(['plant-a'], [nordic]),

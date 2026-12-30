@@ -115,6 +115,7 @@ export function companiesQuery(includePlantB = false): MockLink.MockedResponse {
           {
             __typename: 'Company',
             id: acme.id,
+            slug: 'acme',
             name: 'Acme AB',
             plants: [
               { __typename: 'Plant', id: plantA.id, slug: 'plant-a', name: 'Plant A' },

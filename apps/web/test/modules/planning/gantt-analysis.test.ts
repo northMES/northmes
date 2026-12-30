@@ -69,6 +69,203 @@ it('includes the Stockholm spring production day only when its clamped start is 
   expect(afterStart.workload).toEqual([]);
 });
 
+it('GT1 bounds calendar expansion for distant deadlines and keeps elapsed slack without partial float', () => {
+  const snapshot = g1Snapshot();
+  const deadlineMs = Date.UTC(2029, 0, 1);
+  const productionOrders = snapshot.productionOrders.map((order) =>
+    order.number === '1001' ? { ...order, deadlineMs } : order,
+  );
+  const base = { ...snapshot, productionOrders };
+  const range = { fromMs: snapshot.nowMs, toMs: snapshot.nowMs + 86_400_000 };
+  const windows = planContextOf(base, range).availability.CNC1;
+  expect(windows?.at(-1)?.toMs).toBeLessThan(Date.UTC(2028, 0, 1));
+  const analysis = analyzeGantt(base, range);
+  const end = Date.UTC(2026, 10, 5, 9, 45);
+  expect(analysis.orders['po-1001']?.slackElapsedS).toBe((deadlineMs - end) / 1000);
+  expect(analysis.jobOrders['jo-1001-10']?.float).toBeUndefined();
+});
+
+it('GT4 omits send-ahead and calendar claims that need an old predecessor outside the horizon', () => {
+  const snapshot = g1Snapshot();
+  const productionOrders = snapshot.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((row) =>
+      row.id === 'jo-1004-10'
+        ? {
+            ...row,
+            placement: {
+              setupStartMs: Date.UTC(2024, 10, 7, 5),
+              runStartMs: Date.UTC(2024, 10, 7, 5, 30),
+              endMs: Date.UTC(2024, 10, 8, 7, 15),
+              segments: [],
+            },
+          }
+        : row,
+    ),
+  }));
+  const { jobOrders } = analyzeGantt(
+    { ...snapshot, productionOrders },
+    { fromMs: Date.UTC(2026, 10, 2), toMs: Date.UTC(2026, 10, 9) },
+  );
+  const successor = jobOrders['jo-1004-20'];
+  const kinds = successor?.constraints.map((line) => line.kind);
+  expect(kinds).toContain('deadline');
+  expect(kinds).toContain('calendar');
+  expect(successor?.release).toBeUndefined();
+  expect(kinds).not.toContain('release');
+  expect(kinds).not.toContain('lastPiece');
+  const predecessor = jobOrders['jo-1004-10']?.constraints.map((line) => line.kind);
+  expect(predecessor).toContain('oneJobAtATime');
+  expect(predecessor).not.toContain('calendar');
+});
+
+const januaryWeek = { fromMs: Date.UTC(2029, 0, 1), toMs: Date.UTC(2029, 0, 8) };
+
+function continuousPlan(setupStartMs: number, endMs: number) {
+  const snapshot = g1Snapshot();
+  const order = snapshot.productionOrders.find((each) => each.number === '1006');
+  if (!order) throw new Error('Missing order 1006');
+  const nowMs = Date.UTC(2026, 0, 1);
+  const week = Array.from({ length: 7 }, (_, index) => ({
+    isoWeekday: index + 1,
+    start: '00:00',
+    end: '00:00',
+    breaks: [],
+  }));
+  return {
+    ...snapshot,
+    nowMs,
+    fenceMs: nowMs,
+    plant: { ...snapshot.plant, timeZone: 'UTC', productionDayStart: '00:00' },
+    calendar: {
+      name: 'Continuous',
+      versions: [{ effectiveFrom: '2025-01-01', cycleAnchor: '2025-01-06', weeks: [week] }],
+    },
+    productionOrders: [
+      {
+        ...order,
+        deadlineMs: Date.UTC(2029, 0, 3),
+        jobOrders: order.jobOrders.map((row) => ({
+          ...row,
+          plannedSetupS: 0,
+          plannedRunS: (endMs - setupStartMs) / 1000,
+          placement: { setupStartMs, runStartMs: setupStartMs, endMs, segments: [] },
+        })),
+      },
+    ],
+  };
+}
+
+it('GT5 counts the last day of a long run without charging unloaded years as closed time', () => {
+  const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2029, 0, 2));
+  const { workload } = analyzeGantt(base, januaryWeek);
+  expect(workload.find((cell) => cell.equipment === 'MILL1')).toMatchObject({
+    label: '2029-01-01',
+    runS: 86_400,
+    overloadS: 0,
+  });
+});
+
+it.each([
+  { plannedRunS: 169_200, runS: 86_400 },
+  { plannedRunS: 86_400, runS: 3600 },
+  { plannedRunS: 82_800, runS: 0 },
+])('GT5 deducts earlier work from a $plannedRunS s run', ({ plannedRunS, runS }) => {
+  const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2029, 0, 2));
+  const calendar = {
+    ...base.calendar,
+    deviations: [
+      {
+        kind: 'nonWorking' as const,
+        startsLocal: '2026-01-02T00:00',
+        endsLocal: '2029-01-01T00:00',
+      },
+    ],
+  };
+  const productionOrders = base.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((row) => ({
+      ...row,
+      plannedSetupS: 3600,
+      plannedRunS,
+      placement: { ...row.placement, runStartMs: Date.UTC(2026, 0, 1, 1) },
+    })),
+  }));
+  const { workload } = analyzeGantt({ ...base, calendar, productionOrders }, januaryWeek);
+  expect(workload.find((cell) => cell.equipment === 'MILL1')).toMatchObject({
+    label: '2029-01-01',
+    setupS: 0,
+    runS,
+    overloadS: 0,
+  });
+});
+
+it('GT5 marks only the overlapping day unavailable when the history limit cuts a run short', () => {
+  const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2046, 0, 2));
+  const productionOrders = base.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((row) => ({ ...row, plannedRunS: 409_968_000 })),
+  }));
+  const { workload } = analyzeGantt(
+    { ...base, productionOrders },
+    { fromMs: Date.UTC(2046, 0, 1), toMs: Date.UTC(2046, 0, 3) },
+  );
+  const days = workload.filter((cell) => cell.equipment === 'MILL1');
+  expect(days[0]).toMatchObject({ label: '2046-01-01', historyUnavailable: true });
+  expect(days[1]).toMatchObject({ label: '2046-01-02', freeS: 86_400 });
+  expect(days[1]).not.toHaveProperty('historyUnavailable');
+});
+
+it('GT5 counts work after a long shutdown even when the job predates the history limit', () => {
+  const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2049, 0, 2));
+  const calendar = {
+    ...base.calendar,
+    deviations: [
+      {
+        kind: 'nonWorking' as const,
+        startsLocal: '2026-01-02T00:00',
+        endsLocal: '2046-01-01T00:00',
+      },
+      {
+        kind: 'nonWorking' as const,
+        startsLocal: '2046-01-02T00:00',
+        endsLocal: '2049-01-01T00:00',
+      },
+    ],
+  };
+  const productionOrders = base.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((row) => ({ ...row, plannedRunS: 172_800 })),
+  }));
+  const { workload } = analyzeGantt(
+    { ...base, calendar, productionOrders },
+    { fromMs: Date.UTC(2049, 0, 1), toMs: Date.UTC(2049, 0, 2) },
+  );
+  expect(workload.find((cell) => cell.equipment === 'MILL1')).toMatchObject({
+    runS: 0,
+    freeS: 86_400,
+  });
+});
+
+it('GT1 keeps elapsed slack but omits working float when the fence predates coverage', () => {
+  const base = continuousPlan(Date.UTC(2029, 0, 2), Date.UTC(2029, 0, 2, 1));
+  const { orders, jobOrders } = analyzeGantt(base, januaryWeek);
+  expect(orders['po-1006']?.slackElapsedS).toBe(82_800);
+  expect(jobOrders['jo-1006-10']?.float).toBeUndefined();
+  const covered = analyzeGantt({ ...base, fenceMs: januaryWeek.fromMs }, januaryWeek);
+  expect(covered.jobOrders['jo-1006-10']?.float).toMatchObject({
+    earliestStartMs: januaryWeek.fromMs,
+    waitWorkingS: 86_400,
+  });
+});
+
+it('ADR0089 keeps the viewed week without expanding back to old placements', () => {
+  const range = { fromMs: Date.UTC(2029, 0, 1), toMs: Date.UTC(2029, 0, 8) };
+  const windows = planContextOf(g1Snapshot(), range).availability.CNC1;
+  expect(windows?.[0]?.fromMs).toBeGreaterThan(Date.UTC(2027, 0, 1));
+  expect(windows?.some(({ fromMs }) => fromMs >= range.fromMs && fromMs < range.toMs)).toBe(true);
+});
+
 it('GT2 leaves the root unknown when an undated order blocks 1003 on CNC1', () => {
   const snapshot = g1Snapshot();
   const productionOrders = snapshot.productionOrders.map((order) => {

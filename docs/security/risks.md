@@ -1,4 +1,6 @@
-# Accepted security risks
+# Security risk register
+
+## Accepted security risks
 
 The security risks NorthMES has accepted for now, each with its reason, an owner, a date by which the owner reviews it, and the ADR or issue that carries it. The residual risks of the [threat model](threat-model.md) end up here, and the internal audit before each release (ADR 0076) reviews every row. A risk leaves the table when its fix is built; a review that keeps it moves its date.
 

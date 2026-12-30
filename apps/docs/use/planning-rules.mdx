@@ -57,6 +57,8 @@ If Save reports a machine overlap or an operation sequence conflict, check both 
 
 A saved job keeps its recorded duration. Moving it again uses the machine's current overrides, even if you only change the start time. Check the end time and any moves to later operations before saving.
 
+The Gantt limits how much calendar data it expands. If a placement or deadline falls outside that range, the chart can still show elapsed time to the deadline, but working-time float or a predecessor's release time may be unavailable. A missing value does not mean zero. When the calendar has no working time in the search range, the timeline shows elapsed time.
+
 On the board, click a job or focus it and press **Space** to see how its order's operations follow each other. If two machines share an operation, both jobs link to the next operation. A dashed segment shows the lead time from the job that determines when the next operation can start. Press **Enter** on a job to read the **Before** and **After** entries in **Details**, even when a machine group is collapsed or the lead time label has no room.
 
 In **Plant job orders**, rows marked **My draft** show your proposed **Machine**, **Start** and **End**. Filter by the proposed machine or sort by **Start** to find the job in its new position. Only you can see your draft placement. Other planners see their own draft placement for that job if they have one, or the saved placement otherwise. If the row says **STALE** or **LOCK_LOST**, review the move in **My draft** on the board.
@@ -133,7 +135,7 @@ Shared board links with `view=table` open **Job orders**. Keep `source=plant` in
 
 ## Maintain working hours
 
-Open **Settings**, **Calendars**, **Plant working hours**. Choose **New calendar**. The first calendar sets the plant time zone and production day start. Check both before saving because you cannot change them later.
+Open **Settings**, **Calendars**, **Plant working hours**. Choose **New calendar**. The calendar uses the time zone and production day start saved when the plant was created. For an older plant without a clock, enter both values before saving the first calendar. Check them carefully because you cannot change them later.
 
 Enter the date the pattern starts. Add a shift for each working day, with breaks inside the shift. A shift from 22:00 to 06:00 ends the next day. For rotating shifts, add weeks in sequence. The first week starts on the Monday containing the effective date. If you choose **Odd and even ISO weeks**, enter the odd week first. Confirm a start on any day other than Monday.
 

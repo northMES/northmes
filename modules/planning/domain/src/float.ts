@@ -223,6 +223,9 @@ export function earliestStartOf(
       if ((coverageFromMs ?? windows[0]?.fromMs ?? Infinity) > bound) return;
     } else bound = Math.max(bound, releaseBound);
   }
+  // A later order start or release can put the bound back inside the loaded calendar.
+  if (coverageFromMs !== undefined && bound < coverageFromMs) return;
+  if (context.coverageToMs !== undefined && bound >= context.coverageToMs) return;
   return nextWorkingInstant(windows, bound) ?? bound;
 }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { formatPlantDate, formatPlantDateTime, formatPlantTime } from '@northmes/contracts/format';
 import { useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
@@ -15,6 +16,7 @@ import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-g
 import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { hasErrorCode, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
+import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import {
@@ -204,7 +206,8 @@ function PlanningRulesForm({
   const [submits, setSubmits] = useState(0);
   const [status, setStatus] = useState('');
   const [reason, setReason] = useState('');
-  const plantName = snapshot?.plants?.find((each) => each.slug === plant)?.name ?? plant;
+  const plantName =
+    snapshot?.plants?.find((each) => each.slug === localPlantSlug(plant))?.name ?? plant;
   const values = formValues(drafts, company);
   const factorUsed = values.planningFactorSource === 'factor';
   const needsOwnFactor = Boolean(api && factorUsed && company.planningFactor === undefined);

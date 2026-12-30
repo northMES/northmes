@@ -16,6 +16,7 @@ if (false) {
     query CoreCompanies {
       coreCompanies {
         id
+        slug
         name
         plants {
           id

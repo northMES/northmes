@@ -8,7 +8,7 @@ import { ProductLogo } from '../ui/components/product-logo/index.ts';
 import { SkipLink } from '../ui/components/skip-link/index.ts';
 import { useScrollPaddingTop } from '../ui/lib/use-scroll-padding-top.ts';
 import type { ShellCompany } from './companies.graphql.ts';
-import { mainId, plantLinkHref } from './shell-pages.ts';
+import { mainId, plantKey, plantLinkHref } from './shell-pages.ts';
 import { ShellAccountMenu, type ShellUser } from './shell-user-menu.tsx';
 
 export interface ShellPlantFreePageProps {
@@ -105,12 +105,14 @@ export function ShellPlantList({ modules, companies }: ShellPlantListProps) {
                 <Factory className="size-3.5" />
               </span>
               <Link
-                to={plantLinkHref(modules, each.slug)}
+                to={plantLinkHref(modules, plantKey(company, each))}
                 className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
               >
                 {each.name}
               </Link>
-              <span className="font-mono text-sm text-muted-foreground">/{each.slug}</span>
+              <span className="font-mono text-sm text-muted-foreground">
+                /{plantKey(company, each)}
+              </span>
             </li>
           ))}
         </ul>
