@@ -155,17 +155,61 @@ describe('E07-S03 planner drafts', () => {
       if (!operationId) throw new Error('Missing released operation');
       return { first, second, orderId, operationId };
     }
-    return { ...place, ...(await release()), release };
+    return { ...place, ...(await release()), release, create };
   }
+  // Override the database clock only in this suite's disposable database.
+  const clock = (time?: '07:00' | '07:01') =>
+    queryAsCore(
+      db.ownerUrl,
+      `create or replace function core.clock_now() returns timestamptz language sql stable
+       as $$ select ${time ? `timestamptz '2030-01-07T${time}Z'` : 'now()'} $$`,
+    );
+
+  it('#1205 accepts the original pre-shift request after the adjusted start passes', async () => {
+    const { client, first } = await plan();
+    const request = { ...first, setupStartAt: '2030-01-07T05:30:00.000Z' };
+    const adjusted = { ...first, setupStartAt: '2030-01-07T06:00:00.000Z' };
+    expect(await client.send(replace, input(0, request))).toMatchObject({
+      data: { planningReplaceDraft: { version: 1, changes: [adjusted] } },
+    });
+    try {
+      await clock('07:00');
+      const resent = await client.send(replace, input(1, request));
+      expect(resent.errors).toBeUndefined();
+      expect(resent).toMatchObject({
+        data: { planningReplaceDraft: { version: 2, changes: [adjusted] } },
+      });
+    } finally {
+      await clock();
+    }
+  });
+
+  it('#1205 refuses a different elapsed start when the shift changes under a draft', async () => {
+    const { client, first, create } = await plan();
+    const move = { ...first, setupStartAt: '2030-01-07T06:00:00.000Z' };
+    expect(await client.send(replace, input(0, move))).toMatchObject({
+      data: { planningReplaceDraft: { version: 1, changes: [move] } },
+    });
+    await create('CreateCalendarVersion', {
+      effectiveFrom: '2030-01-07',
+      weeksJson: JSON.stringify([[{ isoWeekday: 1, start: '06:30', end: '16:00', breaks: [] }]]),
+    });
+    try {
+      await clock('07:00');
+      expect((await client.send(replace, input(1, move))).errors?.[0]?.extensions).toMatchObject({
+        errorCode: 'planning.job_order.past',
+        details: { jobOrderId: first.jobOrderId },
+      });
+      expect(await client.send(read)).toMatchObject({
+        data: { planningMyDraft: { version: 1, changes: [move] } },
+      });
+    } finally {
+      await clock();
+    }
+  });
+
   it('ADR0089 refuses new past moves but lets a start pass in the draft and be confirmed at Save', async () => {
     const { client, first, second } = await plan();
-    // Override the database clock only in this suite's disposable database.
-    const clock = (time?: '07:00' | '07:01') =>
-      queryAsCore(
-        db.ownerUrl,
-        `create or replace function core.clock_now() returns timestamptz language sql stable
-         as $$ select ${time ? `timestamptz '2030-01-07T${time}Z'` : 'now()'} $$`,
-      );
     try {
       await clock('07:00');
       const past = { ...first, setupStartAt: '2030-01-07T06:59:59.999Z' };
