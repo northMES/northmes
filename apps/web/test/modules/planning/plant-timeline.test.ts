@@ -963,6 +963,7 @@ it.each([
   [4, 'two oversized orders'],
   [4, 'clustered oversized orders'],
   [4, 'tools refused first'],
+  [4, 'pathless refusal'],
   [4, 'assignments refused first'],
   [4, 'uniformly dense'],
   [5, 1],
@@ -971,7 +972,7 @@ it.each([
   'loads and refreshes orders with %i jobs per order and tool density %s',
   async (count, density) => {
     const clustered = density === 'clustered oversized orders';
-    const toolsFirst = density === 'tools refused first';
+    const toolsFirst = density === 'tools refused first' || density === 'pathless refusal';
     const assignmentsFirst = density === 'assignments refused first';
     const two = density === 'two oversized orders' || clustered || toolsFirst || assignmentsFirst;
     const large = clustered ? ['37', '38'] : two ? ['0', '50'] : ['0'];
@@ -1032,6 +1033,8 @@ it.each([
           limits.push(bounds);
           const jobs = orderIds.reduce((sum, id) => sum + jobsAt(id), 0);
           const operations = orderIds.reduce((sum, id) => sum + operationsAt(id), 0);
+          if (density === 'pathless refusal' && variables.showTools && (variables.toolLimit ?? 0) < toolCount)
+            throw new PlanningRefusal('planning.board.range_too_large');
           if (toolsFirst && variables.showTools && (variables.toolLimit ?? 0) < toolCount)
             throw new CombinedGraphQLErrors({
               errors: [
