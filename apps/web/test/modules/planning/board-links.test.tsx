@@ -31,6 +31,24 @@ function draw(from: string, to: string, widthPx: number, snapshot = g1Snapshot()
   ).container;
 }
 
+it('E08-S05 keeps the selected predecessor link when another order shares its cluster', () => {
+  const snapshot = g1Snapshot();
+  // At one pixel per minute the visible tail of 1001.10 and all of 1003.10 share one target.
+  const board = draw('2026-11-04T06:50Z', '2026-11-04T10:50Z', 240, {
+    ...snapshot,
+    productionOrders: snapshot.productionOrders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((job) =>
+        job.id === 'jo-1003-10' && job.placement
+          ? { ...job, placement: { ...job.placement, endMs: Date.parse('2026-11-04T07:10Z') } }
+          : job,
+      ),
+    })),
+  });
+  const links = Array.from(board.querySelectorAll('[data-link]'), (g) => g.getAttribute('data-link'));
+  expect(links).toEqual(['jo-1001-10-jo-1001-20']);
+});
+
 it('E08-S05 keeps the lead across the buffer with both blocks culled and drops it outside', () => {
   // 1001.10 ends at 07:00 UTC, 1001.20 starts at 08:00 UTC.
   const crossing = draw('2026-11-04T07:15Z', '2026-11-04T07:45Z', 120);
