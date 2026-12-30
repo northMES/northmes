@@ -137,7 +137,27 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
   return cell;
 }
 
+const spoken = () => document.getElementById(politeRegionId)?.textContent;
+
 describe('ReleaseOrdersScreen', () => {
+  it('#1190 announces the same count again when another search completes', async () => {
+    const user = userEvent.setup();
+    renderBoard(
+      [
+        pageQuery(connection([]), { search: 'missing' }),
+        pageQuery(connection([]), { search: 'missing2' }),
+      ],
+      '?q=missing',
+    );
+    const message = '0 matching production orders. Page 1.';
+    await screen.findByRole('heading', { name: 'No matching production orders' });
+    await waitFor(() => expect(spoken()).toBe(message));
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    await user.type(screen.getByLabelText('Search by order number'), '2');
+    await waitFor(() => expect(spoken()).toBe(''));
+    await waitFor(() => expect(spoken()).toBe(message));
+  });
+
   it('recovers a valid cursor paired with a page beyond the matching orders', async () => {
     const router = renderBoard(
       [
@@ -199,6 +219,7 @@ describe('ReleaseOrdersScreen', () => {
     expect(screen.getByDisplayValue('1001')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
     await rowOf('1001-26');
+    await waitFor(() => expect(spoken()).toBe('51 matching production orders. Page 2.'));
     expect(router.state.location.search).toEqual({ q: '1001', page: 2, before: 'start51' });
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     await rowOf('1001-51');
@@ -549,7 +570,6 @@ describe('ReleaseOrdersScreen', () => {
       expect(priority.getAttribute('aria-describedby')?.split(' ')).toContain(inline.id);
       expect(inline.closest('[role="alert"], [aria-live]')).toBeNull();
       if (invalid === '0') {
-        const spoken = () => document.getElementById(politeRegionId)?.textContent;
         await waitFor(() => expect(spoken()).toBe(message));
         await user.click(screen.getByRole('button', { name: 'Create order' }));
         await waitFor(() => expect(spoken()).toBe(''));

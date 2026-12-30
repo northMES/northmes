@@ -6,11 +6,12 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { EyeOff } from 'lucide-react';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { StatusBadge, type StatusTone } from '../../../../ui/components/status-badge/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
@@ -228,6 +229,13 @@ export function ReleaseOrdersScreen() {
         : 'The production orders of this plant show here once they exist.',
     };
   }
+  const result =
+    !loading && !stalePage && state.status !== 'error' && orders
+      ? `${orders.totalCount} matching production orders. Page ${page}.`
+      : undefined;
+  useEffect(() => {
+    if (result) announce(result);
+  }, [result]);
   return (
     <PageFrame
       title="Release orders"
@@ -241,12 +249,6 @@ export function ReleaseOrdersScreen() {
             value={q ?? ''}
             onSearch={firstPage}
           />
-          <span role="status" className="sr-only">
-            {!loading &&
-              !stalePage &&
-              orders &&
-              `${orders.totalCount} matching production orders. Page ${page}.`}
-          </span>
         </div>
       }
       actions={
