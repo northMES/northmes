@@ -287,11 +287,13 @@ export function masterDataService<
     }
   }
 
-  /** The one row with this id, after a command changed it. */
-  function selectOne(tx: Transaction<unknown>, id: string): Promise<Row> {
-    return select(tx as Transaction<RegisterDb>)
+  /** Existing rows keep the scope the bus checked under lock. */
+  async function afterUpdate(context: HandlerContext<MasterDataRow>, id: string): Promise<Row> {
+    const row = await select(context.tx as Transaction<RegisterDb>)
       .where('id', '=', id)
-      .executeTakeFirstOrThrow() as Promise<Row>;
+      .executeTakeFirstOrThrow();
+    await publishChange(context, row, context.target.scope_id);
+    return row as Row;
   }
 
   /** The company a create writes in and the node it writes at (ADR 0007), or undefined. */
@@ -410,7 +412,7 @@ export function masterDataService<
         })
         .where('id', '=', input.id)
         .execute();
-      return selectOne(context.tx, input.id);
+      return afterUpdate(context, input.id);
     },
   });
 
@@ -423,7 +425,7 @@ export function masterDataService<
         .set({ archived_at: sql<Date>`now()` })
         .where('id', '=', id)
         .execute();
-      return selectOne(context.tx, id);
+      return afterUpdate(context, id);
     },
   });
 
@@ -442,7 +444,7 @@ export function masterDataService<
         .set({ archived_at: null })
         .where('id', '=', id)
         .execute();
-      return selectOne(context.tx, id);
+      return afterUpdate(context, id);
     },
   });
 
