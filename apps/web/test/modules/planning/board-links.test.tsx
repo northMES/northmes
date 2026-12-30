@@ -52,8 +52,19 @@ it('E08-S05 keeps the selected predecessor link when another order shares its cl
   expect(board.querySelector('[data-lead]')?.getAttribute('d')).toBe('M24 20 L70 20');
 });
 
-it('E08-S05 starts an end-of-job release at the widened edge of a narrow predecessor', () => {
-  const snapshot = g1Snapshot();
+it.each([
+  [3600, 'M74 20 L120 20'],
+  [300, 'M74 20 L79 20'],
+])('E08-S05 shows %i seconds of lead from the widened predecessor edge', (leadTimeS, path) => {
+  const snapshot = g1Snapshot({
+    ...g1,
+    productionOrders: g1.productionOrders.map((order) => ({
+      ...order,
+      operations: order.operations.map((op) =>
+        op.displayNumber === '1001.20' ? { ...op, leadTimeS } : op,
+      ),
+    })),
+  });
   const board = draw('2026-11-04T06:00Z', '2026-11-04T10:00Z', 240, {
     ...snapshot,
     productionOrders: snapshot.productionOrders
@@ -70,8 +81,8 @@ it('E08-S05 starts an end-of-job release at the widened edge of a narrow predece
         }),
       })),
   });
-  // The ten-minute job starts at x=50. Its 24 px target ends at 74, and lead ends at 08:00.
-  expect(board.querySelector('[data-lead]')?.getAttribute('d')).toBe('M74 20 L120 20');
+  // The 24 px target ends at 74. It covers the five-minute lead but not the one-hour lead.
+  expect(board.querySelector('[data-lead]')?.getAttribute('d')).toBe(path);
 });
 
 it('E08-S05 keeps the lead across the buffer with both blocks culled and drops it outside', () => {

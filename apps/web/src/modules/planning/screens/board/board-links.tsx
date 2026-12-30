@@ -160,7 +160,12 @@ export function BoardLinks({
     // A send-ahead point inside the job keeps its time even when the target is wider.
     const x1 =
       release && release.pointMs !== from.placement?.endMs ? scale.x(release.pointMs) : before.end;
-    const x2 = release ? scale.x(release.atMs) : x1;
+    const releaseX = release ? scale.x(release.atMs) : x1;
+    // When the minimum target covers the whole lead, draw its span from the target edge.
+    const x2 =
+      release && release.atMs > release.pointMs && releaseX <= x1
+        ? x1 + Math.max(1, releaseX - scale.x(release.pointMs))
+        : releaseX;
     const x3 = after.start;
     const y1 = source.centerRem * rem;
     const y2 = target.centerRem * rem;
