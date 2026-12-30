@@ -61,7 +61,12 @@ describe('the credential guard of the public API', () => {
     method: 'GET' | 'POST',
     path: string,
     body?: unknown,
-  ): Promise<{ status: number; contentType: string; body: Record<string, unknown> }> {
+  ): Promise<{
+    status: number;
+    contentType: string;
+    body: Record<string, unknown>;
+    correlationId: string | null;
+  }> {
     const response = await fetch(`${url}/api/v1/core/${path}`, {
       method,
       headers: { ...headers, ...(body ? { 'content-type': 'application/json' } : {}) },
@@ -69,6 +74,7 @@ describe('the credential guard of the public API', () => {
     });
     return {
       status: response.status,
+      correlationId: response.headers.get('x-northmes-correlation-id'),
       contentType: response.headers.get('content-type') ?? '',
       body: (await response.json()) as Record<string, unknown>,
     };
@@ -97,6 +103,15 @@ describe('the credential guard of the public API', () => {
     ]);
     expect(read).toMatchObject({ status: 200, body: { id, code: articleCode } });
     expect(created).toMatchObject({ status: 201, body: { name: 'Nut', plants: [] } });
+    expect(created.correlationId).toBeTruthy();
+    expect(
+      await queryAsCore(
+        db.ownerUrl,
+        `select context->>'correlation_id' as request_id from core.event
+        where entity_id=$1 and event='core.article.created'`,
+        [created.body.id],
+      ),
+    ).toEqual([{ request_id: created.correlationId }]);
   });
 
   it('ADR0073-W4 a token without the permission gets 403 core.forbidden as a problem', async () => {
