@@ -91,6 +91,34 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('#97 skips a polled revision already applied by Save but still reloads on expiry and reconnect', async () => {
+  vi.useFakeTimers();
+  const apply = vi.fn();
+  const saved = { cursor: 'saved', changedJobOrderIds: ['a'] };
+  const board = boardRefresh('frame', async () => saved, apply);
+  const expires = new Map([['a', Date.now() + 1500]]);
+  const read = vi.fn().mockResolvedValueOnce(saved).mockResolvedValueOnce(saved)
+    .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: [] })
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValue({ cursor: 'saved', changedJobOrderIds: [] });
+  const stop = watchBoard(read, () => ({
+    loaded: new Set(['a']), expires,
+    hasApplied: board.hasApplied,
+    refresh(ids, cursor) {
+      board.publish(ids, cursor);
+      void board.refresh();
+    },
+  }), 'frame');
+  await board.refresh();
+  await vi.advanceTimersByTimeAsync(1300);
+  expect(apply.mock.calls).toEqual([[['a']]]);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(apply.mock.calls).toEqual([[['a']], [['a']]]);
+  await vi.advanceTimersByTimeAsync(2000);
+  stop();
+  expect(apply.mock.calls).toEqual([[['a']], [['a']], [null]]);
+});
+
 it('pauses edits on a failed cursor read and refreshes once on recovery even without new events', async () => {
   vi.useFakeTimers();
   const refresh = vi.fn();
