@@ -145,6 +145,32 @@ describe('E07-S03 planner drafts', () => {
     }
     return { ...place, ...(await release()), release };
   }
+  it('#93 only shows a current plant holder to planners with lock access', async () => {
+    const { client, viewer, first, orderId, plant, slug } = await plan();
+    const user = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read', 'planning.jobOrder:lock'] },
+    ]);
+    const holder = gqlClient(await app.app.getUrl(), {
+      headers: { authorization: user.authorization, 'x-northmes-plant': slug },
+    });
+    expect((await holder.send(replace, input(0, first))).errors).toBeUndefined();
+    const jobs = `query($id:ID!){planningJobOrders(productionOrderId:$id,first:2){edges{node{softLock{holderName takenAt}}}}}`;
+    const check = async (reader: typeof client, holderName: string | null) => {
+      const edge = { node: { softLock: { holderName, takenAt: expect.any(String) } } };
+      expect(await reader.send(jobs, { id: orderId })).toMatchObject({
+        data: { planningJobOrders: { edges: [edge, edge] } },
+      });
+    };
+    await check(viewer, null);
+    await check(client, user.username);
+    const outsider = await signIn(app.app, db.ownerUrl, []);
+    await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'Unassigned holder' },
+      (tx) => tx.query('update planning.soft_lock set holder_user_id=$1 where production_order_id=$2', [outsider.userId, orderId]),
+    );
+    await check(client, null);
+  });
+
   it('refuses a transfer that waited for the plant revision past expiry', async () => {
     const { client, planner, first, orderId, plant } = await plan();
     const other = await planner();
