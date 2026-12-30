@@ -19,6 +19,7 @@ import { blockDensity, blockLines } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { orderNumbersText } from '../../gantt-draft.ts';
 import { useMoveOf } from '../../move-store.ts';
+import { reservationText } from '../../reservation-text.ts';
 import { useGanttView } from '../gantt/gantt-context.ts';
 import { pointerStart } from '../gantt/gantt-move.ts';
 import { type JobOrderRow, quantityText } from '../gantt/gantt-rows.ts';
@@ -265,6 +266,9 @@ export function BoardBlock({
     quantityText(jobOrder.quantity),
     machine,
     formatSpan(placement.setupStartMs, placement.endMs, timeZone),
+    ...(jobOrder.reservedByMe && jobOrder.takenAt
+      ? [`Soft lock: ${reservationText(jobOrder, timeZone)}`]
+      : []),
     ...states.map((state) => state.text),
     ...lines.extraNames,
   ].join(', ');
