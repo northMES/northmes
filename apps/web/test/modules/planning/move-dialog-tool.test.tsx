@@ -90,7 +90,9 @@ it.each(['machine', 'start'] as const)(
     changePlacement(field);
     await user.click(screen.getByRole('button', { name: 'Move' }));
     expect(onMove).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert').textContent).toContain('Reopen Move');
+    const notice = screen.getByText(/Reopen Move/, { selector: 'p' });
+    expect(notice.closest('[role="alert"],[aria-live]')).toBeNull();
+    await screen.findByText(/Reopen Move/, { selector: '#announcer-assertive' });
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Tool' }).value).toBe('die');
   },
 );
