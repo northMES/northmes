@@ -286,7 +286,7 @@ function MaterialForm({
         <Button type="button" variant="outline" disabled={busy} onClick={close}>
           Cancel
         </Button>
-        <Button type="submit" disabled={busy || loading || !!error}>
+        <Button type="submit" loading={busy} disabled={loading || !!error}>
           {retire ? 'Retire material' : 'Save material'}
         </Button>
       </DialogFooter>

@@ -23,6 +23,7 @@ function open(
   permissions: string[] = ['planning.productionOrder:read'],
   writes?: unknown[],
   paged = false,
+  saveMaterial?: () => Promise<Response>,
 ) {
   const api = fakeApi({
     CoreCompanies: companies,
@@ -100,6 +101,7 @@ function open(
       }
       if (operationName === 'ChangeOrderMaterial') {
         writes?.push(variables.input);
+        if (saveMaterial) return saveMaterial();
         return Response.json({ data: { planningChangeOrderMaterial: { id: 'step', version: 3 } } });
       }
       if (operationName === 'OrderMaterialLines') {
@@ -301,6 +303,41 @@ it('shows total material to readers and only allows changes before work starts',
   await screen.findByRole('button', { name: 'Add material to LIVE.10' });
   expect(screen.queryByRole('button', { name: 'Add material to LIVE.20' })).toBeNull();
 });
+async function editMaterial(saveMaterial?: () => Promise<Response>) {
+  const user = userEvent.setup();
+  open(
+    href,
+    undefined,
+    null,
+    [
+      'planning.productionOrder:read',
+      'planning.productionOrder:update',
+      'core.article:read',
+      'core.warehouse:read',
+    ],
+    [],
+    false,
+    saveMaterial,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Edit PAPER on LIVE.10' }));
+  await screen.findAllByRole('option', { name: 'BOX, Box' });
+  return {
+    user,
+    save: screen.getByRole('button', { name: 'Save material' }),
+    quantity: screen.getByLabelText('Total quantity'),
+  };
+}
+
+it('#1196 shows a busy Save material until the request settles', async () => {
+  const request = Promise.withResolvers<Response>();
+  const { user, save } = await editMaterial(() => request.promise);
+  await user.click(save);
+  expect(save.getAttribute('aria-busy')).toBe('true');
+  request.resolve(new Response('Unavailable', { status: 500 }));
+  await screen.findByText(/Could not confirm the change/);
+  expect(save.hasAttribute('aria-busy')).toBe(false);
+});
+
 it('#1196 pages the lines of one operation without changing operations', async () => {
   const user = userEvent.setup();
   open(
