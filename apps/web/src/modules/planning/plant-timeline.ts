@@ -467,18 +467,24 @@ export function plantTimeline(
         permissions.includes('core.routing:read') && permissions.includes('core.equipment:read');
       // Leave room for a reconnect and a job list in the same rate window.
       let initial = Math.max(100, orderIds.length * jobsPerOrder);
-      async function readBatch(ids: string[], retry = false): Promise<void> {
+      async function readBatch(
+        ids: string[],
+        mode: 'estimate' | 'wide' | 'split' = 'estimate',
+      ): Promise<void> {
         if (revision !== generation) throw new Error('Superseded order page.');
         // The reader pays for the requested bound even if many orders share
-        // a routing. Use the first batch to size later assignment reads.
-        const showAssignments = !retry && allowed;
-        const assignmentLimit = showAssignments
-          ? Math.min(initial * 3, (assignmentsPerOrder ?? Infinity) * ids.length)
-          : 1;
+        // a routing. Widen only this request if either list overflows.
+        const split = mode === 'split';
+        const showAssignments = !split && allowed;
+        const estimate =
+          mode === 'estimate' && assignmentsPerOrder !== undefined
+            ? assignmentsPerOrder * ids.length
+            : initial * 3;
+        const assignmentLimit = showAssignments ? Math.min(initial * 3, estimate) : 1;
         try {
           // The largest job and assignment selections exceed the cost limit together.
           let overrides: readonly Assignment[] | undefined;
-          if (retry && allowed) {
+          if (split && allowed) {
             const result = await client.query({
               query: TimelineAssignments,
               context: { queryDeduplication: false },
@@ -494,7 +500,7 @@ export function plantTimeline(
             context: { queryDeduplication: false },
             variables: {
               orderIds: ids,
-              jobLimit: retry ? 2000 : initial,
+              jobLimit: split ? 2000 : initial,
               assignmentLimit,
               showAssignments,
             },
@@ -502,13 +508,11 @@ export function plantTimeline(
           });
           if (!batch.data) throw new Error('Missing order jobs.');
           if (revision !== generation) throw new Error('Superseded order page.');
-          if (showAssignments && batch.data.planningGanttAssignments)
-            assignmentsPerOrder ??= Math.max(
-              1,
-              Math.ceil(batch.data.planningGanttAssignments.length / ids.length),
-            );
+          const rates = overrides ?? batch.data.planningGanttAssignments;
+          if (rates && (assignmentsPerOrder === undefined || mode !== 'estimate'))
+            assignmentsPerOrder = Math.max(1, Math.ceil(rates.length / ids.length));
           const assignments = Map.groupBy(
-            overrides ?? batch.data.planningGanttAssignments ?? [],
+            rates ?? [],
             (assignment) => assignment.routingOperationId,
           );
           for (const job of batch.data.planningGanttJobs) {
@@ -520,21 +524,19 @@ export function plantTimeline(
           if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
           if (revision !== generation) throw new Error('Superseded order page.');
           // Either list may have overflowed. Restore the full bound before splitting.
-          const underestimated = showAssignments && assignmentLimit < initial * 3;
-          if (underestimated) assignmentsPerOrder = Infinity;
-          if (!retry && initial < ids.length * 5) {
+          if (!split && initial < ids.length * 5) {
             jobsPerOrder = 5;
             initial = ids.length * jobsPerOrder;
-            return readBatch(ids);
+            return readBatch(ids, 'wide');
           }
-          if (underestimated) return readBatch(ids);
+          if (showAssignments && assignmentLimit < initial * 3) return readBatch(ids, 'wide');
           if (ids.length === 1) {
-            if (retry) throw error;
-            return readBatch(ids, true);
+            if (split) throw error;
+            return readBatch(ids, 'split');
           }
           const middle = Math.ceil(ids.length / 2);
-          await readBatch(ids.slice(0, middle), true);
-          await readBatch(ids.slice(middle), true);
+          await readBatch(ids.slice(0, middle), 'split');
+          await readBatch(ids.slice(middle), 'split');
         }
       }
       await readBatch(orderIds);
