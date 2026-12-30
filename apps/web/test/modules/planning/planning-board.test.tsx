@@ -478,7 +478,7 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     });
     renderGanttRoute({ zoom: 'day', from: '2026-11-03' }, sourceOf(snapshot), 'board');
     const block = within(await findBoard()).getByRole('gridcell', {
-      name: /^1001\.10 Bracket L, 999999999999\.999999 pcs,/,
+      name: /^1001\.10 Bracket L\s*, 999999999999\.999999 pcs,/,
     });
     block.focus();
     expect(
