@@ -52,7 +52,7 @@ interface Stack {
 }
 
 interface WorkerOptions {
-  readonly volumeOrders: boolean | 'quiet-week';
+  readonly volumeOrders: boolean | 'quiet-week' | 'workload';
   /**
    * The example plugins under examples/ that the worker's server loads, by id, such as
    * example-sidebar-page. The worker builds each with pnpm plugin:build and lists it in a
@@ -168,8 +168,14 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
       await asSuperuser(env, `create database ${database} template ${template}`);
       await asSuperuser(env, `grant create on database ${database} to nm_owner`);
       if (volumeOrders) {
-        const { volumeSql, quietWeekSql } = await import('./planning/volume.ts');
-        await asSuperuser(env, volumeOrders === 'quiet-week' ? quietWeekSql : volumeSql, database);
+        const { volumeSql, quietWeekSql, workloadSql } = await import('./planning/volume.ts');
+        const sql =
+          volumeOrders === 'workload'
+            ? workloadSql
+            : volumeOrders === 'quiet-week'
+              ? quietWeekSql
+              : volumeSql;
+        await asSuperuser(env, sql, database);
       }
 
       const databaseUrl = new URL(env.DATABASE_URL ?? '');

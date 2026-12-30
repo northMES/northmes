@@ -30,6 +30,9 @@ export {
   calendarForPlanning,
   deadlineClock,
   productionDayOf,
+  workloadCalendars,
+  workloadClock,
+  workloadDeviations,
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
 export {

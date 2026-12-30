@@ -11,6 +11,7 @@ import {
 } from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { correlationId } from '../../fixtures/graphql/correlation-id.ts';
 
 function packed(ids: string[]) {
   return Buffer.from(ids.join('').replaceAll('-', ''), 'hex').toString('base64');
@@ -388,6 +389,7 @@ describe('E07-S09 committed order facts', () => {
       expect(result.errors?.[0]?.extensions).toEqual({
         code: 'BAD_USER_INPUT',
         errorCode: 'planning.job_order_limit',
+        correlationId,
       });
       expect(JSON.stringify(result)).not.toMatch(
         /planning\.production_order|orderTimings|stacktrace/i,

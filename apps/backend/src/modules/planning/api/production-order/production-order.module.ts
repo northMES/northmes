@@ -10,6 +10,7 @@ import { LinkChildProductionOrder } from './mutations/link-child-production-orde
 import { ReleaseProductionOrder } from './mutations/release-production-order.mutation.ts';
 import { SetProductionOrderDeadline } from './mutations/set-production-order-deadline.mutation.ts';
 import { orderLinkList } from './queries/order-link.list.ts';
+import { productionOrderList } from './queries/production-order.list.ts';
 import { ProductionOrderQueryResolver } from './queries/production-order.query.resolver.ts';
 
 /**
@@ -20,6 +21,7 @@ import { ProductionOrderQueryResolver } from './queries/production-order.query.r
   imports: [ProductionOrderServiceModule, ArticleServiceModule],
   providers: [
     ProductionOrderQueryResolver,
+    productionOrderList.ConnectionResolver,
     orderLinkList.ConnectionResolver,
     ProductionOrderFieldResolver,
     OrderLateFactsFieldResolver,

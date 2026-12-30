@@ -16,6 +16,7 @@ import {
   useTestDatabase,
 } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { correlationId } from '../../fixtures/graphql/correlation-id.ts';
 
 const fields = 'id key name origin permissions version';
 
@@ -289,6 +290,7 @@ describe('coreCreateRole, coreUpdateRole and coreDeleteRole', () => {
       {
         code: 'FORBIDDEN',
         errorCode: 'core.role_not_held',
+        correlationId,
         details: { scopeId: plantB, missingPermissions: ['planning.productionOrder:release'] },
       },
     ]);

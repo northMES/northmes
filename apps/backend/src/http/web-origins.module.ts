@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ServerEnv } from '@northmes/sdk/config';
+import { currentCorrelationId } from '../correlation.ts';
 
 /** The injection token of the web app's origins, webOrigins in northmes.config.json. */
 export const WEB_ORIGINS = 'northmes.webOrigins';
@@ -32,10 +33,10 @@ export type NodeMiddleware = (
 
 /**
  * The headers a web origin may read from an answer: the bearer plugin's session token, the jwt
- * plugin's JWT (ADR 0010), and the seconds a rate-limited request waits. The web sends its
+ * plugin's JWT (ADR 0010), the retry delay and the request's correlation id. The web sends its
  * requests without cookies, so the rule never allows credentials.
  */
-const exposedHeaders = 'set-auth-token, set-auth-jwt, x-retry-after';
+const exposedHeaders = 'set-auth-token, set-auth-jwt, x-retry-after, x-northmes-correlation-id';
 
 /** The headers a web origin may send. */
 const allowedHeaders = 'authorization, content-type, x-northmes-plant';
@@ -56,7 +57,7 @@ function refuse(
   errorCode: 'core.origin_forbidden' | 'core.origin_required',
   message: string,
 ): void {
-  const correlationId = randomUUID();
+  const correlationId = currentCorrelationId() ?? randomUUID();
   // Express gives a middleware the URL below the path it is mounted on; originalUrl is the whole.
   const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
   logger.warn(

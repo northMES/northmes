@@ -96,6 +96,12 @@ const plantSortIds = [
 export const plantJobStatuses = ['planned', 'active', 'paused', 'finished', 'cancelled'] as const;
 export const plantJobFilterLimit = 2000;
 const plantFilters = z.object({
+  tab: z.literal('workload').optional().catch(undefined),
+  week: z.iso
+    .date()
+    .refine((date) => date >= '0002-01-01' && date < '9999-01-01')
+    .optional()
+    .catch(undefined),
   q: searchText,
   late: lateOnlyKey,
   equipment: commaList(z.union([z.uuid(), z.literal('none')])),

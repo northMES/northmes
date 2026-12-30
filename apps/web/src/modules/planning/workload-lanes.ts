@@ -3,24 +3,20 @@
 // The buckets of the workload lanes (plan 18, The workload lane): the bucket kind the zoom level
 // sets, the workload of the plan with the draft in those buckets, and the workload while a move
 // is previewed, recomputed for the machines the move and its cascade touch.
-import { formatPlantTime } from '@northmes/contracts/format';
 import {
   type Bucket,
   isoWeekBuckets,
   monthBuckets,
   type PlanContext,
-  productionDayBuckets,
-  shiftBucketsByEquipment,
-  subtractWindows,
+  shiftWorkload,
   type WorkloadBucket,
-  workBetween,
   workload,
 } from '@northmes/planning-domain';
 import { planContextOf } from './gantt-analysis.ts';
 import type { GanttSnapshot, ZoomLevel } from './gantt-data.ts';
 import type { MovePreview } from './screens/gantt/gantt-move.ts';
 import { workingCalendarOf } from './timeline/availability-shading.ts';
-import { type BucketKind, plantDateOf, type TimeRange, zoomLevels } from './timeline/time-scale.ts';
+import { type BucketKind, type TimeRange, zoomLevels } from './timeline/time-scale.ts';
 
 const day = 86_400_000;
 
@@ -65,39 +61,6 @@ function bucketsOf(kind: 'isoWeek' | 'month', snapshot: GanttSnapshot, range: Ti
   return all.filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs);
 }
 
-/** A calendar change can leave a committed job wholly outside every shift. Workload
- * charges its overload at setup start. Keep the closed gap containing that instant,
- * bounded by production days so scrolling cannot change its span. */
-function closedGaps(
-  context: PlanContext,
-  shifts: readonly Bucket[],
-  range: TimeRange,
-  { timeZone, productionDayStart }: GanttSnapshot['plant'],
-) {
-  const starts: number[] = [];
-  for (const order of context.orders) {
-    for (const row of order.jobOrders) {
-      if (!row.placement || !row.equipment) continue;
-      const windows = context.availability[row.equipment];
-      if (!windows) continue;
-      const { setupStartMs, endMs } = row.placement;
-      if (setupStartMs < range.fromMs || setupStartMs >= range.toMs) continue;
-      if (workBetween(windows, setupStartMs, endMs) === 0) starts.push(setupStartMs);
-    }
-  }
-  if (!starts.length) return [];
-  const dates = productionDayBuckets({ timeZone, productionDayStart, ...range });
-  return dates.flatMap((date) =>
-    subtractWindows([date], shifts)
-      .filter(({ fromMs, toMs }) => starts.some((start) => start >= fromMs && start < toMs))
-      .map(({ fromMs, toMs }) => ({
-        fromMs,
-        toMs,
-        label: `${plantDateOf(fromMs, timeZone)} ${formatPlantTime(fromMs, timeZone)} to ${formatPlantTime(toMs, timeZone)} closed`,
-      })),
-  );
-}
-
 export type { BucketKind };
 
 /**
@@ -130,20 +93,9 @@ export function workloadOf(
     const representative = machines[0]?.[0];
     const { timeZone } = snapshot.plant;
     const calendar = workingCalendarOf(snapshot.calendar, timeZone, representative);
-    // A shift or local day of overtime can exceed 24 hours when the clocks go back.
-    const expanded = { fromMs: range.fromMs - 2 * day, toMs: range.toMs + 2 * day };
-    const shiftsFor = shiftBucketsByEquipment(calendar, expanded.fromMs, expanded.toMs);
-    const groups = Map.groupBy(machines, ([code]) => shiftsFor(code));
-    return [...groups].flatMap(([shifts, entries]) => {
-      const group = { ...context, availability: Object.fromEntries(entries) };
-      const gaps = closedGaps(group, shifts, expanded, snapshot.plant);
-      const buckets = [...shifts, ...gaps]
-        .filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs)
-        .sort((a, b) => a.fromMs - b.fromMs);
-      const cells = workload(group, buckets);
-      if (!gaps.length) return cells;
-      const closed = new Set(gaps.map((gap) => gap.fromMs));
-      return cells.filter((cell) => !closed.has(cell.fromMs) || cell.overloadS > 0);
+    const group = { ...context, availability: Object.fromEntries(machines) };
+    return shiftWorkload(group, calendar, snapshot.plant.productionDayStart, range, {
+      wholeShifts: true,
     });
   });
 }

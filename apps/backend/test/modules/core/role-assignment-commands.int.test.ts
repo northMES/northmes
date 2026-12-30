@@ -17,6 +17,7 @@ import {
   withClient,
 } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { correlationId } from '../../fixtures/graphql/correlation-id.ts';
 
 const assignmentFields = 'id scope { kind name } user { id username } role { name }';
 
@@ -288,7 +289,7 @@ describe('coreAssignRole and coreRemoveRoleAssignment', () => {
       user: { id: sara.userId },
     });
     expect(after.errors?.map(({ extensions }) => extensions)).toEqual([
-      { code: 'FORBIDDEN', errorCode: 'core.plant_forbidden' },
+      { code: 'FORBIDDEN', errorCode: 'core.plant_forbidden', correlationId },
     ]);
     expect(again.errors?.map(({ extensions }) => extensions?.code)).toEqual(['NOT_FOUND']);
   });

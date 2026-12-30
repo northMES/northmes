@@ -3397,6 +3397,31 @@ type ProductionOrder {
   version: Int!
 }
 
+"""
+One page of the ProductionOrder list, with keyset paging over opaque cursors.
+"""
+type ProductionOrderConnection {
+  """The items of the page in the list's order."""
+  edges: [ProductionOrderEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One ProductionOrder of a page, with its cursor."""
+type ProductionOrderEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The ProductionOrder."""
+  node: ProductionOrder!
+}
+
 """Operation quantities and target copied at release, shared by its jobs."""
 type ProductionOrderOperation {
   """Cycles per piece as decimal text."""
@@ -3431,6 +3456,21 @@ type ProductionOrderOperation {
 
   """Operation version for planningSetOperationLocked."""
   version: Int!
+}
+
+"""One entry of the ProductionOrder list's orderBy."""
+input ProductionOrderOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: ProductionOrderSortField!
+}
+
+"""The fields the ProductionOrder list sorts by."""
+enum ProductionOrderSortField {
+  """Sorts by number."""
+  NUMBER
 }
 
 """
@@ -4406,6 +4446,39 @@ type Query {
   ): ProductionOrder
 
   """
+  Production orders at this plant, searchable by number. Needs planning.productionOrder:read.
+  """
+  planningProductionOrderList(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [ProductionOrderOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): ProductionOrderConnection!
+
+  """
   The production orders at the request's plant, by number. Needs planning.productionOrder:read.
   """
   planningProductionOrders: [ProductionOrder!]!
@@ -4448,6 +4521,31 @@ type Query {
     """
     search: String
   ): JobOrderConnection!
+
+  """
+  Saved workload at the request plant, up to 5,000 rows. Needs planning.productionOrder:read, core.calendar:read and core.equipment:read.
+  """
+  planningWorkload(
+    """shift, productionDay, isoWeek or month."""
+    bucket: String!
+
+    """Omit for all machines."""
+    equipmentIds: [ID!]
+
+    """Inclusive start instant."""
+    from: DateTime!
+
+    """Must match the request plant."""
+    plantId: ID
+
+    """Exclusive end instant."""
+    to: DateTime!
+  ): [WorkloadBucket!]!
+
+  """
+  Clock of the request plant, null without a default calendar. Needs planning.productionOrder:read, core.calendar:read and core.equipment:read.
+  """
+  planningWorkloadClock: WorkloadClock
 }
 
 """A named set of permissions of a company, which users hold at a scope."""
@@ -5006,4 +5104,52 @@ type ViewerPlant {
 
   """The plant's scope id."""
   plantId: ID!
+}
+
+"""Saved workload of one machine in a half-open interval."""
+type WorkloadBucket {
+  """Working seconds."""
+  availableS: Float!
+
+  """Machine code."""
+  equipment: String!
+
+  """Machine ID."""
+  equipmentId: ID!
+
+  """Unused working seconds."""
+  freeS: Float!
+
+  """Inclusive start."""
+  from: DateTime!
+
+  """Bucket in plant time."""
+  label: String!
+
+  """Setup and run seconds."""
+  loadedS: Float!
+
+  """Excess seconds including work in closed time."""
+  overloadS: Float!
+
+  """Run seconds."""
+  runS: Float!
+
+  """Setup seconds."""
+  setupS: Float!
+
+  """Exclusive end."""
+  to: DateTime!
+
+  """Load per thousand working seconds, null when closed."""
+  utilizationPermille: Float
+}
+
+"""Plant clock for the boundaries of a workload request."""
+type WorkloadClock {
+  """Local start of a production day in HH:mm."""
+  productionDayStart: String!
+
+  """IANA time zone of the plant."""
+  timeZone: String!
 }

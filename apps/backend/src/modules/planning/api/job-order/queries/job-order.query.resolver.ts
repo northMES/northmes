@@ -27,6 +27,8 @@ import { JobOrder } from '../types/job-order.type.ts';
 import { JobOrderFacet } from '../types/job-order-facet.type.ts';
 import { OrderReservation } from '../types/order-reservation.type.ts';
 import { ProductionOrderOperation } from '../types/production-order-operation.type.ts';
+import { WorkloadBucket } from '../types/workload-bucket.type.ts';
+import { WorkloadClock } from '../types/workload-clock.type.ts';
 import { type JobOrderArgs, jobOrderList } from './job-order.list.ts';
 
 @ArgsType()
@@ -139,6 +141,41 @@ export class JobOrderQueryResolver {
     return articles.flatMap((a) =>
       a ? [{ value: a.id, code: a.code, count: byId.get(a.id) ?? 0 }] : [],
     );
+  }
+
+  @Query(() => WorkloadClock, {
+    nullable: true,
+    description:
+      'Clock of the request plant, null without a default calendar. Needs planning.productionOrder:read, core.calendar:read and core.equipment:read.',
+  })
+  planningWorkloadClock() {
+    return this.jobs.workloadClock();
+  }
+
+  @Query(() => [WorkloadBucket], {
+    description:
+      'Saved workload at the request plant, up to 5,000 rows. Needs planning.productionOrder:read, core.calendar:read and core.equipment:read.',
+  })
+  planningWorkload(
+    @Args('from', { type: () => GraphQLISODateTime, description: 'Inclusive start instant.' })
+    from: Date,
+    @Args('to', { type: () => GraphQLISODateTime, description: 'Exclusive end instant.' }) to: Date,
+    @Args('bucket', { type: () => String, description: 'shift, productionDay, isoWeek or month.' })
+    bucket: string,
+    @Args('plantId', {
+      type: () => ID,
+      nullable: true,
+      description: 'Must match the request plant.',
+    })
+    plantId: string | null,
+    @Args('equipmentIds', {
+      type: () => [ID],
+      nullable: true,
+      description: 'Omit for all machines.',
+    })
+    equipmentIds: string[] | null,
+  ) {
+    return this.jobs.workload({ from, to, bucket, plantId, equipmentIds });
   }
 
   @Query(() => [JobOrder], {
