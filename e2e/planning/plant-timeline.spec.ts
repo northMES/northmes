@@ -144,9 +144,13 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await expect(drawer).toHaveCSS('opacity', '1');
   await checkA11y('Restored server draft');
   let disconnected = true;
+  let holdChunks = false;
+  const refresh = Promise.withResolvers<void>();
   const details = Promise.withResolvers<void>();
   let detailReads = 0;
   await page.route('**/graphql', async (route) => {
+    if (holdChunks && route.request().postDataJSON().operationName === 'TimelineChunk')
+      await refresh.promise;
     if (route.request().postDataJSON().operationName === 'PlantOperationFacts') {
       detailReads++;
       await details.promise;
@@ -228,6 +232,8 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
       minute: '2-digit',
     });
     const at = (instant: string) => stockholm.format(Date.parse(instant)).replaceAll(',', '');
+    // Let the drawer close before the board can draw the committed placement.
+    holdChunks = true;
     await save.click();
     const [placement] = (await (await commit).json()).data.planningCommitScheduleChanges.placements;
     savedEnd = Date.parse(placement.endAt);
@@ -243,6 +249,7 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
       );
     await announcements.evaluate(({ observer }) => observer.disconnect());
     await announcements.dispose();
+    refresh.resolve();
     await expect(scheduled).toBeFocused();
     await page.getByText(/Saved times for revision/).click();
     await expect(page.getByText(/LIVE-42\.10: setup .*run .*end /)).toBeVisible();

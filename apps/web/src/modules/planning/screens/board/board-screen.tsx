@@ -228,6 +228,8 @@ export function BoardScreen() {
   const [draftOpen, setDraftOpen] = useState(false);
   /** The element that opened the My draft drawer, which takes focus back when it closes. */
   const draftOpener = useRef<HTMLElement | undefined>(undefined);
+  const beforeSave = useRef<typeof source | undefined>(undefined);
+  const [saveFocus, setSaveFocus] = useState<{ source: typeof source; jobOrderId: string }>();
   // The order filter's field, where focus goes when My draft leaves the bar or the filter clears.
   const filterInput = useRef<HTMLInputElement | null>(null);
   // The block menu at its block, and the job order the Move dialog moves (design D3, IN7 and IN8).
@@ -860,6 +862,32 @@ export function BoardScreen() {
     if (element.closest('[data-pinned-row]') !== null) grid.scrollTop = kept.top;
     return true;
   }
+  // The drawer can close before the committed rows replace the old plan. Give only
+  // this refresh a chance to move focus, and only while the filter still owns it.
+  useEffect(() => {
+    if (!saveFocus) return;
+    if (
+      document.activeElement !== filterInput.current ||
+      filterInput.current?.value !== query ||
+      draftOpen ||
+      showDraft ||
+      initial.next === 'failed' ||
+      rowList.next === 'failed' ||
+      unloaded.some((chunk) => chunk.status !== 'loading')
+    ) {
+      setSaveFocus(undefined);
+      return;
+    }
+    if (
+      source === saveFocus.source ||
+      chunksLoading ||
+      chunks.refreshing ||
+      initial.next === 'loading'
+    )
+      return;
+    setSaveFocus(undefined);
+    if (ready) focusTarget(focusKeys.block(saveFocus.jobOrderId));
+  });
   useEffect(() => {
     if (pendingPage === undefined) return;
     const next = boardFocusInView(lines, pendingPage.from, pendingPage.view);
@@ -1329,7 +1357,10 @@ export function BoardScreen() {
             />
             <GanttDraftDrawer
               open={draftOpen}
-              onClose={() => setDraftOpen(false)}
+              onClose={(reason) => {
+                beforeSave.current = reason === 'saved' ? source : undefined;
+                setDraftOpen(false);
+              }}
               draft={draft}
               conflicts={conflicts}
               timeZone={timeZone}
@@ -1355,8 +1386,18 @@ export function BoardScreen() {
                 }
               }}
               history={history}
-              // After Discard draft, My draft leaves the bar and focus goes to the filter.
-              finalFocus={() => (showDraft ? (draftOpener.current ?? null) : filterInput.current)}
+              finalFocus={() => {
+                const previous = beforeSave.current;
+                beforeSave.current = undefined;
+                if (showDraft) return draftOpener.current ?? null;
+                const placements = history.server?.confirmation?.placements;
+                const target =
+                  placements?.find((row) => row.jobOrderId === focused) ??
+                  (placements?.length === 1 ? placements[0] : undefined);
+                if (previous && target)
+                  setSaveFocus({ source: previous, jobOrderId: target.jobOrderId });
+                return filterInput.current;
+              }}
             />
           </GanttViewProvider>
         )}

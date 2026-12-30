@@ -33,7 +33,7 @@ export const saveReason = 'Saving needs the plan server.';
 
 export interface GanttDraftDrawerProps {
   readonly open: boolean;
-  readonly onClose: () => void;
+  readonly onClose: (reason?: 'saved') => void;
   readonly draft: GanttDraft;
   readonly conflicts: readonly DraftConflict[];
   readonly timeZone: string;
@@ -462,7 +462,7 @@ export function GanttDraftDrawer({
                 className="h-8 px-3"
                 onClick={async () => {
                   if (!disabled && (await server?.save(confirm ? reason.trim() : undefined)))
-                    onClose();
+                    onClose('saved');
                 }}
               >
                 Save changes
