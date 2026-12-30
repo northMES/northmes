@@ -44,6 +44,10 @@
       "@northmes/source": "./src/operations/index.ts",
       "default": "./dist/operations/index.js"
     },
+    "./settings": {
+      "@northmes/source": "./src/settings/index.ts",
+      "default": "./dist/settings/index.js"
+    },
     "./master-data": {
       "@northmes/source": "./src/master-data/index.ts",
       "default": "./dist/master-data/index.js"
