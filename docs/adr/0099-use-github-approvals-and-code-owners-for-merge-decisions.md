@@ -54,4 +54,8 @@ The custom gate limits which identities can approve but duplicates GitHub review
 
 ## More information
 
-For rollout, first verify native approval while the old check is still required. Pause other merges and drain the queue. After the maintainer reviews the workflow removal, remove only `risk gate` from the required checks immediately before queueing that change. Verify the merged ruleset and queue before resuming. If verification fails, pause merges and keep native protections. To restore the workflow, revert through a protected pull request, verify the job reports on pull requests and queue commits, then require it again.
+1. Verify native approval while the old check is still required. Pause the shepherd, record and disable existing auto-merge requests, and drain the queue.
+2. After the maintainer reviews the workflow removal, remove only `risk gate` from the required checks immediately before queueing that change.
+3. Verify the merged ruleset and queue. Once the old workflows have stopped, remove the obsolete `risk:high` and `risk:low` repository labels. Restore the recorded auto-merge requests for eligible pull requests and resume the shepherd.
+
+If verification fails, keep merges paused and native protections active. To restore the workflows, revert through a protected pull request, verify the job reports on pull requests and queue commits, then require it again.

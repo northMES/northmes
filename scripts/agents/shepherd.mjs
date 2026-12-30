@@ -24,6 +24,8 @@ const checkRemovals = new Set(['CI_FAILURE', 'CI_TIMEOUT']);
 
 const argos = 'argos';
 const progress = 'CodeRabbit';
+// Existing heads can retain these results after the workflows are removed.
+const retired = new Set(['risk gate', 'risk label', 'risk refresh']);
 
 /**
  * GitHub evaluates approvals, including code owners and stale reviews. Review threads
@@ -57,7 +59,7 @@ export function triage(pull) {
   );
   for (const { name, conclusion } of pull.checks) {
     if (!failed.has(conclusion ?? '') || passed.has(name)) continue;
-    if (name === progress) continue;
+    if (name === progress || retired.has(name)) continue;
     if (name === argos) {
       needs.push(
         'Argos reports a visual difference: not a required check; the maintainer approves it in Argos',
