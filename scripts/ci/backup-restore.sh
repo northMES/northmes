@@ -26,7 +26,16 @@ counts() {
     order by 1"
 }
 
-wait_for_sign_in_page() {
+start_site() {
+  # Check the merged configuration before either site tries to bind a runner port.
+  docker compose config --format json | jq -e '
+    .services.caddy.ports | length == 1 and
+    (.[0] | .target == 443 and .host_ip == "127.0.0.1" and .published == null)
+  ' >/dev/null || {
+    echo "Expected only an ephemeral loopback port for Caddy HTTPS" >&2
+    return 1
+  }
+  docker compose up -d
   for _ in $(seq 60); do
     if curl -fsk -o /dev/null https://localhost/sign-in; then return 0; fi
     sleep 2
@@ -44,8 +53,7 @@ mkdir secrets backups
 for name in $names; do openssl rand -hex 32 > "secrets/$name"; done
 sudo chown 1000:1000 secrets/*
 sudo chmod 600 secrets/*
-docker compose up -d
-wait_for_sign_in_page
+start_site
 docker compose ps backup --format '{{.State}}' | grep -qx running
 docker compose run --rm app company create --name "Backup check" --admin-username admin \
   --admin-email admin@example.com --reason "backup restore check" | tee "$work/company.txt"
@@ -79,8 +87,7 @@ docker compose run --rm backup restore "$stamp"
 counts > "$work/counts-after.txt"
 diff "$work/counts-before.txt" "$work/counts-after.txt"
 grep -q '^core\.' "$work/counts-after.txt"
-docker compose up -d
-wait_for_sign_in_page
+start_site
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root-after.crt"
 cmp "$work/root-before.crt" "$work/root-after.crt"
 curl -fsk -o /dev/null -H 'Origin: https://localhost' -H 'Content-Type: application/json' \
