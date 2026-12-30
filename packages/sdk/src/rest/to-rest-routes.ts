@@ -349,7 +349,8 @@ export function toRestRoutes(
       request: RouteRequest,
       response: RouteResponse,
     ): Promise<void> {
-      const correlationId = requestId();
+      const hostId = options.correlationId?.();
+      const correlationId = hostId ?? randomUUIDv7();
       let result: OperationResult;
       try {
         const plant = plantOf(request);
@@ -365,9 +366,15 @@ export function toRestRoutes(
       } catch (error) {
         result = { ok: false, error: operationError(error, correlationId, report) };
       }
-      response.setHeader(correlationHeader, result.ok ? correlationId : result.error.correlationId);
-      if (result.ok) send(response, result.status, 'application/json', result.value);
-      else sendProblem(response, problemOf(result.error, pathOf(request)));
+      if (result.ok) {
+        response.setHeader(correlationHeader, correlationId);
+        send(response, result.status, 'application/json', result.value);
+      } else {
+        // Standalone runners can supply their own problem id. The host's request id takes priority.
+        const id = hostId ?? result.error.correlationId;
+        response.setHeader(correlationHeader, id);
+        sendProblem(response, problemOf({ ...result.error, correlationId: id }, pathOf(request)));
+      }
     }
     Object.defineProperty(handle, 'name', { value: operationId });
     Object.defineProperty(PublicRoutes.prototype, operationId, {
