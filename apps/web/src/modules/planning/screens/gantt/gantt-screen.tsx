@@ -326,7 +326,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
   );
   const [draft, setDraft, history] = usePlanningDraft(committed);
   const showDraft =
-    draft.changes.length > 0 ||
+    draftChangeCount(draft) > 0 ||
     history.server?.phase === 'failed' ||
     history.undo !== undefined ||
     history.redo !== undefined;

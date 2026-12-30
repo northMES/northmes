@@ -235,7 +235,9 @@ export function PlantJobs() {
             {job.operation?.isLocked && ', Hard lock'}
             {job.draftStatus && (
               <strong className="block">
-                My draft{job.draftStatus === 'OK' ? '' : ` (${job.draftStatus})`}
+                My draft
+                {job.draftSplitQuantity && `: split ${job.draftSplitQuantity} into a new job`}
+                {job.draftStatus === 'OK' ? '' : ` (${job.draftStatus})`}
               </strong>
             )}
           </>
@@ -311,6 +313,7 @@ export function PlantJobs() {
             loading ||
             !job.operation ||
             job.operation.isLocked ||
+            job.draftSplitQuantity ||
             job.status !== 'planned' ||
             (job.softLock && !job.softLock.mine) ||
             (job.draftStatus && job.draftStatus !== 'OK')

@@ -55,7 +55,13 @@ function stale(id: string) {
 
 const cycleUnit = z.enum(['SECOND', 'MINUTE', 'PIECES_PER_HOUR', 'PIECES_PER_MINUTE']);
 
-function span(calendar: WorkingCalendar, code: string, start: number, setup: number, run: number) {
+export function span(
+  calendar: WorkingCalendar,
+  code: string,
+  start: number,
+  setup: number,
+  run: number,
+) {
   const fourWeeks = 28 * 86400000;
   const windows = [];
   // Extend by four weeks at a time, up to two years (ADR 0025).
