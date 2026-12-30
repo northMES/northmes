@@ -40,7 +40,7 @@ const passwordChangeRequired = 'core.password_change_required';
 
 export interface CreateNorthmesClientOptions {
   /**
-   * The plant's slug, its segment of the web's URLs. Every HTTP request names it in
+   * The plant slug or company/plant key from the web URL. Every HTTP request names it in
    * x-northmes-plant. Without one, requests name no plant, for the queries every plant shares,
    * such as the user's plants.
    */
