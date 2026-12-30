@@ -10,14 +10,16 @@ export {
 if (false) {
   gql`
     query PlantOrderDetails($id:ID!, $after:String, $before:String) {
+      coreViewer { plantPermissions }
       planningProductionOrder(id:$id) {
-        id number quantity stockUnit deadlineDate deadlineTime status routingSnapshotStatus
+        id number quantity stockUnit deadlineDate deadlineTime priority status routingSnapshotStatus version
+        parentOrder { id number }
         lateFacts { delayS }
         article { id code name }
       }
       planningDeadlineRule { value source }
       planningJobOrders(productionOrderId:$id, after:$after, before:$before) {
-        edges { node { id displayNumber name quantity status operationStatus equipmentId cycleTimeEntry { value unit } } }
+        edges { node { id displayNumber name quantity status operationStatus operation { isLocked } equipmentId cycleTimeEntry { value unit } } }
         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
       }
     }

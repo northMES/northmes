@@ -114,6 +114,8 @@ export interface GanttRates {
 }
 
 export interface GanttOperation {
+  /** The released operation's version for a lock change. Examples have none. */
+  readonly version?: number;
   /** The display number, such as 1001.10, which is the operation's id in the snapshot. */
   readonly id: string;
   readonly displayNumber: string;
@@ -144,6 +146,10 @@ export interface GanttPlacement {
 export type JobOrderStatus = 'planned' | 'started' | 'finished';
 
 export interface GanttJobOrder {
+  /** Exact stock quantity for a split, before conversion for timeline calculations. */
+  readonly quantityText?: string;
+  /** Decimal counts for whole-cycle rounding when a placed job is split. */
+  readonly frozenCounts?: { readonly piecesPerCycle: string; readonly cyclesPerPiece: string };
   readonly machineTimes?: ReadonlyMap<
     string,
     Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
@@ -170,6 +176,8 @@ export interface GanttJobOrder {
   /** Whether another planner's live soft lock holds the row (plan 07, Held). */
   readonly held?: boolean;
   readonly holderId?: string;
+  readonly holderName?: string | null;
+  readonly takenAt?: string;
   readonly reservationId?: string;
   readonly reservedByMe?: boolean;
   /**
@@ -182,6 +190,7 @@ export interface GanttJobOrder {
 export type OrderStatus = 'planned' | 'released';
 
 export interface GanttOrder {
+  readonly parentOrder?: { readonly id: string; readonly number: string };
   readonly id: string;
   readonly number: string;
   readonly article: string;
@@ -334,7 +343,8 @@ export interface ConstraintLine {
   readonly text: string;
   readonly holds: boolean;
   /** The conflict code of a broken line, such as LEAD_TIME. */
-  readonly code?: ConstraintCode;
+  readonly code?: ConstraintCode | 'PRECEDENCE';
+  readonly splitSourceId?: string;
   /** The other rows or orders a broken line involves, by display number or order number. */
   readonly involves?: readonly string[];
   /** The instant that clears a broken release or last-piece line. */
@@ -385,6 +395,7 @@ export interface GanttSettings {
 
 /** What the order Gantt draws: the plant week in epoch milliseconds, with its analysis. */
 export interface GanttSnapshot {
+  readonly pendingSplits?: ReadonlySet<string>;
   /** The id of the fixture a mock source answers with, such as G1; a server source sets none. */
   readonly fixture?: string;
   readonly plant: {
@@ -525,13 +536,24 @@ export type GanttLoadOptions = Pick<GanttLoadInput, 'rules' | 'entered' | 'previ
  * one snapshot over a range until their own queries exist.
  */
 export interface GanttDataSource {
+  /** Plant board: align dates before loading placements, then join their orders with unplaced work. */
+  readonly loadBoardFrame?: () => Promise<GanttRowsPage>;
+  readonly loadBoard?: (orderIds: readonly string[]) => Promise<GanttRowsPage>;
+  readonly watchBoardRange?: (
+    fromMs: number,
+    toMs: number,
+    jobs: readonly GanttJobOrder[],
+    orders: readonly GanttOrder[],
+  ) => () => void;
   readonly load: (input: GanttLoadInput) => Promise<GanttSnapshot>;
   /** A page of the row list; a page without a cursor fails above `ganttMaxOrders`. */
   readonly loadRows: (
     filter: GanttFilter,
     page: GanttPageRequest,
     options?: GanttLoadOptions & {
-      /** The board loads the entire plant, so use full order pages. */
+      /** Limit a board batch to these orders. */
+      readonly orderIds?: readonly string[];
+      /** Use full order pages. */
       readonly fullPages?: boolean;
       /** The plant board only draws orders with jobs, including unplaced work. */
       readonly withJobsOnly?: boolean;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
-import { resolveLocalized, translations } from '../src/localized-text.ts';
+import { resolveLocalized, resolveLocalizedValue, translations } from '../src/localized-text.ts';
 
 const name = 'Fläns DN50 rostfri';
 const stored = [
@@ -12,6 +12,17 @@ const stored = [
 ];
 
 describe('localizedText', () => {
+  it('ADR0053 keeps the language of the selected text even when the words match', () => {
+    const article = { name, translations: stored };
+    expect(resolveLocalizedValue(article, 'de-at', 'fi')).toEqual({
+      text: 'Flansch DN50 Edelstahl, AT',
+      lang: 'de-AT',
+    });
+    expect(resolveLocalizedValue(article, 'sv-FI', 'fi')).toEqual({ text: name, lang: 'sv' });
+    expect(resolveLocalizedValue(article, 'fr', 'fi')).toEqual({ text: name, lang: 'fi' });
+    expect(resolveLocalizedValue(article, 'fr', null).lang).toBeUndefined();
+  });
+
   it('E06-S04 a translation for the exact tag answers that tag', () => {
     expect(resolveLocalized({ name, translations: stored }, 'de-AT')).toBe(
       'Flansch DN50 Edelstahl, AT',

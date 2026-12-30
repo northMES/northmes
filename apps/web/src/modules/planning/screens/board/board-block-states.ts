@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatPlantDate, formatPlantDateTime, formatPlantTime } from '@northmes/contracts/format';
 import type { GanttSnapshot } from '../../gantt-data.ts';
+import { reservationText } from '../../reservation-text.ts';
 import { blockStates } from '../gantt/gantt-block-states.ts';
 import type { JobOrderRow } from '../gantt/gantt-rows.ts';
 
@@ -48,7 +49,14 @@ export function boardBlockStates(
   return [
     ...of('locked').map((state) => ({ kind: 'locked' as const, text: state.text })),
     ...(jobOrder.held === true
-      ? [{ kind: 'held' as const, text: 'being edited by another planner' }]
+      ? [
+          {
+            kind: 'held' as const,
+            text: jobOrder.takenAt
+              ? `reserved by ${reservationText(jobOrder, snapshot.plant.timeZone)}`
+              : 'being edited by another planner',
+          },
+        ]
       : []),
     ...of('draft').map((state) => ({ kind: 'draft' as const, text: state.text })),
     ...(jobOrder.status === 'started' ? [{ kind: 'started' as const, text: 'started' }] : []),

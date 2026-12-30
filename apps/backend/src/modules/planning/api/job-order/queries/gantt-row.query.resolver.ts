@@ -28,8 +28,14 @@ export class GanttRowQueryResolver {
       description: 'Only orders with at least one non-cancelled job, including unplaced work.',
     })
     withJobsOnly: boolean,
+    @Args('orderIds', {
+      type: () => [ID],
+      nullable: true,
+      description: 'Limit rows to one to 100 production order IDs.',
+    })
+    orderIds?: string[] | null,
   ) {
-    const page = await this.service.rows(args, withJobsOnly);
+    const page = await this.service.rows(args, withJobsOnly, orderIds);
     // Aliased pages have independent job limits even if their loads run in the same tick.
     const pageKey = page.edges.map(({ node }) => node.id).join(',');
     return {

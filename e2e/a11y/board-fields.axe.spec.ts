@@ -22,7 +22,7 @@ test.describe('the board fields page', () => {
     signIn,
     checkA11y,
   }) => {
-    await signIn(boardFields());
+    await signIn(boardFields({ preview: 'g1' }));
     await expect(page.getByRole('heading', { level: 1, name: 'Board fields' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible();
     await checkA11y('the board fields using the company value');
@@ -77,7 +77,7 @@ test.describe('the board fields page', () => {
     signIn,
     checkA11y,
   }) => {
-    await signIn(boardFields());
+    await signIn(boardFields({ preview: 'g1' }));
     const block = page.getByRole('region', { name: 'Block fields' });
     await block.getByText('Set for Plant A').click();
     await block.getByRole('button', { name: 'Add block field' }).click();
@@ -124,7 +124,7 @@ test.describe('the board fields page', () => {
     });
     expect(fits).toBe(true);
     await treegrid.locator('[data-block="jo-1001-10"]').hover();
-    await expect(page.getByRole('tooltip')).toBeVisible();
+    await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
     await checkA11y('the Gantt hover card with the saved board fields');
     await page.evaluate(
       (href) => {

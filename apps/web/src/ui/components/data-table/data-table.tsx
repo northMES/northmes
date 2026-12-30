@@ -87,6 +87,8 @@ export interface DataTableProps<TRow> {
   /** One page of rows in the server's order; the table never sorts or slices them. */
   readonly rows: readonly TRow[];
   readonly getRowId: (row: TRow) => string;
+  /** Optional expanded content below the row, spanning all visible columns. */
+  readonly rowDetails?: (row: TRow) => ReactNode;
   readonly sort?: DataTableSort;
   readonly onSortChange?: (sort: DataTableSort) => void;
   readonly paging?: DataTablePaging;
@@ -94,7 +96,7 @@ export interface DataTableProps<TRow> {
   readonly loading?: boolean;
   /**
    * The rows are those of the search, sort, filter or page before, while the next ones load (design
-   * ui-222, LI7): the rows and the row range stay, dimmed, the table is busy, and focus stays where
+   * ui-222, LI7): the rows and the row range stay, the table is busy, and focus stays where
    * it is.
    */
   readonly stale?: boolean;
@@ -222,6 +224,7 @@ export function DataTable<TRow extends RowData>({
   columns,
   rows,
   getRowId,
+  rowDetails,
   sort,
   onSortChange,
   paging,
@@ -255,7 +258,6 @@ export function DataTable<TRow extends RowData>({
           id: column.id,
           header: column.header,
           accessorFn: (row) => row,
-          cell: ({ row }) => column.cell(row.original),
           enableSorting: column.sortable ?? false,
         }),
       ),
@@ -281,28 +283,41 @@ export function DataTable<TRow extends RowData>({
     },
   });
 
-  const bodyClass = cn(stale && 'opacity-60 transition-opacity delay-200 duration-150');
+  // Keep the text at full contrast while the previous page is still readable.
+  const bodyClass = cn(stale && 'cursor-progress bg-muted/30');
   // The cells of a row: the shown columns, and the empty cell under the header menu.
   const menu = headerMenu == null || headerMenu === false ? undefined : headerMenu;
   const cellCount = shownColumns.length + (menu === undefined ? 0 : 1);
   const menuCell = menu === undefined ? null : <DataTableMenuCell />;
-  const renderRow = (row: ReturnType<typeof table.getRowModel>['rows'][number]) => (
-    <TableRow key={row.id} className="border-border hover:bg-accent">
-      {row.getAllCells().map((cell) => (
-        <TableCell
-          key={cell.id}
-          className={cn(
-            'px-3 py-2.5 whitespace-normal',
-            columnById.get(cell.column.id)?.numeric && 'text-end tabular-nums',
-            columnById.get(cell.column.id)?.sticky && stickyCell,
-          )}
-        >
-          <table.FlexRender cell={cell} />
+  const renderRow = (row: ReturnType<typeof table.getRowModel>['rows'][number]) => {
+    const cells = (
+      <TableRow key={row.id} className="border-border hover:bg-accent">
+        {row.getAllCells().map((cell) => (
+          <TableCell
+            key={cell.id}
+            className={cn(
+              'px-3 py-2.5 whitespace-normal',
+              columnById.get(cell.column.id)?.numeric && 'text-end tabular-nums',
+              columnById.get(cell.column.id)?.sticky && stickyCell,
+            )}
+          >
+            {columnById.get(cell.column.id)?.cell(row.original)}
+          </TableCell>
+        ))}
+        {menuCell}
+      </TableRow>
+    );
+    const details = rowDetails?.(row.original);
+    if (details == null || details === false) return [cells];
+    return [
+      cells,
+      <TableRow key={`${row.id}-details`} className="border-border bg-muted hover:bg-muted">
+        <TableCell colSpan={cellCount} className="px-3 py-3 whitespace-normal">
+          {details}
         </TableCell>
-      ))}
-      {menuCell}
-    </TableRow>
-  );
+      </TableRow>,
+    ];
+  };
 
   const grid = (
     <Table aria-busy={loading || stale || undefined}>
@@ -383,7 +398,7 @@ export function DataTable<TRow extends RowData>({
           ))}
         </TableBody>
       ) : groups === undefined ? (
-        <TableBody className={bodyClass}>{table.getRowModel().rows.map(renderRow)}</TableBody>
+        <TableBody className={bodyClass}>{table.getRowModel().rows.flatMap(renderRow)}</TableBody>
       ) : (
         groups.map((group) => {
           const ids = new Set(group.rows.map(getRowId));
@@ -399,7 +414,7 @@ export function DataTable<TRow extends RowData>({
                   </TableCell>
                 </TableRow>
               ) : (
-                groupRows.map(renderRow)
+                groupRows.flatMap(renderRow)
               )}
             </TableBody>
           );
@@ -459,15 +474,20 @@ function Pager({
   const { hasPreviousPage, hasNextPage, onPrevious, onNext } = paging;
   const previous = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
-  const used = useRef<'previous' | 'next' | null>(null);
+  const [used, setUsed] = useState<'previous' | 'next' | null>(null);
+  function leaveButton(event: React.FocusEvent) {
+    if (event.relatedTarget) setUsed(null);
+  }
 
   useEffect(() => {
+    // Both controls can be unavailable until the server answers. Only move focus
+    // once the new page tells us that the user reached the end of the list.
+    if (stale) return;
     const lost = (button: HTMLButtonElement | null) =>
       document.activeElement === button || document.activeElement === document.body;
-    if (used.current === 'next' && !hasNextPage && lost(next.current)) previous.current?.focus();
-    if (used.current === 'previous' && !hasPreviousPage && lost(previous.current))
-      next.current?.focus();
-  }, [hasPreviousPage, hasNextPage]);
+    if (used === 'next' && !hasNextPage && lost(next.current)) previous.current?.focus();
+    if (used === 'previous' && !hasPreviousPage && lost(previous.current)) next.current?.focus();
+  }, [hasPreviousPage, hasNextPage, stale, used]);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2.5">
@@ -475,10 +495,12 @@ function Pager({
       <div className="flex gap-2">
         <Button
           ref={previous}
+          onBlur={leaveButton}
           variant="outline"
           disabled={!hasPreviousPage}
+          loading={stale && used === 'previous' && !hasPreviousPage}
           onClick={() => {
-            used.current = 'previous';
+            setUsed('previous');
             onPrevious();
           }}
         >
@@ -487,10 +509,12 @@ function Pager({
         </Button>
         <Button
           ref={next}
+          onBlur={leaveButton}
           variant="outline"
           disabled={!hasNextPage}
+          loading={stale && used === 'next' && !hasNextPage}
           onClick={() => {
-            used.current = 'next';
+            setUsed('next');
             onNext();
           }}
         >

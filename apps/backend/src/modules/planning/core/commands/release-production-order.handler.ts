@@ -8,7 +8,7 @@ import { type Selectable, sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import { requestScope, routingForRelease } from '../../../core/public-api.ts';
 import type { PlanningDatabase, ProductionOrderTable } from '../../infrastructure/database.ts';
-import { advancePlanRevision } from '../plan-revision.ts';
+import { advancePlanRevision, lockPlan } from '../plan-revision.ts';
 import { type ProductionOrderRecord, recordColumns } from '../production-order.service.ts';
 import { releasePayload } from './release-payload.ts';
 
@@ -42,13 +42,20 @@ export const releaseProductionOrderHandler = {
           .where('id', '=', id)
           .executeTakeFirst()
       )?.scope_id,
-    load: (id: string, { tx }: Pick<ReleaseContext, 'tx'>) =>
-      tx
+    load: async (
+      id: string,
+      { tx, plantId }: Pick<ReleaseContext, 'tx'> & { plantId: string | undefined },
+    ) => {
+      if (!plantId) return undefined;
+      await lockPlan(tx, plantId);
+      return tx
         .selectFrom('planning.production_order')
         .selectAll()
+        .where('scope_id', '=', plantId)
         .where('id', '=', id)
         .forUpdate()
-        .executeTakeFirst(),
+        .executeTakeFirst();
+    },
   },
   async buildPayload(_input: unknown, { target }: ReleaseContext) {
     return releasePayload(target);

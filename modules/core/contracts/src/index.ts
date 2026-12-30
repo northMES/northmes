@@ -41,7 +41,9 @@ export {
   type CalendarShift,
   calendarChanged,
   calendarWeeks,
+  createCalendarDeviation,
   createCalendarVersion,
+  deleteCalendarDeviation,
   setEquipmentCalendar,
   updateCalendarVersion,
 } from './calendar.ts';
@@ -62,6 +64,7 @@ export {
   dashboardWidgetTypes,
   saveDashboardTab,
 } from './dashboard.ts';
+export { dataLanguageSettings, saveDataLanguage } from './data-language.ts';
 export { equipment } from './equipment.ts';
 export { colorFrom, equipmentGroups } from './equipment-group.ts';
 export {
@@ -86,7 +89,11 @@ export {
 } from './role.ts';
 export {
   addOperationEquipment,
+  addOperationTool,
   createRoutingOperation,
+  removeOperationTool,
+  updateOperationTool,
   updateRoutingOperation,
 } from './routing-operation.ts';
+export { tools } from './tool.ts';
 export { blockUser, createUser, resetPassword, unblockUser, username } from './user.ts';

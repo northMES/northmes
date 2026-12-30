@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { formatPlantTime } from '@northmes/contracts/format';
 import { useShell } from '@northmes/web-sdk';
 import {
   createContext,
@@ -13,7 +14,7 @@ import {
 } from 'react';
 import { announce } from '../../ui/lib/announce.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
-import { draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import { type DraftSplit, draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { ServerDraft } from './server-draft.ts';
 
 interface DraftSnapshot {
@@ -96,6 +97,7 @@ export interface ReservationTarget {
   readonly productionOrderId: string;
   readonly number: string;
   readonly expectedHolderId: string;
+  readonly reservation: string;
   readonly expectedReservationId: string;
   readonly anchor: HTMLElement;
 }
@@ -105,6 +107,11 @@ export const PlantDraftContext = createContext<
       session: ServerDraft | undefined;
       connected: boolean;
       canSave: boolean;
+      setOperationLocked?: (input: {
+        operationId: string;
+        expectedVersion: number;
+        locked: boolean;
+      }) => Promise<void>;
       requestTransfer?: (target: ReservationTarget) => void;
       refresh: () => void;
     }
@@ -134,7 +141,7 @@ export interface DraftHistory {
     retryWrite?: boolean;
     confirmation?: ReturnType<ServerDraft['get']>['confirmation'];
     timeZone?: string;
-    rebase?: (id: string) => void;
+    rebase?: (id: string, reviewed?: DraftSplit) => void;
     reload: () => void;
   };
   readonly undo: (() => void) | undefined;
@@ -149,6 +156,7 @@ export interface DraftHistory {
  */
 export function usePlanningDraft(
   plan?: GanttSnapshot,
+  ready = true,
 ): readonly [GanttDraft, (draft: GanttDraft) => void, DraftHistory] {
   const [local] = useState(createDraftStore);
   const live = useContext(PlantDraftContext);
@@ -167,10 +175,11 @@ export function usePlanningDraft(
   );
   const phase = session?.get().phase ?? 'ready';
   const canEdit =
-    !live ||
-    (live.connected &&
-      !!session &&
-      (phase === 'ready' || phase === 'writing' || phase === 'refused'));
+    ready &&
+    (!live ||
+      (live.connected &&
+        !!session &&
+        (phase === 'ready' || phase === 'writing' || phase === 'refused')));
   const setDraft = useCallback(
     (next: GanttDraft) => {
       if (!canEdit) return;
@@ -201,11 +210,17 @@ export function usePlanningDraft(
           ...(plan && { timeZone: plan.plant.timeZone }),
           phase,
           error: session?.get().error,
+          // The drawer explains missing permission separately from a pending refresh.
           canSave: !!session && live.canSave,
           save: async (reason?: string) => {
-            if (!canEdit || !live.canSave || !(await session?.save(reason))) return false;
+            if (!canEdit || !live.canSave || !session || !(await session.save(reason)))
+              return false;
+            const count = draft.splits?.length
+              ? draftChangeCount(draft)
+              : (session.get().confirmation?.placements.length ?? draft.changes.length);
+            const time = plan ? ` at ${formatPlantTime(Date.now(), plan.plant.timeZone)}` : '';
             live.refresh();
-            announce('Changes saved to the plan.');
+            announce(`${count === 1 ? '1 change' : `${count} changes`} saved${time}.`);
             return true;
           },
           retry: () => void session?.retry(),
@@ -213,7 +228,10 @@ export function usePlanningDraft(
           ...(canEdit &&
             phase !== 'writing' &&
             plan &&
-            session && { rebase: (id: string) => void session.rebase(id, plan) }),
+            session && {
+              rebase: (id: string, reviewed?: DraftSplit) =>
+                void session.rebase(id, plan, reviewed),
+            }),
           reload: () => {
             void session?.load(true);
             live.refresh();

@@ -16,6 +16,8 @@ export type PlanningCreateProductionOrderInput = {
   readonly id: string | number;
   /** Plant order number. Omit for a number based on the order ID. */
   readonly number?: string | null | undefined;
+  /** Priority from 1 to 9999. For equal deadlines, lower numbers come first and unassigned orders come last. */
+  readonly priority?: number | null | undefined;
   /** Positive quantity in stock units, as decimal text. */
   readonly quantity: string;
 };

@@ -3,6 +3,7 @@
 import type { ApolloClient } from '@apollo/client';
 import { calendarWeeks } from '@northmes/core-contracts';
 import {
+  type CalendarDeviation,
   type CalendarVersion,
   deadlineMs,
   resolveLocalDateTime,
@@ -11,6 +12,7 @@ import {
   shiftsOn,
 } from '@northmes/planning-domain';
 import { Temporal } from 'temporal-polyfill';
+import type { BoardRange } from './board-refresh.ts';
 import { analyzeGantt, placementWithSegments } from './gantt-analysis.ts';
 import {
   type GanttDataSource,
@@ -25,10 +27,12 @@ import { isPlanningRefusal, PlanningRefusal } from './planning-preview.ts';
 import { openWindows, workingCalendarOf } from './timeline/availability-shading.ts';
 import { TimelineAssignments } from './timeline-assignments.graphql.ts';
 import { TimelineChunk } from './timeline-chunk.graphql.ts';
+import { TimelineDeviations } from './timeline-deviations.graphql.ts';
 import type { TimelineFrameQuery } from './timeline-frame.graphql.ts';
 import { TimelineJobs, type TimelineJobsQuery } from './timeline-jobs.graphql.ts';
 import { TimelineMachines, type TimelineMachinesQuery } from './timeline-machines.graphql.ts';
 import { TimelineRows, type TimelineRowsQuery } from './timeline-rows.graphql.ts';
+import { TimelineUnplaced } from './timeline-unplaced.graphql.ts';
 
 type Row = TimelineRowsQuery['planningGanttRows']['edges'][number]['node'];
 type Assignment = NonNullable<TimelineJobsQuery['planningGanttAssignments']>[number];
@@ -48,7 +52,7 @@ function versionsOf(calendar: Calendar): CalendarVersion[] {
   });
 }
 
-export async function machinesAt(client: ApolloClient) {
+export async function machinesAt(client: ApolloClient, groups = true) {
   const machines = new Map<string, Machine>();
   const seen = new Set<string>();
   let after: string | undefined;
@@ -56,7 +60,7 @@ export async function machinesAt(client: ApolloClient) {
     const { data } = await client.query({
       query: TimelineMachines,
       context: { queryDeduplication: false },
-      variables: { after },
+      variables: { after, groups },
       fetchPolicy: 'no-cache',
     });
     if (!data) throw new Error('Missing machines.');
@@ -79,6 +83,24 @@ function frameOf(
   const base = data.coreCalendars.find((c) => c.isDefault);
   if (!base) throw new Error('Confirm plant working hours.');
   const { timeZone, productionDayStart } = base;
+  const deviations: CalendarDeviation[] = [];
+  for (const {
+    kind,
+    startsLocal,
+    endsLocal,
+    equipmentIds,
+    reason,
+  } of data.coreCalendarDeviations) {
+    if (kind !== 'nonWorking' && kind !== 'overtime')
+      throw new Error('Invalid calendar deviation.');
+    const equipment = equipmentIds.flatMap((id) => {
+      const machine = machines.get(id);
+      return machine ? [machine.code] : [];
+    });
+    // The domain treats an empty list as plant-wide. Never broaden a machine exception.
+    if (equipmentIds.length && !equipment.length) continue;
+    deviations.push({ kind, startsLocal, endsLocal, equipment, ...(reason && { reason }) });
+  }
   const calendars = new Map(
     data.coreCalendars.map((c) => [c.id, { name: c.name, versions: versionsOf(c) }]),
   );
@@ -124,7 +146,7 @@ function frameOf(
       frozenHours: frozenHours ?? 0,
       shiftEndForDeadline: '',
     },
-    calendar: { name: base.name, versions: versionsOf(base), machineVersions },
+    calendar: { name: base.name, versions: versionsOf(base), machineVersions, deviations },
     equipment,
     equipmentGroups: [...groups.values()],
   };
@@ -148,10 +170,6 @@ function deadline(order: Row['order'], frame: GanttFrame) {
   return { deadlineDate, ...(ends.length && { deadlineMs: Math.max(...ends) }) };
 }
 
-function seconds(entry: Job['fixedTimeEntry']) {
-  return entry ? entry.value * { SECOND: 1, MINUTE: 60, HOUR: 3600 }[entry.unit] : 0;
-}
-
 export function releasedJob(
   job: Job,
   settings: TimelineFrameQuery['planningTimelineSettings'],
@@ -168,12 +186,12 @@ export function releasedJob(
   if (!factor) throw new Error('Missing planning factor.');
   const rates = {
     cycleSeconds: job.cycleTime,
-    cycleTimeEntry: job.cycleTimeEntry,
+    cycleTimeEntry: { value: job.cycleTimeEntryValue, unit: job.cycleTimeEntryUnit },
     piecesPerCycle: Number(operation.piecesPerCycle),
     cyclesPerPiece: Number(operation.cyclesPerPiece),
     planningFactor: factor,
-    fixedSeconds: seconds(job.fixedTimeEntry),
-    retoolSeconds: seconds(job.retoolTimeEntry),
+    fixedSeconds: operation.fixedTimeS,
+    retoolSeconds: operation.retoolTimeS,
   };
   const machineTimes = new Map<
     string,
@@ -182,10 +200,11 @@ export function releasedJob(
   for (const assignment of job.assignments ?? []) {
     const machine = machines.get(assignment.equipmentId);
     if (!machine?.isPlannable || machine.archivedAt) continue;
+    const { cycleTimeEntryValue: value, cycleTimeEntryUnit: unit } = assignment;
     const effective = {
       ...rates,
       cycleSeconds: assignment.cycleTime ?? rates.cycleSeconds,
-      cycleTimeEntry: assignment.cycleTimeEntry ?? rates.cycleTimeEntry,
+      cycleTimeEntry: value != null && unit != null ? { value, unit } : rates.cycleTimeEntry,
       retoolSeconds: assignment.retoolTime ?? rates.retoolSeconds,
       piecesPerCycle: assignment.piecesPerCycle ?? operation.piecesPerCycle,
       cyclesPerPiece: assignment.cyclesPerPiece ?? operation.cyclesPerPiece,
@@ -202,14 +221,16 @@ export function releasedJob(
   }
   const step: GanttOperation = {
     id: operation.id,
-    displayNumber: job.displayNumber,
+    // A job adds a split suffix to the shared order.operation number.
+    displayNumber: job.displayNumber.replace(/^([^.]+\.\d+)\.\d+$/, '$1'),
     sequence: job.sequence,
     name: job.name,
     quantity: Number(operation.quantity),
     rates,
-    leadTimeS: seconds(job.leadTimeEntry),
+    leadTimeS: operation.leadTimeS,
     sendAheadQuantity: Number(operation.sendAheadQuantity),
-    isLocked: false,
+    isLocked: operation.isLocked,
+    version: operation.version,
     allowedEquipment: [...machineTimes.keys()],
   };
   const row = timelineRow(
@@ -253,6 +274,7 @@ function timelineRow(
   const effectiveRates = frozen
     ? {
         ...frozen,
+        cycleTimeEntry: { value: frozen.cycleTimeEntryValue, unit: frozen.cycleTimeEntryUnit },
         piecesPerCycle: Number(frozen.piecesPerCycle),
         cyclesPerPiece: Number(frozen.cyclesPerPiece),
       }
@@ -261,6 +283,7 @@ function timelineRow(
   return {
     id: job.id,
     version: job.version,
+    ...(job.softLock && { takenAt: job.softLock.takenAt, holderName: job.softLock.holderName }),
     ...(job.softLock?.mine && { reservedByMe: true }),
     ...(job.softLock &&
       !job.softLock.mine && {
@@ -271,6 +294,13 @@ function timelineRow(
     operationId,
     orderId: job.productionOrderId,
     quantity: Number(job.quantity),
+    quantityText: job.quantity,
+    ...(frozen && {
+      frozenCounts: {
+        piecesPerCycle: frozen.piecesPerCycle,
+        cyclesPerPiece: frozen.cyclesPerPiece,
+      },
+    }),
     rates: effectiveRates,
     displayNumber: job.displayNumber,
     status:
@@ -281,17 +311,15 @@ function timelineRow(
   };
 }
 
-async function boundedRead<T>(
-  initial: number,
-  maximum: number,
-  read: (limit: number) => Promise<T>,
-) {
-  try {
-    return await read(initial);
-  } catch (error) {
-    if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
-    return read(maximum);
+async function readChunk<T>(read: (limit: number) => Promise<T>) {
+  for (const limit of [50, 250]) {
+    try {
+      return await read(limit);
+    } catch (error) {
+      if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+    }
   }
+  return read(5000);
 }
 
 type Placements = import('./timeline-chunk.graphql.ts').TimelineChunkQuery['planningBoard'];
@@ -301,7 +329,11 @@ export function plantTimeline(
   plant: string,
   data: TimelineFrameQuery,
   readOrder?: (orderId: string) => Promise<Placements>,
+  refreshBoard?: () => void,
 ): GanttDataSource & {
+  readonly loadBoard: NonNullable<GanttDataSource['loadBoard']>;
+  readonly watchBoardRange: NonNullable<GanttDataSource['watchBoardRange']>;
+  readonly boardRange: () => BoardRange | undefined;
   readonly loadedJobIds: ReadonlySet<string>;
   readonly reservations: Map<string, number>;
   readonly isPartial: () => boolean;
@@ -319,16 +351,104 @@ export function plantTimeline(
   const matches = new Map<string, Page>();
   const chunks = new Map<string, { from: number; to: number; jobs: readonly GanttJobOrder[] }>();
   const dirtyOrders = new Set<string>();
+  const boardOrders = new Map<string, GanttOrder>();
+  let unplaced: Map<string, Set<string>> | undefined;
+  const changedBoardOrders = new Set<string>();
   let patching: Promise<void> | undefined;
   let search: string | undefined;
   let generation = 0;
+  type WatchRange = NonNullable<GanttDataSource['watchBoardRange']>;
+  let watched: Parameters<WatchRange> | undefined;
+  let active: BoardRange | undefined;
+  let reading = 0;
+  async function track<T>(read: () => Promise<T>) {
+    active = undefined;
+    reading++;
+    const revision = generation;
+    try {
+      return await read();
+    } finally {
+      if (revision === generation) reading--;
+    }
+  }
+  const watchBoardRange: WatchRange = (...screen) => {
+    watched = screen;
+    active = undefined;
+    return () => {
+      if (watched !== screen) return;
+      watched = undefined;
+      active = undefined;
+    };
+  };
+  function boardRange() {
+    // A search can finish after the filter closes without another screen render.
+    // Build the snapshot on the next poll and reuse it only until the next read.
+    if (
+      !watched ||
+      reading ||
+      !unplaced ||
+      !chunks.size ||
+      dirtyOrders.size ||
+      changedBoardOrders.size
+    )
+      return;
+    if (active) return active;
+    const [fromMs, toMs, screenJobs, screenOrders] = watched;
+    // Both the screen and this source retain chunks for later scrolling.
+    // A gap between them can cause an extra refresh, never a missed arrival.
+    const retained = [...chunks.values()];
+    // orderOf also knows evicted jobs so an incoming move can patch the right order.
+    // Only the records still held by a reader can become stale on an outside move.
+    const orders = new Set<string>();
+    const jobs = new Set<string>();
+    function retain(rows: readonly GanttJobOrder[]) {
+      for (const job of rows) {
+        jobs.add(job.id);
+        orders.add(job.orderId);
+      }
+    }
+    function retainOrder(order: GanttOrder) {
+      orders.add(order.id);
+      retain(order.jobOrders);
+    }
+    retain(screenJobs);
+    for (const chunk of retained) retain(chunk.jobs);
+    for (const order of screenOrders) retainOrder(order);
+    for (const order of boardOrders.values()) retainOrder(order);
+    for (const [id, detail] of details) {
+      orders.add(id);
+      retain(detail.jobOrders);
+    }
+    for (const cache of [matches, pages])
+      for (const page of cache.values()) for (const order of page.orders) retainOrder(order);
+    for (const [id, waiting] of unplaced) {
+      orders.add(id);
+      for (const job of waiting) jobs.add(job);
+    }
+    active = {
+      from: new Date(Math.min(fromMs, ...retained.map((chunk) => chunk.from))).toISOString(),
+      to: new Date(Math.max(toMs, ...retained.map((chunk) => chunk.to))).toISOString(),
+      hasJob: (id: string) => jobs.has(id),
+      hasOrder: (id: string) => orders.has(id),
+    };
+    return active;
+  }
   let jobsPerOrder = 4;
+  let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {
     generation++;
+    watched = undefined;
+    active = undefined;
+    reading = 0;
+    previousBoard = Promise.resolve();
     patching = undefined;
     // Unknown jobs may have entered a partially loaded range. A reconnect or a
     // structural change can also move orders across cursor boundaries.
     if (!ids || ids.some((id) => !orderOf.has(id))) {
+      assignmentsPerOrder = undefined;
+      boardOrders.clear();
+      unplaced = undefined;
+      changedBoardOrders.clear();
       pages.clear();
       matches.clear();
       chunks.clear();
@@ -346,6 +466,8 @@ export function plantTimeline(
     if (!readOrder) chunks.clear();
     for (const id of changed) {
       if (!id) continue;
+      if (unplaced) changedBoardOrders.add(id);
+      boardOrders.delete(id);
       details.delete(id);
       if (chunks.size) dirtyOrders.add(id);
     }
@@ -361,12 +483,24 @@ export function plantTimeline(
       reservations.set(job.id, Math.max(Date.now() + 5000, Date.parse(job.softLock.expiresAt)));
     else reservations.delete(job.id);
   }
+  async function completeFrame() {
+    // TimelineFrame asks for 25. Replace a full page in one read so a concurrent
+    // edit cannot leave a mix of old and new exceptions in the same calculation.
+    if (data.coreCalendarDeviations.length < 25) return data;
+    const result = await client.query({
+      query: TimelineDeviations,
+      context: { queryDeduplication: false },
+      fetchPolicy: 'no-cache',
+    });
+    if (!result.data) throw new Error('Missing calendar deviations.');
+    return { ...data, coreCalendarDeviations: result.data.coreCalendarDeviations };
+  }
   let pending: Promise<{ frame: GanttFrame; machines: Map<string, Machine> }> | undefined;
   function context() {
     if (pending) return pending;
-    const request = machinesAt(client).then((machines) => ({
+    const request = Promise.all([machinesAt(client), completeFrame()]).then(([machines, full]) => ({
       machines,
-      frame: frameOf(plant, data, machines),
+      frame: frameOf(plant, full, machines),
     }));
     pending = request;
     void request.catch(() => {
@@ -384,7 +518,7 @@ export function plantTimeline(
     }
     const withJobsOnly = options?.withJobsOnly ?? false;
     const key = JSON.stringify([filter, page, pageSize, options?.summariesOnly, withJobsOnly]);
-    const cached = cache.get(key);
+    const cached = options?.orderIds ? undefined : cache.get(key);
     if (cached) return cached;
     const [{ frame, machines }, result] = await Promise.all([
       context(),
@@ -399,6 +533,11 @@ export function plantTimeline(
             ? { first: Math.min(page.first, pageSize) }
             : { last: Math.min(page.last, pageSize) }),
           search: filter.search,
+          // Board batches and its order search keep the default number order.
+          ...(!withJobsOnly && {
+            orderBy: [{ field: 'DEADLINE' }, { field: 'PRIORITY' }, { field: 'NUMBER' }],
+          }),
+          ...(options?.orderIds && { orderIds: [...options.orderIds] }),
           withJobsOnly,
           showArticle: permissions.includes('core.article:read'),
         },
@@ -416,27 +555,26 @@ export function plantTimeline(
     if (!options?.summariesOnly && orderIds.length) {
       const allowed =
         permissions.includes('core.routing:read') && permissions.includes('core.equipment:read');
-      const readJobs = (orderIds: string[], jobLimit: number, showAssignments: boolean) =>
-        client.query({
-          query: TimelineJobs,
-          context: { queryDeduplication: false },
-          variables: {
-            orderIds,
-            jobLimit,
-            // Cover three alternative machines per job without a second batch on every page.
-            assignmentLimit: showAssignments ? jobLimit * 3 : 1,
-            showAssignments,
-          },
-          fetchPolicy: 'no-cache',
-        });
       // Leave room for a reconnect and a job list in the same rate window.
       let initial = Math.max(100, orderIds.length * jobsPerOrder);
-      async function readBatch(ids: string[], retry = false): Promise<void> {
+      async function readBatch(
+        ids: string[],
+        mode: 'estimate' | 'wide' | 'split' = 'estimate',
+      ): Promise<void> {
         if (revision !== generation) throw new Error('Superseded order page.');
+        // The reader pays for the requested bound even if many orders share
+        // a routing. Widen only this request if either list overflows.
+        const split = mode === 'split';
+        const showAssignments = !split && allowed;
+        const estimate =
+          mode === 'estimate' && assignmentsPerOrder !== undefined
+            ? assignmentsPerOrder * ids.length
+            : initial * 3;
+        const assignmentLimit = showAssignments ? Math.min(initial * 3, estimate) : 1;
         try {
           // The largest job and assignment selections exceed the cost limit together.
           let overrides: readonly Assignment[] | undefined;
-          if (retry && allowed) {
+          if (split && allowed) {
             const result = await client.query({
               query: TimelineAssignments,
               context: { queryDeduplication: false },
@@ -447,10 +585,24 @@ export function plantTimeline(
             overrides = result.data.planningGanttAssignments;
           }
           if (revision !== generation) throw new Error('Superseded order page.');
-          const batch = await readJobs(ids, retry ? 2000 : initial, !retry && allowed);
+          const batch = await client.query({
+            query: TimelineJobs,
+            context: { queryDeduplication: false },
+            variables: {
+              orderIds: ids,
+              jobLimit: split ? 2000 : initial,
+              assignmentLimit,
+              showAssignments,
+            },
+            fetchPolicy: 'no-cache',
+          });
           if (!batch.data) throw new Error('Missing order jobs.');
+          if (revision !== generation) throw new Error('Superseded order page.');
+          const rates = overrides ?? batch.data.planningGanttAssignments;
+          if (rates && (assignmentsPerOrder === undefined || mode !== 'estimate'))
+            assignmentsPerOrder = Math.max(1, Math.ceil(rates.length / ids.length));
           const assignments = Map.groupBy(
-            overrides ?? batch.data.planningGanttAssignments ?? [],
+            rates ?? [],
             (assignment) => assignment.routingOperationId,
           );
           for (const job of batch.data.planningGanttJobs) {
@@ -460,24 +612,27 @@ export function plantTimeline(
           }
         } catch (error) {
           if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
-          if (!retry && initial < ids.length * 5) {
+          if (revision !== generation) throw new Error('Superseded order page.');
+          // Either list may have overflowed. Restore the full bound before splitting.
+          if (!split && initial < ids.length * 5) {
             jobsPerOrder = 5;
             initial = ids.length * jobsPerOrder;
-            return readBatch(ids);
+            return readBatch(ids, 'wide');
           }
+          if (showAssignments && assignmentLimit < initial * 3) return readBatch(ids, 'wide');
           if (ids.length === 1) {
-            if (retry) throw error;
-            return readBatch(ids, true);
+            if (split) throw error;
+            return readBatch(ids, 'split');
           }
           const middle = Math.ceil(ids.length / 2);
-          await readBatch(ids.slice(0, middle), true);
-          await readBatch(ids.slice(middle), true);
+          await readBatch(ids.slice(0, middle), 'split');
+          await readBatch(ids.slice(middle), 'split');
         }
       }
       await readBatch(orderIds);
     }
     if (revision !== generation) throw new Error('Superseded order page.');
-    if (!filter.search && !filter.lateOnly && !options?.summariesOnly) {
+    if (!filter.search && !filter.lateOnly && !options?.summariesOnly && !options?.orderIds) {
       orderCount = totalCount;
       for (const { node } of edges) knownOrders.add(node.order.id);
     }
@@ -507,11 +662,12 @@ export function plantTimeline(
           span: { fromMs: Date.parse(span.setupStartAt), toMs: Date.parse(span.endAt) },
         }),
         number: order.number,
+        ...(order.parentOrder && { parentOrder: order.parentOrder }),
         article: order.article?.code ?? 'Article unavailable',
         quantity: Number(order.quantity),
         status: order.status,
         ...(order.routingSnapshotStatus === 'missing' && { missingOperations: true as const }),
-        priority: null,
+        priority: order.priority ?? null,
         color: 'palette-1',
         owner: 'northmes',
         ...jobsOf(order.id),
@@ -530,9 +686,141 @@ export function plantTimeline(
         ...(endCursor && { endCursor }),
       },
     };
-    if (!filter.search || search === filter.search) cache.set(key, answer);
+    if (!options?.orderIds && (!filter.search || search === filter.search)) cache.set(key, answer);
     return answer;
   };
+  async function loadBoardFrame(): Promise<Page> {
+    const { frame } = await context();
+    return {
+      frame,
+      orders: [],
+      totalCount: 0,
+      pageInfo: { hasNextPage: false, hasPreviousPage: false },
+    };
+  }
+  async function unplacedOrders(revision: number) {
+    const ids = new Map<string, Set<string>>();
+    const jobs = new Set<string>();
+    const seen = new Set<string>();
+    let after: string | null = null;
+    const read = (after: string | null) =>
+      client.query({
+        query: TimelineUnplaced,
+        variables: { first: ganttPageSize, after },
+        context: { queryDeduplication: false },
+        fetchPolicy: 'no-cache',
+      });
+    for (;;) {
+      const result = await read(after);
+      if (revision !== generation) throw new Error('Superseded board.');
+      if (!result.data) throw new Error('Missing unplaced jobs.');
+      const { edges, pageInfo } = result.data.planningUnplacedJobOrders;
+      for (const { node } of edges) {
+        if (jobs.has(node.id)) throw new Error('Unplaced jobs changed during paging.');
+        jobs.add(node.id);
+        const waiting = ids.get(node.productionOrderId) ?? new Set<string>();
+        waiting.add(node.id);
+        ids.set(node.productionOrderId, waiting);
+      }
+      if (ids.size > ganttMaxOrders) throw new PlanningRefusal('planning.gantt.too_many_orders');
+      if (jobs.size > 5000 || (jobs.size === 5000 && pageInfo.hasNextPage))
+        throw new PlanningRefusal('planning.board.range_too_large');
+      if (!pageInfo.hasNextPage) return ids;
+      after = pageInfo.endCursor;
+      if (!after || !edges.length || seen.has(after)) throw new Error('Invalid unplaced cursor.');
+      seen.add(after);
+    }
+  }
+  // Serialize overlapping scroll requests so each missing order is fetched once.
+  let previousBoard: Promise<void> = Promise.resolve();
+  function loadBoard(orderIds: readonly string[]) {
+    const revision = generation;
+    const result = previousBoard.then(async () => {
+      if (revision !== generation) throw new Error('Superseded board.');
+      const [base, waiting] = await Promise.all([
+        loadBoardFrame(),
+        unplaced ?? unplacedOrders(revision),
+      ]);
+      if (revision !== generation) throw new Error('Superseded board.');
+      unplaced = waiting;
+      // Recheck the whole changed order. Its last unplaced job may have moved
+      // away, or a previously placed sibling may now belong in Not placed.
+      const wanted = new Set([...waiting.keys(), ...orderIds]);
+      if (wanted.size > ganttMaxOrders + changedBoardOrders.size)
+        throw new PlanningRefusal('planning.gantt.too_many_orders');
+      const missing = [...new Set([...changedBoardOrders, ...wanted])].filter(
+        (id) => !boardOrders.has(id),
+      );
+      const received = new Map<string, GanttOrder>();
+      for (let start = 0; start < missing.length; start += ganttPageSize) {
+        const batch = missing.slice(start, start + ganttPageSize);
+        const page = await loadRows(
+          {},
+          { first: batch.length },
+          { fullPages: true, withJobsOnly: true, orderIds: batch },
+        );
+        if (revision !== generation) throw new Error('Superseded board.');
+        if (
+          page.pageInfo.hasNextPage ||
+          page.orders.some((order) => !batch.includes(order.id) || !order.jobOrders.length)
+        )
+          throw new Error('Board orders changed during loading.');
+        for (const order of page.orders) received.set(order.id, order);
+      }
+      const newlyPlaced: string[] = [];
+      for (const id of missing) {
+        const order = received.get(id);
+        // A cancelled last job removes the order from withJobsOnly.
+        if (!order) {
+          waiting.delete(id);
+          continue;
+        }
+        boardOrders.set(id, order);
+        const remaining = new Set<string>();
+        for (const job of order.jobOrders) {
+          if (job.equipment) {
+            if (waiting.get(id)?.has(job.id)) newlyPlaced.push(job.id);
+          } else if (job.status !== 'finished') remaining.add(job.id);
+        }
+        if (remaining.size) waiting.set(id, remaining);
+        else waiting.delete(id);
+      }
+      changedBoardOrders.clear();
+      // The view chose its orders from older chunks. Refresh those chunks and
+      // let the view select again before it can enable edits. Consume each
+      // transition once, even when the new placement is outside the buffer.
+      if (newlyPlaced.length && chunks.size) {
+        invalidate(newlyPlaced);
+        refreshBoard?.();
+        throw new Error('Superseded board.');
+      }
+      const selected = new Set([...waiting.keys(), ...orderIds]);
+      if (selected.size > ganttMaxOrders)
+        throw new PlanningRefusal('planning.gantt.too_many_orders');
+      const orders: GanttOrder[] = [];
+      let waitingJobs = 0;
+      for (const id of selected) {
+        const order = boardOrders.get(id);
+        if (!order) continue;
+        orders.push(order);
+        for (const job of order.jobOrders) {
+          if (!job.equipment && job.status !== 'finished') waitingJobs++;
+        }
+      }
+      if (waitingJobs > 5000) throw new PlanningRefusal('planning.board.range_too_large');
+      for (const id of boardOrders.keys()) {
+        if (selected.has(id)) continue;
+        boardOrders.delete(id);
+        details.delete(id);
+      }
+      return { ...base, orders, totalCount: orders.length };
+    });
+    previousBoard = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
   function placed(job: Placements[number], frame: GanttFrame, machines: Map<string, Machine>) {
     remember(job);
     if (job.plannedRunS == null || job.plannedSetupS == null)
@@ -588,6 +876,9 @@ export function plantTimeline(
           a.id.localeCompare(b.id),
       );
     }
+    // A realtime refresh already reconciled these placements. Keep the order
+    // until its metadata tells us which siblings still belong in Not placed.
+    for (const job of updates) unplaced?.get(job.orderId)?.delete(job.id);
     dirtyOrders.clear();
   }
   const loadChunk: GanttDataSource['loadChunk'] = async (from, to) => {
@@ -597,14 +888,15 @@ export function plantTimeline(
     if (!chunk) {
       const [{ frame, machines }, result] = await Promise.all([
         context(),
-        boundedRead(250, 5000, (jobLimit) =>
-          client.query({
+        readChunk((jobLimit) => {
+          if (revision !== generation) throw new Error('Superseded timeline chunk.');
+          return client.query({
             query: TimelineChunk,
             context: { queryDeduplication: false },
             variables: { from, to, jobLimit },
             fetchPolicy: 'no-cache',
-          }),
-        ),
+          });
+        }),
       ]);
       if (revision !== generation) throw new Error('Superseded timeline chunk.');
       if (!result.data) throw new Error('Missing timeline chunk.');
@@ -631,33 +923,38 @@ export function plantTimeline(
     return { jobOrders: chunk.jobs };
   };
   return {
+    loadBoardFrame: () => track(loadBoardFrame),
+    loadBoard: (ids) => track(() => loadBoard(ids)),
+    watchBoardRange,
+    boardRange,
     invalidate,
     loadedJobIds,
     isPartial: () => orderCount === undefined || knownOrders.size < orderCount,
     reservations,
-    loadRows,
-    loadChunk,
-    async load({ filter, from, to }) {
-      let page = await loadRows(filter, { first: ganttPageSize });
-      const orders = [...page.orders];
-      while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
-        page = await loadRows(filter, { first: ganttPageSize, after: page.pageInfo.endCursor });
-        orders.push(...page.orders);
-      }
-      const placed = new Map(
-        (await loadChunk(from, to, filter)).jobOrders.map((job) => [job.id, job]),
-      );
-      const base = {
-        ...page.frame,
-        productionOrders: orders.map((order) => ({
-          ...order,
-          jobOrders: order.jobOrders.map((job) => ({ ...job, ...placed.get(job.id) })),
-        })),
-      };
-      return {
-        ...base,
-        analysis: analyzeGantt(base, { fromMs: Date.parse(from), toMs: Date.parse(to) }),
-      };
-    },
+    loadRows: (...args) => track(() => loadRows(...args)),
+    loadChunk: (...args) => track(() => loadChunk(...args)),
+    load: ({ filter, from, to }) =>
+      track(async () => {
+        let page = await loadRows(filter, { first: ganttPageSize });
+        const orders = [...page.orders];
+        while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
+          page = await loadRows(filter, { first: ganttPageSize, after: page.pageInfo.endCursor });
+          orders.push(...page.orders);
+        }
+        const placed = new Map(
+          (await loadChunk(from, to, filter)).jobOrders.map((job) => [job.id, job]),
+        );
+        const base = {
+          ...page.frame,
+          productionOrders: orders.map((order) => ({
+            ...order,
+            jobOrders: order.jobOrders.map((job) => ({ ...job, ...placed.get(job.id) })),
+          })),
+        };
+        return {
+          ...base,
+          analysis: analyzeGantt(base, { fromMs: Date.parse(from), toMs: Date.parse(to) }),
+        };
+      }),
   };
 }

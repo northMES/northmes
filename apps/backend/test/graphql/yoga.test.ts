@@ -3,8 +3,9 @@
 import { Logger } from '@nestjs/common';
 import type { RequestContext } from '@northmes/sdk/graphql';
 import { given } from '@northmes/testing';
-import { GraphQLInt, GraphQLObjectType, GraphQLSchema, GraphQLString } from 'graphql';
+import { GraphQLError, GraphQLInt, GraphQLObjectType, GraphQLSchema, GraphQLString } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
+import { withCorrelationId } from '../../src/correlation.ts';
 import { createGraphqlServer, GRAPHQL_PATH } from '../../src/graphql/server.ts';
 import { currentPrincipal, PLANT_HEADER, type Principal } from '../../src/principal.ts';
 
@@ -51,6 +52,10 @@ function broken(): never {
   throw new Error(BROKEN_TEXT);
 }
 
+const sharedRefusal = new GraphQLError('Refused', {
+  extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' },
+});
+
 const schema = new GraphQLSchema({
   query: new GraphQLObjectType({
     name: 'Query',
@@ -58,6 +63,13 @@ const schema = new GraphQLSchema({
       probePlant: { type: GraphQLString, resolve: plantOfPrincipal },
       probeLoaders: { type: GraphQLInt, resolve: loadersSeen },
       probeBroken: { type: GraphQLString, resolve: broken },
+      probeRefusal: {
+        type: GraphQLString,
+        async resolve() {
+          await Promise.resolve();
+          throw sharedRefusal;
+        },
+      },
     },
   }),
   subscription: new GraphQLObjectType({
@@ -66,6 +78,13 @@ const schema = new GraphQLSchema({
       probePlants: { type: GraphQLString, subscribe: twoEvents, resolve: plantOfPrincipal },
       probeEventLoaders: { type: GraphQLInt, subscribe: twoEvents, resolve: loadersSeen },
       probeBrokenEvents: { type: GraphQLString, subscribe: twoEvents, resolve: broken },
+      probeBrokenSetup: { type: GraphQLString, subscribe: broken },
+      probeRefusedSetup: {
+        type: GraphQLString,
+        async subscribe() {
+          throw sharedRefusal;
+        },
+      },
     },
   }),
 });
@@ -113,6 +132,35 @@ async function eventData(response: Response): Promise<unknown[]> {
 }
 
 describe('the GraphQL server', () => {
+  it('E02-S04 overlapping requests keep separate ids when a resolver reuses one refusal', async () => {
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    try {
+      const ids = [given.plant(), given.plant()];
+      const answers = await Promise.all(
+        ids.map((id) => withCorrelationId(id, async () => (await send('{ probeRefusal }')).json())),
+      );
+      for (const [index, answer] of answers.entries()) {
+        expect(answer).toMatchObject({
+          errors: [
+            {
+              message: 'Refused',
+              path: ['probeRefusal'],
+              extensions: {
+                code: 'FORBIDDEN',
+                errorCode: 'core.forbidden',
+                correlationId: ids[index],
+              },
+            },
+          ],
+        });
+      }
+      expect(sharedRefusal.extensions).toEqual({ code: 'FORBIDDEN', errorCode: 'core.forbidden' });
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it('E02-S04 a query runs as the principal that the resolver resolves for its request', async () => {
     const plantId = given.plant();
 
@@ -197,12 +245,44 @@ describe('the GraphQL server', () => {
     }
   });
 
+  it.each([
+    ['probeRefusedSetup', 'Refused', 'core.forbidden'],
+    ['probeBrokenSetup', 'Unexpected error.', 'core.internal'],
+  ])(
+    'E02-S03 SSE setup failure in %s carries the HTTP request id',
+    async (field, message, errorCode) => {
+      const requestId = given.plant();
+      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+      try {
+        const text = await withCorrelationId(requestId, async () => {
+          const response = await send(`subscription { ${field} }`, { sse: true });
+          return response.text();
+        });
+        const data = text.match(/^event: next\ndata: (.*)$/m)?.[1];
+        expect(JSON.parse(data ?? '{}')).toMatchObject({
+          errors: [{ message, extensions: { errorCode, correlationId: requestId } }],
+        });
+        expect(text).not.toContain('secret');
+        if (errorCode === 'core.internal') {
+          expect(logged).toHaveBeenCalledWith(
+            `A GraphQL operation failed with correlation id ${requestId}`,
+            expect.stringContaining('connection to postgres://nm_app:***@db failed'),
+          );
+        }
+      } finally {
+        logged.mockRestore();
+      }
+    },
+  );
+
   it('E02-S03 an event of a subscription that fails reaches the client over SSE masked with a correlation id of its own, which the server log names, and without its text', async () => {
     const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
     try {
-      const response = await send('subscription { probeBrokenEvents }', { sse: true });
-
-      const text = await response.text();
+      const requestId = given.plant();
+      const text = await withCorrelationId(requestId, async () => {
+        const response = await send('subscription { probeBrokenEvents }', { sse: true });
+        return response.text();
+      });
       const events = [...text.matchAll(/^event: next\ndata: (.*)$/gm)].map(
         ([, data]) => JSON.parse(data ?? '{}') as ErrorAnswer,
       );
@@ -232,6 +312,7 @@ describe('the GraphQL server', () => {
       ]);
       expect(text).not.toContain('secret');
       const ids = events.map(correlationIdOf);
+      expect(ids).not.toContain(requestId);
       expect(ids[0]).not.toBe(ids[1]);
       for (const id of ids) {
         expect(logged).toHaveBeenCalledWith(

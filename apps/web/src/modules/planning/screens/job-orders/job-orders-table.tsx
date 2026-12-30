@@ -237,7 +237,7 @@ function cellOf(column: string, row: JobOrderTableRow, view: CellView): ReactNod
     case 'end':
       return placement === undefined ? '' : formatPlantDateTime(placement.endMs, timeZone);
     case 'quantity':
-      return quantityText(row.jobOrder.quantity);
+      return quantityText(row.jobOrder);
     case 'status':
       return <StatusCell row={row} />;
     case 'softLock':

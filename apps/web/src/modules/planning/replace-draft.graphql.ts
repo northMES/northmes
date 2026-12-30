@@ -13,7 +13,8 @@ if (false) {
     mutation PlanningReplaceDraft($input: PlanningReplaceDraftInput!) {
       planningReplaceDraft(input: $input) {
         version
-        changes { jobOrderId displayNumber productionOrderId equipmentId baseVersion status setupStartAt runStartAt endAt plannedSetupS plannedRunS holderId takenAt expiresAt }
+        splits { jobOrderId newJobOrderId displayNumber productionOrderId baseVersion quantity status operationLocked changedByName holderName takenAt holderId heldByOther holderIsMe expiresAt }
+        changes { jobOrderId displayNumber productionOrderId equipmentId baseVersion status operationLocked changedByName holderName heldByOther holderIsMe setupStartAt runStartAt endAt plannedSetupS plannedRunS holderId takenAt expiresAt }
       }
     }
   `;

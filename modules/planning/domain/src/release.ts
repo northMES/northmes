@@ -121,9 +121,27 @@ export function releaseOf(
   order: PlanOrder,
   operationId: string,
   context: PlanContext,
+  equipment?: string,
 ): Release | undefined {
-  const release = releaseForPlacement(order, operationId, context);
+  const release = releaseForPlacement(order, operationId, context, equipment);
   return release?.atMs === null ? undefined : release;
+}
+
+/** Share send-ahead work only while analysing one order at its current placements. */
+export function releasesForOrder(order: PlanOrder, context: PlanContext) {
+  const operations = new Map<string, Map<string | undefined, Release | undefined>>();
+  return (row: PlanJobOrder): Release | undefined => {
+    const { operationId, equipment } = row;
+    let releases = operations.get(operationId);
+    if (!releases) {
+      releases = new Map();
+      operations.set(operationId, releases);
+    }
+    if (!releases.has(equipment)) {
+      releases.set(equipment, releaseOf(order, operationId, context, equipment));
+    }
+    return releases.get(equipment);
+  };
 }
 
 /** Keep the predecessor for conflict reporting when working lead exceeds the horizon. */

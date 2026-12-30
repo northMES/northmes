@@ -16,7 +16,7 @@ import {
 export interface FilterMenuOption {
   readonly value: string;
   readonly label: string;
-  readonly count: number;
+  readonly count: number | null;
 }
 
 export interface FilterMenuProps {
@@ -27,6 +27,7 @@ export interface FilterMenuProps {
   readonly options: readonly FilterMenuOption[];
   /** The picked values; none keeps every row. */
   readonly selected: readonly string[];
+  readonly maxSelected?: number | undefined;
   /** Hands back the picks after one value was turned on or off, in the options' order. */
   readonly onChange: (selected: readonly string[]) => void;
 }
@@ -37,8 +38,16 @@ export interface FilterMenuProps {
  * selected", whose badge shows the number; it opens a menu of checkbox items, each a value with
  * how many rows have it, read as "Hoses 21". The menu stays open while values are turned.
  */
-export function FilterMenu({ label, heading, options, selected, onChange }: FilterMenuProps) {
+export function FilterMenu({
+  label,
+  heading,
+  options,
+  selected,
+  onChange,
+  maxSelected,
+}: FilterMenuProps) {
   const picked = new Set(selected);
+  const full = maxSelected !== undefined && picked.size >= maxSelected;
   const toggled = (value: string, on: boolean) =>
     options
       .map((option) => option.value)
@@ -63,11 +72,14 @@ export function FilterMenu({ label, heading, options, selected, onChange }: Filt
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-56">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>{heading}</DropdownMenuLabel>
+          <DropdownMenuLabel>
+            {full ? `Limit of ${maxSelected} reached. Remove a choice to add another.` : heading}
+          </DropdownMenuLabel>
           {options.map((option) => (
             <DropdownMenuCheckboxItem
               key={option.value}
               checked={picked.has(option.value)}
+              disabled={full && !picked.has(option.value)}
               closeOnClick={false}
               onCheckedChange={(on: boolean) => onChange(toggled(option.value, on))}
             >

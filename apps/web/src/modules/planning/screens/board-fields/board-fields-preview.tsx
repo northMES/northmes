@@ -9,6 +9,7 @@ import {
   shownFields,
 } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
+import { jobQuantityText } from '../../stock-facts.ts';
 
 /** The job order the preview draws: the first placed one of the plan, 1001.10 on G1. */
 function previewRow(snapshot: GanttSnapshot): BoardFieldRow | undefined {
@@ -139,7 +140,7 @@ export function BoardFieldsPreview({
               {operation.displayNumber} {operation.name}
             </p>
             <p className="text-xs text-muted-foreground">
-              {order.article}, {jobOrder.quantity} pcs, order {order.number}
+              {order.article}, {jobQuantityText(jobOrder)}, order {order.number}
             </p>
             {hover.length > 0 && (
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[0.8125rem]">

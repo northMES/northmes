@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-// The board fields as saved, in memory (#762): the company's lists from the G1 pages fixture and
-// each plant's own lists once it sets them on the board fields page. The order Gantt reads the same
-// store, so a Save shows on its blocks, hover cards and Details at once; the planning board reads
-// it once it draws blocks (#763). The planning settings API replaces the memory when it exists; the
-// shapes are plan 07's.
+// Only the example plan keeps edits in memory. Plant timelines supply their effective lists.
 import { g1Pages } from '@northmes/planning-domain';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import {
@@ -53,7 +49,14 @@ export function createG1BoardFieldsStore(): BoardFieldsStore {
   return createBoardFieldsStore({ company: g1Pages.boardFields.company, plants: {} });
 }
 
-const BoardFieldsStoreContext = createContext<BoardFieldsStore>(createG1BoardFieldsStore());
+const fixtureStore = createG1BoardFieldsStore();
+const BoardFieldsStoreContext = createContext<BoardFieldsStore | undefined>(undefined);
+const PlantFields = createContext<BoardFieldLists | undefined>(undefined);
+export const PlantFieldsProvider = PlantFields.Provider;
+
+export function useBoardFieldsPreview() {
+  return useContext(BoardFieldsStoreContext) !== undefined;
+}
 
 /**
  * Hands the board fields page, the board and the Gantt another store than the app's, as a test
@@ -62,7 +65,7 @@ const BoardFieldsStoreContext = createContext<BoardFieldsStore>(createG1BoardFie
 export const BoardFieldsStoreProvider = BoardFieldsStoreContext.Provider;
 
 export function useBoardFieldsStore(): BoardFieldsStore {
-  return useContext(BoardFieldsStoreContext);
+  return useContext(BoardFieldsStoreContext) ?? fixtureStore;
 }
 
 /** The board field settings as saved, kept current when a page saves. */
@@ -73,6 +76,14 @@ export function useBoardFieldSettings(): BoardFieldSettings {
 
 /** The lists a plant shows on its blocks and hover cards, kept current when a page saves. */
 export function useBoardFields(plant: string): BoardFieldLists {
+  const live = useContext(PlantFields);
   const settings = useBoardFieldSettings();
-  return useMemo(() => effectiveBoardFields(settings, plant), [settings, plant]);
+  return useMemo(
+    () =>
+      live ?? {
+        ...effectiveBoardFields(settings, plant),
+        exampleCard: settings.plants[plant]?.hover === undefined,
+      },
+    [live, settings, plant],
+  );
 }

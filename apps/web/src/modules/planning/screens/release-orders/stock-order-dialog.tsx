@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -17,9 +18,24 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../../../ui/primitives/dialog.tsx';
-import type { BoardOrder } from './board.graphql.ts';
 import { PlanningCreateProductionOrder } from './create-stock-order.graphql.ts';
+import { PendingStockOrder } from './pending-stock-order.graphql.ts';
 import { StockArticles } from './stock-articles.graphql.ts';
+
+const priorityError = 'Enter a whole number from 1 to 9999 for priority, or leave it empty.';
+const loadingArticles = 'Loading articles…';
+
+function useReadFeedback(message: string | undefined) {
+  const previous = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (message && message !== previous.current) announce(message);
+    previous.current = message;
+  }, [message]);
+}
+
+function confirmation(number: string) {
+  return `Order ${number} was created.`;
+}
 
 function StockOrderForm({
   id,
@@ -34,7 +50,7 @@ function StockOrderForm({
   readonly saving: boolean;
   readonly setSaving: (saving: boolean) => void;
   readonly close: () => void;
-  readonly created: () => void;
+  readonly created: (number: string) => void;
   readonly remember: () => boolean;
   readonly rejected: () => void;
 }) {
@@ -51,21 +67,50 @@ function StockOrderForm({
       label: `${node.articleNumber}, ${node.articleName}`,
     })) ?? [];
 
+  const articleMessage = error
+    ? 'Could not load articles.'
+    : loading
+      ? loadingArticles
+      : options.length
+        ? undefined
+        : search
+          ? 'No matching articles. Change the search.'
+          : 'Assign an article to this plant and add a routing operation first.';
+  useReadFeedback(loading ? undefined : articleMessage);
+  // Keep short reads and superseded searches out of the announcement queue.
+  const pendingSearch = loading ? search : undefined;
+  useEffect(() => {
+    if (pendingSearch === undefined) return;
+    const timer = setTimeout(() => announce(loadingArticles), 300);
+    return () => clearTimeout(timer);
+  }, [pendingSearch]);
+
+  function fail(message: string) {
+    setFailure(message);
+    announce(message);
+  }
+
   async function submit(form: FormData) {
     if (saving || loading) return;
     const time = form.get('deadlineTime');
     const number = form.get('number');
+    const priority = String(form.get('priority') ?? '');
+    if (priority !== '' && !/^[1-9]\d{0,3}$/.test(priority.trim())) {
+      fail(priorityError);
+      return;
+    }
     const parsed = createProductionOrder.input.safeParse({
       id,
       articleId: form.get('articleId'),
       quantity: form.get('quantity'),
       deadlineDate: form.get('deadlineDate'),
       ...(time ? { deadlineTime: time } : {}),
+      ...(priority ? { priority: Number(priority) } : {}),
       ...(number ? { number } : {}),
     });
     if (!parsed.success) {
       const field = parsed.error.issues[0]?.path[0];
-      setFailure(
+      fail(
         field === 'quantity'
           ? 'Enter a positive quantity with up to 12 whole digits and 6 decimal places.'
           : field === 'number'
@@ -76,15 +121,16 @@ function StockOrderForm({
     }
     setFailure('');
     if (!remember()) {
-      setFailure(
+      fail(
         'This tab cannot remember the order ID. Enable session storage before creating an order.',
       );
       return;
     }
     setSaving(true);
     try {
-      await create({ variables: { input: parsed.data } });
-      created();
+      const { data } = await create({ variables: { input: parsed.data } });
+      if (!data) throw new Error('Missing order confirmation');
+      created(data.planningCreateProductionOrder.number);
     } catch (cause) {
       const definite =
         CombinedGraphQLErrors.is(cause) &&
@@ -96,16 +142,14 @@ function StockOrderForm({
             ) && extensions?.errorCode !== 'core.internal',
         );
       if (definite) rejected();
-      setFailure(
-        definite ? cause.message : 'Could not confirm creation. Retry with the same entries.',
-      );
+      fail(definite ? cause.message : 'Could not confirm creation. Retry with the same entries.');
     } finally {
       setSaving(false);
     }
   }
   return (
     <form
-      className="grid gap-4"
+      className="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         void submit(new FormData(event.currentTarget));
@@ -120,20 +164,14 @@ function StockOrderForm({
         onChange={(event) => setSearch(event.target.value)}
       />
       {error ? (
-        <div role="alert">
-          Could not load articles.{' '}
+        <div>
+          {articleMessage}{' '}
           <Button type="button" onClick={() => void refetch()}>
             Try again
           </Button>
         </div>
-      ) : loading ? (
-        <p role="status">Loading articles…</p>
-      ) : options.length === 0 ? (
-        <p role="status">
-          {search
-            ? 'No matching articles. Change the search.'
-            : 'Assign an article to this plant and add a routing operation first.'}
-        </p>
+      ) : articleMessage ? (
+        <p aria-busy={loading || undefined}>{articleMessage}</p>
       ) : (
         <SelectField
           key={search}
@@ -173,17 +211,29 @@ function StockOrderForm({
           disabled={saving}
         />
       </div>
-      <TextField
-        name="number"
-        label="Order number"
-        optional
-        placeholder={`PO-${id.slice(-12).toUpperCase()}`}
-        disabled={saving}
-      />
-      {failure && (
-        <p role="alert" className="text-sm text-destructive">
-          {failure}
-        </p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          name="priority"
+          label="Priority"
+          inputMode="numeric"
+          optional
+          hint="Same deadline: lower numbers first, blanks last."
+          error={failure === priorityError ? priorityError : undefined}
+          disabled={saving}
+          onChange={() => {
+            if (failure === priorityError) setFailure('');
+          }}
+        />
+        <TextField
+          name="number"
+          label="Order number"
+          optional
+          placeholder={`PO-${id.slice(-12).toUpperCase()}`}
+          disabled={saving}
+        />
+      </div>
+      {failure && failure !== priorityError && (
+        <p className="text-sm text-destructive">{failure}</p>
       )}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close} disabled={saving}>
@@ -200,14 +250,16 @@ function StockOrderForm({
 export function StockOrderDialog({
   refresh,
   recoveryKey,
-  orders,
+  listAvailable,
+  focusSearch,
 }: {
   readonly refresh: () => Promise<unknown>;
   recoveryKey: string;
-  orders: readonly BoardOrder[];
+  readonly listAvailable: boolean;
+  readonly focusSearch: () => void;
 }) {
   // Persist only the command ID, scoped to this viewer and plant. An interrupted submission
-  // can be reconciled against the order list without retaining any order details in storage.
+  // can be reconciled by ID even when a search or page excludes the new order.
   const [pending, setPending] = useState<string | null>(() => {
     try {
       return z.uuid().safeParse(sessionStorage.getItem(recoveryKey)).data ?? null;
@@ -216,6 +268,7 @@ export function StockOrderDialog({
     }
   });
   const [id, setId] = useState<string | null>(null);
+  const [createdNumber, setCreatedNumber] = useState('');
   const [failure, setFailure] = useState('');
   const dismiss = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -231,30 +284,56 @@ export function StockOrderDialog({
   }
   function close() {
     setId(null);
-    if (pending) {
-      restoreFocus.current = true;
-      void refresh().catch(() =>
-        setFailure('Could not refresh the order list. Reload before trying again.'),
-      );
-    }
+    if (pending) restoreFocus.current = true;
   }
-  const recovered = pending && orders.find((order) => order.id === pending);
+  const lookup = useQuery(PendingStockOrder, {
+    skip: !pending || !!id,
+    variables: { id: pending ?? '' },
+    fetchPolicy: 'no-cache',
+  });
+  const recovered = pending && !id && !lookup.loading && lookup.data?.planningProductionOrder;
+  const lookupMessage = recovered
+    ? confirmation(recovered.number)
+    : pending && !id && !lookup.loading && lookup.error
+      ? 'Could not confirm creation. Retry with the original details.'
+      : undefined;
+  useReadFeedback(lookupMessage);
+  // The list can finish before the original create commits. Refresh once the ID
+  // lookup confirms it, keeping the pending ID until the planner dismisses it.
+  const refreshed = useRef<string | null>(null);
+  const recoveredId = recovered ? recovered.id : null;
   useEffect(() => {
-    if (!restoreFocus.current || id) return;
-    if (recovered) dismiss.current?.focus();
-    else if (!pending) trigger.current?.focus();
-    else return;
+    if (!recoveredId || refreshed.current === recoveredId) return;
+    refreshed.current = recoveredId;
+    void refresh().catch(() => {
+      if (refreshed.current === recoveredId) reportRefreshFailure();
+    });
+  }, [recoveredId, refresh]);
+  function reportRefreshFailure() {
+    const message = 'Order created. Reload to see it.';
+    setFailure(message);
+    announce(message);
+  }
+  useEffect(() => {
+    if (!restoreFocus.current || id || lookup.loading) return;
     restoreFocus.current = false;
-  }, [id, pending, recovered]);
-  if (recovered && !id)
+    // The user may have moved on while the lookup was pending.
+    if (document.activeElement !== document.body) return;
+    if (recovered) dismiss.current?.focus();
+    else trigger.current?.focus();
+  }, [id, lookup.loading, recovered]);
+  if (recovered)
     return (
       <>
-        <span role="status">Order {recovered.number} was created.</span>
+        <span>{lookupMessage}</span>
+        {failure && !listAvailable && <p>{failure}</p>}
         <Button
           ref={dismiss}
           variant="outline"
           onClick={() => {
-            restoreFocus.current = true;
+            restoreFocus.current = listAvailable;
+            if (!listAvailable) focusSearch();
+            refreshed.current = null;
             clear();
             setFailure('');
           }}
@@ -263,20 +342,25 @@ export function StockOrderDialog({
         </Button>
       </>
     );
+  if (!listAvailable && !createdNumber) return null;
   return (
     <>
       <Dialog
         open={id !== null}
         onOpenChange={(open) => {
           if (saving) return;
-          if (open) setId(pending ?? crypto.randomUUID());
-          else close();
+          if (open) {
+            setCreatedNumber('');
+            setId(pending ?? crypto.randomUUID());
+          } else close();
         }}
       >
-        <DialogTrigger render={<Button ref={trigger} />}>
+        <DialogTrigger
+          render={<Button ref={trigger} disabled={!listAvailable} loading={lookup.loading} />}
+        >
           {pending && !id ? 'Retry stock order' : 'New stock order'}
         </DialogTrigger>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[calc(100vh_-_--spacing(8))] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>New stock order</DialogTitle>
             <DialogDescription>
@@ -307,17 +391,21 @@ export function StockOrderDialog({
                 // request on close before allowing another order ID.
                 if (!pending) clear();
               }}
-              created={() => {
+              created={(number) => {
+                setCreatedNumber(number);
+                announce(confirmation(number));
                 clear();
                 setId(null);
                 setFailure('');
-                void refresh().catch(() => setFailure('Order created. Reload to see it.'));
+                void refresh().catch(reportRefreshFailure);
               }}
             />
           )}
         </DialogContent>
       </Dialog>
-      {failure && <p role="alert">{failure}</p>}
+      {createdNumber && <span>{confirmation(createdNumber)}</span>}
+      {failure && !listAvailable && <p>{failure}</p>}
+      {lookupMessage && <p>{lookupMessage}</p>}
     </>
   );
 }

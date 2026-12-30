@@ -3,11 +3,14 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { g1DataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import {
   chooseDetailsAction,
   detailsOpen,
   findDetails,
+  findGantt,
+  planningHref,
   renderGanttRoute,
   sourceOf,
 } from './gantt-fixtures.tsx';
@@ -35,7 +38,82 @@ function spoken(): string {
   return document.getElementById('announcer-polite')?.textContent ?? '';
 }
 
+function renderSplitOrder() {
+  const g1 = g1Snapshot();
+  const snapshot = {
+    ...g1,
+    productionOrders: g1.productionOrders.map((order) => {
+      if (order.number !== '1001') return order;
+      return {
+        ...order,
+        operations: order.operations.map((op) =>
+          op.sequence === 20 ? { ...op, leadTimeS: 1800 } : op,
+        ),
+        jobOrders: order.jobOrders.flatMap((job) =>
+          job.displayNumber === '1001.10'
+            ? [
+                { ...job, quantity: 300 },
+                {
+                  ...job,
+                  quantity: 300,
+                  id: 'split',
+                  equipment: 'CNC2',
+                  awaitingPlacement: true as const,
+                },
+              ]
+            : [{ ...job, equipment: 'MILL1', awaitingPlacement: true as const }],
+        ),
+      };
+    }),
+  };
+  renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, sourceOf(snapshot), 'board');
+  return findBoard();
+}
+
 describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)', () => {
+  it('E08-S05 Details lists both predecessors by machine and the successor with its lead time', async () => {
+    const user = userEvent.setup();
+    const board = await renderSplitOrder();
+    block(board, '1001.20').focus();
+    await user.keyboard('{Enter}');
+    const glance = within(await findDetails()).getByRole('region', { name: 'At a glance' });
+    expect(
+      within(glance)
+        .getAllByText('Before')
+        .map((term) => term.nextElementSibling?.textContent),
+    ).toEqual([
+      '1001.10 on CNC 1, ends Wed 4 Nov 08:00, lead time 30 min',
+      '1001.10 on CNC 2, ends Wed 4 Nov 08:00, lead time 30 min',
+    ]);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(detailsOpen()).toBe(false));
+    block(board, '1001.10').focus();
+    await user.keyboard('{Enter}');
+    expect(within(await findDetails()).getByText('After').nextElementSibling?.textContent).toBe(
+      '1001.20 on Mill 1, starts Wed 4 Nov 09:00, lead time 30 min',
+    );
+  });
+
+  it('E08-S05 links both split rows with one lead segment and label, only for the selected order', async () => {
+    const user = userEvent.setup();
+    const board = await renderSplitOrder();
+    const links = () =>
+      Array.from(board.querySelectorAll('svg [data-link]'), (g) => g.getAttribute('data-link'));
+    expect(links()).toEqual([]);
+    await user.click(block(board, '1001.20'));
+    expect(links().sort()).toEqual(['jo-1001-10-jo-1001-20', 'split-jo-1001-20']);
+    expect(board.querySelectorAll('svg [data-lead]')).toHaveLength(1);
+    expect(board.querySelector('[data-link="jo-1001-10-jo-1001-20"] [data-lead]')).not.toBeNull();
+    expect(Array.from(board.querySelectorAll('svg text'), (text) => text.textContent)).toEqual([
+      '30 min',
+    ]);
+    await user.click(block(board, '1003.10'));
+    expect(links()).toEqual(['jo-1003-10-jo-1003-20']);
+    await user.click(within(board).getByRole('button', { name: 'Collapse Machining' }));
+    expect(within(board).getByRole('button', { name: 'Expand Machining' })).toBeDefined();
+    expect(links()).toEqual([]);
+  });
+
   it('Enter on a job order selects its order and opens Details, and Escape returns focus to the block', async () => {
     const user = userEvent.setup();
     const router = renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');
@@ -96,6 +174,91 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
 
     const drawer = await findDetails();
     expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe('1003.10 Turn');
+  });
+
+  it.each([
+    ['po-1003', '1003.10 Turn'],
+    ['po-missing', 'Order not found in this view'],
+  ])(
+    'IN31 keeps focus in My draft until Escape, then opens linked Details for %s',
+    async (order, title) => {
+      const user = userEvent.setup();
+      const range = { zoom: 'week', from: '2026-11-02' };
+      const chunks = Promise.withResolvers<void>();
+      let hold = false;
+      const router = renderGanttRoute(range, {
+        ...g1DataSource,
+        loadChunk: async (...args) => {
+          if (hold) await chunks.promise;
+          return g1DataSource.loadChunk(...args);
+        },
+      });
+      const gantt = await findGantt();
+      gantt.querySelector<HTMLElement>('[data-row-id="jo-1001-10"]')?.focus();
+      await user.keyboard('{ArrowRight}m{ArrowRight}{Enter}');
+      await screen.findByRole('button', { name: /^My draft/ });
+
+      hold = true;
+      await router.navigate({ href: planningHref('board', { ...range, order }) });
+      await user.click(await screen.findByRole('button', { name: /^My draft/ }));
+      const draft = await screen.findByRole('dialog', { name: /^My draft/ });
+      await waitFor(() => expect(draft.contains(document.activeElement)).toBe(true));
+      chunks.resolve();
+      const board = await findBoard();
+      await waitFor(() => expect(block(board, '1003.10')).toBeTruthy());
+      expect(detailsOpen()).toBe(false);
+      expect(draft.contains(document.activeElement)).toBe(true);
+
+      await user.keyboard('{Escape}');
+      const details = await findDetails();
+      expect(within(details).getByRole('heading', { level: 2 }).textContent).toBe(title);
+      await waitFor(() => expect(details.contains(document.activeElement)).toBe(true));
+      expect(router.state.location.search.order).toBe(order);
+    },
+  );
+
+  it('looks up the linked order again after clearing a filter with no matches', async () => {
+    const user = userEvent.setup();
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02', order: 'po-1003', q: 'NONE' },
+      undefined,
+      'board',
+    );
+    await user.click(await screen.findByRole('button', { name: 'Clear filter' }));
+    const drawer = await findDetails();
+    expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe('1003.10 Turn');
+  });
+
+  it('waits for a changed filter to bring the linked order into view before opening Details', async () => {
+    const user = userEvent.setup();
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-23', order: 'po-1003', q: 'NONE' },
+      undefined,
+      'board',
+    );
+    await screen.findByRole('button', { name: 'Clear filter' });
+    const filter = screen.getByRole('searchbox', { name: 'Filter orders' });
+    await user.click(filter);
+    await user.keyboard('{Control>}a{/Control}1003');
+    const drawer = await findDetails();
+    expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe('1003.10 Turn');
+  });
+
+  it('opens a dismissible Details message when the linked order is only in the buffer', async () => {
+    const user = userEvent.setup();
+    const router = renderGanttRoute(
+      { zoom: 'week', from: '2026-11-06', order: 'po-1003' },
+      undefined,
+      'board',
+    );
+    const drawer = await findDetails();
+    expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe(
+      'Order not found in this view',
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(detailsOpen()).toBe(false));
+    await waitFor(() => expect(router.state.location.search.order).toBeUndefined());
+    expect(router.state.location.search).toMatchObject({ zoom: 16, from: '2026-11-06' });
   });
 
   it("Details' Move, a step and Apply put the move in the draft and return focus to the block", async () => {

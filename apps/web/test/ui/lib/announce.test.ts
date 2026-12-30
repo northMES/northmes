@@ -3,7 +3,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import indexHtml from '../../../index.html?raw';
-import { announce, resetAnnouncements } from '../../../src/ui/lib/announce.ts';
+import { announce, attachAlerts, resetAnnouncements } from '../../../src/ui/lib/announce.ts';
 
 /**
  * The body of the web's index.html before the app renders, without the app's script. It goes
@@ -17,8 +17,8 @@ function indexBody(): string {
 }
 
 /** The text of the polite region after each timer, with repeats in a row folded into one. */
-async function spoken(): Promise<string[]> {
-  const region = () => document.querySelector('[aria-live="polite"]')?.textContent ?? null;
+async function spoken(priority = 'polite'): Promise<string[]> {
+  const region = () => document.querySelector(`[aria-live="${priority}"]`)?.textContent ?? null;
   const states = [region()];
   while (vi.getTimerCount() > 0) {
     await vi.advanceTimersToNextTimerAsync();
@@ -38,17 +38,55 @@ afterEach(async () => {
 });
 
 describe('announce', () => {
+  it('resumes only unspoken transfers on the same draft and clears them on a session change', async () => {
+    const draft = {};
+    const leaveBoard = attachAlerts(draft);
+    announce('First transfer', 'assertive');
+    announce('Second transfer', 'assertive');
+    await vi.advanceTimersToNextTimerAsync();
+    leaveBoard();
+    expect(await spoken('assertive')).toEqual(['']);
+    const leaveList = attachAlerts(draft);
+    await vi.advanceTimersByTimeAsync(50);
+    leaveList();
+    const leaveGantt = attachAlerts(draft);
+    expect(await spoken('assertive')).toEqual(['', 'Second transfer']);
+    announce('Private transfer', 'assertive');
+    leaveGantt();
+    const leaveOther = attachAlerts({});
+    expect(await spoken('assertive')).toEqual(['']);
+    leaveOther();
+    const leaveAgain = attachAlerts(draft);
+    expect(await spoken('assertive')).toEqual(['']);
+    leaveAgain();
+  });
   it('E04-S07 announce speaks through the one polite live region of index.html, outside the app root', async () => {
     announce('Article AX-20410 saved');
     await spoken();
 
     const regions = document.querySelectorAll('[aria-live]');
-    expect(regions).toHaveLength(1);
+    expect(regions).toHaveLength(2);
     const region = regions[0] as HTMLElement;
     expect(region.getAttribute('aria-live')).toBe('polite');
     expect(region.getAttribute('aria-atomic')).toBe('true');
     expect(region.closest('#root')).toBeNull();
     expect(region.textContent).toBe('Article AX-20410 saved');
+  });
+
+  it('ADR0021 queues repeated transfers separately from polite messages', async () => {
+    announce('Saved');
+    announce('Reservation lost', 'assertive');
+    announce('Reservation lost', 'assertive');
+    announce('Second transfer', 'assertive');
+    expect(await spoken('assertive')).toEqual([
+      '',
+      'Reservation lost',
+      '',
+      'Reservation lost',
+      '',
+      'Second transfer',
+    ]);
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe('Saved');
   });
 
   it('E04-S07 a repeated message is cleared and set again, so it is read again', async () => {

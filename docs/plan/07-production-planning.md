@@ -432,6 +432,12 @@ Each plant has `production_day_start`, a `core.plant` column next to the zone. `
 | CAL10 non-Monday prompt | TC13 | as TC13 |
 | CAL11 cost | seeded pilot-scale fixture (40 machines, 3 calendars, 20 weeks) | at most about 3 400 `resolveWallClock` calls |
 
+For several machines, call `expandCalendar` once per snapshot and instant range. Pass the same versions array for machines on the same calendar. The reader expands that pattern and plant deviations once, then applies each machine's own deviations. Its date cache belongs to one plant zone. On dates with a missing midnight or an offset change within the next 24 hours it uses the clamp resolver. `availabilityOf` remains the single-machine entry point.
+
+Run `pnpm exec node modules/planning/domain/bench/availability.bench.ts` to measure the eight-week pilot fixture. The benchmark checks the window count and fails if the median of 15 runs after one warm-up exceeds 300 ms.
+
+An eight-week expansion on local Node 26.11.0 took 1.8 ms median, down from 155.7 ms at `9e990620`. The sample assigned 40 machines round-robin to three Stockholm calendars from 2027-03-01 00:00 UTC. Weekday shifts started at 06:00, 07:00 or 08:00 and ended at 16:00, with breaks at 09:00 to 09:15 and 11:00 to 11:30. On March 29 the plant closed and ten machines had overtime from 10:00 to 12:00. Both runs produced 4,690 windows. The 300 ms pilot budget applies to the CI runner.
+
 ## Time and DST rules
 
 [ADR 0024](../adr/0024-time-utc-instants-plant-wall-clock-temporal-and-the-clamp-resolver.md). Proposed.
@@ -767,6 +773,16 @@ The reason codes above are a plan proposal except `OVERLAP` and `STALE`, which c
 - `plan()`, the board read model and the board's draft overlay call it, so a draft move shows the warning before Save.
 - Pyramid's T and R stock rows are re-dated, never ignored, so material already issued to a started operation is not counted twice ([08-pyramid-connector.md](08-pyramid-connector.md)).
 - Open for the product owner: whether purchase requisitions (A rows) count, and how the send-ahead quantity enters the warning.
+
+### Calling the material projection
+
+Pass `projectMaterial(orders, stock, nowMs)` the committed orders or the same orders with the draft applied. `stock` contains the plant's mapped `warehouseIds`, opening `balances` and one row per confirmed movement. Supply signed quantities as decimal text and `erpMs` as the fallback instant. For a consumption, `operationIds` lists the operations that the line can supply. If several match, the first in sequence consumes the line once ([plan 08, section 11](08-pyramid-connector.md#11-stock-re-dated-t-and-r-rows)). A missing placement on any split of the relevant operation keeps the ERP date.
+
+Movement IDs must be unique across the snapshot. Purchases, outputs and transfers in must be positive. Consumptions, customer demands and transfers out must be negative. The projection rejects a duplicate ID, a zero quantity or a reversed sign before returning any result.
+
+The result gives the running balance to six decimal places in `steps` and one entry in `warnings` for each affected job and short consumption. For example, with 5 in stock and a consumption of 8 across two jobs, both warnings show the same balance of `-3.000000`. A confirmed output of 10 at the same instant clears both warnings. A started job still counts any remaining confirmed consumption.
+
+The fixture preview shares the operation timing and stock arithmetic. It derives its own production movements, skips material already issued to started jobs, and keeps overdue movements in their original date order. Its purchase requisition switch applies only to the preview.
 
 ## ERP changes on planned orders
 

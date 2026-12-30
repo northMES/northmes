@@ -6,7 +6,11 @@ import { GanttRow } from '../types/gantt-row.type.ts';
 export const ganttRowList = defineList({
   name: 'GanttRow',
   node: () => GanttRow,
-  sortFields: { NUMBER: { column: 'number', type: 'text' } },
+  sortFields: {
+    NUMBER: { column: 'number', type: 'text' },
+    DEADLINE: { column: 'deadline_key', type: 'timestamptz' },
+    PRIORITY: { column: 'priority_key', type: 'integer' },
+  },
   defaultOrderBy: [{ field: 'NUMBER' }],
   search: ['number'],
 });

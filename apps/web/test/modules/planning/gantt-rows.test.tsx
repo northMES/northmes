@@ -61,6 +61,76 @@ function nearTheEnd(gantt: HTMLElement) {
 }
 
 describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
+  it('DR7 shows each linked order once below its loaded parent with the parent number', async () => {
+    const snapshot = ordersSnapshot(3);
+    const [leaf, middle, root] = snapshot.productionOrders;
+    if (!root || !middle || !leaf) throw new Error('Expected three orders');
+    const productionOrders = [
+      { ...leaf, parentOrder: { id: middle.id, number: middle.number } },
+      { ...middle, parentOrder: { id: root.id, number: root.number } },
+      root,
+    ];
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02' },
+      snapshotSource(async () => ({ ...snapshot, productionOrders })),
+    );
+    const gantt = await findGantt();
+    await screen.findByText(`child of ${middle.number}`);
+    expect(
+      Array.from(mounted(gantt), (row) => row.dataset.rowId).filter((id) =>
+        productionOrders.some((o) => o.id === id),
+      ),
+    ).toEqual([root.id, middle.id, leaf.id]);
+    const user = userEvent.setup();
+    const sort = screen.getByRole('button', { name: 'Name' });
+    const orderIds = () =>
+      Array.from(mounted(gantt))
+        .filter((row) => row.dataset.rowKind !== 'jobOrder')
+        .map((row) => (row.dataset.rowKind === 'reference' ? row.textContent : row.dataset.rowId));
+    await user.click(sort);
+    expect(orderIds()).toEqual([
+      `Go to order ${leaf.number}`,
+      `Go to order ${middle.number}`,
+      root.id,
+      middle.id,
+      leaf.id,
+    ]);
+    const reference = screen.getByRole('button', { name: `Go to order ${leaf.number}` });
+    const row = reference.closest('[role="row"]') as HTMLElement;
+    row.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement?.getAttribute('data-row-id')).toBe(leaf.id);
+    await user.click(sort);
+    expect(orderIds()).toEqual([
+      root.id,
+      middle.id,
+      leaf.id,
+      `Go to order ${middle.number}`,
+      `Go to order ${leaf.number}`,
+    ]);
+    await user.click(reference);
+    expect(document.activeElement?.getAttribute('data-row-id')).toBe(leaf.id);
+    await user.type(screen.getByRole('searchbox', { name: 'Filter orders' }), leaf.number);
+    await waitFor(() => expect(orderIds()).toEqual([leaf.id]));
+    screen.getByText(`child of ${middle.number}`);
+  });
+  it('DR7 keeps the actual child when its parent is outside the loaded page', async () => {
+    const snapshot = ordersSnapshot(1);
+    const productionOrders = snapshot.productionOrders.map((o) => ({
+      ...o,
+      parentOrder: { id: 'absent', number: 'REMOTE' },
+    }));
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02' },
+      snapshotSource(async () => ({ ...snapshot, productionOrders })),
+    );
+    const gantt = await findGantt();
+    await screen.findByText('child of REMOTE');
+    expect(screen.queryByRole('button', { name: /Go to order/ })).toBeNull();
+    expect(gantt.querySelector('[data-row-kind="order"]')?.getAttribute('data-row-id')).toBe(
+      productionOrders[0]?.id,
+    );
+  });
   it('#897 keeps the focused row mounted and moves focus to the last loaded row on End', async () => {
     const { source } = countingRows(500);
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);

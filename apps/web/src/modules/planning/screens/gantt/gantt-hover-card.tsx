@@ -4,6 +4,7 @@ import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format'
 import { shownFields } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { MaterialShortage } from '../../material-projection.ts';
+import { reservationText } from '../../reservation-text.ts';
 import { durationsOf, materialShortText } from './gantt-block-states.ts';
 import { type JobOrderRow, jobOrderTitle, quantityText, savedSetupOf } from './gantt-rows.ts';
 
@@ -37,6 +38,13 @@ export function hoverFields(
     label: field.label,
     value: field.value,
   }));
+  if (jobOrder.takenAt) {
+    fields.push({
+      id: 'reservation',
+      label: 'Soft lock',
+      value: reservationText(jobOrder, timeZone),
+    });
+  }
   const durations = durationsOf(row, snapshot);
   if (durations !== undefined) {
     fields.push(
@@ -109,7 +117,7 @@ export function GanttHoverCard({
     <div className="grid w-72 gap-1 text-data">
       <p className="font-mono text-sm font-semibold">{jobOrderTitle(row)}</p>
       <p className="text-xs opacity-80">
-        {row.order.article}, {quantityText(row.jobOrder.quantity)}, order {row.order.number}
+        {row.order.article}, {quantityText(row.jobOrder)}, order {row.order.number}
       </p>
       <GanttHoverFields fields={hoverFields(row, snapshot, machineName, hoverIds, material)} />
     </div>

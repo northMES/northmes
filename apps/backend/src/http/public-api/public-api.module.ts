@@ -7,6 +7,7 @@ import {
   operationError,
 } from '@northmes/sdk/operations';
 import { type PublicOperationCall, PublicOperationRunner, toRestRoutes } from '@northmes/sdk/rest';
+import { currentCorrelationId } from '../../correlation.ts';
 import type { DiscoveredOperation } from '../../operations/discover-operations.ts';
 import { OperationRunner } from '../../operations/operation-runner.ts';
 import type { Principal } from '../../principal.ts';
@@ -97,7 +98,7 @@ export class PublicApiModule {
     credentials: Type<PublicApiCredentials> = BearerPublicApiCredentials,
   ): DynamicModule {
     const controllers = [...restDeclarationsByModule(operations).values()].map((declarations) =>
-      toRestRoutes(declarations),
+      toRestRoutes(declarations, { correlationId: currentCorrelationId }),
     );
     return {
       module: PublicApiModule,

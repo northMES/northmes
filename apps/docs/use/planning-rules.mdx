@@ -11,7 +11,36 @@ Open **Settings** at the plant and choose **Planning rules**. You need `planning
 
 If another administrator saved first, the form keeps your entries. Copy any edits you want to keep before choosing **Reload planning rule set**. Reload replaces the form with the saved rules. Review them and make your change again.
 
+## Link a child order
+
+Open **Release orders** and choose the number of the order that supplies another order. Under **Order links**, select the **Parent order** and choose **Link parent**. You need permission to read and update production orders at the plant.
+
+An order can have one parent and several children. Follow an order number to move up or down the chain. You can choose **Change parent** or **Unlink parent** on the child. Its own children stay linked to it. You cannot choose an order at another plant, the child itself or one of its descendants.
+
+Use **Search parent orders** to narrow the choices by order number. If two orders share a number, compare the order IDs in parentheses. The page shows up to 20 choices and 20 children at a time. Use **Next parents** or **Next children** to see more.
+
+The plant Gantt marks the child with its parent's number. When both orders are visible, the child appears below the parent. At the child's usual sort position, choose **Go to order** or focus the reference row and press **Enter** to jump to the child. If a filter hides the parent, the child stays in its own position. Changing a link leaves deadlines and scheduled jobs in place.
+
+## Choose board fields
+
+Open **Settings** at the plant and choose **Board fields**. You need `planning.settings:manage`. The plant board and order Gantt share these lists. Saving a list changes what planners see, without moving any jobs.
+
+1. Choose **Set for** under **Block fields** or **Hover fields**. Each list inherits its company value independently. If the company has no list, the default applies.
+2. Add, remove or move fields. A block shows up to four fields after the job number. Compact blocks show the first. Hover over a block or focus it to see the hover fields. You can also read them in **Details**.
+3. To save an ERP CustomData key for future use, type its exact name in **Search fields** and select it. The plant plan currently receives no CustomData values, customer links, priority or module fields. Saved and inherited entries remain in the lists as **Not available**. The board and Gantt skip them. The preview uses a sample job and skips the same fields.
+4. Enter a reason and choose **Save board fields**. Reopen either plant view to see the change. To hide all optional fields, remove every entry. To follow the company list again, choose **Use the company value** and save.
+
+The board always shows an active reservation holder on the hover card, even when the hover list is empty. If your changes exceed 4096 characters after JSON encoding, remove fields or save one list at a time. If someone else saved planning settings first, copy any edits you want to keep before choosing **Reload board field list**.
+
 ## Schedule a released order
+
+On the order Gantt, press **M** on a focused block to move it. If the hover card is open, press **Escape** once to close the card and again to cancel the move.
+
+The plant board loads jobs around the dates you see. **Not placed** and your private draft stay available as you scroll. To jump to a job in another week, enter its order number in **Filter orders**. Wait for the board to finish loading before moving a job.
+
+If a shared link opens **Order not found in this view**, press Escape to return to **Filter orders**. The board keeps the dates and zoom from the link. Check the filter or search for the order number to find its current placement.
+
+The board can show up to 1,250 orders at once, including orders in your draft and those with unplaced jobs. Zoom in to load fewer dates. If there are more than 5,000 unplaced jobs, open **Plant job orders** to review them in smaller groups.
 
 Open **Release orders** and choose **Plant order Gantt** to see orders or **Plant planning board** to see machines. Both views use the plant's saved rules. You need permission to read production orders, calendars, machines and machine groups. If the plant has no calendar yet, confirm the time zone and working hours before placing jobs.
 
@@ -20,10 +49,128 @@ Open **Release orders** and choose **Plant order Gantt** to see orders or **Plan
 3. Wait for the draft to sync. Reopen either plant view to continue. Open **My draft** and choose **Save changes** to apply all moves together. If the plan changed, review the affected jobs. Confirm an allowed conflict only after checking the new times and entering a reason.
 4. Open **Saved times for revision** to check each job's setup start, run start and end in plant time.
 
+Focus a job on the board or Gantt, or open **Details**, to see who reserved the order and when, in plant time. If the name is unavailable, you see **Another planner**.
+
+To transfer a reservation, open the job menu with **Shift+F10** on the board or choose **Actions** on the order row in the Gantt. If you have transfer permission, choose **Break soft lock**, check the holder and time, and enter a reason. The previous holder keeps their private moves.
+
+If Save reports a machine overlap or an operation sequence conflict, check both job numbers. The other job can belong to the saved plan outside your draft. To fix the conflict, close **My draft** and adjust the move. To accept it, explain why in **Reason** and choose **Save changes** again.
+
 A saved job keeps its recorded duration. Moving it again uses the machine's current overrides, even if you only change the start time. Check the end time and any moves to later operations before saving.
 
-If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves again. **Reload draft** replaces local edits with the server copy.
+On the board, click a job or focus it and press **Space** to see how its order's operations follow each other. If two machines share an operation, both jobs link to the next operation. A dashed segment shows the lead time from the job that determines when the next operation can start. Press **Enter** on a job to read the **Before** and **After** entries in **Details**, even when a machine group is collapsed or the lead time label has no room.
+
+In **Plant job orders**, rows marked **My draft** show your proposed **Machine**, **Start** and **End**. Filter by the proposed machine or sort by **Start** to find the job in its new position. Only you can see your draft placement. Other planners see their own draft placement for that job if they have one, or the saved placement otherwise. If the row says **STALE** or **LOCK_LOST**, review the move in **My draft** on the board.
+
+Choose **Deadline** or **Order end** to sort jobs across all pages by their order's saved dates. To see the longest delays first, choose **Saved plan** twice. Jobs with no value for the selected column come last in either direction.
+
+If a setup start passes before autosave reaches the server, the draft stays editable. Move the named job to now or later, undo the move or discard that change. Your other edits stay local until the draft syncs. Wait for it to sync before leaving the page.
+
+If the start passes after the draft syncs, **Save changes** asks you to confirm the `PAST` conflict with a reason. For a stale job, **Reapply to latest job** keeps the machine and start and recalculates the duration. Check the new end time before confirming.
+
+If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves and splits again. **Reload draft** replaces local edits with the server copy.
+
+If another planner takes your reservation, the board and Gantt announce the affected jobs, even during conflict review. Your moves and splits stay in **My draft**. When the other planner's reservation expires, the board and Gantt check the order even if it is off the current page. This check does not extend the reservation.
+
+If another planner holds the reservation for a move or split, **My draft** shows the holder and, when available, the start time in plant time. If the job has also changed, the planning change takes precedence. You see who last changed the planning fields, or a general message if the name is unavailable. A locked operation shows only **Operation locked**. Unlock it before saving.
+
+After the other planner releases the order or the reservation expires, choose **Extend lock** if the jobs are unchanged. If you extend the lock during conflict review, your changes stay in the draft. Choose **Save changes** again to check for conflicts before you confirm. For a stale move, **Reapply to latest job** appears once the other planner's reservation ends. You can discard the move while you wait. If your own reservation expires and nobody takes it, Save can reserve the order again.
+
+## Split a job
+
+Open **Details** on the plant board or Gantt and choose **Actions**, **Split**. Enter the quantity for the new job in stock units. The dialog shows how much will remain on the original job. Both quantities must be positive.
+
+Choose **Add to draft**. You can reopen **My draft** on either timeline, undo the split or discard it. Until you save, the timeline shows the original quantity and placement. **Save changes** reduces the original job and creates an unplaced job with its own setup. Find it in **Not placed** and schedule it separately.
+
+Only planned jobs can be split. If a job has a pending move, save or discard the move first.
+
+If a split shows **STALE**, load its order on the board or Gantt and open **My draft**. Check the latest planned quantity and how much will remain. Choose **Reapply split** to keep the same split quantity and your other draft changes. **Save changes** still commits the whole draft.
+
+If the job changes again, reload the draft and review the new quantities. If the split would leave nothing on the original job, discard it and choose a smaller quantity. You can only reapply while the job is planned and the operation is unlocked.
+
+## Group plant job orders
+
+Open **Release orders → Plant job orders**. In the table header, open **Group by** and choose:
+
+- **Machine** to list machines in plant code order. This requires permission to read machines.
+- **Start day** to list setup starts by calendar date in the plant's time zone, even before a default calendar exists. For example, a Monday setup at 00:15 appears under Monday even when the production day starts at 06:00. This requires permission to read calendars.
+- **No grouping** to return to a single list.
+
+Both groupings put **Not placed** last and include your private moves. Sort a column to change the order within each group. Each header counts all matching jobs in that group across pages. Select the header to close or reopen the group. A closed group stays closed as you page. The table remembers closed groups separately for each grouping while the page is open.
+
+## Keep an operation in place
+
+On the plant board or Gantt, open a job's **Details**, choose **Actions**, then **Lock**. Confirm the operation number. The hard lock applies immediately to every job on that operation and stays in place after you leave the board. Choose **Unlock** in the same menu to allow moves again.
+
+You need permission to lock operations. Finish or discard your move before locking. If a hard lock makes your draft stale, you can unlock the operation without discarding the move. If another planner has reserved the order, wait for them to release it before changing the hard lock.
+
+## Share the job table
+
+In **Plant job orders**, choose one or more values under **Machine**, **Status** or **Article**. For example, select two machines and **Planned** to see planned jobs on either machine. Choose **Not placed** to include jobs without a machine. With no status selected, the table lists open jobs.
+
+Each menu counts jobs across all pages using the search, **Late only** and the other menus. Remove a chip to clear one menu. **Clear filters** clears all three menus and keeps your search, **Late only**, grouping and sort. Each change returns to the first page.
+
+With **Late only** on, a menu may need to compare more than 5,000 orders even when your selection shows only a few jobs. If counts are unavailable, narrow the search. For example, enter the full production order number to check the jobs for that order.
+
+You can select up to 2,000 machines and 2,000 articles. **Not placed** counts as one machine choice. A shared link that exceeds either limit drops just the oversized filter.
+
+When you select more than 100 machines and articles in total, the table puts those selections after `#job-filters=` in the address. Copy the full address, including that part, to share the same selection.
+
+If you open a link without permission to read its machines or articles, the table removes the affected filter and opens the first page. It keeps the other filters, search and sort.
+
+Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The link keeps the search, filters, sort and grouping. Groups open expanded for the recipient, who sees their own draft. Timeline dates and zoom levels do not limit the list.
+
+## Maintain working hours
+
+Open **Settings**, **Calendars**, **Plant working hours**. Choose **New calendar**. The first calendar sets the plant time zone and production day start. Check both before saving because you cannot change them later.
+
+Enter the date the pattern starts. Add a shift for each working day, with breaks inside the shift. A shift from 22:00 to 06:00 ends the next day. For rotating shifts, add weeks in sequence. The first week starts on the Monday containing the effective date. If you choose **Odd and even ISO weeks**, enter the odd week first. Confirm a start on any day other than Monday.
+
+Choose **New version** to copy a pattern and give it a future start date. **Edit version** changes a future pattern. Once its start date arrives in plant time, the version freezes. An overnight shift keeps the pattern in effect when it started.
+
+To give a machine its own hours, create another calendar. Under **Machine calendar**, choose the machine and its calendar, then **Save assignment**. Choose **Plant default** to remove the override. Review existing placements after changing working hours.
+
+## Add a holiday or overtime
+
+After confirming plant working hours, open **Settings**, **Calendars**, **Plant exceptions**. Choose **Closure** or **Overtime**.
+
+Select a machine. To include more machines, choose **Add machine** and select each additional machine once. One exception can cover up to 100 machines. **Remove** beside a machine takes it out of the draft. To apply the exception to the entire plant, use a single **Machine** field and select **Whole plant**.
+
+Enter the start and end in plant time and give a reason. The reason can span several lines, up to 500 characters. Choose **Add exception**. To close a full day, enter midnight on that date through midnight the next day.
+
+A machine can work overtime during a plant holiday. If two exceptions apply at the same scope, the closure takes priority.
+
+### Correct an exception
+
+1. Under **Saved exceptions**, check the original machine list. If a machine appears only as an ID, check your access and whether it was archived. Restore archived machines before replacing the exception. Neither the form nor the API can add an archived machine. Choose **Copy** to copy the kind, times, reason and full machine list.
+2. Make the correction and choose **Add exception**. The copy keeps line breaks in the reason. If the save fails, the original still applies. **Cancel copy** discards the draft.
+3. Check the **Added** row, including every machine. Both exceptions apply until you choose **Remove** on the **Original** row and confirm. Check the kind and ID in the dialog against the original row. This removes the original for all its machines. The markers refer to the latest addition and clear when you leave or reload the page.
+
+If the page confirms an addition or removal but cannot refresh the list, note the exception ID and choose **Retry list refresh**. This reads the list again without repeating the change. You can make further changes once the list shows the addition or removal.
+
+## Check why an order is late
+
+Open **Plant job orders** and select **Late only**. In the **Saved plan** column, expand **Late facts** for a job. Compare the order deadline with the latest planned end among jobs that have not been cancelled. The delay includes time outside working shifts.
+
+Opening **Late facts** reads a snapshot of the saved order. **As of** shows when the server read it. Live updates change the table while open snapshots keep their original values. Select **Refresh** in one snapshot or close and reopen it to read that order again. A save since the table loaded may have changed the delay or made the order on time. The deadline rule, forward scheduling fallback, operation times and confirmed conflicts all come from the same read. A move in **My draft** affects the saved delay only after you save the draft.
+
+**Working time by operation** compares the wait before setup with the saved run time. Wait counts working time on the assigned machine between the earliest allowed setup and the saved setup. It takes account of the frozen window, the previous operation's send-ahead quantity, lead time and whether setup can overlap that lead time. Breaks and closed shifts add no wait. Run time excludes setup. For a split operation, each value totals the jobs in that operation.
+
+**Unknown** means the server could not calculate a complete value. For example, a started job needs an actual start to calculate wait. Wait is also unavailable for orders with more than 12 machines or a calculation spanning more than 366 days. A zero wait means the job had no working time to spare before setup. You can open details for up to 100 jobs per order. An operation without jobs counts once.
+
+**Fixed jobs** counts jobs that have started, paused or finished. **Hard-locked jobs** counts every job on a locked operation except cancelled jobs, including jobs on other pages. The count shows whether it includes the job you opened. A job can count in both groups. **Planner reservation** applies to the whole order.
+
+**Confirmed at save** lists conflicts a planner accepted at the last save of each placed job. Those conflicts may have changed since then.
+
+## Check machine capacity for a week
+
+Open **Plant job orders**, then **Workload**. You need permission to read production orders, machines and calendars. Use **Previous week** or **Next week** to move by seven production days. **This week** returns to the current production week. Each week starts on Monday at the plant's production day start.
+
+Each row shows one machine on one production day. **Loaded** includes setup and run time in the saved plan. **Free** shows unused working time. **Closed** means the machine has no working time that day. Check **Overload** for work above capacity or work that no longer fits after a calendar change.
+
+The table includes idle plannable machines. Job filters and private drafts do not affect it. Choose **Jobs** to return to your filtered list.
+
+If the plant exceeds the workload limit, choose **Browse machines**. Use **Next machines** and **Previous machines** to move through groups of 25. Choose a single **Machine** to narrow the results further. **Whole plant** returns to the full request.
 
 ## Try the example
 
-The example Gantt and order pages use sample data. To try a change on those pages, add `?preview=g1` to the planning rules URL. Preview changes last only in the current tab until a reload. They do not update the plant.
+The example board, Gantt and order pages use sample data. To try a change on those pages, add `?preview=g1` to the Planning rules or Board fields URL. Only this example offers sample ERP keys and module fields such as **ERP change** and **Tool life**. Preview changes last only in the current tab until a reload. They do not update the plant.

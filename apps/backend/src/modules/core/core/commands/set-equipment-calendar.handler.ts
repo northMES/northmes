@@ -3,7 +3,7 @@
 import { NotFoundException } from '@nestjs/common';
 import type { setEquipmentCalendar } from '@northmes/core-contracts';
 import type { z } from 'zod';
-import { publishChange, refuse } from './calendar-version.ts';
+import { lockCalendarPlant, publishChange, refuse } from './calendar-version.ts';
 import type { CoreContext } from './context.ts';
 
 async function load(id: string, { tx }: Pick<CoreContext, 'tx'>) {
@@ -35,6 +35,7 @@ export const setEquipmentCalendarHandler = {
     const { tx, target } = context;
     if (target.archived_at)
       refuse('core.archived', 'Restore the machine before changing its calendar.');
+    await lockCalendarPlant(tx, target.scope_id);
     const calendars = tx
       .selectFrom('core.calendar')
       .select('id')

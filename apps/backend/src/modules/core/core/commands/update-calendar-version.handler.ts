@@ -3,10 +3,12 @@
 import type { updateCalendarVersion } from '@northmes/core-contracts';
 import { sql } from 'kysely';
 import type { z } from 'zod';
-import { refuse, writeVersion } from './calendar-version.ts';
+import { lockCalendarPlant, refuse, writeVersion } from './calendar-version.ts';
 import type { CoreContext } from './context.ts';
 
-async function load(id: string, { tx }: Pick<CoreContext, 'tx'>) {
+async function load(id: string, { tx, plantId }: Pick<CoreContext, 'tx' | 'plantId'>) {
+  if (!plantId) return undefined;
+  await lockCalendarPlant(tx, plantId);
   return tx
     .selectFrom('core.calendar_version')
     .select([
@@ -17,6 +19,7 @@ async function load(id: string, { tx }: Pick<CoreContext, 'tx'>) {
       sql<boolean>`core.calendar_frozen(scope_id,effective_from)`.as('frozen'),
     ])
     .where('id', '=', id)
+    .where('scope_id', '=', plantId)
     .forUpdate()
     .executeTakeFirst();
 }
@@ -43,7 +46,6 @@ export const updateCalendarVersionHandler = {
       .selectFrom('core.plant')
       .select(sql<boolean>`core.calendar_frozen(id, ${input.effectiveFrom}::date)`.as('frozen'))
       .where('id', '=', target.scope_id)
-      .forUpdate()
       .executeTakeFirstOrThrow();
     if (target.frozen || plant.frozen)
       refuse(

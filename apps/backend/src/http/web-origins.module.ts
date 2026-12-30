@@ -12,7 +12,11 @@ import {
   type NestModule,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { HttpAdapterHost } from '@nestjs/core';
+import { apiPath } from '@northmes/contracts';
 import type { ServerEnv } from '@northmes/sdk/config';
+import type { Express } from 'express';
+import { correlateRequest, currentCorrelationId } from '../correlation.ts';
 
 /** The injection token of the web app's origins, webOrigins in northmes.config.json. */
 export const WEB_ORIGINS = 'northmes.webOrigins';
@@ -32,10 +36,10 @@ export type NodeMiddleware = (
 
 /**
  * The headers a web origin may read from an answer: the bearer plugin's session token, the jwt
- * plugin's JWT (ADR 0010), and the seconds a rate-limited request waits. The web sends its
+ * plugin's JWT (ADR 0010), the retry delay and the request's correlation id. The web sends its
  * requests without cookies, so the rule never allows credentials.
  */
-const exposedHeaders = 'set-auth-token, set-auth-jwt, x-retry-after';
+const exposedHeaders = 'set-auth-token, set-auth-jwt, x-retry-after, x-northmes-correlation-id';
 
 /** The headers a web origin may send. */
 const allowedHeaders = 'authorization, content-type, x-northmes-plant';
@@ -56,7 +60,7 @@ function refuse(
   errorCode: 'core.origin_forbidden' | 'core.origin_required',
   message: string,
 ): void {
-  const correlationId = randomUUID();
+  const correlationId = currentCorrelationId() ?? randomUUID();
   // Express gives a middleware the URL below the path it is mounted on; originalUrl is the whole.
   const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
   logger.warn(
@@ -139,7 +143,12 @@ function browserRule(publicOrigin: string, webOrigins: readonly string[]): NodeM
 @Global()
 @Module({})
 export class WebOriginsModule implements NestModule {
-  constructor(@Inject(ORIGIN_RULE) private readonly checkOrigin: NodeMiddleware) {}
+  constructor(
+    @Inject(ORIGIN_RULE) private readonly checkOrigin: NodeMiddleware,
+    @Inject(HttpAdapterHost) host: HttpAdapterHost,
+  ) {
+    host.httpAdapter?.getInstance<Express>().use(apiPath(), correlateRequest);
+  }
 
   static forRoot(webOrigins: readonly string[]): DynamicModule {
     return {

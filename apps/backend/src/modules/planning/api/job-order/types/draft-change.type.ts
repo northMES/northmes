@@ -13,11 +13,29 @@ export class DraftChange {
     description: 'Order and operation number when the job still exists.',
   })
   displayNumber!: string | null;
-  @Field(() => ID, { description: 'Order reserved by this move.' }) productionOrderId!: string;
+  @Field(() => ID, { description: 'Order reserved by this change.' }) productionOrderId!: string;
   @Field(() => ID, { description: 'Target machine.' }) equipmentId!: string;
-  @Field(() => Int, { description: 'Job version at the start of the move.' }) baseVersion!: number;
+  @Field(() => Int, { description: 'Job version when drafted.' }) baseVersion!: number;
   @Field(() => String, { description: 'OK, LOCK_LOST, STALE, STARTED or ROW_GONE.' })
   status!: string;
+  @Field(() => Boolean, { description: 'The operation has a hard lock.' })
+  operationLocked!: boolean;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Visible current holder after a reservation transfer.',
+  })
+  holderName!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Visible writer of the planning version that made the draft stale.',
+  })
+  changedByName!: string | null;
+  @Field(() => Boolean, { description: 'Another planner currently reserves this order.' })
+  heldByOther!: boolean;
+  @Field(() => Boolean, {
+    description: 'The recorded holder is the current planner, even after expiry.',
+  })
+  holderIsMe!: boolean;
   @Field(() => GraphQLISODateTime, { description: 'Setup start.' }) setupStartAt!: Date;
   @Field(() => GraphQLISODateTime, { description: 'Run start.' }) runStartAt!: Date;
   @Field(() => GraphQLISODateTime, { description: 'Exclusive end.' }) endAt!: Date;

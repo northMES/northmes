@@ -6,6 +6,7 @@ import { HttpAdapterHost, ModuleRef } from '@nestjs/core';
 import { AbstractGraphQLDriver, type GqlModuleOptions, GraphQLModule } from '@nestjs/graphql';
 import type { Express } from 'express';
 import type { GraphQLSchema } from 'graphql';
+import { correlateRequest } from '../correlation.ts';
 import { type NodeMiddleware, ORIGIN_RULE } from '../http/web-origins.module.ts';
 import { bodyRefusal, graphqlLimits } from './limits.ts';
 import { GRAPHQL_PATH } from './server.ts';
@@ -59,7 +60,9 @@ export class GraphqlModule implements NestModule {
     @Inject(ORIGIN_RULE) checkOrigin: NodeMiddleware,
   ) {
     // Nest installs the JSON parser before configure() runs. Check the length first.
-    host.httpAdapter?.getInstance<Express>().post(GRAPHQL_PATH, (request, response, next) => {
+    const app = host.httpAdapter?.getInstance<Express>();
+    app?.all(GRAPHQL_PATH, correlateRequest);
+    app?.post(GRAPHQL_PATH, (request, response, next) => {
       const refusal = bodyRefusal(request.headers['content-length'], graphqlLimits.maxBodyBytes);
       if (!refusal) return next();
       // Only this early response skips the normal origin middleware (ADR 0011).

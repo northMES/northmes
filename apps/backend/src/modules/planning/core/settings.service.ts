@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject, Injectable } from '@nestjs/common';
-import { planningSettings, resolvePlanningSettings } from '@northmes/planning-contracts';
+import {
+  planningDefaults,
+  planningSettings,
+  resolvePlanningSettings,
+} from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { readSettings as effectiveSettings } from '@northmes/sdk/settings';
 import type { Transaction } from 'kysely';
 import { z } from 'zod';
 import { readSettings, requestScope, type SettingsDatabase } from '../../core/public-api.ts';
@@ -21,6 +26,15 @@ export function settingsScope() {
 // edits, but expose only fields in this version's definition.
 export const storedSettings = z.looseObject(planningSettings.shape);
 
+function effectiveRules(
+  tx: Transaction<SettingsDatabase>,
+  scope: ReturnType<typeof settingsScope>,
+) {
+  return effectiveSettings(planningSettings, planningDefaults, scope, (ids) =>
+    readSettings(tx, 'planning', ids),
+  );
+}
+
 export async function loadSettings(
   tx: Transaction<SettingsDatabase>,
   { companyId, plantId }: Pick<ReturnType<typeof settingsScope>, 'companyId' | 'plantId'>,
@@ -37,6 +51,11 @@ export async function loadSettings(
   return { company: at(companyId), plant: at(plantId) };
 }
 
+function ruleText(value: unknown) {
+  if (value === undefined) return null;
+  return Array.isArray(value) ? JSON.stringify(value) : String(value);
+}
+
 export function settingsRecord({ company, plant }: Awaited<ReturnType<typeof loadSettings>>) {
   const { values, sources } = resolvePlanningSettings(company.overrides, plant.overrides);
   return {
@@ -44,9 +63,9 @@ export function settingsRecord({ company, plant }: Awaited<ReturnType<typeof loa
     plantVersion: plant.version,
     rules: planningSettings.keyof().options.map((key) => ({
       key,
-      value: values[key] === undefined ? null : String(values[key]),
+      value: ruleText(values[key]),
       source: sources[key] ?? null,
-      companyValue: company.overrides[key] === undefined ? null : String(company.overrides[key]),
+      companyValue: ruleText(company.overrides[key]),
     })),
   };
 }
@@ -58,9 +77,10 @@ export class SettingsService {
   timeline() {
     const scope = plantScope('planning.productionOrder:read');
     return this.db.transaction(async (tx) => {
-      const { company, plant } = await loadSettings(tx, scope);
-      const { values } = resolvePlanningSettings(company.overrides, plant.overrides);
+      const { values } = await effectiveRules(tx, scope);
       return {
+        boardBlockFields: values.boardBlockFields,
+        boardHoverFields: values.boardHoverFields,
         deadlineRule: values.deadlineRule,
         frozenHours: values.frozenHours ?? null,
         leadTimeBasis: values.leadTimeBasis,
@@ -75,8 +95,7 @@ export class SettingsService {
   deadlineRule() {
     const scope = plantScope('planning.productionOrder:read');
     return this.db.transaction(async (tx) => {
-      const { company, plant } = await loadSettings(tx, scope);
-      const { values, sources } = resolvePlanningSettings(company.overrides, plant.overrides);
+      const { values, sources } = await effectiveRules(tx, scope);
       return { value: values.deadlineRule, source: sources.deadlineRule };
     });
   }

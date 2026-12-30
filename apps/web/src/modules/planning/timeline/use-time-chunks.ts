@@ -44,6 +44,7 @@ export interface TimeChunksInput {
   readonly view: TimeRange | undefined;
   /** The job orders the view keeps, the focused one and those of the selected order. */
   readonly keep?: ReadonlySet<string>;
+  readonly keepOrder?: string | undefined;
   /**
    * A zoom gesture or animation under way: the chunk length, the loads and the drops wait for its
    * end, and the time the buffer shows beyond the loaded chunks draws as loading (ADR 0090).
@@ -149,6 +150,7 @@ export function useTimeChunks({
   buffer: drawnBuffer,
   view: drawnView,
   keep,
+  keepOrder,
   paused = false,
 }: TimeChunksInput): TimeChunks {
   // What the chunks load for: the zoom, the buffer and the view of the last frame outside a
@@ -225,7 +227,9 @@ export function useTimeChunks({
             (entry) =>
               !wantedKeys.has(entry.key) &&
               isFarChunk(entry, buffer) &&
-              !entry.jobOrders.some((row) => keep?.has(row.id) === true),
+              !entry.jobOrders.some(
+                (row) => row.orderId === keepOrder || keep?.has(row.id) === true,
+              ),
           );
     // Retained chunks also contribute to the merged job list. A stale copy
     // outside the buffer could otherwise put a moved job back at its old time.
@@ -270,7 +274,7 @@ export function useTimeChunks({
       return { ...current, entries, stale, refreshing };
     });
     for (const chunk of missing) start(cache, chunk);
-  }, [cache, wanted, buffer, keep, start, paused]);
+  }, [cache, wanted, buffer, keep, keepOrder, start, paused]);
 
   const retry = useCallback(
     (keys: readonly string[]) => {

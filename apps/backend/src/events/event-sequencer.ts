@@ -11,7 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { type Secrets, type ServerEnv, secretsConfig } from '@northmes/sdk/config';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
-import { sql } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import { fromKysely, PgBoss } from 'pg-boss';
 import { jobSchema } from '../migrate/job-queue.ts';
 import { runAs } from '../principal.ts';
@@ -32,6 +32,20 @@ const POLL_SECONDS = 0.5;
 
 /** The connections of pg-boss's own pool, which logs in as nm_app. */
 const JOB_POOL_SIZE = 4;
+
+/**
+ * Wake event tailers on northmes_events at commit, even without consumers (ADR 0018).
+ * The payload is only the highest position in decimal. UPDATE RETURNING has no fixed order.
+ */
+export async function publishBatch(tx: Transaction<unknown>): Promise<PublishedEventRow[]> {
+  const { rows } = await sql<PublishedEventRow>`
+    select * from core.publish_events(${BATCH_SIZE}::integer)`.execute(tx);
+  if (rows.length > 0) {
+    const last = rows.reduce((a, b) => (BigInt(a.position) > BigInt(b.position) ? a : b));
+    await sql`select pg_notify('northmes_events', ${last.position})`.execute(tx);
+  }
+  return rows;
+}
 
 /**
  * Publishes the event log and runs its consumers, in roles worker and all (ADR 0014). Every
@@ -119,8 +133,7 @@ export class EventSequencer implements OnApplicationBootstrap, OnApplicationShut
     try {
       await runAs(null, () =>
         this.database.transaction(async (tx) => {
-          const { rows } = await sql<PublishedEventRow>`
-            select * from core.publish_events(${BATCH_SIZE}::integer)`.execute(tx);
+          const rows = await publishBatch(tx);
           const boss = this.#boss;
           if (!boss) return;
           const events = rows.map(eventJob);

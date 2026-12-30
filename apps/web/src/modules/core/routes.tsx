@@ -20,11 +20,7 @@ import {
 } from './plant-settings-search.ts';
 import { roleListSearch } from './role-list-search.ts';
 import { routingPageSearch } from './routing-search.ts';
-import {
-  toolListSearch,
-  toolPageSearch,
-  urlSearchOf as urlSearchOfToolList,
-} from './tool-list-search.ts';
+import { toolListSearch, urlSearchOf as urlSearchOfToolList } from './tool-list-search.ts';
 import { userListSearch } from './user-list-search.ts';
 import {
   urlSearchOf as urlSearchOfWarehouseList,
@@ -151,7 +147,6 @@ export function coreRoutes(plantRoute: PlantRoute) {
     validateSearch: routingPageSearch,
     component: lazyScreen('EditRoutingOperationScreen'),
   });
-  // The tools register under Master data (design #729), on the fixture G1 until core's tool API.
   const toolsRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.tools).path,
@@ -162,11 +157,24 @@ export function coreRoutes(plantRoute: PlantRoute) {
     validateSearch: (raw: Record<string, unknown>) => urlSearchOfToolList(toolListSearch(raw)),
     component: lazyScreen('ToolsScreen'),
   });
+  const newToolRoute = createRoute({
+    getParentRoute: () => toolsRoute,
+    path: linkEntry(coreLinks.tools.new).path,
+    component: lazyScreen('NewToolScreen'),
+  });
   const toolRoute = createRoute({
     getParentRoute: () => toolsRoute,
     path: linkEntry(coreLinks.tools.tool).path,
-    validateSearch: toolPageSearch,
+  });
+  const toolDetailRoute = createRoute({
+    getParentRoute: () => toolRoute,
+    path: '/',
     component: lazyScreen('ToolScreen'),
+  });
+  const editToolRoute = createRoute({
+    getParentRoute: () => toolRoute,
+    path: linkEntry(coreLinks.tools.tool.edit).path,
+    component: lazyScreen('EditToolScreen'),
   });
   return coreRoute.addChildren([
     dashboardRoute,
@@ -181,7 +189,11 @@ export function coreRoutes(plantRoute: PlantRoute) {
       articleGroupRoute,
     ]),
     customersRoute.addChildren([customerListRoute, customerRoute]),
-    toolsRoute.addChildren([toolListRoute, toolRoute]),
+    toolsRoute.addChildren([
+      toolListRoute,
+      newToolRoute,
+      toolRoute.addChildren([toolDetailRoute, editToolRoute]),
+    ]),
     routingsRoute.addChildren([
       routingListRoute,
       routingRoute.addChildren([routingDetailRoute, editRoutingOperationRoute]),

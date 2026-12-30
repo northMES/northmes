@@ -6,7 +6,9 @@ import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
 import { ChevronRight, CircleCheck, Ellipsis, Layers } from 'lucide-react';
-import { type ReactNode, useContext, useId } from 'react';
+import { type ReactNode, useContext, useId, useState } from 'react';
+import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import {
@@ -36,6 +38,7 @@ import { type MaterialShortage, roundQuantity } from '../../material-projection.
 import { phase1Reason, planReason } from '../../mock-reasons.ts';
 import { useMoveOf } from '../../move-store.ts';
 import { PlantDraftContext } from '../../planning-draft.tsx';
+import { reservationText } from '../../reservation-text.ts';
 import { amountText, quantityWithUnit, signedQuantity, whenText } from '../../stock-facts.ts';
 import { durationsOf, releaseText } from './gantt-block-states.ts';
 import type { ChainView } from './gantt-chain.ts';
@@ -43,6 +46,7 @@ import { useGanttView } from './gantt-context.ts';
 import {
   brokenFirst,
   type DetailsException,
+  draftBlocksLockChange,
   exceptionOf,
   linkedJobOrdersOf,
   openSectionsOf,
@@ -64,6 +68,7 @@ import {
   savedSetupOf,
   statusLabel,
 } from './gantt-rows.ts';
+import { SplitJobDialog } from './split-job-dialog.tsx';
 
 export { phase1Reason, planReason };
 
@@ -486,18 +491,28 @@ function MaterialSection({
 }
 
 function JobOrderDetails({
+  showAllLinks,
   row,
   chain,
   onToggleChain,
   onMoveApplied,
 }: {
   readonly row: JobOrderRow;
+  readonly showAllLinks: boolean;
   readonly chain: ChainView | undefined;
   readonly onToggleChain: () => void;
   readonly onMoveApplied: (jobOrderId: string) => void;
 }) {
-  const { snapshot, timeZone, machineName, boardFields, materialShortages, inventory, move } =
-    useGanttView();
+  const {
+    snapshot,
+    timeZone,
+    machineName,
+    boardFields,
+    materialShortages,
+    inventory,
+    move,
+    draftRowIds,
+  } = useGanttView();
   const { jobOrder, operation, order, analysis } = row;
   const shortages =
     inventory === undefined ? [] : (materialShortages?.get(operation.displayNumber) ?? []);
@@ -511,7 +526,7 @@ function JobOrderDetails({
   // Every hover field shows in Details too (plan 07, Board accessibility; #762): those with no
   // place above join At a glance, in the plant's order.
   const others = otherHoverFields(boardFields.hover, row, snapshot, machineName);
-  const linked = linkedJobOrdersOf(row, machineName, timeZone);
+  const linked = linkedJobOrdersOf(row, machineName, timeZone, showAllLinks);
   const otherAllowed = otherAllowedMachinesText(operation, jobOrder, machineName);
   const saved = savedSetupOf(snapshot, jobOrder.id);
   const setupAndRun = shownFields(['setupAndRun'], row, snapshot, machineName)[0]?.value ?? '';
@@ -534,6 +549,45 @@ function JobOrderDetails({
     order.operations.find((each) => each.displayNumber === analysis?.release?.fromRow)
       ?.sendAheadQuantity ?? 0;
   const holding = analysis?.constraints.filter((line) => line.holds).length ?? 0;
+  const live = useContext(PlantDraftContext);
+  const [pending, setPending] = useState<{
+    operationId: string;
+    expectedVersion: number;
+    locked: boolean;
+    number: string;
+  }>();
+  const lockLabel = operation.isLocked ? 'Unlock' : 'Lock';
+  const [split, setSplit] = useState<{ id: string; version: number; quantity: string }>();
+  const splitReason = !live
+    ? phase1Reason
+    : !live.session || !live.canSave
+      ? 'You need permission to reserve and schedule jobs.'
+      : !live.connected || live.session.get().phase !== 'ready'
+        ? 'Wait for the draft to refresh.'
+        : operation.isLocked
+          ? 'Unlock the operation first.'
+          : jobOrder.status !== 'planned'
+            ? 'Only planned jobs can be split.'
+            : jobOrder.held
+              ? 'Another planner holds this order.'
+              : moving || draftRowIds?.has(jobOrder.id)
+                ? 'Finish or discard the pending change first.'
+                : jobOrder.version === undefined || !jobOrder.quantityText
+                  ? 'Reload the job before splitting.'
+                  : undefined;
+  const lockReason = !live
+    ? phase1Reason
+    : !live.connected
+      ? 'Wait for live updates to resume.'
+      : !live.setOperationLocked
+        ? 'You need permission to lock operations.'
+        : jobOrder.held
+          ? 'Another planner holds this order.'
+          : moving || draftBlocksLockChange(row, draftRowIds)
+            ? 'Finish or discard your move before changing the lock.'
+            : operation.version === undefined
+              ? 'Reload the operation to change its lock.'
+              : undefined;
   const actions: DetailsAction[] = [
     ...(move === undefined
       ? []
@@ -550,8 +604,27 @@ function JobOrderDetails({
         chain !== undefined && chain.order.id === order.id ? 'Hide chain' : 'Show critical chain',
       onSelect: onToggleChain,
     },
-    { label: 'Lock', reason: phase1Reason },
-    { label: 'Split', reason: phase1Reason },
+    {
+      label: live ? lockLabel : 'Lock',
+      ...(lockReason && { reason: lockReason }),
+      onSelect: () => {
+        if (operation.version !== undefined)
+          setPending({
+            operationId: operation.id,
+            expectedVersion: operation.version,
+            locked: !operation.isLocked,
+            number: operation.displayNumber,
+          });
+      },
+    },
+    {
+      label: 'Split',
+      ...(splitReason && { reason: splitReason }),
+      onSelect: () => {
+        if (!splitReason && jobOrder.version !== undefined && jobOrder.quantityText)
+          setSplit({ id: jobOrder.id, version: jobOrder.version, quantity: jobOrder.quantityText });
+      },
+    },
   ];
   return (
     <>
@@ -559,14 +632,88 @@ function JobOrderDetails({
         title={jobOrderTitle(row)}
         orderId={order.id}
         orderNumber={order.number}
-        subline={`${order.article}, ${quantityText(jobOrder.quantity)}`}
+        subline={`${order.article}, ${quantityText(jobOrder)}`}
         badge={<Badge variant="outline">{statusLabel(jobOrder.status)}</Badge>}
         exception={exception}
         menu={<ActionsMenu name={`Actions for ${jobOrder.displayNumber}`} actions={actions} />}
       />
       <MoveControls row={row} onApplied={onMoveApplied} />
+      {split && split.id === jobOrder.id && (
+        <SplitJobDialog
+          number={jobOrder.displayNumber}
+          quantity={split.quantity}
+          unavailable={
+            split.version !== jobOrder.version
+              ? 'The job changed. Close this dialog and review the job.'
+              : splitReason
+          }
+          onClose={() => setSplit(undefined)}
+          onAdd={(quantity) => {
+            const session = live?.session;
+            if (
+              !session ||
+              splitReason ||
+              session.get().phase !== 'ready' ||
+              split.version !== jobOrder.version
+            )
+              return;
+            const draft = session.get().draft;
+            void session.set(
+              {
+                ...draft,
+                splits: [
+                  ...(draft.splits ?? []),
+                  {
+                    jobOrderId: jobOrder.id,
+                    orderId: order.id,
+                    baseVersion: split.version,
+                    displayNumber: jobOrder.displayNumber,
+                    newJobOrderId: crypto.randomUUID(),
+                    quantity,
+                  },
+                ],
+              },
+              snapshot,
+            );
+            setSplit(undefined);
+            announce(`Split of ${jobOrder.displayNumber} added to My draft.`);
+          }}
+        />
+      )}
+      {pending && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPending(undefined);
+          }}
+          title={`${pending.locked ? 'Lock' : 'Unlock'} operation ${pending.number}?`}
+          description={
+            pending.locked
+              ? 'All jobs on this operation will stay in place until someone unlocks it. This takes effect immediately.'
+              : 'Planners can move the jobs on this operation again. This takes effect immediately.'
+          }
+          confirmLabel={pending.locked ? 'Lock operation' : 'Unlock operation'}
+          onConfirm={async () => {
+            if (
+              !live?.setOperationLocked ||
+              lockReason ||
+              pending.operationId !== operation.id ||
+              pending.expectedVersion !== operation.version
+            )
+              throw new Error(
+                'The operation or its availability changed. Close this dialog and review the current plan.',
+              );
+            const { number, ...input } = pending;
+            await live.setOperationLocked(input);
+            announce(`Operation ${number} ${input.locked ? 'locked' : 'unlocked'}.`);
+          }}
+        />
+      )}
       <section aria-label="At a glance">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
+          {jobOrder.takenAt && (
+            <Field label="Soft lock">{reservationText(jobOrder, timeZone)}</Field>
+          )}
           <dt className="text-muted-foreground">
             <label htmlFor="gantt-detail-machine">Machine</label>
           </dt>
@@ -625,7 +772,7 @@ function JobOrderDetails({
             </Field>
           ))}
           {linked.map((each) => (
-            <Field key={each.label} label={each.label}>
+            <Field key={each.id} label={each.label}>
               {each.text}
             </Field>
           ))}
@@ -761,6 +908,7 @@ function OrderDetails({
 }) {
   const { snapshot, timeZone, machineName, runActions } = useGanttView();
   const { order, analysis } = row;
+  const reserved = order.jobOrders.find((job) => job.takenAt);
   const span = rowSpan(row);
   const shown = chain !== undefined && chain.order.id === order.id;
   const combine = runActions?.canCombine(order.id);
@@ -803,6 +951,7 @@ function OrderDetails({
         menu={<ActionsMenu name={`Actions for order ${order.number}`} actions={actions} />}
       />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
+        {reserved && <Field label="Soft lock">{reservationText(reserved, timeZone)}</Field>}
         <Field label="Deadline">
           {order.deadlineMs === undefined
             ? order.deadlineDate
@@ -940,6 +1089,9 @@ function RunDetails({ row }: { readonly row: RunRow }) {
 }
 
 export interface GanttDetailDrawerProps {
+  /** The board shows each split row and its lead time. The Gantt summarises each operation. */
+  readonly showAllLinks?: boolean;
+  readonly missingOrder?: boolean;
   /** The row the drawer shows; none keeps it closed. */
   readonly row: GanttRow | undefined;
   readonly chain: ChainView | undefined;
@@ -964,7 +1116,9 @@ export interface GanttDetailDrawerProps {
  * described by the reason.
  */
 export function GanttDetailDrawer({
+  showAllLinks = false,
   row,
+  missingOrder = false,
   chain,
   onClose,
   onToggleChain,
@@ -974,7 +1128,7 @@ export function GanttDetailDrawer({
 }: GanttDetailDrawerProps) {
   return (
     <Sheet
-      open={row !== undefined}
+      open={row !== undefined || missingOrder}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -986,8 +1140,17 @@ export function GanttDetailDrawer({
         className="w-80 gap-3 overflow-y-auto p-4 text-sm sm:max-w-sm"
       >
         <div className="grid content-start gap-3" data-detail-panel>
+          {missingOrder && (
+            <SheetHeader className="gap-1.5 p-0 pe-9">
+              <SheetTitle>Order not found in this view</SheetTitle>
+              <SheetDescription>
+                Check the date range and order filter, or search for the order on the board.
+              </SheetDescription>
+            </SheetHeader>
+          )}
           {row?.kind === 'jobOrder' && (
             <JobOrderDetails
+              showAllLinks={showAllLinks}
               key={row.id}
               row={row}
               chain={chain}

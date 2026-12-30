@@ -78,14 +78,16 @@ describe('planningProductionOrders', () => {
     number: string,
     articleId: string,
     quantity: string,
-  ): Promise<void> {
+  ): Promise<string> {
+    const id = randomUUID();
     await db.command(fixtureAt(plant), (tx) =>
       tx.query(
-        `insert into planning.production_order (scope_id, number, article_id, quantity)
-         values ($1, $2, $3, $4)`,
-        [plant, number, articleId, quantity],
+        `insert into planning.production_order (scope_id, number, article_id, quantity, id)
+         values ($1, $2, $3, $4, $5)`,
+        [plant, number, articleId, quantity, id],
       ),
     );
+    return id;
   }
 
   it('requires all three stock order grants and allows the default planner but not the viewer', async () => {
@@ -172,8 +174,10 @@ describe('planningProductionOrders', () => {
         [id, plant, articleId],
       ),
     );
-    expect(await client.send('{planningProductionOrders{stockUnit status}}')).toMatchObject({
-      data: { planningProductionOrders: [{ stockUnit: null, status: 'planned' }] },
+    expect(
+      await client.send('{planningProductionOrders{stockUnit status priority}}'),
+    ).toMatchObject({
+      data: { planningProductionOrders: [{ stockUnit: null, status: 'planned', priority: null }] },
     });
     expect(
       await client.send(
@@ -272,9 +276,15 @@ describe('planningProductionOrders', () => {
     const articleId = await writeArticle(plant, 'STK-42', 'Plate');
     const client = await clientAt(plant);
     const create = `mutation ($input:PlanningCreateProductionOrderInput!) {
-      planningCreateProductionOrder(input:$input){id number quantity deadlineDate deadlineTime version routingSnapshotStatus}
+      planningCreateProductionOrder(input:$input){id number quantity priority deadlineDate deadlineTime version routingSnapshotStatus}
     }`;
-    const input = { id: randomUUID(), articleId, quantity: '2.500001', deadlineDate: '2028-02-29' };
+    const input = {
+      id: randomUUID(),
+      articleId,
+      quantity: '2.500001',
+      priority: 9999,
+      deadlineDate: '2028-02-29',
+    };
     const send = (changes: object = {}) => client.send(create, { input: { ...input, ...changes } });
     expect(await send()).toMatchObject({
       errors: [{ extensions: { errorCode: 'planning.production_order.routing_required' } }],
@@ -287,13 +297,16 @@ describe('planningProductionOrders', () => {
       `with route as (
       insert into core.routing(scope_id,article_id,article_edit_scope_id)
       select company_id,$2,id from core.plant where id=$1 returning scope_id,id
-    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
-      select scope_id,id,10,'Assembly',1,'MINUTE' from route`,
+    ) insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit,
+      retool_time_entry_value,retool_time_entry_unit,fixed_time_entry_value,fixed_time_entry_unit,lead_time_entry_value,lead_time_entry_unit)
+      select scope_id,id,10,'Assembly',1,'MINUTE',2,'MINUTE',3,'SECOND',1,'HOUR' from route`,
       [plant, articleId],
     );
     for (const invalid of [
       { quantity: '0' },
       { quantity: '0.0000001' },
+      { priority: 0 },
+      { priority: 10000 },
       { deadlineDate: '2026-02-29' },
       { number: 'new' },
     ]) {
@@ -312,6 +325,7 @@ describe('planningProductionOrders', () => {
           id: input.id,
           number,
           quantity: input.quantity,
+          priority: 9999,
           deadlineDate: input.deadlineDate,
           deadlineTime: null,
           version: 1,
@@ -320,6 +334,11 @@ describe('planningProductionOrders', () => {
       },
     };
     for (const answer of await Promise.all([send(), send()])) expect(answer).toMatchObject(result);
+    for (const priority of [null, 1]) {
+      expect(await send({ priority })).toMatchObject({
+        errors: [{ extensions: { code: 'CONFLICT' } }],
+      });
+    }
     expect(await send({ id: randomUUID(), number })).toMatchObject({
       errors: [{ extensions: { code: 'CONFLICT' } }],
     });
@@ -350,7 +369,7 @@ describe('planningProductionOrders', () => {
     expect(rows).toEqual([{ revision: '2', quantity: input.quantity, equipment_id: null }]);
     if (!testApp) throw new Error('Missing host');
     await writeOrder(plant, 'A-legacy', articleId, '1');
-    const batch = `query($ids:[ID!]!){planningGanttJobs(orderIds:$ids){productionOrderId displayNumber sequence equipmentId}}`;
+    const batch = `query($ids:[ID!]!){planningGanttJobs(orderIds:$ids){productionOrderId displayNumber sequence equipmentId operation{retoolTimeS fixedTimeS leadTimeS}}}`;
     for (const query of [
       `query($n:Int!){planningGanttJobs(orderIds:["${input.id}"],first:$n){id}}`,
       `query($n:Int!){planningGanttRows(first:1){edges{node{jobs(first:$n){id}}}}}`,
@@ -378,6 +397,7 @@ describe('planningProductionOrders', () => {
             displayNumber: `${number}.10`,
             sequence: 10,
             equipmentId: null,
+            operation: { retoolTimeS: 120, fixedTimeS: 3, leadTimeS: 3600 },
           },
         ],
       },
@@ -391,7 +411,7 @@ describe('planningProductionOrders', () => {
       planningGanttRows(first: 2) {
         totalCount pageInfo { hasNextPage }
         edges { node {
-          order { number deadlineDate article { code } }
+          order { number priority deadlineDate article { code } }
           span { setupStartAt endAt }
           jobs { displayNumber sequence equipmentId }
         } }
@@ -415,7 +435,12 @@ describe('planningProductionOrders', () => {
             },
             {
               node: {
-                order: { number, deadlineDate: input.deadlineDate, article: { code: 'STK-42' } },
+                order: {
+                  number,
+                  priority: 9999,
+                  deadlineDate: input.deadlineDate,
+                  article: { code: 'STK-42' },
+                },
                 span: null,
                 jobs: [{ displayNumber: `${number}.10`, sequence: 10, equipmentId: null }],
               },
@@ -508,6 +533,133 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('E07-S01 pages equal deadlines by priority before number in both directions', async () => {
+    const plant = given.plant();
+    const client = await clientAt(plant);
+    const article = await writeArticle(plant, 'PAGE', 'Plate');
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.production_order (scope_id, number, article_id, quantity, deadline_date, priority)
+         select $1, 'P' || (100 + i), $2, 1, '2030-01-07', case i when 40 then 1 when 39 then 10 end
+         from generate_series(1,40) i`,
+        [plant, article],
+      ),
+    );
+    const sort = 'orderBy:[{field:DEADLINE},{field:PRIORITY},{field:NUMBER}]';
+    const page = async (args: string) => {
+      const result = await client.send<{
+        planningGanttRows: { edges: { cursor: string; node: { order: { number: string } } }[] };
+      }>(`{planningGanttRows(${args}){edges{cursor node{order{number}}}}}`);
+      expect(result.errors).toBeUndefined();
+      const edges = result.data?.planningGanttRows.edges ?? [];
+      return {
+        numbers: edges.map((e) => e.node.order.number),
+        start: edges[0]?.cursor,
+        end: edges.at(-1)?.cursor,
+      };
+    };
+    expect((await page('first:1')).numbers).toEqual(['P101']);
+    const first = await page(`${sort},first:20`);
+    const second = await page(`${sort},first:20,after:"${first.end}"`);
+    expect([...first.numbers, ...second.numbers]).toEqual([
+      'P140',
+      'P139',
+      ...Array.from({ length: 38 }, (_, i) => `P${101 + i}`),
+    ]);
+    expect((await page(`${sort},last:20,before:"${second.start}"`)).numbers).toEqual(first.numbers);
+    expect((await page(`${sort},first:2,search:"p13"`)).numbers).toEqual(['P139', 'P130']);
+  });
+
+  it('E07-S01 seeks through unresolved deadlines and blank priorities in either sort direction', async () => {
+    const plant = given.plant();
+    const client = await clientAt(plant);
+    const article = await writeArticle(plant, 'SEEK', 'Plate');
+    await db.command(fixtureAt(plant), async (tx) => {
+      await tx.query(
+        `update core.plant set time_zone='Europe/Stockholm',production_day_start='06:00' where id=$1`,
+        [plant],
+      );
+      await tx.query(
+        `insert into core.settings_change(scope_id,module_id,version,overrides,actor_id,reason)
+         values ($1,'planning',1,'{"deadlineRule":"endOfShift"}',uuidv7(),'fixture')`,
+        [plant],
+      );
+      // No plant shifts. A date without an explicit time is unresolved.
+      await tx.query(
+        `insert into planning.production_order
+           (scope_id, number, article_id, quantity, deadline_date, deadline_time, priority)
+         values ($1,'Early',$2,1,'2030-01-07','00:00',null),
+                ($1,'Late',$2,1,'2030-01-07','12:00',null),
+                ($1,'Closed',$2,1,'2030-01-07',null,1),
+                ($1,'Undated',$2,1,null,null,9999),
+                ($1,'Blank',$2,1,'2030-01-07',null,null)`,
+        [plant, article],
+      );
+    });
+    for (const direction of ['ASC', 'DESC']) {
+      const sort = `orderBy:[{field:DEADLINE,direction:${direction}},
+        {field:PRIORITY,direction:${direction}},{field:NUMBER}]`;
+      const page = async (args: string) => {
+        const result = await client.send<{
+          planningGanttRows: { edges: { cursor: string; node: { order: { number: string } } }[] };
+        }>(`{planningGanttRows(${sort},${args}){edges{cursor node{order{number}}}}}`);
+        expect(result.errors).toBeUndefined();
+        return result.data?.planningGanttRows.edges ?? [];
+      };
+      const first = await page('first:2');
+      const middle = await page(`first:2,after:"${first.at(-1)?.cursor}"`);
+      const last = await page(`first:2,after:"${middle.at(-1)?.cursor}"`);
+      expect([...first, ...middle, ...last].map((e) => e.node.order.number)).toEqual(
+        direction === 'ASC'
+          ? ['Early', 'Late', 'Closed', 'Undated', 'Blank']
+          : ['Late', 'Early', 'Undated', 'Closed', 'Blank'],
+      );
+      expect(await page(`last:2,before:"${last[0]?.cursor}"`)).toEqual(middle);
+      expect(await page(`last:2,before:"${middle[0]?.cursor}"`)).toEqual(first);
+    }
+  });
+
+  it('#1116 rejects empty, malformed and oversized Gantt order ID lists and accepts 100 IDs', async () => {
+    const client = await clientAt(given.plant());
+    const query = `query($ids:[ID!]){planningGanttRows(orderIds:$ids){totalCount}}`;
+    const ids = Array.from({ length: 100 }, () => randomUUID());
+    for (const invalid of [[], [randomUUID(), 'invalid'], [...ids, randomUUID()]]) {
+      expect(await client.send(query, { ids: invalid })).toMatchObject({
+        data: null,
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+    expect(await client.send(query, { ids })).toMatchObject({
+      data: { planningGanttRows: { totalCount: 0 } },
+    });
+  });
+
+  it('#1116 counts and pages only requested Gantt orders at the selected plant', async () => {
+    const plant = given.plant();
+    const other = given.plant();
+    const article = await writeArticle(plant, 'LOCAL', 'Plate');
+    await writeOrder(plant, 'A', article, '1');
+    const b = await writeOrder(plant, 'B', article, '1');
+    const c = await writeOrder(plant, 'C', article, '1');
+    const hidden = await writeOrder(other, 'D', await writeArticle(other, 'OTHER', 'Plate'), '1');
+    const client = await clientAt(plant);
+    const query = `query($ids:[ID!]){
+      planningGanttRows(first:1,orderIds:$ids){totalCount edges{node{id}} pageInfo{hasNextPage}}
+    }`;
+    expect(await client.send(query, { ids: [c, hidden, b, b, randomUUID()] })).toMatchObject({
+      data: {
+        planningGanttRows: {
+          totalCount: 2,
+          edges: [{ node: { id: b } }],
+          pageInfo: { hasNextPage: true },
+        },
+      },
+    });
+    expect(await client.send(query, { ids: null })).toMatchObject({
+      data: { planningGanttRows: { totalCount: 3 } },
+    });
+  });
+
   it('ADR0089 limits matching orders even when the first Gantt page omits counts and jobs', async () => {
     const plant = given.plant();
     const client = await clientAt(plant);
@@ -519,16 +671,26 @@ describe('planningProductionOrders', () => {
         [plant, article],
       ),
     );
-    await writeOrder(plant, 'OTHER', article, '1');
-    const query = `query($search:String) {
-      planningGanttRows(first:1,search:$search){pageInfo{hasNextPage}}
+    const other = await writeOrder(plant, 'OTHER', article, '1');
+    expect(
+      await client.send(`{planningGanttRows(orderIds:["${other}"]){totalCount edges{node{id}}}}`),
+    ).toMatchObject({
+      data: { planningGanttRows: { totalCount: 1, edges: [{ node: { id: other } }] } },
+    });
+    const query = `query($search:String,$sort:[GanttRowOrderBy!]) {
+      planningGanttRows(first:1,search:$search,orderBy:$sort){pageInfo{hasNextPage}}
     }`;
-    expect(await client.send(query, { search: 'MATCH-' })).toMatchObject({
-      data: { planningGanttRows: { pageInfo: { hasNextPage: true } } },
-    });
-    expect(await client.send(query)).toMatchObject({
-      errors: [{ extensions: { errorCode: 'planning.gantt.too_many_orders' } }],
-    });
+    for (const sort of [
+      undefined,
+      [{ field: 'DEADLINE' }, { field: 'PRIORITY' }, { field: 'NUMBER' }],
+    ]) {
+      expect(await client.send(query, { search: 'MATCH-', sort })).toMatchObject({
+        data: { planningGanttRows: { pageInfo: { hasNextPage: true } } },
+      });
+      expect(await client.send(query, { sort })).toMatchObject({
+        errors: [{ extensions: { errorCode: 'planning.gantt.too_many_orders' } }],
+      });
+    }
     expect(await client.send(`{planningGanttRows(withJobsOnly:true){totalCount}}`)).toMatchObject({
       data: { planningGanttRows: { totalCount: 0 } },
     });
@@ -830,6 +992,59 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('ADR0016 indexes the plant and the full default production order cursor', async () => {
+    const result = await db.command(fixtureAt(given.plant()), (tx) =>
+      tx.query(`select indexdef from pg_indexes
+        where schemaname = 'planning' and tablename = 'production_order'`),
+    );
+    expect(result.rows).toContainEqual({
+      indexdef: expect.stringMatching(/using btree \(scope_id, number, id\)$/i),
+    });
+  });
+
+  it('#77 refuses release pages outside the list kit bounds', async () => {
+    const client = await clientAt(given.plant());
+    for (const first of [0, 101]) {
+      expect(
+        await client.send(
+          'query($first:Int){planningProductionOrderList(first:$first){totalCount}}',
+          { first },
+        ),
+      ).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+  });
+
+  it('#77 pages matching numbers in order and counts only matches at this plant', async () => {
+    const plant = given.plant();
+    const other = given.plant();
+    const article = await writeArticle(plant, 'MATCH', 'Plate');
+    for (const number of ['PO-B', 'OTHER', 'PO-A']) await writeOrder(plant, number, article, '1');
+    await writeOrder(other, 'PO-C', await writeArticle(other, 'OTHER', 'Plate'), '1');
+    const client = await clientAt(plant);
+    const page = (after?: string) =>
+      client.send<{ planningProductionOrderList: { pageInfo: { endCursor: string } } }>(
+        `query($after:String){planningProductionOrderList(first:1,after:$after,search:"po-"){
+          totalCount edges{node{number}} pageInfo{endCursor hasNextPage}
+        }}`,
+        { after },
+      );
+    const first = (await page()).data?.planningProductionOrderList;
+    expect(first).toMatchObject({
+      totalCount: 2,
+      edges: [{ node: { number: 'PO-A' } }],
+      pageInfo: { hasNextPage: true },
+    });
+    expect((await page(first?.pageInfo.endCursor)).data?.planningProductionOrderList).toMatchObject(
+      {
+        totalCount: 2,
+        edges: [{ node: { number: 'PO-B' } }],
+        pageInfo: { hasNextPage: false },
+      },
+    );
+  });
+
   it('#77 reads one production order at its plant and hides it elsewhere', async () => {
     const plant = given.plant();
     await writeOrder(plant, 'DETAIL', await writeArticle(plant, 'DETAIL', 'Plate'), '12');
@@ -875,7 +1090,9 @@ describe('planningProductionOrders', () => {
 
     const answer = await outsider.send('{ planningProductionOrders { number } }');
     for (const query of [
+      '{planningProductionOrderList(first:1){totalCount edges{node{id}}}}',
       '{planningGanttRows(first:1){edges{node{id span{endAt} jobs{id}}}}}',
+      `{planningGanttRows(orderIds:["${randomUUID()}"]){totalCount}}`,
       `{planningGanttJobs(orderIds:["${randomUUID()}"]){id}}`,
       '{planningUnplacedJobOrders(first:1){totalCount}}',
       '{planningBoard(from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}}',

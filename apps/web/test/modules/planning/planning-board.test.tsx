@@ -3,10 +3,11 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createG1BoardFieldsStore } from '../../../src/modules/planning/board-fields-store.ts';
 import type { GanttDataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1DataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
-import { detailsOpen, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
+import { detailsOpen, findDetails, plant, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -53,6 +54,10 @@ function withJobOrder(
     readonly fromMs?: number;
     readonly toMs?: number;
     readonly held?: boolean;
+    readonly holderId?: string;
+    readonly holderName?: string;
+    readonly reservedByMe?: boolean;
+    readonly quantityText?: string;
   },
 ): ReturnType<typeof g1Snapshot> {
   return {
@@ -67,6 +72,13 @@ function withJobOrder(
           ...row,
           ...(change.equipment !== undefined && { equipment: change.equipment }),
           ...(change.held !== undefined && { held: change.held }),
+          ...(change.holderId && { holderId: change.holderId }),
+          ...(change.holderName && { holderName: change.holderName }),
+          ...(change.reservedByMe && { reservedByMe: true }),
+          ...(change.quantityText && {
+            quantityText: change.quantityText,
+            quantity: Number(change.quantityText),
+          }),
           placement: {
             setupStartMs,
             runStartMs: setupStartMs,
@@ -324,6 +336,27 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     expect(block('1001.10').getAttribute('data-states')).toBeNull();
   });
 
+  it('#93 names my placed reservation in plant time without marking it held', async () => {
+    const g1 = g1Snapshot();
+    const snapshot = {
+      ...g1,
+      productionOrders: g1.productionOrders.map((order) => ({
+        ...order,
+        jobOrders: order.jobOrders.map((row) =>
+          row.displayNumber === '1001.20'
+            ? { ...row, reservedByMe: true, takenAt: '2026-11-03T08:15:00Z' }
+            : row,
+        ),
+      })),
+    };
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, sourceOf(snapshot), 'board');
+    const board = await findBoard();
+    const job = within(board).getByRole('gridcell', {
+      name: /1001\.20 .*You since Tue 3 Nov 09:15/,
+    });
+    expect(job.querySelector('[data-marker="held"]')).toBeNull();
+  });
+
   it('BO12 marks a held, a started and an overdue job order by icon, border and words', async () => {
     const g1 = g1Snapshot();
     const snapshot = {
@@ -401,6 +434,58 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     const board = await findBoard();
 
     expect(board.querySelector('[tabindex="0"]')?.getAttribute('data-job-order')).toBe('1003.10');
+  });
+
+  it.each([
+    [{ held: true, holderId: 'planner-42', holderName: 'Planner A' }, 'Planner A'],
+    [{ held: true, holderId: 'planner-42' }, 'Another planner'],
+    [{ reservedByMe: true }, 'You'],
+  ] as const)(
+    'E08-S02 shows the reservation %j on focus even with no hover fields',
+    async (lock, holder) => {
+      const store = createG1BoardFieldsStore();
+      store.save(plant, { hover: [] });
+      const source = sourceOf(withJobOrder(g1Snapshot(), '1001.10', lock));
+      renderGanttRoute({ zoom: 'day', from: '2026-11-03' }, source, 'board', store);
+      const board = await findBoard();
+      board.querySelector<HTMLElement>('[data-job-order="1001.10"]')?.focus();
+      const card = await screen.findByRole('tooltip');
+      expect(within(card).getByText('Soft lock').nextElementSibling?.textContent).toBe(holder);
+      expect(card.querySelectorAll('dt')).toHaveLength(1);
+    },
+  );
+
+  it('E08-S02 shows the selected CustomData on focus and in Details', async () => {
+    const store = createG1BoardFieldsStore();
+    store.save(plant, { hover: ['erp:DRAWING_REV', 'machine'] });
+    renderGanttRoute({ zoom: 'day', from: '2026-11-03' }, undefined, 'board', store);
+    const board = await findBoard();
+    const block = board.querySelector<HTMLElement>('[data-job-order="1001.10"]');
+    if (!block) throw new Error('Missing 1001.10');
+    block.focus();
+    const card = await screen.findByRole('tooltip');
+    expect(Array.from(card.querySelectorAll('dt'), (term) => term.textContent)).toEqual([
+      'DRAWING_REV',
+      'Machine',
+    ]);
+    await userEvent.dblClick(block);
+    expect(within(await findDetails()).getByText('DRAWING_REV')).toBeTruthy();
+  });
+
+  it('#89 keeps the exact job quantity in the block name, hover card and Details', async () => {
+    const snapshot = withJobOrder(g1Snapshot(), '1001.10', {
+      quantityText: '999999999999.999999',
+    });
+    renderGanttRoute({ zoom: 'day', from: '2026-11-03' }, sourceOf(snapshot), 'board');
+    const block = within(await findBoard()).getByRole('gridcell', {
+      name: /^1001\.10 Bracket L, 999999999999\.999999 pcs,/,
+    });
+    block.focus();
+    expect(
+      within(await screen.findByRole('tooltip')).getByText('999999999999.999999 pcs'),
+    ).toBeTruthy();
+    await userEvent.keyboard('{Enter}');
+    expect((await findDetails()).textContent).toContain('999999999999.999999 pcs');
   });
 
   it('IN1 opens the hover card on hover and on focus with the job order, its states and its fields', async () => {

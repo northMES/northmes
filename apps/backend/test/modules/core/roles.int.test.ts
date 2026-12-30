@@ -9,6 +9,7 @@ import {
   useTestDatabase,
 } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { correlationId } from '../../fixtures/graphql/correlation-id.ts';
 
 const rolesQuery = `{
   coreRoles {
@@ -99,6 +100,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.equipment:read',
       'core.equipmentGroup:read',
       'core.routing:read',
+      'core.tool:read',
       'planning.jobOrder:lock',
       'planning.jobOrder:schedule',
       'planning.productionOrder:create',
@@ -162,7 +164,7 @@ describe('the roles of a company and the permission catalog', () => {
 
     expect(answer.data).toBeNull();
     expect(answer.errors?.map(({ extensions }) => extensions)).toEqual([
-      { code: 'FORBIDDEN', errorCode: 'core.forbidden' },
+      { code: 'FORBIDDEN', errorCode: 'core.forbidden', correlationId },
     ]);
   });
 
@@ -216,6 +218,8 @@ describe('the roles of a company and the permission catalog', () => {
       'core.role',
       'core.roleAssignment',
       'core.routing',
+      'core.settings',
+      'core.tool',
       'core.user',
     ]);
   });

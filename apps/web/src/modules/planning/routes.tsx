@@ -39,10 +39,13 @@ export function planningRoutes(plantRoute: PlantRoute) {
       </PlanningDraftProvider>
     ),
   });
+  const tableSearch = (raw: Record<string, unknown>) =>
+    urlSearchOf(raw.source === 'plant' ? plantJobsSearch(raw) : jobOrdersSearch(raw));
   const boardRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.board).path,
-    validateSearch: boardSearch,
+    validateSearch: (raw: Record<string, unknown>) =>
+      raw.view === 'table' ? { ...tableSearch(raw), view: 'table' } : boardSearch(raw),
     component: lazyRouteComponent(() => import('./screens.ts'), 'BoardScreen'),
   });
   // The walking-skeleton list with Release, on a route of its own until the board's backend
@@ -50,6 +53,8 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const releaseRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.release).path,
+    staticData: { plantScopedPaging: true },
+    validateSearch: linkEntry(planningLinks.release).search,
     component: lazyRouteComponent(() => import('./screens.ts'), 'ReleaseOrdersScreen'),
   });
   const ganttRoute = createRoute({
@@ -63,8 +68,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const jobOrdersRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.jobOrders).path,
-    validateSearch: (raw: Record<string, unknown>) =>
-      raw.source === 'plant' ? plantJobsSearch(raw) : urlSearchOf(jobOrdersSearch(raw)),
+    validateSearch: tableSearch,
     component: lazyRouteComponent(() => import('./screens.ts'), 'JobOrdersScreen'),
   });
   // The production orders: the list (its index route comes with the lists), each order's page

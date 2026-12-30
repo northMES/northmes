@@ -24,6 +24,34 @@ function heightAtSmallRoot(cell: Element): number {
 }
 
 test.describe('the planning board', () => {
+  test('E08-S05 the lead time and arrow scroll with the selected jobs without taking focus or pointer events', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn(boardHref({ zoom: 'week', from: '2026-11-02' }));
+    const board = page.getByRole('grid', { name: /board/ });
+    const job = board.locator('[data-job-order="1001.20"]');
+    await job.focus();
+    await page.keyboard.press('Space');
+    const overlay = board.locator('svg[data-links]');
+    await expect(overlay.locator('text')).toHaveText('1 h');
+    await expect(overlay).toHaveCSS('pointer-events', 'none');
+    await expect(job).toBeFocused();
+    await expect(board.locator('[tabindex="0"]')).toHaveCount(1);
+    await checkA11y('selected board order with a one hour lead time');
+    const initial = await job.boundingBox();
+    await board.evaluate((grid) => {
+      grid.scrollLeft += 48;
+    });
+    const moved = await job.boundingBox();
+    const arrow = await overlay.locator('polygon').boundingBox();
+    if (!initial || !moved || !arrow) throw new Error('Missing job or link');
+    expect(initial.x - moved.x).toBeCloseTo(48, 0);
+    expect(arrow.x + arrow.width).toBeCloseTo(moved.x - 3, 0);
+    expect(arrow.y + arrow.height / 2).toBeCloseTo(moved.y + moved.height / 2, 0);
+  });
+
   test('ADR0021 each state of the planning board passes the WCAG 2.2 AA rules', async ({
     page,
     signIn,

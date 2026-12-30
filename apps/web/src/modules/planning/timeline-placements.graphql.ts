@@ -13,8 +13,8 @@ if (false) {
         edges { node {
           id version productionOrderId productionOrderOperationId displayNumber quantity status equipmentId
           plannedRunS plannedSetupS
-          softLock { mine holderId reservationId expiresAt }
-          frozenRates { cycleTimeEntry { value unit } cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }
+          softLock { mine holderId holderName takenAt reservationId expiresAt }
+          frozenRates { cycleTimeEntryValue cycleTimeEntryUnit cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }
           setupStartAt runStartAt endAt
         } }
       }

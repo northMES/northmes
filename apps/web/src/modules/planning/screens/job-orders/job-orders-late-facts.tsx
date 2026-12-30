@@ -1,8 +1,139 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
-import type { ReactNode } from 'react';
+import { useQuery } from '@apollo/client/react';
+import {
+  formatDuration,
+  formatPlantDate,
+  formatPlantDateTime,
+  formatPlantTime,
+} from '@northmes/contracts/format';
+import { type ReactNode, useEffect } from 'react';
+import { announce } from '../../../../ui/lib/announce.ts';
+import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
+import { Button } from '../../../../ui/primitives/button.tsx';
 import type { GanttSnapshot, OrderAnalysis } from '../../gantt-data.ts';
+import { plantDateOf } from '../../timeline/time-scale.ts';
+import { OperationFacts } from './operation-facts.tsx';
+import {
+  PlantOperationFacts,
+  type PlantOperationFactsQuery,
+} from './plant-operation-facts.graphql.ts';
+
+/** Read the complete saved comparison when the row opens. The page may be older. */
+export function SavedLateFacts({
+  orderNumber,
+  zone,
+  job,
+  orderId,
+  jobId,
+  id,
+}: {
+  readonly orderNumber: string;
+  readonly zone: string;
+  readonly job: string;
+  readonly orderId: string;
+  readonly jobId: string;
+  readonly id: string;
+}) {
+  const { data, loading, error, refetch } = useQuery(PlantOperationFacts, {
+    variables: { id: orderId },
+    fetchPolicy: 'no-cache',
+  });
+  const details = data?.planningOrderLateDetails;
+  const message = loading
+    ? 'Loading operation times…'
+    : hasErrorCode(error, 'planning.job_order_limit')
+      ? 'Late facts unavailable. This order exceeds the 100-job limit.'
+      : error || !details
+        ? 'Operation details unavailable. Select Refresh to try again.'
+        : null;
+  useEffect(() => {
+    announce(`${job}: ${message ?? 'Late facts refreshed.'}`);
+  }, [job, message]);
+  return (
+    <section id={id} aria-label={`Late facts for ${job}`} className="grid gap-1.5 text-data">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>Saved snapshot. Refresh to see later changes.</span>
+        <Button
+          variant="link"
+          aria-label={`Refresh late facts for ${job}`}
+          aria-disabled={loading}
+          onClick={() => {
+            if (!loading)
+              void refetch().catch(() => {
+                // The query error appears below.
+              });
+          }}
+        >
+          Refresh
+        </Button>
+      </div>
+      {message || !details ? (
+        <p>{message}</p>
+      ) : (
+        <SavedComparison details={details} zone={zone} orderNumber={orderNumber} jobId={jobId} />
+      )}
+    </section>
+  );
+}
+
+function SavedComparison({
+  details,
+  zone,
+  orderNumber,
+  jobId,
+}: {
+  readonly details: NonNullable<PlantOperationFactsQuery['planningOrderLateDetails']>;
+  readonly zone: string;
+  readonly orderNumber: string;
+  readonly jobId: string;
+}) {
+  const { facts } = details;
+  const at = (instant: string) => {
+    const ms = Date.parse(instant);
+    const year = plantDateOf(ms, zone).slice(0, 4);
+    return `${formatPlantDate(ms, zone)} ${year} ${formatPlantTime(ms, zone)}`;
+  };
+  const rule =
+    facts.deadlineRule === 'explicit'
+      ? 'Time on the order'
+      : facts.deadlineRule === 'endOfShift'
+        ? 'End of shift'
+        : facts.deadlineRule === 'startOfDay'
+          ? 'Start of day'
+          : 'Unknown';
+  const delay =
+    facts.delayS == null
+      ? null
+      : facts.delayS > 0 && facts.delayS < 1
+        ? 'less than 1 second'
+        : formatDuration(facts.delayS);
+  return (
+    <>
+      <p className="font-semibold">
+        Order {orderNumber}{' '}
+        {delay === null
+          ? 'has an unknown delay'
+          : facts.delayS === 0
+            ? 'is no longer late'
+            : `is late by ${delay}`}
+      </p>
+      <dl className="grid max-w-3xl grid-cols-[auto_1fr] gap-x-4 gap-y-0.5">
+        <Fact label="Deadline rule">{rule}</Fact>
+        <Fact label="Deadline">{facts.deadlineAt ? at(facts.deadlineAt) : 'Unknown'}</Fact>
+        <Fact label="Planned end">{facts.plannedEndAt ? at(facts.plannedEndAt) : 'Unknown'}</Fact>
+        <Fact label="Delay">{delay === null ? 'Unknown' : `${delay} elapsed`}</Fact>
+        <Fact label="As of">
+          {at(facts.asOf)} ({zone}), saved plan
+        </Fact>
+        <Fact label="Forward scheduling fallback">
+          {facts.forwardFallback == null ? 'Unknown' : facts.forwardFallback ? 'Yes' : 'No'}
+        </Fact>
+      </dl>
+      <OperationFacts details={details} jobId={jobId} />
+    </>
+  );
+}
 
 /** A label and its value in the facts grid. */
 function Fact({ label, children }: { readonly label: string; readonly children: ReactNode }) {

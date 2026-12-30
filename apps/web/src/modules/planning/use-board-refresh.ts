@@ -2,22 +2,40 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient } from '@apollo/client/react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { hasErrorCode } from '../../ui/lib/graphql-errors.ts';
 import { PlanningBoardChanges } from './board-changes.graphql.ts';
-import { type boardRefresh, watchBoard } from './board-refresh.ts';
+import { type BoardRange, type boardRefresh, watchBoard } from './board-refresh.ts';
 
-const BoardChangeContext = createContext<ReturnType<typeof boardRefresh>['publish'] | undefined>(
-  undefined,
-);
+const BoardChangeContext = createContext<ReturnType<typeof boardRefresh> | undefined>(undefined);
 export const BoardChangeProvider = BoardChangeContext.Provider;
 
-export async function readChanges(client: ReturnType<typeof useApolloClient>, after?: string) {
+export async function readChanges(
+  client: ReturnType<typeof useApolloClient>,
+  after?: string,
+  range?: BoardRange,
+) {
+  try {
+    return await readPage(client, after, range);
+  } catch (error) {
+    if (!after || !hasErrorCode(error, 'planning.board.unknown_cursor')) throw error;
+    // The replacement cursor skips an unknown interval. Invalidate all loaded rows.
+    const { cursor } = await readPage(client);
+    return { cursor, changedJobOrderIds: null };
+  }
+}
+
+async function readPage(
+  client: ReturnType<typeof useApolloClient>,
+  after?: string,
+  range?: BoardRange,
+) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
     const { data } = await Promise.race([
       client.query({
         query: PlanningBoardChanges,
-        variables: { after: after ?? null },
+        variables: { after: after ?? null, ...(range && { from: range.from, to: range.to }) },
         context: { queryDeduplication: false, fetchOptions: { signal: controller.signal } },
         fetchPolicy: 'no-cache',
       }),
@@ -42,30 +60,34 @@ export function useBoardRefresh(
   refresh: () => void,
   expires?: Map<string, number>,
   isPartial?: () => boolean,
+  reconcileDraft?: () => void,
 ) {
   const client = useApolloClient();
-  const publish = useContext(BoardChangeContext);
+  const changes = useContext(BoardChangeContext);
   const [connected, setConnected] = useState(true);
-  const current = useRef({ loaded, refresh, expires, isPartial });
+  const current = useRef({ loaded, refresh, expires, isPartial, reconcileDraft });
   useEffect(() => {
-    current.current = { loaded, refresh, expires, isPartial };
-  }, [loaded, refresh, expires, isPartial]);
+    current.current = { loaded, refresh, expires, isPartial, reconcileDraft };
+  }, [loaded, refresh, expires, isPartial, reconcileDraft]);
   const enabled = loaded !== undefined;
   useEffect(() => {
     if (!enabled) return;
     return watchBoard(
-      (after) => readChanges(client, after),
+      (after, range) => readChanges(client, after, range),
       () => ({
         ...current.current,
+        hasApplied: changes?.hasApplied,
+        advance: changes?.advance,
+        range: changes?.range?.(),
         partial: current.current.isPartial?.() ?? false,
         refresh(ids, cursor) {
-          publish?.(ids, cursor);
+          changes?.publish(ids, cursor);
           current.current.refresh();
         },
       }),
       initialCursor,
       setConnected,
     );
-  }, [client, enabled, initialCursor, publish]);
+  }, [client, enabled, initialCursor, changes]);
   return connected;
 }

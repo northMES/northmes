@@ -4,15 +4,30 @@
 // calendar, the seconds loaded by job orders with their setup and run split, the free time, the
 // utilization and the overload. The browser computes it over the loaded range, the draft included;
 // the server computes the plant-wide table with the same function.
+import { formatPlantTime } from '@northmes/contracts/format';
 import { Temporal } from 'temporal-polyfill';
-import { shiftsOn, type WorkingCalendar } from './calendar/calendar.ts';
-import { addWork, type Windows, workBetween } from './calendar/windows.ts';
 import {
-  availabilityOn,
-  compareCodeUnits,
-  type PlanContext,
-  type PlanJobOrder,
-} from './plan-context.ts';
+  resolveLocalDateTime,
+  resolveWallClock,
+  shiftsOn,
+  type WorkingCalendar,
+} from './calendar/calendar.ts';
+import {
+  addWork,
+  subtractWindows,
+  type Window,
+  type Windows,
+  workBetween,
+} from './calendar/windows.ts';
+import { compareCodeUnits, type PlanContext, type PlanJobOrder } from './plan-context.ts';
+
+type WorkloadJob = Pick<
+  PlanJobOrder,
+  'id' | 'displayNumber' | 'equipment' | 'placement' | 'plannedSetupS' | 'plannedRunS'
+>;
+type WorkloadPlan = Pick<PlanContext, 'availability'> & {
+  readonly orders: readonly { readonly jobOrders: readonly WorkloadJob[] }[];
+};
 
 /** One cell of the workload lane: a production day, a shift, an ISO week or a month, [fromMs, toMs). */
 export interface Bucket {
@@ -82,9 +97,9 @@ export function productionDayBuckets(input: {
   const buckets: Bucket[] = [];
   let date = localDateOf(fromMs, timeZone).subtract({ days: 1 });
   for (;;) {
-    const dayFromMs = atLocal(timeZone, date, start);
+    const dayFromMs = resolveWallClock(timeZone, date, start);
     if (dayFromMs >= toMs) break;
-    const dayToMs = atLocal(timeZone, date.add({ days: 1 }), start);
+    const dayToMs = resolveWallClock(timeZone, date.add({ days: 1 }), start);
     if (dayToMs > fromMs)
       buckets.push({ label: date.toString(), fromMs: dayFromMs, toMs: dayToMs });
     date = date.add({ days: 1 });
@@ -148,13 +163,30 @@ export function monthBuckets(input: {
   return clipped(buckets, fromMs, toMs);
 }
 
-/**
- * One bucket per shift of the plant calendar overlapping a range, plus one per plant-wide overtime
- * deviation, each labelled with its date and clock span, so Hours and Day zoom read the load per shift.
- */
+/** Keep adjacent spans separate. The earlier span owns any overlap. */
+function disjointSpans(spans: Window[]): Window[] {
+  spans.sort((a, b) => a.fromMs - b.fromMs || a.toMs - b.toMs);
+  const result: Window[] = [];
+  let end = -Infinity;
+  for (const span of spans) {
+    const fromMs = Math.max(end, span.fromMs);
+    if (fromMs >= span.toMs) continue;
+    result.push({ fromMs, toMs: span.toMs });
+    end = span.toMs;
+  }
+  return result;
+}
+
+/** All shifts and overtime, for a calendar already scoped to its machines. */
 export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: number): Bucket[] {
+  return shiftBucketsByEquipment(calendar, fromMs, toMs)();
+}
+
+/** Expand the regular shifts and resolve each deviation once per calendar. Machines
+ * with the same overtime share their buckets. Omit the code for all deviations. */
+export function shiftBucketsByEquipment(calendar: WorkingCalendar, fromMs: number, toMs: number) {
   const { timeZone } = calendar;
-  const buckets: Bucket[] = [];
+  const shifts: Window[] = [];
   const last = localDateOf(toMs, timeZone);
   for (
     let date = localDateOf(fromMs, timeZone).subtract({ days: 1 });
@@ -165,25 +197,162 @@ export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: nu
       const start = clockOf(shift.start);
       const end = clockOf(shift.end);
       const endDate = Temporal.PlainTime.compare(end, start) <= 0 ? date.add({ days: 1 }) : date;
-      buckets.push({
-        label: `${date.toString()} ${shift.start} to ${shift.end}`,
-        fromMs: atLocal(timeZone, date, start),
-        toMs: atLocal(timeZone, endDate, end),
+      shifts.push({
+        fromMs: resolveWallClock(timeZone, date, start),
+        toMs: resolveWallClock(timeZone, endDate, end),
       });
     }
   }
+  const plant: Window[] = [];
+  const scoped = new Map<string, Window[]>();
+  const overtime: Window[] = [];
   for (const deviation of calendar.deviations) {
-    if (deviation.kind !== 'overtime' || deviation.equipment !== undefined) continue;
-    const from = Temporal.PlainDateTime.from(deviation.startsLocal);
-    const to = Temporal.PlainDateTime.from(deviation.endsLocal);
-    buckets.push({
-      label: `${from.toPlainDate().toString()} ${from.toPlainTime().toString({ smallestUnit: 'minute' })} to ${to.toPlainTime().toString({ smallestUnit: 'minute' })} overtime`,
-      fromMs: from.toZonedDateTime(timeZone).epochMilliseconds,
-      toMs: to.toZonedDateTime(timeZone).epochMilliseconds,
-    });
+    if (deviation.kind !== 'overtime') continue;
+    const span = {
+      fromMs: resolveLocalDateTime(timeZone, deviation.startsLocal),
+      toMs: resolveLocalDateTime(timeZone, deviation.endsLocal),
+    };
+    if (!deviation.equipment?.length) plant.push(span);
+    for (const code of deviation.equipment ?? []) {
+      const spans = scoped.get(code) ?? [];
+      spans.push(span);
+      scoped.set(code, spans);
+    }
+    overtime.push(span);
   }
-  buckets.sort((a, b) => a.fromMs - b.fromMs || compareCodeUnits(a.label, b.label));
+  const regular = disjointSpans(shifts).map((span) => shiftBucket(timeZone, span, ''));
+  const cache = new Map<string, Bucket[]>();
+  return (equipment?: string) => {
+    const spans = equipment === undefined ? undefined : (scoped.get(equipment) ?? []);
+    const key = spans?.map(({ fromMs, toMs }) => `${fromMs}:${toMs}`).join(',') ?? 'all';
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const relevant = spans ? [...plant, ...spans] : overtime;
+    const buckets = withOvertime(regular, relevant, timeZone, fromMs, toMs);
+    cache.set(key, buckets);
+    return buckets;
+  };
+}
+
+function shiftBucket(timeZone: string, span: Window, suffix: string): Bucket {
+  const local = (ms: number) =>
+    Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone);
+  const from = local(span.fromMs);
+  const to = local(span.toMs);
+  return {
+    ...span,
+    label: `${from.toPlainDate().toString()} ${from.toPlainTime().toString({ smallestUnit: 'minute' })} to ${to.toPlainTime().toString({ smallestUnit: 'minute' })}${suffix}`,
+  };
+}
+function withOvertime(
+  shifts: Bucket[],
+  overtime: Window[],
+  timeZone: string,
+  fromMs: number,
+  toMs: number,
+) {
+  const buckets = [...shifts];
+  for (const span of disjointSpans(overtime)) {
+    if (span.toMs <= fromMs || span.fromMs >= toMs) continue;
+    // Decide before clipping or removing shifts so scrolling cannot change the split points.
+    const splitAtMidnight = span.toMs - span.fromMs > 86_400_000;
+    for (const part of subtractWindows([span], shifts)) {
+      if (part.toMs <= fromMs || part.fromMs >= toMs) continue;
+      if (!splitAtMidnight) {
+        buckets.push(shiftBucket(timeZone, part, ' overtime'));
+        continue;
+      }
+      const days = productionDayBuckets({
+        timeZone,
+        productionDayStart: '00:00',
+        fromMs: Math.max(part.fromMs, fromMs),
+        toMs: Math.min(part.toMs, toMs),
+      });
+      for (const day of days) buckets.push(shiftBucket(timeZone, day, ' overtime'));
+    }
+  }
+  buckets.sort((a, b) => a.fromMs - b.fromMs);
   return clipped(buckets, fromMs, toMs);
+}
+
+/**
+ * Keep the production-day gap containing a wholly closed placement's setup.
+ * The lane keeps complete edge shifts, the API clips them to its requested range.
+ * Check the count before allocating the machine by bucket product.
+ */
+export function shiftWorkload(
+  context: WorkloadPlan,
+  calendar: WorkingCalendar,
+  productionDayStart: string,
+  range: Window,
+  options: {
+    wholeShifts?: boolean;
+    /** Saved deviations identify machines by id, while the board uses codes. */
+    equipmentIds?: ReadonlyMap<string, string>;
+    checkCount?: (buckets: number, machines: number, jobs: number) => void;
+  } = {},
+): WorkloadBucket[] {
+  const { timeZone } = calendar;
+  const margin = options.wholeShifts ? 2 * 86_400_000 : 0;
+  const fromMs = range.fromMs - margin;
+  const toMs = range.toMs + margin;
+  const shiftsFor = shiftBucketsByEquipment(calendar, fromMs, toMs);
+  const groups = Map.groupBy(Object.entries(context.availability), ([code]) =>
+    shiftsFor(options.equipmentIds?.get(code) ?? code),
+  );
+  const jobs = Map.groupBy(
+    context.orders.flatMap((order) => order.jobOrders),
+    (job) => job.equipment,
+  );
+  const result: WorkloadBucket[] = [];
+  for (const [shifts, machines] of groups) {
+    const availability = Object.fromEntries(machines);
+    const jobOrders = machines.flatMap(([code]) => jobs.get(code) ?? []);
+    const group = { availability, orders: [{ jobOrders }] };
+    const gaps = closedGaps(group, shifts, timeZone, productionDayStart, fromMs, toMs);
+    const buckets = [...shifts, ...gaps]
+      .filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs)
+      .sort((a, b) => a.fromMs - b.fromMs);
+    options.checkCount?.(buckets.length, machines.length, jobOrders.length);
+    const closed = new Set(gaps.map((gap) => gap.fromMs));
+    for (const cell of workload(group, buckets)) {
+      if (!closed.has(cell.fromMs) || cell.overloadS > 0) result.push(cell);
+    }
+  }
+  return result;
+}
+
+function closedGaps(
+  context: WorkloadPlan,
+  shifts: readonly Bucket[],
+  timeZone: string,
+  productionDayStart: string,
+  fromMs: number,
+  toMs: number,
+) {
+  const starts: number[] = [];
+  for (const order of context.orders) {
+    for (const row of order.jobOrders) {
+      if (!row.placement || !row.equipment) continue;
+      const windows = context.availability[row.equipment];
+      if (!windows) continue;
+      const { setupStartMs, endMs } = row.placement;
+      if (setupStartMs < fromMs || setupStartMs >= toMs) continue;
+      if (workBetween(windows, setupStartMs, endMs) === 0) starts.push(setupStartMs);
+    }
+  }
+  const dates = starts.length
+    ? productionDayBuckets({ timeZone, productionDayStart, fromMs, toMs })
+    : [];
+  return dates.flatMap((date) =>
+    subtractWindows([date], shifts)
+      .filter(({ fromMs, toMs }) => starts.some((start) => start >= fromMs && start < toMs))
+      .map(({ fromMs, toMs }) => ({
+        fromMs,
+        toMs,
+        label: `${localDateOf(fromMs, timeZone).toString()} ${formatPlantTime(fromMs, timeZone)} to ${formatPlantTime(toMs, timeZone)} closed`,
+      })),
+  );
 }
 
 /**
@@ -193,7 +362,7 @@ export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: nu
  * last laid segment ends, or at the setup start of a row with no open time at all.
  */
 function partsOf(
-  row: PlanJobOrder,
+  row: WorkloadJob,
   windows: Windows,
 ): { setup: Windows; run: Windows; closedS: number; anchorMs: number; laid: boolean } | undefined {
   const span = row.placement;
@@ -234,31 +403,38 @@ function closedTimeIn(parts: { anchorMs: number; laid: boolean }, bucket: Bucket
  * as a permille integer (null when closed) and the overload, with one item per job order that
  * loads the bucket. Machines by code, buckets in their order.
  */
-export function workload(context: PlanContext, buckets: readonly Bucket[]): WorkloadBucket[] {
+export function workload(
+  context: PlanContext | WorkloadPlan,
+  buckets: readonly Bucket[],
+): WorkloadBucket[] {
   const machines = Object.keys(context.availability).sort(compareCodeUnits);
   const result: WorkloadBucket[] = [];
-  const rowsOn = new Map<string, PlanJobOrder[]>();
+  const rowsOn = new Map<string, WorkloadJob[]>();
   for (const order of context.orders) {
     for (const row of order.jobOrders) {
       if (row.equipment === undefined || row.placement === undefined) continue;
-      rowsOn.set(row.equipment, [...(rowsOn.get(row.equipment) ?? []), row]);
+      const rows = rowsOn.get(row.equipment);
+      if (rows) rows.push(row);
+      else rowsOn.set(row.equipment, [row]);
     }
   }
+  const partsByJob = new Map<WorkloadJob, ReturnType<typeof partsOf>>();
+  for (const rows of rowsOn.values())
+    rows.sort(
+      (a, b) => compareCodeUnits(a.displayNumber, b.displayNumber) || compareCodeUnits(a.id, b.id),
+    );
   for (const bucket of buckets) {
     for (const equipment of machines) {
-      const windows = availabilityOn(context, equipment);
+      const windows = context.availability[equipment] ?? [];
       const availableS = workBetween(windows, bucket.fromMs, bucket.toMs);
       let setupS = 0;
       let runS = 0;
       let closedS = 0;
       const items: WorkloadItem[] = [];
-      const rows = (rowsOn.get(equipment) ?? []).sort(
-        (a, b) =>
-          compareCodeUnits(a.displayNumber, b.displayNumber) || compareCodeUnits(a.id, b.id),
-      );
-      for (const row of rows) {
-        const parts = partsOf(row, windows);
+      for (const row of rowsOn.get(equipment) ?? []) {
+        const parts = partsByJob.get(row) ?? partsOf(row, windows);
         if (parts === undefined) continue;
+        partsByJob.set(row, parts);
         const rowSetup = workBetween(parts.setup, bucket.fromMs, bucket.toMs);
         const rowRun = workBetween(parts.run, bucket.fromMs, bucket.toMs);
         if (parts.closedS > 0 && closedTimeIn(parts, bucket)) closedS += parts.closedS;

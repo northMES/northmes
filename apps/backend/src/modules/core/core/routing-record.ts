@@ -28,6 +28,46 @@ export function assignedOperations(
     );
 }
 
+function assignedTools(tx: Transaction<CoreDatabase>, plant: string, articleId?: string) {
+  return tx
+    .selectFrom('core.operation_tool_detail')
+    .where('scope_id', '=', plant)
+    .where('routing_operation_id', 'in', assignedOperations(tx, plant, articleId).select('id'))
+    .select([
+      'routing_operation_id as routingOperationId',
+      'tool_id as toolId',
+      'pieces_per_cycle as piecesPerCycle',
+    ]);
+}
+
+export function operationTools(tx: Transaction<CoreDatabase>, plant: string, articleId?: string) {
+  return assignedTools(tx, plant, articleId).select([
+    'id',
+    'version',
+    'code',
+    'name',
+    'archived',
+    'article_number as articleNumber',
+    'operation_number as operationNumber',
+  ]);
+}
+
+/** Active choices in tool code order. The limit applies across all requested operations. */
+export function toolsForPlanning<DB>(
+  transaction: Transaction<DB>,
+  plant: string,
+  ids: readonly string[],
+  limit?: number,
+) {
+  if (!ids.length) return Promise.resolve([]);
+  const query = assignedTools(transaction as unknown as Transaction<CoreDatabase>, plant)
+    .where('archived', '=', false)
+    .where('routing_operation_id', 'in', ids)
+    .orderBy('code')
+    .orderBy('routing_operation_id');
+  return (limit === undefined ? query : query.limit(limit)).execute();
+}
+
 export const operationColumns = [
   'id',
   'version',

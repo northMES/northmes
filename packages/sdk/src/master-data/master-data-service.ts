@@ -8,7 +8,12 @@ import {
   NotFoundException,
   type Type,
 } from '@nestjs/common';
-import type { MasterDataDefinition, MasterDataScope, Translation } from '@northmes/contracts';
+import type {
+  EventContract,
+  MasterDataDefinition,
+  MasterDataScope,
+  Translation,
+} from '@northmes/contracts';
 import { GraphQLError } from 'graphql';
 import { type Selectable, type SelectQueryBuilder, sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
@@ -84,6 +89,8 @@ export interface MasterDataServiceOptions<
   /** The register's list, defineList of the definition's list with the GraphQL type, in api/. */
   readonly list: ListKit<string>;
   readonly access: MasterDataAccess<Scope>;
+  /** Publish once per write at the row's scope. The event carries no register fields. */
+  readonly changeEvent?: EventContract<z.ZodType<Record<string, never>, Record<string, never>>>;
   /** The column behind each own output field, such as colorFrom: color_from. */
   readonly columns: { readonly [Field in OwnOutput<Definition>]: string };
   /**
@@ -185,19 +192,27 @@ export function masterDataService<
   Scope extends MasterDataRequestScope,
 >(definition: Definition, options: MasterDataServiceOptions<Definition, Scope>) {
   type Row = MasterDataRecord<Definition>;
+  type SavedRow = Row & Pick<MasterDataRow, 'id' | 'version'>;
   const { module, entity, label, permission } = definition;
   const { table, access, list } = options;
   const register = `${module}.${entity}`;
-  const atCompany = definition.scopes.includes('company' as never);
+  const mixed = definition.scopes.length === 2;
+  const companyOnly = !mixed && definition.scopes[0] === 'company';
   const Label = capitalized(label);
   const filterFields = Object.keys(definition.list.filters ?? {});
   if (filterFields.length > 0 && !options.filter) {
     throw new Error(`Register ${register}: its list declares filter fields, so it needs a filter`);
   }
 
+  /** Apply the fixed scope to reads and to both command target lookups. */
+  function rowsOf(tx: Transaction<RegisterDb>) {
+    const rows = tx.selectFrom(table);
+    return companyOnly ? rows.whereRef('scope_id', '=', 'company_id') : rows;
+  }
+
   /** The rows of the table as the service hands them out, which row-level security limits. */
   function select(tx: Transaction<RegisterDb>) {
-    return tx.selectFrom(table).select([
+    return rowsOf(tx).select([
       'id',
       'code',
       'name',
@@ -205,7 +220,7 @@ export function masterDataService<
       'version',
       'archived_at as archivedAt',
       'updated_at as updatedAt',
-      ...(atCompany
+      ...(mixed
         ? [
             sql<MasterDataScope>`case when scope_id = company_id then 'company' else 'plant' end`.as(
               'scope',
@@ -216,7 +231,7 @@ export function masterDataService<
       ...Object.entries<string>(options.columns).map(([field, column]) =>
         sql.ref(column).as(field),
       ),
-    ]) as unknown as SelectQueryBuilder<RegisterDb, string, Row & { readonly id: string }>;
+    ]) as unknown as SelectQueryBuilder<RegisterDb, string, SavedRow>;
   }
 
   /** The rows that `scope` reads: the plant's and the company's, or in settings the company's. */
@@ -269,11 +284,23 @@ export function masterDataService<
     };
   }
 
-  /** The one row with this id, after a command changed it. */
-  function selectOne(tx: Transaction<unknown>, id: string): Promise<Row> {
-    return select(tx as Transaction<RegisterDb>)
+  async function publishChange(
+    context: HandlerContext,
+    { id, version }: Pick<MasterDataRow, 'id' | 'version'>,
+    scopeId: string,
+  ): Promise<void> {
+    if (options.changeEvent) {
+      await context.publish(options.changeEvent, { id, version, scopeId }, {});
+    }
+  }
+
+  /** Existing rows keep the scope the bus checked under lock. */
+  async function afterUpdate(context: HandlerContext<MasterDataRow>, id: string): Promise<Row> {
+    const row = await select(context.tx as Transaction<RegisterDb>)
       .where('id', '=', id)
-      .executeTakeFirstOrThrow() as Promise<Row>;
+      .executeTakeFirstOrThrow();
+    await publishChange(context, row, context.target.scope_id);
+    return row as Row;
   }
 
   /** The company a create writes in and the node it writes at (ADR 0007), or undefined. */
@@ -283,6 +310,7 @@ export function masterDataService<
   ): Promise<{ readonly companyId: string; readonly scopeId: string } | undefined> {
     const companyId = await access.requestCompany(input, context);
     if (!companyId) return undefined;
+    if (companyOnly) return { companyId, scopeId: companyId };
     const level = (input as { readonly scope?: MasterDataScope }).scope ?? 'plant';
     if (level === 'company') return { companyId, scopeId: companyId };
     if (!context.plantId) {
@@ -302,15 +330,13 @@ export function masterDataService<
     entity,
     scopeOf: async (id: string, { tx }: Pick<HandlerContext, 'tx'>) =>
       (
-        await (tx as Transaction<RegisterDb>)
-          .selectFrom(table)
+        await rowsOf(tx as Transaction<RegisterDb>)
           .select('scope_id')
           .where('id', '=', id)
           .executeTakeFirst()
       )?.scope_id,
     load: (id: string, { tx }: Pick<HandlerContext, 'tx'>): Promise<MasterDataRow | undefined> =>
-      (tx as Transaction<RegisterDb>)
-        .selectFrom(table)
+      rowsOf(tx as Transaction<RegisterDb>)
         .selectAll()
         .where('id', '=', id)
         .forUpdate()
@@ -365,9 +391,14 @@ export function masterDataService<
         .returning('id')
         .executeTakeFirst();
       if (created) noteCreated();
-      const row = await select(tx).where('id', '=', input.id).executeTakeFirst();
+      const byId = select(tx).where('id', '=', input.id);
+      const row = await (companyOnly
+        ? byId.where('company_id', '=', place.companyId)
+        : byId
+      ).executeTakeFirst();
       // The id is taken where the principal cannot read.
       if (!row) throw new NotFoundException(`${Label} ${input.id} was not found`);
+      if (created) await publishChange(context, row, place.scopeId);
       return row as Row;
     },
   });
@@ -391,7 +422,7 @@ export function masterDataService<
         })
         .where('id', '=', input.id)
         .execute();
-      return selectOne(context.tx, input.id);
+      return afterUpdate(context, input.id);
     },
   });
 
@@ -404,7 +435,7 @@ export function masterDataService<
         .set({ archived_at: sql<Date>`now()` })
         .where('id', '=', id)
         .execute();
-      return selectOne(context.tx, id);
+      return afterUpdate(context, id);
     },
   });
 
@@ -423,7 +454,7 @@ export function masterDataService<
         .set({ archived_at: null })
         .where('id', '=', id)
         .execute();
-      return selectOne(context.tx, id);
+      return afterUpdate(context, id);
     },
   });
 

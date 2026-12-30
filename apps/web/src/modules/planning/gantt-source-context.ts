@@ -34,6 +34,7 @@ export function useGanttSource(volume?: 'pilot'): GanttDataSource {
   return useMemo(
     () =>
       pilot ?? {
+        ...source,
         load: (input) => source.load({ ...input, rules, entered }),
         loadRows: (filter, page, options) =>
           source.loadRows(filter, page, { ...options, rules, entered }),

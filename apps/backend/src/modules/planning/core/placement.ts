@@ -2,22 +2,23 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, HttpStatus, NotFoundException } from '@nestjs/common';
 import { resolvePlanningSettings } from '@northmes/planning-contracts';
-import {
-  addWork,
-  availabilityOf,
-  runSecondsFor,
-  type WorkingCalendar,
-} from '@northmes/planning-domain';
+import { addWork, runSecondsFor, type WorkingCalendar } from '@northmes/planning-domain';
 import { DomainError, type DomainErrorStatus } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import {
   assignmentsForPlanning,
+  availability,
   calendarForPlanning,
   type SettingsDatabase,
 } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { loadSettings } from './settings.service.ts';
+
+interface DraftPlacement {
+  equipmentId: string;
+  setupStartAt: Date;
+}
 
 interface PlacementMove {
   jobOrderId: string;
@@ -35,6 +36,10 @@ function refusal(
   return new DomainError({ code, status, message, details: { jobOrderId } });
 }
 
+function pinned(id: string) {
+  return refusal(id, 'planning.job_order.pinned', 'Unlock the operation before moving this job.');
+}
+
 function stale(id: string) {
   return refusal(
     id,
@@ -46,13 +51,19 @@ function stale(id: string) {
 
 const cycleUnit = z.enum(['SECOND', 'MINUTE', 'PIECES_PER_HOUR', 'PIECES_PER_MINUTE']);
 
-function span(calendar: WorkingCalendar, code: string, start: number, setup: number, run: number) {
+export function span(
+  calendar: WorkingCalendar,
+  code: string,
+  start: number,
+  setup: number,
+  run: number,
+) {
   const fourWeeks = 28 * 86400000;
   const windows = [];
   // Extend by four weeks at a time, up to two years (ADR 0025).
   for (let i = 0; i < 26; i++) {
     const from = start + i * fourWeeks;
-    windows.push(...availabilityOf(calendar, code, from, from + fourWeeks));
+    windows.push(...availability(calendar, code, from, from + fourWeeks));
     const whole = addWork(windows, start, setup + run);
     const setupWork = whole && addWork(windows, start, setup);
     if (whole && setupWork)
@@ -64,10 +75,27 @@ function span(calendar: WorkingCalendar, code: string, start: number, setup: num
   }
 }
 
+// A stale or locked row can stay in the draft without validating a new job version.
+export async function matchesDraftStart(
+  tx: Transaction<PlanningDatabase>,
+  plantId: string,
+  move: PlacementMove,
+  stored: Date,
+) {
+  const start = Date.parse(move.setupStartAt);
+  if (start === stored.getTime()) return true;
+  if (!Number.isFinite(start) || start > stored.getTime()) return false;
+  const machine = await calendarForPlanning(tx, plantId, move.equipmentId);
+  if (!machine?.calendar) return false;
+  const times = span(machine.calendar, machine.code, start, 0, 0);
+  return times?.setupStartAt.getTime() === stored.getTime();
+}
+
 export async function preparePlacement(
   tx: Transaction<PlanningDatabase>,
   plantId: string,
   move: PlacementMove,
+  action: 'review' | { previous: DraftPlacement | undefined } = 'review',
 ) {
   const { jobOrderId, equipmentId, baseVersion } = move;
   const start = Date.parse(move.setupStartAt);
@@ -91,6 +119,7 @@ export async function preparePlacement(
     .where('j.id', '=', move.jobOrderId)
     .executeTakeFirst();
   if (!job) throw new NotFoundException('Job order not found.');
+  if (job.is_locked) throw pinned(jobOrderId);
   if (job.jobStatus !== 'planned')
     throw refusal(jobOrderId, 'planning.job_order.not_planned', 'Only planned jobs can move.');
   if (baseVersion > job.jobVersion || baseVersion < (job.planningVersion ?? job.jobVersion))
@@ -151,8 +180,7 @@ export async function preparePlacement(
   const plannedSetupS = rates.retoolSeconds + rates.fixedSeconds;
   const plannedRunS = runSecondsFor(job.jobQuantity, rates);
   const times =
-    machine.calendar &&
-    span(machine.calendar, override.machineCode, start, plannedSetupS, plannedRunS);
+    machine.calendar && span(machine.calendar, machine.code, start, plannedSetupS, plannedRunS);
   if (!times)
     throw refusal(
       jobOrderId,
@@ -160,6 +188,14 @@ export async function preparePlacement(
       'The machine has insufficient working time in the next two years.',
     );
   const now = machine.now.getTime();
+  // ADR 0089: only the same placement under today's calendar can wait for confirmation at Save.
+  if (
+    action !== 'review' &&
+    times.setupStartAt.getTime() < now &&
+    (action.previous?.equipmentId !== equipmentId ||
+      action.previous.setupStartAt.getTime() !== times.setupStartAt.getTime())
+  )
+    throw refusal(jobOrderId, 'planning.job_order.past', 'Choose a setup start at or after now.');
   const until = now + (values.frozenHours ?? 0) * 3600000;
   const frozenWindow = [job.setup_start_at, times.setupStartAt].some(
     (date) => date !== null && date.getTime() >= now && date.getTime() < until,
@@ -191,6 +227,9 @@ export async function persistPlacement(
       cycles_per_piece=${rates.cyclesPerPiece},retool_time_s=${rates.retoolSeconds},
       fixed_time_s=${rates.fixedSeconds},planning_factor=${rates.planningFactor},planned_run_s=${rates.plannedRunS}
     where id=${jobOrderId} and scope_id=${plantId} and version=${baseVersion} and status='planned'
+      and exists (select 1 from planning.production_order_operation op
+        where op.id=job_order.production_order_operation_id and op.scope_id=job_order.scope_id
+          and not op.is_locked for update)
       and (equipment_id,setup_start_at,run_start_at,end_at) is distinct from
           (${equipmentId}::uuid,${setupStartAt}::timestamptz,${runStartAt}::timestamptz,${endAt}::timestamptz)
     returning production_order_operation_id`.execute(tx);
@@ -207,14 +246,20 @@ export async function persistPlacement(
     return true;
   }
   const current = await tx
-    .selectFrom('planning.job_order')
-    .select('id')
-    .where('id', '=', jobOrderId)
-    .where('scope_id', '=', plantId)
-    .where('version', '=', baseVersion)
-    .where('status', '=', 'planned')
+    .selectFrom('planning.job_order as j')
+    .innerJoin(
+      'planning.production_order_operation as op',
+      'op.id',
+      'j.production_order_operation_id',
+    )
+    .select('op.is_locked')
+    .where('j.id', '=', jobOrderId)
+    .where('j.scope_id', '=', plantId)
+    .where('j.version', '=', baseVersion)
+    .where('j.status', '=', 'planned')
     .forUpdate()
     .executeTakeFirst();
   if (!current) throw stale(jobOrderId);
+  if (current.is_locked) throw pinned(jobOrderId);
   return false;
 }

@@ -15,6 +15,39 @@ function boardHref(search: Record<string, string>): string {
 }
 
 test.describe('the planning board keyboard', () => {
+  test('changing a filter opens the linked job order at the first match', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn(boardHref({ zoom: 'week', from: '2026-11-23', order: 'po-1003', q: 'NONE' }));
+    await expect(page.getByRole('heading', { name: 'No orders match NONE' })).toBeVisible();
+    await checkA11y('Linked order with no filter matches');
+    await page.getByRole('searchbox', { name: 'Filter orders' }).fill('1003');
+    await expect(page.getByRole('dialog', { name: /1003\.10 Turn/ })).toHaveCSS('opacity', '1');
+    await checkA11y('Linked order after the filter jump');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[role="gridcell"][data-job-order="1003.10"]')).toBeFocused();
+    await expect(page.getByRole('tooltip').filter({ hasText: '1003.10' })).toHaveCSS(
+      'opacity',
+      '1',
+    );
+    await checkA11y('Filtered board after closing Details');
+  });
+
+  test('#89 a link outside the week returns focus to the order filter', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn(boardHref({ zoom: 'week', from: '2026-11-23', order: 'po-1003' }));
+    const details = page.getByRole('dialog', { name: 'Order not found in this view' });
+    await expect(details).toHaveCSS('opacity', '1');
+    await checkA11y('Linked order outside the week');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('searchbox', { name: 'Filter orders' })).toBeFocused();
+    await checkA11y('Board after dismissing the missing order');
+  });
   test('#895 a job spanning maintenance leaves its closure reason reachable', async ({
     page,
     signIn,
@@ -64,8 +97,21 @@ test.describe('the planning board keyboard', () => {
     await expect(cell('1004.10')).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(cell('1001.20')).toBeFocused();
+    const ring = await cell('1001.20').evaluate((node) => getComputedStyle(node).boxShadow);
+    expect(ring).toContain('0px 0px 0px 2px');
     await page.keyboard.press('ArrowLeft');
-    await expect(board.getByRole('rowheader', { name: 'CNC 2' })).toBeFocused();
+    const machine = board.getByRole('rowheader', { name: 'CNC 2' });
+    await expect(machine).toBeFocused();
+    await expect(machine).toHaveCSS('box-shadow', ring);
+    const swatch = board
+      .getByRole('button', { name: 'Collapse Machining' })
+      .locator('span[aria-hidden]')
+      .first();
+    const color = await swatch.evaluate((node) => getComputedStyle(node).backgroundColor);
+    const edge = machine.locator('span[aria-hidden]').first();
+    await expect(edge).toBeVisible();
+    await expect(edge).toHaveCSS('background-color', color);
+    await expect(edge).toHaveCSS('width', '6px');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
     await expect(page.getByRole('button', { name: 'Collapse Machining' })).toBeFocused();

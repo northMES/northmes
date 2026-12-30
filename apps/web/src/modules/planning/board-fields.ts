@@ -6,6 +6,7 @@
 // fields slot (`slot:connector.erpChange`). The board and the order Gantt read the lists through
 // effectiveBoardFields and draw them with blockLines and shownFields.
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import { maxBlockFields } from '@northmes/planning-contracts';
 import type {
   GanttJobOrder,
   GanttOperation,
@@ -13,15 +14,18 @@ import type {
   GanttSnapshot,
   JobOrderAnalysis,
 } from './gantt-data.ts';
+import { jobQuantityText } from './stock-facts.ts';
 
 /** The field ids of a block and of its hover card, in order (plan 07, Settings). */
 export interface BoardFieldLists {
   readonly block: readonly string[];
   readonly hover: readonly string[];
+  /** The original example board has its own fixed card until a preview overrides it. */
+  readonly exampleCard?: boolean;
 }
 
 /** A block shows at most this many fields, so a full block never needs a third line (#762). */
-export const maxBlockFields = 4;
+export { maxBlockFields };
 
 /** The company's lists and each plant's own, by plant slug; a plant without a list uses the company's. */
 export interface BoardFieldSettings {
@@ -93,7 +97,7 @@ const coreFields: readonly CoreField[] = [
     id: 'quantity',
     label: 'Quantity',
     description: 'The job order quantity',
-    value: ({ jobOrder }) => `${jobOrder.quantity} pcs`,
+    value: ({ jobOrder }) => jobQuantityText(jobOrder),
     named: true,
   },
   {
@@ -226,14 +230,16 @@ export interface BoardFieldOption {
 /**
  * The fields the board settings page offers (#762, BF4): the NorthMES fields, the ERP keys found in
  * the snapshot's orders, each with a sample value and how many orders carry it, and the fields the
- * modules contribute to the block fields slot.
+ * modules contribute to the block fields slot. Only example mode has a snapshot with these
+ * sources. Plant orders currently have no customer links or priority either.
  */
-export function boardFieldCatalog(snapshot: GanttSnapshot): {
+export function boardFieldCatalog(snapshot?: GanttSnapshot): {
+  readonly plant: boolean;
   readonly core: readonly BoardFieldOption[];
   readonly erp: readonly BoardFieldOption[];
   readonly module: readonly BoardFieldOption[];
 } {
-  const orders = snapshot.productionOrders;
+  const orders = snapshot?.productionOrders ?? [];
   const found = new Map<string, { sample: string; count: number }>();
   for (const order of orders) {
     for (const entry of order.externalData ?? []) {
@@ -243,13 +249,16 @@ export function boardFieldCatalog(snapshot: GanttSnapshot): {
     }
   }
   return {
-    core: coreFields.map((field) => ({
-      id: field.id,
-      label: field.label,
-      source: 'core',
-      sourceLabel: 'NorthMES',
-      description: field.description,
-    })),
+    plant: snapshot === undefined,
+    core: coreFields
+      .filter(({ id }) => snapshot !== undefined || (id !== 'customer' && id !== 'priority'))
+      .map((field) => ({
+        id: field.id,
+        label: field.label,
+        source: 'core',
+        sourceLabel: 'NorthMES',
+        description: field.description,
+      })),
     erp: [...found].map(([key, { sample, count }]) => ({
       id: `erp:${key}`,
       label: key,
@@ -257,7 +266,7 @@ export function boardFieldCatalog(snapshot: GanttSnapshot): {
       sourceLabel: 'ERP field',
       description: `${sample}, in ${count} of ${orders.length} orders`,
     })),
-    module: (snapshot.moduleFields ?? []).map((field) => ({
+    module: (snapshot?.moduleFields ?? []).map((field) => ({
       id: `slot:${field.id}`,
       label: field.label,
       source: 'module',
@@ -279,13 +288,17 @@ export function boardFieldOption(id: string, catalog: BoardFieldCatalog): BoardF
     (option) => option.id === id,
   );
   if (known !== undefined) return known;
-  const label = id.startsWith('erp:') ? id.slice(4) : id.startsWith('slot:') ? id.slice(5) : id;
+  const label = id.startsWith('erp:')
+    ? id.slice(4)
+    : id.startsWith('slot:')
+      ? id.slice(5)
+      : (coreById.get(id)?.label ?? id);
   return {
     id,
     label,
     source: id.startsWith('erp:') ? 'erp' : id.startsWith('slot:') ? 'module' : 'core',
     sourceLabel: 'Not available',
-    description: 'Its source no longer sends it; blocks and the hover card skip it.',
+    description: 'The current data source does not supply this field.',
   };
 }
 

@@ -5,13 +5,16 @@ import { unitOf } from '@northmes/contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { useEffect } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
+import { OrderLinks } from './order-links.tsx';
 import { PlantOrderDetails, type PlantOrderDetailsQuery } from './plant-order.graphql.ts';
 
 type Job = PlantOrderDetailsQuery['planningJobOrders']['edges'][number]['node'];
@@ -24,7 +27,16 @@ const units = {
 const columns = (unit: string): readonly DataTableColumn<Job>[] => [
   { id: 'number', header: 'Job', cell: (job) => job.displayNumber },
   { id: 'name', header: 'Operation', cell: (job) => job.name },
-  { id: 'operation', header: 'Operation status', cell: (job) => job.operationStatus },
+  {
+    id: 'operation',
+    header: 'Operation status',
+    cell: (job) => (
+      <>
+        {job.operationStatus}
+        {job.operation?.isLocked && <span> Hard lock</span>}
+      </>
+    ),
+  },
   { id: 'status', header: 'Job status', cell: (job) => job.status },
   {
     id: 'quantity',
@@ -48,12 +60,26 @@ export function PlantOrder({ id }: { readonly id: string }) {
   const { plant } = useShell();
   const { page = 1, after, before } = orderPageSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
-  const { data, error, refetch } = useQuery(PlantOrderDetails, {
+  const {
+    data: current,
+    previousData,
+    loading,
+    error,
+    refetch,
+  } = useQuery(PlantOrderDetails, {
     variables: { id, after: after ?? null, before: before ?? null },
     fetchPolicy: 'no-cache',
     errorPolicy: 'all',
   });
+  // Keep the link lists mounted while only the jobs cursor changes.
+  const data =
+    current ??
+    (loading && previousData?.planningProductionOrder?.id === id ? previousData : undefined);
   const order = data?.planningProductionOrder;
+  const loadingJobs = !!order && !current && loading;
+  useEffect(() => {
+    if (loadingJobs) announce('Loading jobs…');
+  }, [loadingJobs]);
   const unit = order?.stockUnit ? ` ${unitOf(order.stockUnit).symbol}` : '';
   const delay = order?.lateFacts?.delayS;
   const jobs = data?.planningJobOrders;
@@ -114,6 +140,10 @@ export function PlantOrder({ id }: { readonly id: string }) {
               </dd>
             </div>
             <div>
+              <dt className="text-muted-foreground">Priority</dt>
+              <dd>{order.priority ?? 'No priority'}</dd>
+            </div>
+            <div>
               <dt className="text-muted-foreground">Status</dt>
               <dd>{order.status === 'released' ? 'Released' : 'Planned'}</dd>
             </div>
@@ -122,7 +152,19 @@ export function PlantOrder({ id }: { readonly id: string }) {
               <dd>{savedPlanLabel(delay)}</dd>
             </div>
           </dl>
-          {order.routingSnapshotStatus === 'pending' ? (
+          {data && (
+            <OrderLinks
+              key={order.version}
+              order={order}
+              editable={data.coreViewer.plantPermissions.includes(
+                'planning.productionOrder:update',
+              )}
+              reload={() => refetch()}
+            />
+          )}
+          {!current ? (
+            <p>Loading jobs…</p>
+          ) : order.routingSnapshotStatus === 'pending' ? (
             <p>Release this order to create its jobs.</p>
           ) : order.routingSnapshotStatus === 'missing' ? (
             <p>No saved operations. Check the original order records.</p>

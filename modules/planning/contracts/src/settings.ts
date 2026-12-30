@@ -1,19 +1,47 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { defineCommandContract } from '@northmes/contracts';
+import { defineCommandContract, defineSettings, resolveSettings } from '@northmes/contracts';
 import { z } from 'zod';
 
-// shared-candidate #70: move the metadata check and cascade to the settings kit.
-function defineSettings<T extends z.ZodRawShape>(fields: T) {
-  for (const [key, field] of Object.entries(fields)) {
-    const metadata = (field as z.ZodType).meta();
-    if (!metadata?.label || !metadata.description)
-      throw new Error(`Missing settings copy for ${key}`);
-  }
-  return z.strictObject(fields);
-}
+export const maxBlockFields = 4;
+const boardField = z.union([
+  z.enum([
+    'operation',
+    'article',
+    'quantity',
+    'machine',
+    'setupStart',
+    'runStart',
+    'end',
+    'setupAndRun',
+    'orderDeadline',
+    'lateBy',
+    'freeFloat',
+    'status',
+    'customer',
+    'priority',
+  ]),
+  z
+    .string()
+    .max(132)
+    .regex(/^erp:\S(?:.*\S)?$/u)
+    .refine((id) => !/\p{Cc}|\p{Cs}/u.test(id)),
+  z
+    .string()
+    .max(133)
+    .regex(/^slot:[\w-]+(?:\.[\w-]+)+$/),
+]);
+const unique = (ids: string[]) => new Set(ids).size === ids.length;
 
 export const planningSettings = defineSettings({
+  boardBlockFields: z.array(boardField).max(maxBlockFields).refine(unique).optional().meta({
+    label: 'Block fields',
+    description: 'Ordered fields after the job number on a block.',
+  }),
+  boardHoverFields: z.array(boardField).refine(unique).optional().meta({
+    label: 'Hover fields',
+    description: 'Ordered fields in the hover card and Details.',
+  }),
   frozenHours: z.number().min(0).max(720).optional().meta({
     label: 'Frozen window',
     description: 'Elapsed hours in which jobs keep their machine and sequence.',
@@ -53,7 +81,19 @@ export const planningSettings = defineSettings({
 });
 
 type Settings = z.output<typeof planningSettings>;
-const defaults = {
+export const planningDefaults = {
+  boardBlockFields: ['article', 'quantity', 'end'],
+  boardHoverFields: [
+    'operation',
+    'article',
+    'quantity',
+    'setupStart',
+    'end',
+    'machine',
+    'orderDeadline',
+    'status',
+    'customer',
+  ],
   planningFactorSource: 'oeeTarget',
   leadTimeBasis: 'elapsed',
   retoolOverlapsLeadTime: true,
@@ -62,14 +102,7 @@ const defaults = {
 } as const satisfies Settings;
 
 export function resolvePlanningSettings(company: Settings, plant: Settings) {
-  const values = { ...defaults, ...company, ...plant };
-  const sources: Partial<Record<keyof Settings, 'company' | 'plant' | 'default'>> = {};
-  for (const key of planningSettings.keyof().options) {
-    if (values[key] !== undefined)
-      sources[key] =
-        plant[key] !== undefined ? 'plant' : company[key] !== undefined ? 'company' : 'default';
-  }
-  return { values, sources };
+  return resolveSettings(planningSettings, planningDefaults, company, plant);
 }
 
 export const saveSettings = defineCommandContract({
