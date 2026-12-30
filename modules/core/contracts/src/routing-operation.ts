@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { defineCommandContract } from '@northmes/contracts';
+import { defineCommandContract, defineEventContract } from '@northmes/contracts';
 import { z } from 'zod';
+
+export const operationToolChanged = defineEventContract({
+  name: 'core.operation_tool.changed',
+  entity: 'core.operation_tool',
+  version: 1,
+  data: z.strictObject({}),
+});
 
 const count = z.string().regex(/^\d{1,12}(?:\.\d{1,6})?$/);
 const positiveCount = count.refine((value) => /[1-9]/.test(value), 'Enter a positive count.');

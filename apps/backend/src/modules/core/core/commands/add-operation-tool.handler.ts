@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { ConflictException, HttpStatus, NotFoundException } from '@nestjs/common';
-import type { addOperationTool } from '@northmes/core-contracts';
+import { type addOperationTool, operationToolChanged } from '@northmes/core-contracts';
 import { DomainError } from '@northmes/sdk/errors';
 import type { z } from 'zod';
 import { assignedOperations, operationTools } from '../routing-record.ts';
@@ -56,7 +56,7 @@ export const addOperationToolHandler = {
       .select('span')
       .where('id', '=', plant)
       .executeTakeFirstOrThrow();
-    await tx
+    const inserted = await tx
       .insertInto('core.operation_tool')
       .values({
         id: input.id,
@@ -69,7 +69,9 @@ export const addOperationToolHandler = {
         pieces_per_cycle: input.piecesPerCycle ?? null,
       })
       .onConflict((c) => c.doNothing())
-      .execute();
+      .returning(['id', 'version', 'scope_id as scopeId'])
+      .executeTakeFirst();
+    if (inserted) await context.publish(operationToolChanged, inserted, {});
     const link = await operationTools(tx, plant)
       .where('id', '=', input.id)
       .where('routing_operation_id', '=', operation.id)

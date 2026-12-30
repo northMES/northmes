@@ -467,11 +467,12 @@ describe('company routing operations', () => {
     });
     const events = await db.command(
       { principal: { type: 'system', id: 'fixture' }, scopes: [plantA], reason: 'tool changes' },
-      (tx) => tx.query(
-        `select entity_version::int as version, data from core.event
+      (tx) =>
+        tx.query(
+          `select entity_version::int as version, data from core.event
          where scope_id=$1 and entity_id=$2 and event='core.operation_tool.changed' order by seq`,
-        [plantA, id],
-      ),
+          [plantA, id],
+        ),
     );
     expect(events.rows).toEqual([1, 2, 3, 4].map((version) => ({ version, data: {} })));
     expect(await companyAdmin.send(add, { input: link })).toMatchObject({

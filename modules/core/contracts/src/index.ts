@@ -90,6 +90,7 @@ export {
   addOperationEquipment,
   addOperationTool,
   createRoutingOperation,
+  operationToolChanged,
   removeOperationTool,
   updateOperationTool,
   updateRoutingOperation,
