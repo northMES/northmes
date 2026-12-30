@@ -4220,8 +4220,16 @@ type Query {
   planningBoardChanges(
     """Last cursor seen. Omit to get the current cursor."""
     after: ID
-    from: DateTime
-    to: DateTime
+
+    """
+    Inclusive start of the loaded board range, an ISO 8601 instant with offset. Supply with to.
+    """
+    from: String
+
+    """
+    Exclusive end of the loaded board range, an ISO 8601 instant with offset. Supply with from.
+    """
+    to: String
   ): PlanningBoardChange!
 
   """

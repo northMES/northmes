@@ -38,13 +38,39 @@ describe('E07-S09 board changes', () => {
     expect(await client.send(changes)).toMatchObject(refusal);
   });
 
+  it('#1265 rejects impossible dates before conversion and requires an explicit zone', async () => {
+    const { client } = await subscriber('planning.productionOrder:read');
+    for (const from of [
+      '2030-02-30T00:00:00Z',
+      '2030-02-29T12:00:00+01:00',
+      '2030-02-28T12:00:00',
+      '2030-02-28',
+      '2030-02-28T24:00:00Z',
+      '2030-02-28T12:00:00+24:00',
+      '2030-02-28T12:00:00.0001Z',
+    ]) {
+      expect(
+        await client.send(
+          `{planningBoardChanges(from:"${from}",to:"2030-03-05T00:00:00Z"){cursor}}`,
+        ),
+        from,
+      ).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] });
+    }
+  });
+
   it('#97 refuses incomplete, empty and reversed board ranges', async () => {
     const { client } = await subscriber('planning.productionOrder:read');
     const from = '2030-01-02T00:00:00Z';
-    for (const to of [null, from, '2030-01-01T00:00:00Z']) {
+    for (const to of [
+      null,
+      from,
+      '2030-01-01T00:00:00Z',
+      '2030-01-02T01:00:00+02:00',
+      '2030-02-30T00:00:00Z',
+    ]) {
       expect(
         await client.send(
-          `query($from:DateTime,$to:DateTime){planningBoardChanges(from:$from,to:$to){cursor}}`,
+          `query($from:String,$to:String){planningBoardChanges(from:$from,to:$to){cursor}}`,
           { from, to },
         ),
       ).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] });

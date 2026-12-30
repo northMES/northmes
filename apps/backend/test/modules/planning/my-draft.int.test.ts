@@ -1494,7 +1494,7 @@ describe('E07-S03 planner drafts', () => {
     async function check(from: string | null, to: string | null, outside: string[] | null) {
       const { result, statements } = await statementsDuring(app.app, () =>
         viewer.send(
-          `query($after:ID!,$from:DateTime,$to:DateTime){
+          `query($after:ID!,$from:String,$to:String){
           planningBoardChanges(after:$after,from:$from,to:$to){changedJobOrderIds outsideProductionOrderIds}
         }`,
           { after, from, to },
@@ -1520,6 +1520,7 @@ describe('E07-S03 planner drafts', () => {
     expect((await client.send(save, { input: { version: 1 } })).errors).toBeUndefined();
     await publish();
     await check(end, second.setupStartAt, [orderId]);
+    await check('2030-01-07T08:10+01:00', '2030-01-07T03:00:00.000-05:00', [orderId]);
     await check('2030-01-07T07:09:59Z', second.setupStartAt, null);
     await check(end, '2030-01-07T08:00:01Z', null);
     await check(null, null, null);

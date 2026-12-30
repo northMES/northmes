@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { timestamp } from '@northmes/contracts';
 import { calendarChanged } from '@northmes/core-contracts';
 import { lockChanged, lockRenewed, planRevised } from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
@@ -23,8 +24,15 @@ interface EventLog extends PlanningDatabase {
 }
 
 const cursor = z.union([z.literal('start'), z.uuid()]).nullish();
+// Keep the original calendar date for validation and never round a range boundary.
+const instant = z
+  .string()
+  .max(29)
+  .refine((text) => !/\.\d{4}/.test(text))
+  .transform((text) => text.replace(/(T\d\d:\d\d)(Z|[+-]\d\d:\d\d)$/, '$1:00$2'))
+  .pipe(timestamp);
 const range = z
-  .object({ from: z.date(), to: z.date() })
+  .object({ from: instant, to: instant })
   .refine(({ from, to }) => from < to && from.getUTCFullYear() >= 1 && to.getUTCFullYear() <= 9999);
 
 @Injectable()
@@ -32,12 +40,12 @@ export class BoardChangesService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<EventLog>) {}
 
   /** Page by published position, but expose only a plant-local event id, never a global count. */
-  read(after?: string | null, from?: Date | null, to?: Date | null) {
+  read(after?: string | null, from?: string | null, to?: string | null) {
     const { plantId, principal } = requestScope('planning.productionOrder:read');
     if (!plantId || !cursor.safeParse(after).success)
       throw new BadRequestException('Choose a plant and a valid board cursor.');
-    if ((from != null || to != null) && !range.safeParse({ from, to }).success)
-      throw new BadRequestException('Choose a valid board range.');
+    const bounds = from == null && to == null ? undefined : range.safeParse({ from, to });
+    if (bounds && !bounds.success) throw new BadRequestException('Choose a valid board range.');
     const contracts = [planRevised, lockChanged, lockRenewed, calendarChanged];
     return this.db.transaction(async (tx) => {
       const published = tx
@@ -105,7 +113,8 @@ export class BoardChangesService {
         if (jobs.size > 200) return { cursor: next, changedJobOrderIds: null };
       }
       const page = { cursor: next, changedJobOrderIds: [...jobs] };
-      if (!from || !to || !jobs.size) return page;
+      if (!bounds || !jobs.size) return page;
+      const { from, to } = bounds.data;
       // Compare in Postgres at the same precision as planningBoard. Missing,
       // cancelled or unplaced jobs cannot establish that the page is unrelated.
       const outside = await tx
