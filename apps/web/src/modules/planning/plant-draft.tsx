@@ -5,7 +5,7 @@ import { useApolloClient } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { TextField } from '../../ui/components/text-field/index.ts';
-import { announce } from '../../ui/lib/announce.ts';
+import { announce, attachAlerts } from '../../ui/lib/announce.ts';
 import { Button } from '../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -194,7 +194,23 @@ export function PlantDraft({
     [client, plant, lock],
   );
   useEffect(() => {
-    void session?.load();
+    const detachAlerts = attachAlerts(session);
+    if (!session) return detachAlerts;
+    const announceTransfers = () => {
+      const jobs = session.takeTransfers();
+      if (!jobs.length) return;
+      announce(
+        `Another planner took the reservation for ${jobs.join(', ')}. ${jobs.length === 1 ? 'Your move is' : 'Your moves are'} still in My draft.`,
+        'assertive',
+      );
+    };
+    const unsubscribe = session.subscribe(announceTransfers);
+    announceTransfers();
+    void session.load();
+    return () => {
+      unsubscribe();
+      detachAlerts();
+    };
   }, [session]);
   const live = useBoardRefresh(
     initialCursor,

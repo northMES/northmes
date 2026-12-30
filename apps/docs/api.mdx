@@ -163,6 +163,8 @@ The first move reserves the whole production order. On a job, `softLock.takenAt`
 
 `softLock.holderName` gives the holder's display name to readers with `planning.jobOrder:lock` at the plant. It returns `null` without that permission, when the holder is blocked or no longer has a role at the plant or its company, or when the name is blank or contains `@`. Use "Another planner" when the name is unavailable and `mine` is false.
 
+Request `heldByOther` and `holderIsMe` on each draft change. When `heldByOther` is true, another planner currently reserves the order. `holderIsMe` identifies your own reservation even after expiry. If both are false on a `LOCK_LOST` row, replace the draft to request the reservation again before saving.
+
 With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
 
 ## Save a plant schedule

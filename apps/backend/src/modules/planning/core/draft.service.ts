@@ -65,7 +65,15 @@ export async function readDraft(tx: DraftTx, { plantId, owner }: DraftScope) {
     id: rows[0]?.id,
     version: rows[0]?.version ?? 0,
     changes: rows.flatMap((row) =>
-      row.jobOrderId ? [{ ...row, jobOrderId: row.jobOrderId }] : [],
+      row.jobOrderId
+        ? [
+            {
+              ...row,
+              jobOrderId: row.jobOrderId,
+              holderIsMe: row.holderId === owner,
+            },
+          ]
+        : [],
     ),
   };
 }
