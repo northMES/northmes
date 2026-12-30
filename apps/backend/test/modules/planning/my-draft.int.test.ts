@@ -363,6 +363,104 @@ describe('E07-S03 planner drafts', () => {
       },
     });
   });
+  it('ADR0091 applies only my opted-in placement before the machine filter and cursor', async () => {
+    const { client, planner, viewer, first, second } = await plan();
+    expect((await client.send(replace, input(0, second))).errors).toBeUndefined();
+    const page = `query($after:String,$machine:ID){
+      planningJobOrders(withMyDraft:true,first:1,after:$after,equipmentId:$machine){
+        totalCount pageInfo{endCursor} edges{node{id equipmentId setupStartAt endAt draftStatus
+          productionOrder{lateFacts{plannedEndAt delayS}}}}
+      }
+    }`;
+    expect((await viewer.send(page)).errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'core.forbidden',
+    });
+    const other = await planner();
+    expect(await other.send(page, { machine: second.equipmentId })).toMatchObject({
+      data: { planningJobOrders: { totalCount: 0, edges: [] } },
+    });
+    expect(
+      await client.send(
+        `{planningJobOrders(equipmentId:"none"){totalCount edges{node{draftStatus equipmentId}}}}`,
+      ),
+    ).toMatchObject({
+      data: {
+        planningJobOrders: {
+          totalCount: 2,
+          edges: [
+            { node: { draftStatus: null, equipmentId: null } },
+            { node: { draftStatus: null, equipmentId: null } },
+          ],
+        },
+      },
+    });
+    const placed = {
+      node: {
+        id: second.jobOrderId,
+        equipmentId: second.equipmentId,
+        setupStartAt: second.setupStartAt,
+        endAt: '2030-01-07T08:10:00.000Z',
+        draftStatus: 'OK',
+        productionOrder: { lateFacts: { plannedEndAt: null, delayS: null } },
+      },
+    };
+    expect(await client.send(page, { machine: second.equipmentId })).toMatchObject({
+      data: { planningJobOrders: { totalCount: 1, edges: [placed] } },
+    });
+    expect(await client.send(page, { machine: 'none' })).toMatchObject({
+      data: {
+        planningJobOrders: {
+          totalCount: 1,
+          edges: [{ node: { id: first.jobOrderId, draftStatus: null, equipmentId: null } }],
+        },
+      },
+    });
+    const start = await client.send<{ planningJobOrders: { pageInfo: { endCursor: string } } }>(
+      page,
+    );
+    expect(start).toMatchObject({
+      data: { planningJobOrders: { totalCount: 2, edges: [placed] } },
+    });
+    expect(
+      await client.send(page, { after: start.data?.planningJobOrders.pageInfo.endCursor }),
+    ).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [{ node: { id: first.jobOrderId, draftStatus: null, equipmentId: null } }],
+        },
+      },
+    });
+  });
+  it('ADR0091 keeps the saved order end when a private move crosses the deadline', async () => {
+    const { client, first, second } = await plan();
+    expect((await client.send(replace, input(0, first, second))).errors).toBeUndefined();
+    expect((await client.send(save, { input: { version: 1 } })).errors).toBeUndefined();
+    const later = { ...second, baseVersion: 2, setupStartAt: '2030-01-14T08:00:00.000Z' };
+    expect((await client.send(replace, input(2, later))).errors).toBeUndefined();
+    const result = await client.send(`{
+      planningJobOrders(withMyDraft:true,late:false,orderBy:[{field:PLANNED_END}]){
+        totalCount edges{node{endAt draftStatus productionOrder{lateFacts{plannedEndAt delayS}}}}
+      }
+    }`);
+    const savedEnd = '2030-01-07T08:10:00.000Z';
+    expect(result).toMatchObject({
+      data: {
+        planningJobOrders: {
+          totalCount: 2,
+          edges: [
+            { node: { draftStatus: null, endAt: '2030-01-07T07:10:00.000Z' } },
+            {
+              node: {
+                draftStatus: 'OK',
+                endAt: '2030-01-14T08:10:00.000Z',
+                productionOrder: { lateFacts: { plannedEndAt: savedEnd, delayS: 0 } },
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
   it('refuses a transfer that waited for the plant revision past expiry', async () => {
     const { client, planner, first, orderId, plant } = await plan();
     const other = await planner();
@@ -440,6 +538,17 @@ describe('E07-S03 planner drafts', () => {
       ]);
       expect(await client.send(read)).toMatchObject({
         data: { planningMyDraft: { changes: [{ status: 'STALE' }] } },
+      });
+      expect(
+        await client.send(
+          `{planningJobOrders(withMyDraft:true,first:1){edges{node{draftStatus setupStartAt}}}}`,
+        ),
+      ).toMatchObject({
+        data: {
+          planningJobOrders: {
+            edges: [{ node: { draftStatus: 'STALE', setupStartAt: first.setupStartAt } }],
+          },
+        },
       });
     });
   });

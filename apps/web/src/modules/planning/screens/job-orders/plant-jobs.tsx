@@ -170,7 +170,6 @@ export function PlantJobs() {
   const zone = result?.coreCalendars?.find((c) => c.isDefault)?.timeZone;
   const canPlan = zone && canReadMachines;
   const columns = useMemo(() => {
-    const changes = new Map(result?.planningMyDraft?.changes.map((m) => [m.jobOrderId, m]));
     const at = (instant: string | null | undefined) =>
       instant ? formatPlantDateTime(Date.parse(instant), zone ?? 'UTC') : '—';
     const machineName = (key: string | null) => {
@@ -230,8 +229,17 @@ export function PlantJobs() {
       {
         id: 'status',
         header: 'Status',
-        cell: (job) =>
-          job.operation?.isLocked ? `${label(job.status)}, Hard lock` : label(job.status),
+        cell: (job) => (
+          <>
+            {label(job.status)}
+            {job.operation?.isLocked && ', Hard lock'}
+            {job.draftStatus && (
+              <strong className="block">
+                My draft{job.draftStatus === 'OK' ? '' : ` (${job.draftStatus})`}
+              </strong>
+            )}
+          </>
+        ),
       },
       { id: 'machine', header: 'Machine', cell: (job) => machineName(job.equipmentId) },
       { id: 'start', header: 'Start', sortable: true, cell: (job) => at(job.setupStartAt) },
@@ -293,23 +301,11 @@ export function PlantJobs() {
         cell: (job) => (job.softLock ? (job.softLock.mine ? 'Mine' : 'Another planner') : '—'),
       },
     ];
-    if (draft)
-      cols.push({
-        id: 'draft',
-        header: 'Proposed placement',
-        cell: (job) => {
-          const proposed = changes.get(job.id);
-          return proposed
-            ? `My draft${proposed.status === 'OK' ? '' : ` (${proposed.status})`}: ${machineName(proposed.equipmentId)}, ${at(proposed.setupStartAt)} to ${at(proposed.endAt)}`
-            : '—';
-        },
-      });
     if (canPlan && draft && permissions.includes('core.routing:read'))
       cols.push({
         id: 'move',
         header: 'Schedule',
         cell: (job) => {
-          const move = changes.get(job.id);
           if (
             !connected ||
             loading ||
@@ -317,10 +313,10 @@ export function PlantJobs() {
             job.operation.isLocked ||
             job.status !== 'planned' ||
             (job.softLock && !job.softLock.mine) ||
-            (move && move.status !== 'OK')
+            (job.draftStatus && job.draftStatus !== 'OK')
           )
             return '—';
-          const start = move?.setupStartAt ?? job.setupStartAt;
+          const start = job.setupStartAt;
           return (
             <Link
               className="underline"
@@ -342,19 +338,7 @@ export function PlantJobs() {
         },
       });
     return cols;
-  }, [
-    result,
-    zone,
-    machines,
-    plant,
-    canPlan,
-    draft,
-    permissions,
-    connected,
-    loading,
-    show,
-    expanded,
-  ]);
+  }, [zone, machines, plant, canPlan, draft, permissions, connected, loading, show, expanded]);
   const reset = () =>
     void navigate({
       to: '.',
@@ -486,8 +470,9 @@ export function PlantJobs() {
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              {jobs ? `${jobs.totalCount} matching jobs. ` : ''}Times in {zone ?? 'UTC'}. Filters
-              and sorting use saved placements.
+              {jobs ? `${jobs.totalCount} matching jobs. ` : ''}Times in {zone ?? 'UTC'}.
+              {draft &&
+                ' Machine, Start and End include your draft. Order end and lateness use the saved plan.'}
               {!connected ? ' Live updates paused. Reconnecting…' : ''}
             </p>
             {machineError && (

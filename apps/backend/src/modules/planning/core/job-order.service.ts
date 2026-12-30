@@ -10,6 +10,7 @@ import { assignmentsForPlanning, readIn, requestScope } from '../../core/public-
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { type DraftScope, draftRows, draftScope } from './draft.service.ts';
 import { lateFactsForOrders, orderTimings } from './late-facts.ts';
 import { recordColumns } from './production-order.service.ts';
 
@@ -21,6 +22,7 @@ const ganttMaxOrders = 1250;
 const ganttOrderIds = z.array(z.uuid()).min(1).max(100);
 
 const jobFilters = z.object({
+  withMyDraft: z.boolean().optional(),
   productionOrderId: z.uuid().nullish(),
   equipmentId: z.union([z.uuid(), z.literal('none')]).nullish(),
   articleId: z.uuid().nullish(),
@@ -48,8 +50,8 @@ function oversized() {
   });
 }
 
-function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
-  return tx
+function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string, draft?: DraftScope) {
+  const jobs = tx
     .selectFrom('planning.job_order_detail')
     .where('scope_id', '=', plantId)
     .select([
@@ -59,9 +61,6 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
       'status',
       'name',
       'sequence',
-      'setup_start_at as setupStartAt',
-      'run_start_at as runStartAt',
-      'end_at as endAt',
       'frozen_rates as frozenRates',
       'planned_setup_s as plannedSetupS',
       'planned_run_s as plannedRunS',
@@ -70,13 +69,32 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
       'production_order_operation_id as productionOrderOperationId',
       'source_operation_id as sourceOperationId',
       'source_operation_version as sourceOperationVersion',
-      'equipment_id as equipmentId',
       'cycle_time_s as cycleTimeS',
       'operation_status as operationStatus',
       'cycle_time_entry as cycleTimeEntry',
       'retool_time_entry as retoolTimeEntry',
       'fixed_time_entry as fixedTimeEntry',
       'lead_time_entry as leadTimeEntry',
+    ]);
+  if (!draft)
+    return jobs.select([
+      'equipment_id as equipmentId',
+      'setup_start_at as setupStartAt',
+      'run_start_at as runStartAt',
+      'end_at as endAt',
+      sql<string | null>`null`.as('draftStatus'),
+    ]);
+  const moves = sql<{ moved_id: string }>`(select "jobOrderId" as moved_id,
+    "equipmentId" as machine, "setupStartAt" as start_at, "runStartAt" as run_at,
+    "endAt" as finish_at, status as draft_status from (${draftRows(draft)}) changes)`;
+  return jobs
+    .leftJoin(moves.as('move'), 'move.moved_id', 'id')
+    .select([
+      sql<string | null>`coalesce(move.machine, equipment_id)`.as('equipmentId'),
+      sql<Date | null>`coalesce(move.start_at, setup_start_at)`.as('setupStartAt'),
+      sql<Date | null>`coalesce(move.run_at, run_start_at)`.as('runStartAt'),
+      sql<Date | null>`coalesce(move.finish_at, end_at)`.as('endAt'),
+      sql<string | null>`move.draft_status`.as('draftStatus'),
     ]);
 }
 
@@ -330,6 +348,7 @@ export class JobOrderService {
     if (!plantId || !parsed.success)
       throw new BadRequestException('Choose a plant and valid job order filters.');
     const { productionOrderId, equipmentId, articleId, status, late } = parsed.data;
+    const draft = parsed.data.withMyDraft ? draftScope() : undefined;
     if (articleId) requestScope('core.article:read');
     if (equipmentId && filter !== 'unplaced') requestScope('core.equipment:read');
     const orderBy: JobOrderArgs['orderBy'] = args.orderBy?.length
@@ -344,9 +363,8 @@ export class JobOrderService {
     const missing = (field: (typeof orderBy)[number]['field']) =>
       directions.get(field) === 'DESC' ? '-infinity' : 'infinity';
     const filtered = (tx: Transaction<PlanningDatabase>) => {
-      let jobs = jobsAt(tx, plantId).select([
+      let jobs = jobsAt(tx, plantId, draft).select([
         'display_number',
-        sql<Date>`coalesce(setup_start_at, ${missing('START')}::timestamptz)`.as('start_key'),
         sql<string>`(select number from planning.production_order po where po.id=production_order_id and po.scope_id=${plantId})`.as(
           'order_number',
         ),
@@ -354,8 +372,6 @@ export class JobOrderService {
       if (productionOrderId) jobs = jobs.where('production_order_id', '=', productionOrderId);
       if (status) jobs = jobs.where('status', '=', status);
       else if (!productionOrderId) jobs = jobs.where('status', 'not in', ['finished', 'cancelled']);
-      if (equipmentId === 'none') jobs = jobs.where('equipment_id', 'is', null);
-      else if (equipmentId) jobs = jobs.where('equipment_id', '=', equipmentId);
       if (articleId)
         jobs = jobs.where(
           'production_order_id',
@@ -366,7 +382,15 @@ export class JobOrderService {
             .where('scope_id', '=', plantId)
             .where('article_id', '=', articleId),
         );
-      return jobs;
+      let placements = tx
+        .selectFrom(jobs.as('placed'))
+        .selectAll()
+        .select(
+          sql<Date>`coalesce("setupStartAt", ${missing('START')}::timestamptz)`.as('start_key'),
+        );
+      if (equipmentId === 'none') placements = placements.where('equipmentId', 'is', null);
+      else if (equipmentId) placements = placements.where('equipmentId', '=', equipmentId);
+      return placements;
     };
     type Derived = {
       jobs: InferResult<ReturnType<typeof filtered>>[number];
@@ -389,7 +413,13 @@ export class JobOrderService {
     return this.db.transaction(async (tx) => {
       const snapshot = tx.$extendTables<Derived>();
       const listed = jobOrderList.listed(query, args);
-      const candidates = listed(snapshot).clearSelect().select('productionOrderId').$asScalar();
+      // Resolve matching orders once. A semi-join can otherwise repeat the job
+      // search and draft lookup for every order before Postgres has statistics.
+      const candidates = listed(snapshot)
+        .clearSelect()
+        .distinct()
+        .select('productionOrderId')
+        .$asScalar();
       const ordersWithTiming = await orderTimings(tx, { plantId, companyId }, candidates, late);
       const ids = ordersWithTiming.map(({ id }) => id);
       // The kit normally opens another transaction for totalCount. Keep both reads

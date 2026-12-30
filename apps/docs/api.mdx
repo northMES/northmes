@@ -84,9 +84,11 @@ Read `lateFacts` on the order for the resolved deadline, planned end and compari
 
 Open **Release orders → Plant job orders** to see open jobs across all dates. You can inspect released jobs before setting up a calendar or assigning machines. Search by job number, order number or operation name. Select an article code to filter by that article. Choose **Not placed** under **Machine** to find jobs that need scheduling. Select a job number to open its order.
 
-**Late only** compares the complete saved order with its deadline. A job can match because another job in its order ends late. Orders with unknown lateness stay out of this filter. The table shows your private moves separately. Filters and sorting use saved placements until you save the draft. **Move** opens the selected job on the plant board, where you can review and save your changes.
+**Late only** compares the complete saved order with its deadline. A job can match because another job in its order ends late. Orders with unknown lateness stay out of this filter. **My draft** marks private moves in the table. **Move** opens the selected job on the plant board, where you can review and save your changes.
 
 `planningJobOrders` needs `planning.productionOrder:read`. Omit `productionOrderId` for open jobs in start order, with unplaced jobs last. Pass an order ID to include that order's jobs in operation sequence, including finished and cancelled jobs. The source ID, version and base cycle time come from the release copy.
+
+By default the query returns saved placements. Set `withMyDraft: true` with `planning.jobOrder:lock` to apply the signed-in planner's moves at this plant. Each move replaces `equipmentId`, `setupStartAt`, `runStartAt` and `endAt` before the machine filter, start sort, count and paging. `draftStatus` is null for a saved placement. A private placement carries its current status, including `STALE` or `LOCK_LOST`. Order timing and `lateFacts` always describe the saved plan.
 
 Use `status` to select `planned`, `active`, `paused`, `finished` or `cancelled`. Filter by `equipmentId` (a machine ID or `none` for unplaced jobs) with `core.equipment:read`, or `articleId` with `core.article:read`. `late: true` selects late orders and `late: false` selects on-time orders. Both exclude orders with unknown lateness.
 

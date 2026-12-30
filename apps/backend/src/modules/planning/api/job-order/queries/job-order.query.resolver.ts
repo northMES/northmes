@@ -93,9 +93,19 @@ export class JobOrderQueryResolver {
         'Match the whole saved order. Both values exclude unknown lateness. Narrow to 5,000 orders with deadlines or fewer.',
     })
     late: boolean | null,
+    @Args('withMyDraft', {
+      type: () => Boolean,
+      defaultValue: false,
+      description:
+        'Apply your private placements before filtering and paging. Needs planning.jobOrder:lock. Order timing stays saved.',
+    })
+    withMyDraft: boolean,
     @Args({ type: () => jobOrderList.Args }) args: JobOrderArgs,
   ) {
-    return this.jobs.list({ productionOrderId, equipmentId, articleId, status, late }, args);
+    return this.jobs.list(
+      { productionOrderId, equipmentId, articleId, status, late, withMyDraft },
+      args,
+    );
   }
 
   @Query(() => jobOrderList.Connection, {
