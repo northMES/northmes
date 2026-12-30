@@ -618,10 +618,9 @@ function PlantLayout({
   const [checkedMiss, setCheckedMiss] = useState<string>();
   if (checkedMiss !== undefined && (checkedMiss !== plant || found)) setCheckedMiss(undefined);
   useEffect(() => {
-    if (!missingFromDirectory || loaded === undefined || checkedMiss === plant) return;
+    if (current || !missingFromDirectory || loaded === undefined || checkedMiss === plant) return;
     setCheckedMiss(plant);
-    // A verified plant's retry already refreshes both reads.
-    if (!current && !refreshing && !companiesError) refreshDirectory();
+    if (!refreshing && !companiesError) refreshDirectory();
   }, [
     plant,
     missingFromDirectory,
@@ -768,7 +767,7 @@ function PlantLayout({
   // A cached miss is provisional until modules refuses the plant or the fresh
   // directory also omits it. A timeout is a retryable failure.
   const missing = loaded !== undefined && found === undefined;
-  if (missing && !refreshing && !companiesError && (refused || checkedMiss === plant)) {
+  if (!current && missing && !refreshing && !companiesError && (refused || checkedMiss === plant)) {
     return (
       <ShellUnknownPlant
         modules={modules}

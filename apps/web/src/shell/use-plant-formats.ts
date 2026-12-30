@@ -154,7 +154,11 @@ export function usePlantFormats(
   const changed = plantId !== undefined && formats !== undefined && formats.id !== plantId;
   return {
     formats,
-    failed: visit.failed || changed || (!directoryReady && directoryTimedOut),
+    failed:
+      visit.failed ||
+      changed ||
+      (!directoryReady && directoryTimedOut) ||
+      (!!formats && directoryReady && !plantId && !!visit.candidate),
     refused: visit.refused,
     mismatch: !!visit.mismatch || changed,
     missingFromDirectory: plantId === undefined && visit.candidate !== undefined,
