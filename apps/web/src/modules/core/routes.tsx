@@ -204,13 +204,18 @@ export function coreRoutes(plantRoute: PlantRoute) {
 /**
  * The core module's settings routes under the shell's /$plant/settings route (ADR 0066, #876):
  * the plant's own page, the machines, the equipment groups and the calendars of the plant; and the
- * company's pages: the users with a user's page and Add role, which a plant reader reads at the
+ * company's pages: General, the users with a user's page and Add role, which a plant reader reads at the
  * plant (ADR 0092), the roles with a role's page and its editor, and the warehouses. Their paths
  * come from the settings section of coreLinks. The top route is pathless, so the users sit at
  * /plant-a/settings/users (ADR 0074).
  */
 export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
   const coreRoute = createRoute({ getParentRoute: () => settingsRoute, id: coreModuleId });
+  const generalRoute = createRoute({
+    getParentRoute: () => coreRoute,
+    path: linkEntry(coreLinks.settings.general).path,
+    component: lazyScreen('GeneralScreen'),
+  });
   // The machines and the equipment groups, each with its new page, each row's page by id and its
   // edit page, and the calendars with each calendar's page (designs #688 and #729). The calendar
   // pages take the page state the mock source previews from the URL; a calendar's page keeps the
@@ -370,6 +375,7 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
   });
   return coreRoute.addChildren([
     plantPageRoute,
+    generalRoute,
     machinesRoute.addChildren([
       machineListRoute,
       newMachineRoute,

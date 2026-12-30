@@ -81,6 +81,7 @@ export function companies() {
         __typename: 'Company',
         id: companyId,
         name: 'Acme AB',
+        dataLanguage: null,
         plants: [
           {
             __typename: 'Plant',

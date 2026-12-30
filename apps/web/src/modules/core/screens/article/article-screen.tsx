@@ -8,6 +8,7 @@ import { Fragment, type ReactNode } from 'react';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
+import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import { formatDateTime } from '../../../../ui/lib/date-time.ts';
 import { languageName } from '../../../../ui/lib/languages.ts';
 import type { Article } from '../../article.graphql.ts';
@@ -41,10 +42,13 @@ function Value({
  * translation carrying its own lang (design ui-222, DE1).
  */
 function ArticleName({ article }: { readonly article: Article | undefined }) {
+  const language = useDataLanguage();
   if (article === undefined) return <Value text={undefined} />;
   return (
     <>
-      <span className="block">{article.name}</span>
+      <span className="block" lang={language}>
+        {article.name}
+      </span>
       {article.translations.map(({ locale, text }) => (
         <span key={locale} className="block text-xs text-muted-foreground">
           {languageName(locale)}: <span lang={locale}>{text}</span>
@@ -156,6 +160,7 @@ function ArticleSections({ article }: { readonly article: Article | undefined })
  * a failed load an error with Try again (ST8).
  */
 export function ArticleScreen() {
+  const language = useDataLanguage();
   const { plant } = useShell();
   const { article, state, reload } = useArticle();
   const viewer = useViewer();
@@ -170,7 +175,9 @@ export function ArticleScreen() {
       }
       meta={
         article === undefined ? undefined : (
-          <span className="text-sm text-muted-foreground">{article.name}</span>
+          <span className="text-sm text-muted-foreground" lang={language}>
+            {article.name}
+          </span>
         )
       }
       state={state}
