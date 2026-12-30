@@ -13,7 +13,7 @@ if (false) {
       planningOrderLateDetails(id: $id) {
         facts {
           asOf deadlineAt deadlineRule plannedEndAt delayS forwardFallback
-          fixedJobOrderIds softLocked confirmedConflictKinds
+          fixedJobOrderIds hardLockedJobOrderIds softLocked confirmedConflictKinds
         }
         operations { sequence waitWorkingS plannedRunS }
       }

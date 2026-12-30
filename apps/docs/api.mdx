@@ -111,7 +111,7 @@ query OrderLateDetails($id: ID!) {
   planningOrderLateDetails(id: $id) {
     facts {
       asOf deadlineAt deadlineRule plannedEndAt delayS forwardFallback
-      fixedJobOrderIds softLocked confirmedConflictKinds
+      fixedJobOrderIds hardLockedJobOrderIds softLocked confirmedConflictKinds
     }
     operations { sequence waitWorkingS plannedRunS }
   }
@@ -119,6 +119,8 @@ query OrderLateDetails($id: ID!) {
 ```
 
 The server reads `facts` and `operations` in one repeatable-read transaction. Use `facts.asOf` for this comparison. A save since the list loaded can change the delay or clear it. Refresh the snapshot on request. Refetching each open order on every plant event can exhaust the rate budget. If an alias requests an invalid ID or an oversized order, the error applies to that alias and a valid sibling still returns its snapshot.
+
+`hardLockedJobOrderIds` lists every non-cancelled job on a hard-locked operation across the saved order, including jobs outside the current page. `fixedJobOrderIds` lists active, paused and finished jobs. A job can appear in both lists. `softLocked` reports a live planner reservation on the order.
 
 `waitWorkingS` counts working seconds on the assigned machine between the earliest allowed setup and the saved setup. The calculation uses the frozen window at `asOf`, the saved rates, the operation release and the effective machine calendar. `plannedRunS` excludes setup. Each value sums the jobs in the operation. Null means a complete value is unavailable. Zero is a known value.
 

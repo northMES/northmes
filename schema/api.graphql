@@ -2985,6 +2985,9 @@ type OrderLateFacts {
   """
   forwardFallback: Boolean
 
+  """Non-cancelled jobs on hard-locked operations."""
+  hardLockedJobOrderIds: [ID!]!
+
   """Whether the planned end exceeds the deadline, if both are known."""
   late: Boolean
 
