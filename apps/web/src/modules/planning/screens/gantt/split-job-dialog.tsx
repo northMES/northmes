@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { formatNumber, type Presentation, parseQuantity } from '@northmes/contracts/format';
 import { createProductionOrder } from '@northmes/planning-contracts';
+import { usePresentation } from '@northmes/ui';
 import { useEffect, useState } from 'react';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -15,6 +17,17 @@ import {
 } from '../../../../ui/primitives/dialog.tsx';
 import { remainingQuantity } from '../../split-quantity.ts';
 
+function splitQuantity(input: string, formats: Presentation) {
+  if (!input) return;
+  try {
+    const quantity = parseQuantity(input.trim(), formats);
+    return createProductionOrder.fields.shape.quantity.safeParse(quantity).data;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return;
+  }
+}
+
 export function SplitJobDialog({
   number,
   quantity,
@@ -28,11 +41,14 @@ export function SplitJobDialog({
   readonly onAdd: (quantity: string) => void;
   readonly onClose: () => void;
 }) {
+  const presentation = usePresentation();
+  const [formats] = useState(presentation);
   const [input, setInput] = useState('');
-  const parsed = createProductionOrder.fields.shape.quantity.safeParse(input.trim());
-  const remaining = parsed.success ? remainingQuantity(quantity, parsed.data) : undefined;
+  const parsed = splitQuantity(input, formats);
+  const remaining = parsed ? remainingQuantity(quantity, parsed) : undefined;
   const valid = remaining !== undefined;
-  const message = unavailable ?? (valid ? `Remaining on ${number}: ${remaining}` : '');
+  const message =
+    unavailable ?? (valid ? `Remaining on ${number}: ${formatNumber(remaining, formats)}` : '');
   useEffect(() => {
     if (!message) return;
     const timer = setTimeout(() => announce(message), 300);
@@ -57,7 +73,7 @@ export function SplitJobDialog({
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (parsed.success && valid && !unavailable) onAdd(parsed.data);
+            if (parsed && valid && !unavailable) onAdd(parsed);
           }}
         >
           <TextField
@@ -65,7 +81,7 @@ export function SplitJobDialog({
             inputMode="decimal"
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            hint={`Enter more than zero and less than ${quantity}, with up to six decimal places.`}
+            hint={`Enter more than zero and less than ${formatNumber(quantity, formats)}, with up to six decimal places.`}
             {...(input &&
               !valid && { error: 'Enter a valid quantity that leaves some on the original job.' })}
           />

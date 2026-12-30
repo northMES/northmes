@@ -42,7 +42,12 @@ it('E08-S08 announces settled remainders and replaces pending speech when availa
 it('keeps the original split format when the plant settings refresh during entry', async () => {
   const add = vi.fn();
   const editor = (numberFormat: 'commaPoint' | 'pointComma') => (
-    <ShellProvider value={{ plant: 'works/mill', presentation: { numberFormat, dateFormat: 'iso', hourCycle: 'h23' } }}>
+    <ShellProvider
+      value={{
+        plant: 'works/mill',
+        presentation: { numberFormat, dateFormat: 'iso', hourCycle: 'h23' },
+      }}
+    >
       <SplitJobDialog number="42.10" quantity="3000.000001" onAdd={add} onClose={vi.fn()} />
     </ShellProvider>
   );
