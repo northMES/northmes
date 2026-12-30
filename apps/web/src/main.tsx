@@ -5,13 +5,9 @@ import type {} from 'temporal-polyfill/types/global';
 // Load the app only after the plant clock is available to shared modules (ADR 0024).
 async function start() {
   if (typeof globalThis.Temporal?.ZonedDateTime?.prototype?.getTimeZoneTransition !== 'function') {
-    if (globalThis.Temporal) {
-      // The global entry skips installation whenever Temporal exists, even if incomplete.
-      const { installImplementation } = await import('temporal-polyfill/shim');
-      installImplementation();
-    } else {
-      await import('temporal-polyfill/global');
-    }
+    // The polyfill caches any existing implementation on first import, even an incomplete one.
+    if (!Reflect.deleteProperty(globalThis, 'Temporal')) throw new Error('Temporal unavailable');
+    await import('temporal-polyfill/global');
   }
   await import('./app.tsx');
 }
