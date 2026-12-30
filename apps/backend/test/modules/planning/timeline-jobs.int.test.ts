@@ -101,6 +101,7 @@ describe('E07-S09 timeline job details', () => {
     }
   }`;
   const week = { to: '2030-01-14T05:00:00Z' };
+  const workloadClock = `{ planningWorkloadClock { timeZone productionDayStart } }`;
 
   it('GT5 checks each workload permission and refuses another plant or an oversized range', async () => {
     const { client, plant, slug } = await fixture();
@@ -113,6 +114,9 @@ describe('E07-S09 timeline job details', () => {
         headers: { authorization, 'x-northmes-plant': String(slug) },
       });
       expect((await reader.send(workload, week)).errors?.[0]?.extensions?.errorCode).toBe(
+        'core.forbidden',
+      );
+      expect((await reader.send(workloadClock)).errors?.[0]?.extensions?.errorCode).toBe(
         'core.forbidden',
       );
     }
@@ -238,6 +242,21 @@ describe('E07-S09 timeline job details', () => {
     });
     return { client, context, plant, dayMachine };
   }
+
+  it('GT5 reads only the request plant clock and returns null without a default calendar', async () => {
+    const { client } = await nightShift();
+    const other = await fixture();
+    const { result, statements } = await statementsDuring(app.app, () => client.send(workloadClock));
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      planningWorkloadClock: { timeZone: 'Europe/Stockholm', productionDayStart: '06:00' },
+    });
+    expect(statements.filter((sql) => sql.includes('."calendar"'))).toHaveLength(1);
+    expect(statements.join(' ')).not.toMatch(/calendar_(version|shift|break|deviation)/i);
+    const empty = await other.client.send(workloadClock);
+    expect(empty.errors).toBeUndefined();
+    expect(empty.data).toEqual({ planningWorkloadClock: null });
+  });
 
   it('GT5 offers machine selection when two machines exceed the calendar row limit', async () => {
     const { client, context, plant, dayMachine } = await nightShift();

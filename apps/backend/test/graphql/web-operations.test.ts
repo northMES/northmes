@@ -114,6 +114,18 @@ describe('the web operations under the request limits (B4)', () => {
       expect(cost * Math.ceil(1250 / first)).toBeLessThan(graphqlLimits.rateBudget);
     },
   );
+  it('GT5 opens workload with a single clock object regardless of calendar count', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const clock = webOperations().find(({ file }) => file.endsWith('/workload-clock.graphql.ts'));
+    if (!clock) throw new Error('Missing workload clock');
+    expect(
+      operationCost(schema, parse(clock.source), {
+        variables: {},
+        defaultListSize: graphqlLimits.defaultListSize,
+      }),
+    ).toBe(1);
+  });
+
   it('charges the declared timeline bounds for aliases, variables and omitted limits', async () => {
     const schema = buildSchema(await schemaSdl());
     const cost = (source: string, variables = {}) =>
