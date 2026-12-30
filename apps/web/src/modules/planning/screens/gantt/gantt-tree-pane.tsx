@@ -698,10 +698,12 @@ export function GanttRowHeader({
           </span>
         )}
         {original.kind === 'order' && (
-          <span className="truncate text-xs text-muted-foreground">
-            <BoardArticle order={original.order} />
+          <>
+            <span className="truncate text-xs text-muted-foreground">
+              <BoardArticle order={original.order} />
+            </span>
             <span className="sr-only">,</span>
-          </span>
+          </>
         )}
         {badges}
         <span className="sr-only">{subtext}</span>
