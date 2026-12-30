@@ -200,6 +200,22 @@ it.each([
   });
 });
 
+it('GT5 marks only the overlapping day unavailable when the history limit cuts a run short', () => {
+  const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2046, 0, 2));
+  const productionOrders = base.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((row) => ({ ...row, plannedRunS: 409_968_000 })),
+  }));
+  const { workload } = analyzeGantt(
+    { ...base, productionOrders },
+    { fromMs: Date.UTC(2046, 0, 1), toMs: Date.UTC(2046, 0, 3) },
+  );
+  const days = workload.filter((cell) => cell.equipment === 'MILL1');
+  expect(days[0]).toMatchObject({ label: '2046-01-01', historyUnavailable: true });
+  expect(days[1]).toMatchObject({ label: '2046-01-02', freeS: 86_400 });
+  expect(days[1]).not.toHaveProperty('historyUnavailable');
+});
+
 it('GT5 counts work after a long shutdown even when the job predates the history limit', () => {
   const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2049, 0, 2));
   const calendar = {

@@ -163,7 +163,7 @@ function workloadHistoryOf(base: GanttSnapshotBase, untilMs: number) {
       for (let start = Math.floor(span.fromMs / block) * block; start < span.toMs; start += block) {
         if (start !== previous) blocks += 1;
         previous = start;
-        if (blocks > Math.ceil(maxRange / block)) return consumedS;
+        if (blocks > Math.ceil(maxRange / block)) return null;
         let windows = history.get(start);
         if (!windows) {
           windows = windowsForRange(base.calendar, timeZone, {

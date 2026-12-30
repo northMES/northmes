@@ -48,6 +48,8 @@ export interface WorkloadItem {
 
 export interface WorkloadBucket extends Bucket {
   readonly equipment: string;
+  /** The load omits a job with unknown earlier work. Withhold this bucket and any totals. */
+  readonly historyUnavailable?: true;
   readonly availableS: number;
   /** The working seconds the job orders on the machine lay in the bucket, overlapping rows counted twice. */
   readonly loadedS: number;
@@ -368,7 +370,10 @@ function partsOf(
   row: WorkloadJob,
   windows: Windows,
   { coverageFromMs = -Infinity, coverageToMs = Infinity, workloadHistory }: WorkloadPlan,
-): { setup: Windows; run: Windows; closedS: number; anchorMs: number; laid: boolean } | undefined {
+):
+  | { setup: Windows; run: Windows; closedS: number; anchorMs: number; laid: boolean }
+  | 'unavailable'
+  | undefined {
   const span = row.placement;
   if (span === undefined || row.equipment === undefined) return undefined;
   const planned = row.plannedSetupS + row.plannedRunS;
@@ -376,9 +381,10 @@ function partsOf(
   const covered = span.setupStartMs >= coverageFromMs && span.endMs <= coverageToMs;
   const laidWorkingS = workBetween(windows, span.setupStartMs, span.endMs);
   const consumedS =
-    laidWorkingS > 0 && span.setupStartMs < coverageFromMs
-      ? (workloadHistory?.(row.equipment, span.setupStartMs, planned) ?? 0)
+    laidWorkingS > 0 && span.setupStartMs < coverageFromMs && workloadHistory
+      ? workloadHistory(row.equipment, span.setupStartMs, planned)
       : 0;
+  if (consumedS === null) return 'unavailable';
   const setupS = Math.min(Math.max(0, row.plannedSetupS - consumedS), laidWorkingS);
   const setup = addWork(windows, span.setupStartMs, setupS);
   const run = addWork(
@@ -441,11 +447,25 @@ export function workload(
       let setupS = 0;
       let runS = 0;
       let closedS = 0;
+      let historyUnavailable = false;
       const items: WorkloadItem[] = [];
       for (const row of rowsOn.get(equipment) ?? []) {
         const parts = partsByJob.get(row) ?? partsOf(row, windows, context);
         if (parts === undefined) continue;
         partsByJob.set(row, parts);
+        if (parts === 'unavailable') {
+          const span = row.placement;
+          if (
+            span &&
+            workBetween(
+              windows,
+              Math.max(bucket.fromMs, span.setupStartMs),
+              Math.min(bucket.toMs, span.endMs),
+            ) > 0
+          )
+            historyUnavailable = true;
+          continue;
+        }
         const rowSetup = workBetween(parts.setup, bucket.fromMs, bucket.toMs);
         const rowRun = workBetween(parts.run, bucket.fromMs, bucket.toMs);
         if (parts.closedS > 0 && closedTimeIn(parts, bucket)) closedS += parts.closedS;
@@ -458,6 +478,7 @@ export function workload(
       result.push({
         ...bucket,
         equipment,
+        ...(historyUnavailable && { historyUnavailable }),
         availableS,
         loadedS,
         setupS,
