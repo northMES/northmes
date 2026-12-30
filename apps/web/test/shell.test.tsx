@@ -775,41 +775,66 @@ describe('the shell', () => {
     },
   );
 
-  it('E06-S13 retries a verified plant missing from a shared directory update without losing the company draft', async () => {
-    opened.mockClear();
-    const user = userEvent.setup();
-    let missing = false;
-    const api = fakeApi({
-      CoreCompanies: () => {
-        const directory = companies();
-        if (missing) directory.coreCompanies[0]?.plants.shift();
-        return { coreCompanies: directory.coreCompanies.map((c) => ({ ...c, slug: 'acme' })) };
-      },
-      CoreViewer: () => viewer([], []),
-      Ping: () => ({ ping: 'original' }),
-    });
-    renderShellAt(
-      '/acme/plant-a/settings/checks/rules',
-      [settingsModule('checks', 'Checks', 20, PingScreen)],
-      { fetch: api.fetch, companyScoped: true },
-    );
-    const draft = await screen.findByLabelText('Draft');
-    await user.type(draft, 'unsaved');
-    const client = opened.mock.calls[0]?.[0];
-    if (!client) throw new Error('Missing company client');
-    missing = true;
-    await act(async () => {
-      await client.query({ query: CoreCompanies, fetchPolicy: 'network-only' });
-    });
-    await screen.findByText(/Editing is paused/);
-    const retry = screen.getByRole('button', { name: 'Retry plant formats' });
-    expect(api.seen.filter((r) => r.operationName === 'CoreCompanies')).toHaveLength(2);
-    missing = false;
-    await user.click(retry);
-    await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
-    expect(screen.getByDisplayValue('unsaved')).toBe(draft);
-    expect(api.seen.filter((r) => r.operationName === 'CoreCompanies')).toHaveLength(3);
-  });
+  it.each(['idle', 'reconnecting'])(
+    'E06-S13 retries a verified plant missing from a shared directory update without losing the company draft (%s)',
+    async (mode) => {
+      opened.mockClear();
+      const user = userEvent.setup();
+      let missing = false;
+      const api = fakeApi({
+        CoreCompanies: () => {
+          const directory = companies();
+          if (missing) directory.coreCompanies[0]?.plants.shift();
+          return { coreCompanies: directory.coreCompanies.map((c) => ({ ...c, slug: 'acme' })) };
+        },
+        CoreViewer: () => viewer([], []),
+        Ping: () => ({ ping: 'original' }),
+      });
+      const started = Promise.withResolvers<void>();
+      const pending = Promise.withResolvers<void>();
+      let delay = false;
+      renderShellAt(
+        '/acme/plant-a/settings/checks/rules',
+        [settingsModule('checks', 'Checks', 20, PingScreen)],
+        {
+          fetch: async (url, init) => {
+            const response = await api.fetch(url, init);
+            if (delay && String(url).includes('/web/modules?')) {
+              started.resolve();
+              await pending.promise;
+            }
+            return response;
+          },
+          companyScoped: true,
+        },
+      );
+      const draft = await screen.findByLabelText('Draft');
+      await user.type(draft, 'unsaved');
+      const client = opened.mock.calls[0]?.[0];
+      if (!client) throw new Error('Missing company client');
+      if (mode === 'reconnecting') {
+        delay = true;
+        window.dispatchEvent(new Event('online'));
+        await started.promise;
+      }
+      missing = true;
+      await act(async () => {
+        await client.query({ query: CoreCompanies, fetchPolicy: 'network-only' });
+      });
+      await screen.findByText(/Editing is paused/);
+      await act(async () => pending.resolve());
+      expect(screen.queryByDisplayValue('unsaved')).toBe(draft);
+      expect(api.seen.filter((r) => r.operationName === 'CoreCompanies')).toHaveLength(2);
+      await user.click(screen.getByRole('button', { name: 'Retry plant formats' }));
+      const retry = await screen.findByRole('button', { name: 'Retry plant formats' });
+      expect(screen.getByDisplayValue('unsaved')).toBe(draft);
+      missing = false;
+      await user.click(retry);
+      await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
+      expect(screen.getByDisplayValue('unsaved')).toBe(draft);
+      expect(api.seen.filter((r) => r.operationName === 'CoreCompanies')).toHaveLength(4);
+    },
+  );
 
   it.each(['Cancel', 'Close', 'Escape alert', 'Escape dialog'])(
     'E06-S13 allows %s but blocks confirmation in a paused portal',
