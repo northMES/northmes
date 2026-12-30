@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { useMutation, useQuery } from '@apollo/client/react';
+import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
 import { savePresentationSettings } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
@@ -9,7 +9,7 @@ import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
 import { noAccessState } from '../../no-access.tsx';
 import { useCompanyVariables, usePlaces } from '../../use-places.ts';
 import { useViewer } from '../../use-viewer.ts';
-
+import type { Changes } from './presentation-fields.tsx';
 import { PresentationForm } from './presentation-form.tsx';
 import { CorePresentationSettings } from './presentation-settings.graphql.ts';
 import { CoreSavePresentationSettings } from './save-presentation-settings.graphql.ts';
@@ -29,7 +29,20 @@ export function PresentationScreen() {
     fetchPolicy: 'network-only',
   });
   const [mutate] = useMutation(CoreSavePresentationSettings);
-  async function save(changes: Record<string, string | null>, reason: string, version: number) {
+  const client = useApolloClient();
+
+  // A refetch error on the page query would unmount the draft and its reason.
+  async function reload() {
+    const result = await client.query({
+      query: CorePresentationSettings,
+      variables,
+      fetchPolicy: 'no-cache',
+    });
+    if (!result.data) throw new Error('Missing formats');
+    return result.data.corePresentationSettings;
+  }
+
+  async function save(changes: Changes, reason: string, version: number) {
     const input = savePresentationSettings.fields.parse({
       ...variables,
       company,
@@ -68,6 +81,7 @@ export function PresentationScreen() {
           company={company}
           initial={data.corePresentationSettings}
           save={save}
+          reload={reload}
         />
       )}
     </PageFrame>

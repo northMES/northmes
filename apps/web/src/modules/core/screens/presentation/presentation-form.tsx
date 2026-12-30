@@ -1,27 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useState } from 'react';
+import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { FormActions } from '../../../../ui/components/form-actions/index.ts';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
-import { isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
+import { hasErrorCode, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
 import { type Changes, type Formats, PresentationFields } from './presentation-fields.tsx';
 
 interface Props {
   readonly company: boolean;
   readonly place: string;
   readonly initial: Formats;
+  readonly reload: () => Promise<Formats>;
   readonly save: (changes: Changes, reason: string, version: number) => Promise<Formats>;
 }
 
-export function PresentationForm({ company, place, initial, save }: Props) {
+export function PresentationForm({ company, place, initial, save, reload }: Props) {
   const [saved, setSaved] = useState(initial);
   const [changes, setChanges] = useState<Changes>({});
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const [conflict, setConflict] = useState(false);
   const [reasonError, setReasonError] = useState('');
   const [status, setStatus] = useState('');
   const [submits, setSubmits] = useState(0);
@@ -34,10 +37,25 @@ export function PresentationForm({ company, place, initial, save }: Props) {
     setReason('');
     setReasonError('');
     setFailure('');
+    setConflict(false);
     setStatus(message);
   }
-  async function submit() {
+
+  async function reloadFormats() {
     if (busy) return;
+    setBusy(true);
+    setFailure('');
+    try {
+      reset(await reload(), 'Formats reloaded.');
+    } catch {
+      setFailure('Could not reload formats. Your entries are kept. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submit() {
+    if (busy || conflict) return;
     setSubmits((n) => n + 1);
     setStatus('');
     setFailure(changed ? '' : 'Change a format before saving.');
@@ -50,6 +68,10 @@ export function PresentationForm({ company, place, initial, save }: Props) {
         'Formats saved.',
       );
     } catch (error) {
+      if (hasErrorCode(error, 'core.version_conflict')) {
+        setConflict(true);
+        return;
+      }
       setFailure(
         isForbidden(error)
           ? 'You no longer have permission to change formats here.'
@@ -69,14 +91,23 @@ export function PresentationForm({ company, place, initial, save }: Props) {
       }}
     >
       <UnsavedChangesGuard when={dirty} />
-      <ErrorSummary
-        heading="Formats not saved"
-        focusKey={submits}
-        errors={[
-          ...(failure ? [{ message: failure }] : []),
-          ...(reasonError ? [{ name: 'reason', message: reasonError }] : []),
-        ]}
-      />
+      {conflict ? (
+        <ConflictSummary noun="format set" errors={[]} onReload={reloadFormats} />
+      ) : (
+        <ErrorSummary
+          heading="Formats not saved"
+          focusKey={submits}
+          errors={[
+            ...(failure ? [{ message: failure }] : []),
+            ...(reasonError ? [{ name: 'reason', message: reasonError }] : []),
+          ]}
+        />
+      )}
+      {conflict && (
+        <p role="alert" className="text-sm text-destructive">
+          {failure}
+        </p>
+      )}
       <fieldset className="grid min-w-0 gap-4" disabled={busy}>
         <legend className="sr-only">Formats for {place}</legend>
         <FormSection
@@ -116,15 +147,17 @@ export function PresentationForm({ company, place, initial, save }: Props) {
         </FormSection>
       </fieldset>
       <p role="status">{status}</p>
-      <FormActions
-        saveLabel="Save formats"
-        saving={busy}
-        dirty={dirty}
-        onCancel={() => {
-          if (!busy) reset(saved, '');
-        }}
-        note="Reload the page to see saved formats across NorthMES."
-      />
+      {!conflict && (
+        <FormActions
+          saveLabel="Save formats"
+          saving={busy}
+          dirty={dirty}
+          onCancel={() => {
+            if (!busy) reset(saved, '');
+          }}
+          note="Reload the page to see saved formats across NorthMES."
+        />
+      )}
     </form>
   );
 }

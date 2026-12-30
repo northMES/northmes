@@ -33,26 +33,63 @@ const reason = 'Match the work instructions';
 
 it('E06-S13 keeps a stale company edit through a failed reload and uses the refreshed company version on retry', async () => {
   const user = userEvent.setup();
-  const request = {query:CorePresentationSettings, variables:inCompany};
-  const company = {companyVersion:7,plantVersion:0,rules:[date,clock,number]};
-  const latest = {...company,companyVersion:8,rules:[date,{...clock,source:'company',value:'h12',companyValue:'h12'},number]};
-  const clear = (version:number)=>({query:CoreSavePresentationSettings,variables:{input:{...inCompany,company:true,version,changes:'{"dateFormat":null}',reason}}});
-  renderCoreAt(coreLinks.settings.companyFormats({plant}).href,[
-    settingsViewerQuery(permission),companiesQuery(),
-    {request,result:{data:{corePresentationSettings:company}}},
-    {request:clear(7),result:{errors:[{message:'Conflict',extensions:{code:'CONFLICT',errorCode:'core.version_conflict'}}]}},
-    {request,error:new Error('Network failed')},
-    {request,result:{data:{corePresentationSettings:latest}}},
-    {request:clear(8),result:{data:{coreSavePresentationSettings:{...latest,companyVersion:9,rules:[{...date,source:'default',value:'iso',companyValue:null},latest.rules[1],number]}}}},
+  const request = { query: CorePresentationSettings, variables: inCompany };
+  const company = { companyVersion: 7, plantVersion: 0, rules: [date, clock, number] };
+  const latest = {
+    ...company,
+    companyVersion: 8,
+    rules: [date, { ...clock, source: 'company', value: 'h12', companyValue: 'h12' }, number],
+  };
+  const clear = (version: number) => ({
+    query: CoreSavePresentationSettings,
+    variables: {
+      input: { ...inCompany, company: true, version, changes: '{"dateFormat":null}', reason },
+    },
+  });
+  renderCoreAt(coreLinks.settings.companyFormats({ plant }).href, [
+    settingsViewerQuery(permission),
+    companiesQuery(),
+    { request, result: { data: { corePresentationSettings: company } } },
+    {
+      request: clear(7),
+      result: {
+        errors: [
+          {
+            message: 'Conflict',
+            extensions: { code: 'CONFLICT', errorCode: 'core.version_conflict' },
+          },
+        ],
+      },
+    },
+    { request, error: new Error('Network failed') },
+    { request, result: { data: { corePresentationSettings: latest } } },
+    {
+      request: clear(8),
+      result: {
+        data: {
+          coreSavePresentationSettings: {
+            ...latest,
+            companyVersion: 9,
+            rules: [
+              { ...date, source: 'default', value: 'iso', companyValue: null },
+              latest.rules[1],
+              number,
+            ],
+          },
+        },
+      },
+    },
   ]);
-  const dates = await screen.findByRole<HTMLSelectElement>('combobox',{name:'Date format'});
-  const why = screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Reason'});
-  const save = screen.getByRole('button',{name:'Save formats'});
-  await user.selectOptions(dates,'Use default: 2026-10-25');
-  await user.type(why,reason);
-  await user.click(save);
-  const reload = await screen.findByRole('button',{name:'Reload format set'});
-  expect(document.activeElement).toBe(screen.getByRole('group',{name:/changed while you edited/}));
+  const dates = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Date format' });
+  const why = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Reason' });
+  const save = () => user.click(screen.getByRole('button', { name: 'Save formats' }));
+  await user.selectOptions(dates, 'Use default: 2026-10-25');
+  await user.type(why, reason);
+  await save();
+  const reload = await screen.findByRole('button', { name: 'Reload format set' });
+  expect(document.activeElement).toBe(
+    screen.getByRole('group', { name: /changed while you edited/ }),
+  );
   await user.click(reload);
   expect(await screen.findByText(/Could not reload formats/)).toBeDefined();
   expect(why.value).toBe(reason);
@@ -61,11 +98,13 @@ it('E06-S13 keeps a stale company edit through a failed reload and uses the refr
   expect(await screen.findByText('Formats reloaded.')).toBeDefined();
   expect(why.value).toBe('');
   expect(dates.value).toBe('dmyDot');
-  await user.selectOptions(dates,'Use default: 2026-10-25');
-  await user.type(why,reason);
-  await user.click(save);
+  await user.selectOptions(dates, 'Use default: 2026-10-25');
+  await user.type(why, reason);
+  await save();
   expect(await screen.findByText('Formats saved.')).toBeDefined();
-  expect(screen.getByRole('combobox',{name:'Date format',description:/Source: default/})).toBeDefined();
+  expect(
+    screen.getByRole('combobox', { name: 'Date format', description: /Source: default/ }),
+  ).toBeDefined();
 });
 
 it('E06-S13 shows sources and examples and saves only the cleared and changed plant overrides', async () => {
