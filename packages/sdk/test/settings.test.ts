@@ -13,6 +13,17 @@ describe('E06-S08 SDK settings reader', () => {
   });
   const defaults = { hour: 9 };
   const scope = { companyId: 'company', plantId: 'plant' };
+  it('accepts schema inputs as defaults and exposes the parsed output type', async () => {
+    const converted = z.object({
+      count: z.string().transform(Number),
+      limit: z.number().transform((n) => n > 0 ? n : undefined),
+    });
+    const result = await readSettings(converted, { count: '7', limit: 0 }, scope, async () => []);
+    expectTypeOf(result.values.count).toEqualTypeOf<number>();
+    expectTypeOf(result.values.limit).toEqualTypeOf<number | undefined>();
+    expect(result.values).toStrictEqual({ count: 7, limit: undefined });
+    expect(result.sources).toStrictEqual({ count: 'default' });
+  });
   it('keeps schema defaults out of sparse company and plant overrides', async () => {
     const limits = z.object({ limit: z.number().default(1), hour: z.number().default(9) });
     const result = await readSettings(limits, { limit: 9 }, scope, async () => [
@@ -92,7 +103,7 @@ describe('E06-S08 SDK settings reader', () => {
       sources: { limit: 'company', enabled: 'plant', hour: 'default' },
     });
     expectTypeOf(result.values.hour).toEqualTypeOf<number>();
-    expectTypeOf(result.values.limit).toEqualTypeOf<number | undefined>();
+    expectTypeOf(result.values.limit).toEqualTypeOf<number>();
   });
 
   it('rejects a default outside the declared range', async () => {
