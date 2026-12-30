@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { planningDefaults, planningSettings, saveSettings } from '@northmes/planning-contracts';
+import {
+  planningDefaults,
+  planningSettings,
+  resolvePlanningSettings,
+  saveSettings,
+} from '@northmes/planning-contracts';
 import { type SettingsEditor, SettingsForm } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
@@ -83,6 +88,7 @@ function BoardFieldsForm({
   const store = useBoardFieldsStore();
   const [saved, setSaved] = useState(initial);
   const { company } = saved;
+  const { values: inherited, sources } = resolvePlanningSettings(company, {});
   const [reloading, setReloading] = useState(false);
   const [failure, setFailure] = useState('');
   const [conflict, setConflict] = useState(false);
@@ -137,7 +143,7 @@ function BoardFieldsForm({
       definition={planningSettings}
       command={saveSettings}
       defaults={planningDefaults}
-      company={{ boardBlockFields: [...company.block], boardHoverFields: [...company.hover] }}
+      company={company}
       plant={{
         ...(saved.own.block && { boardBlockFields: [...saved.own.block] }),
         ...(saved.own.hover && { boardHoverFields: [...saved.own.hover] }),
@@ -179,8 +185,8 @@ function BoardFieldsForm({
         const available = (id: string) =>
           !catalog.plant || catalog.core.some((field) => field.id === id);
         const shown: BoardFieldLists = {
-          block: (own.block ?? company.block).filter(available),
-          hover: (own.hover ?? company.hover).filter(available),
+          block: (own.block ?? inherited.boardBlockFields).filter(available),
+          hover: (own.hover ?? inherited.boardHoverFields).filter(available),
         };
         const setCount = [own.block, own.hover].filter((list) => list !== null).length;
         return (
@@ -203,9 +209,12 @@ function BoardFieldsForm({
               <ErrorSummary heading="Board fields not saved" errors={errors} />
             )}
             <p className="max-w-[55rem] text-sm text-muted-foreground">
-              {plantName} takes each list from the company unless you set it here.{' '}
               {setCount === 0
-                ? 'Both lists use the company value.'
+                ? sources.boardBlockFields !== sources.boardHoverFields
+                  ? 'One list uses the company value and the other uses its default.'
+                  : sources.boardBlockFields === 'company'
+                    ? 'Both lists use the company value.'
+                    : 'Both lists use their defaults.'
                 : `${setCount} ${setCount === 1 ? 'list is' : 'lists are'} set for ${plantName}.`}{' '}
               A changed list applies to the board and Gantt after you save.
             </p>
@@ -218,7 +227,8 @@ function BoardFieldsForm({
               <BoardFieldsListCard
                 text={blockText}
                 plantName={plantName}
-                companyIds={company.block}
+                inheritedIds={inherited.boardBlockFields}
+                fromCompany={sources.boardBlockFields === 'company'}
                 ownIds={own.block}
                 optionOf={optionOf}
                 catalog={catalog}
@@ -227,7 +237,8 @@ function BoardFieldsForm({
               <BoardFieldsListCard
                 text={hoverText}
                 plantName={plantName}
-                companyIds={company.hover}
+                inheritedIds={inherited.boardHoverFields}
+                fromCompany={sources.boardHoverFields === 'company'}
                 ownIds={own.hover}
                 optionOf={optionOf}
                 catalog={catalog}
@@ -354,7 +365,15 @@ function FieldsPage({ api }: { readonly api?: ReturnType<typeof useBoardSettings
           initial={
             api?.query.data
               ? boardSettings(api.query.data.planningSettings)
-              : { company, own: saved, version: 0, companyVersion: 0 }
+              : {
+                  company: {
+                    boardBlockFields: [...company.block],
+                    boardHoverFields: [...company.hover],
+                  },
+                  own: saved,
+                  version: 0,
+                  companyVersion: 0,
+                }
           }
         />
       )}

@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
-import {
-  planningSettings,
-  resolvePlanningSettings,
-  type saveSettings,
-} from '@northmes/planning-contracts';
-import type { BoardFieldLists } from '../../board-fields.ts';
+import { planningSettings, type saveSettings } from '@northmes/planning-contracts';
 import { PlanningSaveSettings } from '../../planning-save-settings.graphql.ts';
 import { PlanningSettings, type PlanningSettingsQuery } from '../../planning-settings.graphql.ts';
 
@@ -16,7 +11,10 @@ export interface OwnLists {
 }
 
 export interface BoardSettings {
-  readonly company: BoardFieldLists;
+  readonly company: Pick<
+    ReturnType<typeof planningSettings.parse>,
+    'boardBlockFields' | 'boardHoverFields'
+  >;
   readonly own: OwnLists;
   readonly version: number;
   readonly companyVersion: number;
@@ -30,12 +28,11 @@ export function boardSettings(data: PlanningSettingsQuery['planningSettings']): 
     if (companyValue != null) company[key] = JSON.parse(companyValue);
     if (source === 'plant' && value != null) plant[key] = JSON.parse(value);
   }
-  const { values } = resolvePlanningSettings(planningSettings.parse(company), {});
   const own = planningSettings.parse(plant);
   return {
     version: data.plantVersion,
     companyVersion: data.companyVersion,
-    company: { block: values.boardBlockFields, hover: values.boardHoverFields },
+    company: planningSettings.parse(company),
     own: { block: own.boardBlockFields ?? null, hover: own.boardHoverFields ?? null },
   };
 }
