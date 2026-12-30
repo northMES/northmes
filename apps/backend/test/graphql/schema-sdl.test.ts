@@ -104,6 +104,7 @@ describe('schemaSdl', () => {
       'planningMyDraft',
       'planningOrderLateDetails',
       'planningProductionOrder',
+      'planningProductionOrderList',
       'planningProductionOrders',
       'planningSettings',
       'planningTimelineSettings',

@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
+import type { Page } from '@playwright/test';
 import { expect, plant, test } from '../fixtures.ts';
+
+async function findCreatedOrder(page: Page) {
+  const confirmation = page.getByText(/^Order PO-\S+ was created\.$/);
+  const number = (await confirmation.innerText()).split(' ')[1];
+  if (!number) throw new Error('Missing stock order number');
+  await page.getByRole('searchbox', { name: 'Search by order number' }).fill(number);
+  await expect(page.getByText('Rows 1 to 1 of 1')).toBeVisible();
+  return number;
+}
 
 test('#1068 reconcile an internal error after commit on close and reload', async ({
   page,
@@ -9,6 +19,9 @@ test('#1068 reconcile an internal error after commit on close and reload', async
   checkA11y,
 }) => {
   await signIn(planningLinks.release({ plant }).href);
+  await page.getByRole('searchbox', { name: 'Search by order number' }).fill('NO-MATCH');
+  await expect(page.getByText('No matching production orders')).toBeVisible();
+  await checkA11y('Release orders with no matches');
   let number = '';
   await page.route('**/graphql', async (route) => {
     if (route.request().postDataJSON().operationName !== 'PlanningCreateProductionOrder')
@@ -38,15 +51,83 @@ test('#1068 reconcile an internal error after commit on close and reload', async
   await checkA11y('Unconfirmed stock order');
   await dialog.getByRole('button', { name: 'Cancel' }).press('Enter');
   await expect(page.getByText(`Order ${number} was created.`)).toBeVisible();
+  await expect(page.getByText('No matching production orders')).toBeVisible();
+  await checkA11y('Recovered stock order outside the current search');
   await expect(page.getByRole('button', { name: 'Dismiss confirmation' })).toBeFocused();
   await page.reload();
   await expect(page.getByText(`Order ${number} was created.`)).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search by order number' })).toHaveValue(
+    'NO-MATCH',
+  );
+  await expect(page.getByText('No matching production orders')).toBeVisible();
   await expect(page.getByRole('button', { name: 'New stock order' })).toHaveCount(0);
   await checkA11y('Recovered stock order');
   await page.getByRole('button', { name: 'Dismiss confirmation' }).press('Enter');
   await expect(page.getByRole('button', { name: 'New stock order' })).toBeFocused();
+  await page.getByRole('searchbox', { name: 'Search by order number' }).fill(number);
   await expect(page.getByRole('row').filter({ hasText: number })).toHaveCount(1);
 });
+
+for (const [outcome, moveFocus] of [
+  ['missing', false],
+  ['failed', false],
+  ['missing', true],
+  ['failed', true],
+  ['found', true],
+] as const) {
+  const action = moveFocus ? 'keep focus in search' : 'return focus to Retry stock order';
+  test(`#77 ${action} after a ${outcome} lookup`, async ({ page, signIn, checkA11y }) => {
+    await signIn(planningLinks.release({ plant }).href);
+    const lookup = Promise.withResolvers<void>();
+    await page.route('**/graphql', async (route) => {
+      const { operationName } = route.request().postDataJSON();
+      if (operationName === 'PlanningCreateProductionOrder') {
+        if (outcome === 'found') await route.fetch();
+        return route.abort();
+      }
+      if (operationName === 'PendingStockOrder') {
+        await lookup.promise;
+        if (outcome === 'failed') return route.abort();
+      }
+      return route.fallback();
+    });
+    await page.getByRole('button', { name: 'New stock order' }).press('Enter');
+    const dialog = page.getByRole('dialog');
+    await dialog
+      .getByLabel('Article', { exact: true })
+      .selectOption({ label: 'BR-140, Wall bracket' });
+    await dialog.getByLabel('Quantity', { exact: true }).fill('10');
+    await dialog.getByLabel('Deadline date', { exact: true }).fill('2029-03-01');
+    await dialog.getByRole('button', { name: 'Create order' }).press('Enter');
+    await expect(dialog.getByText(/Could not confirm creation/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).press('Enter');
+    const retry = page.getByRole('button', { name: 'Retry stock order' });
+    const search = page.getByRole('searchbox', { name: 'Search by order number' });
+    try {
+      await expect(retry).toBeDisabled();
+      await expect(dialog).toBeHidden();
+      await expect(retry).toBeFocused();
+      await expect(page.getByRole('table', { name: 'Production orders' })).not.toHaveAttribute(
+        'aria-busy',
+        'true',
+      );
+      if (moveFocus) {
+        await search.click();
+        await expect(search).toBeFocused();
+      }
+      await checkA11y(`Waiting for ${outcome} stock order lookup, ${action}`, { busy: true });
+    } finally {
+      lookup.resolve();
+    }
+    if (outcome === 'found')
+      await expect(page.getByRole('button', { name: 'Dismiss confirmation' })).toBeVisible();
+    else await expect(retry).toBeEnabled();
+    if (outcome === 'failed')
+      await expect(page.getByText(/Retry with the original details/)).toBeVisible();
+    await expect(moveFocus ? search : retry).toBeFocused();
+    await checkA11y(`${action} after ${outcome} stock order lookup`);
+  });
+}
 
 test('#1068 retry the same ID after a request never reached the plant', async ({
   page,
@@ -81,6 +162,7 @@ test('#1068 retry the same ID after a request never reached the plant', async ({
   await page.getByRole('button', { name: 'Retry stock order' }).click();
   await expect(page.getByText(/A previous attempt is unconfirmed/)).toBeVisible();
   await submit();
+  await findCreatedOrder(page);
   await expect(page.getByRole('row').filter({ hasText: '2029-03-02' })).toHaveCount(1);
   expect(attempts).toEqual([attempts[0], attempts[0]]);
   await page.reload();
@@ -111,9 +193,10 @@ test('ADR0096 a stock order keeps its priority and midnight edit across release 
   await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
   await checkA11y('Stock order from an assigned article');
   await page.keyboard.press('Enter');
+  const number = await findCreatedOrder(page);
   const row = page.getByRole('row').filter({ hasText: '2028-02-29 Start of day, 00:00 (default)' });
   await expect(row).toHaveCount(1);
-  const number = await row.getByRole('cell').first().innerText();
+  await expect(row.getByRole('cell').first()).toHaveText(number);
   await checkA11y('Stock order awaiting release');
   await row.getByRole('button', { name: `Edit deadline for order ${number}` }).click();
   await page.getByLabel(/^Deadline time/).fill('00:00');
@@ -127,6 +210,7 @@ test('ADR0096 a stock order keeps its priority and midnight edit across release 
   await saved.getByRole('button', { name: `Release order ${number}` }).click();
   await expect(saved).toContainText('Released');
   await page.reload();
+  await page.getByRole('searchbox', { name: 'Search by order number' }).fill(number);
   await expect(saved).toContainText('Released');
   await expect(saved).toContainText('2028-02-29 00:00');
   await checkA11y('Reloaded stock order with saved operations');
@@ -143,5 +227,6 @@ test('ADR0096 a stock order keeps its priority and midnight edit across release 
   await expect(page.getByText('17', { exact: true })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Released jobs' })).toContainText(`${number}.`);
   await page.getByRole('link', { name: 'Back to Release orders' }).click();
+  await page.getByRole('searchbox', { name: 'Search by order number' }).fill(number);
   await expect(saved).toContainText('Released');
 });

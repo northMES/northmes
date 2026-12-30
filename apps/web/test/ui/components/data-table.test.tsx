@@ -155,6 +155,23 @@ describe('DataTable', () => {
     expect(onNext).toHaveBeenCalledOnce();
   });
 
+  it('#77 keeps Next focused and blocks repeated activation while the next page loads', async () => {
+    const user = userEvent.setup();
+    const onNext = vi.fn();
+    const { rerender } = render(table({ paging: paging({ onNext }) }));
+    const next = screen.getByRole('button', { name: 'Next' });
+    next.focus();
+    await user.keyboard('{Enter}');
+    rerender(table({ stale: true, paging: paging({ hasNextPage: false, onNext }) }));
+    expect(next.getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Enter}');
+    expect(onNext).toHaveBeenCalledOnce();
+    rerender(table({ paging: paging({ page: 2, hasPreviousPage: true, onNext }) }));
+    expect(document.activeElement).toBe(next);
+    await user.keyboard('{Enter}');
+    expect(onNext).toHaveBeenCalledTimes(2);
+  });
+
   it('E06-S03 the last page shows the rest of the range, and focus moves from Next to Previous when Next becomes disabled', async () => {
     const user = userEvent.setup();
     const onNext = vi.fn();

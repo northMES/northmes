@@ -18,8 +18,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../../../ui/primitives/dialog.tsx';
-import type { BoardOrder } from './board.graphql.ts';
 import { PlanningCreateProductionOrder } from './create-stock-order.graphql.ts';
+import { PendingStockOrder } from './pending-stock-order.graphql.ts';
 import { StockArticles } from './stock-articles.graphql.ts';
 
 const priorityError = 'Enter a whole number from 1 to 9999 for priority, or leave it empty.';
@@ -37,7 +37,7 @@ function StockOrderForm({
   readonly saving: boolean;
   readonly setSaving: (saving: boolean) => void;
   readonly close: () => void;
-  readonly created: () => void;
+  readonly created: (number: string) => void;
   readonly remember: () => boolean;
   readonly rejected: () => void;
 }) {
@@ -93,8 +93,9 @@ function StockOrderForm({
     }
     setSaving(true);
     try {
-      await create({ variables: { input: parsed.data } });
-      created();
+      const { data } = await create({ variables: { input: parsed.data } });
+      if (!data) throw new Error('Missing order confirmation');
+      created(data.planningCreateProductionOrder.number);
     } catch (cause) {
       const definite =
         CombinedGraphQLErrors.is(cause) &&
@@ -224,14 +225,12 @@ function StockOrderForm({
 export function StockOrderDialog({
   refresh,
   recoveryKey,
-  orders,
 }: {
   readonly refresh: () => Promise<unknown>;
   recoveryKey: string;
-  orders: readonly BoardOrder[];
 }) {
   // Persist only the command ID, scoped to this viewer and plant. An interrupted submission
-  // can be reconciled against the order list without retaining any order details in storage.
+  // can be reconciled by ID even when a search or page excludes the new order.
   const [pending, setPending] = useState<string | null>(() => {
     try {
       return z.uuid().safeParse(sessionStorage.getItem(recoveryKey)).data ?? null;
@@ -240,6 +239,7 @@ export function StockOrderDialog({
     }
   });
   const [id, setId] = useState<string | null>(null);
+  const [createdNumber, setCreatedNumber] = useState('');
   const [failure, setFailure] = useState('');
   const dismiss = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -262,14 +262,20 @@ export function StockOrderDialog({
       );
     }
   }
-  const recovered = pending && orders.find((order) => order.id === pending);
+  const lookup = useQuery(PendingStockOrder, {
+    skip: !pending || !!id,
+    variables: { id: pending ?? '' },
+    fetchPolicy: 'no-cache',
+  });
+  const recovered = pending && lookup.data?.planningProductionOrder;
   useEffect(() => {
-    if (!restoreFocus.current || id) return;
-    if (recovered) dismiss.current?.focus();
-    else if (!pending) trigger.current?.focus();
-    else return;
+    if (!restoreFocus.current || id || lookup.loading) return;
     restoreFocus.current = false;
-  }, [id, pending, recovered]);
+    // The user may have moved on while the lookup was pending.
+    if (document.activeElement !== document.body) return;
+    if (recovered) dismiss.current?.focus();
+    else trigger.current?.focus();
+  }, [id, lookup.loading, recovered]);
   if (recovered && !id)
     return (
       <>
@@ -293,11 +299,13 @@ export function StockOrderDialog({
         open={id !== null}
         onOpenChange={(open) => {
           if (saving) return;
-          if (open) setId(pending ?? crypto.randomUUID());
-          else close();
+          if (open) {
+            setCreatedNumber('');
+            setId(pending ?? crypto.randomUUID());
+          } else close();
         }}
       >
-        <DialogTrigger render={<Button ref={trigger} />}>
+        <DialogTrigger render={<Button ref={trigger} loading={lookup.loading} />}>
           {pending && !id ? 'Retry stock order' : 'New stock order'}
         </DialogTrigger>
         <DialogContent className="max-h-[calc(100vh_-_--spacing(8))] overflow-y-auto sm:max-w-xl">
@@ -331,7 +339,8 @@ export function StockOrderDialog({
                 // request on close before allowing another order ID.
                 if (!pending) clear();
               }}
-              created={() => {
+              created={(number) => {
+                setCreatedNumber(number);
                 clear();
                 setId(null);
                 setFailure('');
@@ -341,7 +350,11 @@ export function StockOrderDialog({
           )}
         </DialogContent>
       </Dialog>
+      {createdNumber && <span role="status">Order {createdNumber} was created.</span>}
       {failure && <p role="alert">{failure}</p>}
+      {lookup.error && !id && (
+        <p role="alert">Could not confirm creation. Retry with the original details.</p>
+      )}
     </>
   );
 }

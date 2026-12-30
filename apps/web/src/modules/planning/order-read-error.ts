@@ -10,7 +10,7 @@ export function onlyArticleDenied(error: unknown) {
       ({ path, extensions }) =>
         extensions?.errorCode === 'core.forbidden' &&
         path?.at(-1) === 'article' &&
-        (path[0] === 'planningProductionOrder' || path[0] === 'planningProductionOrders'),
+        (path[0] === 'planningProductionOrder' || path[0] === 'planningProductionOrderList'),
     )
   );
 }

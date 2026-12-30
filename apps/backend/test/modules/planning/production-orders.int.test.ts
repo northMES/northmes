@@ -992,6 +992,59 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('ADR0016 indexes the plant and the full default production order cursor', async () => {
+    const result = await db.command(fixtureAt(given.plant()), (tx) =>
+      tx.query(`select indexdef from pg_indexes
+        where schemaname = 'planning' and tablename = 'production_order'`),
+    );
+    expect(result.rows).toContainEqual({
+      indexdef: expect.stringMatching(/using btree \(scope_id, number, id\)$/i),
+    });
+  });
+
+  it('#77 refuses release pages outside the list kit bounds', async () => {
+    const client = await clientAt(given.plant());
+    for (const first of [0, 101]) {
+      expect(
+        await client.send(
+          'query($first:Int){planningProductionOrderList(first:$first){totalCount}}',
+          { first },
+        ),
+      ).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+  });
+
+  it('#77 pages matching numbers in order and counts only matches at this plant', async () => {
+    const plant = given.plant();
+    const other = given.plant();
+    const article = await writeArticle(plant, 'MATCH', 'Plate');
+    for (const number of ['PO-B', 'OTHER', 'PO-A']) await writeOrder(plant, number, article, '1');
+    await writeOrder(other, 'PO-C', await writeArticle(other, 'OTHER', 'Plate'), '1');
+    const client = await clientAt(plant);
+    const page = (after?: string) =>
+      client.send<{ planningProductionOrderList: { pageInfo: { endCursor: string } } }>(
+        `query($after:String){planningProductionOrderList(first:1,after:$after,search:"po-"){
+          totalCount edges{node{number}} pageInfo{endCursor hasNextPage}
+        }}`,
+        { after },
+      );
+    const first = (await page()).data?.planningProductionOrderList;
+    expect(first).toMatchObject({
+      totalCount: 2,
+      edges: [{ node: { number: 'PO-A' } }],
+      pageInfo: { hasNextPage: true },
+    });
+    expect((await page(first?.pageInfo.endCursor)).data?.planningProductionOrderList).toMatchObject(
+      {
+        totalCount: 2,
+        edges: [{ node: { number: 'PO-B' } }],
+        pageInfo: { hasNextPage: false },
+      },
+    );
+  });
+
   it('#77 reads one production order at its plant and hides it elsewhere', async () => {
     const plant = given.plant();
     await writeOrder(plant, 'DETAIL', await writeArticle(plant, 'DETAIL', 'Plate'), '12');
@@ -1037,6 +1090,7 @@ describe('planningProductionOrders', () => {
 
     const answer = await outsider.send('{ planningProductionOrders { number } }');
     for (const query of [
+      '{planningProductionOrderList(first:1){totalCount edges{node{id}}}}',
       '{planningGanttRows(first:1){edges{node{id span{endAt} jobs{id}}}}}',
       `{planningGanttRows(orderIds:["${randomUUID()}"]){totalCount}}`,
       `{planningGanttJobs(orderIds:["${randomUUID()}"]){id}}`,

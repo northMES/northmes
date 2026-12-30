@@ -6,6 +6,95 @@ import { expect, plant, test } from '../fixtures.ts';
 
 test.use({ volumeOrders: true });
 
+test('#77 page through release orders and find an order beyond the first page', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  const secondPage = Promise.withResolvers<void>();
+  await page.route('**/graphql', async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.operationName === 'PlanningBoard') {
+      await (body.variables.after ? secondPage : gate).promise;
+    }
+    return route.fallback();
+  });
+  await signIn(planningLinks.release({ plant }).href, devUsers.viewer);
+  try {
+    await expect(page.getByRole('table', { name: 'Production orders' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    await checkA11y('Loading release orders', { busy: true });
+  } finally {
+    gate.resolve();
+  }
+  await expect(page.getByText('Rows 1 to 25 of 1251')).toBeVisible();
+  await checkA11y('All plant production orders');
+  const search = page.getByRole('searchbox', { name: 'Search by order number' });
+  await search.fill('VOL-');
+  await expect(page.getByRole('link', { name: 'DEV-1001', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'VOL-0001', exact: true })).toBeVisible();
+  await checkA11y('Release orders first page');
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  const previous = page.getByRole('button', { name: 'Previous', exact: true });
+  await next.press('Enter');
+  try {
+    await expect(next).toBeDisabled();
+    await expect(previous).toBeDisabled();
+    await expect(next).toBeFocused();
+    await checkA11y('Release orders while paging', { busy: true });
+  } finally {
+    secondPage.resolve();
+  }
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  await expect(next).toBeEnabled();
+  await expect(next).toBeFocused();
+  await checkA11y('Release orders second page');
+  const second = page.url();
+  await page.reload();
+  await expect(search).toHaveValue('VOL-');
+  await expect(page.getByText(/^Rows 26 to 50 of /)).toBeVisible();
+  await checkA11y('Reloaded release orders second page');
+  await next.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0051', exact: true })).toBeVisible();
+  await checkA11y('Release orders third page');
+  await previous.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('before')).toBeTruthy();
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  await checkA11y('Release orders opened with a backward cursor');
+  await next.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0051', exact: true })).toBeVisible();
+  await page.goto(second);
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  await checkA11y('Shared release orders second page');
+  await previous.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0001', exact: true })).toBeVisible();
+  await expect(next).toBeFocused();
+  await next.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  await search.fill('VOL-1000');
+  await expect(page.getByText('Rows 1 to 1 of 1')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'VOL-1000', exact: true })).toBeVisible();
+  await expect(search).toBeFocused();
+  expect(new URL(page.url()).search).toBe('?q=VOL-1000');
+  await checkA11y('Single matching production order');
+  await page.goto(
+    planningLinks.release({ plant }, { q: 'VOL-1000', page: '2', after: 'expired' }).href,
+  );
+  await expect(
+    page.getByRole('heading', { name: 'This page of results is out of date' }),
+  ).toBeVisible();
+  await checkA11y('Release orders with a stale cursor');
+  await page.getByRole('button', { name: 'Go to the first page' }).press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-1000', exact: true })).toBeVisible();
+  await expect(search).toBeFocused();
+  await checkA11y('Release orders after cursor recovery');
+});
+
 test('#1112 retry access by keyboard and hear the filtered count', async ({
   page,
   signIn,

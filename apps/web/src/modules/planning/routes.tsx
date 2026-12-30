@@ -53,6 +53,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const releaseRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.release).path,
+    validateSearch: linkEntry(planningLinks.release).search,
     component: lazyRouteComponent(() => import('./screens.ts'), 'ReleaseOrdersScreen'),
   });
   const ganttRoute = createRoute({

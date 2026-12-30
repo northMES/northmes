@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
-import { unitOf } from '@northmes/contracts';
+import { linkEntry, unitOf } from '@northmes/contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { EyeOff } from 'lucide-react';
+import { useRef } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { StatusBadge, type StatusTone } from '../../../../ui/components/status-badge/index.ts';
+import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
-import { buttonVariants } from '../../../../ui/primitives/button.tsx';
+import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
 import { OrderDeadline } from './order-deadline.tsx';
@@ -143,18 +146,38 @@ function columns(
   ];
 }
 
-/**
- * The list of the walking skeleton (E02), which was the board until the board of design D3 took
- * its route: the plant's production orders in the DataTable as the lists of ui-222 draw it, each
- * with its order number, article, quantity, status and Release for a planned order, read from the
- * API. Its page frame gives it the h1, the document title, the breadcrumb in the shell's top bar,
- * and the loading, empty and error states. It keeps the real release path on a route of its own
- * until the board's backend stories wire the board (Krister, 2026-10-21).
- */
 export function ReleaseOrdersScreen() {
   const { plant } = useShell();
-  const { data, error, refetch } = useQuery(PlanningBoard, { errorPolicy: 'all' });
-  const orders = data?.planningProductionOrders;
+  const navigate = useNavigate();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const {
+    q,
+    page = 1,
+    after,
+    before,
+  } = linkEntry(planningLinks.release).search(useSearch({ strict: false }));
+  const show = (search: Record<string, unknown>) =>
+    navigate({ to: '.', search, replace: true, resetScroll: false });
+  const firstPage = (value?: string) => show(value ? { q: value } : {});
+  const {
+    data: current,
+    previousData,
+    loading,
+    error,
+    refetch,
+  } = useQuery(PlanningBoard, {
+    variables: {
+      ...(q && { search: q }),
+      ...(after && { after }),
+      ...(before && { before, last: 25 }),
+    },
+    errorPolicy: 'all',
+    fetchPolicy: 'network-only',
+  });
+  const data = current ?? (loading ? previousData : undefined);
+  const orders = data?.planningProductionOrderList;
+  const next = orders?.pageInfo.hasNextPage && orders.pageInfo.endCursor;
+  const previous = orders?.pageInfo.hasPreviousPage && orders.pageInfo.startCursor;
   const plantId = data?.coreViewer.plants[0]?.plantId;
   const recoveryKey = `northmes.stock-order:${data?.coreViewer.userId}:${plantId}`;
   const canCreate = [
@@ -162,8 +185,32 @@ export function ReleaseOrdersScreen() {
     'core.routing:read',
     'core.article:read',
   ].every((key) => data?.coreViewer.plantPermissions.includes(key));
+  const stalePage =
+    page > 1 &&
+    !loading &&
+    (hasErrorCode(error, 'core.list.invalid_cursor') ||
+      (orders !== undefined &&
+        orders !== null &&
+        (orders.edges.length === 0 || (page - 1) * 25 + orders.edges.length > orders.totalCount)));
   let state: PageState = { status: 'ready' };
-  if (error !== undefined && (orders === undefined || !onlyArticleDenied(error))) {
+  if (stalePage) {
+    state = {
+      status: 'empty',
+      title: 'This page of results is out of date',
+      description:
+        'The rows changed since this link was made, so this page can no longer be found.',
+      action: (
+        <Button
+          onClick={() => {
+            searchInput.current?.focus();
+            firstPage(q);
+          }}
+        >
+          Go to the first page
+        </Button>
+      ),
+    };
+  } else if (error !== undefined && (orders === undefined || !onlyArticleDenied(error))) {
     state = {
       status: 'error',
       title: 'Could not load the production orders',
@@ -172,17 +219,36 @@ export function ReleaseOrdersScreen() {
     };
   } else if (orders === undefined) {
     state = { status: 'loading' };
-  } else if (orders.length === 0) {
+  } else if (orders.totalCount === 0) {
     state = {
       status: 'empty',
-      title: 'No production orders yet',
-      description: 'The production orders of this plant show here once they exist.',
+      title: q ? 'No matching production orders' : 'No production orders yet',
+      description: q
+        ? 'Try another order number or clear the search.'
+        : 'The production orders of this plant show here once they exist.',
     };
   }
   return (
     <PageFrame
       title="Release orders"
       state={state}
+      toolbar={
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchField
+            label="Search by order number"
+            inputRef={searchInput}
+            className="w-full max-w-sm"
+            value={q ?? ''}
+            onSearch={firstPage}
+          />
+          <span role="status" className="sr-only">
+            {!loading &&
+              !stalePage &&
+              orders &&
+              `${orders.totalCount} matching production orders. Page ${page}.`}
+          </span>
+        </div>
+      }
       actions={
         <>
           {data?.coreViewer.plantPermissions.includes('planning.productionOrder:read') && (
@@ -197,12 +263,7 @@ export function ReleaseOrdersScreen() {
             data?.coreViewer.plantPermissions.includes(key),
           ) && <TimelineLinks />}
           {canCreate && plantId && orders && (
-            <StockOrderDialog
-              key={recoveryKey}
-              recoveryKey={recoveryKey}
-              orders={orders}
-              refresh={refetch}
-            />
+            <StockOrderDialog key={recoveryKey} recoveryKey={recoveryKey} refresh={refetch} />
           )}
         </>
       }
@@ -210,9 +271,24 @@ export function ReleaseOrdersScreen() {
       <DataTable
         label="Production orders"
         columns={columns(data, plant)}
-        rows={orders ?? []}
+        rows={orders?.edges.map(({ node }) => node) ?? []}
         getRowId={(order) => order.id}
         loading={orders === undefined}
+        stale={loading && !!orders}
+        paging={{
+          page,
+          pageSize: 25,
+          totalCount: orders?.totalCount,
+          hasPreviousPage: !loading && !!previous,
+          hasNextPage: !loading && !!next,
+          onPrevious: () => {
+            if (page <= 2) firstPage(q);
+            else if (previous) show({ q, page: page - 1, before: previous });
+          },
+          onNext: () => {
+            if (next) show({ q, page: page + 1, after: next });
+          },
+        }}
       />
     </PageFrame>
   );

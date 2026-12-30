@@ -4,6 +4,12 @@ import type { MockLink } from '@apollo/client/testing';
 import { MockedProvider } from '@apollo/client/testing/react';
 import { planningLinks } from '@northmes/planning-contracts';
 import { ShellProvider } from '@northmes/web-sdk';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -45,10 +51,26 @@ function order(
 const bracket = { code: 'BR-40', name: 'Bracket 40 mm' };
 const hingePin = { code: 'HP-12', name: 'Hinge pin' };
 
-/** The board query, answered with these orders. */
-function boardQuery(...orders: ReturnType<typeof order>[]): MockLink.MockedResponse {
+function connection(
+  orders: ReturnType<typeof order>[],
+  totalCount = orders.length,
+  endCursor: string | null = null,
+  startCursor: string | null = null,
+) {
   return {
-    request: { query: PlanningBoard },
+    edges: orders.map((node) => ({ node })),
+    totalCount,
+    pageInfo: { hasNextPage: !!endCursor, endCursor, hasPreviousPage: !!startCursor, startCursor },
+  };
+}
+
+function boardQuery(...orders: ReturnType<typeof order>[]) {
+  return pageQuery(connection(orders));
+}
+
+function pageQuery(page: ReturnType<typeof connection>, variables = {}): MockLink.MockedResponse {
+  return {
+    request: { query: PlanningBoard, variables },
     result: {
       data: {
         coreViewer: {
@@ -62,7 +84,7 @@ function boardQuery(...orders: ReturnType<typeof order>[]): MockLink.MockedRespo
           value: 'endOfShift',
           source: 'company',
         },
-        planningProductionOrders: orders,
+        planningProductionOrderList: page,
       },
     },
   };
@@ -80,14 +102,19 @@ function releaseOf(id: string, result: MockLink.MockedResponse['result']): MockL
 }
 
 /** Renders the board screen with a MockedProvider that answers `mocks`, each once. */
-function renderBoard(mocks: MockLink.MockedResponse[]) {
+function renderBoard(mocks: MockLink.MockedResponse[], search = '') {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: ReleaseOrdersScreen }),
+    history: createMemoryHistory({ initialEntries: [`/${search}`] }),
+  });
   render(
     <MockedProvider mocks={mocks}>
       <ShellProvider value={{ plant: 'pyr' }}>
-        <ReleaseOrdersScreen />
+        <RouterProvider router={router} />
       </ShellProvider>
     </MockedProvider>,
   );
+  return router;
 }
 
 /** The table row of the order with this number, once the orders have loaded. */
@@ -111,6 +138,91 @@ function cellOf(row: HTMLElement, header: string): HTMLElement {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it('recovers a valid cursor paired with a page beyond the matching orders', async () => {
+    const router = renderBoard(
+      [
+        pageQuery(connection([order('PO-26', '1', 'planned', bracket)], 26, null, 'start26'), {
+          search: 'PO',
+          after: 'end25',
+        }),
+        pageQuery(connection([order('PO-1', '1', 'planned', bracket)]), { search: 'PO' }),
+      ],
+      '?q=PO&page=99&after=end25',
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Go to the first page' }));
+    await rowOf('PO-1');
+    expect(router.state.location.search).toEqual({ q: 'PO' });
+  });
+
+  it.each(['rejected', 'empty'])(
+    '#1190 returns from a %s cursor to the first matching page',
+    async (outcome) => {
+      const variables = { search: 'PO', after: 'old' };
+      const router = renderBoard(
+        [
+          outcome === 'empty'
+            ? pageQuery(connection([], 1), variables)
+            : {
+                request: { query: PlanningBoard, variables },
+                result: {
+                  errors: [
+                    {
+                      message: 'Invalid cursor',
+                      extensions: { errorCode: 'core.list.invalid_cursor' },
+                    },
+                  ],
+                },
+              },
+          pageQuery(connection([order('PO-1', '1', 'planned', bracket)]), { search: 'PO' }),
+        ],
+        '?q=PO&page=2&after=old',
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Go to the first page' }));
+      await rowOf('PO-1');
+      expect(router.state.location.search).toEqual({ q: 'PO' });
+      expect(document.activeElement).toBe(screen.getByLabelText('Search by order number'));
+    },
+  );
+
+  it('#1190 pages backward and forward from a shared order search without a cursor stack', async () => {
+    const third = connection([order('1001-51', '1', 'planned', bracket)], 51, null, 'start51');
+    const second = connection([order('1001-26', '1', 'planned', bracket)], 51, 'end50', 'start26');
+    const router = renderBoard(
+      [
+        pageQuery(third, { search: '1001', after: 'end50' }),
+        pageQuery(second, { search: '1001', last: 25, before: 'start51' }),
+        pageQuery(third, { search: '1001', after: 'end50' }),
+      ],
+      '?q=1001&page=3&after=end50',
+    );
+    await rowOf('1001-51');
+    expect(screen.getByDisplayValue('1001')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    await rowOf('1001-26');
+    expect(router.state.location.search).toEqual({ q: '1001', page: 2, before: 'start51' });
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await rowOf('1001-51');
+    expect(router.state.location.search).toEqual({ q: '1001', page: 3, after: 'end50' });
+  });
+
+  it('#77 shows the server count, follows the cursor and starts a new search on page one', async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({ length: 25 }, (_, i) => order(`A-${i}`, '1', 'planned', bracket));
+    const last = order('Z', '1', 'planned', bracket);
+    const router = renderBoard([
+      pageQuery(connection(rows, 26, 'next')),
+      pageQuery(connection([last], 26, null, 'start'), { after: 'next' }),
+      pageQuery(connection([]), { search: 'missing' }),
+    ]);
+    await screen.findByText('Rows 1 to 25 of 26');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await rowOf('Z');
+    expect(screen.getByText('Rows 26 to 26 of 26')).toBeTruthy();
+    await user.type(screen.getByLabelText('Search by order number'), 'missing');
+    await screen.findByRole('heading', { name: 'No matching production orders' });
+    expect(router.state.location.search).toEqual({ q: 'missing' });
+    expect(document.activeElement).toBe(screen.getByLabelText('Search by order number'));
+  });
   it('links to both plant timelines when only article access is denied', async () => {
     const plantPermissions = [
       'planning.productionOrder:read',
@@ -140,12 +252,14 @@ describe('ReleaseOrdersScreen', () => {
                 value: 'endOfShift',
                 source: 'company',
               },
-              planningProductionOrders: [order('7103', '5.000000', 'released', null)],
+              planningProductionOrderList: connection([
+                order('7103', '5.000000', 'released', null),
+              ]),
             },
             errors: [
               {
                 message: 'Forbidden',
-                path: ['planningProductionOrders', 0, 'article'],
+                path: ['planningProductionOrderList', 'edges', 0, 'node', 'article'],
                 extensions: { errorCode: 'core.forbidden' },
               },
             ],
@@ -248,7 +362,7 @@ describe('ReleaseOrdersScreen', () => {
               value: 'startOfDay',
               source: 'default',
             },
-            planningProductionOrders: [order('7105', '40', 'planned', bracket)],
+            planningProductionOrderList: connection([order('7105', '40', 'planned', bracket)]),
           },
         },
       },
@@ -282,7 +396,9 @@ describe('ReleaseOrdersScreen', () => {
                   'planning.productionOrder:create',
                 ],
               },
-              planningProductionOrders: [{ ...order('PO-42', '1', 'planned', bracket), id }],
+              planningProductionOrderList: connection([
+                { ...order('PO-42', '1', 'planned', bracket), id },
+              ]),
             },
           },
         },
@@ -330,7 +446,7 @@ describe('ReleaseOrdersScreen', () => {
               value: 'startOfDay',
               source: 'default',
             },
-            planningProductionOrders: [],
+            planningProductionOrderList: connection([]),
           },
         },
       },
@@ -409,7 +525,7 @@ describe('ReleaseOrdersScreen', () => {
               value: 'startOfDay',
               source: 'default',
             },
-            planningProductionOrders: [created],
+            planningProductionOrderList: connection([created]),
           },
         },
       },
@@ -450,6 +566,7 @@ describe('ReleaseOrdersScreen', () => {
     expect(await screen.findByText(/Could not confirm creation/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Create order' }));
     expect(await screen.findByRole('button', { name: 'Release order PO-42' })).toBeTruthy();
+    expect(screen.getByText('Order PO-42 was created.')).toBeTruthy();
   });
   it('identifies a historical release with no saved operations and offers no second release', async () => {
     renderBoard([
@@ -494,7 +611,7 @@ describe('ReleaseOrdersScreen', () => {
               value: 'startOfDay',
               source: 'default',
             },
-            planningProductionOrders: [original],
+            planningProductionOrderList: connection([original]),
           },
         },
       },
@@ -531,7 +648,7 @@ describe('ReleaseOrdersScreen', () => {
   it('E02-S05 the release list marks its table busy and draws skeleton rows until the production orders arrive', async () => {
     renderBoard([{ ...boardQuery(order('PO-1', '40.000000', 'planned', bracket)), delay: 50 }]);
 
-    const table = screen.getByRole('table', { name: 'Production orders' });
+    const table = await screen.findByRole('table', { name: 'Production orders' });
     expect(table.getAttribute('aria-busy')).toBe('true');
     expect(table.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
     await rowOf('PO-1');

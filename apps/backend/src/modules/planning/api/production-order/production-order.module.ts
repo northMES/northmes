@@ -8,6 +8,7 @@ import { ProductionOrderFieldResolver } from './fields/production-order.field.re
 import { CreateProductionOrder } from './mutations/create-production-order.mutation.ts';
 import { ReleaseProductionOrder } from './mutations/release-production-order.mutation.ts';
 import { SetProductionOrderDeadline } from './mutations/set-production-order-deadline.mutation.ts';
+import { productionOrderList } from './queries/production-order.list.ts';
 import { ProductionOrderQueryResolver } from './queries/production-order.query.resolver.ts';
 
 /**
@@ -18,6 +19,7 @@ import { ProductionOrderQueryResolver } from './queries/production-order.query.r
   imports: [ProductionOrderServiceModule, ArticleServiceModule],
   providers: [
     ProductionOrderQueryResolver,
+    productionOrderList.ConnectionResolver,
     ProductionOrderFieldResolver,
     OrderLateFactsFieldResolver,
     CreateProductionOrder,

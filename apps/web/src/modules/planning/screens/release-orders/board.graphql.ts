@@ -10,30 +10,24 @@ export {
 } from './board.graphql.gen.ts';
 
 /** One production order on the board, with the article that the core module resolves. */
-export type BoardOrder = PlanningBoardQuery['planningProductionOrders'][number];
+export type BoardOrder = PlanningBoardQuery['planningProductionOrderList']['edges'][number]['node'];
 
 // The production orders of the plant that the Apollo client's x-northmes-plant header names. An
 // order's article is null when core has none at the request's scopes, so the reader cannot see it.
 // pnpm gen writes its typed document to board.graphql.gen.ts; this block never runs.
 if (false) {
   gql`
-    query PlanningBoard {
+    query PlanningBoard($search: String, $after: String, $before: String, $last: Int) {
       coreViewer { userId plants { plantId } plantPermissions }
       planningDeadlineRule { value source }
-      planningProductionOrders {
-        id
-        number
-        quantity
-        stockUnit
-        deadlineDate
-        deadlineTime
-        status
-        routingSnapshotStatus
-        version
-        article {
-          id
-          code
-          name
+      planningProductionOrderList(first: 25, search: $search, after: $after, before: $before, last: $last) {
+        totalCount
+        pageInfo { startCursor endCursor hasPreviousPage hasNextPage }
+        edges {
+          node {
+            id number quantity stockUnit deadlineDate deadlineTime status routingSnapshotStatus version
+            article { id code name }
+          }
         }
       }
     }

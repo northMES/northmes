@@ -8,6 +8,10 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
 import { readIn, requestScope } from '../../core/public-api.ts';
+import {
+  type ProductionOrderArgs,
+  productionOrderList,
+} from '../api/production-order/queries/production-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import type { DraftTx } from './draft.service.ts';
 import { lateFactsForOrders } from './late-facts.ts';
@@ -155,6 +159,23 @@ export class ProductionOrderService {
     );
     const byId = new Map(orders.map((order) => [order.id, order]));
     return ids.map((id) => byId.get(id) ?? null);
+  }
+
+  page(args: ProductionOrderArgs) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (!plant) throw new BadRequestException('Choose a plant.');
+    return readIn(scope, () =>
+      productionOrderList.page(
+        this.db,
+        (tx) =>
+          tx
+            .selectFrom('planning.production_order')
+            .select(recordColumns)
+            .where('scope_id', '=', plant),
+        args,
+      ),
+    );
   }
 
   async one(id: string): Promise<ProductionOrderRecord | null> {

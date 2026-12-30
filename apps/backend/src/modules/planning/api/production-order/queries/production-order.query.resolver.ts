@@ -9,6 +9,7 @@ import {
 } from '../../../core/production-order.service.ts';
 import { OrderLateDetails } from '../types/order-late-details.type.ts';
 import { ProductionOrder } from '../types/production-order.type.ts';
+import { type ProductionOrderArgs, productionOrderList } from './production-order.list.ts';
 
 /** planning's queries on ProductionOrder. */
 @Resolver(() => ProductionOrder)
@@ -47,6 +48,16 @@ export class ProductionOrderQueryResolver {
     @Args('id', { type: () => ID, description: 'Production order ID.' }) id: string,
   ) {
     return this.orders.one(id);
+  }
+
+  @Query(() => productionOrderList.Connection, {
+    description:
+      'Production orders at this plant, searchable by number. Needs planning.productionOrder:read.',
+  })
+  planningProductionOrderList(
+    @Args({ type: () => productionOrderList.Args }) args: ProductionOrderArgs,
+  ) {
+    return this.orders.page(args);
   }
 
   @Query(() => [ProductionOrder], {
