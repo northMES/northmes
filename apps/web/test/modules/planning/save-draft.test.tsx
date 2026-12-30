@@ -27,6 +27,18 @@ it('#95 announces confirmed setup, run and end across midnight in plant time', (
   );
 });
 
+it('#95 distinguishes the two occurrences of 02:30 when the plant clock goes back', () => {
+  const repeatedHour = {
+    ...placement,
+    setupStartAt: '2026-10-25T00:30:00Z',
+    runStartAt: '2026-10-25T01:30:00Z',
+    endAt: '2026-10-25T02:00:00Z',
+  };
+  expect(saveAnnouncement(1, [repeatedHour], 'Europe/Stockholm')).toContain(
+    'Setup Sun 25 Oct 02:30 CEST, run Sun 25 Oct 02:30 CET',
+  );
+});
+
 it('#95 summarizes the earliest setup and latest end regardless of placement order', () => {
   const earlier = {
     ...placement,
