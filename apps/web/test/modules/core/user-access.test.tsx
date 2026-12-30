@@ -288,7 +288,8 @@ describe("a user's access", () => {
       'Sara Nyberg is the last active Company admin of Acme AB, so Company admin cannot be removed from them. Give Company admin at Acme AB to someone else first.';
     renderCoreAt(accessHref, [
       settingsViewerQuery(all),
-      companiesQuery(),
+      // The assignment already names the company while the company list is still loading.
+      { ...companiesQuery(), delay: Infinity },
       userQuery(saraAdmin),
       rolesQuery([companyAdminRole]),
       permissionsQuery(sara, {}),
