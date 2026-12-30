@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { randomUUID } from 'node:crypto';
+import { randomUUIDv7 } from 'node:crypto';
 import {
   type ArgumentsHost,
   Catch,
@@ -88,6 +88,8 @@ const PLANT_PARAMETER = 'plant';
 
 const logger = new Logger('PublicApi');
 
+const correlationHeader = 'x-northmes-correlation-id';
+
 /** The path of a request without its query, the problem's instance. */
 function pathOf(request: RouteRequest): string {
   return new URL(request.originalUrl, 'http://localhost').pathname;
@@ -134,10 +136,14 @@ function report(error: unknown, correlationId: string): void {
  */
 @Catch()
 class PublicApiProblemFilter implements ExceptionFilter {
+  constructor(private readonly requestId: () => string) {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
-    const error = operationError(exception, randomUUID(), report);
-    sendProblem(http.getResponse<RouteResponse>(), problemOf(error, pathOf(http.getRequest())));
+    const response = http.getResponse<RouteResponse>();
+    const error = operationError(exception, this.requestId(), report);
+    response.setHeader(correlationHeader, error.correlationId);
+    sendProblem(response, problemOf(error, pathOf(http.getRequest())));
   }
 }
 
@@ -320,10 +326,17 @@ export function isBuiltByToRestRoutes(controller: unknown): boolean {
  * plant-scoped operation, an input field named plant, and two routes on one method and path or with
  * one operation id throw.
  */
-export function toRestRoutes(declarations: readonly OperationsDeclaration[]): Type {
+export function toRestRoutes(
+  declarations: readonly OperationsDeclaration[],
+  options: {
+    /** Read the server-issued id from the host request context (ADR 0046). */
+    readonly correlationId?: () => string | undefined;
+  } = {},
+): Type {
   const module = declarations[0]?.module;
   if (module === undefined) throw new Error('toRestRoutes needs at least one declaration');
   const routes = routesOf(module, declarations);
+  const requestId = () => options.correlationId?.() ?? randomUUIDv7();
 
   class PublicRoutes {
     constructor(@Inject(PublicOperationRunner) readonly runner: PublicOperationRunner) {}
@@ -336,7 +349,7 @@ export function toRestRoutes(declarations: readonly OperationsDeclaration[]): Ty
       request: RouteRequest,
       response: RouteResponse,
     ): Promise<void> {
-      const correlationId = randomUUID();
+      const correlationId = requestId();
       let result: OperationResult;
       try {
         const plant = plantOf(request);
@@ -352,6 +365,7 @@ export function toRestRoutes(declarations: readonly OperationsDeclaration[]): Ty
       } catch (error) {
         result = { ok: false, error: operationError(error, correlationId, report) };
       }
+      response.setHeader(correlationHeader, result.ok ? correlationId : result.error.correlationId);
       if (result.ok) send(response, result.status, 'application/json', result.value);
       else sendProblem(response, problemOf(result.error, pathOf(request)));
     }
@@ -385,7 +399,7 @@ export function toRestRoutes(declarations: readonly OperationsDeclaration[]): Ty
     Res()(PublicRoutes.prototype, operationId, 1);
   }
   ApiController({ module, family: 'public' })(PublicRoutes);
-  UseFilters(new PublicApiProblemFilter())(PublicRoutes);
+  UseFilters(new PublicApiProblemFilter(requestId))(PublicRoutes);
   // Nest's messages and the route inventory name the class, so it carries the module.
   Object.defineProperty(PublicRoutes, 'name', { value: `${pascal(module)}PublicApiController` });
   builtControllers.add(PublicRoutes);
