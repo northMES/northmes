@@ -24,7 +24,7 @@ import {
   useRouterState,
   useSearch,
 } from '@tanstack/react-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthSession } from '../auth/auth-session.ts';
 import { returnPathOf, signInPath, signInSearch } from '../auth/sign-in-link.ts';
 import { SignInScreen } from '../auth/sign-in-screen/index.ts';
@@ -42,6 +42,7 @@ import { PlantFormatsPending } from '../ui/lib/plant-formats-pending.ts';
 import { ReconnectContext } from '../ui/lib/reconnect.ts';
 import { applyStoredTheme } from '../ui/lib/theme.ts';
 import { useIsMobile } from '../ui/lib/use-mobile.ts';
+import { Button } from '../ui/primitives/button.tsx';
 import { SidebarInset, SidebarProvider } from '../ui/primitives/sidebar.tsx';
 import { CoreCompanies, type ShellCompany } from './companies.graphql.ts';
 import { plantsPath } from './plants-link.ts';
@@ -73,7 +74,7 @@ import {
   sidebarLinks,
   useFocusPageHeading,
 } from './shell-pages.ts';
-import { ShellRouteError } from './shell-route-error.tsx';
+import { PageMounted, ShellRouteError } from './shell-route-error.tsx';
 import {
   SettingsLandingProvider,
   type SettingsLandingState,
@@ -422,14 +423,17 @@ function PlantLayout({
   sidebarChoice,
 }: PlantLayoutProps) {
   const { plant } = useParams({ strict: false });
-  const { formats, pending, reconnect } = usePlantFormats(plant, auth, apiUrl, fetch);
   const main = useFocusPageHeading();
   useEffect(applyStoredTheme, []);
   const {
     data,
     error: companiesError,
     refetch: refetchCompanies,
-  } = useQuery(CoreCompanies, { client: companiesClient });
+  } = useQuery(CoreCompanies, {
+    client: companiesClient,
+    // A retry must reach the server even when the previous directory request stalled.
+    context: { queryDeduplication: false },
+  });
   // The permissions at the plant and its company, read only when an entry needs one.
   const gated = modules.some(
     (module) =>
@@ -453,7 +457,15 @@ function PlantLayout({
   const loaded = data?.coreCompanies;
   const companies = loaded ?? [];
   const found = plantOf(companies, plant);
-  const current = found && found.plant.id !== formats?.id ? undefined : formats;
+  const {
+    formats: current,
+    failed: formatsFailed,
+    reconnect,
+  } = usePlantFormats(plant, found?.plant.id, auth, apiUrl, fetch);
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (current) mounted.current = true;
+  }, [current]);
   const shell = useMemo(
     () => ({
       plant,
@@ -579,9 +591,44 @@ function PlantLayout({
   // until the permissions say where it reads, it shows its loading state under its entry's name, or
   // the failed read with Try again.
   const waiting = readsAt === undefined ? viewerFailed : companiesFailed;
+  // Gate the outlet itself: plugins need not know about the host's pending context.
+  // Keep the outlet in the same position if a refresh fails during an edit.
+  const outlet = (
+    <>
+      {(formatsFailed || companiesFailed) && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3">
+          <p>
+            {current
+              ? 'Could not refresh plant formats. Your last verified formats are still in use.'
+              : 'Could not verify the date, time and number formats for this plant.'}
+          </p>
+          <Button
+            type="button"
+            onClick={() => {
+              if (!found) void Promise.allSettled([refetchCompanies()]);
+              reconnect();
+            }}
+          >
+            Retry plant formats
+          </Button>
+        </div>
+      )}
+      {current ? (
+        <PageMounted.Provider value={mounted}>
+          <Outlet />
+        </PageMounted.Provider>
+      ) : !formatsFailed && !companiesFailed ? (
+        <p role="status">Loading plant formats…</p>
+      ) : null}
+    </>
+  );
   const settingsPage =
-    !companyPage || readsAt === 'plant' ? (
-      <Outlet />
+    formatsFailed && !current ? (
+      outlet
+    ) : !current && isSettingsLanding(plant, pathname) ? (
+      <ShellSettingsLanding />
+    ) : !companyPage || readsAt === 'plant' ? (
+      outlet
     ) : readsAt === undefined || companyShell === undefined ? (
       <PageFrame
         title={entryAt(modules, { plant }, pathname)?.label ?? 'Settings'}
@@ -600,9 +647,7 @@ function PlantLayout({
       </PageFrame>
     ) : (
       <ApolloProvider client={companiesClient}>
-        <ShellProvider value={companyShell}>
-          <Outlet />
-        </ShellProvider>
+        <ShellProvider value={companyShell}>{outlet}</ShellProvider>
       </ApolloProvider>
     );
   const page = inSettings ? (
@@ -619,7 +664,7 @@ function PlantLayout({
       <SettingsLandingProvider value={landing}>{settingsPage}</SettingsLandingProvider>
     </ShellSettingsLayout>
   ) : (
-    <Outlet />
+    outlet
   );
   return (
     <ApolloProvider client={clientFor(plant)}>
@@ -654,7 +699,7 @@ function PlantLayout({
                 <PageGroupsProvider value={pageGroups}>
                   <DataLanguageProvider value={found?.company.dataLanguage ?? undefined}>
                     <ReconnectContext.Provider value={reconnect}>
-                      <PlantFormatsPending.Provider value={pending}>
+                      <PlantFormatsPending.Provider value={!current}>
                         <ContributionsProvider value={contributions}>{page}</ContributionsProvider>
                       </PlantFormatsPending.Provider>
                     </ReconnectContext.Provider>

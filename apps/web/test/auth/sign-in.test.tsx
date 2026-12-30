@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellModule } from '../../src/modules.ts';
 import { createShellRouter } from '../../src/shell/index.ts';
 import { expectLogo } from '../product-logo.ts';
+import { companies, modulesFor } from '../settings-fixtures.tsx';
 import {
   alexEmail,
   fakeSession,
@@ -55,7 +56,7 @@ const quality: ShellModule = {
 };
 
 const pong = () =>
-  new Response(JSON.stringify({ data: { ping: 'pong' } }), {
+  new Response(JSON.stringify({ data: { ...companies(), ping: 'pong' } }), {
     headers: { 'content-type': 'application/graphql-response+json' },
   });
 
@@ -85,12 +86,14 @@ function callsOf(
   );
 }
 
+const plantModules = () => modulesFor(companies().coreCompanies[0]?.plants[0]);
+
 /** Renders the web's router at path with the session, and returns the router. */
 function renderAt(
   path: string,
   session: ReturnType<typeof fakeSession>,
   fetch = vi.fn<typeof globalThis.fetch>(async () => pong()),
-  modules = () => new Response(null, { status: 503 }),
+  modules = plantModules,
 ) {
   const router = createShellRouter([quality], {
     companyScoped: false,
@@ -123,7 +126,7 @@ describe('sign-in', () => {
 
   it('ends the session when JWT renewal returns no token on reconnect', async () => {
     const session = fakeSession();
-    const modules = vi.fn(() => new Response(null, { status: 503 }));
+    const modules = vi.fn(plantModules);
     renderAt('/plant-a/quality', session, undefined, modules);
     await screen.findByRole('heading', { name: 'The API answered pong' });
     session.token.mockResolvedValue(undefined);
@@ -135,7 +138,7 @@ describe('sign-in', () => {
 
   it('keeps the session through a network failure during renewal and retries on reconnect', async () => {
     const session = fakeSession();
-    const modules = vi.fn(() => new Response(null, { status: 503 }));
+    const modules = vi.fn(plantModules);
     renderAt('/plant-a/quality', session, undefined, modules);
     await screen.findByRole('heading', { name: 'The API answered pong' });
     session.token.mockRejectedValueOnce(new Error('Connection interrupted'));
@@ -159,7 +162,7 @@ describe('sign-in', () => {
         () => new Response(JSON.stringify({ errorCode }), { status: 403 }),
       );
       if (when === 'reconnect') {
-        await screen.findByRole('heading', { name: 'The API answered pong' });
+        await screen.findByRole('button', { name: 'Retry plant formats' });
         expect(session.signOut).not.toHaveBeenCalled();
         errorCode = 'core.password_change_required';
         window.dispatchEvent(new Event('online'));
@@ -541,11 +544,15 @@ describe('sign-in', () => {
     // After a reset the API refuses every request of the session. The page's requests go out
     // together, so their refusals arrive while the sign-out of the first one is under way.
     const fetch = vi.fn<typeof globalThis.fetch>(async () => passwordChangeRequired());
-    const { router } = renderAt('/plant-a/quality?tab=open', session, fetch);
+    const modules = vi.fn(() =>
+      Response.json({ errorCode: 'core.password_change_required' }, { status: 403 }),
+    );
+    const { router } = renderAt('/plant-a/quality?tab=open', session, fetch, modules);
 
     await screen.findByRole('heading', { level: 1, name: 'Sign in to NorthMES' });
 
-    expect(fetch.mock.calls.length).toBeGreaterThan(1);
+    expect(fetch).toHaveBeenCalled();
+    expect(modules).toHaveBeenCalled();
     expect(session.signOut).toHaveBeenCalledOnce();
     expect(router.state.location.search).toEqual({ redirect: '/plant-a/quality?tab=open' });
   });

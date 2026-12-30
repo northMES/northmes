@@ -395,7 +395,7 @@ describe('ReleaseOrdersScreen', () => {
     });
     renderShellAt(planningLinks.release({ plant: 'plant-a' }).href, shellModules, {
       fetch: async (url, init) => {
-        if (JSON.parse(String(init?.body)).operationName !== 'PlanningBoard')
+        if (!init?.body || JSON.parse(String(init.body)).operationName !== 'PlanningBoard')
           return api.fetch(url, init);
         return new Response(
           JSON.stringify({
@@ -602,6 +602,7 @@ describe('ReleaseOrdersScreen', () => {
         shellModules,
         {
           fetch: async (url, init) => {
+            if (!init?.body) return api.fetch(url, init);
             const { operationName, variables } = JSON.parse(String(init?.body));
             if (operationName === 'PendingStockOrder') await lookup.promise;
             if (operationName === 'PlanningBoard' && !variables.search) {

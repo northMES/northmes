@@ -9,12 +9,15 @@ import {
   useRouterState,
 } from '@tanstack/react-router';
 import { CircleAlert, RotateCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { createContext, type RefObject, useContext, useEffect, useState } from 'react';
 import type { ShellModule } from '../modules.ts';
 import { PageFrame } from '../ui/components/page-frame/index.ts';
 import { StatePanel, type StateRow } from '../ui/components/state-panel/index.ts';
 import { Button, buttonVariants } from '../ui/primitives/button.tsx';
 import { entryAt, wayOutOf } from './shell-pages.ts';
+
+/** The router can resolve the first URL before the plant's first page mounts. */
+export const PageMounted = createContext<RefObject<boolean> | undefined>(undefined);
 
 /** The first word of a route title in lower case, as ui-222 words a load failure: Could not load articles. */
 function inSentence(title: string): string {
@@ -49,13 +52,14 @@ export function ShellRouteError({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   // The docs name no source for the correlation id of a render error, so the browser makes one.
   const [renderId] = useState(() => crypto.randomUUID());
+  const mounted = useContext(PageMounted);
   // The panel replaces a page that threw, also on the same path after a click, where the focused
   // control went with the page: its h1 takes focus one frame after it renders (D2 ST6). The first
   // load moves no focus, so the first Tab reaches the skip link.
   useEffect(() => {
-    if (router.state.resolvedLocation === undefined) return;
+    if (router.state.resolvedLocation === undefined || mounted?.current === false) return;
     focusNextHeading();
-  }, [router]);
+  }, [router, mounted]);
   const routeTitle = entryAt(modules, place, pathname)?.label ?? 'This page';
   const wayOut = wayOutOf(modules, place, pathname);
   const failure = classifyError(error);

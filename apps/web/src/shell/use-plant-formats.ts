@@ -9,31 +9,59 @@ import { localPlantSlug } from '../ui/lib/plant-address.ts';
 const passwordRequired = z.object({ errorCode: z.literal('core.password_change_required') });
 
 const plantFormats = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   slug: z.string(),
   timeZone: z.string().nullable(),
   presentation: z.object({ dateFormat, hourCycle, numberFormat }),
 });
 
+type Formats = z.infer<typeof plantFormats>;
+interface Visit {
+  address: string;
+  verified?: Formats;
+  candidate?: Formats;
+  failed: boolean;
+}
+
 export function usePlantFormats(
   plant: string,
+  plantId: string | undefined,
   auth: Required<NorthmesClientAuth>,
   apiUrl: string,
   fetch: typeof globalThis.fetch,
 ) {
-  const [visit, setVisit] = useState<{ address: string; formats?: z.infer<typeof plantFormats> }>();
+  const [visit, setVisit] = useState<Visit>({ address: plant, failed: false });
   const [revision, reconnect] = useReducer((n: number) => n + 1, 0);
-  if (visit && visit.address !== plant) setVisit(undefined);
+  const [directoryTimedOut, setDirectoryTimedOut] = useState(false);
+  useEffect(() => {
+    setDirectoryTimedOut(false);
+    if (plantId !== undefined) return;
+    const timeout = setTimeout(() => setDirectoryTimedOut(true), 10000);
+    return () => clearTimeout(timeout);
+  }, [plantId, plant, revision]);
+  // The directory and modules load in parallel. Only the directory binds the local slug
+  // in the modules response to the company in the URL.
+  if (visit.address !== plant) {
+    setVisit({ address: plant, failed: false });
+  } else if (plantId && visit.candidate) {
+    if (visit.candidate.id === plantId) {
+      setVisit({ address: plant, verified: visit.candidate, failed: false });
+    } else {
+      setVisit({ address: plant, verified: visit.verified, failed: true });
+    }
+  }
 
   useEffect(() => {
     let active: AbortController | undefined;
-    function fallback(signal: AbortSignal) {
+    function fail(signal: AbortSignal) {
       if (signal.aborted) return;
-      // Only a first read needs defaults. A failed refresh keeps the last successful read.
-      setVisit((previous) => previous ?? { address: plant });
+      setVisit((previous) =>
+        previous.address === plant
+          ? { address: plant, verified: previous.verified, failed: true }
+          : previous,
+      );
     }
     async function read(signal: AbortSignal) {
-      // Transport failures use the same fallback as an interrupted modules request.
       const jwt = await auth.token();
       if (signal.aborted) return;
       if (!jwt) return auth.onUnauthenticated();
@@ -48,25 +76,33 @@ export function usePlantFormats(
       if (response.status === 403) {
         const refusal = passwordRequired.safeParse(await response.json());
         if (!signal.aborted && refusal.success) return auth.onPasswordChangeRequired();
-        return fallback(signal);
+        return fail(signal);
       }
-      if (!response.ok) return fallback(signal);
+      if (!response.ok) return fail(signal);
       const result = z.object({ plant: plantFormats }).parse(await response.json());
-      if (result.plant.slug !== localPlantSlug(plant)) return fallback(signal);
-      if (!signal.aborted) setVisit({ address: plant, formats: result.plant });
+      if (result.plant.slug !== localPlantSlug(plant)) return fail(signal);
+      if (!signal.aborted)
+        setVisit((previous) =>
+          previous.address === plant ? { ...previous, candidate: result.plant } : previous,
+        );
     }
     function refresh() {
       active?.abort();
+      setVisit((previous) =>
+        previous.failed || previous.candidate
+          ? { address: plant, verified: previous.verified, failed: false }
+          : previous,
+      );
       const request = new AbortController();
       active = request;
       const { signal } = request;
       const timeout = setTimeout(() => {
-        fallback(signal);
+        fail(signal);
         request.abort();
       }, 10000);
       signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
       void read(signal)
-        .catch(() => fallback(signal))
+        .catch(() => fail(signal))
         .finally(() => clearTimeout(timeout));
     }
     refresh();
@@ -76,5 +112,8 @@ export function usePlantFormats(
       window.removeEventListener('online', refresh);
     };
   }, [plant, auth, apiUrl, fetch, revision]);
-  return { formats: visit?.formats, pending: visit === undefined, reconnect };
+  const formats = visit.verified?.id === plantId ? visit.verified : undefined;
+  const failed =
+    visit.failed || (plantId !== undefined && visit.verified !== undefined && !formats);
+  return { formats, failed: failed || (plantId === undefined && directoryTimedOut), reconnect };
 }

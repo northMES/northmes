@@ -48,7 +48,7 @@ it('sends 2,000 machines and 2,000 articles with the page query and cursor under
     timeout: 15000,
   });
   const body = api.fetch.mock.calls
-    .map(([, init]) => String(init?.body))
+    .flatMap(([, init]) => (init?.body ? [String(init.body)] : []))
     .find((text) => JSON.parse(text).operationName === 'PlantJobPage');
   if (!body) throw new Error('Missing job page');
   expect(new TextEncoder().encode(body).length).toBeLessThan(100_000);

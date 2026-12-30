@@ -318,7 +318,7 @@ describe('the shell', () => {
 
   it("E05-S06 the shell gives a page the plant's first sidebar entry the user may open, the way out of a page without access", async () => {
     // The permissions never arrive, so the entry that needs one stays out.
-    const fetch = vi.fn<typeof globalThis.fetch>(() => new Promise(() => {}));
+    const { fetch } = fakeApi({ CoreCompanies: companies });
     renderShellAt('/plant-a/audit', [audit, planning, quality], { fetch });
 
     expect(
@@ -396,7 +396,7 @@ describe('the shell', () => {
       'Production orders',
       expect.stringMatching(/, account$/),
       'Collapse sidebar',
-      'plant-a',
+      'Plant A',
       'Planning',
       'New order',
       'Help',
@@ -414,18 +414,18 @@ describe('the shell', () => {
       within(breadcrumb)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['plant-a', 'Planning', 'Production orders', 'Order 1001']);
+    ).toEqual(['Plant A', 'Planning', 'Production orders', 'Order 1001']);
     expect(
       within(breadcrumb)
         .getAllByRole('link')
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      ['plant-a', '/plant-a/quality'],
+      ['Plant A', '/plant-a/quality'],
       ['Planning', '/plant-a/planning/board'],
       ['Production orders', '/plant-a/planning/orders'],
     ]);
     expect(within(breadcrumb).getByText('Order 1001').getAttribute('aria-current')).toBe('page');
-    expect(document.title).toBe('Order 1001 · plant-a · NorthMES');
+    expect(document.title).toBe('Order 1001 · Plant A · NorthMES');
   });
 
   it('E04-S02 only the current page carries aria-current in the breadcrumb, also when a crumb links to a page above it', async () => {
@@ -459,7 +459,7 @@ describe('the shell', () => {
         within(breadcrumb)
           .getAllByRole('listitem')
           .map((item) => item.textContent),
-      ).toEqual(['plant-a', 'Order 1001']),
+      ).toEqual(['Plant A', 'Order 1001']),
     );
     expect(within(breadcrumb).getByText('Order 1001').getAttribute('aria-current')).toBe('page');
   });
@@ -733,6 +733,42 @@ describe('the shell', () => {
     expect(screen.getByLabelText('Draft')).toBe(draft);
   });
 
+  it.each(['modules', 'directory'])(
+    'E06-S13 a stalled %s read offers retry without opening the editor',
+    async (stalled) => {
+      const api = fakeApi({ CoreCompanies: companies, Ping: () => ({ ping: 'pong' }) });
+      const pending = Promise.withResolvers<Response>();
+      let blocked = true;
+      vi.useFakeTimers();
+      try {
+        renderShellAt('/plant-a/quality', [quality], {
+          fetch: async (url, init) => {
+            if (
+              blocked &&
+              (stalled === 'modules' ? !init?.body : String(init?.body).includes('CoreCompanies'))
+            ) {
+              return pending.promise;
+            }
+            return api.fetch(url, init);
+          },
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(15000);
+        });
+        expect(screen.getByRole('alert')).toBeDefined();
+        expect(screen.queryByLabelText('Factor')).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+      blocked = false;
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Retry plant formats' }));
+      await screen.findByLabelText('Factor');
+    },
+  );
+
   it('E06-S13 keeps formats separate for identical plant slugs and refreshes in place', async () => {
     const calls: string[] = [];
     const pending = Promise.withResolvers<Response>();
@@ -791,7 +827,7 @@ describe('the shell', () => {
         ? new Response(
             JSON.stringify({
               plant: {
-                id: 'plant-b-id',
+                id: '019a0000-0000-7000-8000-00000000a1b0',
                 slug: 'plant-b',
                 timeZone: 'Europe/Stockholm',
                 presentation: {
@@ -802,7 +838,7 @@ describe('the shell', () => {
               },
             }),
           )
-        : new Response(JSON.stringify({ data: { ping: 'pong' } }), {
+        : new Response(JSON.stringify({ data: { ...companies(), ping: 'pong' } }), {
             headers: { 'content-type': 'application/graphql-response+json' },
           }),
     );
