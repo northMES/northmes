@@ -75,6 +75,21 @@ const versionConflict = {
 };
 
 describe('edit article', () => {
+  it('#89 keeps an unlisted translation language separate from the stored name language', async () => {
+    const translated = {
+      ...axle,
+      translations: [
+        { __typename: 'Translation', field: 'name', locale: 'fr-CA', text: 'Axe 20 mm' },
+      ],
+    } as const;
+    renderCoreAt(editHref(axle.id), [articleQuery(translated)], { dataLanguage: 'en' });
+    await screen.findByDisplayValue('Axle 20 mm');
+    expect(field('Name').lang).toBe('en');
+    expect(field('Translation 1').lang).toBe('fr-CA');
+    const locale = screen.getByRole('combobox', { name: 'Language of translation 1' });
+    expect((locale as HTMLSelectElement).value).toBe('fr-CA');
+  });
+
   it("E06-S06 Edit opens the form filled in, and Save sends expectedVersion, opens the article's page with the change and announces it", async () => {
     const user = userEvent.setup();
     const router = renderCoreAt(coreLinks.articles.article({ plant, articleId: axle.id }).href, [

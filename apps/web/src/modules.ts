@@ -147,8 +147,13 @@ export const shellModules: readonly ShellModule[] = [
         area: 'settings',
       },
     ],
-    // General and Plants come first once they are built (#419).
     settingsLinks: [
+      {
+        label: 'General',
+        icon: 'Building2',
+        link: coreLinks.settings.general,
+        permission: 'core.settings:manage',
+      },
       {
         label: 'Users',
         icon: 'Users',

@@ -76,6 +76,11 @@ export function ArticleFormTranslations({ form }: { readonly form: ZodForm<Artic
                     aria-describedby={localeError === undefined ? undefined : `${localeId}-error`}
                   >
                     <NativeSelectOption value="">Choose a language</NativeSelectOption>
+                    {row.locale && !dataLanguages.some(({ value }) => value === row.locale) && (
+                      <NativeSelectOption value={row.locale}>
+                        {languageName(row.locale)} ({row.locale})
+                      </NativeSelectOption>
+                    )}
                     {dataLanguages.map((language) => (
                       <NativeSelectOption key={language.value} value={language.value}>
                         {language.label}

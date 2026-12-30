@@ -37,6 +37,7 @@ import { g1WarehousesSource } from '../../../src/modules/core/warehouses-data-g1
 import { WarehousesSourceProvider } from '../../../src/modules/core/warehouses-source-context.ts';
 import { shellModules } from '../../../src/modules.ts';
 import { isCompanySettingsPage } from '../../../src/shell/shell-pages.ts';
+import { DataLanguageProvider } from '../../../src/ui/lib/data-language.ts';
 import { companyId } from './access-fixtures.ts';
 
 /** The plant of every test, as the $plant segment names it. */
@@ -83,6 +84,7 @@ export function renderCoreAt(
   mocks: readonly MockLink.MockedResponse[],
   {
     contributions = [],
+    dataLanguage,
     hold,
     plantSettingsSource = g1PlantSettingsSource,
     customersSource = g1CustomersSource,
@@ -91,6 +93,7 @@ export function renderCoreAt(
     readsAtPlant = false,
   }: {
     readonly contributions?: readonly SlotContribution[];
+    readonly dataLanguage?: string;
     readonly hold?: ApolloLink;
     readonly plantSettingsSource?: PlantSettingsSource;
     readonly customersSource?: CustomersSource;
@@ -113,7 +116,9 @@ export function renderCoreAt(
           <CustomersSourceProvider value={customersSource}>
             <WarehousesSourceProvider value={warehousesSource}>
               <RoutingsSourceProvider value={routingsSource}>
-                <RouterProvider router={router} />
+                <DataLanguageProvider value={dataLanguage}>
+                  <RouterProvider router={router} />
+                </DataLanguageProvider>
               </RoutingsSourceProvider>
             </WarehousesSourceProvider>
           </CustomersSourceProvider>

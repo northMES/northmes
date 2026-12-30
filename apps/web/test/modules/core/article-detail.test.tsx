@@ -87,10 +87,11 @@ describe('article page', () => {
         { __typename: 'Translation', field: 'name', locale: 'de', text: 'Flansch DN50 Edelstahl' },
       ],
     } as const;
-    renderCoreAt(articleHref(flange.id), [articleQuery(flange)]);
+    renderCoreAt(articleHref(flange.id), [articleQuery(flange)], { dataLanguage: 'sv' });
 
     await screen.findByRole('heading', { level: 1, name: 'Article AX-20410' });
     const identity = screen.getByRole('region', { name: 'Identity' });
+    expect(within(identity).getByText('Fläns DN50 rostfri').getAttribute('lang')).toBe('sv');
     expect(definitions(identity)).toEqual([
       ['Article number', 'AX-20410'],
       ['Name', 'Fläns DN50 rostfriEnglish: Flange DN50 stainlessGerman: Flansch DN50 Edelstahl'],

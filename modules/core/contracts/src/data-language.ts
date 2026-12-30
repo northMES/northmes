@@ -21,6 +21,11 @@ export const saveDataLanguage = defineCommandContract({
       'BCP 47 tag. Omit or send null to clear.',
     ),
     version: z.int32().nonnegative().describe('Current settings version, initially zero.'),
-    reason: z.string().trim().min(1).max(500).describe('Why the data language changed.'),
+    reason: z
+      .string()
+      .trim()
+      .min(1, 'Enter a reason.')
+      .max(500, 'Use at most 500 characters.')
+      .describe('Why the data language changed.'),
   }),
 });
