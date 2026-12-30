@@ -24,6 +24,12 @@ test('a narrow release table keeps the middle of a wrapped order number clickabl
   await expect(link).toBeVisible();
   await checkA11y('Narrow release table');
   await link.scrollIntoViewIfNeeded();
+  const lines = await link.evaluate((element) => {
+    const text = document.createRange();
+    text.selectNodeContents(element);
+    return new Set(Array.from(text.getClientRects(), (rect) => rect.top)).size;
+  });
+  expect(lines).toBeGreaterThan(1);
   const box = await link.boundingBox();
   if (!box) throw new Error('Missing order number');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
