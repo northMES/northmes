@@ -12,6 +12,7 @@ import {
 import {
   createRoute,
   createRouter,
+  defaultParseSearch,
   type HistoryState,
   Outlet,
   type RouterHistory,
@@ -220,6 +221,16 @@ export function createShellRouter(
   const router = createRouter({
     routeTree,
     history,
+    parseSearch(raw) {
+      const search = defaultParseSearch(raw);
+      // Shared links carry unquoted search text. Restore an order number if JSON
+      // parsing rounded it or expanded exponent notation before route validation.
+      if ('q' in search && typeof search.q === 'number') {
+        const q = new URLSearchParams(raw).get('q');
+        if (q !== null && q !== String(search.q)) return { ...search, q };
+      }
+      return search;
+    },
     // Both render in the nearest layout, the plant's, settings included (shell-306, NF1, NF3).
     defaultNotFoundComponent: () => <ShellNotFound modules={ordered} />,
     defaultErrorComponent: (props) => <ShellRouteError {...props} modules={ordered} />,
