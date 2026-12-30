@@ -10,6 +10,7 @@ import { CoreOperationTools } from '../../../src/modules/core/operation-tools.gr
 import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipment.graphql.ts';
 import { CoreRoutingOperations } from '../../../src/modules/core/routing-operations.graphql.ts';
 import { CoreRoutings } from '../../../src/modules/core/routings.graphql.ts';
+import { CoreRemoveOperationTool } from '../../../src/modules/core/screens/routing/remove-operation-tool.graphql.ts';
 import { CoreUpdateOperationTool } from '../../../src/modules/core/screens/routing/update-operation-tool.graphql.ts';
 import { CoreTools } from '../../../src/modules/core/tools.graphql.ts';
 // Load the lazy module before the first assertion's timeout starts on a cold build.
@@ -92,13 +93,18 @@ describe('#68 persisted plant routings', () => {
     ['core.tool:read', 'core.article:read', 'core.routing:read'],
     ['core.routing:manage'],
   );
-  const noMachines = { request: equipment, result: { data: { coreRoutingEquipment: { edges: [], pageInfo } } } };
+  const noMachines = {
+    request: equipment,
+    result: { data: { coreRoutingEquipment: { edges: [], pageInfo } } },
+  };
   const assigned = {
     request: tools.request,
     result: { data: { coreOperationTools: { edges: [{ node: die }], pageInfo } } },
   };
   it('E06-S06 announces the same invalid override on each submission and keeps the error visible', async () => {
-    renderCoreAt(board, [register, operations, noMachines, assigned, manager], { routingsSource: null });
+    renderCoreAt(board, [register, operations, noMachines, assigned, manager], {
+      routingsSource: null,
+    });
     await userEvent.click(await screen.findByRole('button', { name: 'Edit T8' }));
     const dialog = within(await screen.findByRole('dialog'));
     const count = dialog.getByLabelText('Pieces per cycle');
@@ -112,6 +118,37 @@ describe('#68 persisted plant routings', () => {
     await waitFor(() => expect(spoken()).toBe(''));
     await waitFor(() => expect(spoken()).toBe(error.textContent));
     expect(dialog.queryByRole('alert')).toBeNull();
+  });
+  it('E06-S06 returns focus to Add tool when removal replaces the last assignment', async () => {
+    renderCoreAt(
+      board,
+      [
+        register,
+        operations,
+        noMachines,
+        assigned,
+        manager,
+        {
+          request: {
+            query: CoreRemoveOperationTool,
+            variables: { input: { id: 'link', expectedVersion: 2 } },
+          },
+          result: { data: { coreRemoveOperationTool: { id: 'link', version: 3 } } },
+        },
+        register,
+        operations,
+        noMachines,
+        tools,
+      ],
+      { routingsSource: null },
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove T8' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove assignment' }));
+    await screen.findByText('No tools assigned at this plant.');
+    await waitFor(() => expect(spoken()).toBe('Tool assignment removed.'));
+    expect(
+      document.activeElement === screen.getByRole('button', { name: 'Add tool to operation 10' }),
+    ).toBe(true);
   });
   it('E06-S06 lists both assignment pages and offers only unassigned tools across picker pages', async () => {
     const first = { ...die, id: 'first', toolId: 'earlier', code: 'T1' };
@@ -271,9 +308,18 @@ describe('#68 persisted plant routings', () => {
     },
   );
   it('E06-S06 retries a failed viewer lookup without losing the routing', async () => {
-    renderCoreAt(board, [register, operations, noMachines, assigned,
-      { request: manager.request, error: new Error('offline') }, manager,
-    ], { routingsSource: null });
+    renderCoreAt(
+      board,
+      [
+        register,
+        operations,
+        noMachines,
+        assigned,
+        { request: manager.request, error: new Error('offline') },
+        manager,
+      ],
+      { routingsSource: null },
+    );
     await screen.findByText('Could not load permissions.');
     expect(screen.getByText('Operation 10 Saw')).toBeTruthy();
     expect(screen.queryByText(/You need permission to read tools/)).toBeNull();
@@ -526,9 +572,13 @@ describe('#68 persisted plant routings', () => {
           },
           result: operations.result,
         },
-        {
-          ...tools,
-        },
+        tools,
+        viewerQuery([
+          'core.routing:read',
+          'core.article:read',
+          'core.tool:read',
+          'core.equipment:read',
+        ]),
         {
           request: equipment,
           result: {
@@ -587,6 +637,7 @@ describe('#68 persisted plant routings', () => {
       [
         register,
         operations,
+        viewerQuery(['core.routing:read', 'core.article:read']),
         {
           request: tools.request,
           result: { errors: [{ message: 'Forbidden', extensions: { code: 'FORBIDDEN' } }] },

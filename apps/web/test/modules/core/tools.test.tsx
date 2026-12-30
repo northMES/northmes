@@ -12,7 +12,14 @@ import { CoreCreateTool } from '../../../src/modules/core/screens/new-tool/creat
 import { CoreTool } from '../../../src/modules/core/tool.graphql.ts';
 import { CoreTools } from '../../../src/modules/core/tools.graphql.ts';
 import { companiesQuery, viewerQuery } from './access-fixtures.ts';
-import { answeredAfter, holdRequests, lastChanged, plant, renderCoreAt, spoken } from './core-app.tsx';
+import {
+  answeredAfter,
+  holdRequests,
+  lastChanged,
+  plant,
+  renderCoreAt,
+  spoken,
+} from './core-app.tsx';
 
 afterEach(cleanup);
 

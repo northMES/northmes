@@ -4,9 +4,10 @@ import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation } from '@apollo/client/react';
 import { DEFAULT_PRESENTATION, formatNumber, parseDecimal } from '@northmes/contracts/format';
 import { updateOperationTool } from '@northmes/core-contracts';
-import { useState } from 'react';
+import { type RefObject, useEffect, useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -25,7 +26,10 @@ import { CoreAddOperationTool } from './add-operation-tool.graphql.ts';
 import { CoreRemoveOperationTool } from './remove-operation-tool.graphql.ts';
 import { CoreUpdateOperationTool } from './update-operation-tool.graphql.ts';
 
-type Props = { refresh: () => Promise<void> } & (
+type Props = {
+  refresh: (message: string) => Promise<void>;
+  addButton?: RefObject<HTMLButtonElement | null>;
+} & (
   | { action: 'Add'; operation: MeasuredOperation; links: readonly ToolAssignment[] }
   | { action: 'Edit' | 'Remove'; link: ToolAssignment }
 );
@@ -47,15 +51,20 @@ function ToolPicker({
     { includeArchived: false },
     'cache-and-network',
   );
-  if (error || pageError)
-    return <p role="alert">Could not load tools. Close and reopen to try again.</p>;
-  if (loading || !data || data.coreTools.pageInfo.hasNextPage)
-    return <p role="status">Loading tools…</p>;
   const taken = new Set(links.map((link) => link.toolId));
-  const options = data.coreTools.edges
+  const options = data?.coreTools.edges
     .filter(({ node }) => !taken.has(node.id) && node.archivedAt === null)
     .map(({ node }) => ({ value: node.id, label: `${node.code}, ${node.name}` }));
-  if (!options.length) return <p>No more active tools are available at this plant.</p>;
+  const message =
+    error || pageError
+      ? 'Could not load tools. Close and reopen to try again.'
+      : loading || !data || data.coreTools.pageInfo.hasNextPage
+        ? 'Loading tools…'
+        : !options?.length
+          ? 'No more active tools are available at this plant.'
+          : undefined;
+  useEffect(() => announce(message ?? 'Tools loaded.'), [message]);
+  if (message || !options) return <p>{message}</p>;
   return (
     <SelectField
       label="Tool"
@@ -88,6 +97,10 @@ export function OperationToolDialog(props: Props) {
     setFailure('');
     setOpen(next);
   }
+  function report(message: string) {
+    setFailure(message);
+    announce(message);
+  }
   async function submit(form: FormData) {
     if (saving) return;
     const text = String(form.get('pieces') ?? '').trim();
@@ -96,17 +109,19 @@ export function OperationToolDialog(props: Props) {
       piecesPerCycle = text ? parseDecimal(text, DEFAULT_PRESENTATION) : undefined;
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
-      setFailure(error.message);
+      report(error.message);
       return;
     }
     if (!updateOperationTool.fields.safeParse({ piecesPerCycle }).success) {
-      setFailure(
+      report(
         'Enter a positive count with up to six decimal places, for example 7,25, or leave it blank.',
       );
       return;
     }
     setSaving(true);
     setFailure('');
+    const removing = props.action === 'Remove';
+    announce(removing ? 'Removing tool assignment…' : 'Saving tool assignment…');
     try {
       if (props.action === 'Add') {
         await add({
@@ -125,9 +140,9 @@ export function OperationToolDialog(props: Props) {
         else await edit({ variables: { input: { ...input, piecesPerCycle } } });
       }
       setOpen(false);
-      await props.refresh();
+      await props.refresh(removing ? 'Tool assignment removed.' : 'Tool assignment saved.');
     } catch (error) {
-      setFailure(
+      report(
         CombinedGraphQLErrors.is(error)
           ? `${error.message} Close and reload the routing to see the latest assignments.`
           : 'Could not confirm the change. Reload the routing to check the assignment.',
@@ -139,11 +154,12 @@ export function OperationToolDialog(props: Props) {
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogTrigger
+        ref={props.action === 'Add' ? props.addButton : undefined}
         render={<Button variant="outline" aria-label={label} aria-disabled={saving} />}
       >
         {props.action === 'Add' ? 'Add tool' : props.action}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent finalFocus={props.action === 'Remove' && saving ? props.addButton : undefined}>
         <DialogHeader>
           <DialogTitle>{label}</DialogTitle>
           <DialogDescription>
@@ -176,11 +192,7 @@ export function OperationToolDialog(props: Props) {
                 }
               />
             )}
-            {failure && (
-              <p role="alert" className="text-sm text-destructive">
-                {failure}
-              </p>
-            )}
+            {failure && <p className="text-sm text-destructive">{failure}</p>}
             <DialogFooter>
               <Button
                 type="button"

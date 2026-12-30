@@ -3,6 +3,42 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
 
+test('E06-S06 keeps the routing visible while permissions load and retries a failed lookup', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  const routing = coreLinks.routings.routing({ plant, articleNumber: 'BR-140' }).href;
+  await signIn(routing);
+  const main = page.getByRole('main');
+  const add = main.getByRole('button', { name: 'Add tool to operation 10' });
+  await expect(add).toBeVisible();
+  const viewer = Promise.withResolvers<void>();
+  let fail = true;
+  await page.route('**/graphql', async (route) => {
+    if (fail && route.request().postDataJSON().operationName === 'CoreViewer') {
+      await viewer.promise;
+      return route.fulfill({ json: { errors: [{ message: 'Unavailable' }] } });
+    }
+    return route.fallback();
+  });
+  await page.reload();
+  try {
+    await expect(main.getByText('Loading permissions…')).toBeVisible();
+    await expect(add).toHaveCount(0);
+    await checkA11y('Routing permissions loading');
+  } finally {
+    viewer.resolve();
+  }
+  await expect(main.getByText('Could not load permissions.')).toBeVisible();
+  await expect(main.getByText(/You need permission to read tools/)).toHaveCount(0);
+  await checkA11y('Routing permissions failed');
+  fail = false;
+  await main.getByRole('button', { name: 'Try again' }).click();
+  await expect(add).toBeVisible();
+  await checkA11y('Routing permissions restored');
+});
+
 test('E06-S06 manage a tool on a live operation and follow its usage', async ({
   page,
   signIn,
@@ -42,7 +78,9 @@ test('E06-S06 manage a tool on a live operation and follow its usage', async ({
   await expect(live).toHaveText('Could not load operations.');
   await checkA11y('Tool usage lookup failed');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('main').getByText('No operations use this tool at this plant.')).toBeVisible();
+  await expect(
+    page.getByRole('main').getByText('No operations use this tool at this plant.'),
+  ).toBeVisible();
   await expect(live).toHaveText('No operations use this tool at this plant.');
   await checkA11y('Tool without assignments');
   const routing = coreLinks.routings.routing({ plant, articleNumber: 'BR-140' }).href;

@@ -4,6 +4,7 @@ import { DEFAULT_PRESENTATION, formatNumber } from '@northmes/contracts/format';
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
+import { useRef } from 'react';
 import type { ToolAssignment } from '../../operation-tools.graphql.ts';
 import type { MeasuredOperation } from '../../routings-data.ts';
 import { OperationToolDialog } from './operation-tool-dialog.tsx';
@@ -17,9 +18,10 @@ export function OperationTools({
   operation: MeasuredOperation;
   links: readonly ToolAssignment[];
   manage: boolean;
-  refresh: () => Promise<void>;
+  refresh: (message: string) => Promise<void>;
 }) {
   const { plant } = useShell();
+  const addButton = useRef<HTMLButtonElement>(null);
   return (
     <div className="grid gap-2 text-sm">
       <h3 className="font-semibold">Allowed tools</h3>
@@ -30,7 +32,7 @@ export function OperationTools({
           {links.map((link) => (
             <li key={link.id} className="flex flex-wrap items-center gap-3 py-1">
               <Link
-                className="text-link underline"
+                className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
                 to={coreLinks.tools.tool({ plant, toolId: link.toolId }).href}
               >
                 {link.code} {link.name}
@@ -46,7 +48,12 @@ export function OperationTools({
                   {!link.archived && (
                     <OperationToolDialog action="Edit" link={link} refresh={refresh} />
                   )}
-                  <OperationToolDialog action="Remove" link={link} refresh={refresh} />
+                  <OperationToolDialog
+                    action="Remove"
+                    link={link}
+                    refresh={refresh}
+                    addButton={addButton}
+                  />
                 </>
               )}
             </li>
@@ -55,7 +62,13 @@ export function OperationTools({
       )}
       {manage && (
         <div>
-          <OperationToolDialog action="Add" operation={operation} links={links} refresh={refresh} />
+          <OperationToolDialog
+            action="Add"
+            operation={operation}
+            links={links}
+            refresh={refresh}
+            addButton={addButton}
+          />
         </div>
       )}
     </div>

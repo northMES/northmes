@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { useEffect, useRef } from 'react';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
+import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Table,
   TableBody,
@@ -58,6 +61,30 @@ export function RoutingDetails({
   refresh,
 }: NonNullable<PlantRoutings['detail']> & { refresh: () => Promise<void> }) {
   const viewer = useViewer();
+  const pending = useRef<string | undefined>(undefined);
+  // The retry promise settles on failure too. Only a new assignment list confirms the refresh.
+  useEffect(() => {
+    if (pending.current && tools !== 'forbidden') announce(pending.current);
+    pending.current = undefined;
+  }, [tools]);
+  function refreshTools(message: string) {
+    pending.current = message;
+    return refresh();
+  }
+  const canReadTools =
+    viewer.can('core.tool:read') &&
+    viewer.can('core.article:read') &&
+    viewer.can('core.routing:read');
+  const permissionStatus =
+    viewer.error !== undefined
+      ? 'Could not load permissions.'
+      : !viewer.loaded
+        ? 'Loading permissions…'
+        : undefined;
+  const denied = tools === 'forbidden' || (viewer.loaded && !canReadTools);
+  useEffect(() => {
+    if (operations.length && permissionStatus) announce(permissionStatus);
+  }, [permissionStatus, operations.length]);
   const canAssign =
     viewer.can('core.routing:assignEquipment') &&
     viewer.can('core.routing:read') &&
@@ -70,7 +97,13 @@ export function RoutingDetails({
   return (
     <>
       {!grouped && <p>You need permission to read machines at this plant.</p>}
-      {!byOperation && <p>You need permission to read tools at this plant.</p>}
+      {denied && <p>You need permission to read tools at this plant.</p>}
+      {permissionStatus && <p>{permissionStatus}</p>}
+      {viewer.error !== undefined && (
+        <Button variant="outline" onClick={() => void viewer.retry().catch(() => undefined)}>
+          Try again
+        </Button>
+      )}
       {operations.map((operation) => {
         const rates = values(operation);
         const allowed = grouped?.get(operation.id);
@@ -151,17 +184,14 @@ export function RoutingDetails({
                 refresh={refresh}
               />
             )}
-            {byOperation &&
-              viewer.can('core.tool:read') &&
-              viewer.can('core.article:read') &&
-              viewer.can('core.routing:read') && (
-                <OperationTools
-                  operation={operation}
-                  links={byOperation.get(operation.id) ?? []}
-                  manage={viewer.canAtCompany('core.routing:manage')}
-                  refresh={refresh}
-                />
-              )}
+            {byOperation && canReadTools && (
+              <OperationTools
+                operation={operation}
+                links={byOperation.get(operation.id) ?? []}
+                manage={viewer.canAtCompany('core.routing:manage')}
+                refresh={refreshTools}
+              />
+            )}
           </PageSection>
         );
       })}

@@ -3,7 +3,9 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
+import { useEffect } from 'react';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { useEveryPage } from '../../master-data/use-every-page.ts';
 import { CoreOperationTools } from '../../operation-tools.graphql.ts';
@@ -17,25 +19,41 @@ export function ToolUsages({ toolId }: { toolId: string }) {
     'cache-and-network',
   );
   const page = data?.coreOperationTools;
+  const message =
+    error || pageError
+      ? 'Could not load operations.'
+      : loading || !page || page.pageInfo.hasNextPage
+        ? 'Loading operations…'
+        : !page.edges.length
+          ? 'No operations use this tool at this plant.'
+          : undefined;
+  const count = page?.edges.length;
+  const feedback =
+    message ??
+    (count === 1
+      ? '1 operation uses this tool at this plant.'
+      : `${count} operations use this tool at this plant.`);
+  useEffect(() => announce(feedback), [feedback]);
   return (
     <PageSection title="Operations at this plant">
       {error || pageError ? (
         <div>
-          Could not load operations.{' '}
-          <Button variant="outline" onClick={() => void (pageError ? retryPage() : refetch())}>
+          {message}{' '}
+          <Button
+            variant="outline"
+            onClick={() => void (pageError ? retryPage() : refetch().catch(() => undefined))}
+          >
             Try again
           </Button>
         </div>
-      ) : loading || !page || page.pageInfo.hasNextPage ? (
-        <p role="status">Loading operations…</p>
-      ) : !page.edges.length ? (
-        <p>No operations use this tool at this plant.</p>
+      ) : message || !page ? (
+        <p>{message}</p>
       ) : (
         <ul>
           {page.edges.map(({ node }) => (
             <li key={node.id}>
               <Link
-                className="text-link underline"
+                className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
                 to={coreLinks.routings.routing({ plant, articleNumber: node.articleNumber }).href}
               >
                 {node.articleNumber}, operation {node.operationNumber}
