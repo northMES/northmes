@@ -76,6 +76,48 @@ it('observes the first autosave reservation even when the next edit fails before
   expect(session.takeTransfers()).toEqual([]);
 });
 
+it('keeps the acknowledged holder and the queued start when the next write fails', async () => {
+  const saved = { ...restored, version: 4, changes: [taken] };
+  const first = Promise.withResolvers<typeof saved>();
+  const replace = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockRejectedValueOnce(new Error('Offline'));
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [mine] }),
+    replace,
+    commit: async () => restored,
+  });
+  await session.load();
+  const move = (hour: number) =>
+    moveInDraft(
+      plan,
+      session.view(plan),
+      { jobOrderId: row.jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, hour) },
+      { cascade: false },
+    ).draft;
+  const pending = session.set(move(9), plan);
+  await session.set(move(11), plan);
+  first.resolve(saved);
+  await pending;
+  expect(session.get()).toMatchObject({
+    phase: 'failed',
+    retryWrite: true,
+    canUndo: true,
+    draft: {
+      changes: [
+        {
+          holderId: 'other',
+          heldByOther: true,
+          holderIsMe: false,
+          to: { setupStartMs: Date.UTC(2026, 10, 4, 11) },
+        },
+      ],
+    },
+  });
+  expect(session.takeTransfers()).toEqual(['1003.10']);
+});
+
 it('explicitly renews a released reservation during review and drops the old review token', async () => {
   let latest = mine;
   const replace = vi.fn(async () => ({ ...restored, version: 4, changes: [mine] }));
