@@ -11,6 +11,7 @@ import {
 } from '@northmes/backend/testing';
 import {
   type CommandContext,
+  type CommandTransaction,
   createTestApp,
   given,
   gqlClient,
@@ -586,41 +587,107 @@ describe('planningReleaseProductionOrder', () => {
     expect((await read()).errors).toBeUndefined();
   });
 
-  it.each(['remap', 'archive'])(
-    'waits for a concurrent warehouse %s and validates the committed mapping',
-    async (kind) => {
-      const { input, mutation, client, read, plant, company, other } = await materialFixture();
-      const { pending } = await db.command(
-        { ...fixtureAt(plant), scopes: [company, plant, other] },
-        async (tx) => {
-          if (kind === 'archive')
-            await tx.query('update core.warehouse set archived_at=now() where id=$1', [
-              input.sourceWarehouseId,
-            ]);
-          else
-            await tx.query('update core.warehouse set plant_id=$2 where id=$1', [
-              input.sourceWarehouseId,
-              other,
-            ]);
-          const pending = client.send(mutation, { input });
-          const deadline = Date.now() + 3000;
-          while (
-            !(
-              await tx.query(`select 1 from pg_stat_activity where datname=current_database()
-        and pg_backend_pid()=any(pg_blocking_pids(pid))`)
-            ).rowCount
-          ) {
-            if (Date.now() > deadline)
-              throw new Error('Material change did not wait for warehouse update');
-            await tx.query('select pg_stat_clear_snapshot()');
-          }
-          return { pending };
-        },
+  // Hold the blocker until PostgreSQL confirms the wait, or the competing write finishes early.
+  async function waitForBlockedWriter(
+    tx: CommandTransaction,
+    write: Promise<unknown>,
+    blocker?: number,
+  ) {
+    let finished = false;
+    const done = () => {
+      finished = true;
+    };
+    void write.then(done, done);
+    const deadline = Date.now() + 5000;
+    while (!finished && Date.now() < deadline) {
+      await tx.query('select pg_stat_clear_snapshot()');
+      const result = await tx.query<{ pid: number }>(
+        `select pid from pg_stat_activity where datname=current_database()
+         and coalesce($1::int,pg_backend_pid())=any(pg_blocking_pids(pid))`,
+        [blocker ?? null],
       );
-      expect((await pending).errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
-      expect(materialNodes(await read())).toMatchObject([{ version: 1, lines: [] }, { lines: [] }]);
+      if (result.rows[0]) return result.rows[0].pid;
+    }
+    throw new Error(finished ? 'Writer finished without waiting' : 'Missing database wait');
+  }
+
+  it.each(['archive', 'unassignment'])(
+    '#1196 holds the article against %s while a material change waits for the warehouse',
+    async (kind) => {
+      const { input, mutation, client, read, plant, company } = await materialFixture();
+      const scope = { ...fixtureAt(plant), scopes: [company, plant] };
+      const { save, change } = await db.command(scope, async (tx) => {
+        await tx.query('update core.warehouse set archived_at=now() where id=$1', [
+          input.sourceWarehouseId,
+        ]);
+        const save = client.send(mutation, { input });
+        const material = await waitForBlockedWriter(tx, save);
+        const change = db.command(scope, (writer) =>
+          writer.query(
+            kind === 'archive'
+              ? 'update core.article set archived_at=now() where id=$1'
+              : 'delete from core.article_plant where article_id=$1',
+            [input.articleId],
+          ),
+        );
+        await waitForBlockedWriter(tx, change, material);
+        await tx.query('update core.warehouse set archived_at=null where id=$1', [
+          input.sourceWarehouseId,
+        ]);
+        return { save, change };
+      });
+      expect((await change).rowCount).toBe(1);
+      expect((await save).errors).toBeUndefined();
+      expect(materialNodes(await read())[0]).toMatchObject({
+        version: 2,
+        lines: [{ articleId: input.articleId }],
+      });
     },
   );
+
+  it.each([
+    'warehouse remap',
+    'warehouse archive',
+    'article archive',
+    'plant unassignment',
+    'removal of all plants',
+  ])('waits for a concurrent %s and validates the committed reference', async (kind) => {
+    const { input, mutation, client, read, plant, company, other } = await materialFixture();
+    const scope = { ...fixtureAt(plant), scopes: [company, plant, other] };
+    if (kind === 'removal of all plants') {
+      await db.command(scope, async (tx) => {
+        await tx.query('delete from core.article_plant where article_id=$1', [input.articleId]);
+        await tx.query('update core.article set all_plants=true, edit_scope_id=$2 where id=$1', [
+          input.articleId,
+          company,
+        ]);
+      });
+    }
+    const { pending } = await db.command(scope, async (tx) => {
+      if (kind === 'article archive')
+        await tx.query('update core.article set archived_at=now() where id=$1', [input.articleId]);
+      else if (kind === 'plant unassignment')
+        await tx.query('delete from core.article_plant where article_id=$1', [input.articleId]);
+      else if (kind === 'removal of all plants')
+        await tx.query('update core.article set all_plants=false where id=$1', [input.articleId]);
+      else if (kind === 'warehouse archive')
+        await tx.query('update core.warehouse set archived_at=now() where id=$1', [
+          input.sourceWarehouseId,
+        ]);
+      else
+        await tx.query('update core.warehouse set plant_id=$2 where id=$1', [
+          input.sourceWarehouseId,
+          other,
+        ]);
+      const pending = client.send(mutation, { input });
+      await waitForBlockedWriter(tx, pending);
+      return { pending };
+    });
+    const error = (await pending).errors?.[0]?.extensions;
+    if (kind.startsWith('warehouse')) expect(error?.code).toBe('BAD_USER_INPUT');
+    else expect(error?.errorCode).toBe('core.article_not_assigned');
+    expect(materialNodes(await read())).toMatchObject([{ version: 1, lines: [] }, { lines: [] }]);
+  });
 
   it('keeps material totals on the released operation and rejects stale, unauthorized and started changes', async () => {
     if (!testApp) throw new Error('Missing app');

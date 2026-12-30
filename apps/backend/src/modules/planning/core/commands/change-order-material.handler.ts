@@ -6,9 +6,9 @@ import { DomainError } from '@northmes/sdk/errors';
 import type { Selectable, Transaction } from 'kysely';
 import type { z } from 'zod';
 import {
+  lockArticleForPlanning,
   lockWarehouseForPlanning,
   requestScope,
-  requireArticleAssigned,
 } from '../../../core/public-api.ts';
 import type { PlanningDatabase } from '../../infrastructure/database.ts';
 import { materialLimit, materialScope } from '../production-order.service.ts';
@@ -109,11 +109,7 @@ export const changeOrderMaterialHandler = {
     if (!retire) {
       if (!articleId || !sourceWarehouseId || !quantity)
         throw new BadRequestException('Complete the material fields.');
-      await requireArticleAssigned(
-        tx as unknown as Parameters<typeof requireArticleAssigned>[0],
-        articleId,
-        plantId,
-      );
+      await lockArticleForPlanning(tx, plantId, articleId);
       if (!(await lockWarehouseForPlanning(tx, plantId, sourceWarehouseId)))
         throw new BadRequestException('Choose an active warehouse at this plant.');
       if (

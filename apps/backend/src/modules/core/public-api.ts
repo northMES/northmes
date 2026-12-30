@@ -38,7 +38,7 @@ export {
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
 export { planningMachineCodes } from './core/equipment.service.ts';
-export { materialCodes } from './core/material-references.ts';
+export { lockArticleForPlanning, materialCodes } from './core/material-references.ts';
 export {
   assignmentsForPlanning,
   routingForRelease,

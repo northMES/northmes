@@ -1,7 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import type { Transaction } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import type { CoreDatabase } from '../infrastructure/database.ts';
+import { requireArticleAssigned } from './article.service.ts';
+
+/** Lock only visible, assigned articles. Recheck after any competing writer commits. */
+export async function lockArticleForPlanning<DB>(
+  transaction: Transaction<DB>,
+  plantId: string,
+  articleId: string,
+) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  await requireArticleAssigned(tx, articleId, plantId);
+  await sql`select pg_advisory_xact_lock_shared(hashtextextended(${`core.article:${articleId.toLowerCase()}`}, 0))`.execute(
+    tx,
+  );
+  await requireArticleAssigned(tx, articleId, plantId);
+}
 
 /** Existing references keep their codes after archive. A remapped warehouse stays hidden. */
 export async function materialCodes<DB>(
