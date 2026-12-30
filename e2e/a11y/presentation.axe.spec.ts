@@ -10,11 +10,12 @@ test('E06-S13 a plant inherits the company date, overrides it and clears the ove
 }) => {
   const dates = page.getByRole('combobox', { name: 'Date format' });
   const save = page.getByRole('button', { name: 'Save formats' });
+  const confirmation = page.locator('form').getByText('Formats saved.', { exact: true });
   async function setDate(value: string, state: string) {
     await dates.selectOption(value);
     await page.getByRole('textbox', { name: 'Reason' }).fill('Match work instructions');
     await save.click();
-    await expect(page.getByText('Formats saved.', { exact: true })).toBeVisible();
+    await expect(confirmation).toBeVisible();
     await checkA11y(state);
   }
   await signIn(coreLinks.settings.companyFormats({ plant }).href);
@@ -42,7 +43,8 @@ test('E06-S13 a plant inherits the company date, overrides it and clears the ove
   } finally {
     pending.resolve();
   }
-  await expect(page.getByText('Formats saved.', { exact: true })).toBeVisible();
+  await expect(confirmation).toBeVisible();
+  await expect(page.locator('#announcer-polite')).toHaveText('Formats saved.');
   await expect(cancel).toBeEnabled();
   await checkA11y('Company date saved');
   await page.getByRole('link', { name: 'Plant formats', exact: true }).click();

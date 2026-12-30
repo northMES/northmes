@@ -37,6 +37,12 @@ const read = {
 };
 const reason = 'Match the work instructions';
 
+async function expectFormatMessage(message: string) {
+  const visible = await screen.findByText(message, { selector: 'form p' });
+  expect(visible.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
+  expect(await screen.findByText(message, { selector: '#announcer-polite' })).toBeDefined();
+}
+
 it('E06-S13 links a reason refused by the command contract to the formats field', async () => {
   renderCoreAt(coreLinks.settings.plantFormats({ plant }).href, [
     viewerQuery(permission),
@@ -172,18 +178,18 @@ it('E06-S13 keeps a stale company edit through a failed reload and uses the refr
     screen.getByRole('group', { name: /changed while you edited/ }),
   );
   await user.click(reload);
-  expect(await screen.findByText(/Could not reload formats/)).toBeDefined();
+  await expectFormatMessage('Could not reload formats. Your entries are kept. Try again.');
   expect(why.value).toBe(reason);
   expect(dates.value).toBe('');
   await user.click(reload);
-  expect(await screen.findByText('Formats reloaded.')).toBeDefined();
+  await expectFormatMessage('Formats reloaded.');
   expect(document.activeElement).toBe(dates);
   expect(why.value).toBe('');
   expect(dates.value).toBe('dmyDot');
   await user.selectOptions(dates, 'Use default: 2026-10-25, year first (ISO)');
   await user.type(why, reason);
   await save();
-  expect(await screen.findByText('Formats saved.')).toBeDefined();
+  await expectFormatMessage('Formats saved.');
   expect(
     screen.getByRole('combobox', { name: 'Date format', description: /Source: default/ }),
   ).toBeDefined();
@@ -222,6 +228,8 @@ it('E06-S13 shows sources and examples and saves only the cleared and changed pl
     name: 'Date format',
     description: /Source: company/,
   });
+  expect(screen.getByText(/Preview the formats in each field/)).toBeDefined();
+  expect(screen.queryByText(/Reload the page to see saved formats/)).toBeNull();
   expect(
     within(dates)
       .getAllByRole('option')
@@ -257,7 +265,7 @@ it('E06-S13 shows sources and examples and saves only the cleared and changed pl
   await user.selectOptions(numbers, 'Use company value: 1,234.5, comma and point');
   await user.type(screen.getByRole('textbox', { name: /Reason/ }), reason);
   await user.click(screen.getByRole('button', { name: 'Save formats' }));
-  expect(await screen.findByText('Formats saved.')).toBeDefined();
+  await expectFormatMessage('Formats saved.');
   expect(
     screen.getByRole('combobox', { name: 'Number format', description: /Source: company/ }),
   ).toBeDefined();
