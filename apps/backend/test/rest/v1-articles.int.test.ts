@@ -324,6 +324,18 @@ describe('the public article routes', () => {
     expect(again.body).toMatchObject({ id: input.id, version: 1 });
   });
 
+  it('ADR0073-W4 without article read an upsert creates a new article but refuses an unchanged one', async () => {
+    const { authorization } = await givenPlace(['core.article:create']);
+    const input = { id: randomUUIDv7(), code: code(), name: 'Bolt', source: 'Pyramid' };
+    const path = 'commands/upsert-article';
+    const created = await send(authorization, 'POST', path, input);
+    expect(created.status).toBe(201);
+    const refused = await send(authorization, 'POST', path, { ...input, id: randomUUIDv7() });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: 'core.forbidden' });
+    expect(refused.body).not.toHaveProperty('id');
+  });
+
   it('ADR0073-W4 read-only access gets 403 core.forbidden from every command and leaves the company articles unchanged', async () => {
     const { hel, helSlug, authorization } = await givenPlace(['core.article:read']);
     const original = code();
@@ -403,6 +415,18 @@ describe('the public article routes', () => {
     ]);
     expect(found.status).toBe(200);
     expect(found.body).toEqual(created.body);
+  });
+
+  it('ADR0073-W4 without group read a credential can create an article group but a retry gets 403', async () => {
+    const { authorization } = await givenPlace(['core.articleGroup:create']);
+    const input = { id: randomUUIDv7(), code: code(), name: 'Flanges' };
+    const path = 'commands/create-article-group';
+    const created = await send(authorization, 'POST', path, input);
+    expect(created.status).toBe(201);
+    const refused = await send(authorization, 'POST', path, input);
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: 'core.forbidden' });
+    expect(refused.body).not.toHaveProperty('id');
   });
 
   it('ADR0073-W4 a credential with core.articleGroup:read only gets 403 core.forbidden as a problem from POST commands/create-article-group, and the list stays empty', async () => {

@@ -5,5 +5,6 @@ export const {
   DateTimeText,
   MeasureText,
   PresentationProvider,
+  SettingsForm,
   usePresentation,
 } = shared;

@@ -180,6 +180,29 @@ describe('upsert of an article by its article number', () => {
     expect(answer.data?.coreUpsertArticle).toMatchObject({ allPlants: false, plants: [] });
   });
 
+  it('ADR0073-W3 without article read a plant writer can insert but cannot return or rename an existing article', async () => {
+    const place = await givenHelAndSto();
+    const { helAdmin, helSlug } = await admins(place);
+    if (!testApp) throw new Error('the test app did not start');
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: place.hel, permissions: ['core.article:create', 'core.article:update'] },
+      { scopeId: place.sto, permissions: ['core.article:read'] },
+    ]);
+    const writer = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': helSlug },
+    });
+    const input = { id: randomUUIDv7(), code: code('UP'), name: 'Bolt' };
+    const created = await upsert(writer, input);
+    expect(created.data?.coreUpsertArticle).toMatchObject({ id: input.id, version: 1 });
+    for (const name of ['Bolt', 'Bolt M8']) {
+      const answer = await upsert(writer, { ...input, id: randomUUIDv7(), name });
+      expect(refusals(answer)).toEqual([{ code: 'FORBIDDEN', errorCode: 'core.forbidden' }]);
+      expect(answer.data?.coreUpsertArticle).toBeUndefined();
+    }
+    const stored = await upsert(helAdmin, input);
+    expect(stored.data?.coreUpsertArticle).toMatchObject({ id: input.id, version: 1 });
+  });
+
   it('ADR0073-W3 an upsert with the same number and name answers the stored article with the same version', async () => {
     const place = await givenHelAndSto();
     const { helAdmin } = await admins(place);

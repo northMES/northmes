@@ -39,9 +39,13 @@ export const createArticleGroupHandler = {
       .returning('id')
       .executeTakeFirst();
     if (created) noteCreated();
-    const group = await selectArticleGroups(tx).where('id', '=', input.id).executeTakeFirst();
+    const group = await selectArticleGroups(tx)
+      .where('id', '=', input.id)
+      .where('company_id', '=', companyId)
+      .executeTakeFirst();
     // The id is taken in a company the principal cannot read.
     if (!group) throw new NotFoundException(`Article group ${input.id} was not found`);
+    if (!created) context.require('core.articleGroup:read', context.plantId ?? companyId);
     return group;
   },
 };
