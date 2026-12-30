@@ -94,6 +94,34 @@ describe('planningReleaseProductionOrder', () => {
     return id;
   }
 
+  const link = `mutation ($input: PlanningLinkChildProductionOrderInput!) {
+    planningLinkChildProductionOrder(input:$input) { id parentOrderId version }
+  }`;
+  const links = '{ planningProductionOrders { id parentOrderId version } }';
+
+  it('DR7 restricts linking to planners at the same plant and checks the child version', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const { plants: [plant=''], slugs:[slug=''] } = await givenCompany(db.ownerUrl);
+    const id = await writeOrder(plant,'1001',false);
+    const parentOrderId = await writeOrder(plant,'1002',false);
+    const other = await writeOrder(given.plant(),'1003',false);
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      {scopeId:plant, permissions:['planning.productionOrder:read']},
+    ]);
+    const viewer = gqlClient(await testApp.app.getUrl(), { headers:{authorization,'x-northmes-plant':slug} });
+    const input = {id,parentOrderId,expectedVersion:1};
+    const client = await clientAt(plant);
+    const refusal = (errorCode:string) => ({errors:[{extensions:{errorCode}}]});
+    expect(await viewer.send(link,{input})).toMatchObject(refusal('core.forbidden'));
+    expect(await client.send(link,{input:{...input,parentOrderId:other}})).toMatchObject(refusal('core.crossScopeReference'));
+    expect(await client.send(link,{input:{...input,parentOrderId:id}})).toMatchObject(refusal('planning.production_order.link_cycle'));
+    expect(await client.send(link,{input})).toMatchObject({data:{planningLinkChildProductionOrder:{id,parentOrderId,version:2}}});
+    expect(await client.send(link,{input:{id,clear:true,expectedVersion:1}})).toMatchObject(refusal('core.version_conflict'));
+    expect(await viewer.send(links)).toMatchObject({data:{planningProductionOrders:[
+      {id,parentOrderId,version:2},{id:parentOrderId,parentOrderId:null,version:1}
+    ]}});
+  });
+
   it('refuses release without a routing and leaves the order available for setup', async () => {
     const plant = given.plant();
     const id = await writeOrder(plant, '6701', false);
