@@ -15,6 +15,19 @@ function boardHref(search: Record<string, string>): string {
 }
 
 test.describe('the planning board keyboard', () => {
+  test('#89 a link outside the week returns focus to the order filter', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn(boardHref({ zoom: 'week', from: '2026-11-23', order: 'po-1003' }));
+    const details = page.getByRole('dialog', { name: 'Order not found in this view' });
+    await expect(details).toHaveCSS('opacity', '1');
+    await checkA11y('Linked order outside the week');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('searchbox', { name: 'Filter orders' })).toBeFocused();
+    await checkA11y('Board after dismissing the missing order');
+  });
   test('#895 a job spanning maintenance leaves its closure reason reachable', async ({
     page,
     signIn,

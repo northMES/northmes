@@ -98,6 +98,23 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
     expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe('1003.10 Turn');
   });
 
+  it('opens a dismissible Details message when the linked order is outside the week', async () => {
+    const user = userEvent.setup();
+    const router = renderGanttRoute(
+      { zoom: 'week', from: '2026-11-23', order: 'po-1003' },
+      undefined,
+      'board',
+    );
+    const drawer = await findDetails();
+    expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe(
+      'Order not found in this view',
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(detailsOpen()).toBe(false));
+    await waitFor(() => expect(router.state.location.search.order).toBeUndefined());
+    expect(router.state.location.search).toMatchObject({ zoom: 16, from: '2026-11-23' });
+  });
+
   it("Details' Move, a step and Apply put the move in the draft and return focus to the block", async () => {
     const user = userEvent.setup();
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');
