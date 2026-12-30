@@ -13,6 +13,14 @@ import type { CoreContext } from './context.ts';
 
 type Input = z.output<typeof createPlant.input>;
 
+function plantIdConflict() {
+  return new DomainError({
+    code: 'core.plant_id_conflict',
+    status: HttpStatus.CONFLICT,
+    message: 'A previous request used this plant ID with different details.',
+  });
+}
+
 export const createPlantHandler = {
   async scope(input: unknown, context: Pick<CoreContext, 'tx' | 'plantId'>) {
     if (context.plantId) return undefined;
@@ -42,16 +50,12 @@ export const createPlantHandler = {
         first.time_zone !== timeZone ||
         first.production_day_start !== `${productionDayStart}:00`
       ) {
-        throw new DomainError({
-          code: 'core.plant_id_conflict',
-          status: HttpStatus.CONFLICT,
-          message: 'A previous request used this plant ID with different details.',
-        });
+        throw plantIdConflict();
       }
       return { id, name, slug };
     }
     await validateClock(tx, timeZone, productionDayStart);
-    await tx
+    const created = await tx
       .insertInto('core.scope')
       .values({
         id,
@@ -62,7 +66,10 @@ export const createPlantHandler = {
         (select coalesce(max(upper(span)),1::bigint << 32) as lo from core.scope
          where company_id=${companyId} and kind='plant') next_span)`,
       })
-      .execute();
+      .onConflict((conflict) => conflict.column('id').doNothing())
+      .returning('id')
+      .executeTakeFirst();
+    if (!created) throw plantIdConflict();
     try {
       await tx
         .insertInto('core.plant')
