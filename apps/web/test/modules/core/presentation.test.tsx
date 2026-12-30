@@ -17,7 +17,11 @@ for (const company of [true, false]) {
       companiesQuery(),
     ]);
     expect(await screen.findByRole('heading', { name: `No access to ${title}` })).toBeDefined();
-    expect(await screen.findByText(company ? /core.settings:manage.*Acme AB/ : /core.settings:manage.*Plant A/)).toBeDefined();
+    expect(
+      await screen.findByText(
+        company ? /core.settings:manage.*Acme AB/ : /core.settings:manage.*Plant A/,
+      ),
+    ).toBeDefined();
     expect(screen.queryByRole('combobox')).toBeNull();
   });
 }

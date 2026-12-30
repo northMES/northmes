@@ -151,6 +151,13 @@ export const shellModules: readonly ShellModule[] = [
         permission: 'core.calendar:read',
         area: 'settings',
       },
+      {
+        label: 'Plant formats',
+        icon: 'SlidersHorizontal',
+        link: coreLinks.settings.plantFormats,
+        permission: 'core.settings:manage',
+        area: 'settings',
+      },
     ],
     settingsLinks: [
       {
@@ -184,6 +191,12 @@ export const shellModules: readonly ShellModule[] = [
         icon: 'Warehouse',
         link: coreLinks.settings.warehouses,
         permission: 'core.warehouse:read',
+      },
+      {
+        label: 'Company formats',
+        icon: 'SlidersHorizontal',
+        link: coreLinks.settings.companyFormats,
+        permission: 'core.settings:manage',
       },
     ],
   },

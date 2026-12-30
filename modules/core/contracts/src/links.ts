@@ -70,6 +70,8 @@ export const coreLinks = defineCoreLinks(
     settings: {
       /** The plant's own page in plant settings (design #767): name, slug, zone and production day start. */
       plant: { path: 'plant' },
+      plantFormats: { path: 'plant-formats' },
+      companyFormats: { path: 'company-formats' },
       /**
        * The machines of the plant in plant settings (design #688): the list, the new machine page,
        * each machine's page by its id and its edit page.

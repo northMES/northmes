@@ -35,6 +35,7 @@ export { NewToolScreen } from './screens/new-tool/index.ts';
 export { NewUserScreen } from './screens/new-user/index.ts';
 export { PlantScreen } from './screens/plant/index.ts';
 export { CompanyPlantsScreen, PlantsScreen } from './screens/plants/index.ts';
+export { PresentationScreen } from './screens/presentation/index.ts';
 export { RoleScreen } from './screens/role/index.ts';
 export { RolesScreen } from './screens/roles/index.ts';
 export { RoutingScreen } from './screens/routing/index.ts';
