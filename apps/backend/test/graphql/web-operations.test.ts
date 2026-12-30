@@ -53,22 +53,71 @@ describe('the web operations under the request limits (B4)', () => {
     }
     // An overflow on the first batch raises the estimate for all later reads.
     const batch = (first: number) =>
-      charge('rows', { first, showArticle: true }) +
-      charge('jobs', { jobLimit: first * 5, assignmentLimit: first * 15, showAssignments: true });
-    const open =
+      charge('board-rows', { first, showArticle: true, withJobsOnly: true }) +
+      charge('jobs', {
+        jobLimit: first * 5,
+        assignmentLimit: first * 15,
+        showAssignments: true,
+        showTools: false,
+        toolLimit: 1,
+      });
+    const jobs = (jobLimit: number, toolLimit: number) =>
+      charge('jobs', {
+        jobLimit,
+        toolLimit,
+        assignmentLimit: jobLimit * 3,
+        showAssignments: true,
+        showTools: true,
+      });
+    const frame =
       50 * charge('unplaced', { first: 100 }) +
-      12 * batch(100) +
-      batch(50) +
       charge('frame', {}) +
       charge('deviations', {}) +
       charge('machines', {});
+    const boardOpen = frame + 12 * batch(100) + batch(50);
     // Five opening chunks twice and four additional chunks while scrolling.
-    const initial = charge('jobs', { jobLimit: 400, assignmentLimit: 1200, showAssignments: true });
+    const initial = charge('jobs', {
+      jobLimit: 400,
+      assignmentLimit: 1200,
+      showAssignments: true,
+      showTools: false,
+      toolLimit: 1,
+    });
     const chunk = charge('chunk', { jobLimit: 50 }) + charge('chunk', { jobLimit: 250 });
     const dense = charge('chunk', { jobLimit: 5000 });
-    expect(2 * open + 14 * chunk + dense + 60 * charge('board-changes', {}) + initial).toBeLessThan(
-      graphqlLimits.rateBudget,
-    );
+    expect(
+      2 * boardOpen + 14 * chunk + dense + 60 * charge('board-changes', {}) + initial,
+    ).toBeLessThan(graphqlLimits.rateBudget);
+    // The two-tool trace asserted in plant-timeline.test.ts. Even a fresh
+    // timeline on reconnect must cover both the failed probe and its retry.
+    const open =
+      frame +
+      12 * charge('rows', { first: 100, showArticle: true }) +
+      charge('rows', { first: 50, showArticle: true });
+    const cold = jobs(400, 400) + jobs(400, 1600) + 11 * jobs(400, 800) + jobs(200, 400);
+    const warm = 12 * jobs(400, 800) + jobs(200, 400);
+    const shared =
+      2 * open + 14 * charge('chunk', { jobLimit: 250 }) + 60 * charge('board-changes', {});
+    expect(shared + cold + warm).toBeLessThan(graphqlLimits.rateBudget);
+    expect(shared + 2 * cold).toBeLessThan(graphqlLimits.rateBudget);
+    // Alternating pages start with one tool per operation. The second page
+    // overflows once, then the remaining pages and the reconnect fit.
+    const mixed = 2 * jobs(400, 400) + jobs(400, 1600) + 10 * jobs(400, 800) + jobs(200, 400);
+    expect(shared + mixed + warm).toBeLessThan(graphqlLimits.rateBudget);
+    expect(shared + 2 * mixed).toBeLessThan(graphqlLimits.rateBudget);
+    // Four tools per operation need one probe. The same timeline keeps
+    // the observed bound across invalidation.
+    const fourWarm = 12 * jobs(400, 1600) + jobs(200, 800);
+    const fourCold = jobs(400, 400) + fourWarm;
+    expect(shared + fourCold + fourWarm).toBeLessThan(graphqlLimits.rateBudget);
+    expect(shared + 2 * fourCold).toBeLessThan(graphqlLimits.rateBudget);
+    const boardRows = (first: number) =>
+      charge('board-rows', { first, showArticle: true, withJobsOnly: true });
+    const fiveOpen =
+      frame + 12 * boardRows(100) + boardRows(50) + 12 * jobs(400, 2000) + jobs(200, 1000);
+    expect(
+      2 * fiveOpen + 14 * charge('chunk', { jobLimit: 250 }) + 60 * charge('board-changes', {}),
+    ).toBeLessThan(graphqlLimits.rateBudget);
   });
   it('keeps dense job and assignment retries within the operation limit', async () => {
     const schema = buildSchema(await schemaSdl());
@@ -78,7 +127,13 @@ describe('the web operations under the request limits (B4)', () => {
     expect(requests).toHaveLength(2);
     for (const { file, source } of requests) {
       const variables = file.endsWith('timeline-jobs.graphql.ts')
-        ? { jobLimit: 2000, assignmentLimit: 1, showAssignments: false }
+        ? {
+            jobLimit: 2000,
+            assignmentLimit: 1,
+            showAssignments: false,
+            showTools: true,
+            toolLimit: 5000,
+          }
         : { assignmentLimit: 5000 };
       const cost = operationCost(schema, parse(source), {
         variables,
@@ -103,7 +158,9 @@ describe('the web operations under the request limits (B4)', () => {
             variables: {
               first,
               jobLimit: first * 5,
+              toolLimit: first * 5,
               assignmentLimit: first * 15,
+              showTools: true,
               showAssignments: true,
               showArticle: true,
             },

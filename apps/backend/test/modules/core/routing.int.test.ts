@@ -438,7 +438,7 @@ describe('company routing operations', () => {
       data: { coreUpdateOperationTool: { version: 2, piecesPerCycle: '7.250000' } },
     });
     expect(await choices()).toEqual([
-      { routingOperationId: input.id, toolId, piecesPerCycle: '7.250000' },
+      { routingOperationId: input.id, toolId, code: 'T8', name: 'Die', piecesPerCycle: '7.250000' },
     ]);
     expect(await companyAdmin.send(remove, { input: { id, expectedVersion: 1 } })).toMatchObject({
       errors: [{ extensions: { errorCode: 'core.version_conflict' } }],

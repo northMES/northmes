@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { CombinedGraphQLErrors } from '@apollo/client';
 import { expect, it } from 'vitest';
 import { loadedSnapshot } from '../../../src/modules/planning/gantt-loaded.ts';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
@@ -102,6 +103,11 @@ function savedJob() {
 it('resolves cycle and zero setup overrides for the destination without changing saved times', () => {
   const job = {
     ...savedJob(),
+    toolId: 't',
+    tools: [
+      { toolId: 't', piecesPerCycle: '8' },
+      { toolId: 'inherit', piecesPerCycle: null },
+    ],
     retoolTimeEntry: { value: 60, unit: 'SECOND' },
     assignments: [
       {
@@ -126,9 +132,18 @@ it('resolves cycle and zero setup overrides for the destination without changing
   expect(step.leadTimeS).toBe(120);
   expect(row.plannedRunS).toBe(150);
   expect(row.machineTimes.get('N')).toMatchObject({
+    plannedRunS: 480,
+    plannedSetupS: 0,
+    rates: {
+      cycleSeconds: 120,
+      piecesPerCycle: 8,
+      cycleTimeEntry: { value: 30, unit: 'PIECES_PER_HOUR' },
+    },
+  });
+  expect(row.timesForTool(null).get('N')).toMatchObject({ plannedRunS: 1200, plannedSetupS: 0 });
+  expect(row.timesForTool('inherit').get('N')).toMatchObject({
     plannedRunS: 1200,
     plannedSetupS: 0,
-    rates: { cycleTimeEntry: { value: 30, unit: 'PIECES_PER_HOUR' } },
   });
 });
 
@@ -150,12 +165,15 @@ function savedTimeline(
   const batches: string[][] = [];
   const limits: number[] = [];
   const contexts: unknown[] = [];
+  const rowOperations: string[] = [];
   const selections: { showArticle?: boolean; showAssignments?: boolean }[] = [];
   const client = {
     query: async ({
+      query,
       variables,
       context,
     }: {
+      query: { definitions: readonly { name?: { value: string } }[] };
       context?: unknown;
       variables?: {
         orderIds?: string[];
@@ -165,9 +183,13 @@ function savedTimeline(
         first?: number;
         showArticle?: boolean;
         showAssignments?: boolean;
+        showTools?: boolean;
+        toolLimit?: number;
       };
     }) => {
       contexts.push(context);
+      if (variables?.showArticle !== undefined)
+        rowOperations.push(query.definitions[0]?.name?.value ?? '');
       if (variables?.first || variables?.orderIds) selections.push(variables);
       else if (!variables?.from) machineReads.push(context);
       if (
@@ -215,6 +237,24 @@ function savedTimeline(
             pageInfo: {},
           },
           planningGanttJobs: [{ ...job, sourceOperationId: 'source' }],
+          ...(variables?.showTools && {
+            planningGanttTools: [
+              {
+                routingOperationId: 'source',
+                toolId: 't',
+                code: 'T8',
+                name: 'Die',
+                piecesPerCycle: '8',
+              },
+              {
+                routingOperationId: 'other',
+                toolId: 'u',
+                code: 'T9',
+                name: 'Press',
+                piecesPerCycle: null,
+              },
+            ],
+          }),
           planningGanttAssignments: assignments,
           ...(variables?.assignmentLimit === 5000 && {
             planningGanttAssignments: Array.from({ length: 1200 }, (_, i) => ({
@@ -255,6 +295,7 @@ function savedTimeline(
   );
   return {
     timeline,
+    rowOperations,
     batches,
     job,
     limits,
@@ -262,9 +303,9 @@ function savedTimeline(
     machineReads,
     contexts,
     data,
-    allDeviations,
     assignments,
     gate,
+    allDeviations,
   };
 }
 
@@ -648,11 +689,80 @@ it.each(['jobs', 'assignments'])(
   },
 );
 
-it.each([4, 5, 21])(
-  'refreshes only affected orders across successive events with %i jobs per order',
-  async (count) => {
+it('ignores a late overflow when sizing the next board page', async () => {
+  const reads: unknown[] = [];
+  const started = Promise.withResolvers<void>();
+  const stale = Promise.withResolvers<never>();
+  const client = {
+    async query({ variables }: { variables?: { showArticle?: boolean; jobLimit?: number } }) {
+      if (variables?.jobLimit) {
+        reads.push(variables);
+        if (reads.length === 1) {
+          started.resolve();
+          return stale.promise;
+        }
+        return { data: { planningGanttJobs: [], planningGanttTools: [] } };
+      }
+      if (variables?.showArticle) {
+        const edges = Array.from({ length: 100 }, (_, i) => ({
+          node: { order: { id: String(i), number: String(i), status: 'released', quantity: '10' } },
+        }));
+        return { data: { planningGanttRows: { edges, pageInfo: {}, totalCount: 100 } } };
+      }
+      return { data: { coreEquipmentList: { edges: [], pageInfo: {} } } };
+    },
+  };
+  const timeline = plantTimeline(
+    client as unknown as Parameters<typeof plantTimeline>[0],
+    'plant',
+    {
+      coreViewer: {
+        plantPermissions: [
+          'core.routing:read',
+          'core.equipment:read',
+          'core.article:read',
+          'core.tool:read',
+        ],
+      },
+      coreCalendarDeviations: [],
+      coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
+      planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
+    } as unknown as Parameters<typeof plantTimeline>[2],
+  );
+  const load = () => timeline.loadRows({}, { first: 100 }, { fullPages: true });
+  const pending = load();
+  await started.promise;
+  timeline.invalidate(null);
+  stale.reject(new PlanningRefusal('planning.board.range_too_large'));
+  await expect(pending).rejects.toThrow('Superseded order page');
+  await load();
+  expect(reads).toEqual([reads[0], reads[0]]);
+});
+
+it.each([
+  [1, 1],
+  [4, 1],
+  [4, 2],
+  [4, 3],
+  [4, 4],
+  [4, 5],
+  [4, 'board'],
+  [4, 'alternating'],
+  [4, 'outlier'],
+  [5, 1],
+  [21, 1],
+] as const)(
+  'loads and refreshes orders with %i jobs per order and %s tools per operation',
+  async (count, density) => {
+    function toolsAt(start: number) {
+      if (density === 'board') return 5;
+      if (density === 'alternating') return (Math.floor(start / 100) % 2) + 1;
+      if (density === 'outlier') return start === 0 ? 3 : 1;
+      return density;
+    }
     const total = count === 21 ? 100 : 1250;
     const reads: string[][] = [];
+    const limits: unknown[] = [];
     const pages: number[] = [];
     let version = 1;
     const client = {
@@ -664,22 +774,60 @@ it.each([4, 5, 21])(
           orderIds?: string[];
           showArticle?: boolean;
           assignmentLimit?: number;
+          showAssignments?: boolean;
+          toolLimit?: number;
+          showTools?: boolean;
           jobLimit?: number;
         };
       }) {
         if (variables.orderIds) {
           reads.push(variables.orderIds);
+          const { orderIds, ...bounds } = variables;
+          const tools = toolsAt(Number(orderIds[0]));
+          limits.push(bounds);
           // Four distinct operations per order with three eligible machines each.
           if (variables.jobLimit && variables.jobLimit < variables.orderIds.length * count)
+            throw new CombinedGraphQLErrors({
+              errors: [
+                {
+                  message: 'Too many jobs',
+                  path: ['planningGanttJobs'],
+                  extensions: { errorCode: 'planning.board.range_too_large' },
+                },
+              ],
+            });
+          if (
+            count === 4 &&
+            variables.showAssignments !== false &&
+            (variables.assignmentLimit ?? 0) < orderIds.length * 12
+          )
             throw new PlanningRefusal('planning.board.range_too_large');
-          if (count === 4 && (variables.assignmentLimit ?? 0) < variables.orderIds.length * 12)
+          if (variables.showTools && (variables.toolLimit ?? 0) < orderIds.length * count * tools)
             throw new PlanningRefusal('planning.board.range_too_large');
           return {
             data: {
+              ...(count === 4 && {
+                planningGanttAssignments: orderIds.flatMap((id) =>
+                  Array.from({ length: count * 3 }, (_, n) => ({
+                    routingOperationId: `op-${id}.${n % count}`,
+                    equipmentId: `machine-${Math.floor(n / count)}`,
+                  })),
+                ),
+              }),
+              ...(variables.showTools && {
+                planningGanttTools: variables.orderIds.flatMap((id) =>
+                  Array.from({ length: count * tools }, (_, n) => ({
+                    routingOperationId: `op-${id}.${n % count}`,
+                    toolId: `t-${id}.${n}`,
+                    piecesPerCycle: '2',
+                  })),
+                ),
+              }),
               planningGanttJobs: variables.orderIds.flatMap((id) =>
                 Array.from({ length: count }, (_, n) => ({
                   ...savedJob(),
                   id: `${id}.${n}`,
+                  sourceOperationId: `op-${id}.${n}`,
                   productionOrderId: id,
                   equipmentId: null,
                   version,
@@ -715,27 +863,85 @@ it.each([4, 5, 21])(
       client as unknown as Parameters<typeof plantTimeline>[0],
       'plant',
       {
-        coreViewer: { plantPermissions: ['core.routing:read', 'core.equipment:read'] },
+        coreViewer: {
+          plantPermissions: [
+            'core.routing:read',
+            'core.equipment:read',
+            'core.tool:read',
+            'core.article:read',
+          ],
+        },
         coreCalendarDeviations: [],
         coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
         planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
       } as unknown as Parameters<typeof plantTimeline>[2],
     );
     async function board() {
-      let page = await timeline.loadRows({}, { first: 100 }, { fullPages: true });
+      const options = { fullPages: true, withJobsOnly: density === 'board' };
+      let page = await timeline.loadRows({}, { first: 100 }, options);
       const orders = [...page.orders];
       while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
-        page = await timeline.loadRows(
-          {},
-          { first: 100, after: page.pageInfo.endCursor },
-          { fullPages: true },
-        );
+        page = await timeline.loadRows({}, { first: 100, after: page.pageInfo.endCursor }, options);
         orders.push(...page.orders);
       }
       return orders;
     }
     const rows = await board();
     expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(total * count);
+    expect(rows.at(-1)?.jobOrders.at(-1)?.tools).toMatchObject(
+      Array.from({ length: toolsAt(total - 1) }, (_, n) => ({
+        toolId: `t-${total - 1}.${count * (n + 1) - 1}`,
+      })),
+    );
+    if (density !== 1) {
+      // Price this exact sequence in web-operations.test.ts, including the failed probe.
+      const request = (jobLimit: number, toolLimit: number) => ({
+        jobLimit,
+        assignmentLimit: jobLimit * 3,
+        toolLimit,
+        showAssignments: true,
+        showTools: true,
+      });
+      const tools = density === 'board' ? 5 : typeof density === 'number' ? density : 2;
+      const full = request(400, 400 * tools);
+      const last = request(200, 200 * tools);
+      const light = request(400, 400);
+      const high = request(400, 1600);
+      if (density === 'outlier') {
+        expect(limits).toEqual([
+          light,
+          high,
+          request(400, 1200),
+          request(400, 1200),
+          ...Array(9).fill(light),
+          request(200, 200),
+        ]);
+        return;
+      }
+      const alternating = density === 'alternating';
+      expect(limits).toEqual(
+        density === 'board'
+          ? [...Array(12).fill(full), last]
+          : [
+              ...(alternating ? [light] : []),
+              light,
+              high,
+              ...(tools > 4 ? [request(400, 5000)] : []),
+              ...Array(alternating ? 10 : 11).fill(full),
+              last,
+            ],
+      );
+      timeline.invalidate(null);
+      limits.length = 0;
+      expect(await board()).toHaveLength(1250);
+      expect(limits).toEqual([...Array(12).fill(full), last]);
+      return;
+    }
+    if (count === 1) {
+      // One distinct operation and tool per order, including twelve full pages.
+      expect(reads.map((ids) => ids.length)).toEqual([...Array(12).fill(100), 50]);
+      return;
+    }
     if (count === 5) {
       // Only the first page probes four jobs per order. Later pages keep the higher bound.
       expect(reads).toHaveLength(14);
@@ -774,7 +980,10 @@ it.each([
   async ({ permissions, article, assignments }) => {
     const { timeline, selections } = savedTimeline(false, permissions);
     const page = await timeline.loadRows({}, { first: 20 });
-    expect(selections).toMatchObject([{ showArticle: article }, { showAssignments: assignments }]);
+    expect(selections).toMatchObject([
+      { showArticle: article },
+      { showAssignments: assignments, showTools: false },
+    ]);
     expect(page.orders[1]?.jobOrders[0]?.id).toBe('j');
     if (!article) expect(page.orders[1]?.article).toBe('Article unavailable');
   },
@@ -794,7 +1003,7 @@ it('E07-S01 requests deadline, priority and number on every Gantt page and filte
 });
 
 it('keeps board orders separate from Gantt rows even at the same page size', async () => {
-  const { timeline, selections } = savedTimeline(false);
+  const { timeline, selections, rowOperations } = savedTimeline(false);
   await timeline.loadRows({}, { first: 100 }, { fullPages: true });
   await timeline.loadRows({}, { first: 100 }, { fullPages: true, withJobsOnly: true });
   await timeline.loadRows(
@@ -810,6 +1019,19 @@ it('keeps board orders separate from Gantt rows even at the same page size', asy
   ]);
   expect(selections[2]).not.toHaveProperty('orderBy');
   expect(selections[3]).not.toHaveProperty('orderBy');
+  expect(rowOperations).toEqual(['TimelineRows', 'TimelineBoardRows', 'TimelineBoardRows']);
+});
+
+it('loads only the operation’s tools on a dense page for a planner with tool access', async () => {
+  const { timeline, selections } = savedTimeline(true, [
+    'core.routing:read',
+    'core.equipment:read',
+    'core.tool:read',
+    'core.article:read',
+  ]);
+  const page = await timeline.loadRows({}, { first: 100 }, { fullPages: true });
+  expect(selections).toContainEqual(expect.objectContaining({ showTools: true, toolLimit: 5000 }));
+  expect(page.orders[1]?.jobOrders[0]?.tools).toMatchObject([{ toolId: 't' }]);
 });
 
 it('can load a page with 1200 assignments without exceeding the single request limit', async () => {

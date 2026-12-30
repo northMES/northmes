@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { applyDraft, emptyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
 import {
+  moveRefusalOf,
   notAllowedOf,
   pointerStart,
   previewOf,
@@ -23,6 +24,63 @@ const nowMs = committed.nowMs;
 
 const move = (setupStartMs: number, jobOrderId = 'jo-1001-10', equipment = 'CNC1') =>
   ({ jobOrderId, setupStartMs, equipment, source: 'pointer' }) as const;
+
+it.each(['jo-1003-10', 'jo-1003-20'])(
+  'refuses the whole move if %s has unreadable tool rates',
+  (id) => {
+    const snapshot = {
+      ...committed,
+      productionOrders: committed.productionOrders.map((order) => ({
+        ...order,
+        jobOrders: order.jobOrders.map((job) =>
+          job.id === id ? { ...job, toolId: 'hidden' } : job,
+        ),
+      })),
+    };
+    const first = snapshot.productionOrders
+      .flatMap((order) => order.jobOrders)
+      .find((job) => job.id === 'jo-1003-10');
+    const request = move(Date.UTC(2026, 10, 4, 9), 'jo-1003-10', first?.equipment);
+    expect(previewOf(snapshot, request, true)?.refused).toBe('TOOL_UNAVAILABLE');
+    expect(moveInDraft(snapshot, emptyDraft, request).draft).toBe(emptyDraft);
+    expect(moveRefusalOf(snapshot, id)).toBe('TOOL_UNAVAILABLE');
+  },
+);
+
+it.each(['pointer', 'keyboard'] as const)(
+  'keeps the tool and duration through a later %s move',
+  (source) => {
+    const snapshot = {
+      ...committed,
+      productionOrders: committed.productionOrders.slice(0, 1).map((order) => ({
+        ...order,
+        jobOrders: order.jobOrders.slice(0, 1).map((job) => ({
+          ...job,
+          toolId: null,
+          tools: [{ toolId: 'T8', code: 'T8', name: 'Die', piecesPerCycle: '8' }],
+          timesForTool: (id: string | null) =>
+            new Map([
+              [
+                'CNC1',
+                {
+                  rates: job.rates,
+                  plannedSetupS: 0,
+                  plannedRunS: id === 'T8' ? 120 : 600,
+                },
+              ],
+            ]),
+        })),
+      })),
+    };
+    const selected = moveInDraft(snapshot, emptyDraft, { ...move(mon(9)), toolId: 'T8' }).draft;
+    const next = { ...move(mon(9, 10)), source };
+    expect(previewOf(applyDraft(snapshot, selected), next, true)?.span.endMs).toBe(mon(9, 12));
+    const moved = moveInDraft(snapshot, selected, next).draft;
+    expect(moved.changes[0]).toMatchObject({ toolId: 'T8', runS: 120 });
+    const cleared = moveInDraft(snapshot, moved, { ...next, toolId: null }).draft;
+    expect(cleared.changes[0]).toMatchObject({ toolId: null, runS: 600 });
+  },
+);
 
 it('#1108 previews and drafts an undated job six weeks away, keeping the break in its working segments', () => {
   const snapshot = {

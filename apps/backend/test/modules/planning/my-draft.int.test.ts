@@ -155,8 +155,287 @@ describe('E07-S03 planner drafts', () => {
       if (!operationId) throw new Error('Missing released operation');
       return { first, second, orderId, operationId };
     }
-    return { ...place, ...(await release()), release, create };
+    async function assignTool(pieces: number | null) {
+      const toolId = randomUUID();
+      await create('CreateTool', { id: toolId, code: `T${pieces}`, name: 'Mould', scope: 'plant' });
+      const { authorization } = await signIn(app.app, db.ownerUrl, [
+        {
+          scopeId: company,
+          permissions: [
+            'core.routing:manage',
+            'core.routing:read',
+            'core.tool:read',
+            'core.article:read',
+          ],
+        },
+      ]);
+      const manager = gqlClient(await app.app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': place.slug },
+      });
+      const id = randomUUID();
+      const command = (action: 'Add' | 'Update' | 'Remove', fields: Record<string, unknown>) =>
+        manager.send(
+          `mutation($input:Core${action}OperationToolInput!){core${action}OperationTool(input:$input){id}}`,
+          { input: { id, ...fields } },
+        );
+      expect(
+        await command('Add', {
+          routingOperationId: operations[0]?.id,
+          toolId,
+          piecesPerCycle: pieces?.toString(),
+        }),
+      ).toMatchObject({ data: { coreAddOperationTool: { id } } });
+      return {
+        toolId,
+        assignmentId: id,
+        update: (piecesPerCycle: string) =>
+          command('Update', { expectedVersion: 1, piecesPerCycle }),
+        remove: () => command('Remove', { expectedVersion: 1 }),
+      };
+    }
+    return { ...place, ...(await release()), release, create, assignTool };
   }
+  it('limits tool choices to active assignments here and checks tool access when editing', async () => {
+    const { client, first, second, orderId, slug, plant, assignTool } = await plan();
+    const { toolId } = await assignTool(8);
+    const tools = `query($id:ID!){planningGanttTools(orderIds:[$id],first:10){toolId}}`;
+    const { authorization } = await signIn(app.app, db.ownerUrl, [
+      {
+        scopeId: plant,
+        permissions: [
+          'planning.productionOrder:read',
+          'planning.jobOrder:lock',
+          'core.routing:read',
+          'core.article:read',
+        ],
+      },
+    ]);
+    const limited = gqlClient(await app.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    expect((await limited.send(tools, { id: orderId })).errors?.[0]?.extensions?.errorCode).toBe(
+      'core.forbidden',
+    );
+    expect(
+      (await limited.send(replace, input(0, { ...first, toolId }))).errors?.[0]?.extensions
+        ?.errorCode,
+    ).toBe('core.forbidden');
+    expect((await client.send(tools, { id: orderId })).data).toEqual({
+      planningGanttTools: [{ toolId }],
+    });
+    expect(
+      (await client.send(replace, input(0, { ...second, toolId }))).errors?.[0]?.extensions
+        ?.errorCode,
+    ).toBe('planning.job_order.tool_unavailable');
+    expect((await client.send(replace, input(0, { ...first, toolId }))).errors).toBeUndefined();
+    expect(
+      (
+        await client.send(
+          `mutation($id:ID!){coreArchiveTool(input:{id:$id,expectedVersion:1}){id}}`,
+          { id: toolId },
+        )
+      ).errors,
+    ).toBeUndefined();
+    expect(
+      (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions?.errorCode,
+    ).toBe('planning.schedule_conflict');
+    expect((await client.send(tools, { id: orderId })).data).toEqual({ planningGanttTools: [] });
+  });
+  it('refuses a tool assigned at a different plant', async () => {
+    const [local, other] = await Promise.all([plan(), plan()]);
+    const { toolId } = await other.assignTool(8);
+    expect(
+      (await local.client.send(replace, input(0, { ...local.first, toolId }))).errors?.[0]
+        ?.extensions?.errorCode,
+    ).toBe('planning.job_order.tool_unavailable');
+  });
+  it('refuses truncated tool lists and retains the draft choice for older clients', async () => {
+    const { client, first, assignTool, orderId } = await plan();
+    const { toolId } = await assignTool(8);
+    await assignTool(null);
+    const tools = `query($id:ID!){planningGanttTools(orderIds:[$id],first:1){toolId}}`;
+    expect((await client.send(tools, { id: orderId })).errors?.[0]?.extensions?.errorCode).toBe(
+      'planning.board.range_too_large',
+    );
+    expect((await client.send(replace, input(0, { ...first, toolId }))).errors).toBeUndefined();
+    expect((await client.send(replace, input(1, first))).errors).toBeUndefined();
+    expect((await client.send('{planningMyDraft{changes{toolId plannedRunS}}}')).data).toEqual({
+      planningMyDraft: { changes: [{ toolId, plannedRunS: 120 }] },
+    });
+  });
+  it('freezes the tool over the machine, retains omitted choices and clears a tool without changing times', async () => {
+    const { client, first, assignTool, orderId } = await plan();
+    const { toolId, update } = await assignTool(8);
+    const { toolId: inherited } = await assignTool(null);
+    await queryAsCore(
+      db.ownerUrl,
+      `update core.operation_equipment set pieces_per_cycle=2 where equipment_id=$1`,
+      [first.equipmentId],
+    );
+    const jobs = `query($id:ID!){planningJobOrders(productionOrderId:$id,first:10){edges{node{version toolId plannedRunS frozenRates{piecesPerCycle cycleSeconds}}}}}`;
+    const placed = async () =>
+      (
+        await client.send<{ planningJobOrders: { edges: { node: unknown }[] } }>(jobs, {
+          id: orderId,
+        })
+      ).data?.planningJobOrders.edges[0]?.node;
+    async function commit(version: number, move: object) {
+      expect((await client.send(replace, input(version, move))).errors).toBeUndefined();
+      expect((await client.send(save, { input: { version: version + 1 } })).errors).toBeUndefined();
+    }
+    await commit(0, { ...first, toolId });
+    expect((await update('5')).errors).toBeUndefined();
+    expect(await placed()).toMatchObject({
+      toolId,
+      plannedRunS: 120,
+      frozenRates: { piecesPerCycle: '8.000000', cycleSeconds: 60 },
+    });
+    const moved = { ...first, baseVersion: 2, setupStartAt: '2030-01-07T09:00:00.000Z' };
+    await commit(2, moved);
+    expect(await placed()).toMatchObject({ toolId, frozenRates: { piecesPerCycle: '5.000000' } });
+    await commit(4, { ...moved, baseVersion: 3, toolId: inherited });
+    expect(await placed()).toMatchObject({ toolId: inherited, plannedRunS: 300 });
+    await commit(6, { ...moved, baseVersion: 4, toolId: null });
+    expect(await placed()).toMatchObject({ version: 5, toolId: null, plannedRunS: 300 });
+  });
+  it.each(['edit', 'remove', 'archive'])(
+    'serializes Save with a concurrent tool %s',
+    async (action) => {
+      const { client, first, assignTool, plant, orderId } = await plan();
+      const { toolId, assignmentId, update, remove } = await assignTool(8);
+      expect((await client.send(replace, input(0, { ...first, toolId }))).errors).toBeUndefined();
+      const { pending } = await db.command(
+        {
+          principal: { type: 'system', id: 'fixture' },
+          scopes: [plant],
+          reason: 'edit during Save',
+        },
+        async (tx) => {
+          // A shared placement lock queues the exclusive tool change. Save must wait behind it.
+          await tx.query(
+            `select pg_advisory_xact_lock_shared(hashtextextended('core.placement-tool:' || $1::text, 0))`,
+            [toolId],
+          );
+          async function waitingWriter(blocker: number | null) {
+            const deadline = Date.now() + 3000;
+            while (true) {
+              const waiting = await tx.query<{ pid: number }>(
+                `select pid from pg_stat_activity
+                where datname=current_database() and coalesce($1::int,pg_backend_pid())=any(pg_blocking_pids(pid))`,
+                [blocker],
+              );
+              if (waiting.rows[0]) return waiting.rows[0].pid;
+              if (Date.now() > deadline)
+                throw new Error(
+                  blocker
+                    ? 'Save did not wait for the tool change'
+                    : 'Tool change did not reach the placement lock',
+                );
+              await tx.query('select pg_stat_clear_snapshot()');
+            }
+          }
+          const change =
+            action === 'edit'
+              ? update('2')
+              : action === 'remove'
+                ? remove()
+                : client.send(
+                    `mutation($id:ID!){coreArchiveTool(input:{id:$id,expectedVersion:1}){id}}`,
+                    { id: toolId },
+                  );
+          const writer = await waitingWriter(null);
+          const pending = Promise.all([change, client.send(save, { input: { version: 1 } })]);
+          await waitingWriter(writer);
+          return { pending };
+        },
+      );
+      const [change, result] = await pending;
+      expect(change.errors).toBeUndefined();
+      expect(change.data).toEqual(
+        action === 'edit'
+          ? { coreUpdateOperationTool: { id: assignmentId } }
+          : action === 'remove'
+            ? { coreRemoveOperationTool: { id: assignmentId } }
+            : { coreArchiveTool: { id: toolId } },
+      );
+      if (action !== 'edit') {
+        expect(result.errors?.[0]?.extensions?.errorCode).toBe('planning.schedule_conflict');
+        return;
+      }
+      expect(result.errors).toBeUndefined();
+      expect(
+        await client.send(
+          `query($id:ID!){planningJobOrders(productionOrderId:$id,first:10){edges{node{toolId plannedRunS}}}}`,
+          { id: orderId },
+        ),
+      ).toMatchObject({
+        data: {
+          planningJobOrders: {
+            edges: [{ node: { toolId, plannedRunS: 300 } }, { node: { toolId: null } }],
+          },
+        },
+      });
+    },
+  );
+  it('reads setup and run durations from the private placement only when requested', async () => {
+    const { client, first, orderId, assignTool } = await plan();
+    const { toolId } = await assignTool(4);
+    const jobs = `query($id:ID!, $draft:Boolean!){
+      planningJobOrders(productionOrderId:$id,withMyDraft:$draft,first:1){
+        edges{node{toolId plannedSetupS plannedRunS runStartAt endAt}}
+      }
+    }`;
+    const readJob = async (draft: boolean) => {
+      const result = await client.send<{ planningJobOrders: { edges: { node: unknown }[] } }>(
+        jobs,
+        { id: orderId, draft },
+      );
+      expect(result.errors).toBeUndefined();
+      return result.data?.planningJobOrders.edges[0]?.node;
+    };
+    expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
+    const saved = {
+      toolId: null,
+      plannedSetupS: 0,
+      plannedRunS: 600,
+      runStartAt: '2030-01-07T07:00:00.000Z',
+      endAt: '2030-01-07T07:10:00.000Z',
+    };
+    expect(await readJob(true)).toEqual(saved);
+    expect(await readJob(false)).toMatchObject({ plannedSetupS: null, plannedRunS: null });
+    expect((await client.send(save, { input: { version: 1 } })).errors).toBeUndefined();
+    const move = { ...first, baseVersion: 2, toolId };
+    expect((await client.send(replace, input(2, move))).errors).toBeUndefined();
+    expect(await readJob(true)).toEqual({
+      ...saved,
+      toolId,
+      plannedRunS: 180,
+      endAt: '2030-01-07T07:03:00.000Z',
+    });
+    expect(await readJob(false)).toEqual(saved);
+  });
+  it('validates compact tool moves together with ordinary moves before replacing the draft', async () => {
+    const { client, first, assignTool } = await plan();
+    const { toolId } = await assignTool(8);
+    const move = [first.jobOrderId, first.equipmentId, first.baseVersion, first.setupStartAt];
+    for (const invalid of [[move, first], [[...move, 'invalid']], [[...move, null, null]]]) {
+      expect(
+        (await client.send(replace, input(0, ...invalid))).errors?.[0]?.extensions,
+      ).toMatchObject({
+        code: 'BAD_USER_INPUT',
+      });
+    }
+    for (const [version, tuple, expected] of [
+      [0, [...move, toolId], toolId],
+      [1, move, toolId],
+      [2, [...move, null], null],
+    ] as const) {
+      expect((await client.send(replace, input(version, tuple))).errors).toBeUndefined();
+      expect((await client.send('{planningMyDraft{changes{toolId}}}')).data).toEqual({
+        planningMyDraft: { changes: [{ toolId: expected }] },
+      });
+    }
+  });
   // Override the database clock only in this suite's disposable database.
   const clock = (time?: '07:00' | '07:01') =>
     queryAsCore(

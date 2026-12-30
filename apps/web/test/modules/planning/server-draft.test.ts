@@ -12,7 +12,14 @@ const plan = {
   equipment: g1.equipment.map((machine) => ({ ...machine, id: `id-${machine.code}` })),
   productionOrders: g1.productionOrders.map((order) => ({
     ...order,
-    jobOrders: order.jobOrders.map((job) => ({ ...job, version: 17 })),
+    jobOrders: order.jobOrders.map((job) => ({
+      ...job,
+      version: 17,
+      tools:
+        job.id === 'jo-1003-10'
+          ? [{ toolId: 'tool-8', code: 'T8', name: 'Die', piecesPerCycle: null }]
+          : [],
+    })),
   })),
 };
 const row = {
@@ -21,6 +28,7 @@ const row = {
   displayNumber: '1003.10',
   productionOrderId: 'po-1003',
   baseVersion: 12,
+  toolId: 'tool-8',
   equipmentId: plan.equipment[0]?.id ?? '',
   status: 'OK',
   plannedRunS: 6600,
@@ -35,6 +43,37 @@ const row = {
   takenAt: null,
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
+
+it('keeps 500 tool moves within the request limit without dropping off-page jobs', async () => {
+  const changes = Array.from({ length: 500 }, () => ({
+    ...row,
+    jobOrderId: crypto.randomUUID(),
+    equipmentId: crypto.randomUUID(),
+    toolId: crypto.randomUUID(),
+  }));
+  const saved = { ...restored, changes };
+  let moves = '';
+  const session = createServerDraft({
+    read: async () => saved,
+    replace: async (input) => {
+      moves = input.moves;
+      return saved;
+    },
+    commit: async () => saved,
+  });
+  await session.load();
+  await session.set(session.get().draft, plan);
+  expect(JSON.stringify({ moves }).length).toBeLessThan(98000);
+  expect(JSON.parse(moves)).toEqual(
+    changes.map((job) => [
+      job.jobOrderId,
+      job.equipmentId,
+      12,
+      '2026-11-04T08:00:00.000Z',
+      job.toolId,
+    ]),
+  );
+});
 const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
 
@@ -572,6 +611,7 @@ it('rebases a stale move only on explicit request, keeping the proposed machine 
     {
       jobOrderId: row.jobOrderId,
       baseVersion: 17,
+      toolId: 'tool-8',
       equipmentId: row.equipmentId,
       setupStartAt: row.setupStartAt,
     },
@@ -753,6 +793,7 @@ it('DR1 restores the draft without creating undo history and keeps its base acro
     {
       jobOrderId: row.jobOrderId,
       baseVersion: 12,
+      toolId: 'tool-8',
       equipmentId: row.equipmentId,
       setupStartAt: '2026-11-04T09:00:00.000Z',
     },

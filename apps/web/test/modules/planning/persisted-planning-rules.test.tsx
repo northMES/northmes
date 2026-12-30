@@ -57,6 +57,36 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('explains the tool limit and preserves a saved Yes when another rule changes', async () => {
+    const saved = settings(3, '8');
+    const rules = saved.rules.map((rule) =>
+      rule.key === 'toolOverridesCycleTime' ? { ...rule, value: 'true', source: 'plant' } : rule,
+    );
+    const seen = open({
+      PlanningSettings: () => ({ planningSettings: { ...saved, rules } }),
+      PlanningSaveSettings: () => ({
+        planningSaveSettings: {
+          ...saved,
+          plantVersion: 4,
+          rules: rules.map((rule) => (rule.key === 'frozenHours' ? { ...rule, value: '9' } : rule)),
+        },
+      }),
+    });
+    const tool = within(
+      await screen.findByRole('region', { name: 'Tool may override cycle time' }),
+    );
+    expect((tool.getByRole('combobox') as HTMLSelectElement).value).toBe('true');
+    expect(tool.getByText(/only pieces per cycle.*seconds per cycle.*Yes/i)).toBeTruthy();
+    await userEvent.clear(await frozen());
+    await userEvent.type(await frozen(), '9');
+    await userEvent.type(reason(), 'Extend the window');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect((tool.getByRole('combobox') as HTMLSelectElement).value).toBe('true');
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
+      input: { changes: '{"frozenHours":9}' },
+    });
+  });
   it('keeps an explicit factor removal when switching to OEE', async () => {
     const seen = open({
       PlanningSettings: () => ({
