@@ -96,7 +96,7 @@ export interface DataTableProps<TRow> {
   readonly loading?: boolean;
   /**
    * The rows are those of the search, sort, filter or page before, while the next ones load (design
-   * ui-222, LI7): the rows and the row range stay, dimmed, the table is busy, and focus stays where
+   * ui-222, LI7): the rows and the row range stay, the table is busy, and focus stays where
    * it is.
    */
   readonly stale?: boolean;
@@ -283,7 +283,8 @@ export function DataTable<TRow extends RowData>({
     },
   });
 
-  const bodyClass = cn(stale && 'opacity-60 transition-opacity delay-200 duration-150');
+  // Keep the text at full contrast while the previous page is still readable.
+  const bodyClass = cn(stale && 'cursor-progress bg-muted/30');
   // The cells of a row: the shown columns, and the empty cell under the header menu.
   const menu = headerMenu == null || headerMenu === false ? undefined : headerMenu;
   const cellCount = shownColumns.length + (menu === undefined ? 0 : 1);
@@ -473,15 +474,20 @@ function Pager({
   const { hasPreviousPage, hasNextPage, onPrevious, onNext } = paging;
   const previous = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
-  const used = useRef<'previous' | 'next' | null>(null);
+  const [used, setUsed] = useState<'previous' | 'next' | null>(null);
+  function leaveButton(event: React.FocusEvent) {
+    if (event.relatedTarget) setUsed(null);
+  }
 
   useEffect(() => {
+    // Both controls can be unavailable until the server answers. Only move focus
+    // once the new page tells us that the user reached the end of the list.
+    if (stale) return;
     const lost = (button: HTMLButtonElement | null) =>
       document.activeElement === button || document.activeElement === document.body;
-    if (used.current === 'next' && !hasNextPage && lost(next.current)) previous.current?.focus();
-    if (used.current === 'previous' && !hasPreviousPage && lost(previous.current))
-      next.current?.focus();
-  }, [hasPreviousPage, hasNextPage]);
+    if (used === 'next' && !hasNextPage && lost(next.current)) previous.current?.focus();
+    if (used === 'previous' && !hasPreviousPage && lost(previous.current)) next.current?.focus();
+  }, [hasPreviousPage, hasNextPage, stale, used]);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2.5">
@@ -489,10 +495,12 @@ function Pager({
       <div className="flex gap-2">
         <Button
           ref={previous}
+          onBlur={leaveButton}
           variant="outline"
           disabled={!hasPreviousPage}
+          loading={stale && used === 'previous' && !hasPreviousPage}
           onClick={() => {
-            used.current = 'previous';
+            setUsed('previous');
             onPrevious();
           }}
         >
@@ -501,10 +509,12 @@ function Pager({
         </Button>
         <Button
           ref={next}
+          onBlur={leaveButton}
           variant="outline"
           disabled={!hasNextPage}
+          loading={stale && used === 'next' && !hasNextPage}
           onClick={() => {
-            used.current = 'next';
+            setUsed('next');
             onNext();
           }}
         >

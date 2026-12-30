@@ -1,9 +1,24 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { linkEntry } from '@northmes/contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { describe, expect, it } from 'vitest';
 
 describe('planningLinks', () => {
+  it('#1190 keeps the order number and accepts only a page with exactly one cursor', () => {
+    const search = linkEntry(planningLinks.release).search;
+    expect(search({ q: 1001, page: '3', after: 'a' })).toEqual({ q: '1001', page: 3, after: 'a' });
+    expect(search({ q: '001', page: 2, before: 'b' })).toEqual({ q: '001', page: 2, before: 'b' });
+    for (const invalid of [
+      { page: 2 },
+      { after: 'a' },
+      { page: 1, before: 'b' },
+      { page: 2, after: 'a', before: 'b' },
+    ]) {
+      expect(search({ q: 'PO', ...invalid })).toEqual({ q: 'PO' });
+    }
+  });
+
   it("E02-S05 planningLinks.board builds the href of a plant's planning board", () => {
     expect(planningLinks.board({ plant: 'plant-a' }).href).toBe('/plant-a/planning/board');
   });
