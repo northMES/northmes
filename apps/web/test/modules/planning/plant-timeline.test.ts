@@ -9,7 +9,15 @@ it('E07-S01 the Gantt breaks saved deadline ties by ascending priority with blan
   function edge(number: string, priority: number | null, deadlineDate = '2030-01-02') {
     return {
       node: {
-        order: { id: number, number, priority, deadlineDate, deadlineTime: null, status: 'planned', quantity: '1' },
+        order: {
+          id: number,
+          number,
+          priority,
+          deadlineDate,
+          deadlineTime: null,
+          status: 'planned',
+          quantity: '1',
+        },
       },
     };
   }

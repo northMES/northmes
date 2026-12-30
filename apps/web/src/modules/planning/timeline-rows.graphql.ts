@@ -16,7 +16,7 @@ if (false) {
         edges { node {
           id
           span { setupStartAt endAt }
-          order { id number quantity deadlineDate deadlineTime status routingSnapshotStatus article @include(if:$showArticle) { code } }
+          order { id number quantity deadlineDate deadlineTime priority status routingSnapshotStatus article @include(if:$showArticle) { code } }
         } }
       }
     }

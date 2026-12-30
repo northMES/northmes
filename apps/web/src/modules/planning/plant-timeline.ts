@@ -519,7 +519,7 @@ export function plantTimeline(
         quantity: Number(order.quantity),
         status: order.status,
         ...(order.routingSnapshotStatus === 'missing' && { missingOperations: true as const }),
-        priority: null,
+        priority: order.priority ?? null,
         color: 'palette-1',
         owner: 'northmes',
         ...jobsOf(order.id),

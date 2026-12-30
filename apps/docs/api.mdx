@@ -60,7 +60,9 @@ On **Release orders**, select **New stock order**. Choose an article with a rout
 
 For a stock order, send `planningCreateProductionOrder` a client-generated `id`, an `articleId`, a positive `quantity` as decimal text and a `deadlineDate`. The article must have a routing at the plant. Omit `number` for a number based on the ID. Reuse the same ID and values on retry. The quantity can have up to six decimal places.
 
-An identical retry returns the current order, including any later deadline edits. It does not reset the deadline or advance the plan revision. A different deadline with the same creation ID conflicts.
+**Priority** is optional. Enter a whole number from 1 to 9999 or send it as `priority` when you create the order. The Gantt shows orders with the same deadline in ascending priority order, with blank priorities last. Priority does not schedule jobs. You cannot edit it after creation.
+
+An identical retry returns the current order, including any later deadline edits. It does not reset the deadline or advance the plan revision. A different deadline or priority with the same creation ID conflicts.
 
 `ProductionOrder.stockUnit` records the article unit at creation. Release refuses a different unit with `planning.production_order.stock_unit_changed`. The order stays planned and no jobs are created.
 
@@ -70,7 +72,7 @@ If creation is unconfirmed, keep the same browser tab open. Cancel the form to r
 
 Creation leaves the order pending release. Send `planningReleaseProductionOrder` its `id` and `expectedVersion` separately so that any installed release validators run. If a validator refuses release, the order stays planned. Check the reason before retrying. You can edit the deadline, but the article and quantity are fixed.
 
-Select an order number in **Release orders** to see its saved deadline and released jobs. The cycle entry comes from the operation copied at release. `planningProductionOrder(id: ID!)` needs `planning.productionOrder:read` and returns null for an unknown order or one outside the current plant. Read the article with `core.article:read`.
+Select an order number in **Release orders** to see its saved deadline, priority and released jobs. `ProductionOrder.priority` is null if no one set a priority. The cycle entry comes from the operation copied at release. `planningProductionOrder(id: ID!)` needs `planning.productionOrder:read` and returns null for an unknown order or one outside the current plant. Read the article with `core.article:read`.
 
 `planningReleaseProductionOrder` copies the current routing, including its operation IDs, versions and rates. It creates one unplaced job per operation. Changing the routing later does not change those copies. A missing active routing returns `planning.production_order.routing_required` and leaves the order planned. Assign the article to the plant and add an operation before trying again.
 
