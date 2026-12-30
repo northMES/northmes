@@ -73,6 +73,22 @@ function span(calendar: WorkingCalendar, code: string, start: number, setup: num
   }
 }
 
+// A stale or locked row can stay in the draft without validating a new job version.
+export async function matchesDraftStart(
+  tx: Transaction<PlanningDatabase>,
+  plantId: string,
+  move: PlacementMove,
+  stored: Date,
+) {
+  const start = Date.parse(move.setupStartAt);
+  if (start === stored.getTime()) return true;
+  if (!Number.isFinite(start) || start > stored.getTime()) return false;
+  const machine = await calendarForPlanning(tx, plantId, move.equipmentId);
+  if (!machine?.calendar) return false;
+  const times = span(machine.calendar, machine.machineCode, start, 0, 0);
+  return times?.setupStartAt.getTime() === stored.getTime();
+}
+
 export async function preparePlacement(
   tx: Transaction<PlanningDatabase>,
   plantId: string,

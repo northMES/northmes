@@ -21,7 +21,7 @@ import {
   lockDraft,
   readDraft,
 } from '../draft.service.ts';
-import { preparePlacement } from '../placement.ts';
+import { matchesDraftStart, preparePlacement } from '../placement.ts';
 import { advancePlanRevision } from '../plan-revision.ts';
 import { loadSettings } from '../settings.service.ts';
 
@@ -72,17 +72,12 @@ export async function writeDraft(
   const retained = new Set<string>();
   for (const move of moves) {
     const row = prior.get(move.jobOrderId);
-    if (
-      !row ||
-      row.equipmentId !== move.equipmentId ||
-      row.setupStartAt.getTime() !== Date.parse(move.setupStartAt)
-    )
+    // Reapply validates the new version and recalculates the duration.
+    if (!row || row.equipmentId !== move.equipmentId || row.baseVersion !== move.baseVersion)
       continue;
-    // Reapply validates the new version and recalculates the duration at the same start.
-    if (row.baseVersion !== move.baseVersion) continue;
     // Only try to retake a lost reservation when no other planner still holds it.
-    if (row.status !== 'OK' && (row.status !== 'LOCK_LOST' || row.heldByOther))
-      retained.add(move.jobOrderId);
+    if (row.status === 'OK' || (row.status === 'LOCK_LOST' && !row.heldByOther)) continue;
+    if (await matchesDraftStart(tx, plantId, move, row.setupStartAt)) retained.add(move.jobOrderId);
   }
   await sql`delete from planning.draft_change where draft_id=${draft.id} and not(job_order_id=any(${[...retained]}::uuid[]))`.execute(
     tx,
