@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { MockedProvider } from '@apollo/client/testing/react';
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { ShellProvider } from '@northmes/web-sdk';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CoreCreateRoutingOperation } from '../../../src/modules/core/components/article-routing/create-operation.graphql.ts';
@@ -10,9 +12,11 @@ import { CoreOperationTools } from '../../../src/modules/core/operation-tools.gr
 import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipment.graphql.ts';
 import { CoreRoutingOperations } from '../../../src/modules/core/routing-operations.graphql.ts';
 import { CoreRoutings } from '../../../src/modules/core/routings.graphql.ts';
+import { OperationToolDialog } from '../../../src/modules/core/screens/routing/operation-tool-dialog.tsx';
 import { CoreRemoveOperationTool } from '../../../src/modules/core/screens/routing/remove-operation-tool.graphql.ts';
 import { CoreUpdateOperationTool } from '../../../src/modules/core/screens/routing/update-operation-tool.graphql.ts';
 import { CoreTools } from '../../../src/modules/core/tools.graphql.ts';
+import { PlantFormatsPending } from '../../../src/ui/lib/plant-formats-pending.ts';
 // Load the lazy module before the first assertion's timeout starts on a cold build.
 import '../../../src/modules/core/screens.ts';
 import { viewerQuery } from './access-fixtures.ts';
@@ -101,6 +105,47 @@ describe('#68 persisted plant routings', () => {
     request: tools.request,
     result: { data: { coreOperationTools: { edges: [{ node: die }], pageInfo } } },
   };
+  it('waits for the initial format and keeps the meaning of 1,234 after reconnect', async () => {
+    let saved = '';
+    const mocks = [
+      {
+        request: {
+          query: CoreUpdateOperationTool,
+          variables: { input: { id: 'link', expectedVersion: 2, piecesPerCycle: '1234' } },
+        },
+        result: { data: { coreUpdateOperationTool: { id: 'link', version: 3 } } },
+      },
+    ];
+    const editor = (pending: boolean, numberFormat: 'commaPoint' | 'spaceComma') => (
+      <MockedProvider mocks={mocks}>
+        <ShellProvider
+          value={{ plant, presentation: { numberFormat, dateFormat: 'iso', hourCycle: 'h23' } }}
+        >
+          <PlantFormatsPending.Provider value={pending}>
+            <OperationToolDialog
+              action="Edit"
+              link={{ ...die, __typename: 'OperationTool' }}
+              refresh={async (message) => {
+                saved = message;
+              }}
+            />
+          </PlantFormatsPending.Provider>
+        </ShellProvider>
+      </MockedProvider>
+    );
+    const { rerender } = render(editor(true, 'spaceComma'));
+    const edit = screen.getByRole('button', { name: 'Edit T8' });
+    await userEvent.click(edit);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    rerender(editor(false, 'commaPoint'));
+    await userEvent.click(edit);
+    const field = await screen.findByRole('textbox', { name: 'Pieces per cycle' });
+    await userEvent.clear(field);
+    await userEvent.type(field, '1,234');
+    rerender(editor(false, 'spaceComma'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
+    await waitFor(() => expect(saved).toBe('Tool assignment saved.'));
+  });
   it('E06-S06 announces the same invalid override on each submission and keeps the error visible', async () => {
     renderCoreAt(board, [register, operations, noMachines, assigned, manager], {
       routingsSource: null,
