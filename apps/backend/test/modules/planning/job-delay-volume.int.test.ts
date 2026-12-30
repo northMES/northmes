@@ -71,12 +71,18 @@ async function reads(tx: Tx) {
 describe('saved delay after a bulk release', () => {
   const db = useTestDatabase();
   let app: Kysely<PlanningDatabase>;
+  const poolErrors: Error[] = [];
   beforeAll(() => {
+    const pool = new Pool({ connectionString: db.appUrl });
+    pool.on('error', (error) => poolErrors.push(error));
     app = new Kysely({
-      dialect: new PostgresDialect({ pool: new Pool({ connectionString: db.appUrl }) }),
+      dialect: new PostgresDialect({ pool }),
     });
   });
-  afterAll(() => app.destroy());
+  afterAll(async () => {
+    await app.destroy();
+    expect(poolErrors).toEqual([]);
+  });
 
   it.each([1250, 5000])(
     '#94 reads 5,000 jobs across %i orders without rescanning the plant per order',
