@@ -80,12 +80,12 @@ function connection(typename: string, nodes: readonly { __typename: string }[], 
 function toolsQuery(
   tools: readonly Tool[],
   includeArchived = false,
-  { after, next }: { after?: string; next?: string } = {},
+  { after, next, search }: { after?: string; next?: string; search?: string } = {},
 ): MockLink.MockedResponse {
   return {
     request: {
       query: CoreTools,
-      variables: after === undefined ? { includeArchived } : { includeArchived, after },
+      variables: { includeArchived, ...(after && {after}), ...(search && {search}) },
     },
     result: { data: { coreTools: connection('Tool', tools, next) } },
   };
@@ -111,6 +111,26 @@ function toolQuery(found: Tool): MockLink.MockedResponse {
 }
 
 describe('Tools', () => {
+  it('#729 an old code link opens the exact visible tool even when a partial match comes first', async () => {
+    const archived = tool('T-311', 'Die', {archivedAt: lastChanged});
+    const router = renderCoreAt(coreLinks.tools.tool({plant,toolId:'T-311'}).href, [
+      companiesQuery(), admin(),
+      toolsQuery([tool('T-3110','Other')],true,{next:'second',search:'T-311'}),
+      toolsQuery([archived],true,{after:'second',search:'T-311'}),
+      toolQuery(archived),
+    ]);
+    await screen.findByText('Archived');
+    expect(router.state.location.pathname).toBe(coreLinks.tools.tool({plant,toolId:archived.id}).href);
+  });
+
+  it('#729 a name match alone never opens a tool from an old code link', async () => {
+    renderCoreAt(coreLinks.tools.tool({plant,toolId:'T-311'}).href, [
+      companiesQuery(), admin(),toolsQuery([tool('OTHER','T-311')],true,{search:'T-311'}),
+    ]);
+    await screen.findByRole('link',{name:'Back to Tools'});
+    expect(screen.queryByRole('link',{name:'Edit tool'})).toBeNull();
+  });
+
   it('#729 a plant admin opening the edit URL of a company tool sees a read-only form', async () => {
     renderCoreAt(coreLinks.tools.tool.edit({ plant, toolId: heat.id }).href, [
       companiesQuery(),
