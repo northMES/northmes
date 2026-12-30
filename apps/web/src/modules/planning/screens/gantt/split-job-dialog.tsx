@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { createProductionOrder } from '@northmes/planning-contracts';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -31,6 +32,12 @@ export function SplitJobDialog({
   const parsed = createProductionOrder.fields.shape.quantity.safeParse(input.trim());
   const remaining = parsed.success ? remainingQuantity(quantity, parsed.data) : undefined;
   const valid = remaining !== undefined;
+  const message = unavailable ?? (valid ? `Remaining on ${number}: ${remaining}` : '');
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => announce(message), 300);
+    return () => clearTimeout(timer);
+  }, [message]);
   return (
     <Dialog
       open
@@ -62,9 +69,7 @@ export function SplitJobDialog({
             {...(input &&
               !valid && { error: 'Enter a valid quantity that leaves some on the original job.' })}
           />
-          <p role="status">
-            {unavailable ?? (valid ? `Remaining on ${number}: ${remaining}` : '')}
-          </p>
+          <p>{message}</p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
