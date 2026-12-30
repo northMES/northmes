@@ -29,9 +29,29 @@ const row = {
   endAt: '2026-11-04T10:00:00.000Z',
   expiresAt: null,
   holderId: null,
+  heldByOther: false,
+  holderIsMe: false,
   takenAt: null,
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
+
+it('announces a retained stale reservation only when the holder changes', async () => {
+  const stale = { ...row, status: 'STALE', holderIsMe: true, holderId: 'self' };
+  let latest = stale;
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [latest] }),
+    replace: async () => restored,
+    commit: async () => restored,
+  });
+  await session.load();
+  expect(session.takeTransfers()).toEqual([]);
+  latest = { ...stale, heldByOther: true, holderIsMe: false, holderId: 'other' };
+  await session.load();
+  // The board detached before the response arrived. Gantt attaches to the same session.
+  expect(session.takeTransfers()).toEqual(['1003.10']);
+  await session.load();
+  expect(session.takeTransfers()).toEqual([]);
+});
 
 it('keeps the committed revision and server times after the draft clears', async () => {
   const placement = {
