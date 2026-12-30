@@ -117,6 +117,13 @@ describe('the web operations under the request limits (B4)', () => {
         variables,
         defaultListSize: graphqlLimits.defaultListSize,
       });
+    expect(cost('{ coreCalendarDeviations { id } }')).toBe(500);
+    expect(cost('{ coreCalendarDeviations { a:equipmentIds b:equipmentIds } }')).toBe(10500);
+    expect(
+      cost(
+        '{ a:coreCalendarDeviations { equipmentIds } b:coreCalendarDeviations { equipmentIds } }',
+      ),
+    ).toBe(11000);
     const board = `planningBoard(from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}`;
     expect(cost(`{a:${board} b:${board}}`)).toBe(10000);
     const jobs = `planningGanttJobs(orderIds:["id"],first:$n){id}`;
