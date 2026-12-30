@@ -571,8 +571,15 @@ describe('planningReleaseProductionOrder', () => {
     );
   });
 
-  it('refuses an addition that would hide the whole operation behind the line limit', async () => {
-    const { input, mutation, client, read, plant } = await materialFixture();
+  const linesQuery = `query($operationId:ID!, $first:Int, $after:String, $before:String) {
+    planningOrderMaterialLines(operationId:$operationId, first:$first, after:$after, before:$before) {
+      pageInfo { endCursor startCursor hasNextPage hasPreviousPage }
+      edges { node { id articleCode warehouseCode quantity note } }
+    }
+  }`;
+
+  it('#1196 adds, pages and retires the 101st active line on one operation', async () => {
+    const { input, mutation, client, plant, outside, second } = await materialFixture();
     await db.command(fixtureAt(plant), (tx) =>
       tx.query(
         `insert into planning.production_order_material
@@ -581,11 +588,85 @@ describe('planningReleaseProductionOrder', () => {
         [plant, input.id, input.articleId, input.sourceWarehouseId],
       ),
     );
-    expect((await client.send(mutation, { input })).errors?.[0]?.extensions?.errorCode).toBe(
-      'planning.material_limit',
+    expect(await client.send(mutation, { input })).toMatchObject({
+      data: { planningChangeOrderMaterial: { version: 2 } },
+    });
+    const operationId = input.id;
+    const page = async (args: object) => {
+      const result = await client.send(linesQuery, { operationId, ...args });
+      expect(result.errors).toBeUndefined();
+      return result.data?.planningOrderMaterialLines as {
+        pageInfo: { endCursor: string; startCursor: string };
+        edges: { node: { id: string } }[];
+      };
+    };
+    const first = await page({ first: 100 });
+    expect(first.edges).toHaveLength(100);
+    expect(first.pageInfo).toMatchObject({ hasNextPage: true, hasPreviousPage: false });
+    const after = first.pageInfo.endCursor;
+    const tail = await page({ after });
+    expect(tail).toMatchObject({
+      pageInfo: { hasNextPage: false, hasPreviousPage: true },
+      edges: [
+        { node: { articleCode: 'RAW', warehouseCode: 'A', quantity: '2.000001', note: 'Cut' } },
+      ],
+    });
+    expect((await page({ before: tail.pageInfo.startCursor })).edges).toEqual(
+      first.edges.slice(-25),
     );
-    expect((await read()).errors).toBeUndefined();
+    expect((await page({ operationId: second.id })).edges).toEqual([]);
+    expect((await outside.send(linesQuery, { operationId })).data).toEqual({
+      planningOrderMaterialLines: { edges: [], pageInfo: expect.any(Object) },
+    });
+    for (const size of [0, 101]) {
+      expect(
+        (await client.send(linesQuery, { operationId, first: size })).errors?.[0]?.extensions
+          ?.errorCode,
+      ).toBe('core.list.bad_argument');
+    }
+    const materialId = tail.edges[0]?.node.id;
+    expect(
+      await client.send(mutation, {
+        input: { id: operationId, materialId, retire: true, expectedVersion: 2 },
+      }),
+    ).toMatchObject({ data: { planningChangeOrderMaterial: { version: 3 } } });
+    expect((await page({ after })).edges).toEqual([]);
   });
+
+  const reads = ['planning.productionOrder:read', 'core.article:read', 'core.warehouse:read'];
+  it.each(reads)(
+    '#1196 denies both material queries and current and stale writes without %s',
+    async (missing) => {
+      if (!testApp) throw new Error('Missing app');
+      const { input, mutation, query, orderId, client, plant, slug } = await materialFixture();
+      const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+        {
+          scopeId: plant,
+          permissions: [
+            'planning.productionOrder:update',
+            ...reads.filter((permission) => permission !== missing),
+          ],
+        },
+      ]);
+      const denied = gqlClient(await testApp.app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': slug },
+      });
+      const forbidden = { code: 'FORBIDDEN', errorCode: 'core.forbidden' };
+      expect((await denied.send(mutation, { input })).errors?.[0]?.extensions).toMatchObject(
+        forbidden,
+      );
+      expect((await client.send(mutation, { input })).errors).toBeUndefined();
+      expect((await denied.send(mutation, { input })).errors?.[0]?.extensions).toMatchObject(
+        forbidden,
+      );
+      expect((await denied.send(query, { orderId })).errors?.[0]?.extensions).toMatchObject(
+        forbidden,
+      );
+      expect(
+        (await denied.send(linesQuery, { operationId: input.id })).errors?.[0]?.extensions,
+      ).toMatchObject(forbidden);
+    },
+  );
 
   // Hold the blocker until PostgreSQL confirms the wait, or the competing write finishes early.
   async function waitForBlockedWriter(
@@ -709,23 +790,6 @@ describe('planningReleaseProductionOrder', () => {
       sibling,
     } = await materialFixture();
     const { id, articleId, sourceWarehouseId } = input;
-    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
-      {
-        scopeId: plant,
-        permissions: [
-          'planning.productionOrder:read',
-          'planning.productionOrder:update',
-          'core.article:read',
-        ],
-      },
-    ]);
-    const denied = gqlClient(await testApp.app.getUrl(), {
-      headers: { authorization, 'x-northmes-plant': slug },
-    });
-    expect((await denied.send(mutation, { input })).errors?.[0]?.extensions?.code).toBe(
-      'FORBIDDEN',
-    );
-    expect((await denied.send(query, { orderId })).errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
     const change = (fields: object) => client.send(mutation, { input: fields });
     const { authorization: reader } = await signIn(testApp.app, db.ownerUrl, [
       {
@@ -754,9 +818,6 @@ describe('planningReleaseProductionOrder', () => {
     expect(await change(input)).toMatchObject({
       data: { planningChangeOrderMaterial: { id, version: 2 } },
     });
-    expect((await denied.send(mutation, { input })).errors?.[0]?.extensions?.code).toBe(
-      'FORBIDDEN',
-    );
     expect((await change(input)).errors?.[0]?.extensions?.errorCode).toBe('core.version_conflict');
     await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, (tx) =>
       tx.query('update core.warehouse set archived_at=now() where id=$1', [sourceWarehouseId]),
