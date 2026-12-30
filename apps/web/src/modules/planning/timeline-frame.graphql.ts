@@ -17,6 +17,7 @@ if (false) {
         versions { id effectiveFrom cycleAnchor weekRule weeksJson }
       }
       planningTimelineSettings {
+        boardBlockFields boardHoverFields
         deadlineRule frozenHours planningFactorSource planningFactor leadTimeBasis retoolOverlapsLeadTime
       }
     }
