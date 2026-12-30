@@ -121,7 +121,12 @@ it.each([true, false])(
     const alerts: string[] = [];
     const detach = session.subscribe(() => alerts.push(...session.takeTransfers()));
     const setupStartMs = Date.UTC(2026, 10, 4, 9);
-    const next = moveInDraft(plan, session.view(plan), { jobOrderId: row.jobOrderId, setupStartMs }, { cascade: false });
+    const next = moveInDraft(
+      plan,
+      session.view(plan),
+      { jobOrderId: row.jobOrderId, setupStartMs },
+      { cascade: false },
+    );
     const pending = session.set(next.draft, plan);
     void session.load();
     void session.load();

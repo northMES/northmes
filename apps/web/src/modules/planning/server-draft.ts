@@ -157,6 +157,8 @@ export function createServerDraft(api: Transport, plant = '') {
   let state = snapshot('loading');
   // A read can finish after the board unmounts and before Gantt subscribes.
   let compared = state.draft;
+  // An unsynced move may have no ownership fields. Compare only server observations.
+  let observed = state.draft;
   // The board already advanced its cursor. Keep the refresh pending until its read
   // completes, including when a new edit supersedes an in-flight read.
   let refreshPending = false;
@@ -180,6 +182,7 @@ export function createServerDraft(api: Transport, plant = '') {
   }
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
+    if (phase === 'ready') observed = state.draft;
     watchExpiry();
     for (const listener of listeners) listener();
     if (refreshPending && settled()) void read(false, true);
@@ -213,6 +216,7 @@ export function createServerDraft(api: Transport, plant = '') {
           { ...draft, changes: reconcile(draft.changes, saved.changes) },
           false,
         );
+        observed = current();
         publish(state.phase, state.error, state.retryWrite);
         return;
       }
@@ -253,9 +257,9 @@ export function createServerDraft(api: Transport, plant = '') {
   return {
     get: () => state,
     takeTransfers() {
-      if (!settled()) return [];
-      const jobs = transferredJobs(compared, state.draft);
-      compared = state.draft;
+      if (compared === observed) return [];
+      const jobs = transferredJobs(compared, observed);
+      compared = observed;
       return jobs;
     },
     subscribe(listener: () => void) {
