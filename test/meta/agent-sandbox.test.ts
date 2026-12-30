@@ -120,17 +120,67 @@ describe('ADR0084 agent sessions run in the Claude Code sandbox', () => {
     );
   });
 
-  // ADR 0086 rule 5: code owner review on the risk paths makes the maintainer's approval the one that
-  // counts there, even when CodeRabbit approves (ADR 0095).
-  it('ADR0086 CODEOWNERS names the maintainer for exactly the patterns of .github/risk-paths', () => {
-    const rules = (path: string) =>
-      read(path)
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line !== '' && !line.startsWith('#'));
+  it('ADR0099 only the maintainer owns the review controls and their tests', () => {
+    const rules = read('.github/CODEOWNERS')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.startsWith('#'))
+      .map((line) => line.split(/\s+/));
+    const protectedPaths = [
+      '/.github/',
+      '/package.json',
+      '/pnpm-workspace.yaml',
+      '/license-clarifications.json',
+      '/license-exceptions.json',
+      '/scripts/license-gate.mjs',
+      '/scripts/license-gate.test.ts',
+      '/scripts/gen.mjs',
+      '/scripts/lint/',
+      '/scripts/repo/check-ruleset.mjs',
+      '/scripts/repo/check-ruleset.test.ts',
+      '/turbo.json',
+      '/biome.json',
+      '/playwright.config.ts',
+      '/vitest.config.ts',
+      '/tsconfig.base.json',
+      '/tsconfig.types.json',
+      '/scripts/ci/',
+      '/scripts/agents/',
+      '/.claude/',
+      '/CLAUDE.md',
+      '/AGENTS.md',
+      '/skills-lock.json',
+      '/.coderabbit.*',
+      '/test/meta/docs.ts',
+      ...[
+        'agent-sandbox',
+        'agent-files',
+        'workflows',
+        'coderabbit',
+        'gates',
+        'collection',
+        'docs-paths',
+        'security-docs',
+        'security-policy',
+        'renovate',
+        'workspace',
+        'tooling',
+        'no-truncate',
+        'mit-imports',
+        'no-customer-data',
+        'compose',
+        'image',
+        'react-doctor',
+        'launch',
+        'integration-project',
+        'e2e',
+      ].map((name) => `/test/meta/${name}.test.ts`),
+    ];
 
-    expect(rules('.github/CODEOWNERS')).toEqual(
-      rules('.github/risk-paths').map((pattern) => `${pattern} @Krister-Johansson`),
-    );
+    // A later rule with another owner or no owner can override an earlier match.
+    for (const [pattern, ...owners] of rules) {
+      expect(owners, pattern).toEqual(['@Krister-Johansson']);
+    }
+    expect(rules.map(([pattern]) => pattern).sort()).toEqual(protectedPaths.sort());
   });
 });

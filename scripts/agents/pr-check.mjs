@@ -1,19 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 // The pre-open check of a pull request (#976): `pnpm agent:pr-check <title> <body file> [<base>]`
-// runs the rules of PR / pr title, linked issue, pr security, pr docs and pr tests and of Risk /
-// risk gate on the local branch, through the functions the CI scripts export, so a session fixes
-// a missing section, an unknown Validation impact or a lost Tier line before the pull request
-// opens. These fail the local check but never select the reviewer (ADR 0095).
-//
-// Where the local answer can differ from CI's: the changes are the branch's diff from the base
-// (`<base>...HEAD`, origin/main unless named), where CI diffs the merge commit from its first
-// parent, so a change that main merged identically counts here and not there; the risk paths are
-// the base's copy, as the gate reads them from the default branch, and the docs paths are the
-// base's copy unless the branch changes them, as CI reads the merge commit's; a base behind
-// origin/main gives stale copies, so fetch first; the author is taken as northmes-agent, which
-// CI reads from the pull request; the risk gate runs the checkout's scripts/ci, which CI downloads
-// from the default branch, and a branch that changes them is high for touching them.
+// checks the title, linked issue, security, docs, tests and validation impact (ADR 0099).
+// Fetch first: the local diff uses the merge base, while CI checks the merge commit.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -22,10 +11,7 @@ import { checkPrDocs, docsPathsFile } from '../ci/pr-docs.mjs';
 import { checkPrSecurity } from '../ci/pr-security.mjs';
 import { checkPrTests } from '../ci/pr-tests.mjs';
 import { checkTitle } from '../ci/pr-title.mjs';
-import { changedPaths, parseNameStatus, section } from '../ci/pull-request.mjs';
-import { agent, assessRisk } from '../ci/risk-gate.mjs';
-
-export const riskPathsFile = '.github/risk-paths';
+import { parseNameStatus, section } from '../ci/pull-request.mjs';
 
 // The validation impacts ADR 0051 rule 18 names.
 const impacts = new Set([
@@ -46,15 +32,10 @@ function impactValues(body) {
 }
 
 /**
- * What the pull request checks and the risk gate would say about a pull request with this title
- * and body, opened by northmes-agent from a branch of the repository with these changes.
- * @param {{ title: string, body: string, changes: readonly { status: string, path: string, from?: string }[], riskPaths: string, docsPaths: string }} pull
- *   the title, the body, the changes as parseNameStatus returns them, and the texts of
- *   .github/risk-paths and .github/docs-paths
- * @returns {{ problems: { check: string, message: string }[], tier: 'low' | 'high', reasons: string[] }}
- *   the problems to fix before the pull request opens and the tier with every reason
+ * @param {{ title: string, body: string, changes: readonly { status: string, path: string, from?: string }[], docsPaths: string }} pull
+ * @returns {{ problems: { check: string, message: string }[] }}
  */
-export function checkPullRequest({ title, body, changes, riskPaths, docsPaths }) {
+export function checkPullRequest({ title, body, changes, docsPaths }) {
   const pull = { title, body, author: 'northmes-agent', headRef: 'a-branch', fromFork: false };
   const results = [
     ['pr title', checkTitle(title)],
@@ -74,32 +55,12 @@ export function checkPullRequest({ title, body, changes, riskPaths, docsPaths })
         : 'The pull request has no Validation impact section.',
     });
   }
-  if (!/^tier:\s*[*_`]*(low|high)[*_`]*\s*$/im.test(section(body, 'Blast radius') ?? '')) {
-    problems.push({
-      check: 'pr body',
-      message: 'Include a Tier: low or Tier: high line in the Blast radius section.',
-    });
-  }
-  const { tier, reasons } = assessRisk({
-    riskPaths,
-    files: changedPaths(changes),
-    changedFiles: changes.length,
-    listedCount: changes.length, // A rename has two paths but only one file entry.
-    authorId: agent,
-    reviews: [],
-    headSha: '',
-  });
-  return { problems, tier, reasons };
+  return { problems };
 }
 
-/** The report as the session reads it: each problem, then the tier and its reasons. */
-export function report({ problems, tier, reasons }) {
+export function report({ problems }) {
+  if (problems.length === 0) return 'Pull request checks passed.';
   const lines = problems.map(({ check, message }) => `${check}: ${message}`);
-  lines.push(
-    tier === 'low'
-      ? 'Risk / risk gate would make this pull request, opened by northmes-agent, low.'
-      : `Risk / risk gate would make this pull request, opened by northmes-agent, high, because it:\n${reasons.map((reason) => `- ${reason}`).join('\n')}`,
-  );
   return lines.join('\n');
 }
 
@@ -137,8 +98,6 @@ if (import.meta.main) {
       title,
       body: readFileSync(bodyFile, 'utf8'),
       changes,
-      // The gate reads the risk paths from the default branch, whatever the branch does to them.
-      riskPaths: atBase(riskPathsFile, base),
       docsPaths: docsPathsAs(base, changes),
     });
   } catch (error) {

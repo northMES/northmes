@@ -622,7 +622,7 @@ describe('tooling', () => {
     );
   });
 
-  // This file is a risk path, so widening the exemption waits for the maintainer (ADR 0086).
+  // CODEOWNERS requires the maintainer to review changes to this exemption (ADR 0099).
   it('ADR0094 style/noRestrictedImports is an error with the Base UI and Radix group in the root config and in every override that sets it, so no override drops them', () => {
     interface Rule {
       level?: string;

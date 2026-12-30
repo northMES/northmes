@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-// The pattern syntax that .github/risk-paths (ADR 0086) and .github/docs-paths (ADR 0088) share,
-// read as CODEOWNERS reads its patterns.
+// The CODEOWNERS-style patterns in .github/docs-paths (ADR 0088).
 
 import { escapeRegExp } from './pull-request.mjs';
 
