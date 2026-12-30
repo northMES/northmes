@@ -2,9 +2,63 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
-import { block, move, openDraft, prepareBoard, save } from './draft-planners.ts';
+import { block, move, openDraft, openPlanner, prepareBoard, save } from './draft-planners.ts';
 
 test.use({ plugins: [], actionTimeout: 10000 });
+
+test('#95 an unrelated refresh during Save cannot focus the old unplaced job', async ({
+  page,
+  browser,
+  baseURL,
+  newArticle,
+  checkA11y,
+}) => {
+  const order = uniqueCode('SAVE');
+  const other = uniqueCode('OTHER');
+  const { href, from } = await prepareBoard(page, (await newArticle()).code, [order, other]);
+  const context = await browser.newContext({ baseURL });
+  const commit = Promise.withResolvers<void>();
+  const delta = Promise.withResolvers<void>();
+  let holdDelta = false;
+  try {
+    const planner = await openPlanner(context, href);
+    await move(page, order, `${from} 08:00`);
+    const drawer = await openDraft(page);
+    await page.route('**/graphql', async (route) => {
+      const { operationName } = route.request().postDataJSON();
+      if (operationName === 'PlanningCommitScheduleChanges') await commit.promise;
+      if (holdDelta && operationName === 'PlanningBoardChanges') await delta.promise;
+      return route.fallback();
+    });
+    const saving = page.waitForRequest(
+      (request) =>
+        request.url().endsWith('/graphql') &&
+        request.postDataJSON().operationName === 'PlanningCommitScheduleChanges',
+    );
+    await drawer.getByRole('button', { name: 'Save changes' }).press('Enter');
+    await saving;
+    await move(planner, other, `${from} 10:00`);
+    // The drawer hides the grid from assistive technology while the other job refreshes.
+    await expect(page.locator(`[data-job-order="${other}.10"]`)).toContainText('Soft lock:');
+    holdDelta = true;
+    commit.resolve();
+    await expect(drawer).toBeHidden();
+    await expect(block(page, order)).toHaveAccessibleName(/not placed/);
+    await checkA11y('Unplaced job while waiting for the saved plan');
+    await expect(block(page, order)).not.toBeFocused();
+    await expect(page.getByRole('searchbox', { name: 'Filter orders' })).toBeFocused();
+    delta.resolve();
+    await expect(block(page, order)).toHaveAccessibleName(/08:00 to Tue .* 09:00/);
+    await expect(block(page, order)).toBeFocused();
+    await checkA11y('Committed job after another planner reserved a different job');
+    await openDraft(planner);
+    await save(planner);
+  } finally {
+    commit.resolve();
+    delta.resolve();
+    await context.close();
+  }
+});
 
 for (const action of ['typing a filter', 'leaving the filter and returning']) {
   test(`#95 ${action} cancels focus restoration while Save refreshes the board`, async ({
