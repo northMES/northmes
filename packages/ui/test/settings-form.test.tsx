@@ -17,8 +17,14 @@ it('E06-S08 custom controls share override editing, validation and the scoped co
           <button type="button" onClick={() => editor.change('clock', '24h')}>
             Use 24 hours ({editor.sources.clock})
           </button>
-          <input aria-label="Why" value={editor.reason} onChange={(e) => editor.setReason(e.target.value)} />
-          <button type="button" onClick={() => void editor.submit()}>Apply</button>
+          <input
+            aria-label="Why"
+            value={editor.reason}
+            onChange={(e) => editor.setReason(e.target.value)}
+          />
+          <button type="button" onClick={() => void editor.submit()}>
+            Apply
+          </button>
           {editor.error?.message}
         </>
       )}
@@ -31,9 +37,14 @@ it('E06-S08 custom controls share override editing, validation and the scoped co
   expect(screen.getByText('Use 24 hours (plant)')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Why'), { target: { value: '  Night shift  ' } });
   fireEvent.click(screen.getByText('Apply'));
-  await vi.waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith({
-    company: false, version: 3, changes: '{"clock":"24h"}', reason: 'Night shift',
-  }));
+  await vi.waitFor(() =>
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      company: false,
+      version: 3,
+      changes: '{"clock":"24h"}',
+      reason: 'Night shift',
+    }),
+  );
   expect(screen.getByLabelText('Why')).toHaveProperty('value', '');
 });
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { resolveSettings } from '@northmes/contracts';
+import { resolveSettings, type SettingSource } from '@northmes/contracts';
 import { formatNumber, type Presentation, parseNumber } from '@northmes/contracts/format';
-import { useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import type { z } from 'zod';
 import { usePresentation } from '../../presentation.tsx';
 
@@ -13,6 +13,20 @@ function inputSchema(field: z.ZodType) {
 interface Draft {
   version: number;
   changes: Record<string, { value: unknown; presentation: Presentation }>;
+}
+
+export interface SettingsEditor {
+  readonly own: Readonly<Record<string, unknown>>;
+  readonly sources: Readonly<Partial<Record<string, SettingSource>>>;
+  readonly changed: boolean;
+  readonly conflict: boolean;
+  readonly busy: boolean;
+  readonly reason: string;
+  readonly error?: { field?: string; message: string };
+  change(name: string, value: unknown): void;
+  setReason(reason: string): void;
+  reset(): void;
+  submit(): Promise<void>;
 }
 
 export type SettingsFormProps<S extends z.ZodObject, C extends z.ZodObject> = {
@@ -29,6 +43,9 @@ export type SettingsFormProps<S extends z.ZodObject, C extends z.ZodObject> = {
   version: number;
   companyId?: string;
   optionLabel?: (name: string, value: string) => string;
+  /** Custom layouts own the form element, announcements and focus. */
+  children?: (editor: SettingsEditor) => ReactNode;
+  onSaveError?: (error: unknown) => void;
   /** Return the version committed at this scope. */
   save: (input: z.output<C>) => Promise<number>;
 } & ({ scope: 'company'; companyVersion?: number } | { scope: 'plant'; companyVersion: number });
@@ -52,6 +69,8 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   companyId,
   save,
   optionLabel,
+  children,
+  onSaveError,
 }: SettingsFormProps<S, C>) {
   const prefix = useId();
   const presentation = usePresentation();
@@ -61,7 +80,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   const [draft, setDraft] = useState<Draft>({ version, changes: {} });
   const { changes } = draft;
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<{ target?: string; message: string }>();
+  const [error, setError] = useState<{ target?: string; field?: string; message: string }>();
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const dirty = Object.keys(changes).length > 0;
@@ -79,8 +98,8 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   const reasonId = `${prefix}-reason`;
   const settingId = (name: string) => `${prefix}-setting-${encodeURIComponent(name)}`;
   useEffect(() => {
-    if (error && !conflict) document.getElementById(error.target ?? errorId)?.focus();
-  }, [error, conflict, errorId]);
+    if (!children && error && !conflict) document.getElementById(error.target ?? errorId)?.focus();
+  }, [error, conflict, errorId, children]);
   const own = { ...saved.own };
   for (const [name, { value }] of Object.entries(changes)) {
     if (value === null) delete own[name];
@@ -94,17 +113,27 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   );
 
   function change(name: string, value: unknown) {
-    // Keep the decimal separator used when this edit began, even across a shell refresh.
-    const format = changes[name]?.value != null ? changes[name].presentation : presentation;
-    const next = { ...changes, [name]: { value, presentation: format } };
-    const stored = saved.own[name];
-    const original = typeof stored === 'number' ? formatNumber(stored, format) : (stored ?? null);
-    if (
-      original === value ||
-      (Array.isArray(value) && JSON.stringify(original) === JSON.stringify(value))
-    )
-      delete next[name];
-    setDraft({ version: dirty ? draft.version : saved.version, changes: next });
+    if (!Object.hasOwn(definition.shape, name)) return;
+    setDraft((current) => {
+      const previous = current.changes[name];
+      // Keep the decimal separator used when this edit began, even across a shell refresh.
+      const format = previous?.value != null ? previous.presentation : presentation;
+      const next = { ...current.changes, [name]: { value, presentation: format } };
+      const stored = saved.own[name];
+      const original =
+        typeof stored === 'number' && typeof value === 'string'
+          ? formatNumber(stored, format, { decimals: 20 })
+          : (stored ?? null);
+      if (
+        original === value ||
+        (Array.isArray(value) && JSON.stringify(original) === JSON.stringify(value))
+      )
+        delete next[name];
+      return {
+        version: Object.keys(current.changes).length ? current.version : saved.version,
+        changes: next,
+      };
+    });
     setStatus('');
     setError(undefined);
   }
@@ -123,7 +152,11 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
     if (source === 'setting' && typeof name === 'string' && Object.hasOwn(definition.shape, name))
       target = settingId(name);
     if (source === 'command' && name === 'reason') target = reasonId;
-    setError({ target, message: issue.message });
+    setError({
+      target,
+      field: typeof name === 'string' ? name : undefined,
+      message: issue.message,
+    });
     return undefined;
   }
 
@@ -144,6 +177,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
         } catch {
           setError({
             target: settingId(name),
+            field: name,
             message: `Enter a number like ${formatNumber(1234.5, format)}.`,
           });
           return;
@@ -152,10 +186,9 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
       const settings = await validate(definition, effective, 'setting');
       if (!settings) return;
       const patch = Object.fromEntries(
-        Object.keys(changes).map((name) => [
-          name,
-          changes[name].value === null ? null : settings[name],
-        ]),
+        Object.keys(definition.shape)
+          .filter((name) => Object.hasOwn(changes, name))
+          .map((name) => [name, changes[name].value === null ? null : settings[name]]),
       );
       const input = await validate(
         command.fields,
@@ -178,12 +211,38 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
       setDraft({ version: nextVersion, changes: {} });
       setReason('');
       setStatus('Settings saved.');
-    } catch {
-      setError({ message: 'Could not save settings. Your entries are kept.' });
+    } catch (cause) {
+      if (onSaveError) onSaveError(cause);
+      else setError({ message: 'Could not save settings. Your entries are kept.' });
     } finally {
       setBusy(false);
     }
   }
+  function reset() {
+    setDraft({ version: saved.version, changes: {} });
+    setReason('');
+    setError(undefined);
+    setStatus('');
+  }
+  function editReason(value: string) {
+    setReason(value);
+    setError(undefined);
+    setStatus('');
+  }
+  if (children)
+    return children({
+      own,
+      sources,
+      changed: dirty,
+      conflict,
+      busy,
+      reason,
+      error,
+      change,
+      setReason: editReason,
+      reset,
+      submit,
+    });
   return (
     <form
       aria-label={isCompany ? 'Company settings' : 'Plant settings'}
@@ -199,9 +258,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
           <button
             type="button"
             onClick={() => {
-              setDraft({ version: saved.version, changes: {} });
-              setReason('');
-              setError(undefined);
+              reset();
               setStatus('Settings reloaded.');
             }}
           >
@@ -310,11 +367,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
           aria-invalid={!conflict && error?.target === reasonId}
           aria-describedby={!conflict && error?.target === reasonId ? errorId : undefined}
           value={reason}
-          onChange={(event) => {
-            setReason(event.target.value);
-            setError(undefined);
-            setStatus('');
-          }}
+          onChange={(event) => editReason(event.target.value)}
         />
         <button type="submit" disabled={!dirty || conflict}>
           Save settings
