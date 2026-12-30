@@ -15,6 +15,9 @@ import type { PlantOrderDetailsQuery } from './plant-order.graphql.ts';
 
 type Order = PlanningOrderLinksQuery['planningOrderLinks']['edges'][number]['node'];
 
+// Historical orders can share a number even when they appear on different pages.
+const label = (order: Order) => `${order.number} (${order.id})`;
+
 function useLinkPage(orderId: string, parents: boolean, skip = false) {
   const [search, setSearch] = useState('');
   const [cursors, setCursors] = useState<string[]>([]);
@@ -86,16 +89,9 @@ export function OrderLinks({
   const children = useLinkPage(order.id, false);
   const parents = useLinkPage(order.id, true, !editable);
   const choices = parents.orders;
-  const numbers = new Set<string>();
-  const repeated = new Set<string>();
-  for (const o of [...children.orders, ...choices, ...(parent ? [parent] : [])]) {
-    if (numbers.has(o.number)) repeated.add(o.number);
-    numbers.add(o.number);
-  }
-  const label = (o: Order) => (repeated.has(o.number) ? `${o.number} (${o.id})` : o.number);
   const link = (o: Order) => (
     <Link
-      className="text-link underline underline-offset-2"
+      className="text-link underline underline-offset-2 [overflow-wrap:anywhere]"
       to={planningLinks.orders.order({ plant, orderId: o.id }, { source: 'plant' }).href}
     >
       {label(o)}

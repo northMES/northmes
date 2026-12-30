@@ -21,7 +21,7 @@ function open(path: string, errorCode?: string, delayS: number | null = null, ed
     fetch: async (url, init) => {
       const { operationName, variables } = JSON.parse(String(init?.body));
       if (operationName === 'PlanningOrderLinks') {
-        const second = variables.after === 'cursor-children';
+        const second = variables.after === 'cursor-links';
         const number = variables.parents
           ? variables.search === 'X'
             ? 'X1'
@@ -29,12 +29,20 @@ function open(path: string, errorCode?: string, delayS: number | null = null, ed
           : second
             ? 'NEXT'
             : 'LEAF';
+        const id =
+          number === 'NEW'
+            ? second
+              ? '019a0000-0000-7000-8000-000000000002'
+              : '019a0000-0000-7000-8000-000000000001'
+            : number === 'LEAF'
+              ? 'child'
+              : number;
         return new Response(
           JSON.stringify({
             data: {
               planningOrderLinks: {
-                edges: [{ node: { id: number === 'LEAF' ? 'child' : number, number } }],
-                pageInfo: { endCursor: 'cursor-children', hasNextPage: !second },
+                edges: [{ node: { id, number } }],
+                pageInfo: { endCursor: 'cursor-links', hasNextPage: !second },
               },
             },
           }),
@@ -108,7 +116,7 @@ it('DR7 a reader can follow parent and child links but cannot change them', asyn
     ['ROOT', 'parent'],
     ['LEAF', 'child'],
   ] as const) {
-    const link = await screen.findByRole('link', { name: number });
+    const link = await screen.findByRole('link', { name: `${number} (${orderId})` });
     expect(link.getAttribute('href')).toBe(
       planningLinks.orders.order({ plant: 'plant-a', orderId }, { source: 'plant' }).href,
     );
@@ -116,19 +124,31 @@ it('DR7 a reader can follow parent and child links but cannot change them', asyn
   expect(screen.queryByRole('combobox', { name: 'Parent order' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Unlink parent' })).toBeNull();
 });
+it('DR7 distinguishes identical parent numbers on separate pages and keeps the label on return', async () => {
+  open(href, undefined, null, true);
+  const user = userEvent.setup();
+  const first = 'NEW (019a0000-0000-7000-8000-000000000001)';
+  const second = 'NEW (019a0000-0000-7000-8000-000000000002)';
+  await screen.findByRole('option', { name: first });
+  await user.click(screen.getByRole('button', { name: 'Next parents' }));
+  await screen.findByRole('option', { name: second });
+  expect(screen.queryByRole('option', { name: first })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Previous parents' }));
+  await screen.findByRole('option', { name: first });
+});
 it('DR7 pages children independently of jobs and searches new parents by number', async () => {
   open(href, undefined, null, true);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Next children' }));
-  await screen.findByRole('link', { name: 'NEXT' });
+  await screen.findByRole('link', { name: 'NEXT (NEXT)' });
   await user.click(screen.getByRole('button', { name: 'Next jobs' }));
   await screen.findByText('LIVE.26');
-  screen.getByRole('link', { name: 'NEXT' });
+  screen.getByRole('link', { name: 'NEXT (NEXT)' });
   await user.click(screen.getByRole('button', { name: 'Previous children' }));
-  await screen.findByRole('link', { name: 'LEAF' });
+  await screen.findByRole('link', { name: 'LEAF (child)' });
   await user.type(screen.getByRole('searchbox', { name: 'Search parent orders' }), 'X');
-  await screen.findByRole('option', { name: 'X1' });
-  expect(screen.queryByRole('option', { name: 'NEW' })).toBeNull();
+  await screen.findByRole('option', { name: 'X1 (X1)' });
+  expect(screen.queryByRole('option', { name: /^NEW / })).toBeNull();
 });
 it('keeps the released jobs page when reopening a copied link', async () => {
   const user = userEvent.setup();
