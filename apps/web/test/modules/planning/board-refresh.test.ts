@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { CombinedGraphQLErrors } from '@apollo/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   boardRefresh,
@@ -45,6 +46,25 @@ it.each([false, true])(
 );
 
 import { readChanges } from '../../../src/modules/planning/use-board-refresh.ts';
+
+it('#97 reloads once after a rejected cursor and polls from the replacement', async () => {
+  vi.useFakeTimers();
+  const query = vi.fn()
+    .mockRejectedValueOnce(new CombinedGraphQLErrors({
+      errors: [{ message: 'Unknown cursor', extensions: { errorCode: 'planning.board.unknown_cursor' } }],
+    }))
+    .mockResolvedValue({ data: { planningBoardChanges: { cursor: 'current', changedJobOrderIds: [] } } });
+  const refresh = vi.fn();
+  const stop = watchBoard(
+    (after) => readChanges({ query } as unknown as Parameters<typeof readChanges>[0], after),
+    () => ({ loaded: new Set(['job']), refresh }),
+    'expired',
+  );
+  await vi.advanceTimersByTimeAsync(1300);
+  stop();
+  expect(query.mock.calls.map(([request]) => request.variables.after)).toEqual(['expired', null, 'current']);
+  expect(refresh.mock.calls).toEqual([[null, 'current']]);
+});
 
 it('aborts a stalled read and resumes polling from the last successful cursor', async () => {
   vi.useFakeTimers();
