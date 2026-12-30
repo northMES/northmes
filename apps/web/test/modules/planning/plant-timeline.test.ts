@@ -95,6 +95,7 @@ function savedTimeline(
 ) {
   const job = { ...savedJob(), equipmentId: 'm' as string | null };
   const machineReads: unknown[] = [];
+  const allDeviations: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
   const node = {
     order: { id: 'o', number: '1', status: 'released', quantity: '10', deadlineDate: null },
@@ -141,6 +142,7 @@ function savedTimeline(
       const day = variables?.from?.slice(0, 10);
       return {
         data: {
+          coreCalendarDeviations: allDeviations,
           coreEquipmentList: {
             edges: [
               { node: { id: 'm', code: 'M', isPlannable: true, group: { id: 'g', code: 'G' } } },
@@ -199,8 +201,18 @@ function savedTimeline(
     readOrder,
     refreshBoard,
   );
-  return { timeline, batches, job, limits, selections, machineReads, contexts, data };
+  return { timeline, batches, job, limits, selections, machineReads, contexts, data, allDeviations };
 }
+
+it('replaces a full exception page before computing machine availability', async () => {
+  const { timeline, data, allDeviations } = savedTimeline();
+  const span = { startsLocal: '2030-01-01T08:00', endsLocal: '2030-01-01T09:00' };
+  const stale = { ...span, kind: 'nonWorking', equipmentIds: [] };
+  Object.assign(data, { coreCalendarDeviations: Array(25).fill(stale) });
+  allDeviations.push({ ...span, kind: 'overtime', equipmentIds: ['m'] });
+  const { frame } = await timeline.loadRows({}, { first: 20 });
+  expect(frame.calendar.deviations).toEqual([{ ...span, kind: 'overtime', equipment: ['M'] }]);
+});
 
 it.each([{ equipmentIds: [] }, { equipmentIds: ['m'] }])(
   '#72 Day zoom counts saved overtime for %j',
