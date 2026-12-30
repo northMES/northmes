@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import * as apolloClient from '@apollo/client';
 import * as apolloClientReact from '@apollo/client/react';
+import * as ui from '@northmes/ui';
 import * as webSdk from '@northmes/web-sdk';
 import { HOST_PROVIDED_WEB } from '@northmes/web-sdk';
 import * as router from '@tanstack/react-router';
@@ -28,8 +29,10 @@ describe('the shared modules a plugin imports through the import map', () => {
       '@apollo/client': apolloClient,
       '@apollo/client/react': apolloClientReact,
       '@northmes/web-sdk': webSdk,
+      '@northmes/ui': ui,
     });
     expect(shared.react).toBe(react);
+    expect(shared['@northmes/ui']).toBe(ui);
     expect(Object.isFrozen(shared)).toBe(true);
     expect(Object.getOwnPropertyDescriptor(target, SHARED)).toMatchObject({
       writable: false,
