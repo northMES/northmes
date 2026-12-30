@@ -261,13 +261,21 @@ When retrying a register create, use the same ID and scope. Returning an existin
 
 Most fields work at one plant. Send `companySlug/plantSlug` in the `x-northmes-plant` header, for example `acme/stockholm`. Use both slugs from the same `coreCompanies` result. A user who cannot open the requested plant receives `FORBIDDEN` and `core.plant_forbidden`, and no field runs. Article assignments still take local plant slugs within the selected company.
 
-A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, `corePlantTimeZones`, `coreCreatePlant`, and the queries and mutations on data language, presentation settings, articles, article groups, equipment groups, roles, tools, users and warehouses, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Pass `companyId` where the query or command accepts it. Some commands identify the company by the record they change. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the addresses a user may open, query `coreCompanies { slug name plants { slug name } }` without the header.
+A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, `corePlantTimeZones`, `coreCreatePlant`, `coreCustomers`, customer mutations, the queries and mutations on data language, presentation settings, articles, article groups, equipment groups, roles, tools, users and warehouses, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Pass `companyId` where the query or command accepts it. Some commands identify the company by the record they change. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the addresses a user may open, query `coreCompanies { slug name plants { slug name } }` without the header.
 
 For compatibility, a bare plant slug works only when the caller can open exactly one matching plant. A qualified address must match both parts. REST credentials remain limited to their company.
 
 Omit the plant header for `corePlantTimeZones(companyId: ID!)` and `coreCreatePlant`. Both require `core.plant:create` at the company. Supply `id`, `companyId`, `name`, `slug`, `timeZone` and `productionDayStart` (`HH:mm`) in the mutation input. A duplicate slug within the company returns `core.plant_slug_taken` on `slug`.
 
 If the response is lost, resend the same input. The command trims leading and trailing spaces from the name before comparing it. A retry in the same company with a different trimmed name, slug, time zone or production day start returns `core.plant_id_conflict`.
+
+## Customers
+
+`coreCustomer` accepts an optional `companyId` that must match the request plant's company. Malformed IDs return `BAD_USER_INPUT`. A valid ID with no visible customer returns `null`.
+
+At a plant, the plant header identifies the company. In company settings, omit the header and pass `companyId` to `coreCustomers` or in the `coreCreateCustomer` input. All writes require permission at the company. Customers have no scope selector.
+
+`coreCustomers` searches the customer number and name and hides archived customers unless `includeArchived` is true. `coreCustomer(id:)` and `coreCustomerByCode(code:)` require a plant header and also find archived customers. `coreCreateCustomer` takes a new UUID, `code` and `name`. Send the current `version` as `expectedVersion` with the id for `coreUpdateCustomer`, `coreArchiveCustomer` and `coreRestoreCustomer`. An update also takes both `code` and `name`.
 
 ## Warehouses
 

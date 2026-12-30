@@ -93,7 +93,7 @@ export function renderCoreAt(
     readonly dataLanguage?: string;
     readonly hold?: ApolloLink;
     readonly plantSettingsSource?: PlantSettingsSource;
-    readonly customersSource?: CustomersSource;
+    readonly customersSource?: CustomersSource | null;
     readonly routingsSource?: RoutingsSource | null;
     readonly readsAtPlant?: boolean;
     readonly companyScoped?: boolean;

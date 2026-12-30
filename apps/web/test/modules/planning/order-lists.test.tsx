@@ -164,7 +164,7 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
 });
 
 describe('the customers of the production orders list (design #728)', () => {
-  it('#728 PL1 leads from each customer of an order to its page, and names a stock order', async () => {
+  it('#728 PL1 keeps each sample customer link in Planning, and names a stock order', async () => {
     renderGanttRoute({}, undefined, 'orders');
     await screen.findByRole('table', { name: 'Production orders' });
 
@@ -172,11 +172,11 @@ describe('the customers of the production orders list (design #728)', () => {
     expect(
       within(shared)
         .getAllByRole('link')
-        .filter((link) => link.getAttribute('href')?.includes('/customers/'))
+        .filter((link) => link.getAttribute('href')?.includes('/customer-orders?customer='))
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      ['Hallberg Verkstad AB', '/plant-a/customers/K-1042'],
-      ['Svea Komponent AB', '/plant-a/customers/K-1107'],
+      ['Hallberg Verkstad AB', '/plant-a/planning/customer-orders?customer=K-1042'],
+      ['Svea Komponent AB', '/plant-a/planning/customer-orders?customer=K-1107'],
     ]);
     expect(rowOf('data-order', '1004').textContent).toContain('Stock order');
   });
@@ -241,7 +241,7 @@ describe('the customer orders list (plan 07; design #687, CO1 and CO2)', () => {
     expect(router.state.location.search).toEqual({ status: 'none' });
   });
 
-  it('#728 CO1 leads from a line to its customer order and to its customer', async () => {
+  it('#728 CO1 leads from a line to its customer order and the sample customer’s lines', async () => {
     renderGanttRoute({}, undefined, 'customerOrders');
     await screen.findByRole('table', { name: 'Customer order lines' });
 
@@ -251,7 +251,7 @@ describe('the customer orders list (plan 07; design #687, CO1 and CO2)', () => {
     );
     expect(
       within(supplied).getByRole('link', { name: 'Hallberg Verkstad AB' }).getAttribute('href'),
-    ).toBe('/plant-a/customers/K-1042');
+    ).toBe('/plant-a/planning/customer-orders?customer=K-1042');
   });
 
   it('CO1 the search finds a line by its customer order, its reference, its customer or its article', async () => {

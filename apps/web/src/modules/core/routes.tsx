@@ -98,8 +98,7 @@ export function coreRoutes(plantRoute: PlantRoute) {
     path: linkEntry(coreLinks.articleGroups.articleGroup).path,
     component: lazyScreen('ArticleGroupScreen'),
   });
-  // The customers register under Master data (design #728), on the fixture G1 until customers have
-  // their API.
+  // Company customers under Master data.
   const customersRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.customers).path,
@@ -111,11 +110,25 @@ export function coreRoutes(plantRoute: PlantRoute) {
       urlSearchOfCustomerList(customerListSearch(raw)),
     component: lazyScreen('CustomersScreen'),
   });
+  const newCustomerRoute = createRoute({
+    getParentRoute: () => customersRoute,
+    path: linkEntry(coreLinks.customers.new).path,
+    component: lazyScreen('NewCustomerScreen'),
+  });
   const customerRoute = createRoute({
     getParentRoute: () => customersRoute,
     path: linkEntry(coreLinks.customers.customer).path,
+  });
+  const customerDetailRoute = createRoute({
+    getParentRoute: () => customerRoute,
+    path: '/',
     validateSearch: customerPageSearch,
     component: lazyScreen('CustomerScreen'),
+  });
+  const editCustomerRoute = createRoute({
+    getParentRoute: () => customerRoute,
+    path: linkEntry(coreLinks.customers.customer.edit).path,
+    component: lazyScreen('EditCustomerScreen'),
   });
   // The routings register under Master data (design #729).
   const routingsRoute = createRoute({
@@ -185,7 +198,11 @@ export function coreRoutes(plantRoute: PlantRoute) {
       newArticleGroupRoute,
       articleGroupRoute,
     ]),
-    customersRoute.addChildren([customerListRoute, customerRoute]),
+    customersRoute.addChildren([
+      customerListRoute,
+      newCustomerRoute,
+      customerRoute.addChildren([customerDetailRoute, editCustomerRoute]),
+    ]),
     toolsRoute.addChildren([
       toolListRoute,
       newToolRoute,

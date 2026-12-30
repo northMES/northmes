@@ -8,6 +8,7 @@ export interface FormActionsProps {
   readonly saveLabel: string;
   /** The save is running: the submit button is busy. */
   readonly saving: boolean;
+  readonly cancelDisabled?: boolean;
   /** The form has changes that are not saved, which the bar says beside its buttons. */
   readonly dirty?: boolean;
   /** A line after the buttons on what Save does, such as a settings page's effect. */
@@ -31,6 +32,7 @@ export type FormActionsCancel =
 export function FormActions({
   saveLabel,
   saving,
+  cancelDisabled = false,
   cancelHref,
   onCancel,
   dirty = false,
@@ -44,8 +46,8 @@ export function FormActions({
       <Button type="submit" loading={saving}>
         {saveLabel}
       </Button>
-      {cancelHref === undefined ? (
-        <Button type="button" variant="outline" onClick={onCancel}>
+      {cancelHref === undefined || cancelDisabled ? (
+        <Button type="button" variant="outline" disabled={cancelDisabled} onClick={onCancel}>
           Cancel
         </Button>
       ) : (

@@ -13,6 +13,14 @@ The first two parts of a plant address identify the company and plant. For examp
 
 NorthMES assigns the company a stable address when it is created. Copy the link from **Your plants** to share it. A recipient needs access to that company and plant. Replace old bookmarks that contain only the plant slug.
 
+## Customers
+
+Open **Master data** > **Customers** at any plant. Search by customer number or name. To add a customer, choose **New customer**, enter its number and name, then choose **Save customer**. Numbers are unique within the company. For example, `C-12` and `c-12` count as the same number.
+
+Open a number to **Edit** or **Archive** the customer. Changes apply to every plant. Archiving hides the customer and reserves its number. To bring it back, select **Show archived**, open its number and choose **Restore**. These changes require [permissions at the company](/use/users-and-roles).
+
+If someone archives the customer while you edit it, choose **Save customer**. The form shows a conflict. Keep it open until a company admin restores the customer, then choose **Reload customer**. If the saved number and name are unchanged, you can save your entries. Otherwise, reload shows the latest saved values so you can make your changes again.
+
 ## Settings
 
 The **Settings** button (the gear in the top bar) opens the first settings page you may use at the current plant. On settings pages, such as `/acme/stockholm/settings/machines`, the sidebar collapses to its icons and the settings navigation sits beside the page:

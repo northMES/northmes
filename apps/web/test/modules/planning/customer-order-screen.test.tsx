@@ -43,7 +43,7 @@ describe("a customer order's page (design #728, KO1 to KO3)", () => {
 
     expect(
       screen.getAllByRole('link', { name: 'Hallberg Verkstad AB' })[0]?.getAttribute('href'),
-    ).toBe('/plant-a/customers/K-1042');
+    ).toBe('/plant-a/planning/customer-orders?customer=K-1042');
     expect(screen.getByRole('note').textContent).toBe(
       "Customer order 40211 comes from the ERPThe ERP owns the order number, the customer, the reference and each line's article, quantity and wanted date; the next import changes them. In NorthMES you choose which production order supplies a line, and how much of it.",
     );

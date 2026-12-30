@@ -2,15 +2,17 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { CustomersPreview, CustomersSnapshot, CustomersSource } from './customers-data.ts';
-import { g1CustomersSource } from './customers-data-g1.ts';
 
-const CustomersSourceContext = createContext<CustomersSource>(g1CustomersSource);
+const CustomersSourceContext = createContext<CustomersSource | null>(null);
 
 /**
- * Hands the customers pages another data source than the fixture G1, as a test does with a
- * changed snapshot; the app renders none and the pages read the fixture.
+ * Only the design tests inject a snapshot. A URL cannot turn on fixture data.
  */
 export const CustomersSourceProvider = CustomersSourceContext.Provider;
+
+export function useCustomerPreview() {
+  return useContext(CustomersSourceContext) !== null;
+}
 
 /** What a customers page has of its data. */
 export interface CustomersState {
@@ -33,6 +35,7 @@ export function useCustomers(preview: CustomersPreview | undefined): CustomersSt
   /** Settles the promise of Try again once the load it started has settled. */
   const retryDone = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
+    if (!source) return;
     let cancelled = false;
     setSnapshot(undefined);
     setError(undefined);
