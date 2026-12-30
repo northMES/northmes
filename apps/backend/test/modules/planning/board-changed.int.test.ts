@@ -38,6 +38,19 @@ describe('E07-S09 board changes', () => {
     expect(await client.send(changes)).toMatchObject(refusal);
   });
 
+  it('#97 refuses incomplete, empty and reversed board ranges', async () => {
+    const { client } = await subscriber('planning.productionOrder:read');
+    const from = '2030-01-02T00:00:00Z';
+    for (const to of [null, from, '2030-01-01T00:00:00Z']) {
+      expect(
+        await client.send(
+          `query($from:DateTime,$to:DateTime){planningBoardChanges(from:$from,to:$to){cursor}}`,
+          { from, to },
+        ),
+      ).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] });
+    }
+  });
+
   it('#72 reloads the board after a calendar change only for calendar readers', async () => {
     const { client, plantId, slug } = await subscriber('planning.productionOrder:read');
     await db.command(

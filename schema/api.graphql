@@ -3133,6 +3133,11 @@ type PlanningBoardChange {
 
   """Resume after this event at the same plant."""
   cursor: ID!
+
+  """
+  Production order IDs when every changed job is placed outside [from, to), otherwise null.
+  """
+  outsideProductionOrderIds: [ID!]
 }
 
 """The input of planningBreakSoftLock."""
@@ -4215,6 +4220,8 @@ type Query {
   planningBoardChanges(
     """Last cursor seen. Omit to get the current cursor."""
     after: ID
+    from: DateTime
+    to: DateTime
   ): PlanningBoardChange!
 
   """

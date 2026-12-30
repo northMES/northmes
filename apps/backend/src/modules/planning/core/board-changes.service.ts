@@ -5,6 +5,7 @@ import { calendarChanged } from '@northmes/core-contracts';
 import { lockChanged, lockRenewed, planRevised } from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
+import { sql } from 'kysely';
 import { z } from 'zod';
 import { can, requestScope } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
@@ -22,16 +23,21 @@ interface EventLog extends PlanningDatabase {
 }
 
 const cursor = z.union([z.literal('start'), z.uuid()]).nullish();
+const range = z
+  .object({ from: z.date(), to: z.date() })
+  .refine(({ from, to }) => from < to && from.getUTCFullYear() >= 1 && to.getUTCFullYear() <= 9999);
 
 @Injectable()
 export class BoardChangesService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<EventLog>) {}
 
   /** Page by published position, but expose only a plant-local event id, never a global count. */
-  read(after?: string | null) {
+  read(after?: string | null, from?: Date | null, to?: Date | null) {
     const { plantId, principal } = requestScope('planning.productionOrder:read');
     if (!plantId || !cursor.safeParse(after).success)
       throw new BadRequestException('Choose a plant and a valid board cursor.');
+    if ((from != null || to != null) && !range.safeParse({ from, to }).success)
+      throw new BadRequestException('Choose a valid board range.');
     const contracts = [planRevised, lockChanged, lockRenewed, calendarChanged];
     return this.db.transaction(async (tx) => {
       const published = tx
@@ -98,7 +104,32 @@ export class BoardChangesService {
         for (const row of reserved) jobs.add(row.id);
         if (jobs.size > 200) return { cursor: next, changedJobOrderIds: null };
       }
-      return { cursor: next, changedJobOrderIds: [...jobs] };
+      const page = { cursor: next, changedJobOrderIds: [...jobs] };
+      if (!from || !to || !jobs.size) return page;
+      // Compare in Postgres at the same precision as planningBoard. Missing,
+      // cancelled or unplaced jobs cannot establish that the page is unrelated.
+      const outside = await tx
+        .selectFrom('planning.job_order_detail')
+        .select('production_order_id')
+        .where('scope_id', '=', plantId)
+        .where('id', 'in', page.changedJobOrderIds)
+        .where('status', '!=', 'cancelled')
+        .where('equipment_id', 'is not', null)
+        .where('setup_start_at', 'is not', null)
+        .where('end_at', 'is not', null)
+        .where((eb) =>
+          eb.or([
+            eb('end_at', '<=', sql<Date>`${from.toISOString()}::timestamptz`),
+            eb('setup_start_at', '>=', sql<Date>`${to.toISOString()}::timestamptz`),
+          ]),
+        )
+        .limit(200)
+        .execute();
+      if (outside.length !== jobs.size) return page;
+      return {
+        ...page,
+        outsideProductionOrderIds: [...new Set(outside.map((row) => row.production_order_id))],
+      };
     });
   }
 }
