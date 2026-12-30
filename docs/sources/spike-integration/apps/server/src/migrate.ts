@@ -83,6 +83,9 @@ export async function migrate(ownerUrl: string, modules: readonly InstalledModul
                   raise exception 'Plugin migrations cannot use deferrable constraint triggers';
                 end if;
                 set constraints all immediate;
+                if exists (select 1 from pg_catalog.pg_cursors where is_holdable) then
+                  raise exception 'Plugin migrations cannot leave holdable cursors open';
+                end if;
               end
               $body$`);
             await writer.query("select pg_temp.apply_migration($1)", [sql]);

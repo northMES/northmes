@@ -110,6 +110,7 @@ Put each SQL file in the plugin's `migrations/` folder. Use a unique UTC timesta
 - Use schema-qualified names for permanent objects. Change only your plugin's schema. You cannot switch to another module's owner role or reset the role.
 - Let `migrate` control the transaction. Omit `BEGIN`, `COMMIT` and `ROLLBACK`. Use statements that PostgreSQL permits inside a function. For example, use `CREATE INDEX` without `CONCURRENTLY`.
 - Keep temporary tables and the statements that use them in the same file. Session settings and temporary tables do not carry over to the next file.
+- Close any cursor declared with `WITH HOLD` before the file ends. The runner rolls back the file if a holdable cursor remains open.
 - Use immediate triggers for plugin code. The runner refuses deferrable constraint triggers, including those on temporary tables. You can still defer foreign keys and unique constraints.
 
 Satisfy deferred constraints by the end of the file. If a check fails, `migrate` rolls back that file and its migration record, then stops. Earlier files stay committed. Correct the pending file and run `migrate` again.
