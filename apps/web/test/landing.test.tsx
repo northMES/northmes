@@ -11,6 +11,7 @@ import {
   companyId,
   fakeApi,
   linksIn,
+  modulesFor,
   Refusal,
   renderShellAt,
   unreachable,
@@ -105,7 +106,13 @@ describe('the landing at /', () => {
     const { fetch, seen } = api(() => ({
       coreCompanies: [{ ...nordic, slug: 'nordic', dataLanguage: null }],
     }));
-    const router = renderShellAt('/', shellModules, { fetch, companyScoped: true });
+    const router = renderShellAt('/', shellModules, {
+      companyScoped: true,
+      fetch: async (url, init) =>
+        new URL(String(url), location.origin).searchParams.get('plant') === 'nordic/plant-n'
+          ? modulesFor(nordic.plants[0])
+          : fetch(url, init),
+    });
     await waitFor(() => expect(router.state.location.pathname).toBe('/nordic/plant-n'));
     await waitFor(() =>
       expect(seen).toContainEqual(
