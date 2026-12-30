@@ -20,8 +20,7 @@ if (false) {
         frozenRates { cycleTimeEntry { value unit } cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }
         sourceOperationId
         cycleTimeEntry { value unit }
-        retoolTimeEntry { value unit } fixedTimeEntry { value unit } leadTimeEntry { value unit }
-        operation { id quantity piecesPerCycle cyclesPerPiece oeeTargetRatio sendAheadQuantity }
+        operation { id quantity piecesPerCycle cyclesPerPiece oeeTargetRatio sendAheadQuantity retoolTimeS fixedTimeS leadTimeS }
       }
     }
   `;

@@ -527,13 +527,18 @@ export type GanttLoadOptions = Pick<GanttLoadInput, 'rules' | 'entered' | 'previ
  * one snapshot over a range until their own queries exist.
  */
 export interface GanttDataSource {
+  /** Plant board: align dates before loading placements, then join their orders with unplaced work. */
+  readonly loadBoardFrame?: () => Promise<GanttRowsPage>;
+  readonly loadBoard?: (orderIds: readonly string[]) => Promise<GanttRowsPage>;
   readonly load: (input: GanttLoadInput) => Promise<GanttSnapshot>;
   /** A page of the row list; a page without a cursor fails above `ganttMaxOrders`. */
   readonly loadRows: (
     filter: GanttFilter,
     page: GanttPageRequest,
     options?: GanttLoadOptions & {
-      /** The board loads the entire plant, so use full order pages. */
+      /** Limit a board batch to these orders. */
+      readonly orderIds?: readonly string[];
+      /** Use full order pages. */
       readonly fullPages?: boolean;
       /** The plant board only draws orders with jobs, including unplaced work. */
       readonly withJobsOnly?: boolean;

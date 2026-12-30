@@ -15,7 +15,7 @@ import {
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
-import { lateFactsForOrders, ordersMatchingLate } from './late-facts.ts';
+import { lateFactsForOrders, orderTimings } from './late-facts.ts';
 import { recordColumns } from './production-order.service.ts';
 
 // A calendar quarter may include a fall clock change. Allow one extra day.
@@ -23,6 +23,8 @@ const maxChunkMs = 93 * 86_400_000;
 const maxJobs = 5000;
 const jobLimit = z.number().int().min(1).max(maxJobs);
 const ganttMaxOrders = 1250;
+const ganttOrderIds = z.array(z.uuid()).min(1).max(100);
+
 const jobFilters = z.object({
   productionOrderId: z.uuid().nullish(),
   equipmentId: z.union([z.uuid(), z.literal('none')]).nullish(),
@@ -36,6 +38,12 @@ const chunkInput = z.object({
   to: z.date(),
   equipmentIds: z.array(z.uuid()).max(2000).nullish(),
 });
+
+function parseOrderIds(ids: readonly string[]) {
+  const parsed = ganttOrderIds.safeParse(ids);
+  if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
+  return parsed.data;
+}
 
 function oversized() {
   return new DomainError({
@@ -135,6 +143,9 @@ export class JobOrderService {
             'pieces_per_cycle as piecesPerCycle',
             'cycles_per_piece as cyclesPerPiece',
             'send_ahead_quantity as sendAheadQuantity',
+            'retool_time_s as retoolTimeS',
+            'fixed_time_s as fixedTimeS',
+            'lead_time_s as leadTimeS',
             'oee_target_ratio as oeeTargetRatio',
           ])
           .where('scope_id', '=', plant)
@@ -146,9 +157,10 @@ export class JobOrderService {
     return ids.map((id) => byId.get(id) ?? null);
   }
 
-  rows(args: GanttRowArgs, withJobsOnly = false) {
+  rows(args: GanttRowArgs, withJobsOnly = false, orderIds?: readonly string[] | null) {
     const scope = requestScope('planning.productionOrder:read');
     const requireJob = z.boolean().parse(withJobsOnly);
+    const ids = orderIds == null ? [] : parseOrderIds(orderIds);
     const plant = scope.plantId;
     if (!plant) throw new BadRequestException('Choose a plant.');
     return readIn(scope, async () => {
@@ -159,6 +171,7 @@ export class JobOrderService {
             .selectFrom('planning.production_order')
             .select(recordColumns)
             .where('scope_id', '=', plant)
+            .$if(ids.length > 0, (q) => q.where('id', 'in', ids))
             .$if(requireJob, (q) =>
               q.where(
                 'id',
@@ -230,9 +243,7 @@ export class JobOrderService {
   }
 
   async pageJobs(ids: readonly string[], first: number) {
-    const parsed = z.array(z.uuid()).min(1).max(100).safeParse(ids);
-    if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
-    const orders = new Set(parsed.data.map((id) => id.toLowerCase()));
+    const orders = new Set(parseOrderIds(ids).map((id) => id.toLowerCase()));
     return (await this.forOrders([...orders], first, true)).flat();
   }
 
@@ -329,13 +340,16 @@ export class JobOrderService {
       : productionOrderId || filter === 'unplaced'
         ? [{ field: 'SEQUENCE' }]
         : [{ field: 'START' }];
-    const start = orderBy.find(({ field }) => field === 'START');
+    const directions = new Map(orderBy.map(({ field, direction }) => [field, direction]));
+    const sortTiming =
+      directions.has('DEADLINE') || directions.has('PLANNED_END') || directions.has('DELAY');
     // The list kit needs a non-null cursor key, even when crossing into unplaced jobs.
-    const missing = start?.direction === 'DESC' ? '-infinity' : 'infinity';
+    const missing = (field: (typeof orderBy)[number]['field']) =>
+      directions.get(field) === 'DESC' ? '-infinity' : 'infinity';
     const filtered = (tx: Transaction<PlanningDatabase>) => {
       let jobs = jobsAt(tx, plantId).select([
         'display_number',
-        sql<Date>`coalesce(setup_start_at, ${missing}::timestamptz)`.as('start_key'),
+        sql<Date>`coalesce(setup_start_at, ${missing('START')}::timestamptz)`.as('start_key'),
         sql<string>`(select number from planning.production_order po where po.id=production_order_id and po.scope_id=${plantId})`.as(
           'order_number',
         ),
@@ -357,7 +371,10 @@ export class JobOrderService {
         );
       return jobs;
     };
-    type Derived = { jobs: InferResult<ReturnType<typeof filtered>>[number] };
+    type Derived = {
+      jobs: InferResult<ReturnType<typeof filtered>>[number];
+      timing: { order_id: string; deadline_key: Date; planned_end_key: Date; delay_key: string };
+    };
     const db: ScopedDatabase<PlanningDatabase & Derived> = {
       transaction: (fn) => this.db.transaction((tx) => fn(tx.$extendTables<Derived>())),
     };
@@ -365,25 +382,43 @@ export class JobOrderService {
       tx.selectFrom(filtered(tx).as('jobs')).selectAll();
     const paging: JobOrderArgs = {
       ...args,
-      orderBy: start && orderBy.length === 1 ? [...orderBy, { field: 'NUMBER' }] : orderBy,
+      orderBy:
+        (directions.has('START') || sortTiming) && orderBy.length === 1
+          ? [...orderBy, { field: 'NUMBER' }]
+          : orderBy,
     };
-    if (late == null) return jobOrderList.page(db, query, paging);
+    if (late == null && !sortTiming) return jobOrderList.page(db, query, paging);
 
     return this.db.transaction(async (tx) => {
       const snapshot = tx.$extendTables<Derived>();
       const listed = jobOrderList.listed(query, args);
       const candidates = listed(snapshot).clearSelect().select('productionOrderId').$asScalar();
-      const ids = await ordersMatchingLate(tx, { plantId, companyId }, candidates, late);
+      const ordersWithTiming = await orderTimings(tx, { plantId, companyId }, candidates, late);
+      const ids = ordersWithTiming.map(({ id }) => id);
       // The kit normally opens another transaction for totalCount. Keep both reads
       // on the snapshot that supplied the deadlines and complete order ends.
       const same: ScopedDatabase<PlanningDatabase & Derived> = {
         transaction: (fn) => fn(snapshot),
       };
-      const page = await jobOrderList.page(
-        same,
-        (t) => query(t).where(sql<boolean>`"productionOrderId" = any(${ids}::uuid[])`),
-        paging,
-      );
+      // Join one row per order so the kit can seek on the same keys it sorts.
+      const timed = (t: Transaction<PlanningDatabase & Derived>) =>
+        query(t).innerJoin(
+          sql<Derived['timing']>`(select * from unnest(
+              ${ids}::uuid[],
+              ${ordersWithTiming.map((o) => o.deadlineAt?.toISOString() ?? missing('DEADLINE'))}::timestamptz[],
+              ${ordersWithTiming.map((o) => o.plannedEndAt?.toISOString() ?? missing('PLANNED_END'))}::timestamptz[],
+              ${ordersWithTiming.map((o) => o.delayS ?? missing('DELAY'))}::numeric[]
+            ) as k(order_id, deadline_key, planned_end_key, delay_key))`.as('timing'),
+          'timing.order_id',
+          'jobs.productionOrderId',
+        );
+      const page = sortTiming
+        ? await jobOrderList.page(same, timed, paging)
+        : await jobOrderList.page(
+            same,
+            (t) => query(t).where(sql<boolean>`"productionOrderId" = any(${ids}::uuid[])`),
+            paging,
+          );
       const count = await page.count();
       // The order resolver runs after this transaction commits. Carry the matching
       // records on these edges only, so another page or alias has its own snapshot.

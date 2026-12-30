@@ -26,6 +26,11 @@ describe('jobOrdersSearch (ADR 0091, URL keys)', () => {
       page: 3,
       after: 'abc',
     });
+    expect(plantJobsSearch({ late: 1, sort: '-lateBy' })).toEqual({
+      source: 'plant',
+      late: 1,
+      sort: '-lateBy',
+    });
     expect(
       plantJobsSearch({
         source: 'plant',
