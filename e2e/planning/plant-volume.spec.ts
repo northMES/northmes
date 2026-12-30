@@ -155,7 +155,14 @@ test('#1184 a large shared machine selection survives a table sort and a full re
   await table.getByRole('button', { name: 'Job', exact: true }).press('Enter');
   await expect(page).toHaveURL(/sort=job/);
   expect(new URL(page.url()).hash).toBe(hash);
+  const restored = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/graphql') && request.postDataJSON().operationName === 'PlantJobPage',
+  );
   await page.reload();
+  expect((await restored).postDataJSON().variables.equipmentIds.sort()).toEqual(
+    ['none', ...ids].sort(),
+  );
   await expect(table.locator('tbody tr')).toHaveCount(4);
   await expect(remove).toBeVisible();
   await checkA11y('Large shared machine selection after reload');

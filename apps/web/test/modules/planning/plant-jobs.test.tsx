@@ -161,10 +161,11 @@ it('#1184 narrows an oversized shared Late only view by machine before any page 
         edges: [{ node: { id: machine, name: 'Bench', code: 'M1' } }],
       },
     }),
-    PlantJobPage: () => new Refusal({
-      message: 'Too many orders',
-      extensions: { code: 'BAD_USER_INPUT', errorCode: 'planning.job_order_limit' },
-    }),
+    PlantJobPage: () =>
+      new Refusal({
+        message: 'Too many orders',
+        extensions: { code: 'BAD_USER_INPUT', errorCode: 'planning.job_order_limit' },
+      }),
   });
   renderShellAt(
     planningLinks.jobOrders({ plant: 'plant-a' }, { source: 'plant', late: '1' }).href,
@@ -174,8 +175,11 @@ it('#1184 narrows an oversized shared Late only view by machine before any page 
   await screen.findByText('Too many orders to compare');
   await userEvent.click(screen.getByRole('button', { name: 'Machine' }));
   await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Bench (M1)' }));
-  await waitFor(() => expect(api.seen.filter((r) => r.operationName === 'PlantJobPage').at(-1)?.variables)
-    .toMatchObject({ equipmentIds: [machine], late: true }));
+  await waitFor(() =>
+    expect(
+      api.seen.filter((r) => r.operationName === 'PlantJobPage').at(-1)?.variables,
+    ).toMatchObject({ equipmentIds: [machine], late: true }),
+  );
 });
 
 it('ADR0091 identifies unavailable machine counts without reporting zero or losing the chip', async () => {

@@ -48,11 +48,13 @@ function filterFields(
   machines: Machines | undefined,
   equipment: boolean,
   article: boolean,
+  overLimit: boolean,
 ) {
   const fields: ListFilterField[] = [];
   if (equipment) {
     const counts = new Map(result?.machineCounts?.map((c) => [c.value, c.count]));
-    const options = result?.machineCounts === null && machines ? machines.keys() : counts.keys();
+    const countsUnavailable = overLimit || result?.machineCounts === null;
+    const options = countsUnavailable && machines ? machines.keys() : counts.keys();
     const choices = new Set([...options, ...(view.equipment ?? [])]);
     choices.delete('none');
     const values = [...choices]
@@ -69,7 +71,7 @@ function filterFields(
     fields.push({
       key: 'equipment',
       maxSelected: plantJobFilterLimit,
-      countsUnavailable: result?.machineCounts === null,
+      countsUnavailable,
       label: 'Machine',
       heading: 'Show job orders on these machines',
       remove: 'Remove the machine filter',
@@ -79,7 +81,7 @@ function filterFields(
   }
   fields.push({
     key: 'status',
-    countsUnavailable: result?.statusCounts === null,
+    countsUnavailable: overLimit || result?.statusCounts === null,
     label: 'Status',
     heading: 'Show job orders with these statuses',
     remove: 'Remove the status filter',
@@ -108,7 +110,7 @@ function filterFields(
     fields.push({
       key: 'article',
       maxSelected: plantJobFilterLimit,
-      countsUnavailable: result?.articleCounts === null,
+      countsUnavailable: overLimit || result?.articleCounts === null,
       label: 'Article',
       heading: 'Show job orders of these articles',
       remove: 'Remove the article filter',
@@ -291,7 +293,8 @@ export function PlantJobs() {
     expires,
     () => true,
   );
-  const fields = filterFields(view, result, machines, equipment, article);
+  const overLimit = hasErrorCode(error, 'planning.job_order_limit');
+  const fields = filterFields(view, result, machines, equipment, article, overLimit);
   const unavailable = fields
     .filter((field) => field.countsUnavailable)
     .map((field) => `${field.label} counts unavailable.`)
@@ -505,7 +508,7 @@ export function PlantJobs() {
       error: access.error,
       onRetry: () => access.refetch(),
     };
-  else if (hasErrorCode(error, 'planning.job_order_limit'))
+  else if (overLimit)
     state = {
       status: 'error',
       title: 'Too many orders to compare',
