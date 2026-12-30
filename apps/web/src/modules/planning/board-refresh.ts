@@ -50,7 +50,7 @@ export function frameRefresh() {
 export function boardRefresh(
   initial: string,
   read: (after: string) => Promise<Change>,
-  apply: (ids: Change['changedJobOrderIds']) => void,
+  apply: (ids: Change['changedJobOrderIds']) => void | Promise<void>,
   range?: () => BoardRange | undefined,
 ) {
   let cursor = initial;
@@ -94,12 +94,10 @@ export function boardRefresh(
         cursor = change.cursor;
         localAnchor = undefined;
         needsFrame = false;
-        apply(change.changedJobOrderIds);
-        return;
+        return apply(change.changedJobOrderIds);
       }
       if (needsReload()) {
-        apply(null);
-        return;
+        return apply(null);
       }
       const after = cursor;
       let change: Change | undefined;
@@ -120,7 +118,7 @@ export function boardRefresh(
       }
       // A skip during this read can reveal that its page ends before the local change.
       const ids = change?.changedJobOrderIds;
-      apply(!needsReload() && ids?.length ? ids : null);
+      return apply(!needsReload() && ids?.length ? ids : null);
     },
   };
 }

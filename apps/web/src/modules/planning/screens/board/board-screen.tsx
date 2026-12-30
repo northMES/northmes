@@ -59,6 +59,7 @@ import { useMoveOf, useNotAllowed } from '../../move-store.ts';
 import { plantTime } from '../../order-facts.ts';
 import { usePlanningDraft } from '../../planning-draft.tsx';
 import { isPlanningRefusal, PlanningForbidden } from '../../planning-preview.ts';
+import type { Confirmation } from '../../server-draft.ts';
 import { closedWindows, visibleShading } from '../../timeline/availability-shading.ts';
 import {
   plantDateOf,
@@ -228,8 +229,8 @@ export function BoardScreen() {
   const [draftOpen, setDraftOpen] = useState(false);
   /** The element that opened the My draft drawer, which takes focus back when it closes. */
   const draftOpener = useRef<HTMLElement | undefined>(undefined);
-  const beforeSave = useRef<typeof source | undefined>(undefined);
-  const [saveFocus, setSaveFocus] = useState<{ source: typeof source; jobOrderId: string }>();
+  const closedAfterSave = useRef(false);
+  const [saveFocus, setSaveFocus] = useState<Confirmation['placements'][number]>();
   // The order filter's field, where focus goes when My draft leaves the bar or the filter clears.
   const filterInput = useRef<HTMLInputElement | null>(null);
   // The block menu at its block, and the job order the Move dialog moves (design D3, IN7 and IN8).
@@ -870,6 +871,7 @@ export function BoardScreen() {
       filterInput.current?.value !== query ||
       draftOpen ||
       showDraft ||
+      !history.server?.confirmation?.placements.includes(saveFocus) ||
       initial.next === 'failed' ||
       rowList.next === 'failed' ||
       unloaded.some((chunk) => chunk.status !== 'loading')
@@ -878,14 +880,26 @@ export function BoardScreen() {
       return;
     }
     if (
-      source === saveFocus.source ||
+      !history.server.refreshedSave ||
       chunksLoading ||
       chunks.refreshing ||
       initial.next === 'loading'
     )
       return;
     setSaveFocus(undefined);
-    if (ready) focusTarget(jobFocusKey(saveFocus.jobOrderId));
+    if (!ready) return;
+    const job = allRows.find((row) => row.jobOrder.id === saveFocus.jobOrderId)?.jobOrder;
+    const span = job?.placement;
+    if (
+      span &&
+      span.setupStartMs === Date.parse(saveFocus.setupStartAt) &&
+      span.runStartMs === Date.parse(saveFocus.runStartAt) &&
+      span.endMs === Date.parse(saveFocus.endAt) &&
+      committed?.equipment.some(
+        (machine) => machine.id === saveFocus.equipmentId && machine.code === job.equipment,
+      )
+    )
+      focusTarget(jobFocusKey(saveFocus.jobOrderId));
   });
   useEffect(() => {
     if (pendingPage === undefined) return;
@@ -1352,7 +1366,7 @@ export function BoardScreen() {
             <GanttDraftDrawer
               open={draftOpen}
               onClose={(reason) => {
-                beforeSave.current = reason === 'saved' ? source : undefined;
+                closedAfterSave.current = reason === 'saved';
                 setDraftOpen(false);
               }}
               draft={draft}
@@ -1381,15 +1395,14 @@ export function BoardScreen() {
               }}
               history={history}
               finalFocus={() => {
-                const previous = beforeSave.current;
-                beforeSave.current = undefined;
+                const saved = closedAfterSave.current;
+                closedAfterSave.current = false;
                 if (showDraft) return draftOpener.current ?? null;
                 const placements = history.server?.confirmation?.placements;
                 const target =
                   placements?.find((row) => row.jobOrderId === focused) ??
                   (placements?.length === 1 ? placements[0] : undefined);
-                if (previous && target)
-                  setSaveFocus({ source: previous, jobOrderId: target.jobOrderId });
+                if (saved && target) setSaveFocus(target);
                 return filterInput.current;
               }}
             />

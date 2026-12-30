@@ -3,7 +3,7 @@
 import type { ApolloClient } from '@apollo/client';
 import { useApolloClient } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TextField } from '../../ui/components/text-field/index.ts';
 import { announce, attachAlerts } from '../../ui/lib/announce.ts';
 import { Button } from '../../ui/primitives/button.tsx';
@@ -186,7 +186,7 @@ export function PlantDraft({
   readonly permissions: readonly string[];
   readonly refreshingFrame: boolean;
   readonly initialCursor: string;
-  readonly refresh: () => void;
+  readonly refresh: () => Promise<void>;
   readonly loadedJobIds: ReadonlySet<string>;
   readonly reservations: Map<string, number>;
   readonly isPartial: () => boolean;
@@ -194,6 +194,11 @@ export function PlantDraft({
 }) {
   const { plant } = useShell();
   const client = useApolloClient();
+  // A poll can replace the frame and its placement cache while Save is in flight.
+  const currentRefresh = useRef(refresh);
+  useLayoutEffect(() => {
+    currentRefresh.current = refresh;
+  }, [refresh]);
   const lock = permissions.includes('planning.jobOrder:lock');
   const [target, setTarget] = useState<ReservationTarget>();
   const canTransfer = lock && permissions.includes('planning.jobOrder:breakLock');
@@ -251,7 +256,7 @@ export function PlantDraft({
       value={{
         session,
         connected,
-        refresh,
+        refresh: () => currentRefresh.current(),
         canSave: permissions.includes('planning.jobOrder:schedule'),
         ...(lock && connected && { setOperationLocked }),
         ...(canTransfer && connected && { requestTransfer: setTarget }),

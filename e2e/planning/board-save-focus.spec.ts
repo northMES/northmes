@@ -50,6 +50,7 @@ test('#95 an unrelated refresh during Save cannot focus the old unplaced job', a
     delta.resolve();
     await expect(block(page, order)).toHaveAccessibleName(/08:00 to Tue .* 09:00/);
     await expect(block(page, order)).toBeFocused();
+    await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
     await checkA11y('Committed job after another planner reserved a different job');
     await openDraft(planner);
     await save(planner);
