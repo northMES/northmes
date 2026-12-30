@@ -55,6 +55,7 @@ function withJobOrder(
     readonly toMs?: number;
     readonly held?: boolean;
     readonly holderId?: string;
+    readonly holderName?: string;
     readonly reservedByMe?: boolean;
   },
 ): ReturnType<typeof g1Snapshot> {
@@ -71,6 +72,7 @@ function withJobOrder(
           ...(change.equipment !== undefined && { equipment: change.equipment }),
           ...(change.held !== undefined && { held: change.held }),
           ...(change.holderId && { holderId: change.holderId }),
+          ...(change.holderName && { holderName: change.holderName }),
           ...(change.reservedByMe && { reservedByMe: true }),
           placement: {
             setupStartMs,
@@ -329,6 +331,27 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     expect(block('1001.10').getAttribute('data-states')).toBeNull();
   });
 
+  it('#93 names my placed reservation in plant time without marking it held', async () => {
+    const g1 = g1Snapshot();
+    const snapshot = {
+      ...g1,
+      productionOrders: g1.productionOrders.map((order) => ({
+        ...order,
+        jobOrders: order.jobOrders.map((row) =>
+          row.displayNumber === '1001.20'
+            ? { ...row, reservedByMe: true, takenAt: '2026-11-03T08:15:00Z' }
+            : row,
+        ),
+      })),
+    };
+    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, sourceOf(snapshot), 'board');
+    const board = await findBoard();
+    const job = within(board).getByRole('gridcell', {
+      name: /1001\.20 .*You since Tue 3 Nov 09:15/,
+    });
+    expect(job.querySelector('[data-marker="held"]')).toBeNull();
+  });
+
   it('BO12 marks a held, a started and an overdue job order by icon, border and words', async () => {
     const g1 = g1Snapshot();
     const snapshot = {
@@ -409,7 +432,8 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
   });
 
   it.each([
-    [{ held: true, holderId: 'planner-42' }, 'planner-42'],
+    [{ held: true, holderId: 'planner-42', holderName: 'Planner A' }, 'Planner A'],
+    [{ held: true, holderId: 'planner-42' }, 'Another planner'],
     [{ reservedByMe: true }, 'You'],
   ] as const)(
     'E08-S02 shows the reservation %j on focus even with no hover fields',

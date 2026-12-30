@@ -14,6 +14,7 @@ import type {
 } from '../../gantt-data.ts';
 import { orderNumbersText } from '../../gantt-draft.ts';
 import { isNotPlaced } from '../../gantt-loaded.ts';
+import { reservationText } from '../../reservation-text.ts';
 
 /**
  * The rows of the order Gantt tree (plan 18, Rows and the tree): a run above its orders, and under
@@ -338,7 +339,9 @@ export function summaryName(row: RunRow | OrderRow, timeZone: string): string {
     row.order.deadlineMs !== undefined && row.analysis?.plannedEndMs === undefined
       ? 'planned end unknown'
       : latenessText(row.analysis);
-  return `Order ${row.order.number}, ${spanText}, ${timing}`;
+  const reserved = row.order.jobOrders.find((job) => job.takenAt);
+  const lock = reserved ? `, Soft lock: ${reservationText(reserved, timeZone)}` : '';
+  return `Order ${row.order.number}, ${spanText}, ${timing}${lock}`;
 }
 
 /** The words of a status, as the board draws them. */
