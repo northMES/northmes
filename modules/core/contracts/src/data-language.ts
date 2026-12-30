@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { defineCommandContract, defineSettings, translation } from '@northmes/contracts';
+import { dataLanguage, defineCommandContract, defineSettings } from '@northmes/contracts';
 import { z } from 'zod';
 
 export const dataLanguageSettings = defineSettings({
-  dataLanguage: translation.shape.locale.optional().meta({
+  dataLanguage: dataLanguage.optional().meta({
     label: 'Data language',
     description: 'BCP 47 language tag for untranslated master data, such as sv or en-GB.',
   }),
