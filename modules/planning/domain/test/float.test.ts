@@ -42,6 +42,53 @@ function expectedFloat(displayNumber: string) {
 }
 
 describe('floatOf (plan 18, Float and the critical chain)', () => {
+  it('GT4 shares send-ahead work across jobs on one machine and recalculates for a new plan', () => {
+    const order = orderOf('1004');
+    const [first, next] = order.jobOrders;
+    if (!first || !next) throw new Error('Missing 1004 jobs');
+    let reads = 0;
+    const predecessor = {
+      ...first,
+      get rates() {
+        reads += 1;
+        return first.rates;
+      },
+    };
+    const jobs = ['a', 'b', 'c'].map((id) => ({
+      ...next,
+      id,
+      quantity: next.quantity / 3,
+      plannedRunS: next.plannedRunS / 3,
+    }));
+    const split = { ...order, jobOrders: [predecessor, ...jobs] };
+    const rows = floatOf(split, context).rows;
+    for (const job of jobs) {
+      expect(rows[job.id]?.earliestStartMs).toBe(Date.UTC(2026, 10, 5, 8, 45));
+    }
+    // GT4 needs 300 piece completions plus the backward and free float calculations.
+    expect(reads).toBeLessThan(600);
+    const changed = {
+      ...split,
+      jobOrders: [
+        predecessor,
+        ...jobs.map((job) => (job.id === 'c' ? { ...job, equipment: 'C' } : job)),
+      ],
+      operations: split.operations.map((op) =>
+        op.id === next.operationId ? { ...op, leadTimeS: 3600 } : op,
+      ),
+    };
+    const updated = floatOf(changed, {
+      ...context,
+      settings: { ...context.settings, leadTimeBasis: 'working' },
+      availability: {
+        ...context.availability,
+        C: [{ fromMs: Date.UTC(2026, 10, 5, 9), toMs: Date.UTC(2026, 10, 14) }],
+      },
+    });
+    expect(updated.rows.a?.earliestStartMs).toBe(Date.UTC(2026, 10, 5, 9, 15));
+    expect(updated.rows.c?.earliestStartMs).toBe(Date.UTC(2026, 10, 5, 10));
+  });
+
   it('GT2 a partially placed order starts at its placed job and has no end or deadline comparison', () => {
     const order = orderOf('1003');
     const jobOrders = order.jobOrders.map(({ placement, ...job }, index) =>

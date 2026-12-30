@@ -130,8 +130,8 @@ function TransferDialog({
         <DialogHeader>
           <DialogTitle>Break soft lock on {target.number}</DialogTitle>
           <DialogDescription>
-            This reserves the entire order for you. The other planner keeps their private moves but
-            loses the reservation.
+            Reserved by {target.reservation}. This reserves the entire order for you. The other
+            planner keeps their private moves but loses the reservation.
           </DialogDescription>
         </DialogHeader>
         <form

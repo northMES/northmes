@@ -2539,6 +2539,11 @@ type OrderReservation {
   """User holding the reservation."""
   holderId: ID!
 
+  """
+  Plant holder display name, when available. Needs planning.jobOrder:lock.
+  """
+  holderName: String
+
   """Whether this reservation belongs to the current user."""
   mine: Boolean!
 

@@ -122,6 +122,8 @@ test('ADR0096 a stock order keeps its priority and midnight edit across release 
   await page.getByRole('button', { name: 'Save deadline' }).click();
   const saved = page.getByRole('row').filter({ hasText: number });
   await expect(saved).toContainText('2028-02-29 00:00');
+  // The row updates while the closing deadline dialog still blocks clicks.
+  await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(0);
   await saved.getByRole('button', { name: `Release order ${number}` }).click();
   await expect(saved).toContainText('Released');
   await page.reload();

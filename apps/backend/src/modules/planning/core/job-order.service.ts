@@ -6,7 +6,12 @@ import { DomainError } from '@northmes/sdk/errors';
 import { type InferResult, sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
-import { assignmentsForPlanning, readIn, requestScope } from '../../core/public-api.ts';
+import {
+  assignmentsForPlanning,
+  readIn,
+  requestScope,
+  reservationHolderName,
+} from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
@@ -117,13 +122,15 @@ export class JobOrderService {
           id: string;
           reservationId: string;
           holderId: string;
+          holderName: string | null;
           takenAt: Date;
           expiresAt: Date;
           mine: boolean;
         }>`
       select production_order_id as id,id as "reservationId",holder_user_id as "holderId",taken_at as "takenAt",
+        ${reservationHolderName(sql<string>`l.holder_user_id`)} as "holderName",
         expires_at as "expiresAt",holder_user_id=${scope.principal.userId} as mine
-      from planning.soft_lock where scope_id=${plant} and expires_at>statement_timestamp() and production_order_id=any(${ids}::uuid[])`.execute(
+      from planning.soft_lock l where scope_id=${plant} and expires_at>statement_timestamp() and production_order_id=any(${ids}::uuid[])`.execute(
           tx,
         ),
       ),
