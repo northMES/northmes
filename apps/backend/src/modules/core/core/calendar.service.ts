@@ -6,7 +6,7 @@ import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import type { CoreDatabase } from '../infrastructure/database.ts';
-import { forbidden, requestScope } from './access/request-scope.ts';
+import { forbidden, readIn, requestScope } from './access/request-scope.ts';
 import { deviationLimit, deviationsAt, machineDeviations } from './calendar-deviations.ts';
 
 type Week = CalendarShift[];
@@ -190,9 +190,35 @@ export async function calendarForPlanning<DB>(
 export class CalendarService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
 
+  clock() {
+    const { plantId } = requestScope('core.calendar:read');
+    if (!plantId) throw forbidden('Choose a plant to read its clock.');
+    return this.db.transaction(async (tx) => {
+      const row = await tx
+        .selectFrom('core.plant')
+        .select(['time_zone', 'production_day_start'])
+        .where('id', '=', plantId)
+        .executeTakeFirstOrThrow();
+      return row.time_zone && row.production_day_start
+        ? { timeZone: row.time_zone, productionDayStart: row.production_day_start.slice(0, 5) }
+        : null;
+    });
+  }
+
   timeZones() {
     const { plantId } = requestScope('core.calendar:read');
     if (!plantId) throw forbidden('Choose a plant to read time zones.');
+    return this.supportedZones();
+  }
+
+  plantTimeZones(companyId: string) {
+    const scope = requestScope('core.plant:create', companyId);
+    if (scope.plantId || scope.principal.scopes.get(companyId)?.parentId !== null)
+      throw forbidden('Choose a company to create a plant.');
+    return readIn(scope, () => this.supportedZones());
+  }
+
+  private supportedZones() {
     return this.db.transaction(async (tx) => {
       const { rows } = await sql<{
         name: string;

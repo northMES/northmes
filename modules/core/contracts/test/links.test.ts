@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest';
 const ARTICLE_ID = '01920000-0000-7000-8000-0000000a0001';
 
 describe('coreLinks', () => {
+  it('E05-S15 links to Plants under the current plant settings', () => {
+    expect(coreLinks.settings.plants({ plant: 'mill' }).href).toBe('/mill/settings/plants');
+  });
   it("E06-S06 coreLinks builds the hrefs of a plant's articles list, new article, article and edit pages", () => {
     const plant = 'plant-a';
 

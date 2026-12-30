@@ -1,14 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Args, Int, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Int, Query, Resolver } from '@nestjs/graphql';
+import { PlantFree } from '@northmes/sdk/graphql';
 import { CalendarService } from '../../../core/calendar.service.ts';
 import { Calendar } from '../types/calendar.type.ts';
 import { CalendarDeviation } from '../types/calendar-deviation.type.ts';
+import { PlantClock } from '../types/plant-clock.type.ts';
 
 @Resolver(() => Calendar)
 export class CalendarQueryResolver {
   constructor(@Inject(CalendarService) private readonly calendars: CalendarService) {}
+
+  @Query(() => PlantClock, {
+    nullable: true,
+    description: 'The plant clock, if set before the first calendar. Needs core.calendar:read.',
+  })
+  corePlantClock() {
+    return this.calendars.clock();
+  }
 
   @Query(() => [String], {
     description:
@@ -16,6 +26,17 @@ export class CalendarQueryResolver {
   })
   coreCalendarTimeZones() {
     return this.calendars.timeZones();
+  }
+
+  @PlantFree()
+  @Query(() => [String], {
+    description: 'Zones for a new plant. Needs core.plant:create at the company.',
+  })
+  corePlantTimeZones(
+    @Args('companyId', { type: () => ID, description: 'The company that will own the plant.' })
+    companyId: string,
+  ) {
+    return this.calendars.plantTimeZones(companyId);
   }
 
   @Query(() => [CalendarDeviation], {

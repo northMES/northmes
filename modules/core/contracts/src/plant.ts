@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { defineCommandContract } from '@northmes/contracts';
 import { z } from 'zod';
 
 /**
@@ -37,3 +38,20 @@ export const plantSlug = z
   .refine((slug) => !reservedPlantSlugs.has(slug), {
     error: (issue) => `${String(issue.input)} is reserved for the web's own pages.`,
   });
+
+export const createPlant = defineCommandContract({
+  name: 'core.createPlant',
+  description: 'Create a plant without a plant header. Needs core.plant:create at the company.',
+  target: 'new',
+  permission: 'core.plant:create',
+  fields: z.object({
+    companyId: z.uuid().describe('Company that owns the new plant.'),
+    name: z.string().trim().min(1).max(80).describe('Plant name.'),
+    slug: plantSlug.describe('Installation-wide URL segment.'),
+    timeZone: z.string().min(1).max(100).describe('IANA zone from corePlantTimeZones.'),
+    productionDayStart: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .describe('Local production day start, HH:mm.'),
+  }),
+});

@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AuthSession } from '../auth/auth-session.ts';
 import { returnPathOf, signInPath, signInSearch } from '../auth/sign-in-link.ts';
 import { SignInScreen } from '../auth/sign-in-screen/index.ts';
+import { PlantsScreen } from '../modules/core/index.ts';
 import type { ShellModule } from '../modules.ts';
 import {
   type Crumb,
@@ -37,9 +38,10 @@ import { applyStoredTheme } from '../ui/lib/theme.ts';
 import { useIsMobile } from '../ui/lib/use-mobile.ts';
 import { SidebarInset, SidebarProvider } from '../ui/primitives/sidebar.tsx';
 import { CoreCompanies, type ShellCompany } from './companies.graphql.ts';
+import { plantsPath } from './plants-link.ts';
 import { type PageGroup, PageGroupsProvider, ShellAllPages } from './shell-all-pages.tsx';
 import { ShellHelpMenu } from './shell-help-menu.tsx';
-import { createLandingRoute } from './shell-landing.tsx';
+import { createLandingRoute, PlantFreeFrame } from './shell-landing.tsx';
 import { ShellNotFound } from './shell-not-found.tsx';
 import {
   allPagesHref,
@@ -202,6 +204,18 @@ export function createShellRouter(
       }),
     ],
     outsidePlantRoutes: (rootRoute) => [
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: plantsPath,
+        beforeLoad: signedIn,
+        component: () => (
+          <PlantFreeFrame modules={ordered} user={session.user() ?? nobody} onSignOut={signOut}>
+            <ApolloProvider client={companiesClient}>
+              <PlantsScreen />
+            </ApolloProvider>
+          </PlantFreeFrame>
+        ),
+      }),
       createLandingRoute(rootRoute, {
         modules: ordered,
         client: companiesClient,

@@ -402,6 +402,9 @@ describe('E06-S09 calendar versions', () => {
     ]);
     const reader = gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } });
     expect(
+      (await reader.send('{corePlantClock { timeZone }}')).errors?.[0]?.extensions,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    expect(
       (await reader.send(create, { input: { ...setup, id: randomUUID() } })).errors?.[0]
         ?.extensions,
     ).toMatchObject({ code: 'FORBIDDEN' });

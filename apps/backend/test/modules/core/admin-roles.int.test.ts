@@ -261,6 +261,7 @@ const companyLevel = [
   'core.articleGroup:create',
   'core.articleGroup:update',
   'core.integration:manage',
+  'core.plant:create',
   'core.role:manage',
   'core.routing:manage',
   'core.user:block',

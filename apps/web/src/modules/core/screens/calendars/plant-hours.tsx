@@ -126,7 +126,7 @@ export function PlantHours() {
         (draft && canEdit ? (
           <VersionEditor
             draft={draft}
-            first={!first}
+            first={!first && !data.corePlantClock}
             cancel={() => setDraft(undefined)}
             saved={async () => {
               announce('Working hours saved.');
@@ -147,6 +147,11 @@ export function PlantHours() {
               <p>
                 {first.timeZone}. The production day starts at {first.productionDayStart}. To change
                 frozen hours, create a future version.
+              </p>
+            ) : data.corePlantClock ? (
+              <p>
+                No working hours yet. The production day starts at{' '}
+                {data.corePlantClock.productionDayStart} in {data.corePlantClock.timeZone}.
               </p>
             ) : (
               <p>

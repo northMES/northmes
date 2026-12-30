@@ -42,6 +42,24 @@ function companyAdmin(
 }
 
 describe("the company's settings pages under a plant", () => {
+  it('E05-S15 Plants opens inside settings and reads the company without a plant header', async () => {
+    const { fetch, seen } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer([], ['core.plant:create']),
+      CorePlantTimeZones: () => ({ corePlantTimeZones: ['UTC'] }),
+    });
+    renderShellAt('/plant-a/settings/plants', shellModules, { fetch });
+    await screen.findByRole('button', { name: 'Create plant' }, { timeout: 15000 });
+    const settings = screen.getByRole('navigation', { name: 'Plant A settings' });
+    const link = within(settings).getByRole('link', { name: 'Plants' });
+    expect(link.getAttribute('href')).toBe('/plant-a/settings/plants');
+    expect(link.getAttribute('aria-current')).toBe('page');
+    expect(document.title).toBe('Plants · Plant A · NorthMES');
+    expect(seen.find((r) => r.operationName === 'CorePlantTimeZones')).toMatchObject({
+      plant: null,
+      variables: { companyId },
+    });
+  });
   it('#876 a deep link to /plant-a/settings/users renders Users in the plant layout, with the plant settings navigation and the main sidebar on the rail, and its reads name the company and no plant', async () => {
     const { fetch, seen } = companyAdmin();
     renderShellAt('/plant-a/settings/users', shellModules, { fetch });

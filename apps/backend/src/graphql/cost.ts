@@ -100,7 +100,10 @@ function costOf(
     const field = fieldsOf(type)[name];
     if (name.startsWith('__') || !field) continue;
     // Each selection reads the server time zone catalogue and checks it against Temporal.
-    if (type?.name === 'Query' && name === 'coreCalendarTimeZones') {
+    if (
+      type?.name === 'Query' &&
+      (name === 'coreCalendarTimeZones' || name === 'corePlantTimeZones')
+    ) {
       cost += 1000;
       continue;
     }

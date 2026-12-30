@@ -690,6 +690,29 @@ input CoreCreateIntegrationTokenInput {
   scopeId: ID!
 }
 
+"""The input of coreCreatePlant."""
+input CoreCreatePlantInput {
+  """Company that owns the new plant."""
+  companyId: ID!
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Plant name."""
+  name: String!
+
+  """Local production day start, HH:mm."""
+  productionDayStart: String!
+
+  """Installation-wide URL segment."""
+  slug: String!
+
+  """IANA zone from corePlantTimeZones."""
+  timeZone: String!
+}
+
 """The input of coreCreateRole."""
 input CoreCreateRoleInput {
   """
@@ -2344,6 +2367,14 @@ type Mutation {
   ): CreatedIntegrationToken!
 
   """
+  Create a plant without a plant header. Needs core.plant:create at the company.
+  """
+  coreCreatePlant(
+    """The input of the command core.createPlant."""
+    input: CoreCreatePlantInput!
+  ): Plant!
+
+  """
   Creates a custom role of the company. Needs core.role:manage at the company; a name that another role of the company has is refused with core.role_name_taken.
   """
   coreCreateRole(
@@ -3247,6 +3278,15 @@ type Plant {
   slug: String!
 }
 
+"""The clock shared by the plant calendars."""
+type PlantClock {
+  """Local production day start, HH:mm."""
+  productionDayStart: String!
+
+  """The plant IANA time zone."""
+  timeZone: String!
+}
+
 """An order to make a quantity of one article at one plant."""
 type ProductionOrder {
   """
@@ -3777,9 +3817,20 @@ type Query {
   ): [PermissionModule!]!
 
   """
+  The plant clock, if set before the first calendar. Needs core.calendar:read.
+  """
+  corePlantClock: PlantClock
+
+  """
   Every role assignment at the request's plant, by the holder's name. Roles at the company are left out. Needs core.user:read at the plant.
   """
   corePlantRoleAssignments: [RoleAssignment!]!
+
+  """Zones for a new plant. Needs core.plant:create at the company."""
+  corePlantTimeZones(
+    """The company that will own the plant."""
+    companyId: ID!
+  ): [String!]!
 
   """The role with this id of the company, or null. Needs core.role:read."""
   coreRole(

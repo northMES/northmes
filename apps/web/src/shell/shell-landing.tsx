@@ -10,6 +10,7 @@ import { isForbidden } from '../ui/lib/graphql-errors.ts';
 import { applyStoredTheme } from '../ui/lib/theme.ts';
 import { Card } from '../ui/primitives/card.tsx';
 import { CoreCompanies, type ShellCompany } from './companies.graphql.ts';
+import { plantsHref } from './plants-link.ts';
 import { ShellHelpMenu } from './shell-help-menu.tsx';
 import { companySettingsEntries, plantLinkHref, useFocusPageHeading } from './shell-pages.ts';
 import { type PlantListCompany, ShellPlantFreePage } from './shell-plant-free-page.tsx';
@@ -28,15 +29,13 @@ export type Landing =
 /**
  * The first of the company's settings pages the user may open, under the company's first plant
  * (#876), or under the first plant where the user reads a page that also reads at the plant, such
- * as Users (ADR 0092); or undefined: for a company without a plant, where the pages have no place,
- * and for a company the API refuses to answer for.
+ * as Users (ADR 0092). Plants can also open before the company has a plant.
  */
 async function settingsOf(
   modules: readonly ShellModule[],
   client: ApolloClient,
   company: ShellCompany,
 ): Promise<string | undefined> {
-  if (company.plants.length === 0) return undefined;
   try {
     const { data } = await client.query({
       query: CoreViewer,
@@ -54,7 +53,9 @@ async function settingsOf(
       ).flatMap(({ entries }) => entries);
       if (first !== undefined) return first.href;
     }
-    return undefined;
+    return !company.plants.length && permissions.has('core.plant:create')
+      ? plantsHref(company.id)
+      : undefined;
   } catch (error) {
     if (isForbidden(error)) return undefined;
     throw error;
@@ -62,33 +63,36 @@ async function settingsOf(
 }
 
 /**
- * Where `/` leads a signed-in user (ADR 0066, Where a signed-in user starts): a user with exactly
- * one plant goes to that plant (#872). Every other user gets the plant picker: each company with a
- * plant, which may be none, with a link to the first of its settings pages the user may open. The
- * company's settings pages sit under its plants (#876), so a user without a plant has none to open.
- * The shell never picks a default plant (ADR 0007). The onboarding cases wait for the onboarding
- * wizard (E06-S14).
+ * A user with one plant goes there (#872) unless they can create the first plant
+ * of another company. The picker offers that company alongside existing plants.
  */
 export async function landingOf(
   modules: readonly ShellModule[],
   client: ApolloClient,
 ): Promise<Landing> {
   const { data } = await client.query({ query: CoreCompanies });
-  const plants = (data?.coreCompanies ?? []).flatMap((company) => company.plants);
+  const all = data?.coreCompanies ?? [];
+  const plants = all.flatMap((company) => company.plants);
   const [one] = plants;
-  if (plants.length === 1 && one !== undefined) {
+  if (plants.length === 1 && one !== undefined && all.length === 1) {
     return { href: plantLinkHref(modules, one.slug) };
   }
-  // The permissions decide only the settings links of the picker, so they are read after.
   const companies = await Promise.all(
-    (data?.coreCompanies ?? []).map(async (company) => ({
+    all.map(async (company) => ({
       company,
       settings: await settingsOf(modules, client, company),
     })),
   );
+  if (
+    one &&
+    plants.length === 1 &&
+    !companies.some(({ company, settings }) => !company.plants.length && settings)
+  ) {
+    return { href: plantLinkHref(modules, one.slug) };
+  }
   return {
     companies: companies
-      .filter(({ company }) => company.plants.length > 0)
+      .filter(({ company, settings }) => company.plants.length > 0 || settings !== undefined)
       .map(({ company, settings: href }) =>
         href === undefined ? { company } : { company, settings: href },
       ),
@@ -148,7 +152,7 @@ interface ShellLandingProps {
 }
 
 /** The page without a plant around the landing's content, with its focus rule and theme. */
-function PlantFreeFrame({
+export function PlantFreeFrame({
   modules,
   user,
   onSignOut,
@@ -192,7 +196,9 @@ function ShellPlantPicker({
             to={settings}
             className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-sm text-link underline"
           >
-            {company.name} settings
+            {company.plants.length
+              ? `${company.name} settings`
+              : `Create first plant for ${company.name}`}
           </Link>
         )}
       </div>

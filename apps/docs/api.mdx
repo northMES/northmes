@@ -197,7 +197,11 @@ A request carries a short-lived JWT of the signed-in person as a bearer token. T
 
 Most fields work at one plant. Name it by its slug in the `x-northmes-plant` header. The user must be able to open the plant, else the request fails with `FORBIDDEN` and `core.plant_forbidden`, and no field runs.
 
-A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, and the queries and mutations on articles, article groups, equipment groups, roles, tools and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
+A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, `corePlantTimeZones`, `coreCreatePlant`, and the queries and mutations on articles, article groups, equipment groups, roles, tools and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
+
+Omit the plant header for `corePlantTimeZones(companyId: ID!)` and `coreCreatePlant`. Both require `core.plant:create` at the company. Supply `id`, `companyId`, `name`, `slug`, `timeZone` and `productionDayStart` (`HH:mm`) in the mutation input. A conflict returns `core.plant_slug_taken` on `slug`.
+
+If the response is lost, resend the same input. A retry in the same company with a different name, slug, time zone or production day start returns `core.plant_id_conflict`.
 
 ## Private drafts and reservations
 
@@ -265,7 +269,7 @@ A plant that selects `planningFactorSource: "factor"` can inherit the company's 
 
 ## Plant calendars
 
-Before first setup, query `{ coreCalendarTimeZones }` with `core.calendar:read` and the plant header. The list contains time zone names that both PostgreSQL and Temporal recognise. Choose a production day start that occurs exactly once each day in that zone. The server checks clock changes for the next ten years.
+With `core.calendar:read` and the plant header, query `{ corePlantClock { timeZone productionDayStart } }`. If the clock is set, omit both fields when creating the first calendar. If the result is null, choose a zone from `{ coreCalendarTimeZones }` and provide both fields. The list contains time zone names that both PostgreSQL and Temporal recognise. Choose a production day start that occurs exactly once each day in that zone. The server checks clock changes for the next ten years.
 
 With `core.calendar:read` and the plant header set, query `coreCalendars { id name isDefault timeZone productionDayStart revision versions { id version effectiveFrom cycleAnchor weekRule weeksJson frozen } }`. The first calendar is the plant default. A plant without a calendar returns an empty list.
 

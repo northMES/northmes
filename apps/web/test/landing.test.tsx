@@ -63,6 +63,31 @@ function api(answer: () => unknown, companyPermissions: readonly string[] = []) 
 const companyAdmin = ['core.role:read', 'core.user:read'];
 
 describe('the landing at /', () => {
+  it('E05-S15 one plant elsewhere keeps the first plant link reachable', async () => {
+    const { fetch } = api(() => companiesWith([], [nordic]), ['core.plant:create']);
+    renderShellAt('/', shellModules, { fetch });
+    await screen.findByRole('link', { name: 'Create first plant for Acme AB' });
+    expect(screen.getByRole('link', { name: 'Plant N' }).getAttribute('href')).toBe('/plant-n');
+  });
+  it('E05-S15 a plant grant cannot open the company Plants form by deep link', async () => {
+    const { fetch } = fakeApi({
+      CoreCompanies: () => companiesWith(['plant-a']),
+      CoreViewer: () => viewer(['core.plant:create'], []),
+    });
+    renderShellAt(`/settings/${companyId}/core/plants`, shellModules, { fetch });
+    await screen.findByRole('heading', { name: 'No access to Plants' }, { timeout: 15000 });
+    expect(screen.queryByRole('button', { name: 'Create plant' })).toBeNull();
+    expect(document.title).toBe('No access to Plants · Acme AB · NorthMES');
+  });
+  it('E05-S15 a company creator can add the first plant from /', async () => {
+    const { fetch } = api(() => companiesWith([]), ['core.plant:create']);
+    renderShellAt('/', shellModules, { fetch });
+    expect(
+      (await screen.findByRole('link', { name: 'Create first plant for Acme AB' })).getAttribute(
+        'href',
+      ),
+    ).toBe(`/settings/${companyId}/core/plants`);
+  });
   it('ADR0066 two plants show the plant list at /: the h1 Your plants and an h2 per company with its plants', async () => {
     const { fetch } = api(() => companiesWith(['plant-a', 'plant-b'], [nordic]));
     renderShellAt('/', shellModules, { fetch });
