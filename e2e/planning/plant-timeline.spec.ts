@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-
-import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { devUsers } from '../../scripts/stack/seed.mjs';
 import { checkA11y as checkObserver } from '../a11y.ts';
-import { confirm as confirmMachine, newGroup, newMachine } from '../equipment.ts';
-import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+import { confirm as confirmMachine } from '../equipment.ts';
+import { expect, plant, test } from '../fixtures.ts';
+import { addPressOperation, assignPress, createPressOrder } from './plant-order.ts';
 
 test('DR1 place a released stock order, restore the plant draft and save it to the plan', async ({
   page,
@@ -18,25 +17,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
 }, testInfo) => {
   test.slow();
   const { code } = await newArticle();
-  const panel = page.getByRole('region', { name: 'Routing' });
-  await panel.getByRole('button', { name: 'Add operation' }).click();
-  const operation = page.getByRole('dialog');
-  await operation.getByLabel('Operation name').fill('Press');
-  await operation.getByLabel('Cycle time or rate').fill('30');
-  await operation.getByRole('button', { name: 'Save operation' }).click();
-  await expect(panel).toContainText('1 operation.');
-  await page.goto(planningLinks.release({ plant }).href);
-  await page.getByRole('button', { name: 'New stock order' }).click();
-  await page
-    .getByLabel('Article', { exact: true })
-    .selectOption({ label: `${code}, Mounting plate` });
-  await page.getByLabel('Quantity', { exact: true }).fill('120');
-  const deadline = `${new Date().getUTCFullYear() + 1}-04-04`;
-  await page.getByLabel('Deadline date', { exact: true }).fill(deadline);
-  await page.getByLabel('Order number', { exact: false }).fill('LIVE-42');
-  await page.getByRole('button', { name: 'Create order' }).click();
-  const row = page.getByRole('row').filter({ hasText: 'LIVE-42' });
-  await expect(row).toContainText('Planned');
+  await addPressOperation(page);
+  const { row, deadline } = await createPressOrder(page, code, 'LIVE-42');
   await checkA11y('Stock order before the first calendar');
   await row.getByRole('button', { name: 'Release order LIVE-42' }).click();
   await expect(row).toContainText('Released');
@@ -88,19 +70,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(unplaced.getByRole('gridcell', { name: `LIVE-42.10 ${code}` })).toBeVisible();
   await checkA11y('Persisted job on the board');
 
-  const group = uniqueCode('GROUP');
-  const machine = uniqueCode('PRESS');
-  await newGroup(page, plant, { code: group, name: 'Assembly', scope: /^Plant A$/ });
-  await newMachine(page, plant, { code: machine, name: 'Bench', group: `Assembly (${group})` });
-  const machinePage = page.url();
-  await page.goto(coreLinks.routings.routing({ plant, articleNumber: code }).href);
-  await page.getByRole('button', { name: 'Assign machine to operation 10' }).click();
-  const assignment = page.getByRole('dialog');
-  await assignment
-    .getByLabel('Machine', { exact: true })
-    .selectOption({ label: `${machine}, Bench` });
-  await assignment.getByRole('button', { name: 'Assign machine' }).click();
-  await expect(page.getByRole('row').filter({ hasText: machine })).toContainText('Inherited:');
+  const { machine, machinePage } = await assignPress(page, code);
   await page.goto(jobsUrl);
   await listedJob.getByRole('link', { name: 'Move LIVE-42.10' }).click();
   const move = page.getByRole('dialog', { name: /Move LIVE-42/ });
