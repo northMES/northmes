@@ -57,6 +57,23 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('shows fractional hours in plant format and submits the edited value as a number', async () => {
+    const seen = open({
+      PlanningSettings: () => ({ planningSettings: settings(3, '8.1250001') }),
+      PlanningSaveSettings: () => ({ planningSaveSettings: settings(4, '9.25') }),
+    });
+    const input = await frozen();
+    expect(input.value).toBe('8,1250001');
+    await userEvent.clear(input);
+    await userEvent.type(input, '9,25');
+    await userEvent.type(reason(), 'Cover the handover');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
+      input: { changes: '{"frozenHours":9.25}' },
+    });
+    expect((await frozen()).value).toBe('9,25');
+  });
   it('explains the tool limit and preserves a saved Yes when another rule changes', async () => {
     const saved = settings(3, '8');
     const rules = saved.rules.map((rule) =>
