@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient, useQuery } from '@apollo/client/react';
-import { unitOf } from '@northmes/contracts';
-import { formatPlantDate, formatPlantDateTime } from '@northmes/contracts/format';
+import {
+  formatNumber,
+  formatPlantDate,
+  formatPlantDateTime,
+  formatQuantity,
+} from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
@@ -18,7 +23,6 @@ import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
-import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { frameRefresh } from '../../board-refresh.ts';
 import {
@@ -236,6 +240,17 @@ function useJobAccess() {
     fetchPolicy: 'no-cache',
     context: { queryDeduplication: false },
   });
+}
+
+function JobQuantity({ job }: { job: Job }) {
+  const formats = usePresentation();
+  const unit = job.productionOrder?.stockUnit;
+  return unit ? formatQuantity(job.quantity, unit, formats) : formatNumber(job.quantity, formats);
+}
+
+function SplitDescription({ quantity }: { quantity: string }) {
+  const formats = usePresentation();
+  return `: split ${formatNumber(quantity, formats)} into a new job`;
 }
 
 function JobList({
@@ -493,11 +508,7 @@ function JobList({
         id: 'quantity',
         header: 'Quantity',
         numeric: true,
-        cell: (job) =>
-          formatQuantity(job.quantity) +
-          (job.productionOrder?.stockUnit
-            ? ` ${unitOf(job.productionOrder.stockUnit).symbol}`
-            : ''),
+        cell: (job) => <JobQuantity job={job} />,
       },
       {
         id: 'status',
@@ -509,7 +520,7 @@ function JobList({
             {job.draftStatus && (
               <strong className="block">
                 My draft
-                {job.draftSplitQuantity && `: split ${job.draftSplitQuantity} into a new job`}
+                {job.draftSplitQuantity && <SplitDescription quantity={job.draftSplitQuantity} />}
                 {job.draftStatus === 'OK' ? '' : ` (${job.draftStatus})`}
               </strong>
             )}
