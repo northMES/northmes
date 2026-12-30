@@ -108,10 +108,16 @@ it('keeps the edited start without restoring a tool another planner cleared', as
   expect(onMove).toHaveBeenCalledWith('CNC1', Date.parse('2026-11-03T14:00Z'), null);
 });
 
-it('keeps the selected tool visible and recoverable when a refresh removes all choices', async () => {
+it('#1240 announces a lost tool without moving focus and keeps the choice recoverable', async () => {
   const { user, onMove, refresh } = openMove(Date.parse('2026-11-03T10:30Z'));
   await user.selectOptions(await screen.findByRole('combobox', { name: 'Tool' }), 'die');
+  const start = screen.getByRole('textbox', { name: /Start, plant time/ });
+  await user.click(start);
   refresh([]);
+  await screen.findByText('Choose an active tool or select No tool.', {
+    selector: '#announcer-assertive',
+  });
+  expect(document.activeElement).toBe(start);
   expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Tool' }).value).toBe('die');
   await user.click(screen.getByRole('button', { name: 'Move' }));
   expect(onMove).not.toHaveBeenCalled();
