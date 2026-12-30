@@ -11,6 +11,7 @@ import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipmen
 import { CoreRoutingOperations } from '../../../src/modules/core/routing-operations.graphql.ts';
 import { CoreRoutings } from '../../../src/modules/core/routings.graphql.ts';
 import { CoreUpdateOperationTool } from '../../../src/modules/core/screens/routing/update-operation-tool.graphql.ts';
+import { CoreTools } from '../../../src/modules/core/tools.graphql.ts';
 // Load the lazy module before the first assertion's timeout starts on a cold build.
 import '../../../src/modules/core/screens.ts';
 import { viewerQuery } from './access-fixtures.ts';
@@ -87,7 +88,71 @@ describe('#68 persisted plant routings', () => {
     archived: false,
     piecesPerCycle: '123456789012.123456',
   };
-  it.each(['7,25', '7.25'])(
+  it('E06-S06 lists both assignment pages and offers only unassigned tools across picker pages', async () => {
+    const first = { ...die, id: 'first', toolId: 'earlier', code: 'T1' };
+    const assignments = (node: typeof die, after?: string) => ({
+      request: { query: CoreOperationTools, variables: { articleId, after } },
+      result: {
+        data: {
+          coreOperationTools: {
+            edges: [{ node }],
+            pageInfo: after ? pageInfo : { hasNextPage: true, endCursor: 'assignments' },
+          },
+        },
+      },
+    });
+    const choices = (assigned: typeof die, code: string, after?: string) => {
+      const tool = {
+        name: 'Die',
+        scope: 'plant',
+        version: 1,
+        archivedAt: null,
+        updatedAt: '2026-01-01T00:00:00Z',
+      };
+      return {
+        request: { query: CoreTools, variables: { includeArchived: false, after } },
+        result: {
+          data: {
+            coreTools: {
+              totalCount: 4,
+              edges: [
+                { node: { ...tool, id: assigned.toolId, code: assigned.code } },
+                { node: { ...tool, id: code, code } },
+              ],
+              pageInfo: after ? pageInfo : { hasNextPage: true, endCursor: 'choices' },
+            },
+          },
+        },
+      };
+    };
+    renderCoreAt(
+      board,
+      [
+        register,
+        operations,
+        { request: equipment, result: { data: { coreRoutingEquipment: { edges: [], pageInfo } } } },
+        viewerQuery(
+          ['core.tool:read', 'core.article:read', 'core.routing:read'],
+          ['core.routing:manage'],
+        ),
+        assignments(first),
+        assignments(die, 'assignments'),
+        choices(first, 'T2'),
+        choices(die, 'T9', 'choices'),
+      ],
+      { routingsSource: null },
+    );
+    await screen.findByRole('link', { name: 'T8 Die' });
+    expect(screen.getByRole('link', { name: 'T1 Die' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Add tool to operation 10' }));
+    const picker = await screen.findByRole('combobox', { name: 'Tool' });
+    expect(
+      within(picker)
+        .getAllByRole('option', { name: /Die/ })
+        .map((row) => row.textContent),
+    ).toEqual(['T2, Die', 'T9, Die']);
+  });
+  it.each(['987 654 321 098,654321', '987654321098.654321'])(
     'E06-S06 edits an exact six-place tool override using %s',
     async (entry) => {
       const snapshot = (piecesPerCycle: string) => [
@@ -114,11 +179,13 @@ describe('#68 persisted plant routings', () => {
           {
             request: {
               query: CoreUpdateOperationTool,
-              variables: { input: { id: 'link', expectedVersion: 2, piecesPerCycle: '7.25' } },
+              variables: {
+                input: { id: 'link', expectedVersion: 2, piecesPerCycle: '987654321098.654321' },
+              },
             },
             result: { data: { coreUpdateOperationTool: { id: 'link', version: 3 } } },
           },
-          ...snapshot('7.250000'),
+          ...snapshot('987654321098.654321'),
         ],
         { routingsSource: null },
       );
@@ -128,7 +195,7 @@ describe('#68 persisted plant routings', () => {
       await userEvent.clear(count);
       await userEvent.type(count, entry);
       await userEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
-      await screen.findByText('7,25 pieces per cycle');
+      await screen.findByText('987 654 321 098,654321 pieces per cycle');
     },
   );
   it.each([true, false])(
