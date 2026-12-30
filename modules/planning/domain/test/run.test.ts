@@ -4,6 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   combineIntoRun,
+  constraintsOf,
   g1Expected,
   g1PlanContext,
   type PlanContext,
@@ -121,6 +122,45 @@ describe('combineIntoRun (ADR 0083, plan 18 Runs)', () => {
     if (order1005 === undefined) throw new Error('no 1005 in the run');
     const release = releaseOf(order1005, '1005.20', { ...context, orders: combined.orders });
     expect(release?.atMs).toBe(ms(gt10.release_1005_20.instant));
+  });
+
+  it('counts working lead on each split job’s machine when the run saves no retool there', () => {
+    const second = orderOf('1005');
+    const [first, next] = second.jobOrders;
+    if (!first || !next) throw new Error('Missing 1005 jobs');
+    const half = { ...next, quantity: next.quantity / 2, plannedRunS: next.plannedRunS / 2 };
+    const split = {
+      ...second,
+      operations: second.operations.map((op) =>
+        op.id === next.operationId ? { ...op, allowedEquipment: ['A', 'B'] } : op,
+      ),
+      jobOrders: [first, ...['A', 'B'].map((equipment) => ({ ...half, id: equipment, equipment }))],
+    };
+    const plan: PlanContext = {
+      ...context,
+      orders: [orderOf('1001'), split],
+      settings: { ...context.settings, leadTimeBasis: 'working' },
+      availability: {
+        ...context.availability,
+        A: [{ fromMs: wedUtc(12), toMs: wedUtc(23) }],
+        B: [{ fromMs: wedUtc(15), toMs: wedUtc(23) }],
+      },
+    };
+    const result = combineIntoRun(plan.orders, plan);
+    const later = result.orders[1];
+    if (!later) throw new Error('Missing second order');
+    // 1005.10 ends at 12:45. B opens at 15:00, then counts the full hour of lead.
+    for (const [id, start] of [
+      ['A', wedUtc(13, 45)],
+      ['B', wedUtc(16)],
+    ] as const) {
+      const job = later.jobOrders.find((row) => row.id === id);
+      if (!job) throw new Error(`Missing job ${id}`);
+      expect(job.placement?.setupStartMs).toBe(start);
+      expect(constraintsOf(later, job, { ...plan, orders: result.orders })).toContainEqual(
+        expect.objectContaining({ kind: 'release', holds: true, atMs: start }),
+      );
+    }
   });
 
   it('GT10 keeps the rows of 1001 where they are', () => {
