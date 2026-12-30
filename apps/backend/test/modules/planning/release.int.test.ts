@@ -99,6 +99,64 @@ describe('planningReleaseProductionOrder', () => {
   }`;
   const links = '{ planningProductionOrders { id parentOrderId version } }';
 
+  for (const { action, permission, extra } of [
+    {
+      action: 'SetProductionOrderDeadline',
+      permission: 'planning.productionOrder:update',
+      extra: { deadlineDate: '2028-02-29' },
+    },
+    {
+      action: 'ReleaseProductionOrder',
+      permission: 'planning.productionOrder:release',
+      extra: {},
+    },
+  ]) {
+    const mutation = `planning${action}`;
+    it(`DR7 ${mutation} requires order read access for both parent fields`, async () => {
+      if (!testApp) throw new Error('the test app did not start');
+      const {
+        plants: [plant = ''],
+        slugs: [slug = ''],
+      } = await givenCompany(db.ownerUrl);
+      const planner = await clientAt(plant);
+      const parentOrderId = await writeOrder(plant, '1010', false);
+      const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+        { scopeId: plant, permissions: [permission] },
+      ]);
+      const writer = gqlClient(await testApp.app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': slug },
+      });
+      const document = `mutation ($input: Planning${action}Input!) {
+        ${mutation}(input: $input) { version parentOrderId parentOrder { id } }
+      }`;
+      async function change(client: typeof planner, number: string) {
+        const id = await writeOrder(plant, number);
+        expect(
+          await planner.send(link, { input: { id, parentOrderId, expectedVersion: 1 } }),
+        ).toMatchObject({ data: { planningLinkChildProductionOrder: { id, version: 2 } } });
+        return client.send(document, { input: { id, expectedVersion: 2, ...extra } });
+      }
+
+      expect(await change(planner, '1011')).toMatchObject({
+        data: { [mutation]: { version: 3, parentOrderId, parentOrder: { id: parentOrderId } } },
+      });
+      const denied = await change(writer, '1012');
+      expect(denied.data).toEqual({
+        [mutation]: { version: 3, parentOrderId: null, parentOrder: null },
+      });
+      expect(denied.errors).toEqual(
+        expect.arrayContaining(
+          ['parentOrderId', 'parentOrder'].map((field) =>
+            expect.objectContaining({
+              path: [mutation, field],
+              extensions: expect.objectContaining({ errorCode: 'core.forbidden' }),
+            }),
+          ),
+        ),
+      );
+    });
+  }
+
   it('DR7 restricts linking to planners at the same plant and checks the child version', async () => {
     if (!testApp) throw new Error('the test app did not start');
     const {
