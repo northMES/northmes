@@ -413,6 +413,7 @@ describe('planningProductionOrders', () => {
         edges { node {
           order { number priority deadlineDate article { code } }
           span { setupStartAt endAt }
+          firstSetupStartAt lastEndAt
           jobs { displayNumber sequence equipmentId }
         } }
       }
@@ -430,6 +431,8 @@ describe('planningProductionOrders', () => {
               node: {
                 order: { number: 'A-legacy', deadlineDate: null, article: { code: 'STK-42' } },
                 span: null,
+                firstSetupStartAt: null,
+                lastEndAt: null,
                 jobs: [],
               },
             },

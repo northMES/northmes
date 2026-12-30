@@ -22,6 +22,7 @@ import {
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../ui/primitives/tooltip.tsx';
 import { blockDensity, blockLines } from '../../board-fields.ts';
+import { BoardArticle } from '../../components/board-article/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { orderNumbersText } from '../../gantt-draft.ts';
 import { useMoveOf } from '../../move-store.ts';
@@ -400,7 +401,7 @@ export function BoardBlock({
           </span>
           {articleIndex < 0 && (
             <span id={`${id}-article`} className="sr-only">
-              {order.article},
+              <BoardArticle order={order} />,
             </span>
           )}
           <span className="min-w-0 flex-1 truncate">
@@ -409,7 +410,7 @@ export function BoardBlock({
                 {index === 0 ? '' : index === 1 ? ' ' : ', '}
                 {index === articleIndex ? (
                   <span id={`${id}-article`}>
-                    {field.text}
+                    <BoardArticle order={order} />
                     <span className="sr-only">,</span>
                   </span>
                 ) : (
@@ -451,7 +452,8 @@ export function BoardBlock({
           className="pointer-events-none absolute top-1.5 h-7 truncate text-xs leading-7 font-medium text-foreground"
           style={{ left: `${labelLeft}px`, maxWidth: `${labelWidth}px` }}
         >
-          <span className="font-mono">{jobOrder.displayNumber}</span> {lines.first}
+          <span className="font-mono">{jobOrder.displayNumber}</span>{' '}
+          {lines.inline[0]?.id === 'article' ? <BoardArticle order={order} /> : lines.first}
         </span>
       )}
       {/* The board's hover card is a tooltip, as the Gantt's; the role is set here. */}

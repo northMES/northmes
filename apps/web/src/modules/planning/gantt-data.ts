@@ -204,6 +204,7 @@ export interface GanttOrder {
   readonly id: string;
   readonly number: string;
   readonly article: string;
+  readonly articleName?: { readonly text: string; readonly locale?: string };
   readonly quantity: number;
   /** The deadline as a plant date, "2026-11-06". */
   readonly deadlineDate?: string;

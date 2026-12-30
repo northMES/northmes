@@ -667,6 +667,31 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     ).toBeTruthy();
   });
 
+  it('IN27 keeps the full translated name and selection in a long cluster button label', async () => {
+    const snapshot = clusterSnapshot();
+    const text = 'Reinforced mounting bracket for the left side of the press assembly';
+    renderGanttRoute(
+      { zoom: '4weeks', from: '2026-11-02', order: 'po-1002' },
+      sourceOf({
+        ...snapshot,
+        productionOrders: snapshot.productionOrders.map((order) =>
+          order.id === 'po-1002'
+            ? { ...order, article: 'AX-1', articleName: { text, locale: 'en-GB' } }
+            : order,
+        ),
+      }),
+      'board',
+    );
+    const board = await findBoard();
+    const user = userEvent.setup();
+    await findDetails();
+    await user.keyboard('{Escape}');
+    await user.click(within(board).getByRole('gridcell', { name: /^2 jobs/, selected: true }));
+    const popover = await screen.findByRole('dialog', { name: /^2 jobs on CNC 1/ });
+    const button = within(popover).getByRole('button', { name: `1002.10 AX-1 ${text} Selected` });
+    expect(within(button).getByText(text).lang).toBe('en-GB');
+  });
+
   it('IN27 a row of the cluster popover selects its order, closes the popover and marks the cluster, and opens Details', async () => {
     const user = userEvent.setup();
     const router = renderGanttRoute(

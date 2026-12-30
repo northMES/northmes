@@ -519,7 +519,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   const board = planningLinks.board({ plant }, { source: 'plant', zoom: 'quarter' }).href;
   await page.goto(board);
   const outside = page.locator('[data-outside-label]').filter({ hasText: 'LIVE-42.10' });
-  const jobName = new RegExp(`^LIVE-42\\.10 ${code}\\s*, 120 pcs`);
+  const jobName = new RegExp(`^LIVE-42\\.10 ${code} Mounting plate\\s*, 120 pcs`);
   await expect(scheduled).toHaveAccessibleName(jobName);
   await expect(outside).toHaveText('LIVE-42.10 120 pcs');
   await expect(outside).toBeInViewport({ ratio: 1 });
@@ -561,7 +561,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await page.goto(board);
   await expect(scheduled).toHaveAccessibleName(heldBy);
   await expect(scheduled).toHaveAccessibleName(jobName);
-  await expect(outside).toHaveText(`LIVE-42.10 ${code}`);
+  await expect(outside).toHaveText(`LIVE-42.10 ${code} Mounting plate`);
   await expect(outside).toBeInViewport({ ratio: 1 });
   expect(await outside.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
   await scheduled.focus();

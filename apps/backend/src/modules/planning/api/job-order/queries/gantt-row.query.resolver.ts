@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Args, Context, ID, Int, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
+import {
+  Args,
+  Context,
+  GraphQLISODateTime,
+  ID,
+  Int,
+  Parent,
+  Query,
+  ResolveField,
+  Resolver,
+} from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { OperationEquipment } from '../../../../core/public-api.ts';
 import { JobOrderService } from '../../../core/job-order.service.ts';
@@ -106,6 +116,22 @@ export class GanttRowQueryResolver {
     return loaderFor(context, 'planning.ganttSpans', (ids: readonly string[]) =>
       this.service.spans(ids),
     ).load(row.id);
+  }
+
+  @ResolveField(() => GraphQLISODateTime, {
+    nullable: true,
+    description: 'First setup start across all dates, or null without placed jobs.',
+  })
+  async firstSetupStartAt(@Parent() row: GanttRow, @Context() context: RequestContext) {
+    return (await this.span(row, context))?.setupStartAt ?? null;
+  }
+
+  @ResolveField(() => GraphQLISODateTime, {
+    nullable: true,
+    description: 'Last exclusive end across all dates, or null without placed jobs.',
+  })
+  async lastEndAt(@Parent() row: GanttRow, @Context() context: RequestContext) {
+    return (await this.span(row, context))?.endAt ?? null;
   }
 
   @ResolveField(() => [GanttJob], {

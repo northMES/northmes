@@ -30,6 +30,7 @@ import {
   SheetTitle,
 } from '../../../../ui/primitives/sheet.tsx';
 import { shownFields } from '../../board-fields.ts';
+import { BoardArticle } from '../../components/board-article/index.ts';
 import { bindingSentence } from '../../gantt-analysis.ts';
 import type { ConstraintLine, GanttSnapshot } from '../../gantt-data.ts';
 import { orderNumbersText } from '../../gantt-draft.ts';
@@ -273,7 +274,7 @@ function DetailsHeader({
   readonly title: string;
   readonly orderId?: string;
   readonly orderNumber?: string;
-  readonly subline: string;
+  readonly subline: ReactNode;
   readonly badge?: ReactNode;
   readonly exception?: DetailsException | undefined;
   readonly menu: ReactNode;
@@ -638,7 +639,11 @@ function JobOrderDetails({
         title={jobOrderTitle(row)}
         orderId={order.id}
         orderNumber={order.number}
-        subline={`${order.article}, ${quantityText(jobOrder)}`}
+        subline={
+          <>
+            <BoardArticle order={order} />, {quantityText(jobOrder)}
+          </>
+        }
         badge={<Badge variant="outline">{statusLabel(jobOrder.status)}</Badge>}
         exception={exception}
         menu={<ActionsMenu name={`Actions for ${jobOrder.displayNumber}`} actions={actions} />}
@@ -951,7 +956,12 @@ function OrderDetails({
     <>
       <DetailsHeader
         title={`Order ${order.number}`}
-        subline={`${order.article}, ${quantityText(order.quantity)}${order.priority === null ? '' : `, priority ${order.priority}`}`}
+        subline={
+          <>
+            <BoardArticle order={order} />, {quantityText(order.quantity)}
+            {order.priority === null ? '' : `, priority ${order.priority}`}
+          </>
+        }
         badge={<Badge variant="outline">{statusLabel(order.status)}</Badge>}
         exception={exception}
         menu={<ActionsMenu name={`Actions for order ${order.number}`} actions={actions} />}

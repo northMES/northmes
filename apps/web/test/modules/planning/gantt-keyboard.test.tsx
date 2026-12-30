@@ -31,6 +31,64 @@ function withUnplaced1006(): GanttSnapshot {
 
 afterEach(cleanup);
 
+it.each([
+  { articleName: { text: 'Drive shaft', locale: 'en' }, expected: 'AX-1 Drive shaft' },
+  { articleName: { text: 'Drivaxel' }, expected: 'AX-1 Drivaxel' },
+  { articleName: undefined, expected: 'AX-1' },
+])(
+  'shows $expected in the Gantt order title before the quantity and deadline',
+  async ({ articleName, expected }) => {
+    const snapshot = g1Snapshot();
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02' },
+      sourceOf({
+        ...snapshot,
+        productionOrders: snapshot.productionOrders.map((order) => ({
+          ...order,
+          article: 'AX-1',
+          articleName,
+        })),
+      }),
+    );
+    const row = rowOf(await findGantt(), 'po-1001');
+    expect(
+      within(row).getByTitle(`${expected}, 600 pcs, deadline Fri 6 Nov, Planned`),
+    ).toBeTruthy();
+  },
+);
+
+it.each([true, false])(
+  'ADR0053 names the Gantt time target in the stored language, placed: %s',
+  async (placed) => {
+    const snapshot = placed ? g1Snapshot() : withUnplaced1006();
+    const source = sourceOf({
+      ...snapshot,
+      productionOrders: snapshot.productionOrders.map((order) => ({
+        ...order,
+        article: 'AX-1',
+        articleName: { text: 'Axel' },
+      })),
+    });
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02' },
+      source,
+      'gantt',
+      undefined,
+      undefined,
+      undefined,
+      'sv',
+    );
+    const row = rowOf(await findGantt(), 'jo-1006-10');
+    const target = within(row).getByRole(placed ? 'button' : 'gridcell', {
+      name: /^1006\.10 Mill, AX-1 Axel\s*, 600 pcs, .*setup 0 min, run 3 h, planned$/,
+    });
+    const ids = target.getAttribute('aria-labelledby')?.split(' ') ?? [];
+    const label = document.getElementById(ids[1] ?? ids[0] ?? '');
+    if (placed) expect(label?.closest('[data-block-line], [data-outside-label]')).toBeTruthy();
+    expect(label?.querySelector('[lang="sv"]')?.textContent).toBe('Axel');
+  },
+);
+
 /** The row id of the focused element, or of the row that holds it. */
 function focusedRowId(): string | null | undefined {
   const active = document.activeElement;

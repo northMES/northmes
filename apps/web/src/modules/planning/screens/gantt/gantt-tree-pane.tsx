@@ -28,6 +28,7 @@ import { type ReactNode, useMemo } from 'react';
 import type { ColumnChoice } from '../../../../ui/components/columns-menu/index.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button } from '../../../../ui/primitives/button.tsx';
+import { BoardArticle, boardArticleText } from '../../components/board-article/index.ts';
 import {
   ColumnResizer,
   type ColumnWidthChange,
@@ -673,7 +674,12 @@ export function GanttRowHeader({
       ) : (
         <span aria-hidden className="size-6 shrink-0" />
       )}
-      <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={subtext}>
+      <span
+        className="flex min-w-0 items-center gap-1.5 whitespace-nowrap"
+        title={
+          original.kind === 'order' ? `${boardArticleText(original.order)}, ${subtext}` : subtext
+        }
+      >
         {original.kind === 'order' && original.order.parentOrder && <span aria-hidden>↳</span>}
         <span
           className={cn(
@@ -692,9 +698,12 @@ export function GanttRowHeader({
           </span>
         )}
         {original.kind === 'order' && (
-          <span aria-hidden className="truncate text-xs text-muted-foreground">
-            {original.order.article}
-          </span>
+          <>
+            <span className="truncate text-xs text-muted-foreground">
+              <BoardArticle order={original.order} />
+            </span>
+            <span className="sr-only">,</span>
+          </>
         )}
         {badges}
         <span className="sr-only">{subtext}</span>

@@ -5,6 +5,7 @@ import type { JobOrderSpan } from '@northmes/planning-domain';
 import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useId } from 'react';
+import { BoardArticle } from '../../components/board-article/index.ts';
 import {
   ColumnResizer,
   type ColumnWidthChange,
@@ -590,7 +591,9 @@ export function BoardGrid({
                   />
                 )}
                 <span className="font-mono font-medium">{row.jobOrder.displayNumber}</span>
-                {row.order.article}
+                <span className="truncate">
+                  <BoardArticle order={row.order} />
+                </span>
                 <span className="sr-only">, {quantityText(row.jobOrder)}, not placed</span>
                 {row.jobOrder.takenAt && (
                   <span className="truncate">

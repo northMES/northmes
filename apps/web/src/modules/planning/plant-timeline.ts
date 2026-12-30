@@ -838,18 +838,22 @@ export function plantTimeline(
       return value;
     }
     const orders = edges.map(({ node }): GanttOrder => {
-      const { span } = node;
+      const { firstSetupStartAt, lastEndAt } = node;
       const order: TimelineOrder = node.order;
       if (order.status !== 'planned' && order.status !== 'released')
         throw new Error('Unknown order status.');
       return {
         id: order.id,
-        ...(span && {
-          span: { fromMs: Date.parse(span.setupStartAt), toMs: Date.parse(span.endAt) },
-        }),
+        ...(firstSetupStartAt &&
+          lastEndAt && {
+            span: { fromMs: Date.parse(firstSetupStartAt), toMs: Date.parse(lastEndAt) },
+          }),
         number: order.number,
         ...(order.parentOrder && { parentOrder: order.parentOrder }),
         article: order.article?.code ?? 'Article unavailable',
+        ...(order.article && {
+          articleName: order.article.nameTranslation ?? { text: order.article.name },
+        }),
         quantity: Number(order.quantity),
         status: order.status,
         ...(order.routingSnapshotStatus === 'missing' && { missingOperations: true as const }),

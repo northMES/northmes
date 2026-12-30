@@ -399,11 +399,11 @@ export function runSubtext(row: RunRow, timeZone: string): string {
   return `${quantityText(quantity)}, orders ${orderNumbersText(row.run.orderNumbers)}, deadline ${formatPlantDate(row.run.deadlineMs, timeZone)}`;
 }
 
-/** The order's accessible description: article, quantity, deadline date and status. */
+/** The quantity, deadline date and status that follow the article in the order header. */
 export function orderSubtext(order: GanttOrder, timeZone: string): string {
   const date =
     order.deadlineMs === undefined ? 'unknown' : formatPlantDate(order.deadlineMs, timeZone);
-  return `${order.article}, ${quantityText(order.quantity)}, deadline ${date}, ${statusLabel(order.status)}`;
+  return `${quantityText(order.quantity)}, deadline ${date}, ${statusLabel(order.status)}`;
 }
 
 /** The title of a job order row: its operation's number and name, and its part when split, "1003.10 Turn (1 of 2)". */
