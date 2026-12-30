@@ -32,7 +32,13 @@ describe('ADR0099 auto-merge under the main ruleset', () => {
     }
   });
 
-  it('ADR0093 a clean pull request goes into the merge queue where the base has one, is squash-merged where it has none yet, and any other one gets auto-merge, which enqueues it when ready', () => {
+  it('ADR0099 refuses to merge or enable auto-merge without the required queue', () => {
+    for (const state of ['clean', 'blocked']) {
+      expect(() => mergeMutation(state, false, 'APPROVED')).toThrow(/queue/);
+    }
+  });
+
+  it('ADR0093 queues a clean approved pull request and enables auto-merge while checks run', () => {
     expect(mergeMutation('clean', true, 'APPROVED')).toEqual({
       mutation: 'enqueuePullRequest',
       now: true,
@@ -40,23 +46,14 @@ describe('ADR0099 auto-merge under the main ruleset', () => {
         'enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $sha })',
       ),
     });
-    expect(mergeMutation('clean', false, 'APPROVED')).toEqual({
-      mutation: 'mergePullRequest',
-      now: true,
-      query: expect.stringContaining(
-        'mergePullRequest(input: { pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $sha })',
-      ),
-    });
     for (const state of ['blocked', 'behind', 'unstable', 'unknown', 'dirty']) {
-      for (const queue of [true, false]) {
-        expect(mergeMutation(state, queue, 'APPROVED')).toEqual({
+        expect(mergeMutation(state, true, 'APPROVED')).toEqual({
           mutation: 'enablePullRequestAutoMerge',
           now: false,
           query: expect.stringContaining(
             'enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $sha })',
           ),
         });
-      }
     }
   });
 });
