@@ -964,6 +964,7 @@ it('#95 reviews a stale split at full precision and rebases only that split on r
     {
       jobOrderId: row.jobOrderId,
       baseVersion: 12,
+      toolId: 'tool-8',
       equipmentId: row.equipmentId,
       setupStartAt: row.setupStartAt,
     },
