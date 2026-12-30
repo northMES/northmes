@@ -700,7 +700,7 @@ describe('the shell', () => {
       companyScoped: true,
       fetch: async (url, init) => {
         if (!init?.body) return read(read.mock.calls.length === 1 ? 'west-id' : 'east-id');
-        if (String(init.body).includes('CoreCompanies')) return directory.promise;
+        if (String(init.body).includes('CoreCompanies')) return (await directory.promise).clone();
         return graphql.fetch(url, init);
       },
     });
@@ -731,6 +731,54 @@ describe('the shell', () => {
     window.dispatchEvent(new Event('online'));
     await screen.findByRole('button', { name: 'Retry plant formats' });
     expect(screen.getByLabelText('Draft')).toBe(draft);
+  });
+
+  it('E06-S13 retries both reads after a stale directory ID and waits for the replacement ID', async () => {
+    const updated = Promise.withResolvers<void>();
+    let directories = 0;
+    let modules = 0;
+    const api = fakeApi({
+      CoreCompanies: () => {
+        const result = companies();
+        const first = result.coreCompanies[0]?.plants[0];
+        if (directories === 1 && first) first.id = 'old-id';
+        return result;
+      },
+      Ping: () => ({ ping: 'pong' }),
+    });
+    renderShellAt('/plant-a/quality', [quality], {
+      fetch: async (url, init) => {
+        if (!init?.body) modules++;
+        if (String(init?.body).includes('CoreCompanies') && ++directories > 1) await updated.promise;
+        return api.fetch(url, init);
+      },
+    });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Retry plant formats' }));
+    await waitFor(() => expect([directories, modules]).toEqual([2, 2]));
+    expect(screen.queryByLabelText('Factor')).toBeNull();
+    updated.resolve();
+    await screen.findByLabelText('Factor');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(['failed', 'stalled'])('E06-S13 reconnect retries a %s directory without a click', async (failure) => {
+    const api = fakeApi({ CoreCompanies: companies, Ping: () => ({ ping: 'pong' }) });
+    let reads = 0;
+    renderShellAt('/plant-a/quality', [quality], {
+      fetch: async (url, init) => {
+        if (String(init?.body).includes('CoreCompanies') && ++reads === 1) {
+          if (failure === 'failed') return new Response(null, {status:503});
+          return new Promise<Response>(() => {});
+        }
+        return api.fetch(url, init);
+      },
+    });
+    if (failure === 'failed') await screen.findByRole('alert');
+    else await waitFor(() => expect(reads).toBe(1));
+    expect(screen.queryByLabelText('Factor')).toBeNull();
+    window.dispatchEvent(new Event('online'));
+    await screen.findByLabelText('Factor');
+    expect(reads).toBe(2);
   });
 
   it.each(['modules', 'directory'])(
