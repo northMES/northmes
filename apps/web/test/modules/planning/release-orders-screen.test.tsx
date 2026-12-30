@@ -584,6 +584,10 @@ describe('ReleaseOrdersScreen', () => {
           ).toBeNull();
           expect(sessionStorage.getItem(key)).toBe(id);
         }
+        if (outcome === 'refresh failed') {
+          await userEvent.click(screen.getByRole('button', { name: 'Dismiss confirmation' }));
+          expect(document.activeElement).toBe(screen.getByLabelText('Search by order number'));
+        }
       } finally {
         sessionStorage.removeItem(key);
       }

@@ -251,10 +251,12 @@ export function StockOrderDialog({
   refresh,
   recoveryKey,
   listAvailable,
+  focusSearch,
 }: {
   readonly refresh: () => Promise<unknown>;
   recoveryKey: string;
   readonly listAvailable: boolean;
+  readonly focusSearch: () => void;
 }) {
   // Persist only the command ID, scoped to this viewer and plant. An interrupted submission
   // can be reconciled by ID even when a search or page excludes the new order.
@@ -329,7 +331,8 @@ export function StockOrderDialog({
           ref={dismiss}
           variant="outline"
           onClick={() => {
-            restoreFocus.current = true;
+            restoreFocus.current = listAvailable;
+            if (!listAvailable) focusSearch();
             refreshed.current = null;
             clear();
             setFailure('');

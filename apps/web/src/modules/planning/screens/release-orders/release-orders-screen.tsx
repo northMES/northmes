@@ -277,6 +277,7 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
               key={recoveryKey}
               recoveryKey={recoveryKey}
               listAvailable={!!orders && state.status !== 'error'}
+              focusSearch={() => searchInput.current?.focus()}
               refresh={async () => {
                 const result = await refetch();
                 if (result.error && !onlyArticleDenied(result.error)) throw result.error;
