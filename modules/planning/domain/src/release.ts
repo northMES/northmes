@@ -243,13 +243,23 @@ export function runStartBound(release: Release, windows: Windows): number | null
 /**
  * The last-piece bound of a row of operation N (plan 07 rule 4): its end lies no earlier than the
  * predecessor's latest end plus the lead time plus one N cycle on the row's machine. Undefined
- * while a predecessor row is unplaced.
+ * while a predecessor row is unplaced or the calendar cannot establish the bound.
  */
 export function lastPieceMinEnd(
   order: PlanOrder,
   row: PlanJobOrder,
   context: PlanContext,
 ): number | undefined {
+  return lastPieceForPlacement(order, row, context) ?? undefined;
+}
+
+/** Undefined means no bound applies yet. Null means a placed predecessor
+ * requires a bound that the available shifts cannot establish. */
+export function lastPieceForPlacement(
+  order: PlanOrder,
+  row: PlanJobOrder,
+  context: PlanContext,
+): number | null | undefined {
   const pair = predecessorOf(order, row.operationId);
   if (pair === undefined) return undefined;
   const predecessorRows = rowsOfOperation(order, pair.predecessor);
@@ -262,6 +272,6 @@ export function lastPieceMinEnd(
   const latestEndMs = Math.max(...predecessorRows.map((each) => each.placement?.endMs ?? 0));
   const windows = leadWindows(context, row.equipment, latestEndMs);
   const afterLead = leadForward(pair.operation.leadTimeS, latestEndMs, windows, context);
-  if (afterLead === null) return undefined;
-  return addWork(windows, afterLead, oneCycleSeconds(row.rates))?.endMs;
+  if (afterLead === null) return null;
+  return addWork(windows, afterLead, oneCycleSeconds(row.rates))?.endMs ?? null;
 }

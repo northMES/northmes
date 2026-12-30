@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
-import { g1PlanContext, lastPieceMinEnd, releaseOf } from '../src/index.ts';
+import { g1PlanContext, lastPieceMinEnd, placeUnderRelease, releaseOf } from '../src/index.ts';
 
 const context = g1PlanContext();
 const order = (number: string) => {
@@ -92,6 +92,27 @@ describe('releaseOf (plan 07, Rules between operations)', () => {
     expect(row && lastPieceMinEnd(order('1004'), row, context)).toBe(
       Date.UTC(2026, 10, 6, 7, 45, 20),
     );
+  });
+
+  it('GT4 keeps the send-ahead release but refuses placement when the final cycle cannot fit', () => {
+    const base = order('1004');
+    const row = base.jobOrders.find((each) => each.displayNumber === '1004.20');
+    if (!row?.equipment) throw new Error('Missing 1004.20 machine');
+    const limited = {
+      ...context,
+      orders: [base],
+      availability: {
+        ...context.availability,
+        [row.equipment]: [
+          { fromMs: Date.UTC(2026, 10, 5), toMs: Date.UTC(2026, 10, 6, 7, 45, 19) },
+        ],
+      },
+    };
+    const release = releaseOf(base, row.operationId, limited);
+    if (!release) throw new Error('Missing send-ahead release');
+    expect(release.atMs).toBe(Date.UTC(2026, 10, 5, 8, 45));
+    expect(lastPieceMinEnd(base, row, limited)).toBeUndefined();
+    expect(placeUnderRelease(base, row, release, limited)).toBeNull();
   });
 
   it('a first operation has no release', () => {

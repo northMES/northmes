@@ -65,7 +65,7 @@ function successorPlan(sendAheadQuantity: number) {
         jobOrders: order.jobOrders.map((row) => {
           const first = row.equipment === 'CNC1';
           const start = first ? nowMs : saved;
-          const quantity = first ? sendAheadQuantity || 6 : 1;
+          const quantity = first ? (sendAheadQuantity ? 7 : 6) : 1;
           const cycleSeconds = first ? 600 : 60;
           const endMs =
             first && sendAheadQuantity
@@ -106,37 +106,55 @@ it.each([true, false])(
   },
 );
 
-it('leaves the draft intact when a split sibling cannot establish a later release', () => {
-  const base = successorPlan(7);
-  const productionOrders = base.productionOrders.map((order) => {
-    const sibling = order.jobOrders.find((row) => row.equipment === 'CNC1');
-    if (!sibling) throw new Error('Missing 1003.10');
-    return {
-      ...order,
-      operations: order.operations.map((op) =>
-        op.sequence === 10 ? { ...op, allowedEquipment: ['CNC1', 'CNC2'] } : op,
-      ),
-      jobOrders: [
-        ...order.jobOrders,
-        {
-          ...sibling,
-          id: 'split',
-          displayNumber: '1003.10b',
-          equipment: 'CNC2',
-          quantity: 1,
-          plannedRunS: 600,
-          placement: { ...sibling.placement, endMs: base.nowMs + 10 * minute },
-        },
-      ],
-    };
-  });
-  const snapshot = { ...base, productionOrders };
-  const request = move(Date.UTC(2026, 0, 1, 0, 30), 'split', 'CNC2');
-  const { draft, result } = moveInDraft(snapshot, emptyDraft, request);
-  expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
-  expect(draft).toEqual(emptyDraft);
-  expect(previewOf(snapshot, request, true)?.refused).toBe('UNAVAILABLE');
-});
+it.each([true, false])(
+  'refuses a move after piece six when the last piece is beyond coverage (cascade %s)',
+  (cascade) => {
+    const snapshot = successorPlan(6);
+    const request = move(Date.UTC(2026, 0, 1, 1, 1), 'jo-1003-20', 'MILL1');
+    const preview = previewOf(snapshot, request, cascade);
+    const { draft, result } = moveInDraft(snapshot, emptyDraft, request, { cascade });
+    expect(preview?.refused).toBe('UNAVAILABLE');
+    expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+    expect(draft).toEqual(emptyDraft);
+  },
+);
+
+it.each([7, 6])(
+  'leaves the draft intact when a split sibling needs shifts beyond coverage (send-ahead %s)',
+  (pieces) => {
+    const base = successorPlan(pieces);
+    const productionOrders = base.productionOrders.map((order) => {
+      const sibling = order.jobOrders.find((row) => row.equipment === 'CNC1');
+      if (!sibling) throw new Error('Missing 1003.10');
+      return {
+        ...order,
+        operations: order.operations.map((op) =>
+          op.sequence === 10 ? { ...op, allowedEquipment: ['CNC1', 'CNC2'] } : op,
+        ),
+        jobOrders: [
+          ...order.jobOrders,
+          {
+            ...sibling,
+            id: 'split',
+            displayNumber: '1003.10b',
+            equipment: 'CNC2',
+            quantity: 1,
+            plannedRunS: 600,
+            placement: { ...sibling.placement, endMs: base.nowMs + 10 * minute },
+          },
+        ],
+      };
+    });
+    const snapshot = { ...base, productionOrders };
+    const request = move(Date.UTC(2026, 0, 1, 0, 30), 'split', 'CNC2');
+    for (const cascade of [true, false]) {
+      const { draft, result } = moveInDraft(snapshot, emptyDraft, request, { cascade });
+      expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+      expect(draft).toEqual(emptyDraft);
+      expect(previewOf(snapshot, request, cascade)?.refused).toBe('UNAVAILABLE');
+    }
+  },
+);
 
 it.each([true, false])(
   'blocks an edit when the historical lead cannot be established (cascade %s)',
