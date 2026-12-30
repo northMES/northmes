@@ -964,6 +964,7 @@ it.each([
   [4, 'clustered oversized orders'],
   [4, 'tools refused first'],
   [4, 'assignments refused first'],
+  [4, 'uniformly dense'],
   [5, 1],
   [21, 1],
 ] as const)(
@@ -990,6 +991,7 @@ it.each([
     const operationsAt = (id: string) =>
       distinct || oversized ? jobsAt(id) : Math.min(count, jobsAt(id));
     function toolsAt(start: number) {
+      if (density === 'uniformly dense') return 13;
       if (oversized) return jobsAt(String(start)) === 100 ? 51 : 1;
       if (density === 'gantt' || uneven) return 5;
       if (density === 'bursts') {
@@ -1001,7 +1003,7 @@ it.each([
       if (density === 'outlier') return start === 0 ? 3 : 1;
       return density;
     }
-    const total = count === 21 || oversized ? 100 : 1250;
+    const total = count === 21 || oversized || density === 'uniformly dense' ? 100 : 1250;
     const reads: string[][] = [];
     const limits: unknown[] = [];
     const pages: number[] = [];
@@ -1071,7 +1073,7 @@ it.each([
           )
             throw new PlanningRefusal('planning.board.range_too_large');
           if (variables.showTools && (variables.toolLimit ?? 0) < toolCount) {
-            if (!oversized) throw new PlanningRefusal('planning.board.range_too_large');
+            if (!oversized && density !== 'uniformly dense') throw new PlanningRefusal('planning.board.range_too_large');
             throw new CombinedGraphQLErrors({
               errors: [
                 {
@@ -1166,6 +1168,15 @@ it.each([
       return orders;
     }
     const rows = await board();
+    if (density === 'uniformly dense') {
+      expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(400);
+      expect(rows.at(-1)?.jobOrders.at(-1)?.tools).toHaveLength(13);
+      expect(reads.map((ids) => ids.length)).toEqual([
+        100, 100, 100,
+        ...Array(2).fill([50, 25, 13, 7, 6, 12, 6, 6, 25, 13, 7, 6, 12, 6, 6]).flat(),
+      ]);
+      return;
+    }
     if (oversized) {
       expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(two ? 592 : 496);
       for (const id of large) expect(rows[Number(id)]?.jobOrders[0]?.tools).toBeUndefined();
