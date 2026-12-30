@@ -5,7 +5,7 @@ import { inspect } from 'node:util';
 import { Logger } from '@nestjs/common';
 import { GraphQLError, type GraphQLSchema } from 'graphql';
 import { createYoga, maskError, type YogaLogger, type YogaServerInstance } from 'graphql-yoga';
-import { currentCorrelationId, endRequestCorrelation } from '../correlation.ts';
+import { currentCorrelationId } from '../correlation.ts';
 import { type GraphqlLimits, graphqlLimits, limitPlugins, rateLimitPlugin } from './limits.ts';
 import { plantFreePlugin } from './plant-free.ts';
 import {
@@ -138,7 +138,6 @@ export function createGraphqlServer(
       // After the principal, whose spending it counts.
       rateLimitPlugin(limits, now),
       plantFreePlugin,
-      { onSubscribe: endRequestCorrelation },
       runAsPrincipalPlugin,
     ],
     multipart: false,
