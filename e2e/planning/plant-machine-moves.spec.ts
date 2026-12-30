@@ -98,6 +98,11 @@ async function placeJob(page: Page, code: string) {
   await save(page);
   await page.reload();
   await expect(source).toHaveAccessibleName(/Lathe 1, Tue .* 08:00 to Tue .* 12:00/);
+  // The saved placement can arrive before the private draft enables move input.
+  await source.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Move', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(source).toBeFocused();
   return {
     job,
     source,
