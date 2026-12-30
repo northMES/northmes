@@ -98,6 +98,7 @@ export {
 export {
   type BindingConstraint,
   type BindingConstraintKind,
+  earliestStartOf,
   type FloatResult,
   floatOf,
   lastRowOf,
@@ -131,7 +132,7 @@ export {
   stockQuantity,
   stockUnits,
 } from './project-material.ts';
-export { lastPieceMinEnd, type Release, releaseOf } from './release.ts';
+export { lastPieceMinEnd, type Release, releaseOf, releasesForOrder } from './release.ts';
 export { releaseBy } from './release-by.ts';
 export {
   combineIntoRun,

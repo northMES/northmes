@@ -369,6 +369,17 @@ input CoreArchiveEquipmentInput {
   id: ID!
 }
 
+"""The input of coreArchiveTool."""
+input CoreArchiveToolInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
 """The input of coreAssignRole."""
 input CoreAssignRoleInput {
   """
@@ -682,6 +693,35 @@ input CoreCreateRoutingOperationInput {
   sendAheadQuantity: String
 }
 
+"""The input of coreCreateTool."""
+input CoreCreateToolInput {
+  """The code, unique among the rows the scope sees, at most 32 characters."""
+  code: String!
+
+  """
+  The company of a command sent from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+  """
+  companyId: String
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """The name, at most 200 characters."""
+  name: String!
+
+  """
+  Where the row sits: at the company, which every plant of it sees, or at the request's plant.
+  """
+  scope: String!
+
+  """
+  The translations of the name. An update that leaves them out keeps them.
+  """
+  translations: [TranslationInput!]
+}
+
 """The input of coreCreateUser."""
 input CoreCreateUserInput {
   """
@@ -784,6 +824,17 @@ input CoreRestoreEquipmentGroupInput {
 
 """The input of coreRestoreEquipment."""
 input CoreRestoreEquipmentInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
+"""The input of coreRestoreTool."""
+input CoreRestoreToolInput {
   """
   The version of the entity that the change was made on; the command is refused when the entity has changed since.
   """
@@ -1081,6 +1132,28 @@ input CoreUpdateRoutingOperationInput {
 
   """Quantity to complete before the next operation can start."""
   sendAheadQuantity: String
+}
+
+"""The input of coreUpdateTool."""
+input CoreUpdateToolInput {
+  """The code, unique among the rows the scope sees, at most 32 characters."""
+  code: String!
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """The name, at most 200 characters."""
+  name: String!
+
+  """
+  The translations of the name. An update that leaves them out keeps them.
+  """
+  translations: [TranslationInput!]
 }
 
 """The input of coreUpsertArticle."""
@@ -1678,6 +1751,12 @@ type FrozenRates {
   """
   cycleTimeEntry: CycleTimeEntry!
 
+  """Cycle unit used at placement."""
+  cycleTimeEntryUnit: CycleTimeUnit!
+
+  """Cycle value used at placement."""
+  cycleTimeEntryValue: Float!
+
   """Cycles per piece as decimal text."""
   cyclesPerPiece: String!
 
@@ -1704,6 +1783,12 @@ type GanttJob {
 
   """Cycle rate as entered at release."""
   cycleTimeEntry: CycleTimeEntry!
+
+  """Cycle unit as entered at release."""
+  cycleTimeEntryUnit: CycleTimeUnit!
+
+  """Cycle value as entered at release."""
+  cycleTimeEntryValue: Float!
 
   """Order and operation number."""
   displayNumber: String!
@@ -2069,6 +2154,14 @@ type Mutation {
   ): EquipmentGroup!
 
   """
+  Archives a tool: lists hide it, and it keeps its code. Needs core.tool:archive where it sits; an archived tool is refused with core.archived.
+  """
+  coreArchiveTool(
+    """The input of the command core.archiveTool."""
+    input: CoreArchiveToolInput!
+  ): Tool!
+
+  """
   Gives a user a role of the company at the company or at one of its plants. Needs core.roleAssignment:manage at that scope, and every permission of the role held by the assigner there.
   """
   coreAssignRole(
@@ -2147,6 +2240,14 @@ type Mutation {
   ): RoutingOperation!
 
   """
+  Creates a tool at the company or at the request's plant. Needs core.tool:create there; a code that another tool the scope sees uses is refused with core.code_taken.
+  """
+  coreCreateTool(
+    """The input of the command core.createTool."""
+    input: CoreCreateToolInput!
+  ): Tool!
+
+  """
   Creates a user of the company with a temporary password, which the answer shows once. Needs core.user:create at the company; with roleId and scopeId the user also gets that role there, as coreAssignRole gives it.
   """
   coreCreateUser(
@@ -2209,6 +2310,14 @@ type Mutation {
     """The input of the command core.restoreEquipmentGroup."""
     input: CoreRestoreEquipmentGroupInput!
   ): EquipmentGroup!
+
+  """
+  Restores an archived tool. Needs core.tool:archive where it sits; one that is not archived is refused with core.not_archived.
+  """
+  coreRestoreTool(
+    """The input of the command core.restoreTool."""
+    input: CoreRestoreToolInput!
+  ): Tool!
 
   """
   Revokes an integration token at once and keeps its record. Needs core.integration:manage at the token's company.
@@ -2307,6 +2416,14 @@ type Mutation {
   ): RoutingOperation!
 
   """
+  Changes a tool: its code, its name and the other fields the input sends. Needs core.tool:update where it sits; an archived tool is refused with core.archived.
+  """
+  coreUpdateTool(
+    """The input of the command core.updateTool."""
+    input: CoreUpdateToolInput!
+  ): Tool!
+
+  """
   Creates or changes the article with this article number in the company, for an ERP that pushes its articles. Needs core.article:create, and core.article:update or core.article:assign for the changes it makes to an existing article.
   """
   coreUpsertArticle(
@@ -2391,6 +2508,12 @@ type OperationEquipment {
 
   """Cycle override as entered."""
   cycleTimeEntry: CycleTimeEntry
+
+  """Cycle override unit as entered."""
+  cycleTimeEntryUnit: CycleTimeUnit
+
+  """Cycle override value as entered."""
+  cycleTimeEntryValue: Float
 
   """Cycles per piece override."""
   cyclesPerPiece: String
@@ -2478,6 +2601,31 @@ type OperationTimes {
   sequence: Int!
 }
 
+"""Saved run and wait in working seconds for one operation."""
+type OperationTiming {
+  """Total run seconds of the operation, null before every job is placed."""
+  plannedRunS: Float
+
+  """Operation sequence at release."""
+  sequence: Int!
+
+  """
+  Working seconds from earliest allowed setup to saved setup, summed across jobs. Null when unknown.
+  """
+  waitWorkingS: Float
+}
+
+"""One consistent snapshot of a saved order and its operation timings."""
+type OrderLateDetails {
+  """
+  Deadline comparison, fixed jobs, reservation and confirmed conflicts at the time of this read.
+  """
+  facts: OrderLateFacts!
+
+  """Wait and run totals by operation sequence."""
+  operations: [OperationTiming!]!
+}
+
 """
 Deadline comparison for the complete committed order, independent of the visible dates.
 """
@@ -2532,6 +2680,11 @@ type OrderReservation {
 
   """User holding the reservation."""
   holderId: ID!
+
+  """
+  Plant holder display name, when available. Needs planning.jobOrder:lock.
+  """
+  holderName: String
 
   """Whether this reservation belongs to the current user."""
   mine: Boolean!
@@ -3405,6 +3558,60 @@ type Query {
   ): RoutingConnection!
 
   """
+  The tool with this id among those the request reads, or null. Needs core.tool:read.
+  """
+  coreTool(
+    """
+    The company of a request from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+    """
+    companyId: ID
+
+    """The tool's id."""
+    id: ID!
+  ): Tool
+
+  """
+  One page of the tools the request reads: at a plant the plant's and the company's, in company settings every one of the company. Needs core.tool:read.
+  """
+  coreTools(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    The company of a request from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+    """
+    companyId: ID
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """Lists archived items too. Archived items are hidden by default."""
+    includeArchived: Boolean = false
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [ToolOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): ToolConnection!
+
+  """
   The user with this id among the users of the company, or null. Needs core.user:read.
   """
   coreUser(
@@ -3625,6 +3832,14 @@ type Query {
   Current planner draft at the request plant. Needs planning.jobOrder:lock and planning.productionOrder:read.
   """
   planningMyDraft: ScheduleDraft!
+
+  """
+  Read one saved order and its operation waits at the request plant. Needs planning.productionOrder:read. Null if absent.
+  """
+  planningOrderLateDetails(
+    """Production order ID."""
+    id: ID!
+  ): OrderLateDetails
 
   """
   One order at the request plant, or null if absent. Needs planning.productionOrder:read.
@@ -4024,6 +4239,85 @@ type TimelineSettings {
 
   """Whether setup may overlap lead time."""
   retoolOverlapsLeadTime: Boolean!
+}
+
+"""A tool or mould at the company or at one plant."""
+type Tool {
+  """
+  When the tool was archived, or null while it is active. An archived tool is hidden from coreTools unless includeArchived is true, and keeps its code.
+  """
+  archivedAt: DateTime
+
+  """
+  The code, unique among the tools of the company and the plant that see it.
+  """
+  code: String!
+
+  """The tool's id."""
+  id: ID!
+
+  """The tool's name."""
+  name: String!
+
+  """
+  Where the tool sits: company, which every plant of the company sees, or plant, the plant it was created at.
+  """
+  scope: String!
+
+  """The translations of the name, in the order they were saved."""
+  translations: [Translation!]!
+
+  """When the tool last changed, its creation included."""
+  updatedAt: DateTime!
+
+  """
+  Grows by one with every change to the tool; an update sends it as expectedVersion.
+  """
+  version: Int!
+}
+
+"""One page of the Tool list, with keyset paging over opaque cursors."""
+type ToolConnection {
+  """The items of the page in the list's order."""
+  edges: [ToolEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One Tool of a page, with its cursor."""
+type ToolEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The Tool."""
+  node: Tool!
+}
+
+"""One entry of the Tool list's orderBy."""
+input ToolOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: ToolSortField!
+}
+
+"""The fields the Tool list sorts by."""
+enum ToolSortField {
+  """Sorts by code."""
+  CODE
+
+  """Sorts by name."""
+  NAME
+
+  """Sorts by updatedAt."""
+  UPDATED_AT
 }
 
 """

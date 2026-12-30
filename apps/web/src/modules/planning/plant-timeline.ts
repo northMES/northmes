@@ -165,7 +165,7 @@ export function releasedJob(
   if (!factor) throw new Error('Missing planning factor.');
   const rates = {
     cycleSeconds: job.cycleTime,
-    cycleTimeEntry: job.cycleTimeEntry,
+    cycleTimeEntry: { value: job.cycleTimeEntryValue, unit: job.cycleTimeEntryUnit },
     piecesPerCycle: Number(operation.piecesPerCycle),
     cyclesPerPiece: Number(operation.cyclesPerPiece),
     planningFactor: factor,
@@ -179,10 +179,11 @@ export function releasedJob(
   for (const assignment of job.assignments ?? []) {
     const machine = machines.get(assignment.equipmentId);
     if (!machine?.isPlannable || machine.archivedAt) continue;
+    const { cycleTimeEntryValue: value, cycleTimeEntryUnit: unit } = assignment;
     const effective = {
       ...rates,
       cycleSeconds: assignment.cycleTime ?? rates.cycleSeconds,
-      cycleTimeEntry: assignment.cycleTimeEntry ?? rates.cycleTimeEntry,
+      cycleTimeEntry: value != null && unit != null ? { value, unit } : rates.cycleTimeEntry,
       retoolSeconds: assignment.retoolTime ?? rates.retoolSeconds,
       piecesPerCycle: assignment.piecesPerCycle ?? operation.piecesPerCycle,
       cyclesPerPiece: assignment.cyclesPerPiece ?? operation.cyclesPerPiece,
@@ -251,6 +252,7 @@ function timelineRow(
   const effectiveRates = frozen
     ? {
         ...frozen,
+        cycleTimeEntry: { value: frozen.cycleTimeEntryValue, unit: frozen.cycleTimeEntryUnit },
         piecesPerCycle: Number(frozen.piecesPerCycle),
         cyclesPerPiece: Number(frozen.cyclesPerPiece),
       }
@@ -259,6 +261,7 @@ function timelineRow(
   return {
     id: job.id,
     version: job.version,
+    ...(job.softLock && { takenAt: job.softLock.takenAt, holderName: job.softLock.holderName }),
     ...(job.softLock?.mine && { reservedByMe: true }),
     ...(job.softLock &&
       !job.softLock.mine && {
@@ -279,17 +282,15 @@ function timelineRow(
   };
 }
 
-async function boundedRead<T>(
-  initial: number,
-  maximum: number,
-  read: (limit: number) => Promise<T>,
-) {
-  try {
-    return await read(initial);
-  } catch (error) {
-    if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
-    return read(maximum);
+async function readChunk<T>(read: (limit: number) => Promise<T>) {
+  for (const limit of [50, 250]) {
+    try {
+      return await read(limit);
+    } catch (error) {
+      if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+    }
   }
+  return read(5000);
 }
 
 type Placements = import('./timeline-chunk.graphql.ts').TimelineChunkQuery['planningBoard'];
@@ -741,14 +742,15 @@ export function plantTimeline(
     if (!chunk) {
       const [{ frame, machines }, result] = await Promise.all([
         context(),
-        boundedRead(250, 5000, (jobLimit) =>
-          client.query({
+        readChunk((jobLimit) => {
+          if (revision !== generation) throw new Error('Superseded timeline chunk.');
+          return client.query({
             query: TimelineChunk,
             context: { queryDeduplication: false },
             variables: { from, to, jobLimit },
             fetchPolicy: 'no-cache',
-          }),
-        ),
+          });
+        }),
       ]);
       if (revision !== generation) throw new Error('Superseded timeline chunk.');
       if (!result.data) throw new Error('Missing timeline chunk.');

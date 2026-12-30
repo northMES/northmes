@@ -3,6 +3,7 @@
 import { formatDuration, formatPlantDateTime, formatSpan } from '@northmes/contracts/format';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { MaterialShortage } from '../../material-projection.ts';
+import { reservationText } from '../../reservation-text.ts';
 import { quantityWithUnit } from '../../stock-facts.ts';
 import { workingMsBetween } from '../../timeline/availability-shading.ts';
 import {
@@ -57,7 +58,10 @@ export function releaseText(
 }
 
 /** Whether the row starts before its release, which draws the link in the conflict style. */
-export function startsBeforeRelease(row: JobOrderRow, retoolOverlapsLeadTime: boolean): boolean {
+export function startsBeforeRelease(
+  row: Pick<JobOrderRow, 'analysis' | 'jobOrder'>,
+  retoolOverlapsLeadTime: boolean,
+): boolean {
   const release = row.analysis?.release;
   const placement = row.jobOrder.placement;
   if (release === undefined || placement === undefined) return false;
@@ -183,6 +187,7 @@ export function blockName(
     span,
     `${setupText(row, snapshot)}, run ${formatDuration(jobOrder.plannedRunS)}`,
     statusLabel(jobOrder.status).toLowerCase(),
+    ...(jobOrder.takenAt ? [`Soft lock: ${reservationText(jobOrder, timeZone)}`] : []),
     ...(release !== undefined && !states.some((state) => state.kind === 'conflict')
       ? [release]
       : []),

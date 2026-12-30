@@ -8,7 +8,13 @@ import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
 
 afterEach(cleanup);
-function drawer(errorCode: string, canSave = true, writing = false, needsReservation = false) {
+function drawer(
+  errorCode: string,
+  canSave = true,
+  writing = false,
+  needsReservation = false,
+  retry = vi.fn(),
+) {
   const save = vi.fn(async () => true);
   render(
     <GanttDraftDrawer
@@ -27,7 +33,9 @@ function drawer(errorCode: string, canSave = true, writing = false, needsReserva
             equipment: 'press',
             to: { setupStartMs: 1, runStartMs: 2, endMs: 3 },
             reason: 'moved',
-            ...(writing && { status: 'STALE' as const }),
+            ...((writing || errorCode === 'planning.job_order.past') && {
+              status: 'STALE' as const,
+            }),
             ...(needsReservation && { status: 'LOCK_LOST', holderIsMe: false }),
           },
         ],
@@ -44,7 +52,7 @@ function drawer(errorCode: string, canSave = true, writing = false, needsReserva
           canSave,
           save,
           reload: vi.fn(),
-          retry: vi.fn(),
+          retry,
           error: !errorCode
             ? undefined
             : new CombinedGraphQLErrors({
@@ -69,6 +77,7 @@ function drawer(errorCode: string, canSave = true, writing = false, needsReserva
                               ],
                             }
                           : {
+                              jobOrderId: 'j',
                               jobOrderIds: ['j'],
                               conflicts: [
                                 {
@@ -92,6 +101,33 @@ function drawer(errorCode: string, canSave = true, writing = false, needsReserva
   );
   return save;
 }
+
+it('offers Extend lock alongside the conflict review after a transfer expires', async () => {
+  const retry = vi.fn();
+  drawer('planning.confirm_conflicts', true, false, true, retry);
+  expect(screen.getByRole('dialog').textContent).toContain('Inside the frozen window');
+  await userEvent.click(screen.getByRole('button', { name: 'Extend lock' }));
+  expect(retry).toHaveBeenCalledOnce();
+});
+
+it('ADR0089 names the elapsed move and explains how to correct it before Save', async () => {
+  const save = drawer('planning.job_order.past');
+  const button = await screen.findByRole('button', { name: 'Save changes' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  await userEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog').textContent).not.toContain('Ready to save');
+  expect(screen.getByRole('dialog').textContent).toContain(
+    'Draft not synced. The setup start for 42.10 has passed. Move it to now or later, undo it or discard the change.',
+  );
+  expect(screen.queryByRole('button', { name: 'Retry autosave' })).toBeNull();
+  expect(
+    screen.getByRole('button', { name: 'Reapply to latest job' }).hasAttribute('disabled'),
+  ).toBe(true);
+  expect(screen.getByRole('button', { name: 'Discard draft' }).hasAttribute('disabled')).toBe(
+    false,
+  );
+});
 
 it('explains how to reserve a released order again before Save', async () => {
   const save = drawer('', true, false, true);

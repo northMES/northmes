@@ -34,14 +34,16 @@ export function useEveryPage<
     variables,
     fetchPolicy,
   });
-  const { data, fetchMore } = result;
-  // A failed page, with the variables of the list it belongs to, so a new list does not show the
-  // old error.
+  const { data, fetchMore, loading } = result;
   const key = JSON.stringify(variables);
-  const [failed, setFailed] = useState<{ key: string; error: unknown }>();
-  const pageError = failed?.key === key ? failed.error : undefined;
   const pageInfo = data?.[field].pageInfo;
   const next = pageInfo?.hasNextPage ? pageInfo.endCursor : null;
+  // Retry only applies while the same list still needs the failed page.
+  const [failed, setFailed] = useState<{ key: string; cursor: string; error: unknown }>();
+  const pageError = failed?.key === key && failed.cursor === next ? failed.error : undefined;
+  useEffect(() => {
+    if (failed && (failed.key !== key || failed.cursor !== next)) setFailed(undefined);
+  }, [failed, key, next]);
   const loadPage = useCallback(
     (after: string) =>
       fetchMore({
@@ -57,18 +59,25 @@ export function useEveryPage<
       }).then(
         () => setFailed(undefined),
         (error: unknown) =>
-          setFailed({ key, error: error ?? new Error('The next page did not load') }),
+          setFailed({
+            key,
+            cursor: after,
+            error: error ?? new Error('The next page did not load'),
+          }),
       ),
     [fetchMore, field, key],
   );
   // The cursor already asked for, so a second run of the effect, as StrictMode does in
   // development, does not append the same page twice.
-  const asked = useRef<string | undefined>(undefined);
+  const asked = useRef<{ key: string; cursor: string } | undefined>(undefined);
   useEffect(() => {
-    if (!next || asked.current === `${key} ${next}`) return;
-    asked.current = `${key} ${next}`;
+    if (asked.current?.key !== key || !next) asked.current = undefined;
+    // A first-page refresh replaces the cached edges, including any page appended before it ends.
+    if (fetchPolicy === 'cache-and-network' && loading) return;
+    if (!next || asked.current?.cursor === next) return;
+    asked.current = { key, cursor: next };
     void loadPage(next);
-  }, [key, next, loadPage]);
+  }, [fetchPolicy, loading, key, next, loadPage]);
   const retryPage = useCallback(
     () => (next ? loadPage(next) : Promise.resolve()),
     [next, loadPage],

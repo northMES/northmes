@@ -7,6 +7,7 @@ import { detailsOf, hasErrorCode, refusalMessage } from '../../ui/lib/graphql-er
 import { Button } from '../../ui/primitives/button.tsx';
 import type { GanttDraft } from './gantt-draft.ts';
 import type { DraftHistory } from './planning-draft.tsx';
+import { canRenewAfterRefusal } from './server-draft.ts';
 
 const reasons = new Map([
   ['FROZEN', 'Inside the frozen window'],
@@ -101,12 +102,26 @@ export function DraftNotice({
   }, [expiry]);
   if (!server) return null;
   if (server.paused) return <DraftMessage text="Live updates paused. Reconnecting…" />;
+  const past = detailsOf(server.error, 'planning.job_order.past');
+  if (past) {
+    const job = draft.changes.find((row) => row.jobOrderId === past.jobOrderId);
+    return (
+      <DraftMessage
+        text={`Draft not synced. The setup start for ${job?.displayNumber ?? 'this job'} has passed. Move it to now or later, undo it or discard the change.`}
+      />
+    );
+  }
   if (server.phase === 'failed' || server.phase === 'refused')
     return (
       <div className="text-sm">
         <DraftMessage
           text={`${server.phase === 'failed' ? 'Draft not synced.' : 'Plan not saved.'} ${failure(server.error, draft)}`}
         />
+        {server.phase === 'refused' && canRenewAfterRefusal(draft, server.error) && (
+          <Button variant="outline" onClick={server.retry}>
+            Extend lock
+          </Button>
+        )}
         {server.phase === 'failed' &&
           server.retryWrite &&
           !hasErrorCode(server.error, 'planning.draft_stale') && (

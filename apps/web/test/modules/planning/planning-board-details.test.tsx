@@ -35,7 +35,82 @@ function spoken(): string {
   return document.getElementById('announcer-polite')?.textContent ?? '';
 }
 
+function renderSplitOrder() {
+  const g1 = g1Snapshot();
+  const snapshot = {
+    ...g1,
+    productionOrders: g1.productionOrders.map((order) => {
+      if (order.number !== '1001') return order;
+      return {
+        ...order,
+        operations: order.operations.map((op) =>
+          op.sequence === 20 ? { ...op, leadTimeS: 1800 } : op,
+        ),
+        jobOrders: order.jobOrders.flatMap((job) =>
+          job.displayNumber === '1001.10'
+            ? [
+                { ...job, quantity: 300 },
+                {
+                  ...job,
+                  quantity: 300,
+                  id: 'split',
+                  equipment: 'CNC2',
+                  awaitingPlacement: true as const,
+                },
+              ]
+            : [{ ...job, equipment: 'MILL1', awaitingPlacement: true as const }],
+        ),
+      };
+    }),
+  };
+  renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, sourceOf(snapshot), 'board');
+  return findBoard();
+}
+
 describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)', () => {
+  it('E08-S05 Details lists both predecessors by machine and the successor with its lead time', async () => {
+    const user = userEvent.setup();
+    const board = await renderSplitOrder();
+    block(board, '1001.20').focus();
+    await user.keyboard('{Enter}');
+    const glance = within(await findDetails()).getByRole('region', { name: 'At a glance' });
+    expect(
+      within(glance)
+        .getAllByText('Before')
+        .map((term) => term.nextElementSibling?.textContent),
+    ).toEqual([
+      '1001.10 on CNC 1, ends Wed 4 Nov 08:00, lead time 30 min',
+      '1001.10 on CNC 2, ends Wed 4 Nov 08:00, lead time 30 min',
+    ]);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(detailsOpen()).toBe(false));
+    block(board, '1001.10').focus();
+    await user.keyboard('{Enter}');
+    expect(within(await findDetails()).getByText('After').nextElementSibling?.textContent).toBe(
+      '1001.20 on Mill 1, starts Wed 4 Nov 09:00, lead time 30 min',
+    );
+  });
+
+  it('E08-S05 links both split rows with one lead segment and label, only for the selected order', async () => {
+    const user = userEvent.setup();
+    const board = await renderSplitOrder();
+    const links = () =>
+      Array.from(board.querySelectorAll('svg [data-link]'), (g) => g.getAttribute('data-link'));
+    expect(links()).toEqual([]);
+    await user.click(block(board, '1001.20'));
+    expect(links().sort()).toEqual(['jo-1001-10-jo-1001-20', 'split-jo-1001-20']);
+    expect(board.querySelectorAll('svg [data-lead]')).toHaveLength(1);
+    expect(board.querySelector('[data-link="jo-1001-10-jo-1001-20"] [data-lead]')).not.toBeNull();
+    expect(Array.from(board.querySelectorAll('svg text'), (text) => text.textContent)).toEqual([
+      '30 min',
+    ]);
+    await user.click(block(board, '1003.10'));
+    expect(links()).toEqual(['jo-1003-10-jo-1003-20']);
+    await user.click(within(board).getByRole('button', { name: 'Collapse Machining' }));
+    expect(within(board).getByRole('button', { name: 'Expand Machining' })).toBeDefined();
+    expect(links()).toEqual([]);
+  });
+
   it('Enter on a job order selects its order and opens Details, and Escape returns focus to the block', async () => {
     const user = userEvent.setup();
     const router = renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');

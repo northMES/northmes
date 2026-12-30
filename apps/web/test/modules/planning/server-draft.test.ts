@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { expect, it } from 'vitest';
+import { CombinedGraphQLErrors } from '@apollo/client';
+import { expect, it, vi } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { applyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
 import { createServerDraft } from '../../../src/modules/planning/server-draft.ts';
@@ -34,6 +35,290 @@ const row = {
   takenAt: null,
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
+const mine = { ...row, holderIsMe: true, holderId: 'self' };
+const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
+
+it('observes the first autosave reservation even when the next edit fails before the alert is read', async () => {
+  const saved = { ...restored, version: 4, changes: [{ ...mine, baseVersion: 17 }] };
+  const first = Promise.withResolvers<typeof saved>();
+  const replace = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockRejectedValueOnce(new Error('Transferred'));
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ ...restored, changes: [] })
+    .mockResolvedValue({ ...restored, version: 4, changes: [{ ...taken, baseVersion: 17 }] });
+  const session = createServerDraft({ read, replace, commit: async () => restored });
+  await session.load();
+  const move = (hour: number) =>
+    moveInDraft(
+      plan,
+      session.view(plan),
+      {
+        jobOrderId: row.jobOrderId,
+        setupStartMs: Date.UTC(2026, 10, 4, hour),
+      },
+      { cascade: false },
+    ).draft;
+  const pending = session.set(move(8), plan);
+  await session.set(move(9), plan);
+  await session.load();
+  first.resolve(saved);
+  await pending;
+  expect(session.get()).toMatchObject({
+    phase: 'failed',
+    retryWrite: true,
+    canUndo: true,
+    draft: { changes: [{ heldByOther: true, to: { setupStartMs: Date.UTC(2026, 10, 4, 9) } }] },
+  });
+  expect(session.takeTransfers()).toEqual(['1003.10']);
+  expect(session.takeTransfers()).toEqual([]);
+});
+
+it('keeps the acknowledged holder and the queued start when the next write fails', async () => {
+  const saved = { ...restored, version: 4, changes: [taken] };
+  const first = Promise.withResolvers<typeof saved>();
+  const replace = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockRejectedValueOnce(new Error('Offline'));
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [mine] }),
+    replace,
+    commit: async () => restored,
+  });
+  await session.load();
+  const move = (hour: number) =>
+    moveInDraft(
+      plan,
+      session.view(plan),
+      { jobOrderId: row.jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, hour) },
+      { cascade: false },
+    ).draft;
+  const pending = session.set(move(9), plan);
+  await session.set(move(11), plan);
+  first.resolve(saved);
+  await pending;
+  expect(session.get()).toMatchObject({
+    phase: 'failed',
+    retryWrite: true,
+    canUndo: true,
+    draft: {
+      changes: [
+        {
+          holderId: 'other',
+          heldByOther: true,
+          holderIsMe: false,
+          to: { setupStartMs: Date.UTC(2026, 10, 4, 11) },
+        },
+      ],
+    },
+  });
+  expect(session.takeTransfers()).toEqual(['1003.10']);
+});
+
+it('explicitly renews a released reservation during review and drops the old review token', async () => {
+  let latest = mine;
+  const replace = vi.fn(async () => ({ ...restored, version: 4, changes: [mine] }));
+  const commit = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new CombinedGraphQLErrors({
+        errors: [
+          {
+            message: 'Conflict',
+            extensions: { errorCode: 'planning.confirm_conflicts', details: { review: 'old' } },
+          },
+        ],
+      }),
+    )
+    .mockResolvedValue({ version: 5 });
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [latest] }),
+    replace,
+    commit,
+  });
+  await session.load();
+  await session.save();
+  latest = taken;
+  await session.load();
+  await session.retry();
+  expect(replace).not.toHaveBeenCalled();
+  latest = { ...taken, heldByOther: false };
+  await session.load();
+  expect(session.get().phase).toBe('refused');
+  expect(replace).not.toHaveBeenCalled();
+  await session.retry();
+  expect(replace).toHaveBeenCalledWith({
+    version: 3,
+    moves: JSON.stringify([
+      {
+        jobOrderId: row.jobOrderId,
+        equipmentId: row.equipmentId,
+        baseVersion: 12,
+        setupStartAt: row.setupStartAt,
+      },
+    ]),
+  });
+  expect(session.get()).toMatchObject({ phase: 'ready', error: undefined });
+  await session.save();
+  expect(commit).toHaveBeenLastCalledWith({ version: 4 });
+});
+
+it.each(['refused', 'failed'])(
+  'retries failed ownership reads while %s without another event',
+  async (phase) => {
+    vi.useFakeTimers();
+    const error = new Error('Pending work');
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce({ ...restored, changes: [mine] })
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValue({ ...restored, changes: [taken] });
+    const replace = vi.fn(async () => {
+      throw error;
+    });
+    const session = createServerDraft({
+      read,
+      replace,
+      commit: async () => {
+        throw error;
+      },
+    });
+    const detach = session.subscribe(() => {});
+    try {
+      await session.load();
+      session.takeTransfers();
+      if (phase === 'refused') await session.save();
+      else await session.set(session.view(plan), plan);
+      await session.load();
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(read).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(session.takeTransfers()).toEqual(['1003.10']);
+      expect(session.get()).toMatchObject({ phase, error, retryWrite: phase === 'failed' });
+      expect(replace).toHaveBeenCalledTimes(phase === 'failed' ? 1 : 0);
+      read.mockRejectedValue(new Error('Offline'));
+      await session.load();
+      await vi.advanceTimersByTimeAsync(61000);
+      expect(read).toHaveBeenCalledTimes(11);
+      detach();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(read).toHaveBeenCalledTimes(11);
+    } finally {
+      detach();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(['LOCK_LOST', 'STALE'])(
+  'refreshes an off-page %s transfer at expiry without extending it',
+  async (status) => {
+    vi.useFakeTimers();
+    const expiresAt = new Date(Date.now() + 10000).toISOString();
+    let heldByOther = true;
+    const read = vi.fn(async () => ({
+      ...restored,
+      changes: [{ ...taken, status, expiresAt, heldByOther }],
+    }));
+    const replace = vi.fn(async () => restored);
+    const session = createServerDraft({ read, replace, commit: async () => restored });
+    const detach = session.subscribe(() => {});
+    try {
+      await session.load();
+      const emptyPage = { ...plan, productionOrders: [] };
+      await vi.advanceTimersByTimeAsync(9999);
+      expect(session.view(emptyPage).changes[0]?.heldByOther).toBe(true);
+      heldByOther = false;
+      await vi.advanceTimersByTimeAsync(1);
+      expect(session.view(emptyPage).changes[0]).toMatchObject({ status, heldByOther: false });
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      detach();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(['saving', 'refused'])(
+  'reports a transfer while %s without dismissing review',
+  async (phase) => {
+    const refusal = new Error('Review conflicts');
+    let latest = { ...restored, changes: [mine] };
+    const session = createServerDraft({
+      read: async () => latest,
+      replace: async () => latest,
+      commit: async () => {
+        throw refusal;
+      },
+    });
+    await session.load();
+    session.takeTransfers();
+    const pending = session.save();
+    if (phase === 'refused') await pending;
+    latest = { ...restored, changes: [taken] };
+    await session.load();
+    await pending;
+    expect(session.get()).toMatchObject({
+      phase: 'refused',
+      error: refusal,
+      draft: { changes: [{ status: 'LOCK_LOST', heldByOther: true }] },
+    });
+    expect(session.takeTransfers()).toEqual(['1003.10']);
+    expect(session.takeTransfers()).toEqual([]);
+  },
+);
+
+it.each([true, false])(
+  'reconciles an event during autosave (success: %s) and keeps local work',
+  async (success) => {
+    let reads = 0;
+    const session = createServerDraft({
+      read: async () =>
+        ++reads === 1
+          ? { ...restored, changes: [mine] }
+          : {
+              ...restored,
+              version: 4,
+              changes: [taken],
+            },
+      replace: async () => {
+        if (!success) throw new Error('Offline');
+        return { ...restored, version: 4, changes: [mine] };
+      },
+      commit: async () => restored,
+    });
+    await session.load();
+    session.takeTransfers();
+    const alerts: string[] = [];
+    const detach = session.subscribe(() => alerts.push(...session.takeTransfers()));
+    const setupStartMs = Date.UTC(2026, 10, 4, 9);
+    const next = moveInDraft(
+      plan,
+      session.view(plan),
+      { jobOrderId: row.jobOrderId, setupStartMs },
+      { cascade: false },
+    );
+    const pending = session.set(next.draft, plan);
+    void session.load();
+    void session.load();
+    await pending;
+    expect(session.get()).toMatchObject({
+      phase: success ? 'ready' : 'failed',
+      retryWrite: !success,
+      canUndo: true,
+      draft: { changes: [{ heldByOther: true, ...(!success && { to: { setupStartMs } }) }] },
+    });
+    detach();
+    expect(alerts).toEqual(['1003.10']);
+    expect(reads).toBe(2);
+  },
+);
 
 it('announces a retained stale reservation only when the holder changes', async () => {
   const stale = { ...row, status: 'STALE', holderIsMe: true, holderId: 'self' };
@@ -53,7 +338,7 @@ it('announces a retained stale reservation only when the holder changes', async 
   expect(session.takeTransfers()).toEqual([]);
 });
 
-it('keeps the committed revision and server times after the draft clears', async () => {
+it('keeps the committed revision and server times when a refresh arrives during Save', async () => {
   const placement = {
     ...row,
     __typename: 'SavedPlacement' as const,
@@ -65,11 +350,37 @@ it('keeps the committed revision and server times after the draft clears', async
     commit: async () => ({ version: 4, revision: '81', placements: [placement] }),
   });
   await session.load();
-  await session.save();
+  const pending = session.save();
+  await session.load();
+  await pending;
+  expect(session.get().draft.changes).toEqual([]);
   expect(session.get().confirmation).toMatchObject({
     revision: '81',
     placements: [{ displayNumber: '1003.10', endAt: placement.endAt }],
   });
+});
+
+it('rereads ownership when Save interrupts a refresh and then fails', async () => {
+  const slow = Promise.withResolvers<typeof restored>();
+  let reads = 0;
+  const session = createServerDraft({
+    read: async () => {
+      reads++;
+      if (reads === 2) return slow.promise;
+      return { ...restored, changes: [reads === 1 ? mine : taken] };
+    },
+    replace: async () => restored,
+    commit: async () => {
+      throw new Error('Review conflicts');
+    },
+  });
+  await session.load();
+  session.takeTransfers();
+  const refresh = session.load();
+  await session.save();
+  slow.resolve(restored);
+  await refresh;
+  expect(session.takeTransfers()).toEqual(['1003.10']);
 });
 
 it('names a restored move before its order page loads', async () => {
@@ -266,6 +577,129 @@ it('rebases a stale move only on explicit request, keeping the proposed machine 
     },
   ]);
   expect(session.get().canUndo).toBe(false);
+});
+
+const past = new CombinedGraphQLErrors({
+  errors: [
+    {
+      message: 'Choose a setup start at or after now.',
+      extensions: { errorCode: 'planning.job_order.past', details: { jobOrderId: row.jobOrderId } },
+    },
+  ],
+});
+
+it('ADR0089 keeps an expired autosave editable and blocks Save until undo syncs', async () => {
+  const writes: string[] = [];
+  const stale = {
+    ...row,
+    jobOrderId: 'jo-1001-10',
+    productionOrderId: 'po-1001',
+    displayNumber: '1001.10',
+    status: 'STALE',
+  };
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [row, stale] }),
+    replace: async ({ moves }) => {
+      writes.push(moves);
+      if (writes.length === 1) throw past;
+      return { ...restored, version: 4 };
+    },
+    commit: async () => ({ version: 5 }),
+  });
+  await session.load();
+  const next = moveInDraft(
+    plan,
+    session.view(plan),
+    {
+      jobOrderId: row.jobOrderId,
+      setupStartMs: Date.UTC(2026, 10, 4, 9),
+    },
+    { cascade: false },
+  ).draft;
+  await session.set(next, plan);
+  await session.load();
+  expect(session.get().draft.changes[0]?.to.setupStartMs).toBe(Date.UTC(2026, 10, 4, 9));
+  expect(await session.save()).toBe(false);
+  await session.rebase(stale.jobOrderId, plan);
+  expect(session.get().phase).toBe('refused');
+  await session.retry();
+  expect(writes).toHaveLength(1);
+  expect(session.step('undo')).toBe(true);
+  expect(JSON.parse(writes[1] ?? '[]')).toMatchObject([
+    { setupStartAt: row.setupStartAt },
+    { jobOrderId: stale.jobOrderId, baseVersion: stale.baseVersion },
+  ]);
+});
+
+it('ADR0089 sends a queued correction at the unchanged version after a past refusal', async () => {
+  const pending = Promise.withResolvers<typeof restored>();
+  const writes: { version: number; moves: string }[] = [];
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async (input) => {
+      writes.push(input);
+      return writes.length === 1 ? pending.promise : { ...restored, version: 4, changes: [] };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  const next = moveInDraft(
+    plan,
+    session.view(plan),
+    {
+      jobOrderId: row.jobOrderId,
+      setupStartMs: Date.UTC(2026, 10, 4, 9),
+    },
+    { cascade: false },
+  ).draft;
+  const writing = session.set(next, plan);
+  await session.clear();
+  pending.reject(past);
+  await writing;
+  expect(writes[1]).toEqual({ version: 3, moves: '[]' });
+  expect(session.get()).toMatchObject({ phase: 'ready', draft: { changes: [] } });
+});
+
+it('ADR0089 keeps a queued edit to another job until the elapsed change is discarded', async () => {
+  const pending = Promise.withResolvers<typeof restored>();
+  const writes: string[] = [];
+  const other = {
+    ...row,
+    jobOrderId: 'jo-1001-10',
+    displayNumber: '1001.10',
+    productionOrderId: 'po-1001',
+  };
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [] }),
+    replace: async ({ moves }) => {
+      writes.push(moves);
+      return writes.length === 1 ? pending.promise : { ...restored, version: 4, changes: [other] };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  const move = (jobOrderId: string, hour: number) =>
+    moveInDraft(
+      plan,
+      session.view(plan),
+      { jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, hour) },
+      { cascade: false },
+    ).draft;
+  const writing = session.set(move(row.jobOrderId, 9), plan);
+  await session.set(move(other.jobOrderId, 11), plan);
+  pending.reject(past);
+  await writing;
+  await session.load();
+  expect(writes).toHaveLength(1);
+  const draft = session.view(plan);
+  expect(draft.changes).toHaveLength(2);
+  await session.set(
+    { ...draft, changes: draft.changes.filter((change) => change.jobOrderId !== row.jobOrderId) },
+    plan,
+  );
+  expect(JSON.parse(writes[1] ?? '[]')).toMatchObject([
+    { jobOrderId: other.jobOrderId, setupStartAt: '2026-11-04T11:00:00.000Z' },
+  ]);
 });
 
 it('DR2 a refused write preserves local work, blocks Save and reloads explicitly', async () => {

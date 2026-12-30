@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '../../../../ui/primitives/dropdown-menu.tsx';
 import { PlantDraftContext } from '../../planning-draft.tsx';
+import { reservationText } from '../../reservation-text.ts';
 import { useGanttView } from './gantt-context.ts';
 import type { OrderRow, RunRow } from './gantt-rows.ts';
 
@@ -32,7 +33,7 @@ export function rowMenuLabel(row: RunRow | OrderRow): string {
  * the row opens it.
  */
 export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
-  const { runActions, toggleChain } = useGanttView();
+  const { runActions, toggleChain, timeZone } = useGanttView();
   const label = rowMenuLabel(row);
   const live = useContext(PlantDraftContext);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -70,6 +71,11 @@ export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
       >
         {row.kind === 'order' ? (
           <DropdownMenuGroup>
+            {reservation && (
+              <DropdownMenuLabel>
+                Soft lock: {reservationText(reservation, timeZone)}
+              </DropdownMenuLabel>
+            )}
             <DropdownMenuItem
               disabled={check === undefined || !check.ok}
               onClick={() => runActions?.combine(row.order.id)}
@@ -84,7 +90,7 @@ export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
             <DropdownMenuItem onClick={() => toggleChain?.(row.order.id)}>
               Show critical chain
             </DropdownMenuItem>
-            {live?.requestTransfer && holder && reservationId && (
+            {live?.requestTransfer && reservation && holder && reservationId && (
               <DropdownMenuItem
                 disabled={live.session?.get().phase !== 'ready'}
                 onClick={() => {
@@ -93,6 +99,7 @@ export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
                       productionOrderId: row.order.id,
                       number: row.order.number,
                       expectedHolderId: holder,
+                      reservation: reservationText(reservation, timeZone),
                       expectedReservationId: reservationId,
                       anchor: anchor.current,
                     });

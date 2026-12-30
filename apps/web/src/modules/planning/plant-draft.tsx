@@ -44,7 +44,11 @@ function sessionFor(client: ApolloClient, plant: string) {
         return data?.planningGanttJobs.find((job) => job.id === jobOrderId);
       },
       async read() {
-        const { data } = await client.query({ query: PlanningMyDraft, fetchPolicy: 'no-cache' });
+        const { data } = await client.query({
+          query: PlanningMyDraft,
+          context: { queryDeduplication: false },
+          fetchPolicy: 'no-cache',
+        });
         if (!data) throw new Error('Missing draft.');
         return data.planningMyDraft;
       },
@@ -130,8 +134,8 @@ function TransferDialog({
         <DialogHeader>
           <DialogTitle>Break soft lock on {target.number}</DialogTitle>
           <DialogDescription>
-            This reserves the entire order for you. The other planner keeps their private moves but
-            loses the reservation.
+            Reserved by {target.reservation}. This reserves the entire order for you. The other
+            planner keeps their private moves but loses the reservation.
           </DialogDescription>
         </DialogHeader>
         <form

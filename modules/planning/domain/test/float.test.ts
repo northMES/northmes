@@ -4,6 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   constraintsOf,
+  earliestStartOf,
   floatOf,
   g1Expected,
   g1PlanContext,
@@ -42,6 +43,115 @@ function expectedFloat(displayNumber: string) {
 }
 
 describe('floatOf (plan 18, Float and the critical chain)', () => {
+  it('GT4 shares send-ahead work across jobs on one machine and recalculates for a new plan', () => {
+    const order = orderOf('1004');
+    const [first, next] = order.jobOrders;
+    if (!first || !next) throw new Error('Missing 1004 jobs');
+    let reads = 0;
+    const predecessor = {
+      ...first,
+      get rates() {
+        reads += 1;
+        return first.rates;
+      },
+    };
+    const jobs = ['a', 'b', 'c'].map((id) => ({
+      ...next,
+      id,
+      quantity: next.quantity / 3,
+      plannedRunS: next.plannedRunS / 3,
+    }));
+    const split = { ...order, jobOrders: [predecessor, ...jobs] };
+    const rows = floatOf(split, context).rows;
+    for (const job of jobs) {
+      expect(rows[job.id]?.earliestStartMs).toBe(Date.UTC(2026, 10, 5, 8, 45));
+    }
+    // GT4 needs 300 piece completions plus the backward and free float calculations.
+    expect(reads).toBeLessThan(600);
+    const changed = {
+      ...split,
+      jobOrders: [
+        predecessor,
+        ...jobs.map((job) => (job.id === 'c' ? { ...job, equipment: 'C' } : job)),
+      ],
+      operations: split.operations.map((op) =>
+        op.id === next.operationId ? { ...op, leadTimeS: 3600 } : op,
+      ),
+    };
+    const updated = floatOf(changed, {
+      ...context,
+      settings: { ...context.settings, leadTimeBasis: 'working' },
+      availability: {
+        ...context.availability,
+        C: [{ fromMs: Date.UTC(2026, 10, 5, 9), toMs: Date.UTC(2026, 10, 14) }],
+      },
+    });
+    expect(updated.rows.a?.earliestStartMs).toBe(Date.UTC(2026, 10, 5, 9, 15));
+    expect(updated.rows.c?.earliestStartMs).toBe(Date.UTC(2026, 10, 5, 10));
+  });
+
+  it('counts wait from the first shift when the calendar covers the closed hour after the fence', () => {
+    const order = orderOf('1003');
+    const [first, next] = order.jobOrders;
+    if (!first || !next) throw new Error('Missing fixture jobs');
+    const hour = 3600000;
+    const job = {
+      ...next,
+      equipment: 'mill',
+      plannedSetupS: 1800,
+      plannedRunS: 1800,
+      placement: { setupStartMs: 9 * hour, runStartMs: 9.5 * hour, endMs: 10 * hour },
+    };
+    const plan = {
+      ...context,
+      settings: { ...context.settings, retoolOverlapsLeadTime: true },
+      availability: { mill: [{ fromMs: 8 * hour, toMs: 16 * hour }] },
+      coverageFromMs: 7 * hour,
+      fenceMs: 7 * hour,
+    };
+    const result = floatOf(
+      { ...order, deadlineMs: 16 * hour, jobOrders: [first, job] },
+      plan,
+      () => ({
+        fromRow: first.displayNumber,
+        fromJobOrderId: first.id,
+        pointMs: 8 * hour,
+        atMs: 8.25 * hour,
+      }),
+    );
+    expect(result.rows[job.id]).toMatchObject({ earliestStartMs: 8 * hour, waitWorkingS: 3600 });
+  });
+
+  it('leaves setup unknown when the loaded calendar has no machine windows', () => {
+    const order = orderOf('1003');
+    const row = order.jobOrders[0];
+    if (!row) throw new Error('Missing fixture job');
+    expect(
+      earliestStartOf(order, row, undefined, { ...context, availability: {} }),
+    ).toBeUndefined();
+  });
+
+  it('leaves overlapping setup unknown when coverage starts after the fence', () => {
+    const order = orderOf('1003');
+    const row = order.jobOrders[0];
+    if (!row) throw new Error('Missing fixture job');
+    const clipped = {
+      ...context,
+      settings: { ...context.settings, retoolOverlapsLeadTime: true },
+      availability: { mill: [{ fromMs: 300000, toMs: 7200000 }] },
+      fenceMs: 0,
+    };
+    expect(
+      earliestStartOf(
+        order,
+        { ...row, equipment: 'mill', plannedSetupS: 1800 },
+        600000,
+        clipped,
+        300000,
+      ),
+    ).toBeUndefined();
+  });
+
   it('GT2 a partially placed order starts at its placed job and has no end or deadline comparison', () => {
     const order = orderOf('1003');
     const jobOrders = order.jobOrders.map(({ placement, ...job }, index) =>

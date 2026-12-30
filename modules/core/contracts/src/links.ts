@@ -40,8 +40,14 @@ export const coreLinks = defineCoreLinks(
       path: 'customers',
       children: { customer: { path: '$customerId' } },
     },
-    /** The tools register under Master data (design #729): the list and each tool's page by its code. */
-    tools: { path: 'tools', children: { tool: { path: '$toolCode' } } },
+    /** The tools register under Master data (design #729): the list and each tool's page by id. */
+    tools: {
+      path: 'tools',
+      children: {
+        new: { path: 'new' },
+        tool: { path: '$toolId', children: { edit: { path: 'edit' } } },
+      },
+    },
     /**
      * The routings register under Master data (design #729): the list, each article's routing by
      * the article number, and the edit form of one of its operations.

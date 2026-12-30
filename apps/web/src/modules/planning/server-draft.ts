@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { breakSoftLock } from '@northmes/planning-contracts';
-import { detailsOf } from '../../ui/lib/graphql-errors.ts';
+import { detailsOf, hasErrorCode } from '../../ui/lib/graphql-errors.ts';
 import type { PlanningBreakSoftLockMutationVariables } from './break-soft-lock.graphql.ts';
 import type {
   PlanningCommitScheduleChangesMutation,
@@ -32,12 +32,55 @@ interface Transport {
   ): Promise<Pick<Saved, 'version'> & Partial<Pick<Commit, 'revision' | 'placements'>>>;
 }
 
+function reservationRows(draft: GanttDraft) {
+  return draft.changes;
+}
+
+export function canRenewAfterRefusal(draft: GanttDraft, error: unknown) {
+  return (
+    !hasErrorCode(error, 'planning.draft_stale') &&
+    reservationRows(draft).some((row) => row.status === 'LOCK_LOST' && !row.heldByOther)
+  );
+}
+
 /** Reservation ownership is independent of whether the job version is still current. */
 function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
-  const owned = new Set(previous.changes.filter((row) => row.holderIsMe).map((row) => row.orderId));
-  return draft.changes
+  const owned = new Set(
+    reservationRows(previous)
+      .filter((row) => row.holderIsMe)
+      .map((row) => row.orderId),
+  );
+  return reservationRows(draft)
     .filter((row) => row.heldByOther && owned.has(row.orderId))
     .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
+}
+
+type Reservation = Pick<
+  Saved['changes'][number],
+  'status' | 'expiresAt' | 'holderId' | 'heldByOther' | 'holderIsMe'
+>;
+
+function reservationOf({ status, expiresAt, holderId, heldByOther, holderIsMe }: Reservation) {
+  return { status, expiresAt, holderId, heldByOther, holderIsMe };
+}
+
+/** A refused save or failed write still owns its local moves and version. */
+function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
+  local: readonly T[],
+  rows: readonly (Reservation & { jobOrderId: string; baseVersion: number })[],
+) {
+  const byJob = new Map(rows.map((row) => [row.jobOrderId, row]));
+  return local.map((change) => {
+    const row = byJob.get(change.jobOrderId);
+    if (!row) return change;
+    const fields = reservationOf(row);
+    // Status describes the version the server checked, which another tab may have rebased.
+    if (row.baseVersion !== change.baseVersion) {
+      const { status, ...ownership } = fields;
+      return { ...change, ...ownership };
+    }
+    return { ...change, ...fields };
+  });
 }
 
 function restored(saved: Saved, previous: GanttDraft): GanttDraft {
@@ -57,11 +100,7 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
         baseVersion: row.baseVersion,
         setupS: row.plannedSetupS,
         runS: row.plannedRunS,
-        status: row.status,
-        expiresAt: row.expiresAt ?? null,
-        holderId: row.holderId ?? null,
-        heldByOther: row.heldByOther,
-        holderIsMe: row.holderIsMe,
+        ...reservationOf(row),
         to: {
           setupStartMs: Date.parse(row.setupStartAt),
           runStartMs: Date.parse(row.runStartAt),
@@ -112,6 +151,10 @@ export type ServerDraft = ReturnType<typeof createServerDraft>;
 export function createServerDraft(api: Transport, plant = '') {
   const history = createDraftStore();
   const current = () => history.get(plant).draft;
+  function updateReservations(saved: Saved) {
+    const draft = current();
+    history.accept(plant, { ...draft, changes: reconcile(draft.changes, saved.changes) }, false);
+  }
   let version: number | undefined;
   let confirmation: Confirmation | undefined;
   const listeners = new Set<() => void>();
@@ -123,48 +166,154 @@ export function createServerDraft(api: Transport, plant = '') {
     confirmation,
   });
   let state = snapshot('loading');
-  // A read can finish after the board unmounts and before Gantt subscribes.
-  let compared = state.draft;
+  // Two responses may arrive between subscriptions, or before the last queued edit finishes.
+  const transfers: string[] = [];
+  let observed = state.draft;
+  function observe(draft: GanttDraft) {
+    for (const job of transferredJobs(observed, draft)) transfers.push(job);
+    observed = draft;
+  }
+  // The board already advanced its cursor. Keep the refresh pending until its read
+  // completes, including when a new edit supersedes an in-flight read.
+  let refreshPending = false;
+  const settled = () =>
+    state.phase === 'ready' || state.phase === 'refused' || state.phase === 'failed';
+  // The frame only watches loaded jobs. A transferred order can be outside every page.
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = 0;
+  let failedRefresh = false;
+  function scheduleRefresh() {
+    clearTimeout(refreshTimer);
+    if (!listeners.size || !settled()) return;
+    if (retryDelay) {
+      refreshTimer = setTimeout(() => void load(), retryDelay);
+      return;
+    }
+    let first = Infinity;
+    for (const row of reservationRows(state.draft)) {
+      if (!row.heldByOther || !row.expiresAt) continue;
+      const expiry = Date.parse(row.expiresAt);
+      if (expiry < first) first = expiry;
+    }
+    if (!Number.isFinite(first)) return;
+    // The server decides expiry. Allow for clock skew without spinning on a past timestamp.
+    const delay = first - Date.now();
+    refreshTimer = setTimeout(() => void load(), delay <= 0 ? 5000 : Math.min(delay, 2147483647));
+  }
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
+    if (phase === 'ready') observe(state.draft);
+    scheduleRefresh();
     for (const listener of listeners) listener();
+    if (refreshPending && settled()) void read(false, true);
   };
   const editable = () =>
     state.phase === 'ready' || state.phase === 'writing' || state.phase === 'refused';
+  let generation = 0;
+  async function load(force = false) {
+    if (
+      state.phase === 'writing' ||
+      state.phase === 'saving' ||
+      (!force && state.phase === 'loading' && version !== undefined)
+    ) {
+      refreshPending = true;
+      return;
+    }
+    return read(
+      force,
+      !force && !failedRefresh && (state.phase === 'failed' || state.phase === 'refused'),
+    );
+  }
+  async function read(force: boolean, preserve: boolean) {
+    const request = ++generation;
+    clearTimeout(refreshTimer);
+    if (force) {
+      failedRefresh = false;
+      retryDelay = 0;
+    }
+    refreshPending = !force && version !== undefined;
+    if (force) publish('loading');
+    try {
+      const saved = await api.read();
+      if (request !== generation) return;
+      retryDelay = 0;
+      failedRefresh = false;
+      if (!force) refreshPending = false;
+      if (preserve) {
+        const draft = current();
+        updateReservations(saved);
+        observe(restored(saved, draft));
+        publish(state.phase, state.error, state.retryWrite);
+        return;
+      }
+      const reset = force || version !== saved.version;
+      if (reset) confirmation = undefined;
+      history.accept(plant, restored(saved, reset ? emptyDraft : current()), reset);
+      version = saved.version;
+      publish('ready');
+    } catch (error) {
+      if (request !== generation) return;
+      if (!force) refreshPending = false;
+      if (!force) retryDelay = Math.min(30000, retryDelay ? retryDelay * 2 : 1000);
+      if (!preserve || state.phase === 'ready') {
+        failedRefresh = !force;
+        publish('failed', error);
+      } else scheduleRefresh();
+    }
+  }
   // Keep the latest full replacement while a request is in flight. A response for an
   // intermediate action advances the version but never replaces the planner's later edits.
-  let generation = 0;
   async function write() {
     confirmation = undefined;
     generation++;
     if (state.phase === 'writing') return publish('writing');
     if (version === undefined) return;
     publish('writing');
-    try {
-      for (;;) {
-        const sent = current();
+    for (;;) {
+      const sent = current();
+      try {
         const saved = await api.replace({ version, moves: movesOf(sent) });
         version = saved.version;
-        if (current() !== sent) continue;
-        history.accept(plant, restored(saved, sent), false);
+        const acknowledged = restored(saved, sent);
+        if (current() !== sent) {
+          updateReservations(saved);
+          observe(acknowledged);
+          continue;
+        }
+        history.accept(plant, acknowledged, false);
         publish('ready');
         return;
+      } catch (error) {
+        const past = detailsOf(error, 'planning.job_order.past');
+        if (!past) return publish('failed', error, true);
+        // A refused replacement leaves the version intact. Send a queued correction
+        // or removal, but keep unrelated edits local until the planner fixes the move.
+        if (current() !== sent) {
+          const before = sent.changes.find((row) => row.jobOrderId === past.jobOrderId);
+          const after = current().changes.find((row) => row.jobOrderId === past.jobOrderId);
+          if (
+            !after ||
+            after.equipmentId !== before?.equipmentId ||
+            after.to.setupStartMs !== before?.to.setupStartMs
+          )
+            continue;
+        }
+        return publish('refused', error);
       }
-    } catch (error) {
-      publish('failed', error, true);
     }
   }
   return {
     get: () => state,
     takeTransfers() {
-      if (state.phase !== 'ready') return [];
-      const jobs = transferredJobs(compared, state.draft);
-      compared = state.draft;
-      return jobs;
+      return transfers.splice(0);
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      if (listeners.size === 1) scheduleRefresh();
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) clearTimeout(refreshTimer);
+      };
     },
     view(plan: GanttSnapshot) {
       const jobs = jobsOf(plan);
@@ -182,28 +331,7 @@ export function createServerDraft(api: Transport, plant = '') {
         }),
       };
     },
-    async load(force = false) {
-      if (
-        state.phase === 'writing' ||
-        (state.phase === 'loading' && version !== undefined && !force) ||
-        state.phase === 'saving' ||
-        (!force && (state.phase === 'failed' || state.phase === 'refused'))
-      )
-        return;
-      const request = ++generation;
-      if (force) publish('loading');
-      try {
-        const saved = await api.read();
-        if (request !== generation) return;
-        const reset = force || version !== saved.version;
-        if (reset) confirmation = undefined;
-        history.accept(plant, restored(saved, reset ? emptyDraft : current()), reset);
-        version = saved.version;
-        publish('ready');
-      } catch (error) {
-        if (request === generation) publish('failed', error);
-      }
-    },
+    load,
     async set(next: GanttDraft, plan: GanttSnapshot) {
       if (!editable()) return;
       try {
@@ -215,6 +343,8 @@ export function createServerDraft(api: Transport, plant = '') {
     },
     async rebase(jobOrderId: string, plan: GanttSnapshot) {
       if (state.phase !== 'ready' && state.phase !== 'refused') return;
+      // Reapply replaces undo history. Keep it until the elapsed move is corrected.
+      if (hasErrorCode(state.error, 'planning.job_order.past')) return;
       const draft = current();
       const row = draft.changes.find((change) => change.jobOrderId === jobOrderId);
       if (row?.status !== 'STALE') return;
@@ -262,7 +392,13 @@ export function createServerDraft(api: Transport, plant = '') {
       return write();
     },
     retry() {
-      if (version !== undefined && (state.retryWrite || state.phase === 'ready')) return write();
+      if (version === undefined) return;
+      if (
+        state.retryWrite ||
+        state.phase === 'ready' ||
+        (state.phase === 'refused' && canRenewAfterRefusal(current(), state.error))
+      )
+        return write();
     },
     async transfer(target: Omit<PlanningBreakSoftLockMutationVariables['input'], 'version'>) {
       if (version === undefined || !api.transfer || state.phase !== 'ready') return false;
@@ -285,6 +421,7 @@ export function createServerDraft(api: Transport, plant = '') {
       if (
         version === undefined ||
         !current().changes.length ||
+        hasErrorCode(state.error, 'planning.job_order.past') ||
         (state.phase !== 'ready' && state.phase !== 'refused')
       )
         return false;
