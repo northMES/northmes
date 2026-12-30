@@ -35,6 +35,45 @@ function webOperations(): { file: string; source: string }[] {
 const largestPages: Record<string, unknown> = new Proxy({}, { get: () => 100 });
 
 describe('the web operations under the request limits (B4)', () => {
+  it('E06-S11 charges each expansion and each windows selection through aliases and fragments', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const field = 'coreAvailability(equipmentIds:$ids, from:$from, to:$to)';
+    function cost(fields: string, fragments = '') {
+      const document = parse(`query($ids:[ID!]!, $from:String!, $to:String!) {
+        ${fields}
+      } ${fragments}`);
+      expect(validate(schema, document)).toEqual([]);
+      return operationCost(schema, document, { defaultListSize: graphqlLimits.defaultListSize });
+    }
+    expect(graphqlLimits.maxCost).toBe(20_000);
+    expect(cost(`${field} { revision }`)).toBe(10_001);
+    expect(cost(`${field} { revision machines { equipmentId windows { from to } } }`)).toBe(19_101);
+    const board = `${field} {
+      __typename revision
+      machines { __typename equipmentId windows { __typename from to } }
+    }`;
+    expect(cost(`__typename ${board}`)).toBe(19_101);
+    expect(cost(`${field} { machines { windows { from to copy:__typename } } }`)).toBe(20_601);
+    expect(
+      cost(
+        `${field} { machines { windows { __typename from to ...More } } }`,
+        'fragment More on AvailabilityWindow { a:__typename b:__typename }',
+      ),
+    ).toBe(22_101);
+    expect(
+      cost(`a:${field} { revision } ...More`, `fragment More on Query { b:${field} { revision } }`),
+    ).toBeGreaterThan(20_000);
+    expect(
+      cost(
+        `${field} { machines { a:windows { from } ...More } }`,
+        'fragment More on MachineAvailability { b:windows { to } }',
+      ),
+    ).toBeGreaterThan(20_000);
+    expect(
+      cost(`${field} { machines { windows { from to ... on AvailabilityWindow { copy:from } } } }`),
+    ).toBeGreaterThan(20_000);
+  });
+
   it('#1116 budgets a full board, scrolling and a reconnect in one minute', async () => {
     const schema = buildSchema(await schemaSdl());
     const documents = webOperations();

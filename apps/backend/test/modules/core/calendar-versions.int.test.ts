@@ -9,11 +9,14 @@ import {
   signInAt,
 } from '@northmes/backend/testing';
 import { calendarChanged } from '@northmes/core-contracts';
-import { availabilityOf } from '@northmes/planning-domain';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { calendarForPlanning } from '../../../src/modules/core/public-api.ts';
+import {
+  availability,
+  CalendarService,
+  calendarForPlanning,
+} from '../../../src/modules/core/public-api.ts';
 import { runAs } from '../../../src/principal.ts';
 
 const create = `mutation($input: CoreCreateCalendarVersionInput!) {
@@ -21,6 +24,9 @@ const create = `mutation($input: CoreCreateCalendarVersionInput!) {
 }`;
 const update = `mutation($input: CoreUpdateCalendarVersionInput!) {
   coreUpdateCalendarVersion(input: $input) { id version weeksJson }
+}`;
+const assign = `mutation($input: CoreSetEquipmentCalendarInput!) {
+  coreSetEquipmentCalendar(input:$input) { id calendarId version }
 }`;
 const query = `{ coreCalendars { name isDefault timeZone productionDayStart versions { id weeksJson weekRule frozen } } }`;
 const shift = {
@@ -94,7 +100,11 @@ describe('E06-S09 calendar versions', () => {
       return site;
     }
 
-    async function machine(client: ReturnType<typeof gqlClient>, code: string) {
+    async function machine(
+      client: ReturnType<typeof gqlClient>,
+      code: string,
+      flags: { isPlannable?: boolean; isOee?: boolean } = {},
+    ) {
       const groupId = randomUUID();
       const id = randomUUID();
       expect(
@@ -113,7 +123,7 @@ describe('E06-S09 calendar versions', () => {
             `mutation($input: CoreCreateEquipmentInput!) {
         coreCreateEquipment(input:$input) { id }
       }`,
-            { input: { id, name: code, code, groupId } },
+            { input: { id, name: code, code, groupId, ...flags } },
           )
         ).errors,
       ).toBeUndefined();
@@ -129,6 +139,33 @@ describe('E06-S09 calendar versions', () => {
       if (!id) throw new Error('Missing deviation id');
       return id;
     }
+
+    it('E06-S11 reads the production day start and zone from the selected plant', async () => {
+      const { plant, client } = await place();
+      expect(
+        (
+          await client.send(create, {
+            input: { ...setup, id: randomUUID(), productionDayStart: '07:30' },
+          })
+        ).errors,
+      ).toBeUndefined();
+      const service = testApp.app.get(CalendarService);
+      const day = (instant: string) =>
+        runAs(
+          {
+            userId: randomUUID(),
+            plantId: plant,
+            readScopes: [plant],
+            writeScopes: [],
+            scopes: new Map([
+              [plant, { id: plant, parentId: null, permissions: ['core.calendar:read'] }],
+            ]),
+          },
+          () => service.productionDayOf(Temporal.Instant.from(instant)),
+        );
+      expect(await day('2027-03-28T05:29Z')).toBe('2027-03-27');
+      expect(await day('2027-03-28T05:30Z')).toBe('2027-03-28');
+    });
 
     it.each(['add', 'remove', 'assign', 'edit'])(
       'locks machines before the plant and leaves the calendar free while waiting to %s',
@@ -350,6 +387,226 @@ describe('E06-S09 calendar versions', () => {
       }
     });
 
+    const board = `query($ids:[ID!]!, $from:String!, $to:String!) {
+      coreAvailability(equipmentIds:$ids, from:$from, to:$to) {
+        revision machines { equipmentId windows { from to } }
+      }
+    }`;
+    const range = { from: '2027-03-28T00:00+01:00', to: '2027-03-28T10:00Z' };
+
+    it('E06-S11 requires both calendar and equipment read and hides foreign machines', async () => {
+      const { client, plant, slug, url } = await configured();
+      const id = await machine(client, 'A');
+      for (const permission of ['core.equipment:read', 'core.calendar:read']) {
+        const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+          { scopeId: plant, permissions: [permission] },
+        ]);
+        const denied = gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } });
+        expect(
+          (await denied.send(board, { ...range, ids: [id] })).errors?.[0]?.extensions,
+        ).toMatchObject({ errorCode: 'core.forbidden' });
+      }
+      const foreign = await machine((await configured()).client, 'A');
+      for (const hidden of [foreign, randomUUID()]) {
+        expect(
+          (await client.send(board, { ...range, ids: [id, hidden] })).errors?.[0]?.extensions,
+        ).toMatchObject({ code: 'NOT_FOUND' });
+      }
+    });
+
+    it('E06-S11 includes OEE-only board machines and hides machines off the board', async () => {
+      const { client } = await configured();
+      const off = await machine(client, 'OFF', { isPlannable: false });
+      const oee = await machine(client, 'OEE', { isPlannable: false, isOee: true });
+      expect(
+        (await client.send(board, { ...range, ids: [off] })).errors?.[0]?.extensions,
+      ).toMatchObject({ code: 'NOT_FOUND' });
+      expect((await client.send(board, { ...range, ids: [oee] })).data).toMatchObject({
+        coreAvailability: { machines: [{ equipmentId: oee }] },
+      });
+    });
+
+    it('E06-S11 refuses invalid machine selections and unbounded or ambiguous ranges', async () => {
+      const { client } = await configured();
+      const id = await machine(client, 'A');
+      for (const invalid of [
+        { ids: [] },
+        { ids: ['bad'] },
+        { ids: [id, id.toUpperCase()] },
+        { ids: Array.from({ length: 101 }, () => randomUUID()) },
+        { from: '2027-03-28T00:00' },
+        { from: '2027-03-28T00:00:00.0001Z' },
+        { to: range.from },
+        { to: '2027-03-27T22:59Z' },
+        { to: '2027-06-28T23:00:00.001Z' },
+      ]) {
+        expect(
+          (await client.send(board, { ...range, ids: [id], ...invalid })).errors?.[0]?.extensions,
+        ).toMatchObject({ code: 'BAD_USER_INPUT' });
+      }
+    });
+
+    it('E06-S11 invalidates from the original start when a version moves later and names the assigned machine', async () => {
+      const { client, plant } = await place();
+      const id = randomUUID();
+      const created = await client.send<{ coreCreateCalendarVersion: { calendarId: string } }>(
+        create,
+        {
+          input: { ...setup, id, effectiveFrom: '2027-03-01' },
+        },
+      );
+      expect(created.errors).toBeUndefined();
+      expect(
+        (
+          await client.send(update, {
+            input: { ...pattern, id, expectedVersion: 1, effectiveFrom: '2027-03-08' },
+          })
+        ).errors,
+      ).toBeUndefined();
+      const equipmentId = await machine(client, 'A');
+      const assigned = await client.send(assign, {
+        input: {
+          id: equipmentId,
+          expectedVersion: 1,
+          calendarId: created.data?.coreCreateCalendarVersion.calendarId,
+        },
+      });
+      expect(assigned.errors).toBeUndefined();
+      const events = await db.command(
+        {
+          principal: { type: 'system', id: 'calendar' },
+          scopes: [plant],
+          reason: 'Read calendar changes',
+        },
+        (tx) =>
+          tx.query(
+            `select entity_version::int as revision, data from core.event
+        where scope_id=$1 and event='core.calendar.availability_changed' order by seq`,
+            [plant],
+          ),
+      );
+      const all = { plantId: plant, all: true, fromLocal: '2027-03-01', toLocal: null };
+      expect(events.rows).toEqual([
+        { revision: 1, data: all },
+        { revision: 2, data: all },
+        {
+          revision: 3,
+          data: {
+            plantId: plant,
+            all: false,
+            equipmentIds: [equipmentId],
+            fromLocal: null,
+            toLocal: null,
+          },
+        },
+      ]);
+    });
+
+    it('E06-S11 refuses more than 10,000 joined pattern rows even when few windows result', async () => {
+      const { client, plant } = await configured();
+      const ids = [await machine(client, 'A')];
+      await db.command(
+        {
+          principal: { type: 'system', id: 'calendar' },
+          scopes: [plant],
+          reason: 'Ten versions, each with 25 shifts and 40 breaks per shift',
+        },
+        async (tx) => {
+          await tx.query(
+            `insert into core.calendar_version
+          (scope_id, calendar_id, effective_from, cycle_weeks, week_rule)
+          select scope_id, id, date '2027-03-01' + day, 25, 'anchored'
+          from core.calendar cross join generate_series(0,9) day where scope_id=$1`,
+            [plant],
+          );
+          await tx.query(
+            `insert into core.calendar_shift
+          (scope_id, version_id, week_index, iso_weekday, position, start_time, end_time)
+          select scope_id, id, week, 1, 0, '06:00', '15:00'
+          from core.calendar_version cross join generate_series(0,24) week
+          where scope_id=$1 and effective_from >= '2027-03-01'`,
+            [plant],
+          );
+          await tx.query(
+            `insert into core.calendar_break
+          (scope_id, version_id, shift_id, position, start_time, end_time)
+          select scope_id, version_id, id, n, time '07:00' + n * interval '5 minutes',
+            time '07:01' + n * interval '5 minutes'
+          from core.calendar_shift cross join generate_series(0,39) n
+          where scope_id=$1 and iso_weekday=1`,
+            [plant],
+          );
+        },
+      );
+      const to = '2027-03-10T16:00Z';
+      // Starting a day earlier also needs the preceding version and its night shift.
+      const over = await client.send(board, { ids, from: '2027-03-01T00:00+01:00', to });
+      expect(over.errors?.[0]?.extensions).toMatchObject({ code: 'BAD_USER_INPUT' });
+      const atLimit = await client.send(board, { ids, from: '2027-03-02T00:00+01:00', to });
+      expect(atLimit.errors).toBeUndefined();
+      expect(atLimit.data).toMatchObject({
+        coreAvailability: { machines: [{ equipmentId: ids[0] }] },
+      });
+    });
+
+    it('CAL1 keeps the previous version’s overnight shift and break when the new version starts at midnight', async () => {
+      const { client } = await configured();
+      const first = await machine(client, 'M1');
+      const second = await machine(client, 'M2');
+      const special = await client.send<{ coreCreateCalendarVersion: { calendarId: string } }>(
+        create,
+        {
+          input: {
+            ...pattern,
+            calendarName: 'Night',
+            id: randomUUID(),
+            weeksJson: JSON.stringify([[{ ...shift, isoWeekday: 1 }]]),
+          },
+        },
+      );
+      const calendarId = special.data?.coreCreateCalendarVersion.calendarId;
+      expect(calendarId).toBeTruthy();
+      const next = await client.send(create, {
+        input: {
+          ...pattern,
+          calendarId,
+          id: randomUUID(),
+          effectiveFrom: '2027-03-30',
+          weeksJson: JSON.stringify([
+            [{ isoWeekday: 2, start: '08:00', end: '16:00', breaks: [] }],
+          ]),
+        },
+      });
+      expect(next.errors).toBeUndefined();
+      expect(
+        (await client.send(assign, { input: { id: first, expectedVersion: 1, calendarId } }))
+          .errors,
+      ).toBeUndefined();
+      expect(
+        (
+          await client.send(board, {
+            ids: [first, second],
+            from: '2027-03-30T00:00+02:00',
+            to: '2027-03-30T09:00Z',
+          })
+        ).data,
+      ).toEqual({
+        coreAvailability: {
+          revision: 4,
+          machines: [
+            {
+              equipmentId: first,
+              windows: [
+                { from: '2027-03-29T22:10:00.000Z', to: '2027-03-30T04:00:00.000Z' },
+                { from: '2027-03-30T06:00:00.000Z', to: '2027-03-30T09:00:00.000Z' },
+              ],
+            },
+            { equipmentId: second, windows: [] },
+          ],
+        },
+      });
+    });
+
     it.each([
       ['2026-10-25', '2026-10-24T22:00Z', 25200],
       ['2027-03-28', '2027-03-27T23:00Z', 18000],
@@ -377,7 +634,7 @@ describe('E06-S09 calendar versions', () => {
               database.transaction(async (tx) => {
                 const machine = await calendarForPlanning(tx, plant, id);
                 if (!machine?.calendar) throw new Error('Missing machine calendar');
-                return availabilityOf(
+                return availability(
                   machine.calendar,
                   code,
                   Date.parse(from),
@@ -389,8 +646,34 @@ describe('E06-S09 calendar versions', () => {
           { fromMs: Date.parse(from), toMs: Date.parse(from) + seconds * 1000 },
         ]);
         expect(await windows(second, 'M2')).toEqual([]);
+        const visible = { ids: [first, second], from, to: `${day}T10:00Z` };
+        const answer = await client.send(board, visible);
+        expect(answer.errors).toBeUndefined();
+        expect(answer.data).toEqual({
+          coreAvailability: {
+            revision: 4,
+            machines: [
+              {
+                equipmentId: first,
+                windows: [
+                  {
+                    from: new Date(from).toISOString(),
+                    to: new Date(Date.parse(from) + seconds * 1000).toISOString(),
+                  },
+                ],
+              },
+              { equipmentId: second, windows: [] },
+            ],
+          },
+        });
         await save(client, { ...closed, equipmentIds: [first] });
         expect(await windows(first, 'M1')).toEqual([]);
+        expect((await client.send(board, visible)).data).toEqual({
+          coreAvailability: {
+            revision: 5,
+            machines: [first, second].map((equipmentId) => ({ equipmentId, windows: [] })),
+          },
+        });
       },
     );
   });
@@ -451,9 +734,6 @@ describe('E06-S09 calendar versions', () => {
       { input: { id, name: 'Mill', code: 'M1', groupId } },
     );
     expect(machine.data).toEqual({ coreCreateEquipment: { calendarId: null } });
-    const assign = `mutation($input: CoreSetEquipmentCalendarInput!) {
-      coreSetEquipmentCalendar(input:$input) { id calendarId version }
-    }`;
     const refused = await client.send(assign, {
       input: {
         id,

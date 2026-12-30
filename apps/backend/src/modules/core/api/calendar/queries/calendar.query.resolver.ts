@@ -1,14 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Args, Int, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Int, Query, Resolver } from '@nestjs/graphql';
 import { CalendarService } from '../../../core/calendar.service.ts';
 import { Calendar } from '../types/calendar.type.ts';
+import { CalendarAvailability } from '../types/calendar-availability.type.ts';
 import { CalendarDeviation } from '../types/calendar-deviation.type.ts';
 
 @Resolver(() => Calendar)
 export class CalendarQueryResolver {
   constructor(@Inject(CalendarService) private readonly calendars: CalendarService) {}
+
+  @Query(() => CalendarAvailability, {
+    description:
+      'Up to 93 days and 50,000 windows at the request plant. Needs core.calendar:read and core.equipment:read.',
+  })
+  coreAvailability(
+    @Args('equipmentIds', {
+      type: () => [ID],
+      description: '1 to 100 distinct board machines.',
+    })
+    equipmentIds: string[],
+    @Args('from', { type: () => String, description: 'Inclusive ISO instant with offset.' })
+    from: string,
+    @Args('to', { type: () => String, description: 'Exclusive ISO instant with offset.' })
+    to: string,
+  ) {
+    return this.calendars.availability({ equipmentIds, from, to });
+  }
 
   @Query(() => [CalendarDeviation], {
     description:

@@ -71,6 +71,7 @@ describe('schemaSdl', () => {
       'coreArticleGroup',
       'coreArticleGroups',
       'coreArticles',
+      'coreAvailability',
       'coreCalendarDeviations',
       'coreCalendars',
       'coreCompanies',

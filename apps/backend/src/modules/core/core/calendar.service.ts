@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { timestamp } from '@northmes/contracts';
 import type { CalendarShift } from '@northmes/core-contracts';
-import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { expandCalendar } from '@northmes/planning-domain';
+import { DATABASE } from '@northmes/sdk/data';
 import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
+import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { forbidden, requestScope } from './access/request-scope.ts';
 import { deviationLimit, deviationsAt, machineDeviations } from './calendar-deviations.ts';
@@ -31,11 +34,15 @@ export interface CalendarRecord {
   deviations: Awaited<ReturnType<typeof machineDeviations>>;
 }
 
+const maxBoardPatternRows = 10_000;
+
 /** Read the complete pattern in one statement so an edit cannot split the snapshot. */
 export async function readCalendars(
   tx: Transaction<CoreDatabase>,
   versionId?: string,
-  machine?: { scope_id: string; calendar_id: string | null },
+  machine?:
+    | { scope_id: string; calendar_id: string | null }
+    | { scope_id: string; calendarIds: string[]; firstDate: string; lastDate: string },
 ) {
   let query = tx
     .selectFrom('core.calendar as c')
@@ -65,24 +72,44 @@ export async function readCalendars(
       's.end_time',
       'b.start_time as breakStart',
       'b.end_time as breakEnd',
-    ])
-    .orderBy('c.is_default', 'desc')
-    .orderBy('c.name')
-    .orderBy('v.effective_from')
-    .orderBy('s.week_index')
-    .orderBy('s.position')
-    .orderBy('b.position');
+    ]);
   if (versionId) query = query.where('v.id', '=', versionId);
   if (machine) {
     query = query.where('c.scope_id', '=', machine.scope_id);
-    query = machine.calendar_id
-      ? query.where('c.id', '=', machine.calendar_id)
-      : query.where('c.is_default', '=', true);
+    if ('calendarIds' in machine) {
+      // Include the version in force on the preceding night and each change after it.
+      query = query
+        .where('c.id', 'in', machine.calendarIds)
+        .where('v.effective_from', '<=', machine.lastDate)
+        .where(sql<boolean>`not exists (
+          select 1 from core.calendar_version newer
+          where newer.calendar_id = v.calendar_id and newer.effective_from > v.effective_from
+            and newer.effective_from <= ${machine.firstDate}::date
+        )`);
+    } else
+      query = machine.calendar_id
+        ? query.where('c.id', '=', machine.calendar_id)
+        : query.where('c.is_default', '=', true);
   }
+  // Expansion selects versions by date and normalizes intervals. Only the editor
+  // needs row order. Avoid sorting the full join before the board limit can stop it.
+  const board = machine && 'calendarIds' in machine;
+  const rows = await (board
+    ? query.limit(maxBoardPatternRows + 1)
+    : query
+        .orderBy('c.is_default', 'desc')
+        .orderBy('c.name')
+        .orderBy('v.effective_from')
+        .orderBy('s.week_index')
+        .orderBy('s.position')
+        .orderBy('b.position')
+  ).execute();
+  if (board && rows.length > maxBoardPatternRows)
+    throw new BadRequestException('Too many shifts and breaks. Zoom in or choose fewer machines.');
   const calendars = new Map<string, CalendarRecord>();
   const versions = new Map<string, CalendarVersionRecord>();
   const shifts = new Map<string, CalendarShift>();
-  for (const row of await query.execute()) {
+  for (const row of rows) {
     let calendar = calendars.get(row.id);
     if (!calendar) {
       if (!row.time_zone || !row.production_day_start) throw new Error('Missing plant clock');
@@ -135,7 +162,9 @@ export async function readCalendars(
     if (row.breakStart && row.breakEnd)
       shift.breaks.push({ start: row.breakStart.slice(0, 5), end: row.breakEnd.slice(0, 5) });
   }
-  for (const version of versions.values()) version.weeksJson = JSON.stringify(version.weeks);
+  if (!board) {
+    for (const version of versions.values()) version.weeksJson = JSON.stringify(version.weeks);
+  }
   return [...calendars.values()];
 }
 
@@ -186,9 +215,156 @@ export async function calendarForPlanning<DB>(
   return { calendar, code: machine.code, companyId: machine.company_id, now: machine.now };
 }
 
+/** Compare wall times so the day can contain 23 or 25 elapsed hours. */
+export function productionDayOf(
+  instant: Temporal.Instant,
+  clock: Pick<CalendarRecord, 'timeZone' | 'productionDayStart'>,
+) {
+  const local = instant.toZonedDateTimeISO(clock.timeZone);
+  const date = local.toPlainDate();
+  return (
+    Temporal.PlainTime.compare(local.toPlainTime(), clock.productionDayStart) < 0
+      ? date.subtract({ days: 1 })
+      : date
+  ).toString();
+}
+
+// Supply zero seconds for minute precision before validating the offset.
+const instant = z
+  .string()
+  .max(29)
+  .refine((text) => !/\.\d{4}/.test(text))
+  .transform((text) => text.replace(/(T\d\d:\d\d)(Z|[+-]\d\d:\d\d)$/, '$1:00$2'))
+  .pipe(timestamp);
+const visibleRange = z.object({
+  equipmentIds: z.array(z.uuid()).min(1).max(100),
+  from: instant,
+  to: instant,
+});
+
+async function boardAvailability(
+  tx: Transaction<CoreDatabase>,
+  plantId: string,
+  { equipmentIds, from, to }: z.output<typeof visibleRange>,
+) {
+  const ids = equipmentIds.map((id) => id.toLowerCase());
+  const duration = to.getTime() - from.getTime();
+  if (
+    new Set(ids).size !== ids.length ||
+    duration <= 0 ||
+    duration > 93 * 86_400_000 ||
+    from.getUTCFullYear() < 2 ||
+    to.getUTCFullYear() > 9998
+  )
+    throw new BadRequestException(
+      'Choose distinct machines and a positive range of at most 93 days.',
+    );
+
+  const machines = await tx
+    .selectFrom('core.equipment as e')
+    .innerJoin('core.plant as p', 'p.id', 'e.scope_id')
+    .innerJoin('core.calendar as c', (join) =>
+      join.onRef('c.scope_id', '=', 'e.scope_id').on('c.is_default', '=', true),
+    )
+    .select([
+      'e.id',
+      'p.time_zone',
+      'p.calendar_revision',
+      sql<string>`coalesce(e.calendar_id, c.id)`.as('calendarId'),
+    ])
+    .where('e.scope_id', '=', plantId)
+    .where('e.id', 'in', ids)
+    .where('e.archived_at', 'is', null)
+    .where((row) => row.or([row('e.is_plannable', '=', true), row('e.is_oee', '=', true)]))
+    .execute();
+  const plant = machines[0];
+  if (!plant || machines.length !== ids.length) throw new NotFoundException('Machine not found.');
+  const timeZone = plant.time_zone;
+  if (!timeZone) throw new NotFoundException('Set up the plant calendar first.');
+  const start = Temporal.Instant.fromEpochMilliseconds(from.getTime())
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDateTime()
+    .subtract({ days: 1 });
+  const end = Temporal.Instant.fromEpochMilliseconds(to.getTime())
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDateTime();
+  const calendarIds = new Set(machines.map((machine) => machine.calendarId));
+  const calendars = await readCalendars(tx, undefined, {
+    scope_id: plantId,
+    calendarIds: [...calendarIds],
+    firstDate: start.toPlainDate().toString(),
+    lastDate: end.toPlainDate().toString(),
+  });
+  const versions = new Map(calendars.map((c) => [c.id, c.versions]));
+  const overrides = new Map(machines.map((m) => [m.id, versions.get(m.calendarId) ?? []]));
+  const rows = await deviationsAt(tx, plantId)
+    .where('d.starts_local', '<', end.add({ days: 1 }).toString())
+    .where('d.ends_local', '>', start.toString())
+    .execute();
+  const deviations: CalendarRecord['deviations'] = [];
+  for (const { all, equipmentIds, startsLocal, endsLocal, kind } of rows) {
+    const equipment = equipmentIds.filter((id) => overrides.has(id));
+    if (all || equipment.length)
+      deviations.push({ startsLocal, endsLocal, kind, ...(all ? {} : { equipment }) });
+  }
+  const windowsFor = expandCalendar(
+    { timeZone, deviations, versions: [] },
+    from.getTime(),
+    to.getTime(),
+    overrides,
+  );
+  let count = 0;
+  return {
+    revision: plant.calendar_revision,
+    machines: ids.map((equipmentId) => {
+      const windows = windowsFor(equipmentId);
+      count += windows.length;
+      if (count > 50_000) throw new BadRequestException('Zoom in or choose fewer machines.');
+      return {
+        equipmentId,
+        windows: windows.map(({ fromMs, toMs }) => ({
+          from: new Date(fromMs),
+          to: new Date(toMs),
+        })),
+      };
+    }),
+  };
+}
+
 @Injectable()
 export class CalendarService {
-  constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
+  constructor(@Inject(DATABASE) private readonly db: SnapshotDatabase<CoreDatabase>) {}
+
+  availability(input: z.input<typeof visibleRange>) {
+    const { plantId } = requestScope('core.calendar:read');
+    if (!plantId) throw forbidden('Choose a plant to read availability.');
+    requestScope('core.equipment:read');
+    const parsed = visibleRange.safeParse(input);
+    if (!parsed.success)
+      throw new BadRequestException('Choose 1 to 100 machines and instants with offsets.');
+    return this.db.transaction(
+      (tx) => boardAvailability(tx, plantId, parsed.data),
+      'repeatable read',
+    );
+  }
+
+  productionDayOf(instant: Temporal.Instant) {
+    const { plantId } = requestScope('core.calendar:read');
+    if (!plantId) throw forbidden('Choose a plant to read the production day.');
+    return this.db.transaction(async (tx) => {
+      const plant = await tx
+        .selectFrom('core.plant')
+        .select(['time_zone as timeZone', 'production_day_start as productionDayStart'])
+        .where('id', '=', plantId)
+        .executeTakeFirst();
+      if (!plant?.timeZone || !plant.productionDayStart)
+        throw new NotFoundException('Set up the plant calendar first.');
+      return productionDayOf(instant, {
+        timeZone: plant.timeZone,
+        productionDayStart: plant.productionDayStart,
+      });
+    });
+  }
 
   deviations(first?: number | null) {
     const { plantId } = requestScope('core.calendar:read');

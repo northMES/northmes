@@ -229,6 +229,15 @@ enum ArticleSortField {
   UPDATED_AT
 }
 
+"""One uninterrupted interval of working time."""
+type AvailabilityWindow {
+  """Inclusive start instant."""
+  from: DateTime!
+
+  """Exclusive end instant."""
+  to: DateTime!
+}
+
 """A working-time calendar of the request plant."""
 type Calendar {
   """The calendar id."""
@@ -251,6 +260,15 @@ type Calendar {
 
   """Versions in effective date order."""
   versions: [CalendarVersion!]!
+}
+
+"""Machine availability at one plant calendar revision."""
+type CalendarAvailability {
+  """Machines in request order."""
+  machines: [MachineAvailability!]!
+
+  """Plant calendar revision used for these windows."""
+  revision: Int!
 }
 
 """A dated change to working time at the plant."""
@@ -2213,6 +2231,15 @@ enum JobOrderSortField {
   START
 }
 
+"""Working time of one machine in the requested range."""
+type MachineAvailability {
+  """The machine id."""
+  equipmentId: ID!
+
+  """Disjoint windows in start order."""
+  windows: [AvailabilityWindow!]!
+}
+
 """
 The writes of the NorthMES API. Each mutation sends one command, which checks its permission and its input before it changes anything.
 """
@@ -3500,6 +3527,20 @@ type Query {
     """Only the articles assigned to no plant and not to All plants."""
     unassigned: Boolean
   ): ArticleConnection!
+
+  """
+  Up to 93 days and 50,000 windows at the request plant. Needs core.calendar:read and core.equipment:read.
+  """
+  coreAvailability(
+    """1 to 100 distinct board machines."""
+    equipmentIds: [ID!]!
+
+    """Inclusive ISO instant with offset."""
+    from: String!
+
+    """Exclusive ISO instant with offset."""
+    to: String!
+  ): CalendarAvailability!
 
   """
   Up to 500 deviations of the current plant in local start order. Needs core.calendar:read.
