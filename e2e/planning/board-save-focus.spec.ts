@@ -72,15 +72,25 @@ for (const action of ['typing a filter', 'leaving the filter and returning']) {
     await move(page, order, `${from} 08:00`);
     await openDraft(page);
     const gate = Promise.withResolvers<void>();
+    const refreshing = Promise.withResolvers<void>();
+    let committing = false;
     await page.route('**/graphql', async (route) => {
       const { operationName } = route.request().postDataJSON();
-      if (operationName === 'PlanningBoardChanges' || operationName === 'TimelineChunk')
+      // Let reservation refreshes finish before Save. Only delay the committed plan.
+      if (operationName === 'PlanningCommitScheduleChanges') committing = true;
+      if (
+        committing &&
+        (operationName === 'PlanningBoardChanges' || operationName === 'TimelineChunk')
+      ) {
+        refreshing.resolve();
         await gate.promise;
+      }
       return route.fallback();
     });
     const filter = page.getByRole('searchbox', { name: 'Filter orders' });
     try {
       await save(page);
+      await refreshing.promise;
       await expect(filter).toBeFocused();
       if (action === 'typing a filter') {
         await filter.fill(order);
