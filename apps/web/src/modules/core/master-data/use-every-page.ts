@@ -63,12 +63,13 @@ export function useEveryPage<
   );
   // The cursor already asked for, so a second run of the effect, as StrictMode does in
   // development, does not append the same page twice.
-  const asked = useRef<string | undefined>(undefined);
+  const asked = useRef<{ key: string; cursor: string } | undefined>(undefined);
   useEffect(() => {
+    if (asked.current?.key !== key || !next) asked.current = undefined;
     // A first-page refresh replaces the cached edges, including any page appended before it ends.
     if (fetchPolicy === 'cache-and-network' && loading) return;
-    if (!next || asked.current === `${key} ${next}`) return;
-    asked.current = `${key} ${next}`;
+    if (!next || asked.current?.cursor === next) return;
+    asked.current = { key, cursor: next };
     void loadPage(next);
   }, [fetchPolicy, loading, key, next, loadPage]);
   const retryPage = useCallback(

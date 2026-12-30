@@ -282,6 +282,24 @@ describe('Tools', () => {
     expect(continuations).toBe(1);
   });
 
+  it('#729 follows the same refreshed cursor again after returning to active tools', async () => {
+    renderCoreAt(tools, [
+      companiesQuery(),
+      admin(),
+      toolsQuery([asm], false, { next: 'page-2' }),
+      toolsQuery([mach], false, { after: 'page-2' }),
+      toolsQuery([asm, heat, mach], true),
+      toolsQuery([asm], false, { next: 'page-2' }),
+      toolsQuery([tool('NEW', 'New mould')], false, { after: 'page-2' }),
+    ]);
+    await screen.findByRole('link', { name: 'MACH' });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await screen.findByRole('link', { name: 'HEAT' });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await screen.findByRole('link', { name: 'NEW' });
+    expect(statusLine()).toMatch(/^2 tools\./);
+  });
+
   it('#729 TO1 filters by Scope through its menu and from the URL, with a chip and Clear filters that gives focus back to Search', async () => {
     const router = renderCoreAt(tools, [toolsQuery([asm, heat, mach]), companiesQuery(), admin()]);
     const table = await screen.findByRole('table', { name: 'Tools of Plant A' });
