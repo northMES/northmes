@@ -67,13 +67,39 @@ describe('E07-S09 board changes', () => {
     const reader = gqlClient(await host.app.getUrl(), {
       headers: { authorization, 'x-northmes-plant': slug },
     });
-    expect(await reader.send(changes, { after: 'start' })).toMatchObject({
+    const page = await reader.send<{ planningBoardChanges: { cursor: string } }>(changes, {
+      after: 'start',
+    });
+    expect(page).toMatchObject({
       data: {
         planningBoardChanges: {
           cursor: expect.not.stringMatching(/^start$/),
           changedJobOrderIds: null,
         },
       },
+    });
+    const after = page.data?.planningBoardChanges.cursor;
+    const job = randomUUID();
+    const revision = randomUUID();
+    await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plantId], reason: 'holiday and job' },
+      (tx) =>
+        tx.query(
+          `insert into core.event (id,event,entity_type,entity_id,entity_version,scope_id,data,context)
+           values (gen_random_uuid(),'core.calendar.availability_changed','core.calendar',$1,2,$1,$2,'{}'),
+                  ($3,'planning.plan.revised','planning.plan',$1,1,$1,$4,'{}')`,
+          [
+            plantId,
+            JSON.stringify({ plantId, all: true, fromLocal: null, toLocal: null }),
+            revision,
+            JSON.stringify({ changedJobOrderIds: [job] }),
+          ],
+        ),
+    );
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    // Resume the reader's cursor with only order read. Skip the second holiday.
+    expect(await client.send(changes, { after })).toMatchObject({
+      data: { planningBoardChanges: { cursor: revision, changedJobOrderIds: [job] } },
     });
   });
 
