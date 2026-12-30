@@ -4,7 +4,7 @@ import { givenCompany, hostFactory, signIn } from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-const fields = 'companyVersion plantVersion rules { key value source }';
+const fields = 'companyVersion plantVersion rules { key value source companyValue }';
 const query = `{ planningSettings { ${fields} } }`;
 const mutation = `mutation ($input: PlanningSaveSettingsInput!) {
   planningSaveSettings(input: $input) { ${fields} }
@@ -35,6 +35,8 @@ describe('E07-S08 planning settings', () => {
         client.send(
           `{planningTimelineSettings{deadlineRule frozenHours planningFactorSource planningFactor leadTimeBasis retoolOverlapsLeadTime}}`,
         ),
+      board: () =>
+        client.send('{ planningTimelineSettings { boardBlockFields boardHoverFields } }'),
       deadline: () => client.send('{ planningDeadlineRule { value source } }'),
       save: (changes: object, company = false, version = 0) =>
         client.send(mutation, {
@@ -47,6 +49,61 @@ describe('E07-S08 planning settings', () => {
         }),
     };
   }
+
+  it('E08-S02 restricts board edits and inherits ordered lists independently, including empty lists', async () => {
+    const {
+      company,
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    const manager = await at(company, slug);
+    const reader = await at(plant, slug, 'planning.productionOrder:read');
+    const boardBlockFields = ['erp:DRAWING_REV', 'machine', 'slot:connector.erpChange'];
+    const boardHoverFields = ['priority', 'erp:PACKING', 'erp:Ritning å,ä'];
+    expect((await reader.save({ boardBlockFields })).errors?.[0]?.extensions).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect((await manager.board()).errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN' });
+    for (const patch of [
+      { boardBlockFields: [...boardBlockFields, 'end', 'article'] },
+      { boardHoverFields: ['article', 'article'] },
+      { boardBlockFields: ['unknown'] },
+      { boardHoverFields: ['erp:'] },
+      { boardHoverFields: ['erp:   '] },
+      { boardHoverFields: ['erp:bad\u0000key'] },
+      { boardBlockFields: 'article' },
+      { boardBlockFields: ['article', 'article'] },
+      { boardHoverFields: [123] },
+      { boardBlockFields: ['slot:'] },
+    ])
+      expect((await manager.save(patch)).errors?.[0]?.extensions).toMatchObject({
+        code: 'BAD_USER_INPUT',
+      });
+    expect(
+      (await manager.save({ boardBlockFields, boardHoverFields }, true)).errors,
+    ).toBeUndefined();
+    expect((await manager.save({ boardBlockFields: [] })).errors).toBeUndefined();
+    expect((await manager.read()).data).toMatchObject({
+      planningSettings: {
+        rules: expect.arrayContaining([
+          {
+            key: 'boardBlockFields',
+            source: 'plant',
+            value: '[]',
+            companyValue: JSON.stringify(boardBlockFields),
+          },
+        ]),
+      },
+    });
+    expect((await reader.board()).data).toEqual({
+      planningTimelineSettings: { boardBlockFields: [], boardHoverFields },
+    });
+    expect((await manager.save({ boardBlockFields: null }, false, 1)).errors).toBeUndefined();
+    expect((await reader.board()).data).toEqual({
+      planningTimelineSettings: { boardBlockFields, boardHoverFields },
+    });
+  });
 
   it('gives order readers only the effective timeline values at their plant', async () => {
     const {
@@ -266,7 +323,8 @@ describe('E07-S08 planning settings', () => {
     expect(await manager.save({ frozenHours: 0, retoolOverlapsLeadTime: false })).toMatchObject({
       data: { planningSaveSettings: { plantVersion: 1 } },
     });
-    const rule = (key: string, value: string, source: string) => ({ key, value, source });
+    const rule = (key: string, value: string, source: string) =>
+      expect.objectContaining({ key, value, source });
     expect(await manager.read()).toMatchObject({
       data: {
         planningSettings: {
