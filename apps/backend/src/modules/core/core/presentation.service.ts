@@ -74,23 +74,23 @@ export class PresentationService {
     @Inject(DATABASE) private readonly db: ScopedDatabase<SettingsDatabase & CoreDatabase>,
   ) {}
 
-  async boot(principal: Principal, slug: string) {
+  async boot(principal: Principal, address: string) {
     // The plant directory is readable before scope resolution. Only open a
     // settings transaction after checking the session and any plant header.
-    const plant = await this.db.transaction((tx) =>
-      tx
-        .selectFrom('core.plant')
-        .select(['id', 'slug', 'name', 'company_id', 'time_zone'])
-        .where('slug', '=', slug)
-        .executeTakeFirst(),
-    );
-    if (
-      !plant ||
-      !canOpen(principal, plant.id) ||
-      (principal.plantId && principal.plantId !== plant.id)
-    )
-      throw plantForbidden(slug);
-    const { id, name, company_id: companyId, time_zone: timeZone } = plant;
+    const [company, local] = address.split('/');
+    const candidates = await this.db.transaction((tx) => {
+      const query = tx
+        .selectFrom('core.plant as p')
+        .innerJoin('core.company as c', 'c.id', 'p.company_id')
+        .select(['p.id', 'p.slug', 'p.name', 'p.company_id', 'p.time_zone'])
+        .where('p.slug', '=', local ?? address);
+      return (local === undefined ? query : query.where('c.slug', '=', company ?? '')).execute();
+    });
+    const matches = candidates.filter(({ id }) => canOpen(principal, id));
+    const [plant] = matches;
+    if (!plant || matches.length !== 1 || (principal.plantId && principal.plantId !== plant.id))
+      throw plantForbidden(address);
+    const { id, slug, name, company_id: companyId, time_zone: timeZone } = plant;
     const { readScopes } = atPlant(accessOf([...principal.scopes.values()]), id);
     const { values } = await runAs({ ...principal, plantId: id, readScopes, writeScopes: [] }, () =>
       this.db.transaction((tx) =>

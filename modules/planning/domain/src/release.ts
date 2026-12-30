@@ -3,7 +3,14 @@
 // The rules between consecutive operations P and N of one order (plan 07, Rules between
 // operations): the release of N from P's rows at their positions, with the send-ahead quantity and
 // the lead time, and the last-piece bound on each N row's end.
-import { addWork, nextWorkingInstant, subtractWork, type Windows } from './calendar/windows.ts';
+import {
+  addWork,
+  nextWorkingInstant,
+  type Placement,
+  subtractWork,
+  type Windows,
+  workBetween,
+} from './calendar/windows.ts';
 import { oneCycleSeconds, runSecondsFor } from './duration.ts';
 import {
   availabilityOn,
@@ -68,25 +75,38 @@ export function leadBackward(
   return untilMs - leadS * 1000;
 }
 
-/**
- * The instant a predecessor row completes its k-th piece: its run laid from its setup end for the
- * run seconds of k pieces. Null when the row is not placed or the horizon runs out.
- */
-function pieceCompleteAt(row: PlanJobOrder, k: number, windows: Windows): number | null {
-  if (row.placement === undefined) return null;
-  return addWork(windows, row.placement.runStartMs, runSecondsFor(k, row.rates))?.endMs ?? null;
+interface Run {
+  readonly row: PlanJobOrder;
+  readonly pieces: number;
+  readonly laid: Placement;
+}
+
+/** Invert the same rounded run duration used for placement, including whole-cycle batches. */
+function completedBy({ row, pieces, laid }: Run, atMs: number): number {
+  if (atMs < laid.startMs) return 0;
+  if (atMs >= laid.endMs) return pieces;
+  const seconds = workBetween(laid.segments, laid.startMs, atMs);
+  let low = 0;
+  let high = pieces;
+  while (low < high) {
+    const mid = low + Math.ceil((high - low) / 2);
+    if (runSecondsFor(mid, row.rates) <= seconds) low = mid;
+    else high = mid - 1;
+  }
+  return low;
 }
 
 /**
  * The release point of an operation from its predecessor's rows at their positions: the latest end
  * over the rows, or, with a send-ahead quantity, the first instant at which the rows together have
- * produced it, with the row that completes it. Undefined while a predecessor row is unplaced.
+ * produced it, with the row that completes it. Undefined while a predecessor row is unplaced,
+ * null when the calendar cannot establish its completion.
  */
 function releasePoint(
   rows: readonly PlanJobOrder[],
   sendAheadQuantity: number,
   context: PlanContext,
-): { readonly row: PlanJobOrder; readonly pointMs: number } | undefined {
+): { readonly row: PlanJobOrder; readonly pointMs: number } | null | undefined {
   if (rows.length === 0 || rows.some((row) => row.placement === undefined)) return undefined;
   if (sendAheadQuantity <= 0) {
     let latest: { row: PlanJobOrder; pointMs: number } | undefined;
@@ -96,21 +116,43 @@ function releasePoint(
     }
     return latest;
   }
-  // The completion instants of the pieces of every row, merged: the quantity's piece is the
-  // send-ahead quantity's smallest. A row with fewer pieces than the quantity contributes all it has.
-  const completions: { row: PlanJobOrder; atMs: number }[] = [];
+  if (!Number.isSafeInteger(sendAheadQuantity)) return undefined;
+  // Lay each contributing run once. As before, every such run must fit in the horizon.
+  const runs: Run[] = [];
+  let low = Infinity;
+  let high = -Infinity;
+  let total = 0;
   for (const row of rows) {
+    const pieces = Math.min(Math.floor(row.quantity), sendAheadQuantity);
+    if (pieces <= 0 || !row.placement) continue;
+    if (row.placement.runStartMs < (context.coverageFromMs ?? -Infinity)) return null;
     const windows = availabilityOn(context, row.equipment);
-    const pieces = Math.min(row.quantity, sendAheadQuantity);
-    for (let k = 1; k <= pieces; k += 1) {
-      const atMs = pieceCompleteAt(row, k, windows);
-      if (atMs === null) return undefined;
-      completions.push({ row, atMs });
-    }
+    const laid = addWork(windows, row.placement.runStartMs, runSecondsFor(pieces, row.rates));
+    if (!laid) return null;
+    runs.push({ row, pieces, laid });
+    low = Math.min(low, laid.startMs);
+    high = Math.max(high, laid.endMs);
+    total += pieces;
   }
-  completions.sort((a, b) => a.atMs - b.atMs);
-  const at = completions[sendAheadQuantity - 1];
-  return at === undefined ? undefined : { row: at.row, pointMs: at.atMs };
+  if (total < sendAheadQuantity) return undefined;
+  const only = runs[0];
+  if (runs.length === 1 && only) return { row: only.row, pointMs: only.laid.endMs };
+
+  // Find the first millisecond with enough pieces across all rows.
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    const completed = runs.reduce((sum, run) => sum + completedBy(run, mid), 0);
+    if (completed >= sendAheadQuantity) high = mid;
+    else low = mid + 1;
+  }
+  // Resolve simultaneous completions in rowsOfOperation order, as in a stable merge.
+  const before = runs.map((run) => completedBy(run, low - 1));
+  let remaining = sendAheadQuantity - before.reduce((sum, count) => sum + count, 0);
+  for (const [index, run] of runs.entries()) {
+    remaining -= completedBy(run, low) - (before[index] ?? 0);
+    if (remaining <= 0) return { row: run.row, pointMs: low };
+  }
+  return undefined;
 }
 
 /**
@@ -124,7 +166,7 @@ export function releaseOf(
   equipment?: string,
 ): Release | undefined {
   const release = releaseForPlacement(order, operationId, context, equipment);
-  return release?.atMs === null ? undefined : release;
+  return release == null || release.atMs === null ? undefined : release;
 }
 
 /** Share send-ahead work only while analysing one order at its current placements. */
@@ -144,13 +186,24 @@ export function releasesForOrder(order: PlanOrder, context: PlanContext) {
   };
 }
 
-/** Keep the predecessor for conflict reporting when working lead exceeds the horizon. */
+function leadWindows(context: PlanContext, equipment: string | undefined, fromMs: number): Windows {
+  if (
+    context.settings.leadTimeBasis === 'working' &&
+    fromMs < (context.coverageFromMs ?? -Infinity)
+  ) {
+    return equipment ? (context.leadHistory?.(equipment, fromMs) ?? []) : [];
+  }
+  return availabilityOn(context, equipment);
+}
+
+/** A gap in coverage (null) cannot support a move, even with Cascade off.
+ * A lead known to extend past the loaded horizon still supports a manual conflict. */
 export function releaseForPlacement(
   order: PlanOrder,
   operationId: string,
   context: PlanContext,
   equipment?: string,
-): Release | { readonly fromRow: string; readonly atMs: null } | undefined {
+): Release | { readonly fromRow: string; readonly atMs: null } | null | undefined {
   const pair = predecessorOf(order, operationId);
   if (pair === undefined) return undefined;
   const { operation, predecessor } = pair;
@@ -159,15 +212,18 @@ export function releaseForPlacement(
     predecessor.sendAheadQuantity,
     context,
   );
-  if (point === undefined) return undefined;
+  if (point == null) return point;
   const later = equipment ?? rowsOfOperation(order, operation)[0]?.equipment;
   const atMs = leadForward(
     operation.leadTimeS,
     point.pointMs,
-    availabilityOn(context, later),
+    leadWindows(context, later, point.pointMs),
     context,
   );
-  if (atMs === null) return { fromRow: point.row.displayNumber, atMs: null };
+  if (atMs === null) {
+    if (point.pointMs < (context.coverageFromMs ?? -Infinity)) return null;
+    return { fromRow: point.row.displayNumber, atMs: null };
+  }
   return {
     fromRow: point.row.displayNumber,
     fromJobOrderId: point.row.id,
@@ -187,16 +243,25 @@ export function runStartBound(release: Release, windows: Windows): number | null
 /**
  * The last-piece bound of a row of operation N (plan 07 rule 4): its end lies no earlier than the
  * predecessor's latest end plus the lead time plus one N cycle on the row's machine. Undefined
- * while a predecessor row is unplaced.
+ * while a predecessor row is unplaced or the calendar cannot establish the bound.
  */
 export function lastPieceMinEnd(
   order: PlanOrder,
   row: PlanJobOrder,
   context: PlanContext,
 ): number | undefined {
+  return lastPieceForPlacement(order, row, context) ?? undefined;
+}
+
+/** Undefined means no bound applies yet. Null means a placed predecessor
+ * requires a bound that the available shifts cannot establish. */
+export function lastPieceForPlacement(
+  order: PlanOrder,
+  row: PlanJobOrder,
+  context: PlanContext,
+): number | null | undefined {
   const pair = predecessorOf(order, row.operationId);
   if (pair === undefined) return undefined;
-  const windows = availabilityOn(context, row.equipment);
   const predecessorRows = rowsOfOperation(order, pair.predecessor);
   if (
     predecessorRows.length === 0 ||
@@ -205,7 +270,8 @@ export function lastPieceMinEnd(
     return undefined;
   }
   const latestEndMs = Math.max(...predecessorRows.map((each) => each.placement?.endMs ?? 0));
+  const windows = leadWindows(context, row.equipment, latestEndMs);
   const afterLead = leadForward(pair.operation.leadTimeS, latestEndMs, windows, context);
-  if (afterLead === null) return undefined;
-  return addWork(windows, afterLead, oneCycleSeconds(row.rates))?.endMs;
+  if (afterLead === null) return null;
+  return addWork(windows, afterLead, oneCycleSeconds(row.rates))?.endMs ?? null;
 }

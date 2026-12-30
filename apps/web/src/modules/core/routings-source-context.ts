@@ -4,6 +4,7 @@
 import { useApolloClient } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { localPlantSlug } from '../../ui/lib/plant-address.ts';
 import { routingsApi } from './routings-api.ts';
 import type {
   PlantRoutings,
@@ -84,10 +85,11 @@ export function useRoutings(
   }, [request, attempt]);
   const ofPlant = useMemo(
     () =>
-      snapshot === undefined || snapshot.plant.slug === plant
+      snapshot === undefined ||
+      snapshot.plant.slug === (source === api ? plant : localPlantSlug(plant))
         ? snapshot
         : { ...snapshot, routings: [] },
-    [snapshot, plant],
+    [snapshot, plant, source, api],
   );
   return {
     snapshot: ofPlant,

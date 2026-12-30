@@ -10,6 +10,7 @@ import { Plant } from './plant.type.ts';
 export class Company {
   @Field(() => ID, { description: "The company's id, the id of its node in the scope tree." })
   id!: string;
+  @Field(() => String, { description: "The company's stable first URL segment." }) slug!: string;
   @Field(() => String, { description: "The company's name." }) name!: string;
   @Field(() => [Plant], {
     description: 'The plants of the company that the signed-in user may open, sorted by name.',

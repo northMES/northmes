@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { useQuery } from '@apollo/client/react';
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
@@ -19,6 +20,7 @@ import { DataTable, type DataTableColumn } from '../../../../ui/components/data-
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { isForbidden } from '../../../../ui/lib/graphql-errors.ts';
+import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
 import { shownListPage } from '../../../../ui/lib/shown-list-page.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
@@ -349,7 +351,7 @@ export function UsersScreen() {
     { value: 'company', label: companyName },
     ...(inCompany
       ? places.plants.map(({ slug, name }) => ({
-          value: slug === plant ? 'plant' : slug,
+          value: slug === localPlantSlug(plant) ? 'plant' : slug,
           label: name,
         }))
       : [{ value: 'plant', label: plantName }]),

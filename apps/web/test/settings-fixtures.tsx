@@ -272,6 +272,7 @@ export function renderShellAt(
   options: Partial<Parameters<typeof createShellRouter>[1]> = {},
 ) {
   const router = createShellRouter(modules, {
+    companyScoped: false,
     session: fakeSession(),
     ...options,
     history: createMemoryHistory({ initialEntries: [path] }),

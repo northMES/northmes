@@ -9,7 +9,7 @@ export class Plant {
   id!: string;
   @Field(() => String, {
     description:
-      "The plant's segment of the web's URLs, unique per installation. The x-northmes-plant header names a plant by it.",
+      "The plant's URL segment, unique within its company. Use companySlug/plantSlug in x-northmes-plant.",
   })
   slug!: string;
   @Field(() => String, { description: "The plant's name." }) name!: string;

@@ -27,12 +27,12 @@ interface WayOn {
 }
 
 /**
- * The module a path under a plant lies in, by its second segment, and the first entry of its
+ * The module a path under a plant lies in, by the segment after the plant, and the first entry of its
  * sidebar group, when the module is loaded and has one. A path at the plant root is core's, which
  * is the plant's own, so it has no module page not found (ADR 0074).
  */
 function moduleAt(modules: readonly ShellModule[], plant: string, pathname: string) {
-  const found = moduleOfPath(modules, pathname);
+  const found = moduleOfPath(modules, plant, pathname);
   const module = isCore(found) ? undefined : found;
   const [first] = module === undefined ? [] : sidebarLinks(module);
   return module === undefined || first === undefined

@@ -19,6 +19,7 @@ export interface PlantRecord {
 export interface CompanyRecord {
   /** The company's scope id. */
   readonly id: string;
+  readonly slug: string;
   readonly name: string;
   /** The plants the principal may open, sorted by name. */
   readonly plants: readonly PlantRecord[];
@@ -47,6 +48,7 @@ export class CompanyService {
         .leftJoin('core.plant as p', 'p.company_id', 'c.id')
         .select([
           'c.id as companyId',
+          'c.slug as companySlug',
           'c.name as companyName',
           'p.id as plantId',
           'p.slug',
@@ -59,10 +61,14 @@ export class CompanyService {
         .orderBy('p.slug')
         .execute(),
     );
-    const companies = new Map<string, { id: string; name: string; plants: PlantRecord[] }>();
+    const companies = new Map<
+      string,
+      { id: string; slug: string; name: string; plants: PlantRecord[] }
+    >();
     for (const row of rows) {
       const company = companies.get(row.companyId) ?? {
         id: row.companyId,
+        slug: row.companySlug,
         name: row.companyName,
         plants: [],
       };
