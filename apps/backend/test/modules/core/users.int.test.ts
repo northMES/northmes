@@ -18,6 +18,7 @@ import {
   useTestDatabase,
 } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { correlationId } from '../../fixtures/graphql/correlation-id.ts';
 
 const usersQuery = `{
   coreUsers {
@@ -414,7 +415,7 @@ describe('the users of a company and their access', () => {
 
     expect(answer.data).toBeNull();
     expect(answer.errors?.map(({ extensions }) => extensions)).toEqual([
-      { code: 'FORBIDDEN', errorCode: 'core.forbidden' },
+      { code: 'FORBIDDEN', errorCode: 'core.forbidden', correlationId },
     ]);
   });
 
@@ -432,7 +433,7 @@ describe('the users of a company and their access', () => {
     expect(answer.errors?.map(({ path, extensions }) => ({ path, extensions }))).toEqual([
       {
         path: ['coreUsers', 'edges', 0, 'node', 'roleAssignments', 0, 'role'],
-        extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' },
+        extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden', correlationId },
       },
     ]);
   });
