@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantDate } from '@northmes/contracts/format';
+import { formatNumber, formatPlantDate, type Presentation } from '@northmes/contracts/format';
 import { Temporal } from 'temporal-polyfill';
 import type { CustomerOrderLine, GanttOrder, GanttSnapshot, OrderAnalysis } from './gantt-data.ts';
 import { customersOf, demandOf } from './order-facts.ts';
@@ -13,7 +13,7 @@ import {
   type OrderListSearch,
   type OrderSortId,
 } from './order-list-search.ts';
-import { compareOrders, quantityText, statusLabel } from './screens/gantt/gantt-rows.ts';
+import { compareOrders, statusLabel } from './screens/gantt/gantt-rows.ts';
 
 /** One row of the production orders list: the order with its analysis and its customers. */
 export interface OrderListRow {
@@ -328,7 +328,7 @@ export function groupedOrderRows(
 }
 
 /** "2 orders, 900 pcs": a group's count beside its name. */
-export function groupCountText(group: OrderGroup): string {
+export function groupCountText(group: OrderGroup, formats: Presentation): string {
   const orders = group.rows.length === 1 ? '1 order' : `${group.rows.length} orders`;
-  return `${orders}, ${quantityText(group.quantity)}`;
+  return `${orders}, ${formatNumber(group.quantity, formats)} pcs`;
 }

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import {
   formatDuration,
+  formatNumber,
   formatPlantDateTime,
   type PlantPresentation,
 } from '@northmes/contracts/format';
@@ -60,7 +61,7 @@ import {
   withLateOnly,
 } from '../../order-list-search.ts';
 import { usePlanningSnapshot } from '../../use-planning-snapshot.ts';
-import { quantityText, statusLabel } from '../gantt/gantt-rows.ts';
+import { statusLabel } from '../gantt/gantt-rows.ts';
 
 /** The id of the search input, where Clear filters moves focus. */
 const searchFieldId = 'production-orders-search';
@@ -157,7 +158,9 @@ function columnsOf(view: CellView): readonly DataTableColumn<OrderListRow>[] {
       id: 'quantity',
       header: 'Quantity',
       numeric: true,
-      cell: (row) => <span className="font-mono">{quantityText(row.order.quantity)}</span>,
+      cell: (row) => (
+        <span className="font-mono">{formatNumber(row.order.quantity, view.formats)} pcs</span>
+      ),
     },
     {
       id: 'deadline',
@@ -371,7 +374,7 @@ export function ProductionOrdersScreen() {
   const tableGroups: DataTableGroup<OrderListRow>[] | undefined = groups?.map((group) => ({
     id: group.id,
     label: group.label,
-    count: groupCountText(group),
+    count: groupCountText(group, presentation),
     rows: group.rows,
     expanded: !collapsed.has(group.id),
     onExpandedChange: (expanded) =>
