@@ -187,9 +187,11 @@ describe('E07-S09 board changes', () => {
         const unpublished = await revise(plantId, randomUUID());
         for (const cursor of [foreign, unpublished]) {
           expect(await client.send(changes, { after: cursor })).toMatchObject({
-            errors: [{
-              extensions: { code: 'BAD_USER_INPUT', errorCode: 'planning.board.unknown_cursor' },
-            }],
+            errors: [
+              {
+                extensions: { code: 'BAD_USER_INPUT', errorCode: 'planning.board.unknown_cursor' },
+              },
+            ],
           });
         }
         expect(await client.send(changes, { after })).toMatchObject({

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient } from '@apollo/client/react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { hasErrorCode } from '../../ui/lib/graphql-errors.ts';
 import { PlanningBoardChanges } from './board-changes.graphql.ts';
 import { type boardRefresh, watchBoard } from './board-refresh.ts';
 
@@ -11,6 +12,17 @@ const BoardChangeContext = createContext<ReturnType<typeof boardRefresh>['publis
 export const BoardChangeProvider = BoardChangeContext.Provider;
 
 export async function readChanges(client: ReturnType<typeof useApolloClient>, after?: string) {
+  try {
+    return await readPage(client, after);
+  } catch (error) {
+    if (!after || !hasErrorCode(error, 'planning.board.unknown_cursor')) throw error;
+    // The replacement cursor skips an unknown interval. Invalidate all loaded rows.
+    const { cursor } = await readPage(client);
+    return { cursor, changedJobOrderIds: null };
+  }
+}
+
+async function readPage(client: ReturnType<typeof useApolloClient>, after?: string) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {

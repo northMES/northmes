@@ -49,11 +49,18 @@ import { readChanges } from '../../../src/modules/planning/use-board-refresh.ts'
 
 it('#97 reloads once after a rejected cursor and polls from the replacement', async () => {
   vi.useFakeTimers();
-  const query = vi.fn()
-    .mockRejectedValueOnce(new CombinedGraphQLErrors({
-      errors: [{ message: 'Unknown cursor', extensions: { errorCode: 'planning.board.unknown_cursor' } }],
-    }))
-    .mockResolvedValue({ data: { planningBoardChanges: { cursor: 'current', changedJobOrderIds: [] } } });
+  const query = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new CombinedGraphQLErrors({
+        errors: [
+          { message: 'Unknown cursor', extensions: { errorCode: 'planning.board.unknown_cursor' } },
+        ],
+      }),
+    )
+    .mockResolvedValue({
+      data: { planningBoardChanges: { cursor: 'current', changedJobOrderIds: [] } },
+    });
   const refresh = vi.fn();
   const stop = watchBoard(
     (after) => readChanges({ query } as unknown as Parameters<typeof readChanges>[0], after),
@@ -62,7 +69,11 @@ it('#97 reloads once after a rejected cursor and polls from the replacement', as
   );
   await vi.advanceTimersByTimeAsync(1300);
   stop();
-  expect(query.mock.calls.map(([request]) => request.variables.after)).toEqual(['expired', null, 'current']);
+  expect(query.mock.calls.map(([request]) => request.variables.after)).toEqual([
+    'expired',
+    null,
+    'current',
+  ]);
   expect(refresh.mock.calls).toEqual([[null, 'current']]);
 });
 
