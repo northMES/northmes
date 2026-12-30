@@ -671,6 +671,7 @@ export function GanttRowHeader({
         <span aria-hidden className="size-6 shrink-0" />
       )}
       <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={subtext}>
+        {original.kind === 'order' && original.order.parentOrder && <span aria-hidden>↳</span>}
         <span
           className={cn(
             'truncate text-data font-medium',
@@ -679,6 +680,14 @@ export function GanttRowHeader({
         >
           {title}
         </span>
+        {original.kind === 'order' && original.order.parentOrder && (
+          <span
+            className="truncate text-xs"
+            title={`child of ${original.order.parentOrder.number}`}
+          >
+            child of {original.order.parentOrder.number}
+          </span>
+        )}
         {original.kind === 'order' && (
           <span aria-hidden className="truncate text-xs text-muted-foreground">
             {original.order.article}

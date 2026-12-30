@@ -125,7 +125,10 @@ describe('planningReleaseProductionOrder', () => {
       headers: { authorization: writer.authorization, 'x-northmes-plant': slug },
     });
     expect(await withoutRead.send(link, { input })).toMatchObject(refusal('core.forbidden'));
-    for (const invalid of [{ id, expectedVersion: 1 }, { ...input, clear: true }]) {
+    for (const invalid of [
+      { id, expectedVersion: 1 },
+      { ...input, clear: true },
+    ]) {
       expect(await client.send(link, { input: invalid })).toMatchObject({
         errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
       });

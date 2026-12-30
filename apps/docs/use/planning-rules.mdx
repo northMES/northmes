@@ -11,6 +11,14 @@ Open **Settings** at the plant and choose **Planning rules**. You need `planning
 
 If another administrator saved first, the form keeps your entries. Copy any edits you want to keep before choosing **Reload planning rule set**. Reload replaces the form with the saved rules. Review them and make your change again.
 
+## Link a child order
+
+Open **Release orders** and choose the number of the order that supplies another order. Under **Order links**, select the **Parent order** and choose **Link parent**. You need permission to read and update production orders at the plant.
+
+An order can have one parent and several children. Follow an order number to move up or down the chain. You can choose **Change parent** or **Unlink parent** on the child. Its own children stay linked to it. You cannot choose an order at another plant, the child itself or one of its descendants.
+
+The plant Gantt marks the child with its parent's number. When both orders are loaded, the child appears below the parent. Changing a link leaves deadlines and scheduled jobs in place.
+
 ## Schedule a released order
 
 The plant board loads jobs around the dates you see. **Not placed** and your private draft stay available as you scroll. To jump to a job in another week, enter its order number in **Filter orders**. Wait for the board to finish loading before moving a job.

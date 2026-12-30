@@ -61,6 +61,27 @@ function nearTheEnd(gantt: HTMLElement) {
 }
 
 describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
+  it('DR7 shows each linked order once below its loaded parent with the parent number', async () => {
+    const snapshot = ordersSnapshot(3);
+    const [leaf, middle, root] = snapshot.productionOrders;
+    if (!root || !middle || !leaf) throw new Error('Expected three orders');
+    const productionOrders = [
+      { ...leaf, parentOrder: { id: middle.id, number: middle.number } },
+      { ...middle, parentOrder: { id: root.id, number: root.number } },
+      root,
+    ];
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02' },
+      snapshotSource(async () => ({ ...snapshot, productionOrders })),
+    );
+    const gantt = await findGantt();
+    await screen.findByText(`child of ${middle.number}`);
+    expect(
+      Array.from(mounted(gantt), (row) => row.dataset.rowId).filter((id) =>
+        productionOrders.some((o) => o.id === id),
+      ),
+    ).toEqual([root.id, middle.id, leaf.id]);
+  });
   it('#897 keeps the focused row mounted and moves focus to the last loaded row on End', async () => {
     const { source } = countingRows(500);
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);

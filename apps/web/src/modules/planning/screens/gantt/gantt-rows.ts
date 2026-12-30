@@ -195,7 +195,25 @@ export function buildGanttRows(snapshot: GanttSnapshot): Level1Row[] {
   for (const order of snapshot.productionOrders) {
     if (!inRun.has(order.id)) rows.push(orderRowOf(snapshot, order, undefined));
   }
-  return rows.sort(compareLevel1);
+  rows.sort(compareLevel1);
+  if (!rows.some((row) => row.kind === 'order' && row.order.parentOrder)) return rows;
+  // Keep the child visible when its parent is outside the loaded pages or filter.
+  const families = Map.groupBy(rows, (row) => {
+    const parent = row.kind === 'order' ? row.order.parentOrder : undefined;
+    return parent && byId.has(parent.id) && !inRun.has(parent.id) ? parent.id : null;
+  });
+  const result: Level1Row[] = [];
+  const visited = new Set<string>();
+  function append(row: Level1Row) {
+    if (visited.has(row.id)) return;
+    visited.add(row.id);
+    result.push(row);
+    for (const child of families.get(row.id) ?? []) append(child);
+  }
+  for (const root of families.get(null) ?? []) append(root);
+  // Pages loaded across two revisions can temporarily disagree on the root.
+  for (const row of rows) append(row);
+  return result;
 }
 
 /** Every job order of a snapshot without a placement, for the Not placed row. */
