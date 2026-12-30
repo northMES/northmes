@@ -162,6 +162,49 @@ describe('article groups', () => {
     });
   });
 
+  it('E06-S06 a group creator needs read at the request plant only on retry', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const { company, plants, slugs } = await givenCompany(db.ownerUrl);
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: company, permissions: ['core.articleGroup:create'] },
+      { scopeId: plants[0] ?? '', permissions: ['core.articleGroup:read'] },
+    ]);
+    const url = await testApp.app.getUrl();
+    const settings = gqlClient(url, { headers: { authorization } });
+    const plant = gqlClient(url, {
+      headers: { authorization, 'x-northmes-plant': slugs[0] ?? '' },
+    });
+    const input = { companyId: company, id: randomUUIDv7(), code: 'FL', name: 'Flanges' };
+    const created: Answer = await settings.send(createGroup, { input });
+    expect(created.data?.coreCreateArticleGroup).toMatchObject({ id: input.id, version: 1 });
+    const denied: Answer = await settings.send(createGroup, { input });
+    expect(refusal(denied)).toEqual(forbidden);
+    expect(denied.data?.coreCreateArticleGroup).toBeUndefined();
+    const allowed: Answer = await plant.send(createGroup, { input });
+    expect(allowed.data?.coreCreateArticleGroup).toMatchObject({ id: input.id, version: 1 });
+  });
+
+  it('E06-S06 a group id from another company is not found even with read and create in both companies', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const first = await givenCompany(db.ownerUrl);
+    const second = await givenCompany(db.ownerUrl);
+    const permissions = ['core.articleGroup:create', 'core.articleGroup:read'];
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: first.company, permissions },
+      { scopeId: second.company, permissions },
+    ]);
+    const client = gqlClient(await testApp.app.getUrl(), { headers: { authorization } });
+    const input = { companyId: first.company, id: randomUUIDv7(), code: 'FL', name: 'Flanges' };
+    const created: Answer = await client.send(createGroup, { input });
+    expect(created.data?.coreCreateArticleGroup).toMatchObject({ id: input.id, name: 'Flanges' });
+
+    const collision: Answer = await client.send(createGroup, {
+      input: { ...input, companyId: second.company, code: 'HO', name: 'Hoses' },
+    });
+    expect(collision.data?.coreCreateArticleGroup).toBeUndefined();
+    expect(refusal(collision).code).toBe('NOT_FOUND');
+  });
+
   it('E06-S06 a Plant admin may not create an article group, which belongs to the company', async () => {
     const { plantAdmin } = await givenPlace();
 

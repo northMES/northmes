@@ -126,6 +126,8 @@ export interface GanttOperation {
   readonly leadTimeS: number;
   readonly sendAheadQuantity: number;
   readonly isLocked: boolean;
+  /** The plant query skipped assignments, so an empty list says nothing about eligibility. */
+  readonly assignmentsUnavailable?: boolean;
   readonly allowedEquipment: readonly string[];
 }
 

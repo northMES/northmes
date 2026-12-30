@@ -15,7 +15,7 @@ import {
   type Windows,
 } from '@northmes/planning-domain';
 import { moveRangeOf, orderOfRow, planContextOf } from '../../gantt-analysis.ts';
-import type { GanttSnapshot } from '../../gantt-data.ts';
+import type { GanttOperation, GanttSnapshot } from '../../gantt-data.ts';
 import { orderWithTool } from '../../gantt-draft.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 
@@ -104,6 +104,14 @@ export function notAllowedOf(
     .map((machine) => machine.code)
     .filter((code) => !allowed.has(code) && code !== row?.equipment);
   return { operation: operation.name, machines: new Set(machines) };
+}
+
+export function noMachineReason(
+  operation: GanttOperation,
+  unavailable = 'Machine assignments are unavailable.',
+): string | undefined {
+  if (operation.assignmentsUnavailable) return unavailable;
+  return operation.allowedEquipment.length ? undefined : 'No allowed machine at this plant.';
 }
 
 /** "Cannot move 1002.10: locked." */

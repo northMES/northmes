@@ -12,7 +12,7 @@ import {
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { PlantDraftContext } from '../../planning-draft.tsx';
 import { reservationText } from '../../reservation-text.ts';
-import { moveRefusalOf, refusalMessage } from '../gantt/gantt-move.ts';
+import { moveRefusalOf, noMachineReason, refusalMessage } from '../gantt/gantt-move.ts';
 
 /**
  * The block menu (plan 07, Moving without dragging; design D3, IN7): Move, which opens the Move
@@ -47,9 +47,8 @@ export function BlockMenu({
           each.jobOrders.some((row) => row.id === menu.jobOrderId),
         );
   const row = order?.jobOrders.find((each) => each.id === menu?.jobOrderId);
-  const noMachine =
-    order?.operations.find((operation) => operation.id === row?.operationId)?.allowedEquipment
-      .length === 0;
+  const operation = order?.operations.find((each) => each.id === row?.operationId);
+  const noMachine = operation && noMachineReason(operation);
   const refused = menu === undefined ? undefined : moveRefusalOf(snapshot, menu.jobOrderId);
   const reasonId = useId();
   // Move hands focus to the Move dialog: the menu then returns none to the block when its exit
@@ -74,7 +73,7 @@ export function BlockMenu({
         {/* A Move that cannot run keeps its place, named Move and described by its reason (D3). */}
         {canMove && (
           <DropdownMenuItem
-            disabled={refused !== undefined || noMachine}
+            disabled={refused !== undefined || noMachine !== undefined}
             aria-describedby={refused === undefined && !noMachine ? undefined : reasonId}
             onClick={() => {
               if (menu === undefined || refused !== undefined || noMachine) return;
@@ -87,9 +86,7 @@ export function BlockMenu({
         )}
         {canMove && (noMachine || refused !== undefined) && row !== undefined && (
           <p id={reasonId} className="px-2 pb-1 text-xs text-muted-foreground">
-            {refused
-              ? refusalMessage(row.displayNumber, refused)
-              : 'No allowed machine at this plant.'}
+            {refused ? refusalMessage(row.displayNumber, refused) : noMachine}
           </p>
         )}
         {live?.requestTransfer && row?.holderId && row.reservationId && order && menu && (

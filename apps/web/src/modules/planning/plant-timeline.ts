@@ -242,6 +242,7 @@ export function releasedJob(
     sendAheadQuantity: Number(operation.sendAheadQuantity),
     isLocked: operation.isLocked,
     version: operation.version,
+    assignmentsUnavailable: job.assignments === undefined,
     allowedEquipment: [...machineTimes.keys()],
   };
   const row = timelineRow(
@@ -739,7 +740,7 @@ export function plantTimeline(
             jobs.push({
               ...job,
               ...(tools && { tools: tools.get(job.sourceOperationId) ?? [] }),
-              assignments: assignments.get(job.sourceOperationId) ?? [],
+              ...(rates && { assignments: assignments.get(job.sourceOperationId) ?? [] }),
             });
             byOrder.set(job.productionOrderId, jobs);
           }
