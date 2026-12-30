@@ -5,8 +5,7 @@
  * The specifiers the web build shares with plugin screens through its import map (ADR 0075). A
  * plugin's web build leaves them as imports, so the page holds one React, one router and one
  * Apollo client. Only these exact specifiers are shared: a subpath such as react-dom/client is not,
- * and a plugin that imports it fails to build. @northmes/ui joins the list once that MIT package
- * exists.
+ * and a plugin that imports it fails to build.
  */
 export const HOST_PROVIDED_WEB = [
   'react',
@@ -16,6 +15,7 @@ export const HOST_PROVIDED_WEB = [
   '@apollo/client',
   '@apollo/client/react',
   '@northmes/web-sdk',
+  '@northmes/ui',
 ] as const;
 
 /** One of the shared web specifiers. */

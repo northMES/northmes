@@ -6,7 +6,7 @@
 // namespace that apps/web/src/plugins/host-shared.ts registers under Symbol.for('northmes.shared')
 // and re-exports every name of it. An ES module exports names statically, so this script lists
 // each package's names: the npm packages by importing them under node from apps/web, and
-// @northmes/web-sdk by reading the value exports of its index.ts.
+// the workspace packages by reading the value exports of their index.ts files.
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -32,6 +32,7 @@ export const sharedFiles = Object.freeze({
   '@apollo/client': 'apollo-client.js',
   '@apollo/client/react': 'apollo-client-react.js',
   '@northmes/web-sdk': 'northmes-web-sdk.js',
+  '@northmes/ui': 'northmes-ui.js',
 });
 
 /** The export names of an npm package as node imports it from apps/web, without default. */
@@ -49,16 +50,21 @@ function npmExports(specifier) {
   return JSON.parse(result.stdout);
 }
 
-/** The value exports of @northmes/web-sdk, read from its index.ts: no type-only names. */
-function webSdkExports() {
-  const file = join(repositoryRoot, 'packages/web-sdk/src/index.ts');
+/** Read named exports from source so generation needs no prior web package build. */
+function workspaceExports(specifier) {
+  const file = join(
+    repositoryRoot,
+    'packages',
+    specifier.slice('@northmes/'.length),
+    'src/index.ts',
+  );
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
   const names = [];
   for (const statement of source.statements) {
     if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue;
     const clause = statement.exportClause;
     if (!clause || !ts.isNamedExports(clause)) {
-      throw new Error('packages/web-sdk/src/index.ts may only use named re-exports');
+      throw new Error(`${file} may only use named re-exports`);
     }
     for (const element of clause.elements) {
       if (!element.isTypeOnly) names.push(element.name.text);
@@ -88,7 +94,7 @@ export function sharedShims() {
     path: `apps/web/public/shared/${file}`,
     content: shimText(
       specifier,
-      specifier === '@northmes/web-sdk' ? webSdkExports() : npmExports(specifier),
+      specifier.startsWith('@northmes/') ? workspaceExports(specifier) : npmExports(specifier),
     ),
   }));
 }
