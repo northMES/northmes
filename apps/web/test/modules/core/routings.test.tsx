@@ -88,6 +88,31 @@ describe('#68 persisted plant routings', () => {
     archived: false,
     piecesPerCycle: '123456789012.123456',
   };
+  const manager = viewerQuery(
+    ['core.tool:read', 'core.article:read', 'core.routing:read'],
+    ['core.routing:manage'],
+  );
+  const noMachines = { request: equipment, result: { data: { coreRoutingEquipment: { edges: [], pageInfo } } } };
+  const assigned = {
+    request: tools.request,
+    result: { data: { coreOperationTools: { edges: [{ node: die }], pageInfo } } },
+  };
+  it('E06-S06 announces the same invalid override on each submission and keeps the error visible', async () => {
+    renderCoreAt(board, [register, operations, noMachines, assigned, manager], { routingsSource: null });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit T8' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const count = dialog.getByLabelText('Pieces per cycle');
+    await userEvent.clear(count);
+    await userEvent.type(count, '0');
+    const save = dialog.getByRole('button', { name: 'Save assignment' });
+    await userEvent.click(save);
+    const error = dialog.getByText(/Enter a positive count/);
+    await waitFor(() => expect(spoken()).toBe(error.textContent));
+    await userEvent.click(save);
+    await waitFor(() => expect(spoken()).toBe(''));
+    await waitFor(() => expect(spoken()).toBe(error.textContent));
+    expect(dialog.queryByRole('alert')).toBeNull();
+  });
   it('E06-S06 lists both assignment pages and offers only unassigned tools across picker pages', async () => {
     const first = { ...die, id: 'first', toolId: 'earlier', code: 'T1' };
     const assignments = (node: typeof die, after?: string) => ({
@@ -151,6 +176,8 @@ describe('#68 persisted plant routings', () => {
         .getAllByRole('option', { name: /Die/ })
         .map((row) => row.textContent),
     ).toEqual(['T2, Die', 'T9, Die']);
+    await waitFor(() => expect(spoken()).toBe('Loading tools…'));
+    await waitFor(() => expect(spoken()).toBe('Tools loaded.'));
   });
   it.each(['987 654 321 098,654321', '987654321098.654321'])(
     'E06-S06 edits an exact six-place tool override using %s',
@@ -196,6 +223,7 @@ describe('#68 persisted plant routings', () => {
       await userEvent.type(count, entry);
       await userEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
       await screen.findByText('987 654 321 098,654321 pieces per cycle');
+      await waitFor(() => expect(spoken()).toBe('Tool assignment saved.'));
     },
   );
   it.each([true, false])(
@@ -242,6 +270,16 @@ describe('#68 persisted plant routings', () => {
       }
     },
   );
+  it('E06-S06 retries a failed viewer lookup without losing the routing', async () => {
+    renderCoreAt(board, [register, operations, noMachines, assigned,
+      { request: manager.request, error: new Error('offline') }, manager,
+    ], { routingsSource: null });
+    await screen.findByText('Could not load permissions.');
+    expect(screen.getByText('Operation 10 Saw')).toBeTruthy();
+    expect(screen.queryByText(/You need permission to read tools/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('button', { name: 'Edit T8' });
+  });
   it.each([true, false])('#68 checks plant assignment permission, granted: %s', async (granted) => {
     renderCoreAt(
       board,
@@ -259,6 +297,7 @@ describe('#68 persisted plant routings', () => {
       { routingsSource: null },
     );
     await screen.findByText('No active machines assigned at this plant.');
+    await screen.findByText('You need permission to read tools at this plant.');
     const action = { name: 'Assign machine to operation 10' };
     if (granted) await screen.findByRole('button', action);
     else expect(screen.queryByRole('button', action)).toBeNull();
