@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { resolveSettings } from '@northmes/contracts';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 type SettingsRow = { scope_id: string; overrides: unknown };
 
@@ -15,7 +15,8 @@ export async function readSettings<
   { companyId, plantId }: { companyId: string; plantId?: string | undefined },
   load: (scopeIds: string[]) => Promise<readonly SettingsRow[]>,
 ) {
-  const fields = schema.partial();
+  // Only the effective settings have all the fields needed for object refinements.
+  const fields = z.strictObject(schema.shape).partial();
   const parsedDefaults = fields.parse(defaults) as Defaults;
   const rows = await load(plantId === undefined ? [companyId] : [companyId, plantId]);
   // A rollback can encounter fields added by a newer release.
@@ -25,5 +26,7 @@ export async function readSettings<
     return row ? (overrides.parse(row.overrides) as Partial<z.output<Schema>>) : {};
   }
   const plant = plantId === undefined ? {} : at(plantId);
-  return resolveSettings(schema, parsedDefaults, at(companyId), plant);
+  const resolved = resolveSettings(schema, parsedDefaults, at(companyId), plant);
+  schema.parse(resolved.values);
+  return resolved;
 }

@@ -13,9 +13,41 @@ describe('E06-S08 SDK settings reader', () => {
   });
   const defaults = { hour: 9 };
   const scope = { companyId: 'company', plantId: 'plant' };
+  const reminders = schema.refine(({ enabled, limit }) => !enabled || limit > 0, {
+    message: 'Enabled reminders need a positive limit.',
+  });
+
+  it('checks required fields together after inheriting sparse settings across scopes', async () => {
+    const result = await readSettings(reminders, defaults, scope, async () => [
+      { scope_id: 'company', overrides: { limit: 3, future: true } },
+      { scope_id: 'plant', overrides: { enabled: true } },
+    ]);
+    expect(result).toStrictEqual({
+      values: { limit: 3, enabled: true, hour: 9 },
+      sources: { limit: 'company', enabled: 'plant', hour: 'default' },
+    });
+  });
+
+  it('rejects a plant choice incompatible with the inherited company limit', async () => {
+    await expect(
+      readSettings(reminders, defaults, scope, async () => [
+        { scope_id: 'company', overrides: { limit: 0 } },
+        { scope_id: 'plant', overrides: { enabled: true } },
+      ]),
+    ).rejects.toThrow('Enabled reminders need a positive limit.');
+  });
+
+  it('rejects a required limit missing from every scope', async () => {
+    await expect(
+      readSettings(schema, defaults, scope, async () => [
+        { scope_id: 'plant', overrides: { enabled: false } },
+      ]),
+    ).rejects.toMatchObject({ issues: [{ path: ['limit'] }] });
+  });
 
   it('requests only the company in company mode and falls back when its row is missing', async () => {
-    const result = await readSettings(schema, defaults, { companyId: 'company' }, async (ids) => {
+    const optional = schema.partial({ enabled: true, limit: true });
+    const result = await readSettings(optional, defaults, { companyId: 'company' }, async (ids) => {
       expect(ids).toEqual(['company']);
       return [{ scope_id: 'plant', overrides: { hour: 12 } }];
     });
@@ -40,16 +72,16 @@ describe('E06-S08 SDK settings reader', () => {
   });
 
   it('rejects a default outside the declared range', async () => {
-    await expect(readSettings(schema, { limit: -1 }, scope, async () => [])).rejects.toThrow(
-      z.ZodError,
-    );
+    await expect(
+      readSettings(schema, { limit: -1, enabled: true, hour: 9 }, scope, async () => []),
+    ).rejects.toThrow(z.ZodError);
   });
 
   it('rejects an invalid company value even when the plant overrides it', async () => {
     await expect(
       readSettings(schema, defaults, scope, async () => [
         { scope_id: 'company', overrides: { limit: -1 } },
-        { scope_id: 'plant', overrides: { limit: 3 } },
+        { scope_id: 'plant', overrides: { limit: 3, enabled: true } },
       ]),
     ).rejects.toThrow(z.ZodError);
   });
