@@ -142,9 +142,7 @@ describe('the web operations under the request limits (B4)', () => {
         toolLimit: 1,
       });
     expect(
-      frame +
-        charge('rows', { first: 100, showArticle: true }) +
-        oversized +
+      2 * (frame + charge('rows', { first: 100, showArticle: true }) + oversized) +
         60 * charge('board-changes', {}),
     ).toBeLessThan(graphqlLimits.rateBudget);
     // Five opening chunks twice and four additional chunks while scrolling.
