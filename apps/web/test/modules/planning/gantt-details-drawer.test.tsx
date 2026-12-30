@@ -8,6 +8,7 @@ import { createG1BoardFieldsStore } from '../../../src/modules/planning/board-fi
 import type { GanttSnapshot } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { phase1Reason } from '../../../src/modules/planning/mock-reasons.ts';
+import { draftBlocksLockChange } from '../../../src/modules/planning/screens/gantt/gantt-details.ts';
 import {
   chooseDetailsAction,
   detailsOpen,
@@ -20,6 +21,20 @@ import {
 } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
+
+it('#1158 allows unlocking an operation to recover a stale draft but prevents locking a pending move', () => {
+  const order = g1Snapshot().productionOrders[0];
+  const job = order?.jobOrders[0];
+  const operation = order?.operations.find((op) => op.id === job?.operationId);
+  if (!order || !job || !operation) throw new Error('Missing released job');
+  const draft = new Set([job.id]);
+  expect(
+    draftBlocksLockChange({ order, operation: { ...operation, isLocked: false } }, draft),
+  ).toBe(true);
+  expect(draftBlocksLockChange({ order, operation: { ...operation, isLocked: true } }, draft)).toBe(
+    false,
+  );
+});
 
 /** Opens the Details of a job order's block and returns the drawer. */
 async function openDetails(gantt: HTMLElement, blockId: string): Promise<HTMLElement> {

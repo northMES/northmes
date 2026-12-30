@@ -163,14 +163,14 @@ describe('E07-S09 timeline job details', () => {
     const { client } = await fixture();
     const { result, statements } = await statementsDuring(app.app, () =>
       client.send(`{planningGanttRows(first:4){edges{node{jobs(first:4){
-        operation{quantity} eligibleEquipmentIds plannedRunS frozenRates{cycleSeconds}
+        operation{quantity version isLocked} eligibleEquipmentIds plannedRunS frozenRates{cycleSeconds}
       }}}}}`),
     );
     const placed = {
       node: {
         jobs: [
           {
-            operation: { quantity: '3.000000' },
+            operation: { quantity: '3.000000', version: 1, isLocked: false },
             eligibleEquipmentIds: [],
             plannedRunS: 240,
             frozenRates: { cycleSeconds: 60 },

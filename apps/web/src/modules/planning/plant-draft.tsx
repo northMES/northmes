@@ -22,6 +22,10 @@ import { PlantDraftContext, type ReservationTarget } from './planning-draft.tsx'
 import { ReapplyJob } from './reapply-job.graphql.ts';
 import { PlanningReplaceDraft } from './replace-draft.graphql.ts';
 import { createServerDraft, type ServerDraft } from './server-draft.ts';
+import {
+  PlanningSetOperationLocked,
+  type PlanningSetOperationLockedMutationVariables,
+} from './set-operation-locked.graphql.ts';
 import { useBoardRefresh } from './use-board-refresh.ts';
 
 const sessions = new WeakMap<ApolloClient, Map<string, ServerDraft>>();
@@ -227,6 +231,23 @@ export function PlantDraft({
     isPartial,
   );
   const connected = live && !refreshingFrame;
+  async function setOperationLocked(input: PlanningSetOperationLockedMutationVariables['input']) {
+    try {
+      const { data } = await client.mutate({
+        mutation: PlanningSetOperationLocked,
+        variables: { input },
+        fetchPolicy: 'no-cache',
+      });
+      if (data?.planningSetOperationLocked.isLocked !== input.locked)
+        throw new Error('Missing lock result.');
+    } catch {
+      throw new Error(
+        'Could not confirm the lock change. Close this dialog and check the operation and its reservation before trying again.',
+      );
+    } finally {
+      refresh();
+    }
+  }
   return (
     <PlantDraftContext.Provider
       value={{
@@ -234,6 +255,7 @@ export function PlantDraft({
         connected,
         refresh,
         canSave: permissions.includes('planning.jobOrder:schedule'),
+        ...(lock && connected && { setOperationLocked }),
         ...(canTransfer && connected && { requestTransfer: setTarget }),
       }}
     >
