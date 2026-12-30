@@ -14,6 +14,7 @@ import { PlanningReleaseProductionOrder } from '../../../src/modules/planning/sc
 import { PlanningSetProductionOrderDeadline } from '../../../src/modules/planning/screens/release-orders/set-deadline.graphql.ts';
 import { StockArticles } from '../../../src/modules/planning/screens/release-orders/stock-articles.graphql.ts';
 import { shellModules } from '../../../src/modules.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
@@ -426,7 +427,16 @@ describe('ReleaseOrdersScreen', () => {
     for (const invalid of ['0', '1.5', '10000', '1e2']) {
       await user.type(priority, invalid);
       await user.click(screen.getByRole('button', { name: 'Create order' }));
-      screen.getByText('Enter a whole number from 1 to 9999 for priority, or leave it empty.');
+      const message = 'Enter a whole number from 1 to 9999 for priority, or leave it empty.';
+      const inline = screen.getByText(message, { selector: 'form p' });
+      expect(inline.closest('[role="alert"], [aria-live]')).toBeNull();
+      if (invalid === '0') {
+        const spoken = () => document.getElementById(politeRegionId)?.textContent;
+        await waitFor(() => expect(spoken()).toBe(message));
+        await user.click(screen.getByRole('button', { name: 'Create order' }));
+        await waitFor(() => expect(spoken()).toBe(''));
+        await waitFor(() => expect(spoken()).toBe(message));
+      }
       await user.clear(priority);
     }
     await user.click(screen.getByRole('button', { name: 'Create order' }));
