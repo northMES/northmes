@@ -50,7 +50,7 @@ import { useGanttSource } from '../../gantt-source-context.ts';
 import { useMoveOf, useNotAllowed } from '../../move-store.ts';
 import { plantTime } from '../../order-facts.ts';
 import { usePlanningDraft } from '../../planning-draft.tsx';
-import { PlanningForbidden } from '../../planning-preview.ts';
+import { isPlanningRefusal, PlanningForbidden } from '../../planning-preview.ts';
 import { closedWindows, visibleShading } from '../../timeline/availability-shading.ts';
 import {
   plantDateOf,
@@ -175,10 +175,8 @@ export function BoardScreen() {
       }),
     [navigate],
   );
-  // The row list, every page of it, since the board needs every order for its blocks, and the
-  // job orders by time chunk (ADR 0089, Loading by time chunk). The preview is the mock source's
-  // page state; a change of it drops the rows shown and loads everything again, so the state it
-  // asks for shows at once.
+  // The plant frame aligns chunks before we know which orders to read. Example
+  // sources still supply their orders with the frame.
   const loadOptions = useMemo(
     () => ({
       withJobsOnly: true,
@@ -187,14 +185,15 @@ export function BoardScreen() {
     [search.preview],
   );
   const loadRows = useCallback(
-    (page: GanttPageRequest) => source.loadRows({}, page, { ...loadOptions, fullPages: true }),
+    (page: GanttPageRequest) =>
+      source.loadBoardFrame?.() ?? source.loadRows({}, page, { ...loadOptions, fullPages: true }),
     [source, loadOptions],
   );
   const loadChunk = useCallback(
     (from: string, to: string) => source.loadChunk(from, to, {}, loadOptions),
     [source, loadOptions],
   );
-  const rowList = useGanttRows({
+  const initial = useGanttRows({
     load: loadRows,
     all: true,
     batchRemaining: true,
@@ -215,8 +214,7 @@ export function BoardScreen() {
     resetKey: search.preview ?? '',
     enabled: query !== '',
   });
-  const frame = rowList.frame;
-  const loadError = rowList.status === 'failed' ? rowList.error : undefined;
+  const frame = initial.frame;
   // The planner's draft, which the Gantt and the job order table share (plan 07, Drafts).
   const [draftOpen, setDraftOpen] = useState(false);
   /** The element that opened the My draft drawer, which takes focus back when it closes. */
@@ -233,11 +231,6 @@ export function BoardScreen() {
   const [moveDialogOpen, setMoveDialogOpen] = useState(false);
   /** Settles the promise of Try again once the load it started has settled. */
   const retryDone = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => {
-    if (rowList.status === 'loading') return;
-    retryDone.current?.();
-    retryDone.current = undefined;
-  }, [rowList.status]);
   // Details of a job order in the Gantt's drawer (Krister, 2026-10-21): a double click or Enter
   // opens it and selects the order (#886), and a link that names an order opens its first job
   // order in the range.
@@ -297,17 +290,13 @@ export function BoardScreen() {
   // The visible start, which the URL holds once scrolling stops and links to the other pages carry.
   const from = search.from ?? plantDateOf(frame?.nowMs ?? Date.now(), timeZone);
 
-  // The view keeps the chunks that hold the selected order's job orders and the one in Details.
   // The view keeps the chunks of the selected order's job orders, of the one in Details and of the
   // focused block (ADR 0089).
   const keep = useMemo(() => {
     const ids = new Set<string>(detailFor === undefined ? [] : [detailFor]);
     if (focused !== undefined) ids.add(focused);
-    for (const order of rowList.orders) {
-      if (order.id === search.order) for (const row of order.jobOrders) ids.add(row.id);
-    }
     return ids;
-  }, [detailFor, focused, rowList.orders, search.order]);
+  }, [detailFor, focused]);
   const chunks = useTimeChunks({
     load: loadChunk,
     zoom,
@@ -316,16 +305,58 @@ export function BoardScreen() {
     buffer: frame === undefined ? undefined : range,
     view: buffer.settled,
     keep,
+    keepOrder: search.order,
     paused: buffer.zooming,
   });
   // The chunks of the buffer without their job orders, which the bands and the status line show.
   const unloaded = unloadedChunks(chunks.chunks, range);
+  // Restored changes can bring an order here from outside the loaded dates.
+  // Subscribe before building the snapshot that maps those changes to machines.
+  const [savedDraft] = usePlanningDraft();
+  const selection = useMemo(() => {
+    const ids = new Set<string>();
+    for (const job of chunks.jobOrders) {
+      const span = job.placement;
+      if (
+        job.orderId === search.order ||
+        keep.has(job.id) ||
+        (span && range && span.setupStartMs < range.toMs && span.endMs > range.fromMs)
+      )
+        ids.add(job.orderId);
+    }
+    for (const change of savedDraft.changes) ids.add(change.orderId);
+    return [...ids].sort().join(',');
+  }, [chunks.jobOrders, savedDraft.changes, keep, range, search.order]);
+  const loadSelected = useCallback(() => {
+    if (!source.loadBoard) throw new Error('Missing plant board source.');
+    return source.loadBoard(selection ? selection.split(',') : []);
+  }, [source, selection]);
+  const selected = useGanttRows({
+    load: loadSelected,
+    enabled:
+      !!source.loadBoard &&
+      initial.next === 'done' &&
+      !buffer.zooming &&
+      !chunks.refreshing &&
+      chunks.chunks.length > 0 &&
+      !unloaded.some((chunk) => chunk.status === 'loading'),
+  });
+  const rowList =
+    source.loadBoard && initial.frame && initial.next !== 'failed' ? selected : initial;
+  const loadError = rowList.status === 'failed' ? rowList.error : undefined;
+  useEffect(() => {
+    if (rowList.status === 'loading') return;
+    retryDone.current?.();
+    retryDone.current = undefined;
+  }, [rowList.status]);
   // The bands also cover the time a zoom gesture shows before its chunks are requested.
   const banded = chunks.pending.length === 0 ? unloaded : [...unloaded, ...chunks.pending];
   // The board is busy while a chunk of its buffer or a page of its row list loads: the job orders
   // of an order on a page still to come draw once it is in.
   const chunksLoading =
-    unloaded.some((chunk) => chunk.status === 'loading') || rowList.next === 'loading';
+    unloaded.some((chunk) => chunk.status === 'loading') ||
+    rowList.status === 'loading' ||
+    rowList.next === 'loading';
   // A machine without blocks says why while a chunk of the buffer has no job orders.
   const emptyText = chunksLoading
     ? 'Loading job orders'
@@ -344,7 +375,28 @@ export function BoardScreen() {
     [frame, rowList.orders, chunks.jobOrders, range],
   );
 
-  const [draft, setDraft, history] = usePlanningDraft(committed);
+  const missingPlacement = useMemo(() => {
+    if (!source.loadBoard || !range) return false;
+    const known = new Set(rowList.orders.flatMap((order) => order.jobOrders.map((job) => job.id)));
+    return chunks.jobOrders.some(
+      ({ id, placement }) =>
+        placement &&
+        placement.setupStartMs < range.toMs &&
+        placement.endMs > range.fromMs &&
+        !known.has(id),
+    );
+  }, [source, range, rowList.orders, chunks.jobOrders]);
+  const ready =
+    !source.loadBoard ||
+    (initial.next === 'done' &&
+      rowList.next === 'done' &&
+      !buffer.zooming &&
+      chunks.chunks.length > 0 &&
+      !chunks.refreshing &&
+      !missingPlacement &&
+      !banded.length &&
+      committed?.versionsMatch === true);
+  const [draft, setDraft, history] = usePlanningDraft(committed, ready);
   const showDraft =
     draft.changes.length > 0 ||
     history.server?.phase === 'failed' ||
@@ -853,8 +905,9 @@ export function BoardScreen() {
     state = {
       status: 'error',
       title: 'Too many orders for the board',
-      // The board needs every open order for its move rules, so the order filter cannot narrow it.
-      description: `More than ${ganttMaxOrders.toLocaleString('en-GB')} orders are open at this plant, more than the board shows at once.`,
+      description: source.loadBoard
+        ? `The board can show up to ${ganttMaxOrders.toLocaleString('en-GB')} orders across the loaded dates, unplaced jobs and your draft. Try a shorter range or open the job table.`
+        : `More than ${ganttMaxOrders.toLocaleString('en-GB')} orders are open at this plant, more than the board shows at once.`,
       error: rowList.error,
       onRetry: () =>
         new Promise<void>((resolve) => {
@@ -867,9 +920,17 @@ export function BoardScreen() {
     // would read as a range without job orders.
     state = {
       status: 'error',
-      title: 'The board could not be loaded',
-      description:
-        'Your draft and the saved plan are not affected. Try again, or open the job table.',
+      ...(isPlanningRefusal(loadError, 'planning.board.range_too_large')
+        ? {
+            title: 'Too many jobs for the board',
+            description:
+              'The board can load up to 5,000 unplaced jobs. Open the job table to review the work by order or machine.',
+          }
+        : {
+            title: 'The board could not be loaded',
+            description:
+              'Your draft and the saved plan are not affected. Try again, or open the job table.',
+          }),
       error: loadError,
       onRetry: () =>
         new Promise<void>((resolve) => {
