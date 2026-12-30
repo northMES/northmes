@@ -30,6 +30,21 @@ test('E06-S13 live order deadlines follow the company and plant across a same-do
   await save('iso');
   await checkA11y('Plant B overrides only the date format');
 
+  await page.goto(planningLinks.orders({ plant }).href);
+  const listStart = await page.evaluate(() => performance.timeOrigin);
+  const order = page
+    .getByRole('row')
+    .filter({ has: page.getByRole('link', { name: '1001', exact: true }) });
+  await expect(order).toContainText('06.11.2026 3:00 pm');
+  await expect(order).toContainText('05.11.2026 10:45 am');
+  await checkA11y('Plant A production order dates');
+  await page.getByRole('button', { name: /Plant A, switch plant/ }).click();
+  await page.getByRole('menuitem', { name: 'Plant B' }).click();
+  await expect(order).toContainText('2026-11-05 10:45 am');
+  await expect(order).toContainText('2026-11-06 3:00 pm');
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(listStart);
+  await checkA11y('Plant B production order dates');
+
   const deadline = async (slug: string, number: string, expected: string) => {
     await page.goto(planningLinks.release({ plant: slug }).href);
     await page.getByRole('button', { name: `Edit deadline for order ${number}` }).click();
