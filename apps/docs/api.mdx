@@ -48,6 +48,8 @@ Open **Routings**, select the article and choose **Assign machine** under the op
 
 `coreOperationEquipment(routingOperationId: ID!)` lists active machines at the current plant in machine code order. It needs `core.routing:read` and `core.equipment:read`. A null rate means the machine inherits that value from the operation.
 
+On `OperationEquipment`, select `cycleTimeEntryValue` and `cycleTimeEntryUnit` to read the same override as `cycleTimeEntry { value unit }` at a lower query cost. Both fields are null when the machine inherits the cycle time. Use the entered value and unit for duration calculations to avoid rounding a rate converted to seconds.
+
 `coreRoutingEquipment(articleId: ID!)` pages through the same assignments for all operations of one routing with the same permissions. Match `routingOperationId` to the operation's `id`. Both lists return `machineCode` and `machineName` for active machines.
 
 `coreAddOperationEquipment` also requires `core.routing:assignEquipment`. Supply a new `id`, `routingOperationId` and `equipmentId`. Set `isDefault` on at most one machine per operation at each plant. Supply `cycleTime`, `retoolTime`, `piecesPerCycle` or `cyclesPerPiece` only when the machine needs a different value. A zero retool time overrides the shared setup time.
@@ -131,8 +133,6 @@ For the order Gantt, page independently with `planningGanttRows(first: 20)`. Pas
 Each `edges.node` has the `order` and its `jobs` in operation sequence. The Gantt also shows planned orders and historical releases with no saved operations. Both have an empty `jobs` list. Use `order.routingSnapshotStatus` to distinguish them. Narrow the order search or reduce the page size if the page exceeds 5,000 jobs.
 
 For a large timeline, omit nested `jobs` and send the IDs of released orders on each page to `planningGanttJobs(orderIds: ...)`. Pass 1 to 100 order IDs and group the returned summaries by `productionOrderId`. The query ignores duplicate IDs and orders outside the selected plant. It requires `planning.productionOrder:read` and returns at most 5,000 jobs.
-
-On `OperationEquipment`, select `cycleTimeEntryValue` and `cycleTimeEntryUnit` to read the same override as `cycleTimeEntry { value unit }` at a lower query cost. Both fields are null when the machine inherits the cycle time. Use the entered value and unit for duration calculations to avoid rounding a rate converted to seconds.
 
 On `GanttJob` and `FrozenRates`, `cycleTimeEntryValue` and `cycleTimeEntryUnit` return the same values as `cycleTimeEntry { value unit }`. The two scalar fields save one unit of query cost per requested job. Read them on `GanttJob` for the release rate and on `frozenRates` for the rate used when the placement was saved.
 
