@@ -24,6 +24,18 @@ import { StockArticles } from './stock-articles.graphql.ts';
 
 const priorityError = 'Enter a whole number from 1 to 9999 for priority, or leave it empty.';
 
+function useReadFeedback(message: string | undefined) {
+  const previous = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (message && message !== previous.current) announce(message);
+    previous.current = message;
+  }, [message]);
+}
+
+function confirmation(number: string) {
+  return `Order ${number} was created.`;
+}
+
 function StockOrderForm({
   id,
   saving,
@@ -54,14 +66,27 @@ function StockOrderForm({
       label: `${node.articleNumber}, ${node.articleName}`,
     })) ?? [];
 
+  const articleMessage = error
+    ? 'Could not load articles.'
+    : loading || options.length
+      ? undefined
+      : search
+        ? 'No matching articles. Change the search.'
+        : 'Assign an article to this plant and add a routing operation first.';
+  useReadFeedback(articleMessage);
+
+  function fail(message: string) {
+    setFailure(message);
+    announce(message);
+  }
+
   async function submit(form: FormData) {
     if (saving || loading) return;
     const time = form.get('deadlineTime');
     const number = form.get('number');
     const priority = String(form.get('priority') ?? '');
     if (priority !== '' && !/^[1-9]\d{0,3}$/.test(priority.trim())) {
-      setFailure(priorityError);
-      announce(priorityError);
+      fail(priorityError);
       return;
     }
     const parsed = createProductionOrder.input.safeParse({
@@ -75,7 +100,7 @@ function StockOrderForm({
     });
     if (!parsed.success) {
       const field = parsed.error.issues[0]?.path[0];
-      setFailure(
+      fail(
         field === 'quantity'
           ? 'Enter a positive quantity with up to 12 whole digits and 6 decimal places.'
           : field === 'number'
@@ -86,7 +111,7 @@ function StockOrderForm({
     }
     setFailure('');
     if (!remember()) {
-      setFailure(
+      fail(
         'This tab cannot remember the order ID. Enable session storage before creating an order.',
       );
       return;
@@ -107,9 +132,7 @@ function StockOrderForm({
             ) && extensions?.errorCode !== 'core.internal',
         );
       if (definite) rejected();
-      setFailure(
-        definite ? cause.message : 'Could not confirm creation. Retry with the same entries.',
-      );
+      fail(definite ? cause.message : 'Could not confirm creation. Retry with the same entries.');
     } finally {
       setSaving(false);
     }
@@ -131,20 +154,16 @@ function StockOrderForm({
         onChange={(event) => setSearch(event.target.value)}
       />
       {error ? (
-        <div role="alert">
-          Could not load articles.{' '}
+        <div>
+          {articleMessage}{' '}
           <Button type="button" onClick={() => void refetch()}>
             Try again
           </Button>
         </div>
       ) : loading ? (
-        <p role="status">Loading articles…</p>
+        <p aria-busy="true">Loading articles…</p>
       ) : options.length === 0 ? (
-        <p role="status">
-          {search
-            ? 'No matching articles. Change the search.'
-            : 'Assign an article to this plant and add a routing operation first.'}
-        </p>
+        <p>{articleMessage}</p>
       ) : (
         <SelectField
           key={search}
@@ -206,9 +225,7 @@ function StockOrderForm({
         />
       </div>
       {failure && failure !== priorityError && (
-        <p role="alert" className="text-sm text-destructive">
-          {failure}
-        </p>
+        <p className="text-sm text-destructive">{failure}</p>
       )}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close} disabled={saving}>
@@ -253,13 +270,18 @@ export function StockOrderDialog({
     }
     setPending(null);
   }
+  function refreshOrders(message: string) {
+    setFailure('');
+    void refresh().catch(() => {
+      setFailure(message);
+      announce(message);
+    });
+  }
   function close() {
     setId(null);
     if (pending) {
       restoreFocus.current = true;
-      void refresh().catch(() =>
-        setFailure('Could not refresh the order list. Reload before trying again.'),
-      );
+      refreshOrders('Could not refresh the order list. Reload before trying again.');
     }
   }
   const lookup = useQuery(PendingStockOrder, {
@@ -267,7 +289,13 @@ export function StockOrderDialog({
     variables: { id: pending ?? '' },
     fetchPolicy: 'no-cache',
   });
-  const recovered = pending && lookup.data?.planningProductionOrder;
+  const recovered = pending && !id && !lookup.loading && lookup.data?.planningProductionOrder;
+  const lookupMessage = recovered
+    ? confirmation(recovered.number)
+    : pending && !id && !lookup.loading && lookup.error
+      ? 'Could not confirm creation. Retry with the original details.'
+      : undefined;
+  useReadFeedback(lookupMessage);
   useEffect(() => {
     if (!restoreFocus.current || id || lookup.loading) return;
     restoreFocus.current = false;
@@ -276,10 +304,11 @@ export function StockOrderDialog({
     if (recovered) dismiss.current?.focus();
     else trigger.current?.focus();
   }, [id, lookup.loading, recovered]);
-  if (recovered && !id)
+  if (recovered)
     return (
       <>
-        <span role="status">Order {recovered.number} was created.</span>
+        <span>{lookupMessage}</span>
+        {failure && <p>{failure}</p>}
         <Button
           ref={dismiss}
           variant="outline"
@@ -341,20 +370,18 @@ export function StockOrderDialog({
               }}
               created={(number) => {
                 setCreatedNumber(number);
+                announce(confirmation(number));
                 clear();
                 setId(null);
-                setFailure('');
-                void refresh().catch(() => setFailure('Order created. Reload to see it.'));
+                refreshOrders('Order created. Reload to see it.');
               }}
             />
           )}
         </DialogContent>
       </Dialog>
-      {createdNumber && <span role="status">Order {createdNumber} was created.</span>}
-      {failure && <p role="alert">{failure}</p>}
-      {lookup.error && !id && (
-        <p role="alert">Could not confirm creation. Retry with the original details.</p>
-      )}
+      {createdNumber && <span>{confirmation(createdNumber)}</span>}
+      {failure && <p>{failure}</p>}
+      {lookupMessage && <p>{lookupMessage}</p>}
     </>
   );
 }

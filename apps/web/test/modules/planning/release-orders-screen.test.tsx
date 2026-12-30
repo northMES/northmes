@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { PlanningBoard } from '../../../src/modules/planning/screens/release-orders/board.graphql.ts';
 import { PlanningCreateProductionOrder } from '../../../src/modules/planning/screens/release-orders/create-stock-order.graphql.ts';
 import { ReleaseOrdersScreen } from '../../../src/modules/planning/screens/release-orders/index.ts';
+import { PendingStockOrder } from '../../../src/modules/planning/screens/release-orders/pending-stock-order.graphql.ts';
 import { PlanningReleaseProductionOrder } from '../../../src/modules/planning/screens/release-orders/release.graphql.ts';
 import { PlanningSetProductionOrderDeadline } from '../../../src/modules/planning/screens/release-orders/set-deadline.graphql.ts';
 import { StockArticles } from '../../../src/modules/planning/screens/release-orders/stock-articles.graphql.ts';
@@ -68,7 +69,11 @@ function boardQuery(...orders: ReturnType<typeof order>[]) {
   return pageQuery(connection(orders));
 }
 
-function pageQuery(page: ReturnType<typeof connection>, variables = {}): MockLink.MockedResponse {
+function pageQuery(
+  page: ReturnType<typeof connection>,
+  variables = {},
+  plantPermissions = ['planning.productionOrder:release'],
+): MockLink.MockedResponse {
   return {
     request: { query: PlanningBoard, variables },
     result: {
@@ -77,7 +82,7 @@ function pageQuery(page: ReturnType<typeof connection>, variables = {}): MockLin
           userId: 'planner',
           plants: [{ plantId: 'plant' }],
           __typename: 'Viewer',
-          plantPermissions: ['planning.productionOrder:release'],
+          plantPermissions,
         },
         planningDeadlineRule: {
           __typename: 'PlanningDeadlineRule',
@@ -436,6 +441,39 @@ describe('ReleaseOrdersScreen', () => {
     ]);
     expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12.5 m');
   });
+  it.each(['found', 'failed'])(
+    '#1068 announces a %s stock order lookup and keeps the message visible',
+    async (outcome) => {
+      const key = 'northmes.stock-order:planner:plant';
+      const id = crypto.randomUUID();
+      sessionStorage.setItem(key, id);
+      try {
+        renderBoard([
+          pageQuery(connection([]), {}, [
+            'core.article:read',
+            'core.routing:read',
+            'planning.productionOrder:create',
+          ]),
+          {
+            request: { query: PendingStockOrder, variables: { id } },
+            ...(outcome === 'found'
+              ? { result: { data: { planningProductionOrder: { id, number: 'PO-99' } } } }
+              : { error: new Error('Offline') }),
+          },
+        ]);
+        const message =
+          outcome === 'found'
+            ? 'Order PO-99 was created.'
+            : 'Could not confirm creation. Retry with the original details.';
+        await waitFor(() => expect(spoken()).toBe(message));
+        const visible = screen.getByText(message, { selector: 'span,p' });
+        expect(visible.closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+      } finally {
+        sessionStorage.removeItem(key);
+      }
+    },
+  );
+
   it('creates the first stock order using just an article, quantity and deadline date', async () => {
     const user = userEvent.setup();
     const coreViewer = {
@@ -552,7 +590,9 @@ describe('ReleaseOrdersScreen', () => {
       },
     ]);
     await user.click(await screen.findByRole('button', { name: 'New stock order' }));
-    expect(await screen.findByText(/Assign an article to this plant/)).toBeTruthy();
+    const firstDialog = within(screen.getByRole('dialog'));
+    expect(await firstDialog.findByText(/Assign an article to this plant/)).toBeTruthy();
+    await waitFor(() => expect(spoken()).toContain('Assign an article to this plant'));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     // A company administrator adds the first routing while the planner stays signed in.
     await user.click(await screen.findByRole('button', { name: 'New stock order' }));
@@ -579,14 +619,23 @@ describe('ReleaseOrdersScreen', () => {
       expect(priority.hasAttribute('aria-invalid')).toBe(false);
     }
     await user.click(screen.getByRole('button', { name: 'Create order' }));
-    await screen.findByText('Routing removed.');
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByText('Routing removed.');
+    await waitFor(() => expect(spoken()).toBe('Routing removed.'), { timeout: 2000 });
+    expect(dialog.queryByRole('alert')).toBeNull();
     expect(sessionStorage.getItem('northmes.stock-order:planner:plant')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Create order' }));
     await user.keyboard('{Escape}');
-    expect(await screen.findByText(/Could not confirm creation/)).toBeTruthy();
+    expect(await dialog.findByText(/Could not confirm creation/)).toBeTruthy();
+    await waitFor(() =>
+      expect(spoken()).toBe('Could not confirm creation. Retry with the same entries.'),
+    );
     await user.click(screen.getByRole('button', { name: 'Create order' }));
     expect(await screen.findByRole('button', { name: 'Release order PO-42' })).toBeTruthy();
-    expect(screen.getByText('Order PO-42 was created.')).toBeTruthy();
+    await waitFor(() => expect(spoken()).toBe('Order PO-42 was created.'));
+    expect(
+      screen.getByText('Order PO-42 was created.', { selector: 'span' }).closest('[role="status"]'),
+    ).toBeNull();
   });
   it('identifies a historical release with no saved operations and offers no second release', async () => {
     renderBoard([

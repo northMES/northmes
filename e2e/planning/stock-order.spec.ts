@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { expect, plant, test } from '../fixtures.ts';
 
 async function findCreatedOrder(page: Page) {
-  const confirmation = page.getByText(/^Order PO-\S+ was created\.$/);
+  const confirmation = page.getByRole('banner').getByText(/^Order PO-\S+ was created\.$/);
   const number = (await confirmation.innerText()).split(' ')[1];
   if (!number) throw new Error('Missing stock order number');
   await page.getByRole('searchbox', { name: 'Search by order number' }).fill(number);
@@ -50,12 +50,13 @@ test('#1068 reconcile an internal error after commit on close and reload', async
   await expect(dialog.getByText(/Could not confirm creation/)).toBeVisible();
   await checkA11y('Unconfirmed stock order');
   await dialog.getByRole('button', { name: 'Cancel' }).press('Enter');
-  await expect(page.getByText(`Order ${number} was created.`)).toBeVisible();
+  const confirmation = page.getByRole('banner').getByText(`Order ${number} was created.`);
+  await expect(confirmation).toBeVisible();
   await expect(page.getByText('No matching production orders')).toBeVisible();
   await checkA11y('Recovered stock order outside the current search');
   await expect(page.getByRole('button', { name: 'Dismiss confirmation' })).toBeFocused();
   await page.reload();
-  await expect(page.getByText(`Order ${number} was created.`)).toBeVisible();
+  await expect(confirmation).toBeVisible();
   await expect(page.getByRole('searchbox', { name: 'Search by order number' })).toHaveValue(
     'NO-MATCH',
   );
@@ -123,7 +124,9 @@ for (const [outcome, moveFocus] of [
       await expect(page.getByRole('button', { name: 'Dismiss confirmation' })).toBeVisible();
     else await expect(retry).toBeEnabled();
     if (outcome === 'failed')
-      await expect(page.getByText(/Retry with the original details/)).toBeVisible();
+      await expect(
+        page.getByRole('banner').getByText(/Retry with the original details/),
+      ).toBeVisible();
     await expect(moveFocus ? search : retry).toBeFocused();
     await checkA11y(`${action} after ${outcome} stock order lookup`);
   });
@@ -155,7 +158,7 @@ test('#1068 retry the same ID after a request never reached the plant', async ({
   };
   await page.getByRole('button', { name: 'New stock order' }).click();
   await submit();
-  await expect(page.getByText(/Could not confirm creation/)).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(/Could not confirm creation/)).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Retry stock order' })).toBeVisible();
   await checkA11y('Unconfirmed request after reload');

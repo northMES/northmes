@@ -27,7 +27,7 @@ export async function createPressOrder(page: Page, code: string, number: string)
   await page.getByLabel('Deadline date', { exact: true }).fill(deadline);
   await page.getByRole('dialog').getByLabel('Order number', { exact: false }).fill(number);
   await page.getByRole('button', { name: 'Create order' }).click();
-  await expect(page.getByText(`Order ${number} was created.`)).toBeVisible();
+  await expect(page.getByRole('banner').getByText(`Order ${number} was created.`)).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search by order number' }).fill(number);
   await expect(page.getByText('Rows 1 to 1 of 1')).toBeVisible();
   const row = page.getByRole('row').filter({ hasText: number });
