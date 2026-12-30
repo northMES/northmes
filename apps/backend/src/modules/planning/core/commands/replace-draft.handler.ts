@@ -164,6 +164,10 @@ export async function writeDraft(
       )
         throw error;
       retained.add(move.jobOrderId);
+      prepared.push({
+        move,
+        p: { productionOrderId: previousMove.productionOrderId, lockOnly: true },
+      });
     }
   }
   await sql`delete from planning.draft_change where draft_id=${draft.id} and not(job_order_id=any(${[...retained]}::uuid[]))`.execute(
@@ -202,6 +206,7 @@ export async function writeDraft(
       }
       reserved.add(p.productionOrderId);
     }
+    if ('lockOnly' in p) continue;
     if ('split' in p) {
       await sql`insert into planning.draft_change(scope_id,draft_id,owner_user_id,job_order_id,production_order_id,
         base_version,kind,new_job_order_id,quantity)
