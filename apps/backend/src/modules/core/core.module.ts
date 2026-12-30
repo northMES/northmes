@@ -20,6 +20,7 @@ import { ToolModule } from './api/tool/tool.module.ts';
 import { UserModule } from './api/user/user.module.ts';
 import { ViewerModule } from './api/viewer/viewer.module.ts';
 import { AdministrationServiceModule } from './core/administration-service.module.ts';
+import { PresentationServiceModule } from './core/presentation-service.module.ts';
 
 /**
  * The core module's Nest module, which AppModule imports: sign-in and the principal guard, one
@@ -43,6 +44,7 @@ import { AdministrationServiceModule } from './core/administration-service.modul
     ToolModule,
     IntegrationTokenModule,
     PresentationModule,
+    PresentationServiceModule,
     RoleModule,
     RoleAssignmentModule,
     RoutingModule,
