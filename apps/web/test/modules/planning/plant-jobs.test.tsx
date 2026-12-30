@@ -135,10 +135,17 @@ it.each([
 
 it('ADR0091 identifies unavailable machine counts without reporting zero or losing the chip', async () => {
   const access = viewer(['planning.productionOrder:read', 'core.equipment:read'], []);
+  const machine = crypto.randomUUID();
   const api = fakeApi({
     CoreCompanies: companies,
     CoreViewer: () => access,
     PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    TimelineMachines: () => ({
+      coreEquipmentList: {
+        pageInfo: { hasNextPage: false },
+        edges: [{ node: { id: machine, name: 'Bench', code: 'M1' } }],
+      },
+    }),
     PlantJobPage: () => ({
       machineCounts: null,
       statusCounts: [{ value: 'planned', count: 1 }],
@@ -162,7 +169,17 @@ it('ADR0091 identifies unavailable machine counts without reporting zero or losi
   expect(
     screen.getByRole('menuitemcheckbox', { name: 'Not placed' }).getAttribute('aria-checked'),
   ).toBe('true');
+  const bench = await screen.findByRole('menuitemcheckbox', { name: 'Bench (M1)' });
+  expect(bench.getAttribute('aria-checked')).toBe('false');
+  await userEvent.click(bench);
   await userEvent.keyboard('{Escape}');
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      source: 'plant',
+      late: 1,
+      equipment: `${machine},none`,
+    }),
+  );
   await userEvent.click(screen.getByRole('button', { name: 'Remove the machine filter' }));
   await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant', late: 1 }));
 });
