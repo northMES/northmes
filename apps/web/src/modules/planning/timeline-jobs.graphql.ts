@@ -16,7 +16,7 @@ if (false) {
       planningGanttJobs(orderIds:$orderIds,first:$jobLimit) {
         id version productionOrderId displayNumber name sequence quantity status equipmentId cycleTime
         plannedRunS plannedSetupS
-        softLock { mine holderId reservationId expiresAt }
+        softLock { mine holderId holderName takenAt reservationId expiresAt }
         frozenRates { cycleTimeEntry { value unit } cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }
         sourceOperationId
         cycleTimeEntry { value unit }

@@ -3,6 +3,7 @@
 import { formatDuration, formatPlantDateTime, formatSpan } from '@northmes/contracts/format';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { MaterialShortage } from '../../material-projection.ts';
+import { reservationText } from '../../reservation-text.ts';
 import { quantityWithUnit } from '../../stock-facts.ts';
 import { workingMsBetween } from '../../timeline/availability-shading.ts';
 import {
@@ -183,6 +184,7 @@ export function blockName(
     span,
     `${setupText(row, snapshot)}, run ${formatDuration(jobOrder.plannedRunS)}`,
     statusLabel(jobOrder.status).toLowerCase(),
+    ...(jobOrder.takenAt ? [`Soft lock: ${reservationText(jobOrder, timeZone)}`] : []),
     ...(release !== undefined && !states.some((state) => state.kind === 'conflict')
       ? [release]
       : []),

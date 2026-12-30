@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
 import type { GanttSnapshot } from '../../gantt-data.ts';
+import { reservationText } from '../../reservation-text.ts';
 import type { HoverField } from '../gantt/gantt-hover-card.tsx';
 import { type JobOrderRow, quantityText, statusLabel } from '../gantt/gantt-rows.ts';
 import type { BoardBlockState } from './board-block-states.ts';
@@ -77,11 +78,8 @@ export function boardHoverFields(
     {
       id: 'board:softLock',
       label: 'Soft lock',
-      value: jobOrder.held
-        ? (jobOrder.holderId ?? 'Another planner')
-        : jobOrder.reservedByMe
-          ? 'You'
-          : 'Nobody',
+      value:
+        jobOrder.held || jobOrder.reservedByMe ? reservationText(jobOrder, timeZone) : 'Nobody',
     },
   );
   return fields;

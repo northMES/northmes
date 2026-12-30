@@ -85,9 +85,19 @@ it('shows unknown deadline and lateness on the board', () => {
   );
   expect(held.find((field) => field.id === 'board:softLock')?.value).toBe('Another planner');
   const named = boardHoverFields(
-    { ...job, jobOrder: { ...job.jobOrder, held: true, holderName: 'Planner A', takenAt: '2026-07-01T22:15:00Z' } },
+    {
+      ...job,
+      jobOrder: {
+        ...job.jobOrder,
+        held: true,
+        holderName: 'Planner A',
+        takenAt: '2026-07-01T22:15:00Z',
+      },
+    },
     { ...snapshot, plant: { ...snapshot.plant, timeZone: 'Europe/Stockholm' } },
     'CNC 1',
   );
-  expect(named.find((field) => field.id === 'board:softLock')?.value).toContain('Planner A since Thu 2 Jul 00:15');
+  expect(named.find((field) => field.id === 'board:softLock')?.value).toContain(
+    'Planner A since Thu 2 Jul 00:15',
+  );
 });

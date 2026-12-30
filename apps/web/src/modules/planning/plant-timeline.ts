@@ -261,6 +261,7 @@ function timelineRow(
   return {
     id: job.id,
     version: job.version,
+    ...(job.softLock && { takenAt: job.softLock.takenAt, holderName: job.softLock.holderName }),
     ...(job.softLock?.mine && { reservedByMe: true }),
     ...(job.softLock &&
       !job.softLock.mine && {

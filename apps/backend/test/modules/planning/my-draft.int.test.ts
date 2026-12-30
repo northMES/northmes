@@ -42,12 +42,12 @@ describe('E07-S03 planner drafts', () => {
   afterAll(async () => {
     await app?.app.close();
   });
-  async function setup() {
+  async function setup(plants = 1) {
     const {
       company,
-      plants: [plant],
+      plants: [plant, sibling],
       slugs: [slug],
-    } = await givenCompany(db.ownerUrl);
+    } = await givenCompany(db.ownerUrl, { plants });
     if (!plant || !slug) throw new Error('Missing plant');
     const url = await app.app.getUrl();
     const planner = async () =>
@@ -57,10 +57,10 @@ describe('E07-S03 planner drafts', () => {
       { scopeId: plant, permissions: ['planning.productionOrder:read'] },
     ]);
     const viewer = gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } });
-    return { plant, slug, company, planner, client, viewer };
+    return { plant, sibling, slug, company, planner, client, viewer };
   }
-  async function plan() {
-    const place = await setup();
+  async function plan(plants = 1) {
+    const place = await setup(plants);
     const { client, company, plant } = place;
     const article = await givenArticle(db.ownerUrl, {
       code: 'BR',
@@ -146,9 +146,14 @@ describe('E07-S03 planner drafts', () => {
     return { ...place, ...(await release()), release };
   }
   it('#93 only shows a current plant holder to planners with lock access', async () => {
-    const { client, viewer, first, orderId, plant, slug } = await plan();
+    const { client, viewer, first, orderId, plant, sibling, slug } = await plan(2);
+    if (!sibling) throw new Error('Missing sibling plant');
     const user = await signIn(app.app, db.ownerUrl, [
       { scopeId: plant, permissions: ['planning.productionOrder:read', 'planning.jobOrder:lock'] },
+      {
+        scopeId: sibling,
+        permissions: ['planning.productionOrder:read', 'planning.jobOrder:lock'],
+      },
     ]);
     const holder = gqlClient(await app.app.getUrl(), {
       headers: { authorization: user.authorization, 'x-northmes-plant': slug },
@@ -162,11 +167,23 @@ describe('E07-S03 planner drafts', () => {
       });
     };
     await check(viewer, null);
+    const siblingReader = gqlClient(await app.app.getUrl(), {
+      headers: await signInAt(app.app, db.ownerUrl, sibling),
+    });
+    expect(await siblingReader.send(jobs, { id: orderId })).toMatchObject({
+      data: { planningJobOrders: { edges: [] } },
+    });
     await check(client, user.username);
-    const outsider = await signIn(app.app, db.ownerUrl, []);
-    await db.command(
-      { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'Unassigned holder' },
-      (tx) => tx.query('update planning.soft_lock set holder_user_id=$1 where production_order_id=$2', [outsider.userId, orderId]),
+    await withClient({ connectionString: db.authUrl }, async (auth) => {
+      await auth.query('update auth.user set name=email where id=$1', [user.userId]);
+      await check(client, null);
+      await auth.query('update auth.user set name=$2 where id=$1', [user.userId, 'Planner A']);
+    });
+    await check(client, 'Planner A');
+    await queryAsCore(
+      db.ownerUrl,
+      'delete from core.role_assignment where user_id=$1 and scope_id=$2',
+      [user.userId, plant],
     );
     await check(client, null);
   });
