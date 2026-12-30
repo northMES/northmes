@@ -269,6 +269,9 @@ test('#72 review all 100 machines and a 500-character reason by keyboard before 
   const last = details.getByText('019a0000-0000-7001-8000-000000000100');
   await expect(last).not.toBeInViewport();
   await checkA11y('Small screen keyboard review of the full reason');
+  // The full-page snapshot resizes the viewport. Check focus and layout after it restores the size.
+  await expect(details).toBeFocused();
+  await expect(dialog).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('End');
   await expect(last).toBeInViewport({ ratio: 1 });
   await expect(cancel).toBeInViewport({ ratio: 1 });
@@ -276,6 +279,10 @@ test('#72 review all 100 machines and a 500-character reason by keyboard before 
   await checkA11y('Small screen keyboard review of the last machine');
   await page.setViewportSize({ width: 568, height: 320 });
   await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect(details).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(details.getByText(/2030-01-09 08:00/)).toBeInViewport();
+  await expect(last).not.toBeInViewport();
   await page.keyboard.press('End');
   await expect(last).toBeInViewport({ ratio: 1 });
   await checkA11y('Landscape keyboard review of the last machine');
