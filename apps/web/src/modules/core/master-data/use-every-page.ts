@@ -35,13 +35,15 @@ export function useEveryPage<
     fetchPolicy,
   });
   const { data, fetchMore, loading } = result;
-  // A failed page, with the variables of the list it belongs to, so a new list does not show the
-  // old error.
   const key = JSON.stringify(variables);
-  const [failed, setFailed] = useState<{ key: string; error: unknown }>();
-  const pageError = failed?.key === key ? failed.error : undefined;
   const pageInfo = data?.[field].pageInfo;
   const next = pageInfo?.hasNextPage ? pageInfo.endCursor : null;
+  // Retry only applies while the same list still needs the failed page.
+  const [failed, setFailed] = useState<{ key: string; cursor: string; error: unknown }>();
+  const pageError = failed?.key === key && failed.cursor === next ? failed.error : undefined;
+  useEffect(() => {
+    if (failed && (failed.key !== key || failed.cursor !== next)) setFailed(undefined);
+  }, [failed, key, next]);
   const loadPage = useCallback(
     (after: string) =>
       fetchMore({
@@ -57,7 +59,11 @@ export function useEveryPage<
       }).then(
         () => setFailed(undefined),
         (error: unknown) =>
-          setFailed({ key, error: error ?? new Error('The next page did not load') }),
+          setFailed({
+            key,
+            cursor: after,
+            error: error ?? new Error('The next page did not load'),
+          }),
       ),
     [fetchMore, field, key],
   );

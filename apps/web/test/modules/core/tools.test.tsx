@@ -282,6 +282,28 @@ describe('Tools', () => {
     expect(continuations).toBe(1);
   });
 
+  it('#729 clears a failed second page when returning to a single page of active tools', async () => {
+    renderCoreAt(tools, [
+      companiesQuery(),
+      admin(),
+      toolsQuery([asm], false, { next: 'page-2' }),
+      {
+        request: { query: CoreTools, variables: { includeArchived: false, after: 'page-2' } },
+        error: new Error('Offline'),
+      },
+      toolsQuery([asm, heat, mach], true),
+      toolsQuery([mach]),
+    ]);
+    await screen.findByText('Could not load tools');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await screen.findByRole('link', { name: 'HEAT' });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await waitFor(() =>
+      expect(bodyRows(screen.getByRole('table')).map((row) => row[0])).toEqual(['MACH']),
+    );
+    expect(screen.queryByText('Could not load tools')).toBeNull();
+  });
+
   it('#729 follows the same refreshed cursor again after returning to active tools', async () => {
     renderCoreAt(tools, [
       companiesQuery(),
