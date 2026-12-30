@@ -18,15 +18,20 @@ test('ADR 0024 replaces an incomplete Temporal before the shell loads', async ({
       value: { ZonedDateTime: class {} },
     });
   });
-  await signIn(planningLinks.release({ plant }).href);
-  await expect(page.getByRole('heading', { name: 'Release orders' })).toBeVisible();
+  await signIn(`${coreLinks.settings.plant({ plant }).href}?preview=noCalendar`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Plant' })).toBeVisible();
   expect(
     await page.evaluate(
       () => typeof globalThis.Temporal.ZonedDateTime.prototype.getTimeZoneTransition,
     ),
   ).toBe('function');
-  await expect(page.getByRole('link', { name: 'DEV-1001', exact: true })).toBeVisible();
-  await checkA11y('Release orders with a partial native Temporal implementation');
+  // The day-start validator imports Temporal directly and checks Stockholm's DST transitions.
+  const start = page.getByRole('textbox', { name: 'Production day start' });
+  await start.fill('02:30');
+  await start.blur();
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText(/Choose a time outside the hour the clocks change/)).toBeVisible();
+  await checkA11y('Plant clock validation with a partial native Temporal implementation');
 });
 
 test('E06-S13 live order deadlines follow the company and plant across a same-document switch', async ({
