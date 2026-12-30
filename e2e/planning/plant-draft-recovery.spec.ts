@@ -129,6 +129,8 @@ test('DR2 a STALE row can be rebased and saved', async ({
     await transfer.getByLabel('Reason').fill('Shift handover');
     await transfer.getByRole('button', { name: 'Transfer reservation' }).press('Enter');
     await expect(transfer).toBeHidden();
+    await expect(drawer).toContainText(/Reserved by Dev admin since .*\d\d:\d\d/);
+    await checkPlanner(planner, testInfo, 'Private move after reservation transfer');
     await move(page, order, `${from} 10:00`, () =>
       refreshBoard(page, async () => {
         const dialog = page.getByRole('dialog', { name: /Move/ });
@@ -146,6 +148,7 @@ test('DR2 a STALE row can be rebased and saved', async ({
     const changes = drawer.getByRole('list', { name: 'Changes' });
     await expect(changes.getByText(`${order}.10`, { exact: true })).toBeVisible();
     await expect(changes.getByText('STALE', { exact: true })).toBeVisible();
+    await expect(changes).toContainText('Planning fields changed by Dev admin');
     const submit = drawer.getByRole('button', { name: 'Save changes' });
     await expect(submit).toBeDisabled();
     await expect(drawer).toHaveCSS('opacity', '1');

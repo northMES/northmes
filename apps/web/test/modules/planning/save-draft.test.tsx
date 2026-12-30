@@ -16,6 +16,7 @@ function drawer(
   splitStatus?: string,
   needsReservation = false,
   retry = vi.fn(),
+  identity = {},
   conflicts: DraftConflict[] = [],
 ) {
   const save = vi.fn(async () => true);
@@ -38,6 +39,7 @@ function drawer(
                 baseVersion: 1,
                 quantity: '12.5',
                 status: splitStatus,
+                ...identity,
               },
             ]
           : [],
@@ -53,6 +55,7 @@ function drawer(
               status: 'STALE' as const,
             }),
             ...(needsReservation && { status: 'LOCK_LOST', holderIsMe: false }),
+            ...identity,
           },
         ],
       }}
@@ -119,7 +122,7 @@ function drawer(
 }
 
 it('E07-S05 offers discard instead of move actions for a split last-piece conflict', async () => {
-  drawer('', true, false, 'OK', false, vi.fn(), [
+  drawer('', true, false, 'OK', false, vi.fn(), {}, [
     {
       code: 'LAST_PIECE',
       orderId: 'o',
@@ -133,6 +136,31 @@ it('E07-S05 offers discard instead of move actions for a split last-piece confli
   expect(screen.getByRole('button', { name: 'Discard split of 42.20' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Move back' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Cascade from here' })).toBeNull();
+});
+
+it('#1200 shows who reserved each move and split and when the reservation began', async () => {
+  drawer('', true, false, 'LOCK_LOST', true, vi.fn(), {
+    heldByOther: true,
+    holderName: 'Planner B',
+    takenAt: '2030-01-07T07:15:00Z',
+  });
+  expect(await screen.findAllByText(/Reserved by Planner B since .*07:15/)).toHaveLength(2);
+});
+
+it('#1200 uses a generic holder when the name is hidden', async () => {
+  drawer('', true, false, 'LOCK_LOST', true, vi.fn(), { heldByOther: true, holderName: null });
+  expect(await screen.findAllByText('Reserved by another planner')).toHaveLength(2);
+});
+
+it('#1200 identifies the planning writer for stale moves and splits', async () => {
+  drawer('', true, true, 'STALE', false, vi.fn(), { changedByName: 'Planner C' });
+  expect(await screen.findAllByText('Planning fields changed by Planner C')).toHaveLength(2);
+});
+
+it('#1200 explains a hard lock and hides reapply until unlock', async () => {
+  drawer('', true, true, 'STALE', false, vi.fn(), { operationLocked: true });
+  expect(await screen.findAllByText('Operation locked')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Reapply to latest job' })).toBeNull();
 });
 
 it('E07-S04 requires a released split reservation to be taken again before Save', async () => {
@@ -149,6 +177,7 @@ it('E08-S08 shows how much will split into an unplaced job and prevents saving s
   const line = await screen.findByRole('list', { name: 'Job splits' });
   expect(line.textContent).toContain('Split 12.5 from 42.20 into a new unplaced job');
   expect(line.textContent).toContain('STALE');
+  expect(line.textContent).toContain('Job changed since you drafted it');
   const button = screen.getByRole('button', { name: 'Save changes' });
   expect(button.getAttribute('aria-disabled')).toBe('true');
   await userEvent.click(button);

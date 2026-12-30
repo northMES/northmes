@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { breakSoftLock } from '@northmes/planning-contracts';
-import { detailsOf, hasErrorCode } from '../../ui/lib/graphql-errors.ts';
+import { detailsOf, hasErrorCode, isForbidden } from '../../ui/lib/graphql-errors.ts';
 import type { PlanningBreakSoftLockMutationVariables } from './break-soft-lock.graphql.ts';
 import type {
   PlanningCommitScheduleChangesMutation,
   PlanningCommitScheduleChangesMutationVariables,
 } from './commit-schedule-changes.graphql.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
-import { emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import { type DraftStatus, emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { PlanningMyDraftQuery } from './my-draft.graphql.ts';
 import { createDraftStore } from './planning-draft.tsx';
 import type { PlanningReplaceDraftMutationVariables } from './replace-draft.graphql.ts';
@@ -56,13 +56,38 @@ function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
     .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
 }
 
-type Reservation = Pick<
-  Saved['changes'][number],
-  'status' | 'expiresAt' | 'holderId' | 'heldByOther' | 'holderIsMe'
->;
+type Reservation = Pick<Saved['changes'][number], keyof DraftStatus>;
 
-function reservationOf({ status, expiresAt, holderId, heldByOther, holderIsMe }: Reservation) {
-  return { status, expiresAt, holderId, heldByOther, holderIsMe };
+function reservationOf({
+  status,
+  expiresAt,
+  holderId,
+  heldByOther,
+  holderIsMe,
+  takenAt,
+  holderName,
+  changedByName,
+  operationLocked,
+}: Reservation): Reservation {
+  return {
+    status,
+    expiresAt,
+    holderId,
+    heldByOther,
+    holderIsMe,
+    takenAt,
+    holderName,
+    changedByName,
+    operationLocked,
+  };
+}
+
+function withoutNames<T>(row: T) {
+  return { ...row, holderName: null, changedByName: null };
+}
+
+function accessDenied(error: unknown) {
+  return isForbidden(error) || hasErrorCode(error, 'core.forbidden');
 }
 
 /** A refused save or failed write still owns its local moves and version. */
@@ -73,12 +98,12 @@ function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
   const byJob = new Map(rows.map((row) => [row.jobOrderId, row]));
   return local.map((change) => {
     const row = byJob.get(change.jobOrderId);
-    if (!row) return change;
+    if (!row) return withoutNames(change);
     const fields = reservationOf(row);
     // Status describes the version the server checked, which another tab may have rebased.
     if (row.baseVersion !== change.baseVersion) {
       const { status, ...ownership } = fields;
-      return { ...change, ...ownership };
+      return { ...change, ...ownership, changedByName: null };
     }
     return { ...change, ...fields };
   });
@@ -95,11 +120,7 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
       displayNumber: row.displayNumber ?? row.jobOrderId,
       baseVersion: row.baseVersion,
       quantity: row.quantity.includes('.') ? row.quantity.replace(/\.?0+$/, '') : row.quantity,
-      status: row.status,
-      expiresAt: row.expiresAt,
-      holderId: row.holderId,
-      holderIsMe: row.holderIsMe,
-      heldByOther: row.heldByOther,
+      ...reservationOf(row),
     })),
     changes: saved.changes.map((row) => {
       const local = before.get(row.jobOrderId);
@@ -166,6 +187,18 @@ export type ServerDraft = ReturnType<typeof createServerDraft>;
 export function createServerDraft(api: Transport, plant = '') {
   const history = createDraftStore();
   const current = () => history.get(plant).draft;
+  function clearNames() {
+    const draft = current();
+    history.accept(
+      plant,
+      {
+        ...draft,
+        changes: draft.changes.map(withoutNames),
+        splits: (draft.splits ?? []).map(withoutNames),
+      },
+      false,
+    );
+  }
   function updateReservations(saved: Saved) {
     const draft = current();
     history.accept(
@@ -223,12 +256,16 @@ export function createServerDraft(api: Transport, plant = '') {
     const delay = first - Date.now();
     refreshTimer = setTimeout(() => void load(), delay <= 0 ? 5000 : Math.min(delay, 2147483647));
   }
-  const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
+  const notify = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
     if (phase === 'ready') observe(state.draft);
     scheduleRefresh();
     for (const listener of listeners) listener();
     if (refreshPending && settled()) void read(false, true);
+  };
+  const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
+    if (accessDenied(error)) clearNames();
+    notify(phase, error, retryWrite);
   };
   const editable = () =>
     state.phase === 'ready' || state.phase === 'writing' || state.phase === 'refused';
@@ -266,7 +303,8 @@ export function createServerDraft(api: Transport, plant = '') {
         const draft = current();
         updateReservations(saved);
         observe(restored(saved, draft));
-        publish(state.phase, state.error, state.retryWrite);
+        // The write error is historical. The new read determines which names are visible.
+        notify(state.phase, state.error, state.retryWrite);
         return;
       }
       const reset = force || version !== saved.version;
@@ -281,6 +319,9 @@ export function createServerDraft(api: Transport, plant = '') {
       if (!preserve || state.phase === 'ready') {
         failedRefresh = !force;
         publish('failed', error);
+      } else if (accessDenied(error)) {
+        clearNames();
+        notify(state.phase, state.error, state.retryWrite);
       } else scheduleRefresh();
     }
   }
@@ -383,7 +424,7 @@ export function createServerDraft(api: Transport, plant = '') {
       if (hasErrorCode(state.error, 'planning.job_order.past')) return;
       const draft = current();
       const row = draft.changes.find((change) => change.jobOrderId === jobOrderId);
-      if (row?.status !== 'STALE') return;
+      if (row?.status !== 'STALE' || row.operationLocked) return;
       const request = ++generation;
       publish('loading');
       let job: { version?: number; status: string } | undefined;
@@ -419,6 +460,8 @@ export function createServerDraft(api: Transport, plant = '') {
     },
     step(direction: 'undo' | 'redo') {
       if (!editable() || !history[direction](plant)) return false;
+      // History predates the latest permission check. Publish names only after the server confirms them.
+      clearNames();
       void write();
       return true;
     },
