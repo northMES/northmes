@@ -1596,17 +1596,69 @@ describe('E07-S03 planner drafts', () => {
     const result = await client.send<{
       planningJobOrders: {
         edges: {
-          node: { softLock: { reservationId: string; holderId: string; takenAt: string } };
+          node: {
+            softLock: {
+              reservationId: string;
+              holderId: string;
+              takenAt: string;
+              expiresAt: string;
+            };
+          };
         }[];
       };
     }>(
-      `query($id:ID!){planningJobOrders(productionOrderId:$id,first:2){edges{node{softLock{reservationId holderId takenAt}}}}}`,
+      `query($id:ID!){planningJobOrders(productionOrderId:$id,first:2){edges{node{softLock{reservationId holderId takenAt expiresAt}}}}}`,
       { id },
     );
     const lock = result.data?.planningJobOrders.edges[0]?.node.softLock;
     if (!lock) throw new Error('Missing reservation');
     return lock;
   }
+  function expireReservation(plant: string, orderId: string) {
+    return db.command(
+      {
+        principal: { type: 'system', id: 'fixture' },
+        scopes: [plant],
+        reason: 'Expire reservation',
+      },
+      (tx) =>
+        tx.query(
+          `update planning.soft_lock set taken_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' where production_order_id=$1`,
+          [orderId],
+        ),
+    );
+  }
+  it('extends an unchanged move with an unavailable tool only while the order is free or mine', async () => {
+    const { client, first, planner, plant, orderId, assignTool } = await plan();
+    const other = await planner();
+    const { toolId, remove } = await assignTool(8);
+    const move = { ...first, toolId };
+    expect((await client.send(replace, input(0, move))).errors).toBeUndefined();
+    const original = await reservation(other, orderId);
+    expect((await remove()).errors).toBeUndefined();
+    expect((await client.send(replace, input(1, move))).errors).toBeUndefined();
+    const renewed = await reservation(other, orderId);
+    expect(renewed.reservationId).toBe(original.reservationId);
+    expect(Date.parse(renewed.expiresAt)).toBeGreaterThan(Date.parse(original.expiresAt));
+
+    await expireReservation(plant, orderId);
+    expect(await client.send(replace, input(2, move))).toMatchObject({
+      data: {
+        planningReplaceDraft: {
+          changes: [{ status: 'OK', setupStartAt: first.setupStartAt, plannedRunS: 120 }],
+        },
+      },
+    });
+    expect((await reservation(other, orderId)).reservationId).not.toBe(original.reservationId);
+
+    await expireReservation(plant, orderId);
+    expect((await other.send(replace, input(0, first))).errors).toBeUndefined();
+    const theirs = await reservation(client, orderId);
+    expect(await client.send(replace, input(3, move))).toMatchObject({
+      data: { planningReplaceDraft: { changes: [{ status: 'LOCK_LOST' }] } },
+    });
+    expect(await reservation(client, orderId)).toEqual(theirs);
+  });
   it('rejects a stale transfer after the same planner reacquires the order', async () => {
     const { client, first, planner, plant, orderId } = await plan();
     const other = await planner();
@@ -1617,14 +1669,7 @@ describe('E07-S03 planner drafts', () => {
     expect(renewed.takenAt).toBe(seen.takenAt);
     expect(renewed.reservationId).toBe(seen.reservationId);
     expect(renewed.holderId).toBe(seen.holderId);
-    await db.command(
-      { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
-      (tx) =>
-        tx.query(
-          `update planning.soft_lock set taken_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' where production_order_id=$1`,
-          [orderId],
-        ),
-    );
+    await expireReservation(plant, orderId);
     expect((await client.send(replace, input(2, first))).errors).toBeUndefined();
     const reacquired = await reservation(other, orderId);
     expect(reacquired.reservationId).not.toBe(seen.reservationId);
