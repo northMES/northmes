@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation } from '@apollo/client/react';
+import { DEFAULT_PRESENTATION, formatNumber, parseDecimal } from '@northmes/contracts/format';
 import { updateOperationTool } from '@northmes/core-contracts';
 import { useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
@@ -90,12 +91,15 @@ export function OperationToolDialog(props: Props) {
   async function submit(form: FormData) {
     if (saving) return;
     const text = String(form.get('pieces') ?? '').trim();
-    const piecesPerCycle = text ? text.replaceAll(/[ \u00a0]/g, '').replace(',', '.') : undefined;
-    if (
-      text &&
-      (!/^(?:\d+|\d{1,3}(?:[ \u00a0]\d{3})+)(?:[,.]\d+)?$/.test(text) ||
-        !updateOperationTool.fields.safeParse({ piecesPerCycle }).success)
-    ) {
+    let piecesPerCycle: string | undefined;
+    try {
+      piecesPerCycle = text ? parseDecimal(text, DEFAULT_PRESENTATION) : undefined;
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      setFailure(error.message);
+      return;
+    }
+    if (!updateOperationTool.fields.safeParse({ piecesPerCycle }).success) {
       setFailure(
         'Enter a positive count with up to six decimal places, for example 7,25, or leave it blank.',
       );
@@ -167,7 +171,7 @@ export function OperationToolDialog(props: Props) {
                 disabled={saving}
                 defaultValue={
                   props.action === 'Edit' && props.link.piecesPerCycle
-                    ? props.link.piecesPerCycle.replace(/0+$/, '').replace(/\.$/, '')
+                    ? formatNumber(props.link.piecesPerCycle, DEFAULT_PRESENTATION)
                     : ''
                 }
               />

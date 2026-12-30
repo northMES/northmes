@@ -57,7 +57,7 @@ test('E06-S06 manage a tool on a live operation and follow its usage', async ({
   const tool = page.getByRole('link', { name: `${code} Mould` });
   await expect(tool).toBeVisible();
   await page.reload();
-  await expect(page.getByText('7.25 pieces per cycle')).toBeVisible();
+  await expect(page.getByText('7,25 pieces per cycle')).toBeVisible();
   await checkA11y('Operation with a tool override');
   await tool.click();
   const usage = page.getByRole('link', { name: 'BR-140, operation 10' });
@@ -77,7 +77,7 @@ test('E06-S06 manage a tool on a live operation and follow its usage', async ({
   const renamedTool = page.getByRole('link', { name: `${renamed} Mould` });
   await expect(renamedTool).toBeVisible();
   await page.getByRole('button', { name: `Edit ${renamed}` }).click();
-  await expect(count).toHaveValue('7.25');
+  await expect(count).toHaveValue('7,25');
   await expect(dialog).toHaveCSS('opacity', '1');
   await checkA11y('Edit the tool override');
   await count.fill('');

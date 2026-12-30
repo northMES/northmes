@@ -10,6 +10,7 @@ import { CoreOperationTools } from '../../../src/modules/core/operation-tools.gr
 import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipment.graphql.ts';
 import { CoreRoutingOperations } from '../../../src/modules/core/routing-operations.graphql.ts';
 import { CoreRoutings } from '../../../src/modules/core/routings.graphql.ts';
+import { CoreUpdateOperationTool } from '../../../src/modules/core/screens/routing/update-operation-tool.graphql.ts';
 // Load the lazy module before the first assertion's timeout starts on a cold build.
 import '../../../src/modules/core/screens.ts';
 import { viewerQuery } from './access-fixtures.ts';
@@ -74,6 +75,62 @@ describe('#68 persisted plant routings', () => {
     result: { data: { coreOperationTools: { edges: [], pageInfo } } },
   };
   const board = coreLinks.routings.routing({ plant, articleNumber: 'BOARD' }).href;
+  const die = {
+    id: 'link',
+    version: 2,
+    toolId: 'tool',
+    code: 'T8',
+    name: 'Die',
+    operationNumber: 10,
+    articleNumber: 'BOARD',
+    routingOperationId: 'saw',
+    archived: false,
+    piecesPerCycle: '123456789012.123456',
+  };
+  it.each(['7,25', '7.25'])(
+    'E06-S06 edits an exact six-place tool override using %s',
+    async (entry) => {
+      const snapshot = (piecesPerCycle: string) => [
+        register,
+        operations,
+        { request: equipment, result: { data: { coreRoutingEquipment: { edges: [], pageInfo } } } },
+        {
+          request: tools.request,
+          result: {
+            data: {
+              coreOperationTools: { edges: [{ node: { ...die, piecesPerCycle } }], pageInfo },
+            },
+          },
+        },
+      ];
+      renderCoreAt(
+        board,
+        [
+          ...snapshot(die.piecesPerCycle),
+          viewerQuery(
+            ['core.tool:read', 'core.article:read', 'core.routing:read'],
+            ['core.routing:manage'],
+          ),
+          {
+            request: {
+              query: CoreUpdateOperationTool,
+              variables: { input: { id: 'link', expectedVersion: 2, piecesPerCycle: '7.25' } },
+            },
+            result: { data: { coreUpdateOperationTool: { id: 'link', version: 3 } } },
+          },
+          ...snapshot('7.250000'),
+        ],
+        { routingsSource: null },
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit T8' }));
+      const count = await screen.findByRole('textbox', { name: 'Pieces per cycle' });
+      expect((count as HTMLInputElement).value).toBe('123\u00a0456\u00a0789\u00a0012,123456');
+      await userEvent.clear(count);
+      await userEvent.type(count, entry);
+      await userEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
+      await screen.findByText('7,25 pieces per cycle');
+    },
+  );
   it.each([true, false])(
     'E06-S06 shows archived assignments and restricts changes to company managers: %s',
     async (manager) => {
@@ -93,18 +150,7 @@ describe('#68 persisted plant routings', () => {
                 coreOperationTools: {
                   edges: [
                     {
-                      node: {
-                        id: 'link',
-                        version: 2,
-                        toolId: 'tool',
-                        code: 'T8',
-                        name: 'Die',
-                        operationNumber: 10,
-                        articleNumber: 'BOARD',
-                        routingOperationId: 'saw',
-                        archived: true,
-                        piecesPerCycle: '8.000000',
-                      },
+                      node: { ...die, archived: true },
                     },
                   ],
                   pageInfo,
@@ -120,6 +166,7 @@ describe('#68 persisted plant routings', () => {
         { routingsSource: null },
       );
       await screen.findByRole('link', { name: 'T8 Die' });
+      expect(screen.getByText('123 456 789 012,123456 pieces per cycle')).toBeTruthy();
       expect(screen.getByText('Archived')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Edit T8' })).toBeNull();
       for (const name of ['Add tool to operation 10', 'Remove T8']) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { DEFAULT_PRESENTATION, formatNumber } from '@northmes/contracts/format';
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
@@ -38,7 +39,7 @@ export function OperationTools({
               <span>
                 {link.piecesPerCycle === null
                   ? 'No override'
-                  : `${decimal(link.piecesPerCycle)} pieces per cycle`}
+                  : `${formatNumber(link.piecesPerCycle, DEFAULT_PRESENTATION)} pieces per cycle`}
               </span>
               {manage && (
                 <>
@@ -59,8 +60,4 @@ export function OperationTools({
       )}
     </div>
   );
-}
-
-function decimal(text: string) {
-  return text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text;
 }
