@@ -317,7 +317,7 @@ it.each(['initial', 'realtime', 'already patched'])(
     expect((await timeline.loadBoard([])).orders).toEqual([]);
     expect(refreshes).toBe(scenario === 'already patched' ? 0 : 1);
     expect(reads).toEqual(scenario === 'realtime' ? ['o', 'o'] : ['o']);
-    expect(limits.filter((limit) => limit === 250)).toHaveLength(2);
+    expect(limits.filter((limit) => limit === 50)).toHaveLength(2);
     expect(batches.every((ids) => ids.length === 1 && ids[0] === 'o')).toBe(true);
   },
 );
@@ -632,7 +632,7 @@ it('retries dense pages and chunks with higher bounds and reads the frozen place
   const { timeline, limits } = savedTimeline(true);
   await timeline.loadRows({}, { first: 20 });
   const chunk = await timeline.loadChunk('2030-01-01T00:00:00Z', '2030-01-02T00:00:00Z', {});
-  expect(limits).toEqual([100, 2000, 250, 5000]);
+  expect(limits).toEqual([100, 2000, 50, 250, 5000]);
   expect(chunk.jobOrders[0]).toMatchObject({
     operationId: 'op',
     rates: { cycleSeconds: 15 },
@@ -675,7 +675,7 @@ it('patches two dense chunks once per order as jobs enter and leave their ranges
   timeline.invalidate(['j']);
   expect((await both()).map((chunk) => chunk.jobOrders.length)).toEqual([251, 251]);
   expect(reads).toEqual(['o', 'o', 'o']);
-  expect(limits).toEqual([250, 250, 5000, 5000]);
+  expect(limits).toEqual([50, 50, 250, 250, 5000, 5000]);
 });
 
 it('retries a failed incremental read and removes jobs that are no longer placed', async () => {
@@ -689,10 +689,10 @@ it('retries a failed incremental read and removes jobs that are no longer placed
   timeline.invalidate(['j']);
   await expect(load()).rejects.toThrow('offline');
   expect((await load()).jobOrders.some((job) => job.id === 'j')).toBe(false);
-  expect(limits).toEqual([250]);
+  expect(limits).toEqual([50]);
   timeline.invalidate(null);
   expect((await load()).jobOrders.some((job) => job.id === 'j')).toBe(true);
-  expect(limits).toEqual([250, 250]);
+  expect(limits).toEqual([50, 50]);
 });
 
 it('loads board filter matches without fetching released jobs twice', async () => {
