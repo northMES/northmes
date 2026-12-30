@@ -66,7 +66,10 @@ describe('GET /api/v1/openapi.json', () => {
         const id = response.headers.get('x-northmes-correlation-id');
         expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
         expect(id).not.toBe(caller);
-        expect(await response.json()).toMatchObject({ code: 'core.unauthenticated', correlationId: id });
+        expect(await response.json()).toMatchObject({
+          code: 'core.unauthenticated',
+          correlationId: id,
+        });
         expect(seen.at(-1)).toBe(id);
       }
       expect(new Set(seen).size).toBe(2);
