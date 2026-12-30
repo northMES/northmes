@@ -38,7 +38,7 @@ function openMove(setupStartMs: number, toolId: string | null = null) {
   if (!row) throw new Error('Missing fixture job');
   const onMove = vi.fn();
   const dialog = (
-    choices = row.jobOrder.tools,
+    choices: typeof row.jobOrder.tools | null = row.jobOrder.tools,
     savedTool = toolId,
     version = 1,
     job = row.jobOrder,
@@ -48,7 +48,7 @@ function openMove(setupStartMs: number, toolId: string | null = null) {
       canMove
       row={{
         ...row,
-        jobOrder: { ...job, tools: choices ?? [], toolId: savedTool, version },
+        jobOrder: { ...job, tools: choices ?? undefined, toolId: savedTool, version },
       }}
       snapshot={snapshot}
       stepMs={60000}
@@ -78,7 +78,7 @@ function openMove(setupStartMs: number, toolId: string | null = null) {
         }),
       );
     },
-    refresh: (choices?: typeof row.jobOrder.tools) => view.rerender(dialog(choices)),
+    refresh: (choices?: typeof row.jobOrder.tools | null) => view.rerender(dialog(choices)),
   };
 }
 
@@ -104,6 +104,22 @@ it('keeps the edited start without restoring a tool another planner cleared', as
   await user.type(start, '2026-11-03 09:00');
   changeSavedTool(null);
   expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Tool' }).value).toBe('');
+  await user.click(screen.getByRole('button', { name: 'Move' }));
+  expect(onMove).toHaveBeenCalledWith('CNC1', Date.parse('2026-11-03T14:00Z'), null);
+});
+
+it('#1240 clears a local tool after a choice overflow without losing the edited start', async () => {
+  const { user, onMove, refresh } = openMove(Date.parse('2026-11-03T10:30Z'));
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Tool' }), 'die');
+  const start = screen.getByRole('textbox', { name: /Start, plant time/ });
+  await user.clear(start);
+  await user.type(start, '2026-11-03 09:00');
+  refresh(null);
+  expect(document.activeElement).toBe(start);
+  const tool = screen.getByRole('combobox', { name: 'Tool' });
+  await user.click(screen.getByRole('button', { name: 'Move' }));
+  expect(onMove).not.toHaveBeenCalled();
+  await user.selectOptions(tool, '');
   await user.click(screen.getByRole('button', { name: 'Move' }));
   expect(onMove).toHaveBeenCalledWith('CNC1', Date.parse('2026-11-03T14:00Z'), null);
 });
