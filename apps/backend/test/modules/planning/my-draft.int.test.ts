@@ -8,6 +8,7 @@ import {
   queryAsCore,
   signIn,
   signInAt,
+  statementsDuring,
 } from '@northmes/backend/testing';
 import {
   createTestApp,
@@ -985,7 +986,7 @@ describe('E07-S03 planner drafts', () => {
     const { client, planner, viewer, first, second } = await plan();
     expect((await client.send(replace, input(0, second))).errors).toBeUndefined();
     const page = `query($after:String,$machine:ID){
-      planningJobOrders(withMyDraft:true,first:1,after:$after,equipmentId:$machine){
+      planningJobOrders(withMyDraft:true,first:1,after:$after,equipmentId:$machine,orderBy:[{field:EQUIPMENT},{field:START}]){
         totalCount pageInfo{endCursor} edges{node{id equipmentId setupStartAt endAt draftStatus
           productionOrder{lateFacts{plannedEndAt delayS}}}}
       }
@@ -994,6 +995,18 @@ describe('E07-S03 planner drafts', () => {
       errorCode: 'core.forbidden',
     });
     const other = await planner();
+    const counts = `{planningJobOrderFacets(field:"equipment",withMyDraft:true){value count}}`;
+    expect(await client.send(counts)).toMatchObject({
+      data: {
+        planningJobOrderFacets: expect.arrayContaining([
+          { value: 'none', count: 1 },
+          { value: second.equipmentId, count: 1 },
+        ]),
+      },
+    });
+    expect(await other.send(counts)).toMatchObject({
+      data: { planningJobOrderFacets: [{ value: 'none', count: 2 }] },
+    });
     expect(await other.send(page, { machine: second.equipmentId })).toMatchObject({
       data: { planningJobOrders: { totalCount: 0, edges: [] } },
     });
@@ -1482,6 +1495,49 @@ describe('E07-S03 planner drafts', () => {
       data: { planningReplaceDraft: { version: 1, changes: [second] } },
     });
   });
+  it('#97 reports the order only when all changed jobs are placed outside the half-open range', async () => {
+    const { client, viewer, first, second, orderId } = await plan();
+    const publish = () => query(db.appUrl, 'select * from core.publish_events(500)');
+    await publish();
+    const baseline = await viewer.send<{ planningBoardChanges: { cursor: string } }>(
+      '{planningBoardChanges{cursor}}',
+    );
+    const after = baseline.data?.planningBoardChanges.cursor;
+    async function check(from: string | null, to: string | null, outside: string[] | null) {
+      const { result, statements } = await statementsDuring(app.app, () =>
+        viewer.send(
+          `query($after:ID!,$from:String,$to:String){
+          planningBoardChanges(after:$after,from:$from,to:$to){changedJobOrderIds outsideProductionOrderIds}
+        }`,
+          { after, from, to },
+        ),
+      );
+      expect(result).toMatchObject({
+        data: {
+          planningBoardChanges: {
+            changedJobOrderIds: expect.arrayContaining([first.jobOrderId, second.jobOrderId]),
+            outsideProductionOrderIds: outside,
+          },
+        },
+      });
+      // One reservation expansion, plus one placement read for both siblings when requested.
+      expect(statements.filter((sql) => sql.includes('."job_order_detail"'))).toHaveLength(
+        from ? 2 : 1,
+      );
+    }
+    expect((await client.send(replace, input(0, first, second))).errors).toBeUndefined();
+    await publish();
+    const end = '2030-01-07T07:10:00Z';
+    await check(end, second.setupStartAt, null);
+    expect((await client.send(save, { input: { version: 1 } })).errors).toBeUndefined();
+    await publish();
+    await check(end, second.setupStartAt, [orderId]);
+    await check('2030-01-07T08:10+01:00', '2030-01-07T03:00:00.000-05:00', [orderId]);
+    await check('2030-01-07T07:09:59Z', second.setupStartAt, null);
+    await check(end, '2030-01-07T08:00:01Z', null);
+    await check(null, null, null);
+  });
+
   it('refreshes sibling jobs on renewal without another take or release', async () => {
     const { client, viewer, first, second, plant } = await plan();
     const changes = `{planningBoardChanges{cursor}}`;

@@ -9,6 +9,18 @@ export class JobOrder {
   @Field(() => String, {
     nullable: true,
     description:
+      'Plant time zone used by a START_DAY sort. Needs core.calendar:read. Null for other sorts.',
+  })
+  startDayTimeZone?: string | null;
+  @Field(() => Int, {
+    nullable: true,
+    description:
+      'Matching jobs before paging when ordered first by EQUIPMENT (needs core.equipment:read) or START_DAY (needs core.calendar:read).',
+  })
+  groupCount?: number | null;
+  @Field(() => String, {
+    nullable: true,
+    description:
       'OK, STALE, LOCK_LOST, STARTED or ROW_GONE for a private move or split. Null for saved jobs.',
   })
   draftStatus?: string | null;

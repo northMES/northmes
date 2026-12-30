@@ -7,6 +7,52 @@ import { includeFirstCalendarChange } from './calendar-frame.ts';
 
 test.use({ volumeOrders: true });
 
+test('ADR0091 group plant jobs and collapse a group spanning pages', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(planningLinks.jobOrders({ plant }, { source: 'plant' }).href);
+  const table = page.getByRole('table', { name: 'Job orders' });
+  await table.getByRole('button', { name: 'Group by' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Machine' })).toBeVisible();
+  await checkA11y('Plant job grouping menu');
+  await page.getByRole('menuitemradio', { name: 'Machine' }).click();
+  await page.keyboard.press('Escape');
+  const group = table.getByRole('button', { name: 'Not placed 5000 job orders' });
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(page).toHaveURL(/group=equipment/);
+  await checkA11y('Plant jobs grouped by machine');
+  await group.click();
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await checkA11y('Collapsed machine group');
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/graphql', async (route) => {
+    const request = route.request().postDataJSON();
+    if (request.operationName === 'PlantJobPage' && request.variables.after) await gate.promise;
+    return route.fallback();
+  });
+  try {
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(table).toHaveAttribute('aria-busy', 'true');
+    await expect(table.getByRole('link')).toHaveCount(0);
+    await checkA11y('Loading another page of a collapsed machine group', { busy: true });
+  } finally {
+    gate.resolve();
+  }
+  await expect(table).not.toHaveAttribute('aria-busy', 'true');
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await checkA11y('Collapsed machine group on the next page');
+  await table.getByRole('button', { name: 'Group by: Machine' }).click();
+  await page.getByRole('menuitemradio', { name: 'Start day' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/group=startDay/);
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(table.locator('tbody tr')).toHaveCount(26);
+  await checkA11y('Plant jobs grouped by start day');
+});
+
 test('#77 page through release orders and find an order beyond the first page', async ({
   page,
   signIn,
@@ -178,7 +224,7 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
   await expect(page.getByText(/include your draft/)).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Workload' })).toHaveCount(0);
   await expect(table.getByRole('link', { name: /^Move / })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Machine' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Machine', exact: true })).toHaveCount(0);
   await checkA11y('Read-only plant job list');
   await page.route('**/graphql', async (route) => {
     const request = route.request().postDataJSON();
@@ -227,6 +273,38 @@ test('#94 a shared board table link keeps the saved job search through sorting a
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(table.locator('tbody tr')).toHaveCount(25);
   await expect(page).toHaveURL(/view=table/);
+});
+
+test('#1184 a large shared machine selection survives a table sort and a full reload', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  const link = planningLinks.board({ plant }, { source: 'plant', view: 'table', q: 'VOL-1000' });
+  await signIn(link.href);
+  const table = page.getByRole('table', { name: 'Job orders' });
+  await expect(table.locator('tbody tr')).toHaveCount(4);
+  const ids = Array.from({ length: 500 }, () => crypto.randomUUID());
+  const hash = `#job-filters=none,${ids.join(',')};`;
+  await page.goto(link.href + hash);
+  const remove = page.getByRole('button', { name: 'Remove the machine filter' });
+  await expect(remove).toBeVisible();
+  await table.getByRole('button', { name: 'Job', exact: true }).press('Enter');
+  await expect(page).toHaveURL(/sort=job/);
+  expect(new URL(page.url()).hash).toBe(hash);
+  const restored = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/graphql') && request.postDataJSON().operationName === 'PlantJobPage',
+  );
+  await page.reload();
+  expect((await restored).postDataJSON().variables.equipmentIds.sort()).toEqual(
+    ['none', ...ids].sort(),
+  );
+  await expect(table.locator('tbody tr')).toHaveCount(4);
+  await expect(remove).toBeVisible();
+  await checkA11y('Large shared machine selection after reload');
+  await remove.click();
+  await expect(page).not.toHaveURL(/job-filters=/);
 });
 
 test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the reader budget', async ({
@@ -322,6 +400,12 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   const table = page.getByRole('table', { name: 'Job orders' });
   const links = table.getByRole('link');
   await expect(page.getByText(/5000 matching jobs/)).toBeVisible();
+  const machineFilter = page.getByRole('button', { name: 'Machine', exact: true });
+  await machineFilter.press('Enter');
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Not placed 5000' })).toBeVisible();
+  await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
+  await checkA11y('Machine counts across every page of the plant job list');
+  await page.keyboard.press('Escape');
   await expect(table.locator('tbody tr')).toHaveCount(25);
   const first = await links.first().innerText();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
@@ -356,7 +440,9 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
     'ascending',
   );
   await expect(links.first()).toHaveText('VOL-1000.10');
-  await page.getByRole('combobox', { name: 'Machine', exact: true }).selectOption('none');
+  await machineFilter.press('Enter');
+  await page.getByRole('menuitemcheckbox', { name: 'Not placed 4' }).click();
+  await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/equipment=none/);
   await checkA11y('Search and sort the saved plant job table');
   for (const [label, field, key] of [

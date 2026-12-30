@@ -4,14 +4,18 @@ import { useApolloClient } from '@apollo/client/react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { hasErrorCode } from '../../ui/lib/graphql-errors.ts';
 import { PlanningBoardChanges } from './board-changes.graphql.ts';
-import { type boardRefresh, watchBoard } from './board-refresh.ts';
+import { type BoardRange, type boardRefresh, watchBoard } from './board-refresh.ts';
 
 const BoardChangeContext = createContext<ReturnType<typeof boardRefresh> | undefined>(undefined);
 export const BoardChangeProvider = BoardChangeContext.Provider;
 
-export async function readChanges(client: ReturnType<typeof useApolloClient>, after?: string) {
+export async function readChanges(
+  client: ReturnType<typeof useApolloClient>,
+  after?: string,
+  range?: BoardRange,
+) {
   try {
-    return await readPage(client, after);
+    return await readPage(client, after, range);
   } catch (error) {
     if (!after || !hasErrorCode(error, 'planning.board.unknown_cursor')) throw error;
     // The replacement cursor skips an unknown interval. Invalidate all loaded rows.
@@ -20,14 +24,18 @@ export async function readChanges(client: ReturnType<typeof useApolloClient>, af
   }
 }
 
-async function readPage(client: ReturnType<typeof useApolloClient>, after?: string) {
+async function readPage(
+  client: ReturnType<typeof useApolloClient>,
+  after?: string,
+  range?: BoardRange,
+) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
     const { data } = await Promise.race([
       client.query({
         query: PlanningBoardChanges,
-        variables: { after: after ?? null },
+        variables: { after: after ?? null, ...(range && { from: range.from, to: range.to }) },
         context: { queryDeduplication: false, fetchOptions: { signal: controller.signal } },
         fetchPolicy: 'no-cache',
       }),
@@ -65,10 +73,12 @@ export function useBoardRefresh(
   useEffect(() => {
     if (!enabled) return;
     return watchBoard(
-      (after) => readChanges(client, after),
+      (after, range) => readChanges(client, after, range),
       () => ({
         ...current.current,
         hasApplied: changes?.hasApplied,
+        advance: changes?.advance,
+        range: changes?.range?.(),
         partial: current.current.isPartial?.() ?? false,
         refresh(ids, cursor) {
           changes?.publish(ids, cursor);

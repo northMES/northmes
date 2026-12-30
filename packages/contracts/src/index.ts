@@ -62,8 +62,10 @@ export {
 } from './define-query-contract.ts';
 export { defineSettings, resolveSettings, type SettingSource } from './define-settings.ts';
 export {
+  dataLanguage,
   type LocalizedText,
   resolveLocalized,
+  resolveLocalizedValue,
   type Translation,
   translation,
   translations,

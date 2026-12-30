@@ -897,10 +897,11 @@ it('finishes Reapply when polling refreshes the draft during the job lookup', as
   expect(session.get().draft.changes[0]?.baseVersion).toBe(23);
 });
 
-it('loads the latest job before reapplying a stale move outside the loaded orders', async () => {
+it('#95 reapplies a stale off-page move only after the other planner releases it', async () => {
   const writes: string[] = [];
+  let heldByOther = true;
   const session = createServerDraft({
-    read: async () => ({ ...restored, changes: [{ ...row, status: 'STALE' }] }),
+    read: async () => ({ ...restored, changes: [{ ...row, status: 'STALE', heldByOther }] }),
     currentJob: async (orderId: string, jobOrderId: string) => {
       expect([orderId, jobOrderId]).toEqual([row.productionOrderId, row.jobOrderId]);
       return { version: 23, status: 'planned' };
@@ -911,8 +912,14 @@ it('loads the latest job before reapplying a stale move outside the loaded order
     },
     commit: async () => restored,
   });
+  const emptyPage = { ...plan, productionOrders: [] };
   await session.load();
-  await session.rebase(row.jobOrderId, { ...plan, productionOrders: [] });
+  await session.rebase(row.jobOrderId, emptyPage);
+  expect(writes).toEqual([]);
+  expect(session.view(emptyPage).changes[0]?.baseVersion).toBe(12);
+  heldByOther = false;
+  await session.load();
+  await session.rebase(row.jobOrderId, emptyPage);
   expect(JSON.parse(writes[0] ?? '[]')).toMatchObject([
     { jobOrderId: row.jobOrderId, baseVersion: 23 },
   ]);

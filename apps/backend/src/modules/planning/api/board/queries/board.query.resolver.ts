@@ -19,7 +19,21 @@ export class BoardQueryResolver {
       description: 'Last cursor seen. Omit to get the current cursor.',
     })
     after?: string | null,
+    @Args('from', {
+      type: () => String,
+      nullable: true,
+      description:
+        'Inclusive start of the loaded board range, an ISO 8601 instant with offset. Supply with to.',
+    })
+    from?: string | null,
+    @Args('to', {
+      type: () => String,
+      nullable: true,
+      description:
+        'Exclusive end of the loaded board range, an ISO 8601 instant with offset. Supply with from.',
+    })
+    to?: string | null,
   ) {
-    return this.changes.read(after);
+    return this.changes.read(after, from, to);
   }
 }

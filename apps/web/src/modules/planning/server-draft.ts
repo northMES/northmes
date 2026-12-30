@@ -451,7 +451,7 @@ export function createServerDraft(api: Transport, plant = '') {
       const draft = current();
       const split = draft.splits?.find((item) => item.jobOrderId === jobOrderId);
       const row = split ?? draft.changes.find((change) => change.jobOrderId === jobOrderId);
-      if (row?.status !== 'STALE' || row.operationLocked) return;
+      if (row?.status !== 'STALE' || row.operationLocked || row.heldByOther) return;
       if (split) {
         const { review } = splitView(split, plan);
         if (

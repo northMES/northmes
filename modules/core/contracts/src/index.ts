@@ -64,6 +64,7 @@ export {
   dashboardWidgetTypes,
   saveDashboardTab,
 } from './dashboard.ts';
+export { dataLanguageSettings, saveDataLanguage } from './data-language.ts';
 export { equipment } from './equipment.ts';
 export { colorFrom, equipmentGroups } from './equipment-group.ts';
 export {

@@ -86,12 +86,19 @@ function timing(deadlineAt: Date | null, plannedEndAt: Date | null) {
   };
 }
 
+/** Shared only by menus in the same repeatable-read transaction. */
+export type OrderTimingCache = {
+  byId: Map<string, ReturnType<typeof timing>>;
+  rules?: Awaited<ReturnType<typeof deadlines>>;
+};
+
 /** Only the order totals cross the database boundary, regardless of jobs per order. */
 export async function orderTimings(
   tx: Transaction<PlanningDatabase>,
   scope: Scope,
   ids: Expression<string>,
   late: boolean | null | undefined,
+  cache: OrderTimingCache = { byId: new Map() },
 ) {
   // Bound the matching orders before reading their complete schedules. Joining
   // both at once can rescan the plant for each match before autoanalyze.
@@ -106,24 +113,27 @@ export async function orderTimings(
       status: HttpStatus.BAD_REQUEST,
       message: 'Narrow the job list to 5,000 production orders or fewer.',
     });
-  if (!orders.length) return { timings: [], rules: undefined };
-  const ends = await tx
-    .selectFrom('planning.production_order_operation as op')
-    .leftJoin('planning.job_order as j', 'j.production_order_operation_id', 'op.id')
-    .where('op.scope_id', '=', scope.plantId)
-    .where(sql<boolean>`op.production_order_id = any(${orders.map(({ id }) => id)}::uuid[])`)
-    .groupBy('op.production_order_id')
-    .select(['op.production_order_id', plannedEnd])
-    .execute();
-  const byOrder = new Map(ends.map((row) => [row.production_order_id, row.plannedEndAt]));
-  const rules = await deadlines(tx, scope);
-  const timings = orders
-    .map(({ id, date, time }) => ({
-      id,
-      ...timing(rules.resolve(date, time), byOrder.get(id) ?? null),
-    }))
-    .filter((order) => late == null || order.late === late);
-  return { timings, rules };
+  const missing = orders.filter((order) => !cache.byId.has(order.id));
+  if (missing.length) {
+    const ends = await tx
+      .selectFrom('planning.production_order_operation as op')
+      .leftJoin('planning.job_order as j', 'j.production_order_operation_id', 'op.id')
+      .where('op.scope_id', '=', scope.plantId)
+      .where(sql<boolean>`op.production_order_id = any(${missing.map(({ id }) => id)}::uuid[])`)
+      .groupBy('op.production_order_id')
+      .select(['op.production_order_id', plannedEnd])
+      .execute();
+    const byOrder = new Map(ends.map((row) => [row.production_order_id, row.plannedEndAt]));
+    cache.rules ??= await deadlines(tx, scope);
+    for (const { id, date, time } of missing) {
+      cache.byId.set(id, timing(cache.rules.resolve(date, time), byOrder.get(id) ?? null));
+    }
+  }
+  const timings = orders.flatMap(({ id }) => {
+    const facts = cache.byId.get(id);
+    return facts && (late == null || facts.late === late) ? [{ id, ...facts }] : [];
+  });
+  return { timings, rules: cache.rules };
 }
 
 /** Evaluate whole orders, including jobs outside the requested time chunk. */
@@ -147,6 +157,8 @@ export async function lateFactsForOrders(
       ),
       sql<string[]>`coalesce(array_agg(j.id order by op.sequence,j.id)
         filter (where j.status in ('active','paused','finished')), '{}')`.as('fixedJobOrderIds'),
+      sql<string[]>`coalesce(array_agg(j.id order by op.sequence,j.id)
+        filter (where op.is_locked and j.status <> 'cancelled'), '{}')`.as('hardLockedJobOrderIds'),
       sql<{ sequence: number; plannedRunS: number | null }[]>`coalesce(jsonb_agg(
         jsonb_build_object('sequence',op.sequence,'plannedRunS',j.planned_run_s)
         order by op.sequence) filter (where op.id is not null and j.status is distinct from 'cancelled'), '[]')`.as(
@@ -155,14 +167,13 @@ export async function lateFactsForOrders(
     ])
     .execute();
   const facts = new Map(
-    orders.map(({ id, date, time, plannedEndAt, softLocked, fixedJobOrderIds, jobs }) => {
+    orders.map(({ id, date, time, plannedEndAt, jobs, ...locks }) => {
       const deadlineAt = resolve(date, time);
       return [
         id,
         {
           productionOrderId: id,
-          softLocked,
-          fixedJobOrderIds,
+          ...locks,
           operationTimes: Array.from(
             Map.groupBy(jobs, (job) => job.sequence),
             ([sequence, rows]) => ({

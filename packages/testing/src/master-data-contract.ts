@@ -40,6 +40,8 @@ export interface MasterDataPlace {
 export interface MasterDataContractOptions {
   /** The story id that starts each test name, such as E06-S04. */
   readonly story: string;
+  /** Company-only rows are visible at both plants unless ownFields maps them to A only. */
+  readonly mappedToPlantA?: boolean;
   /** A fresh place for one test. */
   given(): Promise<MasterDataPlace>;
   /**
@@ -81,9 +83,14 @@ export function masterDataContract(
 ): void {
   const { module, entity, plural, scopes } = register;
   const atCompany = scopes.includes('company');
+  const companyOnly = atCompany && !scopes.includes('plant');
+  const mixed = atCompany && !companyOnly;
+  if (options.mappedToPlantA && !companyOnly) {
+    throw new Error('mappedToPlantA requires a company-only register');
+  }
   const field = `${module}${entity}`;
   const type = `${module[0]?.toUpperCase()}${module.slice(1)}`;
-  const fields = `id code version archivedAt${atCompany ? ' scope' : ''}`;
+  const fields = `id code version archivedAt${mixed ? ' scope' : ''}`;
   const mutation = (action: string) => `mutation ($input: ${type}${action}${entity}Input!) {
     ${module}${action}${entity}(input: $input) { ${fields} }
   }`;
@@ -117,7 +124,7 @@ export function masterDataContract(
         code,
         name: `${entity} ${code}`,
         ...own,
-        ...(atCompany ? { scope } : {}),
+        ...(mixed ? { scope } : {}),
         ...(companyId === undefined ? {} : { companyId }),
       },
     });
@@ -142,6 +149,101 @@ export function masterDataContract(
   }
 
   describe(`the master-data contract of ${module}.${entity}`, () => {
+    if (companyOnly) {
+      it(`${story} company settings create a company row and refuse another company`, async () => {
+        const place = await given();
+        const { answer, row } = await create(
+          place.companySettings,
+          ' C-1 ',
+          'company',
+          place.company,
+        );
+        expect(answer.errors).toBeUndefined();
+        expect(row).toMatchObject({ code: 'C-1', version: 1, archivedAt: null });
+        const plant = await place.companyAdmin.send(mutation('Create'), {
+          input: { ...own, id: randomUUIDv7(), code: 'P-1', name: 'Plant row', scope: 'plant' },
+        });
+        expect(plant.errors?.length).toBeGreaterThan(0);
+        expect(plant.data ?? null).toBeNull();
+        const other = await create(place.companySettings, 'C-2', 'company', place.otherCompany);
+        expect(refusal(other.answer)).toEqual(forbidden);
+        expect(
+          refusal(await place.companySettings.send(list, { companyId: place.otherCompany })),
+        ).toEqual(forbidden);
+        expect(await codes(place.companySettings, false, place.company)).toEqual(['C-1']);
+      });
+
+      it(`${story} plant reads respect the company row's plant visibility by id and in the list`, async () => {
+        const place = await given();
+        const { row } = await create(place.companyAdmin, 'C-1');
+        expect(row?.code).toBe('C-1');
+        for (const [client, visible] of [
+          [place.readerA, true],
+          [place.plantAdminB, !options.mappedToPlantA],
+        ] as const) {
+          expect(await codes(client)).toEqual(visible ? ['C-1'] : []);
+          const read = await client.send(`query ($id: ID!) { ${field}(id: $id) { code } }`, {
+            id: row?.id,
+          });
+          expect(read.errors).toBeUndefined();
+          expect(read.data?.[field]).toEqual(visible ? { code: 'C-1' } : null);
+        }
+      });
+
+      it(`${story} a Plant admin and a reader cannot write a company row`, async () => {
+        const place = await given();
+        const { row } = await create(place.companyAdmin, 'C-1');
+        expect(row?.version).toBe(1);
+        for (const client of [place.plantAdminA, place.readerA]) {
+          expect(refusal((await create(client, 'C-2')).answer)).toEqual(forbidden);
+          expect(refusal(await rename(client, row?.id, 'C-1'))).toEqual(forbidden);
+          expect(
+            refusal(
+              await client.send(mutation('Archive'), {
+                input: { id: row?.id, expectedVersion: 1 },
+              }),
+            ),
+          ).toEqual(forbidden);
+        }
+      });
+
+      it(`${story} company settings enforce versions and keep an archived code reserved across case`, async () => {
+        const place = await given();
+        const client = place.companySettings;
+        const { row } = await create(client, 'C-1', 'company', place.company);
+        expect(row?.version).toBe(1);
+        const changed = await rename(client, row?.id, 'C-1');
+        expect(changed.data?.[`${module}Update${entity}`]).toMatchObject({ version: 2 });
+        expect(refusal(await rename(client, row?.id, 'C-1'))?.errorCode).toBe(
+          'core.version_conflict',
+        );
+        const archive = await client.send(mutation('Archive'), {
+          input: { id: row?.id, expectedVersion: 2 },
+        });
+        expect(archive.errors).toBeUndefined();
+        const archived = { id: row?.id, expectedVersion: 3 };
+        const edit = await client.send(mutation('Update'), {
+          input: { ...own, ...archived, code: 'C-1', name: 'Archived' },
+        });
+        expect(refusal(edit)?.errorCode).toBe('core.archived');
+        expect(
+          refusal(await place.plantAdminA.send(mutation('Restore'), { input: archived })),
+        ).toEqual(forbidden);
+        expect(await codes(client, false, place.company)).toEqual([]);
+        expect(await codes(client, true, place.company)).toEqual(['C-1']);
+        expect(refusal((await create(place.companyAdmin, 'c-1')).answer)).toEqual(codeTaken);
+        const restore = await client.send(mutation('Restore'), {
+          input: { id: row?.id, expectedVersion: 3 },
+        });
+        expect(restore.data?.[`${module}Restore${entity}`]).toMatchObject({
+          version: 4,
+          archivedAt: null,
+        });
+        expect(await codes(client, false, place.company)).toEqual(['C-1']);
+      });
+      return;
+    }
+
     it(`${story} a Plant admin creates a row at the plant with version 1, which the plant lists by code`, async () => {
       const place = await given();
 

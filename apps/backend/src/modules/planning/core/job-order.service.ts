@@ -8,6 +8,8 @@ import { z } from 'zod';
 import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
 import {
   assignmentsForPlanning,
+  planningMachineCodes,
+  planningTimeZone,
   readIn,
   requestScope,
   reservationHolderName,
@@ -17,7 +19,12 @@ import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { type DraftScope, draftRows, draftScope } from './draft.service.ts';
-import { deadlines, lateFactsForOrders, orderTimings } from './late-facts.ts';
+import {
+  deadlines,
+  lateFactsForOrders,
+  type OrderTimingCache,
+  orderTimings,
+} from './late-facts.ts';
 import { recordColumns } from './production-order.service.ts';
 import { savedWorkload } from './saved-workload.ts';
 
@@ -37,14 +44,34 @@ function checkGanttSize(count: number) {
     });
 }
 
-const jobFilters = z.object({
-  withMyDraft: z.boolean().optional(),
-  productionOrderId: z.uuid().nullish(),
-  equipmentId: z.union([z.uuid(), z.literal('none')]).nullish(),
-  articleId: z.uuid().nullish(),
-  late: z.boolean().nullish(),
-  status: z.enum(['planned', 'active', 'paused', 'finished', 'cancelled']).nullish(),
-});
+const machine = z.union([z.uuid(), z.literal('none')]);
+const jobStatus = z.enum(['planned', 'active', 'paused', 'finished', 'cancelled']);
+const jobFilters = z
+  .object({
+    withMyDraft: z.boolean().optional(),
+    productionOrderId: z.uuid().nullish(),
+    equipmentId: machine.nullish(),
+    equipmentIds: z.array(machine).min(1).max(2000).nullish(),
+    articleIds: z.array(z.uuid()).min(1).max(2000).nullish(),
+    statuses: z.array(jobStatus).min(1).max(5).nullish(),
+    articleId: z.uuid().nullish(),
+    late: z.boolean().nullish(),
+    status: jobStatus.nullish(),
+  })
+  .refine(
+    (f) =>
+      !(
+        (f.equipmentId && f.equipmentIds) ||
+        (f.articleId && f.articleIds) ||
+        (f.status && f.statuses)
+      ),
+  );
+type JobFilter = Omit<z.input<typeof jobFilters>, 'status' | 'statuses'> & {
+  status?: string | null;
+  statuses?: string[] | null;
+};
+const facetField = z.enum(['article', 'equipment', 'status']);
+export type JobFacetRequest = { filter: JobFilter; field: string; search?: string | null };
 const chunkInput = z.object({
   first: jobLimit,
   from: z.date(),
@@ -452,18 +479,23 @@ export class JobOrderService {
     );
   }
 
-  list(
-    filter: (Omit<z.input<typeof jobFilters>, 'status'> & { status: string | null }) | 'unplaced',
+  private selection(
+    filter: JobFilter | 'unplaced',
     args: JobOrderArgs,
+    except?: z.infer<typeof facetField>,
   ) {
     const { plantId, companyId } = requestScope('planning.productionOrder:read');
     const parsed = jobFilters.safeParse(filter === 'unplaced' ? { equipmentId: 'none' } : filter);
     if (!plantId || !parsed.success)
       throw new BadRequestException('Choose a plant and valid job order filters.');
     const { productionOrderId, equipmentId, articleId, status, late } = parsed.data;
+    const equipmentIds = parsed.data.equipmentIds ?? (equipmentId && [equipmentId]);
+    const articleIds = parsed.data.articleIds ?? (articleId && [articleId]);
+    const statuses = parsed.data.statuses ?? (status && [status]);
     const draft = parsed.data.withMyDraft ? draftScope() : undefined;
-    if (articleId) requestScope('core.article:read');
-    if (equipmentId && filter !== 'unplaced') requestScope('core.equipment:read');
+    if (articleIds || except === 'article') requestScope('core.article:read');
+    if ((equipmentIds && filter !== 'unplaced') || except === 'equipment')
+      requestScope('core.equipment:read');
     const orderBy: JobOrderArgs['orderBy'] = args.orderBy?.length
       ? args.orderBy
       : productionOrderId || filter === 'unplaced'
@@ -483,41 +515,164 @@ export class JobOrderService {
         ),
       ]);
       if (productionOrderId) jobs = jobs.where('production_order_id', '=', productionOrderId);
-      if (status) jobs = jobs.where('status', '=', status);
-      else if (!productionOrderId) jobs = jobs.where('status', 'not in', ['finished', 'cancelled']);
-      if (articleId)
-        jobs = jobs.where(
-          'production_order_id',
-          'in',
-          tx
-            .selectFrom('planning.production_order')
-            .select('id')
-            .where('scope_id', '=', plantId)
-            .where('article_id', '=', articleId),
-        );
+      if (except !== 'status') {
+        if (statuses) jobs = jobs.where('status', 'in', statuses);
+        else if (!productionOrderId)
+          jobs = jobs.where('status', 'not in', ['finished', 'cancelled']);
+      }
+      if (articleIds && except !== 'article')
+        jobs = jobs.where(sql<boolean>`production_order_id = any(array(
+          select id from planning.production_order where scope_id=${plantId} and article_id=any(${articleIds}::uuid[])
+        ))`);
       let placements = tx
         .selectFrom(jobs.as('placed'))
         .selectAll()
         .select(
           sql<Date>`coalesce("setupStartAt", ${missing('START')}::timestamptz)`.as('start_key'),
         );
-      if (equipmentId === 'none') placements = placements.where('equipmentId', 'is', null);
-      else if (equipmentId) placements = placements.where('equipmentId', '=', equipmentId);
+      if (equipmentIds && except !== 'equipment') {
+        const ids = equipmentIds.filter((id) => id !== 'none');
+        placements = placements.where((eb) =>
+          eb.or([
+            ...(ids.length ? [eb('equipmentId', 'in', ids)] : []),
+            ...(equipmentIds.includes('none') ? [eb('equipmentId', 'is', null)] : []),
+          ]),
+        );
+      }
       return placements;
     };
-    type Derived = {
-      jobs: InferResult<ReturnType<typeof filtered>>[number];
-      timing: { order_id: string; deadline_key: Date; planned_end_key: Date; delay_key: string };
-    };
+    return { filtered, plantId, companyId, late, orderBy, directions, sortTiming, missing };
+  }
+
+  facets(requests: readonly JobFacetRequest[]) {
+    return this.db.transaction(async (tx) => {
+      const cache: OrderTimingCache = { byId: new Map() };
+      const results = [];
+      // Check each field's own candidate limit, sharing only saved order facts.
+      for (const request of requests) {
+        try {
+          results.push(await this.countFacet(tx, cache, request));
+        } catch (error) {
+          // A loader error rejects only this alias. Database failures still abort the snapshot.
+          if (
+            error instanceof BadRequestException ||
+            (error instanceof DomainError &&
+              (error.code === 'core.forbidden' || error.code === 'core.list.bad_argument'))
+          ) {
+            results.push(error);
+          } else throw error;
+        }
+      }
+      return results;
+    }, 'repeatable read');
+  }
+
+  private async countFacet(
+    tx: Transaction<PlanningDatabase>,
+    cache: OrderTimingCache,
+    { filter, field, search }: JobFacetRequest,
+  ) {
+    const parsed = facetField.safeParse(field);
+    if (!parsed.success) throw new BadRequestException('Choose a job filter.');
+    const { filtered, plantId, companyId, late } = this.selection(filter, {}, parsed.data);
+    const snapshot = tx.$extendTables<Derived>();
+    const listed = jobOrderList.listed(
+      (t: Transaction<PlanningDatabase & Derived>) =>
+        t.selectFrom(filtered(t).as('jobs')).selectAll(),
+      { search },
+    );
+    let matches = listed(snapshot);
+    if (late != null) {
+      const candidates = matches.clearSelect().distinct().select('productionOrderId').$asScalar();
+      // Omitting the menu's own selections may exceed the limit even when the page fits.
+      const orders = await orderTimings(tx, { plantId, companyId }, candidates, late, cache).catch(
+        (error) => {
+          if (error instanceof DomainError && error.code === 'planning.job_order_limit')
+            return null;
+          throw error;
+        },
+      );
+      if (orders === null) return null;
+      matches = matches.where(
+        sql<boolean>`"productionOrderId" = any(${orders.timings.map((o) => o.id)}::uuid[])`,
+      );
+    }
+    // Use the order primary key for the correlated lookup. Before ANALYZE
+    // a scope index scan can visit every plant order for each job.
+    const key =
+      field === 'equipment'
+        ? sql`coalesce("equipmentId"::text,'none')`
+        : field === 'status'
+          ? sql`status`
+          : sql`(select po.article_id::text from planning.production_order po where po.id=j."productionOrderId" and po.scope_id::text=${plantId})`;
+    const { rows } = await sql<{
+      value: string;
+      count: number;
+    }>`select ${key} as value,count(*)::int as count from (${matches}) j group by 1 order by 1`.execute(
+      tx,
+    );
+    return rows;
+  }
+
+  list(filter: JobFilter | 'unplaced', args: JobOrderArgs) {
+    const { filtered, plantId, companyId, late, orderBy, directions, sortTiming, missing } =
+      this.selection(filter, args);
     const db: ScopedDatabase<PlanningDatabase & Derived> = {
       transaction: (fn) => this.db.transaction((tx) => fn(tx.$extendTables<Derived>())),
     };
-    const query = (tx: Transaction<PlanningDatabase & Derived>) =>
+    const machines = directions.has('EQUIPMENT') ? planningMachineCodes() : undefined;
+    const zone = directions.has('START_DAY') ? planningTimeZone() : undefined;
+    const primary = orderBy[0]?.field;
+    const partition =
+      primary === 'EQUIPMENT'
+        ? sql`machine_key`
+        : primary === 'START_DAY'
+          ? sql`day_key`
+          : undefined;
+    const base = (tx: Transaction<PlanningDatabase & Derived>) =>
       tx.selectFrom(filtered(tx).as('jobs')).selectAll();
+    const listed = jobOrderList.listed(base, args);
+    // Apply search and saved lateness inside the window, and the cursor outside it.
+    const query = (tx: Transaction<PlanningDatabase & Derived>, ids?: string[]) => {
+      let matches = listed(tx);
+      if (ids) matches = matches.where(sql<boolean>`"productionOrderId" = any(${ids}::uuid[])`);
+      if (!machines && !zone) return matches;
+      const local = matches.select(
+        (zone ? sql<string>`coalesce(${zone}, 'UTC')` : sql`null`).as('startDayTimeZone'),
+      );
+      const placed = tx.selectFrom(local.as('placed')).selectAll('placed');
+      const keyed = (
+        machines
+          ? placed
+              .leftJoin(machines.as('machines'), 'machine_id', 'placed.equipmentId')
+              .select(
+                sql<string>`coalesce('0' || machine_code, ${directions.get('EQUIPMENT') === 'DESC' ? '-' : '1'})`.as(
+                  'machine_key',
+                ),
+              )
+          : placed
+      ).select(
+        zone
+          ? sql<string>`coalesce('0' || to_char("setupStartAt" at time zone "startDayTimeZone", 'YYYY-MM-DD'), ${directions.get('START_DAY') === 'DESC' ? '-' : '1'})`.as(
+              'day_key',
+            )
+          : sql`null`.as('day_key'),
+      );
+      const counted = tx
+        .selectFrom(keyed.as('keyed'))
+        .selectAll()
+        .select(
+          (partition ? sql<number>`count(*) over (partition by ${partition})::int` : sql`null`).as(
+            'groupCount',
+          ),
+        );
+      return tx.selectFrom(counted.as('jobs')).selectAll();
+    };
     const paging: JobOrderArgs = {
       ...args,
+      search: null,
       orderBy:
-        (directions.has('START') || sortTiming) && orderBy.length === 1
+        (directions.has('START') || sortTiming) && orderBy.length === (partition ? 2 : 1)
           ? [...orderBy, { field: 'NUMBER' }]
           : orderBy,
     };
@@ -525,7 +680,6 @@ export class JobOrderService {
 
     return this.db.transaction(async (tx) => {
       const snapshot = tx.$extendTables<Derived>();
-      const listed = jobOrderList.listed(query, args);
       // Resolve matching orders once. A semi-join can otherwise repeat the job
       // search and draft lookup for every order before Postgres has statistics.
       const candidates = listed(snapshot)
@@ -547,7 +701,7 @@ export class JobOrderService {
       };
       // Join one row per order so the kit can seek on the same keys it sorts.
       const timed = (t: Transaction<PlanningDatabase & Derived>) =>
-        query(t).innerJoin(
+        query(t, late == null ? undefined : ids).innerJoin(
           sql<Derived['timing']>`(select * from unnest(
               ${ids}::uuid[],
               ${ordersWithTiming.map((o) => o.deadlineAt?.toISOString() ?? missing('DEADLINE'))}::timestamptz[],
@@ -559,11 +713,7 @@ export class JobOrderService {
         );
       const page = sortTiming
         ? await jobOrderList.page(same, timed, paging)
-        : await jobOrderList.page(
-            same,
-            (t) => query(t).where(sql<boolean>`"productionOrderId" = any(${ids}::uuid[])`),
-            paging,
-          );
+        : await jobOrderList.page(same, (t) => query(t, ids), paging);
       const count = await page.count();
       // The order resolver runs after this transaction commits. Carry the matching
       // records on these edges only, so another page or alias has its own snapshot.
@@ -591,3 +741,7 @@ export class JobOrderService {
     }, 'repeatable read');
   }
 }
+type Derived = {
+  jobs: InferResult<ReturnType<ReturnType<JobOrderService['selection']>['filtered']>>[number];
+  timing: { order_id: string; deadline_key: Date; planned_end_key: Date; delay_key: string };
+};

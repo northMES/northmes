@@ -176,6 +176,12 @@ export async function readCalendars(
   return [...calendars.values()];
 }
 
+/** The plant clock for calendar dates, independent of production day boundaries. */
+export function planningTimeZone() {
+  const { plantId } = requestScope('core.calendar:read');
+  return sql<string>`(select time_zone from core.plant where id=${plantId})`;
+}
+
 /** A deadline uses the plant clock even if no machine has a calendar yet. */
 export async function deadlineClock<DB>(
   transaction: Transaction<DB>,

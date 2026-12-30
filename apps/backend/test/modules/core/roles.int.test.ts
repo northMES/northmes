@@ -219,6 +219,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.role',
       'core.roleAssignment',
       'core.routing',
+      'core.settings',
       'core.tool',
       'core.user',
     ]);

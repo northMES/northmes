@@ -20,6 +20,8 @@ export interface ListFilterField {
   readonly remove: string;
   readonly values: readonly FacetValue[];
   readonly picked: readonly string[];
+  readonly countsUnavailable?: boolean;
+  readonly maxSelected?: number;
 }
 
 export interface OrderListToolbarProps {
@@ -78,8 +80,13 @@ export function OrderListToolbar({
             key={field.key}
             label={field.label}
             heading={field.heading}
-            options={field.values}
+            options={
+              field.countsUnavailable
+                ? field.values.map((option) => ({ ...option, count: null }))
+                : field.values
+            }
             selected={field.picked}
+            maxSelected={field.maxSelected}
             onChange={(values) => onFilterChange(field.key, values)}
           />
         ))}
@@ -93,7 +100,10 @@ export function OrderListToolbar({
                 label={field.label}
                 values={field.picked.map((value) => {
                   const facet = field.values.find((each) => each.value === value);
-                  return { label: facet?.label ?? value, count: facet?.count ?? 0 };
+                  return {
+                    label: facet?.label ?? value,
+                    count: field.countsUnavailable ? null : (facet?.count ?? 0),
+                  };
                 })}
                 removeLabel={field.remove}
                 onRemove={() => onFilterChange(field.key, [])}

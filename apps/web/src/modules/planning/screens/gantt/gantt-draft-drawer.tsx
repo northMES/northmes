@@ -216,7 +216,7 @@ function ChangeLine({
                 : 'Ready to save'}
         </Badge>
         <span className="grow" />
-        {change.status === 'STALE' && !change.operationLocked && (
+        {change.status === 'STALE' && !change.operationLocked && !change.heldByOther && (
           <Button variant="outline" disabled={!rebase} onClick={() => rebase?.(change.jobOrderId)}>
             Reapply to latest job
           </Button>
