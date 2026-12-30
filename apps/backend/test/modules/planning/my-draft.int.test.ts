@@ -166,7 +166,7 @@ describe('E07-S03 planner drafts', () => {
     );
 
   it('#1205 accepts the original pre-shift request after the adjusted start passes', async () => {
-    const { client, first } = await plan();
+    const { client, first, operationId } = await plan();
     const request = { ...first, setupStartAt: '2030-01-07T05:30:00.000Z' };
     const adjusted = { ...first, setupStartAt: '2030-01-07T06:00:00.000Z' };
     expect(await client.send(replace, input(0, request))).toMatchObject({
@@ -178,6 +178,10 @@ describe('E07-S03 planner drafts', () => {
       expect(resent.errors).toBeUndefined();
       expect(resent).toMatchObject({
         data: { planningReplaceDraft: { version: 2, changes: [adjusted] } },
+      });
+      expect((await client.send(setLock, lockInput(operationId))).errors).toBeUndefined();
+      expect(await client.send(replace, input(2, request))).toMatchObject({
+        data: { planningReplaceDraft: { changes: [{ ...adjusted, status: 'STALE' }] } },
       });
     } finally {
       await clock();
