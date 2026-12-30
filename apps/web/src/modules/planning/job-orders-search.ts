@@ -102,6 +102,7 @@ const plantFilters = z.object({
     .refine((date) => date >= '0002-01-01' && date < '9999-01-01')
     .optional()
     .catch(undefined),
+  group: searchKeys.shape.group,
   q: searchText,
   late: lateOnlyKey,
   equipment: commaList(z.union([z.uuid(), z.literal('none')])),

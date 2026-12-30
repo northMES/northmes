@@ -230,6 +230,7 @@ describe('northmes migrate and the admin roles', () => {
     expect(after['core-company-admin']).toEqual(
       expect.arrayContaining([
         'core.role:manage',
+        'core.settings:manage',
         'core.user:block',
         'core.user:create',
         'core.user:resetPassword',
@@ -263,6 +264,7 @@ const companyLevel = [
   'core.integration:manage',
   'core.role:manage',
   'core.routing:manage',
+  'core.settings:manage',
   'core.user:block',
   'core.user:create',
   'core.user:resetPassword',

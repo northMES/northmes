@@ -32,6 +32,12 @@ Use `planningLinkChildProductionOrder` with the child's `id`, its `expectedVersi
 
 `planningProductionOrders` and `planningReleaseProductionOrder` return the deadline as two plant-local fields. `deadlineDate` is `YYYY-MM-DD`. A null date means the order has no recorded deadline. When the date is present and `deadlineTime` is null, use the plant's deadline rule. An explicit `00:00` means midnight on that date.
 
+## Article names
+
+Read `name` and `nameTranslation(locale: "en-GB") { text locale }` on `Article`. The translation uses `en-GB` first, then `en`. Use the returned `locale` for the text's `lang` attribute. If the translation is null, display `name` in the company's data language. The stored name stays unchanged.
+
+The requested language tag can have up to 255 characters. A list reports each invalid tag once and returns null for that translation on every row.
+
 ## Routing operations
 
 Use `coreRoutings(withOperations: true)` to list articles eligible for stock orders. The server excludes empty routings before it pages the results.
@@ -130,11 +136,15 @@ The server refuses more than 100 non-cancelled jobs with `planning.job_order_lim
 
 Open **Release orders → Plant job orders** to see open jobs across all dates. You can inspect released jobs before setting up a calendar or assigning machines. Search by job number, order number or operation name. Select an article code to filter by that article. Choose **Not placed** under **Machine** to find jobs that need scheduling. Select a job number to open its order.
 
+In the table header, choose **Group by → Machine** for plant machine code order or **Start day** for the calendar date when setup starts in the plant's time zone. A setup at 02:00 belongs to that date even if the production day starts at 06:00. **Not placed** comes last. Each header counts all matching jobs in the group across pages. Select the header to collapse or expand the group. The table remembers closed groups separately for each grouping while the page is open. A shared link includes `group=equipment` or `group=startDay` and opens the groups expanded.
+
 **Late only** compares the complete saved order with its deadline. A job can match because another job in its order ends late. Orders with unknown lateness stay out of this filter. **My draft** marks private moves in the table. **Move** opens the selected job on the plant board, where you can review and save your changes.
 
 `planningJobOrders` needs `planning.productionOrder:read`. Omit `productionOrderId` for open jobs in start order, with unplaced jobs last. Pass an order ID to include that order's jobs in operation sequence, including finished and cancelled jobs. The source ID, version and base cycle time come from the release copy.
 
 By default the query returns saved placements. Set `withMyDraft: true` with `planning.jobOrder:lock` to apply the signed-in planner's moves at this plant. Each move replaces `equipmentId`, `setupStartAt`, `runStartAt` and `endAt` before the machine filter, start sort, count and paging. `draftStatus` gives the status of a private move or split, including `STALE` or `LOCK_LOST`. For a split, `draftSplitQuantity` gives the proposed quantity for the new job. The original job keeps its saved quantity and placement until Save. Both draft fields are null without a private change. Order timing and `lateFacts` always describe the saved plan.
+
+Use `orderBy: [{field: EQUIPMENT}, {field: START}]` to page by machine and then by setup start. `EQUIPMENT` requires `core.equipment:read`. For calendar dates, use `START_DAY` with `core.calendar:read`. `JobOrder.startDayTimeZone` returns the plant zone used for that sort even without a default calendar. It returns null for orders without `START_DAY`. When either grouping field comes first, `JobOrder.groupCount` counts the group's jobs after all filters and private moves, before applying the cursor. Otherwise it returns null.
 
 Use `status` to select `planned`, `active`, `paused`, `finished` or `cancelled`. Filter by `equipmentId` (a machine ID or `none` for unplaced jobs) with `core.equipment:read`, or `articleId` with `core.article:read`. `late: true` selects late orders and `late: false` selects on-time orders. Both exclude orders with unknown lateness.
 
@@ -243,7 +253,15 @@ When retrying a register create, use the same ID and scope. Returning an existin
 
 Most fields work at one plant. Name it by its slug in the `x-northmes-plant` header. The user must be able to open the plant, else the request fails with `FORBIDDEN` and `core.plant_forbidden`, and no field runs.
 
-A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, and the queries and mutations on articles, article groups, equipment groups, roles, tools and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
+A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, and the queries and mutations on data language, articles, article groups, equipment groups, roles, tools and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
+
+## Company data language
+
+Query `coreCompanies { id dataLanguage }` with or without a plant header. Each company starts with `null`. A BCP 47 tag such as `sv` identifies the language of untranslated master data. A translation uses its own tag.
+
+To edit, query `coreDataLanguageSettings(companyId: $id) { dataLanguage version }`. Send `companyId`, the returned `version` (initially `0`), `dataLanguage` and a nonblank `reason` of up to 500 characters to `coreSaveDataLanguage(input: $input)`. Omit `dataLanguage` or send `null` to clear it. The server stores canonical tags, so `EN-gb` becomes `en-GB`. Each change records the actor and reason and increments the version. On `core.version_conflict`, reload before editing again.
+
+Both editor fields require `core.settings:manage` at the named company. The plant header is optional. If present, the plant must belong to that company.
 
 ## Private drafts and reservations
 
