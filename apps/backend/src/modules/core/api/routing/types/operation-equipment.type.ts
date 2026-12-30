@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Field, ID, Int, ObjectType } from '@nestjs/graphql';
+import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
+import { CycleTimeUnit } from '@northmes/sdk/graphql';
 
 @ObjectType({
   description: 'A machine allowed to run an operation. Null overrides inherit the operation rates.',
@@ -21,7 +22,9 @@ export class OperationEquipment {
   })
   machineName?: string;
   @Field(() => Boolean, { description: 'Default machine at this plant.' }) isDefault!: boolean;
+  @Field(() => Float, { nullable: true, description: 'Cycle override value as entered.' })
   cycleTimeEntryValue!: number | null;
+  @Field(() => CycleTimeUnit, { nullable: true, description: 'Cycle override unit as entered.' })
   cycleTimeEntryUnit!: string | null;
   retoolTimeEntryValue!: number | null;
   retoolTimeEntryUnit!: string | null;

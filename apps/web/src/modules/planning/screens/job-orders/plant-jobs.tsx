@@ -268,8 +268,8 @@ export function PlantJobs() {
         cell: (job) => {
           const delay = job.productionOrder?.lateFacts?.delayS;
           const text = savedPlanLabel(delay);
-          if (delay == null || delay <= 0) return text;
           const open = expanded.has(job.id);
+          if (!job.productionOrder || (!open && (delay == null || delay <= 0))) return text;
           return (
             <span className="inline-flex items-center gap-1">
               <Button
@@ -490,13 +490,14 @@ export function PlantJobs() {
         columns={columns}
         getRowId={(job) => job.id}
         rowDetails={(job) =>
-          expanded.has(job.id) &&
-          job.productionOrder &&
-          (job.productionOrder.lateFacts?.delayS ?? 0) > 0 ? (
+          expanded.has(job.id) && job.productionOrder ? (
             <SavedLateFacts
-              order={job.productionOrder}
+              key={job.productionOrderId}
+              orderNumber={job.productionOrder.number}
               zone={zone ?? 'UTC'}
               job={job.displayNumber}
+              jobId={job.id}
+              orderId={job.productionOrderId}
               id={`late-${job.id}`}
             />
           ) : null

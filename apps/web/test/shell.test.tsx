@@ -11,7 +11,14 @@ import { type ShellModule, shellModules } from '../src/modules.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import type { NavIconName } from '../src/ui/lib/nav-icon-names.ts';
 import { Button } from '../src/ui/primitives/button.tsx';
-import { focusedName, linksIn, renderShellAt, setViewport } from './settings-fixtures.tsx';
+import {
+  fakeApi,
+  focusedName,
+  linksIn,
+  renderShellAt,
+  setViewport,
+  viewer,
+} from './settings-fixtures.tsx';
 
 afterEach(() => {
   cleanup();
@@ -239,10 +246,10 @@ describe('the shell', () => {
   });
 
   it("E04-S02 #728 the web's sidebar has Dashboard, Articles, Article groups, Routings, Tools and Customers in the Core group before the timeline pages and the order lists and Stock in the Planning group", async () => {
-    // The screen's query never gets an answer; the test reads the sidebar alone.
-    const fetch = vi.fn<typeof globalThis.fetch>(() => new Promise(() => {}));
+    const { fetch } = fakeApi({ CoreViewer: () => viewer(['core.tool:read'], []) });
     renderShellAt('/plant-a/articles', shellModules, { fetch });
 
+    await screen.findByRole('link', { name: 'Tools' });
     const groups = await sidebarGroups();
     expect(groups.map(groupLabel)).toEqual(['Core', 'Planning']);
     expect(groups.map(linksIn)).toEqual([
@@ -264,6 +271,16 @@ describe('the shell', () => {
         ['Release orders', '/plant-a/planning/release'],
       ],
     ]);
+  });
+
+  it('#729 hides Tools when the viewer can read another restricted page but lacks core.tool:read', async () => {
+    const { fetch } = fakeApi({
+      CoreViewer: () => viewer(['core.audit:read', 'core.tool:update'], []),
+    });
+    renderShellAt('/plant-a/articles', [...shellModules, audit], { fetch });
+    await screen.findByRole('link', { name: 'Audit log' });
+    expect(screen.getByRole('link', { name: 'Routings' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Tools' })).toBeNull();
   });
 
   it("E05-S06 the shell gives a page the plant's first sidebar entry the user may open, the way out of a page without access", async () => {

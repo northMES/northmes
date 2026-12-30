@@ -1,124 +1,94 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantDateTime } from '@northmes/contracts/format';
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { Hammer, Lock, Plus, TriangleAlert } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Archive, Hammer, Pencil, Plus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { FilterChip } from '../../../../ui/components/filter-chip/index.ts';
 import { FilterMenu } from '../../../../ui/components/filter-menu/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
+import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
-import { Alert, AlertDescription, AlertTitle } from '../../../../ui/primitives/alert.tsx';
-import { Button } from '../../../../ui/primitives/button.tsx';
+import { isForbidden } from '../../../../ui/lib/graphql-errors.ts';
+import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { Checkbox } from '../../../../ui/primitives/checkbox.tsx';
 import { Field, FieldLabel } from '../../../../ui/primitives/field.tsx';
-import { SourceTag } from '../../components/source-tag/index.ts';
-import { toolsAt } from '../../tool-facts.ts';
-import {
-  type ToolListSearch,
-  type ToolScope,
-  type ToolSource,
-  toolListSearch,
-  urlSearchOf,
-} from '../../tool-list-search.ts';
-import { type Tool, ToolsForbidden } from '../../tools-data.ts';
-import { useTools } from '../../tools-source-context.ts';
+import { readForbiddenState } from '../../no-access.tsx';
+import { type ToolListSearch, toolListSearch, urlSearchOf } from '../../tool-list-search.ts';
+import { canChangeTool } from '../../tool-states.tsx';
+import type { ToolRow } from '../../tools.graphql.ts';
+import { usePlaces } from '../../use-places.ts';
+import { useTools } from '../../use-tools.ts';
+import { useViewer, type Viewer } from '../../use-viewer.ts';
 
-/** The id of the search input, where Clear filters moves focus. */
 const searchFieldId = 'tools-search';
-
-/** Why New tool and Edit wait for the API. */
-const toolActionReason = 'Changes to tools wait for the tool API; these pages read the fixture G1.';
+/** The id of the Show archived checkbox, which its label names. */
+const showArchivedId = 'tools-show-archived';
 
 const link = 'text-link underline underline-offset-2 hover:no-underline';
 
-/** "Bracket L 10, Gear blank 32 10": the routing operations that allow a tool. */
-function usesText(tool: Tool): string {
-  return tool.uses.map((use) => `${use.articleName} ${use.sequence}`).join(', ');
+type Scope = 'company' | 'plant';
+
+interface Names {
+  readonly plant: string;
+  readonly company: string;
 }
 
-function columnsOf(plant: string): DataTableColumn<Tool>[] {
+function columnsOf(plant: string, names: Names, viewer: Viewer): DataTableColumn<ToolRow>[] {
   return [
     {
       id: 'code',
       header: 'Code',
-      cell: (tool) => (
+      cell: (row) => (
         <Link
-          to={coreLinks.tools.tool({ plant, toolCode: tool.code }).href}
+          to={coreLinks.tools.tool({ plant, toolId: row.id }).href}
           className={`font-mono ${link}`}
         >
-          {tool.code}
+          {row.code}
         </Link>
       ),
     },
     {
       id: 'name',
       header: 'Name',
-      cell: (tool) =>
-        tool.source === 'import' ? (
-          <span className="flex flex-col gap-0.5">
-            <span className="flex flex-wrap items-center gap-2">
-              {tool.name}
-              <SourceTag kind="import" />
-            </span>
-            {tool.uses[0] !== undefined && (
-              <span className="text-xs text-muted-foreground">
-                {`${tool.uses[0].articleName} operation ${tool.uses[0].sequence} names it. Give it a name.`}
-              </span>
-            )}
+      cell: (row) =>
+        row.archivedAt === null ? (
+          row.name
+        ) : (
+          <span className="flex flex-wrap items-center gap-2">
+            {row.name}
+            <StatusBadge tone="neutral" icon={Archive}>
+              Archived
+            </StatusBadge>
           </span>
-        ) : (
-          tool.name
-        ),
-    },
-    { id: 'scope', header: 'Scope', cell: (tool) => tool.scope.name },
-    {
-      id: 'usedIn',
-      header: 'Used in',
-      numeric: true,
-      cell: (tool) => <span className="font-mono">{tool.uses.length}</span>,
-    },
-    {
-      id: 'operations',
-      header: 'Operations',
-      cell: (tool) =>
-        tool.uses.length === 0 ? (
-          <span className="text-xs text-muted-foreground">None</span>
-        ) : (
-          usesText(tool)
         ),
     },
     {
-      id: 'source',
-      header: 'Source',
-      cell: (tool) =>
-        tool.source === 'import' ? (
-          <span className="text-xs text-muted-foreground">Code from the ERP</span>
-        ) : (
-          <SourceTag kind={tool.source === 'northmes' ? 'northmes' : 'erp'} />
-        ),
+      id: 'scope',
+      header: 'Scope',
+      cell: (row) => (row.scope === 'company' ? names.company : names.plant),
     },
     {
       id: 'actions',
       header: 'Actions',
       headerHidden: true,
-      cell: (tool) => (
-        <span className="flex justify-end">
-          <Button
-            variant="outline"
-            className="h-8 px-2.5"
-            disabled
-            aria-label={`Edit, ${tool.code}`}
-          >
-            Edit
-          </Button>
-        </span>
-      ),
+      cell: (row) =>
+        row.archivedAt === null && canChangeTool(viewer, row, 'update') ? (
+          <span className="flex justify-end">
+            <Link
+              to={coreLinks.tools.tool.edit({ plant, toolId: row.id }).href}
+              aria-label={`Edit ${row.code}`}
+              className={`${buttonVariants({ variant: 'outline' })} h-8 px-2.5`}
+            >
+              <Pencil aria-hidden />
+              Edit
+            </Link>
+          </span>
+        ) : null,
     },
   ];
 }
@@ -127,129 +97,116 @@ const columnChoices = [
   { id: 'code', label: 'Code', alwaysShown: true },
   { id: 'name', label: 'Name' },
   { id: 'scope', label: 'Scope' },
-  { id: 'usedIn', label: 'Used in' },
-  { id: 'operations', label: 'Operations' },
-  { id: 'source', label: 'Source' },
 ] as const;
 
-/** The labels of the Source filter's values. */
-const sourceLabels: Readonly<Record<ToolSource, string>> = {
-  erp: 'From the ERP',
-  import: 'Created by the import',
-  northmes: 'Set in NorthMES',
-};
-
-function matches(tool: Tool, view: ToolListSearch, except?: 'scope' | 'source'): boolean {
-  if (except !== 'scope' && view.scope !== undefined && !view.scope.includes(tool.scope.kind)) {
-    return false;
-  }
-  if (except !== 'source' && view.source !== undefined && !view.source.includes(tool.source)) {
-    return false;
-  }
-  if (view.unused === 1 && tool.uses.length > 0) return false;
-  if (view.q === undefined) return true;
-  const needle = view.q.toLowerCase();
-  return [tool.code, tool.name, usesText(tool)].some((t) => t.toLowerCase().includes(needle));
+/** New tool, for a holder of core.tool:create at the plant or the company. */
+function NewToolLink() {
+  const { plant } = useShell();
+  const viewer = useViewer();
+  const permission = 'core.tool:create';
+  if (!viewer.can(permission) && !viewer.canAtCompany(permission)) return null;
+  return (
+    <Link to={coreLinks.tools.new({ plant }).href} className={buttonVariants()}>
+      <Plus aria-hidden />
+      New tool
+    </Link>
+  );
 }
 
-/**
- * The tools of the company and the plant under Master data (plan 07, core.tool; ADR 0022; design
- * #729, TO1 to TO8): one row per tool with its code, its name (a tool the import created carries
- * the tag and what names it), its scope, the routing operations that allow it and its source, and
- * a note above the table that names each tool the import created. Search, Scope, Source and Not
- * used only live in the URL (ADR 0062). New tool and Edit wait for the tool API. The preview key
- * opens the loading, empty, failed and no-access states on the fixture.
- */
 export function ToolsScreen() {
   const { plant } = useShell();
   const view = toolListSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const show = (next: ToolListSearch) =>
     navigate({ to: '.', search: urlSearchOf(next), replace: true });
-  const { snapshot, error, retry } = useTools(view.preview);
-  const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
-  const unusedId = useId();
-  const allRows = useMemo(
-    () =>
-      (snapshot === undefined ? [] : toolsAt(snapshot, plant)).sort((a, b) =>
-        a.code < b.code ? -1 : a.code > b.code ? 1 : 0,
-      ),
-    [snapshot, plant],
-  );
-  const rows = allRows.filter((tool) => matches(tool, view));
-  const columns = useMemo(() => columnsOf(plant), [plant]);
-  const imported = allRows.filter((tool) => tool.source === 'import');
-  const plantName = snapshot?.plants.find((each) => each.slug === plant)?.name ?? plant;
-  const where =
-    snapshot === undefined
-      ? 'the company and the plant'
-      : `${snapshot.companyName} and ${plantName}`;
-  const createdCount = rows.filter((tool) => tool.source === 'import').length;
-  const statusLine = `${rows.length} tool${rows.length === 1 ? '' : 's'}, ${createdCount} created by the import. Sorted by code. Used in counts the routing operations that allow the tool.`;
-  const announced = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (snapshot === undefined) return;
-    if (announced.current !== undefined && announced.current !== statusLine) announce(statusLine);
-    announced.current = statusLine;
-  }, [snapshot, statusLine]);
-  const clearFilters = () => {
-    const { q: _q, scope: _s, source: _o, unused: _u, ...rest } = view;
+  const showArchived = view.archived === 1;
+  // Preview bookmarks can request fields the register does not report.
+  const unavailable = [view.source && 'Source', view.unused && 'Not used only'].filter(Boolean);
+  const removeUnavailable = () => {
+    const { source: _source, unused: _unused, ...rest } = view;
     show(rest);
     document.getElementById(searchFieldId)?.focus();
   };
-
-  const facets = <Value extends string>(
-    key: 'scope' | 'source',
-    values: readonly Value[],
-    fieldOf: (tool: Tool) => Value,
-    labelOf: (value: Value) => string,
-  ) =>
-    values.map((value) => ({
-      value,
-      label: labelOf(value),
-      count: allRows.filter((tool) => matches(tool, view, key) && fieldOf(tool) === value).length,
-    }));
-  const scopeLabel = (value: ToolScope) =>
-    value === 'company' ? (snapshot?.companyName ?? 'The company') : plantName;
-  const scopeOptions = facets<ToolScope>(
-    'scope',
-    ['company', 'plant'],
-    (tool) => tool.scope.kind,
-    scopeLabel,
-  );
-  const sourceOptions = facets<ToolSource>(
-    'source',
-    ['erp', 'import', 'northmes'],
-    (tool) => tool.source,
-    (value) => sourceLabels[value],
-  );
-  const withList = (key: 'scope' | 'source', values: readonly string[]) => {
-    const { [key]: _, ...rest } = view;
-    show(values.length === 0 ? rest : ({ ...rest, [key]: values } as ToolListSearch));
+  const setShowArchived = (shown: boolean) => {
+    const { archived: _, ...rest } = view;
+    show(shown ? { ...rest, archived: 1 } : rest);
   };
-  const filtered = view.scope !== undefined || view.source !== undefined;
+  const { data, previousData, error, refetch, pageError, retryPage } = useTools(showArchived);
+  const places = usePlaces();
+  const viewer = useViewer();
+  const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
+  const names: Names = {
+    plant: places.plant?.name ?? 'the plant',
+    company: places.company?.name ?? 'The company',
+  };
 
-  const forbidden = snapshot === undefined && error instanceof ToolsForbidden;
-  const failed = snapshot === undefined && error !== undefined;
+  // The rows of the list before stand in only while the next answer loads, never for a failed one.
+  const failed = data === undefined && error !== undefined;
+  const page = data?.coreTools ?? (failed ? undefined : previousData?.coreTools);
+  const loaded = page !== undefined;
+  const allRows = page?.edges.map(({ node }) => node) ?? [];
+  const needle = view.q?.toLowerCase() ?? '';
+  const matching = allRows.filter(
+    (row) => row.code.toLowerCase().includes(needle) || row.name.toLowerCase().includes(needle),
+  );
+  const rows = matching.filter(
+    (row) => view.scope === undefined || view.scope.includes(row.scope as Scope),
+  );
+  const columns = columnsOf(plant, names, viewer);
+  const scopeLabel = (value: Scope) => (value === 'company' ? names.company : names.plant);
+  const scopeOptions = (['company', 'plant'] as const).map((value) => ({
+    value,
+    label: scopeLabel(value),
+    count: matching.filter((row) => row.scope === value).length,
+  }));
+  const withScope = (values: readonly string[]) => {
+    const { scope: _scope, ...rest } = view;
+    const scope = values.filter(
+      (value): value is Scope => value === 'company' || value === 'plant',
+    );
+    show(scope.length === 0 ? rest : { ...rest, scope });
+  };
+  const clearFilters = () => {
+    show(showArchived ? { archived: 1 } : {});
+    document.getElementById(searchFieldId)?.focus();
+  };
+
+  const forbidden = data === undefined && isForbidden(error);
+  const toolsText = `${rows.length} tool${rows.length === 1 ? '' : 's'}`;
+  const statusLine = `${toolsText}. Sorted by code.`;
+  const announced = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!loaded) return;
+    if (announced.current !== undefined && announced.current !== statusLine) announce(statusLine);
+    announced.current = statusLine;
+  }, [loaded, statusLine]);
+
   let state: PageState = { status: 'ready' };
   if (forbidden) {
+    state = readForbiddenState('tools', names.plant);
+  } else if (failed) {
     state = {
-      status: 'empty',
-      icon: Lock,
-      title: 'You need the permission to read master data',
-      description: 'Ask your plant admin for a role that reads master data.',
+      status: 'error',
+      title: 'Could not load tools',
+      error,
+      onRetry: () => refetch(),
     };
-  } else if (snapshot === undefined && error !== undefined) {
-    state = { status: 'error', title: 'Could not load tools', error, onRetry: retry };
-  } else if (snapshot === undefined) {
+  } else if (pageError !== undefined) {
+    state = {
+      status: 'error',
+      title: 'Could not load tools',
+      error: pageError,
+      onRetry: retryPage,
+    };
+  } else if (!loaded) {
     state = { status: 'loading' };
   } else if (allRows.length === 0) {
     state = {
       status: 'empty',
       icon: Hammer,
       title: 'No tools yet',
-      description:
-        'Tools come from the ERP with the routings, and the import creates a tool it does not know.',
+      description: 'Create a tool for this plant or share it across the company.',
+      action: <NewToolLink />,
     };
   } else if (rows.length === 0) {
     state = {
@@ -266,35 +223,20 @@ export function ToolsScreen() {
   return (
     <PageFrame
       title="Tools"
-      meta={
-        snapshot === undefined ? undefined : (
-          <span className="text-sm text-muted-foreground">
-            {`${where}.${snapshot.importedAtMs === undefined ? '' : ` ERP data as of ${formatPlantDateTime(snapshot.importedAtMs, snapshot.plant.timeZone)}.`}`}
-          </span>
-        )
-      }
-      actions={
-        forbidden ? undefined : (
-          <Button disabled>
-            <Plus aria-hidden />
-            New tool
-          </Button>
-        )
-      }
+      actions={forbidden ? undefined : <NewToolLink />}
       toolbar={
         forbidden ? undefined : (
           <div className="flex flex-col gap-3">
-            {imported.length > 0 && (
-              <Alert role="note" className="border-warning bg-warning-subtle text-foreground">
-                <TriangleAlert aria-hidden className="text-warning" />
-                <AlertTitle>
-                  {`The import created ${imported.length === 1 ? '1 tool' : `${imported.length} tools`} it did not know: ${imported.map((tool) => tool.code).join(', ')}.`}
-                </AlertTitle>
-                <AlertDescription className="text-foreground">
-                  An operation from the ERP named a tool code that NorthMES did not have, so the
-                  import created it with the code as its name.
-                </AlertDescription>
-              </Alert>
+            {unavailable.length > 0 && (
+              <div role="note" className="flex flex-wrap items-center gap-2 text-sm">
+                <span>
+                  Filters not applied: {unavailable.join(', ')}. These filters are unavailable for
+                  this register.
+                </span>
+                <Button variant="link" onClick={removeUnavailable}>
+                  Remove unavailable filters
+                </Button>
+              </div>
             )}
             <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -308,84 +250,55 @@ export function ToolsScreen() {
                   }}
                   className="w-full max-w-sm"
                 />
+
                 <FilterMenu
                   label="Scope"
                   heading="Show tools of these scopes"
                   options={scopeOptions}
                   selected={view.scope ?? []}
-                  onChange={(values) => withList('scope', values)}
+                  onChange={withScope}
                 />
-                <FilterMenu
-                  label="Source"
-                  heading="Show tools from these sources"
-                  options={sourceOptions}
-                  selected={view.source ?? []}
-                  onChange={(values) => withList('source', values)}
-                />
-                <Field orientation="horizontal" className="w-auto">
-                  <Checkbox
-                    id={unusedId}
-                    checked={view.unused === 1}
-                    onCheckedChange={(checked) => {
-                      const { unused: _, ...rest } = view;
-                      show(checked ? { ...rest, unused: 1 } : rest);
-                    }}
-                  />
-                  <FieldLabel htmlFor={unusedId}>Not used only</FieldLabel>
-                </Field>
               </div>
+              <Field orientation="horizontal" className="min-h-(--nm-target-min) w-auto">
+                <Checkbox
+                  id={showArchivedId}
+                  checked={showArchived}
+                  onCheckedChange={(shown) => setShowArchived(shown)}
+                />
+                <FieldLabel htmlFor={showArchivedId}>Show archived</FieldLabel>
+              </Field>
             </div>
-            {filtered && (
+            {view.scope !== undefined && (
               <div className="flex flex-wrap items-center gap-2">
-                {view.scope !== undefined && (
-                  <FilterChip
-                    label="Scope"
-                    values={view.scope.map((value) => ({
-                      label: scopeLabel(value),
-                      count: scopeOptions.find((each) => each.value === value)?.count ?? 0,
-                    }))}
-                    removeLabel="Remove the scope filter"
-                    onRemove={() => withList('scope', [])}
-                  />
-                )}
-                {view.source !== undefined && (
-                  <FilterChip
-                    label="Source"
-                    values={view.source.map((value) => ({
-                      label: sourceLabels[value],
-                      count: sourceOptions.find((each) => each.value === value)?.count ?? 0,
-                    }))}
-                    removeLabel="Remove the source filter"
-                    onRemove={() => withList('source', [])}
-                  />
-                )}
+                <FilterChip
+                  label="Scope"
+                  values={view.scope.map((value) => ({
+                    label: scopeLabel(value),
+                    count: scopeOptions.find((each) => each.value === value)?.count ?? 0,
+                  }))}
+                  removeLabel="Remove the scope filter"
+                  onRemove={() => withScope([])}
+                />
                 <Button variant="link" onClick={clearFilters}>
                   Clear filters
                 </Button>
               </div>
             )}
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <p data-list-status>
-                {failed ? '' : snapshot === undefined ? 'Loading tools.' : statusLine}
-              </p>
-              <p className="flex flex-wrap gap-x-2">
-                {snapshot?.fixture !== undefined && (
-                  <span>Showing fixture {snapshot.fixture}.</span>
-                )}
-                <span>{toolActionReason}</span>
-              </p>
-            </div>
+            <p data-list-status className="text-xs text-muted-foreground">
+              {failed ? '' : loaded ? statusLine : 'Loading tools.'}
+            </p>
           </div>
         )
       }
       state={state}
+      busy={data === undefined && page !== undefined}
     >
       <DataTable
-        label={`Tools of ${where}`}
+        label={loaded ? `Tools of ${names.plant}` : 'Tools'}
         scrollLabel="Tools, scrolls sideways"
         columns={columns}
         rows={rows}
-        getRowId={(tool) => tool.code}
+        getRowId={(row) => row.id}
         hiddenColumns={hiddenColumns}
         headerMenu={
           <ColumnsMenu
@@ -395,7 +308,7 @@ export function ToolsScreen() {
             onChange={setHiddenColumns}
           />
         }
-        loading={snapshot === undefined}
+        loading={!loaded}
         paging={{
           page: 1,
           pageSize: Math.max(25, rows.length),

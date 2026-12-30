@@ -159,8 +159,8 @@ describe('E07-S09 committed order facts', () => {
     expect((await page(`productionOrderId:"${order}"`)).numbers).toEqual(['A', 'A']);
   });
 
-  it('#94 requires production order read access for timing sorts', async () => {
-    const { plant, slug } = await fixture();
+  it('#94 requires production order read access for timing sorts and operation waits', async () => {
+    const { plant, slug, order } = await fixture();
     const { authorization } = await signIn(app.app, db.ownerUrl, [
       { scopeId: plant, permissions: ['core.article:read'] },
     ]);
@@ -168,6 +168,13 @@ describe('E07-S09 committed order facts', () => {
       headers: { authorization, 'x-northmes-plant': String(slug) },
     });
     const result = await reader.send('{planningJobOrders(orderBy:[{field:DELAY}]){totalCount}}');
+    const detail = await reader.send(
+      `{planningOrderLateDetails(id:"${order}"){operations{waitWorkingS}}}`,
+    );
+    expect(detail.errors?.[0]?.extensions).toMatchObject({
+      code: 'FORBIDDEN',
+      errorCode: 'core.forbidden',
+    });
     expect(result.errors?.[0]?.extensions).toMatchObject({
       code: 'FORBIDDEN',
       errorCode: 'core.forbidden',
@@ -509,6 +516,122 @@ describe('E07-S09 committed order facts', () => {
       ),
     );
     expect(await client.send(query)).toMatchObject(expected([]));
+  });
+
+  it('#86 reads a single saved order with the first working hour as wait and setup excluded from run', async () => {
+    const { client, context, plant, order } = await fixture(23);
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `with c as (
+          insert into core.calendar(scope_id,name,is_default) values ($1,'Default',true) returning id
+        ), v as (
+          insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+          select $1,id,date_trunc('week',core.clock_now() at time zone 'Europe/Stockholm')::date + 14,1,'anchored'
+          from c returning id
+        ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+          select $1,id,0,1,1,'08:00','16:00' from v`,
+        [plant],
+      );
+      await tx.query(
+        `with placement as (
+          select (effective_from + time '09:00') at time zone 'Europe/Stockholm' as start
+          from core.calendar_version where scope_id=$1
+        ) update planning.job_order j set setup_start_at=p.start,
+          run_start_at=p.start+interval '4 minutes', end_at=p.start+interval '8 minutes'
+          from placement p, planning.production_order_operation op
+          where op.id=j.production_order_operation_id and op.production_order_id=$2`,
+        [plant, order],
+      );
+    });
+    const read = `planningOrderLateDetails(id:"${order}"){
+      facts{asOf confirmedConflictKinds} operations{sequence waitWorkingS plannedRunS}
+    }`;
+    const { result, byClient } = await statementsDuring(app.app, () =>
+      client.send(`{a:${read} b:${read.replace(order, order.toUpperCase())}}`),
+    );
+    const detail = {
+      facts: { asOf: expect.any(String), confirmedConflictKinds: [] },
+      operations: [{ sequence: 1, waitWorkingS: 3600, plannedRunS: 240 }],
+    };
+    expect(result.data).toEqual({ a: detail, b: detail });
+    const statements = byClient.flat();
+    expect(statements.filter((s) => /repeatable read/i.test(s))).toHaveLength(1);
+    const connection = byClient.find((queries) => queries.some((s) => /repeatable read/i.test(s)));
+    if (!connection) throw new Error('Missing detail transaction');
+    const snapshot = connection.slice(connection.findIndex((s) => /repeatable read/i.test(s)));
+    const end = snapshot.findIndex((s) => /^commit/i.test(s));
+    expect(end).toBeGreaterThan(0);
+    for (const marker of [
+      'fixedJobOrderIds',
+      'job_order_detail',
+      'calendar_shift',
+      'schedule_commit',
+    ]) {
+      const queries = statements.filter((s) => s.includes(marker));
+      expect(queries.length).toBeGreaterThan(0);
+      expect(snapshot.slice(0, end).filter((s) => s.includes(marker))).toEqual(queries);
+    }
+    expect(statements.filter((s) => s.includes('job_order_detail'))).toHaveLength(1);
+    expect(
+      (
+        await client.send(`{
+      planningProductionOrders { lateFacts { operationTimes { sequence plannedRunS } } }
+      ${read}
+    }`)
+      ).data,
+    ).toMatchObject({ planningProductionOrders: { length: 27 }, planningOrderLateDetails: detail });
+    const costly = await client.send(`{a:${read} b:${read} c:${read}}`);
+    expect(costly.errors?.[0]?.extensions?.errorCode).toBe('core.operation_too_costly');
+  });
+
+  it('#86 keeps saved run time without a calendar and hides orders from other plants', async () => {
+    const { client, order } = await fixture();
+    const other = await fixture();
+    const result = await client.send(`{
+      planningOrderLateDetails(id:"${order}") { operations { plannedRunS waitWorkingS } }
+      hidden:planningOrderLateDetails(id:"${other.order}") { operations { plannedRunS } }
+    }`);
+    expect(result.data).toMatchObject({
+      planningOrderLateDetails: { operations: [{ plannedRunS: 240, waitWorkingS: null }] },
+      hidden: null,
+    });
+  });
+
+  it('#86 refuses oversized detail before loading calendars or confirmed conflicts', async () => {
+    const { client, context, plant, order } = await fixture();
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity)
+       select $1,id,1 from planning.production_order_operation cross join generate_series(1,100)
+       where production_order_id=$2`,
+        [plant, order],
+      ),
+    );
+    const { result, statements } = await statementsDuring(app.app, () =>
+      client.send(`{
+      planningOrderLateDetails(id:"${order}"){facts{confirmedConflictKinds} operations{waitWorkingS}}
+    }`),
+    );
+    expect(result.errors?.[0]?.extensions?.errorCode).toBe('planning.job_order_limit');
+    expect(
+      statements.some((s) => s.includes('schedule_commit') || s.includes('calendar_shift')),
+    ).toBe(false);
+    const orders = await client.send<{
+      planningProductionOrders: { id: string; number: string }[];
+    }>('{planningProductionOrders{id number}}');
+    const valid = orders.data?.planningProductionOrders.find((row) => row.number === 'B');
+    if (!valid) throw new Error('Missing second order');
+    for (const bad of [order, 'invalid-id']) {
+      const mixed = await client.send(`{
+        refused:planningOrderLateDetails(id:"${bad}"){operations{sequence}}
+        allowed:planningOrderLateDetails(id:"${valid.id}"){operations{sequence plannedRunS}}
+      }`);
+      expect(mixed.errors).toHaveLength(1);
+      expect(mixed.data).toEqual({
+        refused: null,
+        allowed: { operations: [{ sequence: 1, plannedRunS: 240 }] },
+      });
+    }
   });
 
   it('reports the saved run and confirmed conflicts without attributing another order’s conflict', async () => {

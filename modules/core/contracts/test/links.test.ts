@@ -125,9 +125,10 @@ describe('coreLinks', () => {
     expect(coreLinks.tools({ plant: 'plant-a' }, { scope: 'plant' }).href).toBe(
       '/plant-a/tools?scope=plant',
     );
-    expect(coreLinks.tools.tool({ plant: 'plant-a', toolCode: 'T-311' }).href).toBe(
-      '/plant-a/tools/T-311',
-    );
+    expect(
+      coreLinks.tools.tool({ plant: 'plant-a', toolId: '019a0000-0000-7000-8000-000000000311' })
+        .href,
+    ).toBe('/plant-a/tools/019a0000-0000-7000-8000-000000000311');
   });
 
   it("#983 coreLinks builds the hrefs of the equipment groups, the new group page, a group's page by its id and its edit form under the plant's settings", () => {

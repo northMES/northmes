@@ -1230,7 +1230,8 @@ export function BoardScreen() {
               }}
             />
             <MoveDialog
-              open={moveDialogOpen && canMove}
+              open={moveDialogOpen}
+              canMove={canMove}
               row={moveDialogRow}
               snapshot={snapshot}
               machineName={view.machineName}
