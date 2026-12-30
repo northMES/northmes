@@ -229,8 +229,8 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
       setReason('');
       setStatus('Settings saved.');
     } catch (cause) {
-      if (onSaveError) onSaveError(cause);
-      else setError({ message: 'Could not save settings. Your entries are kept.' });
+      setError({ message: 'Could not save settings. Your entries are kept.' });
+      onSaveError?.(cause);
     } finally {
       submitting.current = false;
       setBusy(false);

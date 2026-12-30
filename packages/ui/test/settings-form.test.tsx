@@ -397,6 +397,18 @@ it('E06-S08 serializes a patch in definition order even when a clear comes first
   expect(save.mock.calls[0][0].changes).toBe('{"source":"none","factor":null}');
 });
 
+it('E06-S08 focuses a safe save error even when telemetry receives the cause', async () => {
+  const cause = new Error('internal detail');
+  const report = vi.fn();
+  render(<SettingsForm {...props} save={vi.fn().mockRejectedValue(cause)} onSaveError={report} />);
+  fireEvent.change(screen.getByLabelText('Clock'), { target: { value: '24h' } });
+  submit('Set clock');
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe('Could not save settings. Your entries are kept.');
+  expect(document.activeElement).toBe(alert);
+  expect(report).toHaveBeenCalledExactlyOnceWith(cause);
+});
+
 it('E06-S08 a rejected command preserves the draft for retry without showing internal errors', async () => {
   const save = vi.fn().mockRejectedValueOnce(new Error('internal detail')).mockResolvedValue(4);
   render(<SettingsForm {...props} save={save} />);
