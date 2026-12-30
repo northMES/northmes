@@ -3,6 +3,13 @@
 export interface Change {
   readonly cursor: string;
   readonly changedJobOrderIds: readonly string[] | null;
+  readonly outsideProductionOrderIds?: readonly string[] | null;
+}
+
+export interface BoardRange {
+  readonly from: string;
+  readonly to: string;
+  readonly hasOrder: (id: string) => boolean;
 }
 
 /** One queue per mounted plant, even when a new frame replaces its polling cursor. */
@@ -43,10 +50,12 @@ export function boardRefresh(
   initial: string,
   read: (after: string) => Promise<Change>,
   apply: (ids: Change['changedJobOrderIds']) => void,
+  range?: () => BoardRange | undefined,
 ) {
   let cursor = initial;
   let published: Change | undefined;
   return {
+    range,
     hasApplied: (revision: string) => cursor === revision,
     publish(changedJobOrderIds: Change['changedJobOrderIds'], cursor: string) {
       published = { changedJobOrderIds, cursor };
@@ -72,12 +81,13 @@ export function boardRefresh(
 /** Follow the event cursor through the plant's authenticated HTTP client. A failed read leaves
  * the cursor where it was, so the next request also covers events missed during the outage. */
 export function watchBoard(
-  read: (after?: string) => Promise<Change>,
+  read: (after?: string, range?: BoardRange) => Promise<Change>,
   current: () => {
     loaded: ReadonlySet<string> | undefined;
     refresh: (ids: Change['changedJobOrderIds'], cursor: string) => void;
     expires?: Map<string, number> | undefined;
     partial?: boolean;
+    range?: BoardRange | undefined;
     hasApplied?: ((revision: string) => boolean) | undefined;
     reconcileDraft?: (() => void) | undefined;
   },
@@ -92,7 +102,8 @@ export function watchBoard(
   let pending: ReturnType<typeof setTimeout> | undefined;
 
   async function next() {
-    const change = await read(cursor).catch(() => undefined);
+    const range = connected ? current().range : undefined;
+    const change = await (range ? read(cursor, range) : read(cursor)).catch(() => undefined);
     if (stopped) return;
     if (!change && connected) {
       connected = false;
@@ -115,12 +126,25 @@ export function watchBoard(
       const reconnect = !connected;
       if (reconnect || expired.length || ids?.length !== 0) {
         pending = setTimeout(() => {
-          const { loaded, refresh, partial, hasApplied, reconcileDraft } = current();
+          const { loaded, refresh, partial, hasApplied, reconcileDraft, range: active } = current();
           if (loaded) {
             if (reconnect || ids === null) {
               refresh(null, change.cursor);
               reconcileDraft?.();
             } else {
+              // A new range, even with identical bounds, can have different loaded orders.
+              const outside = change.outsideProductionOrderIds;
+              if (
+                range &&
+                active === range &&
+                !expired.length &&
+                outside?.length &&
+                !ids.some((id) => loaded.has(id)) &&
+                !outside.some(range.hasOrder)
+              ) {
+                reconcileDraft?.();
+                return;
+              }
               const affected = ids.filter((id) => partial || loaded.has(id));
               if (affected.length || expired.length) {
                 // A local command may have refreshed the board without reading a transfer.

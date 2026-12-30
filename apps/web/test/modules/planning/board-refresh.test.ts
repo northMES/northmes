@@ -219,6 +219,60 @@ it('refreshes an expired reservation once even when the plant has no new events'
   stop();
 });
 
+it('#97 polls past outside orders and still refreshes a job entering the same range', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn();
+  const reconcileDraft = vi.fn();
+  const range = { from: '2030-01-01T00:00:00Z', to: '2030-01-02T00:00:00Z', hasOrder: () => false };
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({
+      cursor: 'outside',
+      changedJobOrderIds: ['j'],
+      outsideProductionOrderIds: ['o'],
+    })
+    .mockResolvedValueOnce({
+      cursor: 'inside',
+      changedJobOrderIds: ['j'],
+      outsideProductionOrderIds: null,
+    });
+  const stop = watchBoard(
+    read,
+    () => ({ loaded: new Set(), refresh, partial: true, range, reconcileDraft }),
+    'frame',
+  );
+  await vi.advanceTimersByTimeAsync(1251);
+  stop();
+  expect(read).toHaveBeenLastCalledWith('outside', range);
+  expect(refresh.mock.calls).toEqual([[['j'], 'inside']]);
+  expect(reconcileDraft).toHaveBeenCalledTimes(2);
+});
+
+it.each(['job', 'order', 'loading', 'scroll'])(
+  '#97 keeps the refresh for a known or uncertain %s',
+  async (scenario) => {
+    vi.useFakeTimers();
+    const refresh = vi.fn();
+    const initial = {
+      from: '2030-01-01T00:00:00Z',
+      to: '2030-01-02T00:00:00Z',
+      hasOrder: () => scenario === 'order',
+    };
+    let range: typeof initial | undefined = initial;
+    const stop = watchBoard(
+      async () => ({ cursor: 'next', changedJobOrderIds: ['j'], outsideProductionOrderIds: ['o'] }),
+      () => ({ loaded: new Set(scenario === 'job' ? ['j'] : []), refresh, partial: true, range }),
+      'frame',
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    if (scenario === 'loading') range = undefined;
+    if (scenario === 'scroll') range = { ...initial, to: '2030-01-03T00:00:00Z' };
+    await vi.advanceTimersByTimeAsync(151);
+    stop();
+    expect(refresh.mock.calls).toEqual([[['j'], 'next']]);
+  },
+);
+
 it('refreshes a partial board when an unseen job could have entered its range', async () => {
   vi.useFakeTimers();
   const refresh = vi.fn();

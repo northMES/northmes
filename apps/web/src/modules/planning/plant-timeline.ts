@@ -12,6 +12,7 @@ import {
   shiftsOn,
 } from '@northmes/planning-domain';
 import { Temporal } from 'temporal-polyfill';
+import type { BoardRange } from './board-refresh.ts';
 import { analyzeGantt, placementWithSegments } from './gantt-analysis.ts';
 import {
   type GanttDataSource,
@@ -331,6 +332,8 @@ export function plantTimeline(
   refreshBoard?: () => void,
 ): GanttDataSource & {
   readonly loadBoard: NonNullable<GanttDataSource['loadBoard']>;
+  readonly watchBoardRange: NonNullable<GanttDataSource['watchBoardRange']>;
+  readonly boardRange: () => BoardRange | undefined;
   readonly loadedJobIds: ReadonlySet<string>;
   readonly reservations: Map<string, number>;
   readonly isPartial: () => boolean;
@@ -354,10 +357,41 @@ export function plantTimeline(
   let patching: Promise<void> | undefined;
   let search: string | undefined;
   let generation = 0;
+  let active: BoardRange | undefined;
+  let reading = 0;
+  async function track<T>(read: () => Promise<T>) {
+    active = undefined;
+    reading++;
+    const revision = generation;
+    try {
+      return await read();
+    } finally {
+      if (revision === generation) reading--;
+    }
+  }
+  function watchBoardRange(fromMs: number, toMs: number) {
+    // Both the screen and this source retain chunks for later scrolling.
+    // A gap between them can cause an extra refresh, never a missed arrival.
+    const retained = [...chunks.values()];
+    const orders = new Set(orderOf.values());
+    for (const page of matches.values()) for (const order of page.orders) orders.add(order.id);
+    const range = {
+      from: new Date(Math.min(fromMs, ...retained.map((chunk) => chunk.from))).toISOString(),
+      to: new Date(Math.max(toMs, ...retained.map((chunk) => chunk.to))).toISOString(),
+      hasOrder: (id: string) => orders.has(id),
+    };
+    if (!reading && unplaced && chunks.size && !dirtyOrders.size && !changedBoardOrders.size)
+      active = range;
+    return () => {
+      if (active === range) active = undefined;
+    };
+  }
   let jobsPerOrder = 4;
   let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {
     generation++;
+    active = undefined;
+    reading = 0;
     previousBoard = Promise.resolve();
     patching = undefined;
     // Unknown jobs may have entered a partially loaded range. A reconnect or a
@@ -842,13 +876,15 @@ export function plantTimeline(
   };
   return {
     loadBoardFrame,
-    loadBoard,
+    loadBoard: (ids) => track(() => loadBoard(ids)),
+    watchBoardRange,
+    boardRange: () => active,
     invalidate,
     loadedJobIds,
     isPartial: () => orderCount === undefined || knownOrders.size < orderCount,
     reservations,
-    loadRows,
-    loadChunk,
+    loadRows: (...args) => track(() => loadRows(...args)),
+    loadChunk: (...args) => track(() => loadChunk(...args)),
     async load({ filter, from, to }) {
       let page = await loadRows(filter, { first: ganttPageSize });
       const orders = [...page.orders];

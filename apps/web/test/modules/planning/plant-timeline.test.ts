@@ -457,6 +457,27 @@ it.each(['initial', 'realtime', 'already patched'])(
   },
 );
 
+it('#97 includes retained chunks and sibling orders only while the board is settled', async () => {
+  const { timeline, job } = savedTimeline(false, []);
+  job.equipmentId = null;
+  const from = '2030-01-02T00:00:00.000Z';
+  const middle = '2030-01-03T00:00:00.000Z';
+  const to = '2030-01-04T00:00:00.000Z';
+  await timeline.loadChunk(from, middle, {});
+  await timeline.loadChunk(middle, to, {});
+  await timeline.loadBoard(['o']);
+  expect(timeline.boardRange()).toBeUndefined();
+  const detach = timeline.watchBoardRange(Date.parse(middle), Date.parse(to));
+  expect(timeline.boardRange()).toMatchObject({ from, to });
+  expect(timeline.boardRange()?.hasOrder('o')).toBe(true);
+  expect(timeline.boardRange()?.hasOrder('unknown')).toBe(false);
+  const pending = timeline.loadBoard([]);
+  expect(timeline.boardRange()).toBeUndefined();
+  await pending;
+  detach();
+  expect(timeline.boardRange()).toBeUndefined();
+});
+
 it('#1116 loads only unplaced, visible and draft orders and reuses their metadata across chunks', async () => {
   const reads: string[][] = [];
   let pages = 0;
