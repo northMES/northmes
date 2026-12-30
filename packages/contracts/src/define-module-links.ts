@@ -7,6 +7,7 @@
  */
 export interface LinkEntryDefinition {
   readonly path: string;
+  readonly search?: (raw: Record<string, unknown>) => Record<string, unknown>;
   readonly children?: LinkEntryDefinitions;
 }
 
@@ -74,7 +75,10 @@ export interface LinkNode<Pattern extends string> {
  * Reads the path and the route pattern of a link manifest or of one of its entries, without calling
  * the entry's builder. A route takes its path from here, so each path is written once (ADR 0062).
  */
-export function linkEntry<Pattern extends string>(node: LinkNode<Pattern>): LinkEntry<Pattern> {
+export function linkEntry<
+  Pattern extends string,
+  Node extends LinkNode<Pattern> = LinkNode<Pattern>,
+>(node: Node): Node[typeof entryKey] {
   return node[entryKey];
 }
 
@@ -85,9 +89,12 @@ type ChildEntries<Entry extends LinkEntryDefinition> = Entry extends {
   : Record<never, never>;
 
 // The builder of the entry at the route pattern Pattern, carrying its children's builders.
-type EntryLinks<Pattern extends string, Entry extends LinkEntryDefinition> = LinkBuilder<Pattern> &
-  LinkNode<Pattern> &
-  ModuleLinks<Pattern, ChildEntries<Entry>>;
+type EntryLinks<
+  Pattern extends string,
+  Entry extends LinkEntryDefinition,
+> = LinkBuilder<Pattern> & {
+  readonly [entryKey]: LinkEntry<Pattern> & Pick<Entry, 'search' & keyof Entry>;
+} & ModuleLinks<Pattern, ChildEntries<Entry>>;
 
 /** The route pattern of an entry at `path` below Parent: Parent itself for an empty path. */
 type EntryPattern<Parent extends string, Path extends string> = Path extends ''
@@ -218,7 +225,9 @@ function builders(parent: string, entries: LinkEntryDefinitions): Record<string,
         search,
         href: href(pattern, params, search),
       });
-      const node = { [entryKey]: { path: entry.path, pattern } };
+      const node = {
+        [entryKey]: { path: entry.path, pattern, ...(entry.search && { search: entry.search }) },
+      };
       return [name, Object.assign(build, node, builders(pattern, entry.children ?? {}))];
     }),
   );
