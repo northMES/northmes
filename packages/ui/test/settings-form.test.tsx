@@ -413,6 +413,33 @@ it('E06-S08 refuses invalid hours at the field and saves only typed planning ove
   });
 });
 
+it('E06-S08 restoring the displayed hours keeps their full precision out of another edit', async () => {
+  const rules = defineSettings({
+    hours: z.number().meta({ label: 'Hours', description: 'Time window.' }),
+    enabled: z.boolean().meta({ label: 'Enabled', description: 'Enable rules.' }),
+  });
+  const save = vi.fn().mockResolvedValue(4);
+  render(
+    <SettingsForm
+      {...props}
+      definition={rules}
+      defaults={{ enabled: false }}
+      company={{}}
+      plant={{ hours: 8.1250001 }}
+      save={save}
+    />,
+  );
+  const hours = screen.getByLabelText<HTMLInputElement>('Hours');
+  const original = hours.value;
+  fireEvent.change(hours, { target: { value: '9' } });
+  fireEvent.change(hours, { target: { value: original } });
+  fireEvent.click(screen.getByLabelText('Enabled'));
+  submit('Enable rules');
+  await screen.findByText('Settings saved.');
+  expect(save.mock.calls[0][0].changes).toBe('{"enabled":true}');
+  expect(hours.value).toBe('8,1250001');
+});
+
 it('E06-S08 a decimal entered as 1,234 keeps its meaning when the presentation changes', async () => {
   const save = vi.fn().mockResolvedValue(4);
   const rules = defineSettings({
