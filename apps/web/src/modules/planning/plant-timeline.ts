@@ -365,6 +365,7 @@ export function plantTimeline(
   let jobsPerOrder = 4;
   let previousToolsPerJob = 1;
   let latestToolsPerJob = 1;
+  let ganttToolsPerJob: number | undefined;
   let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {
     generation++;
@@ -487,18 +488,17 @@ export function plantTimeline(
         allowed &&
         permissions.includes('core.article:read') &&
         permissions.includes('core.tool:read');
-      // Alternating pages need the larger of the last two observations.
-      // Two lighter pages retire a dense outlier without another probe.
+      const gantt = showTools && !options?.fullPages && !withJobsOnly;
       const maxTools = 5000;
-      // Repeating the entire first board page to discover tool density costs
-      // more than reserving five choices per job on that page.
-      let toolBound = Math.max(
-        previousToolsPerJob,
-        latestToolsPerJob,
-        withJobsOnly && assignmentsPerOrder === undefined ? 5 : 1,
-      );
-      // Leave room for a reconnect and a job list in the same rate window.
-      let initial = Math.max(100, orderIds.length * jobsPerOrder);
+      const wider = gantt ? 5 : 4;
+      // The Gantt pays for 63 small pages twice on reconnect. Remember recurring
+      // peaks up to five choices per job, but let larger outliers age out.
+      const boardBound = withJobsOnly && assignmentsPerOrder === undefined ? 5 : 1;
+      const toolEstimate = gantt ? (ganttToolsPerJob ?? wider) : boardBound;
+      let toolBound = Math.max(previousToolsPerJob, latestToolsPerJob, toolEstimate);
+      // Scale the Gantt's job, machine and tool bounds together, including the last page.
+      const minimum = gantt ? 0 : 100;
+      let initial = Math.max(minimum, orderIds.length * jobsPerOrder);
       async function readBatch(
         ids: string[],
         mode: 'estimate' | 'wide' | 'split' = 'estimate',
@@ -550,7 +550,7 @@ export function plantTimeline(
             rates ?? [],
             (assignment) => assignment.routingOperationId,
           );
-          if (!split && batch.data.planningGanttJobs.length > Math.max(100, ids.length * 4))
+          if (!split && batch.data.planningGanttJobs.length > Math.max(minimum, ids.length * 4))
             jobsPerOrder = 5;
           // A short final page and a one-order refresh do not represent a
           // full page. Keep the last full pages for the next board load.
@@ -560,6 +560,12 @@ export function plantTimeline(
               1,
               Math.ceil(batch.data.planningGanttTools.length / initial),
             );
+            if (gantt) {
+              // After a retry, keep its successful bound even if the next
+              // page has one more choice per job than the current page.
+              const learned = toolBound > toolEstimate ? wider : latestToolsPerJob;
+              ganttToolsPerJob = Math.max(ganttToolsPerJob ?? 1, Math.min(wider, learned));
+            }
           }
           const tools =
             batch.data.planningGanttTools &&
@@ -588,9 +594,7 @@ export function plantTimeline(
             toolLimit < maxTools &&
             (field === undefined || field === 'planningGanttTools')
           ) {
-            // Four choices still fit a full board and reconnect. Beyond
-            // that, probe the list ceiling once and learn from the result.
-            toolBound = toolBound < 4 ? 4 : Math.ceil(maxTools / initial);
+            toolBound = toolBound < wider ? wider : Math.ceil(maxTools / initial);
             return readBatch(ids, mode);
           }
           if (field !== 'planningGanttTools' && !split && initial < ids.length * 5) {

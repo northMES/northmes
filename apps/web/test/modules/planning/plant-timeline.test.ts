@@ -754,12 +754,15 @@ it.each([
   [5, 1],
   [21, 1],
 ] as const)(
-  'loads and refreshes orders with %i jobs per order and %s tools per operation',
+  'loads and refreshes orders with %i jobs per order and tool density %s',
   async (count, density) => {
     const gantt = density === 'gantt' || density === 'bursts';
     function toolsAt(start: number) {
       if (density === 'gantt') return 5;
-      if (density === 'bursts') return Math.floor(start / 20) % 3 === 2 ? 5 : 1;
+      if (density === 'bursts') {
+        const page = Math.floor(start / 20);
+        return page % 3 === 2 ? Math.min(5, 2 + Math.floor(page / 3)) : 1;
+      }
       if (density === 'board') return 5;
       if (density === 'alternating') return (Math.floor(start / 100) % 2) + 1;
       if (density === 'outlier') return start === 0 ? 3 : 1;
@@ -846,7 +849,8 @@ it.each([
         if (variables.showArticle !== undefined) {
           const start = Number(variables.after ?? 0);
           pages.push(start);
-          const end = Math.min(start + (variables.first ?? 0), total);
+          if (!variables.first) throw new Error('Missing order page size');
+          const end = Math.min(start + variables.first, total);
           return {
             data: {
               planningGanttRows: {
