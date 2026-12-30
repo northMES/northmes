@@ -49,12 +49,12 @@ describe('E07-S03 planner drafts', () => {
   afterAll(async () => {
     await app?.app.close();
   });
-  async function setup() {
+  async function setup(plants = 1) {
     const {
       company,
-      plants: [plant],
+      plants: [plant, sibling],
       slugs: [slug],
-    } = await givenCompany(db.ownerUrl);
+    } = await givenCompany(db.ownerUrl, { plants });
     if (!plant || !slug) throw new Error('Missing plant');
     const url = await app.app.getUrl();
     const planner = async () =>
@@ -64,10 +64,10 @@ describe('E07-S03 planner drafts', () => {
       { scopeId: plant, permissions: ['planning.productionOrder:read'] },
     ]);
     const viewer = gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } });
-    return { plant, slug, company, planner, client, viewer };
+    return { plant, sibling, slug, company, planner, client, viewer };
   }
-  async function plan() {
-    const place = await setup();
+  async function plan(plants = 1) {
+    const place = await setup(plants);
     const { client, company, plant } = place;
     const article = await givenArticle(db.ownerUrl, {
       code: 'BR',
@@ -240,6 +240,62 @@ describe('E07-S03 planner drafts', () => {
     } finally {
       await clock();
     }
+  });
+
+  it('#93 only shows a current plant holder to planners with lock access', async () => {
+    const { client, viewer, first, orderId, plant, sibling, slug } = await plan(2);
+    if (!sibling) throw new Error('Missing sibling plant');
+    const user = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read', 'planning.jobOrder:lock'] },
+      {
+        scopeId: sibling,
+        permissions: ['planning.productionOrder:read', 'planning.jobOrder:lock'],
+      },
+    ]);
+    const holder = gqlClient(await app.app.getUrl(), {
+      headers: { authorization: user.authorization, 'x-northmes-plant': slug },
+    });
+    expect((await holder.send(replace, input(0, first))).errors).toBeUndefined();
+    const jobs = `query($id:ID!){planningJobOrders(productionOrderId:$id,first:2){edges{node{softLock{holderName takenAt}}}}}`;
+    const check = async (reader: typeof client, holderName: string | null) => {
+      const edge = { node: { softLock: { holderName, takenAt: expect.any(String) } } };
+      expect(await reader.send(jobs, { id: orderId })).toMatchObject({
+        data: { planningJobOrders: { edges: [edge, edge] } },
+      });
+    };
+    await check(viewer, null);
+    const siblingReader = gqlClient(await app.app.getUrl(), {
+      headers: await signInAt(app.app, db.ownerUrl, sibling),
+    });
+    expect(await siblingReader.send(jobs, { id: orderId })).toMatchObject({
+      data: { planningJobOrders: { edges: [] } },
+    });
+    await check(client, user.username);
+    await withClient({ connectionString: db.authUrl }, async (auth) => {
+      await auth.query('update auth.user set name=email where id=$1', [user.userId]);
+      await check(client, null);
+      await auth.query('update auth.user set name=$2 where id=$1', [user.userId, '  ']);
+      await check(client, null);
+      await auth.query('update auth.user set name=$2, banned=true where id=$1', [
+        user.userId,
+        'Planner A',
+      ]);
+      await check(client, null);
+      await auth.query('update auth.user set banned=false where id=$1', [user.userId]);
+    });
+    await check(client, 'Planner A');
+    await queryAsCore(
+      db.ownerUrl,
+      'delete from core.role_assignment where user_id=$1 and scope_id=$2',
+      [user.userId, plant],
+    );
+    await check(client, null);
+    await queryAsCore(
+      db.ownerUrl,
+      'update core.role_assignment set scope_id=company_id where user_id=$1 and scope_id=$2',
+      [user.userId, sibling],
+    );
+    await check(client, 'Planner A');
   });
 
   it('#1158 requires both lock and order read at the operation plant', async () => {
@@ -554,10 +610,12 @@ describe('E07-S03 planner drafts', () => {
   async function reservation(client: Awaited<ReturnType<typeof setup>>['client'], id: string) {
     const result = await client.send<{
       planningJobOrders: {
-        edges: { node: { softLock: { reservationId: string; holderId: string } } }[];
+        edges: {
+          node: { softLock: { reservationId: string; holderId: string; takenAt: string } };
+        }[];
       };
     }>(
-      `query($id:ID!){planningJobOrders(productionOrderId:$id,first:2){edges{node{softLock{reservationId holderId}}}}}`,
+      `query($id:ID!){planningJobOrders(productionOrderId:$id,first:2){edges{node{softLock{reservationId holderId takenAt}}}}}`,
       { id },
     );
     const lock = result.data?.planningJobOrders.edges[0]?.node.softLock;
@@ -570,7 +628,10 @@ describe('E07-S03 planner drafts', () => {
     expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
     const seen = await reservation(other, orderId);
     expect((await client.send(replace, input(1, first))).errors).toBeUndefined();
-    expect(await reservation(other, orderId)).toEqual(seen);
+    const renewed = await reservation(other, orderId);
+    expect(renewed.takenAt).toBe(seen.takenAt);
+    expect(renewed.reservationId).toBe(seen.reservationId);
+    expect(renewed.holderId).toBe(seen.holderId);
     await db.command(
       { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
       (tx) =>
@@ -580,7 +641,9 @@ describe('E07-S03 planner drafts', () => {
         ),
     );
     expect((await client.send(replace, input(2, first))).errors).toBeUndefined();
-    expect((await reservation(other, orderId)).reservationId).not.toBe(seen.reservationId);
+    const reacquired = await reservation(other, orderId);
+    expect(reacquired.reservationId).not.toBe(seen.reservationId);
+    expect(Date.parse(reacquired.takenAt)).toBeGreaterThan(Date.parse(seen.takenAt));
     const reply = await other.send(
       `mutation($input:PlanningBreakSoftLockInput!){planningBreakSoftLock(input:$input){version}}`,
       {
@@ -603,6 +666,7 @@ describe('E07-S03 planner drafts', () => {
     const state = await client.send<{ planningMyDraft: { changes: { holderId: string }[] } }>(
       '{planningMyDraft{changes{holderId}}}',
     );
+    const beforeTransfer = await reservation(other, orderId);
     const transfer = await other.send(
       `mutation($input:PlanningBreakSoftLockInput!){planningBreakSoftLock(input:$input){version}}`,
       {
@@ -610,15 +674,17 @@ describe('E07-S03 planner drafts', () => {
           version: 0,
           productionOrderId: orderId,
           expectedHolderId: state.data?.planningMyDraft.changes[0]?.holderId,
-          expectedReservationId: (await reservation(other, orderId)).reservationId,
+          expectedReservationId: beforeTransfer.reservationId,
           reason: 'Urgent repair',
         },
       },
     );
     expect(transfer.errors).toBeUndefined();
+    const transferred = await reservation(client, orderId);
+    expect(Date.parse(transferred.takenAt)).toBeGreaterThan(Date.parse(beforeTransfer.takenAt));
     const unrelated = await release();
     expect((await other.send(replace, input(1, unrelated.first))).errors).toBeUndefined();
-    const transferred = await reservation(client, orderId);
+    expect(await reservation(client, orderId)).toEqual(transferred);
     expect(await client.send(reservations)).toMatchObject({
       data: { planningMyDraft: { changes: [{ status: 'LOCK_LOST', heldByOther: true }] } },
     });

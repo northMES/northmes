@@ -161,7 +161,9 @@ Send `planningReplaceDraft` the current `version` and `moves`, a JSON string con
 
 For a new move or a change of machine or setup start, the server checks the setup start after adjusting it to working time. If it falls before the database clock, `planningReplaceDraft` returns `planning.job_order.past` and leaves the draft unchanged. If a start passes while the move waits in your draft, you can still resend that move unchanged. To reapply a stale move, send the latest job `baseVersion` with the same machine and start. The server validates the version and recalculates the duration. Save lists the elapsed start as a `PAST` conflict for confirmation with a reason.
 
-The first move reserves the whole production order. `softLock` on a job shows the holder and expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your moves. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
+The first move reserves the whole production order. On a job, `softLock.takenAt` gives the acquisition time and `expiresAt` gives the expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your moves. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
+
+`softLock.holderName` gives the holder's display name to readers with `planning.jobOrder:lock` at the plant. It returns `null` without that permission, when the holder is blocked or no longer has a role at the plant or its company, or when the name is blank or contains `@`. Use "Another planner" when the name is unavailable and `mine` is false.
 
 Request `heldByOther` and `holderIsMe` on each draft change. When `heldByOther` is true, another planner currently reserves the order. `holderIsMe` identifies your own reservation even after expiry. If both are false on a `LOCK_LOST` row, replace the draft to request the reservation again before saving.
 

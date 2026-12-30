@@ -9,6 +9,8 @@ function savedJob() {
     softLock: {
       mine: true,
       holderId: 'self',
+      holderName: 'Planner A',
+      takenAt: '2029-12-31T23:45:00Z',
       reservationId: 'reservation',
       expiresAt: '2030-01-01T00:00:00Z',
     },
@@ -654,6 +656,8 @@ it('retains the exact reservation seen on the timeline for transfer', async () =
   const page = await timeline.loadRows({}, { first: 2 });
   expect(page.orders[1]?.jobOrders[0]).toMatchObject({
     holderId: 'other',
+    holderName: 'Planner A',
+    takenAt: '2029-12-31T23:45:00Z',
     reservationId: 'reservation',
   });
 });
