@@ -95,8 +95,11 @@ function register(changeEvent?: typeof changed) {
   };
   const bus = {
     run(command: Command, input: unknown) {
-      const archived_at = command.contract === clamps.restore ? new Date() : null;
-      const target = { scope_id: 'company', version: 4, archived_at };
+      const target = {
+        scope_id: 'company',
+        version: 4,
+        archived_at: command.contract === clamps.restore ? new Date() : null,
+      };
       return command.handle(input, { ...context, target });
     },
   } as CommandBus;
@@ -113,6 +116,18 @@ describe('the master-data kit', () => {
       { event: changed, entity: { id, version: 9, scopeId: 'company' }, data: {} },
     ]);
   });
+
+  it.each(['update', 'archive', 'restore'] as const)(
+    'ADR 0014 %s publishes the returned version at the locked row’s scope',
+    async (action) => {
+      const { service, events } = register(changed);
+      const input = action === 'update' ? fields : { id };
+      await service[action]({ ...input, expectedVersion: 4 });
+      expect(events).toEqual([
+        { event: changed, entity: { id, version: 9, scopeId: 'company' }, data: {} },
+      ]);
+    },
+  );
 
   it('ADR 0014 a register without a change event publishes nothing', async () => {
     const { service, events } = register();
