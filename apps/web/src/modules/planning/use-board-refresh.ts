@@ -77,6 +77,7 @@ export function useBoardRefresh(
       () => ({
         ...current.current,
         hasApplied: changes?.hasApplied,
+        advance: changes?.advance,
         range: changes?.range?.(),
         partial: current.current.isPartial?.() ?? false,
         refresh(ids, cursor) {

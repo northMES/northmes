@@ -55,10 +55,21 @@ export function boardRefresh(
 ) {
   let cursor = initial;
   let published: Change | undefined;
+  let reading = 0;
+  const skipped: { after: string; next: string }[] = [];
+  function advance(after: string, next: string) {
+    // Cursors are opaque. Only follow a page that starts at the applied revision.
+    // Moving it during a local read would make the read look superseded.
+    if (published) return;
+    if (reading) skipped.push({ after, next });
+    else if (cursor === after) cursor = next;
+  }
   return {
     range,
     hasApplied: (revision: string) => cursor === revision,
+    advance,
     publish(changedJobOrderIds: Change['changedJobOrderIds'], cursor: string) {
+      skipped.length = 0;
       published = { changedJobOrderIds, cursor };
     },
     async refresh() {
@@ -70,11 +81,20 @@ export function boardRefresh(
         return;
       }
       const after = cursor;
-      const change = await read(after).catch(() => undefined);
-      if (cursor !== after) return;
-      if (change) cursor = change.cursor;
-      const ids = change?.changedJobOrderIds;
-      apply(ids?.length ? ids : null);
+      reading++;
+      try {
+        const change = await read(after).catch(() => undefined);
+        if (cursor !== after) return;
+        if (change) cursor = change.cursor;
+        const ids = change?.changedJobOrderIds;
+        apply(ids?.length ? ids : null);
+      } finally {
+        reading--;
+        if (!reading) {
+          for (const page of skipped) advance(page.after, page.next);
+          skipped.length = 0;
+        }
+      }
     },
   };
 }
@@ -90,6 +110,7 @@ export function watchBoard(
     partial?: boolean;
     range?: BoardRange | undefined;
     hasApplied?: ((revision: string) => boolean) | undefined;
+    advance?: ((after: string, next: string) => void) | undefined;
     reconcileDraft?: (() => void) | undefined;
   },
   initialCursor?: string,
@@ -111,7 +132,8 @@ export function watchBoard(
       connectionChanged?.(false);
     }
     if (change) {
-      const repeated = cursor === change.cursor;
+      const after = cursor;
+      const repeated = after === change.cursor;
       cursor = change.cursor;
       const ids = repeated && change.changedJobOrderIds !== null ? [] : change.changedJobOrderIds;
       const { expires } = current();
@@ -127,7 +149,15 @@ export function watchBoard(
       const reconnect = !connected;
       if (reconnect || expired.length || ids?.length !== 0) {
         pending = setTimeout(() => {
-          const { loaded, refresh, partial, hasApplied, reconcileDraft, range: active } = current();
+          const {
+            loaded,
+            refresh,
+            partial,
+            hasApplied,
+            advance,
+            reconcileDraft,
+            range: active,
+          } = current();
           if (loaded) {
             if (reconnect || ids === null) {
               refresh(null, change.cursor);
@@ -143,6 +173,7 @@ export function watchBoard(
                 !ids.some(range.hasJob) &&
                 !outside.some(range.hasOrder)
               ) {
+                if (after !== undefined) advance?.(after, change.cursor);
                 reconcileDraft?.();
                 return;
               }

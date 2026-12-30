@@ -219,16 +219,113 @@ it('refreshes an expired reservation once even when the plant has no new events'
   stop();
 });
 
+const outsideRange = {
+  from: '2030-01-01T00:00:00Z',
+  to: '2030-01-02T00:00:00Z',
+  hasJob: () => false,
+  hasOrder: () => false,
+};
+
+it('#1265 a local Save reads its job after 101 outside events across two pages', async () => {
+  vi.useFakeTimers();
+  const apply = vi.fn();
+  const events = Array.from({ length: 101 }, (_, i) => `evicted-${i}`);
+  const read = async (after = '0') => {
+    const page = events.slice(Number(after), Number(after) + 100);
+    return {
+      cursor: String(Number(after) + page.length),
+      changedJobOrderIds: page,
+      outsideProductionOrderIds: page.includes('saved') ? null : ['outside'],
+    };
+  };
+  const board = boardRefresh('0', read, apply);
+  const stop = watchBoard(
+    read,
+    () => ({
+      loaded: new Set(events),
+      partial: true,
+      range: outsideRange,
+      advance: board.advance,
+      refresh: apply,
+    }),
+    '0',
+  );
+  await vi.advanceTimersByTimeAsync(1251);
+  stop();
+  events.push('saved');
+  await board.refresh();
+  expect(apply.mock.calls).toEqual([[['saved']]]);
+});
+
+it.each(['before', 'after'])(
+  '#1265 preserves a local read finishing %s an older outside poll settles',
+  async (timing) => {
+    vi.useFakeTimers();
+    const apply = vi.fn();
+    const saved = { cursor: 'saved', changedJobOrderIds: ['local'] };
+    const pending = Promise.withResolvers<typeof saved>();
+    const read = vi
+      .fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({
+        cursor: 'later',
+        changedJobOrderIds: ['another'],
+      });
+    const board = boardRefresh('frame', read, apply);
+    const stop = watchBoard(
+      async () => ({
+        cursor: 'outside',
+        changedJobOrderIds: ['old'],
+        outsideProductionOrderIds: ['o'],
+      }),
+      () => ({
+        loaded: new Set(['local']),
+        partial: true,
+        range: outsideRange,
+        advance: board.advance,
+        refresh: apply,
+      }),
+      'frame',
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    const local = board.refresh();
+    if (timing === 'before') pending.resolve(saved);
+    await vi.advanceTimersByTimeAsync(151);
+    stop();
+    if (timing === 'after') pending.resolve(saved);
+    await local;
+    await board.refresh();
+    expect(apply.mock.calls).toEqual([[['local']], [['another']]]);
+    expect(read).toHaveBeenLastCalledWith('saved');
+  },
+);
+
+it('#1265 resumes contiguous skipped pages after a delayed local read returns the first page', async () => {
+  const pending = Promise.withResolvers<{ cursor: string; changedJobOrderIds: string[] }>();
+  const read = vi
+    .fn()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({
+      cursor: 'saved',
+      changedJobOrderIds: ['local'],
+    });
+  const apply = vi.fn();
+  const board = boardRefresh('frame', read, apply);
+  const local = board.refresh();
+  board.advance('frame', 'first');
+  board.advance('first', 'second');
+  pending.resolve({ cursor: 'first', changedJobOrderIds: ['old'] });
+  await local;
+  await board.refresh();
+  expect(apply.mock.calls).toEqual([[['old']], [['local']]]);
+  expect(read).toHaveBeenLastCalledWith('second');
+});
+
 it('#97 polls past outside orders and still refreshes a job entering the same range', async () => {
   vi.useFakeTimers();
   const refresh = vi.fn();
   const reconcileDraft = vi.fn();
-  const range = {
-    from: '2030-01-01T00:00:00Z',
-    to: '2030-01-02T00:00:00Z',
-    hasJob: () => false,
-    hasOrder: () => false,
-  };
+  const range = outsideRange;
   const read = vi
     .fn()
     .mockResolvedValueOnce({
