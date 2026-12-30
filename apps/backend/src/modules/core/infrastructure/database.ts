@@ -371,6 +371,7 @@ export interface CoreDatabase {
   'core.scope': ScopeTable;
   'core.company': CompanyTable;
   'core.plant': PlantTable;
+  'core.warehouse': MasterDataTable<{ plant_id: string }>;
   'core.permission': PermissionTable;
   'core.role': RoleTable;
   'core.role_assignment': RoleAssignmentTable;

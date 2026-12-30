@@ -20,11 +20,12 @@ export const corePermissions = {
   'core.settings': ['manage'],
   'core.tool': ['read', 'create', 'update', 'archive'],
   'core.user': ['read', 'create', 'block', 'resetPassword'],
+  'core.warehouse': ['read', 'create', 'update', 'archive'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 /**
  * The permissions that the API checks only at the company: assigning articles to plants (ADR 0073),
- * changing article groups, which are the company's register, creating and revoking integration
+ * changing article groups and warehouses, creating and revoking integration
  * tokens (ADR 0073), editing roles, creating users, blocking them and resetting their passwords.
  * Plant admin holds every installed permission but these.
  */
@@ -40,6 +41,9 @@ export const companyPermissions: readonly string[] = [
   'core.user:block',
   'core.user:create',
   'core.user:resetPassword',
+  'core.warehouse:archive',
+  'core.warehouse:create',
+  'core.warehouse:update',
 ];
 
 /** The key of core's Company admin role in core.role, `<module>-<role>`. */

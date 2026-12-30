@@ -66,6 +66,8 @@ describe('createTestApp', () => {
       'coreUser',
       'coreUsers',
       'coreViewer',
+      'coreWarehouse',
+      'coreWarehouses',
     ]);
   });
 });

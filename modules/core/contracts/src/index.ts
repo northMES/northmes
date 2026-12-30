@@ -97,3 +97,4 @@ export {
 } from './routing-operation.ts';
 export { tools } from './tool.ts';
 export { blockUser, createUser, resetPassword, unblockUser, username } from './user.ts';
+export { warehouses } from './warehouse.ts';

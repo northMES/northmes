@@ -221,6 +221,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.settings',
       'core.tool',
       'core.user',
+      'core.warehouse',
     ]);
   });
 
