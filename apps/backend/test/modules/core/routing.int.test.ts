@@ -146,7 +146,7 @@ describe('company routing operations', () => {
   });
 
   it('E06-S06 keeps shared tool assignments local and refuses sibling tools and unauthorized access', async () => {
-    const { companyAdmin, plantAdminA, plantAdminB, readerA, input } = await setup(true);
+    const { companyAdmin, plantAdminA, plantAdminB, plantA, input } = await setup(true);
     expect(await companyAdmin.send(create, { input })).toMatchObject({
       data: { coreCreateRoutingOperation: { id: input.id } },
     });
@@ -179,9 +179,16 @@ describe('company routing operations', () => {
     expect(await companyAdmin.send(add, { input: { ...link, id: randomUUID() } })).toMatchObject({
       errors: [{ extensions: { code: 'CONFLICT' } }],
     });
-    expect(await readerA.send(list, { toolId })).toMatchObject({
-      errors: [{ extensions: { code: 'FORBIDDEN' } }],
-    });
+    const reads = ['core.tool:read', 'core.article:read', 'core.routing:read'];
+    for (const missing of reads) {
+      const client = await plantReader(
+        plantA,
+        reads.filter((key) => key !== missing),
+      );
+      expect(await client.send(list, { toolId })).toMatchObject({
+        errors: [{ extensions: { errorCode: 'core.forbidden' } }],
+      });
+    }
     expect(await plantAdminB.send(list, { toolId })).toMatchObject({
       data: { coreOperationTools: { edges: [] } },
     });
@@ -200,6 +207,20 @@ describe('company routing operations', () => {
           ],
         },
       },
+    });
+    expect(
+      await companyAdmin.send(
+        `mutation ($input:CoreSetArticlePlantsInput!){
+      coreSetArticlePlants(input:$input){allPlants}
+    }`,
+        { input: { id: input.articleId, expectedVersion: 1, allPlants: false, plants: [] } },
+      ),
+    ).toMatchObject({ data: { coreSetArticlePlants: { allPlants: false } } });
+    expect(await companyAdmin.send(list, { toolId })).toMatchObject({
+      data: { coreOperationTools: { edges: [] } },
+    });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      errors: [{ extensions: { code: 'NOT_FOUND' } }],
     });
   });
 
@@ -452,9 +473,7 @@ describe('company routing operations', () => {
     });
   });
 
-  it('requires both reads to see overrides and a separate grant to assign a machine', async () => {
-    const { plantA, plantAdminA, plantAdminB, readerA, assignment, local, add, machines, input } =
-      await equipmentSetup();
+  async function plantReader(plantA: string, permissions: string[]) {
     if (!app) throw new Error('Test app not started');
     const { app: host } = app;
     const [plant] = await queryAsCore<{ slug: string }>(
@@ -463,12 +482,15 @@ describe('company routing operations', () => {
       [plantA],
     );
     if (!plant) throw new Error('Missing plant');
-    async function reader(permissions: string[]) {
-      const { authorization } = await signIn(host, db.ownerUrl, [{ scopeId: plantA, permissions }]);
-      return gqlClient(await host.getUrl(), {
-        headers: { authorization, 'x-northmes-plant': plant.slug },
-      });
-    }
+    const { authorization } = await signIn(host, db.ownerUrl, [{ scopeId: plantA, permissions }]);
+    return gqlClient(await host.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': plant.slug },
+    });
+  }
+  it('requires both reads to see overrides and a separate grant to assign a machine', async () => {
+    const { plantA, plantAdminA, plantAdminB, readerA, assignment, local, add, machines, input } =
+      await equipmentSetup();
+    const reader = (permissions: string[]) => plantReader(plantA, permissions);
     const readOnly = await reader(['core.routing:read', 'core.equipment:read']);
     const denied = { errors: [{ extensions: { code: 'FORBIDDEN' } }] };
     expect(
