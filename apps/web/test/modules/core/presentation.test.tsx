@@ -6,7 +6,13 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { CorePresentationSettings } from '../../../src/modules/core/screens/presentation/presentation-settings.graphql.ts';
 import { CoreSavePresentationSettings } from '../../../src/modules/core/screens/presentation/save-presentation-settings.graphql.ts';
-import { companiesQuery, forbiddenError, inCompany, settingsViewerQuery, viewerQuery } from './access-fixtures.ts';
+import {
+  companiesQuery,
+  forbiddenError,
+  inCompany,
+  settingsViewerQuery,
+  viewerQuery,
+} from './access-fixtures.ts';
 import { plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(cleanup);
@@ -33,25 +39,41 @@ const reason = 'Match the work instructions';
 
 it('E06-S13 a forbidden conflict reload closes the editor and offers a way back to Settings', async () => {
   const user = userEvent.setup();
-  renderCoreAt(coreLinks.settings.plantFormats({plant}).href, [
-    viewerQuery(permission), companiesQuery(), read,
+  renderCoreAt(coreLinks.settings.plantFormats({ plant }).href, [
+    viewerQuery(permission),
+    companiesQuery(),
+    read,
     {
-      request:{query:CoreSavePresentationSettings, variables:{input:{company:false,version:3,changes:'{"hourCycle":"h12"}',reason}}},
-      result:{errors:[{message:'Conflict',extensions:{code:'CONFLICT',errorCode:'core.version_conflict'}}]},
+      request: {
+        query: CoreSavePresentationSettings,
+        variables: {
+          input: { company: false, version: 3, changes: '{"hourCycle":"h12"}', reason },
+        },
+      },
+      result: {
+        errors: [
+          {
+            message: 'Conflict',
+            extensions: { code: 'CONFLICT', errorCode: 'core.version_conflict' },
+          },
+        ],
+      },
     },
-    {request:read.request,result:{errors:[forbiddenError(['corePresentationSettings'])]}},
+    { request: read.request, result: { errors: [forbiddenError(['corePresentationSettings'])] } },
   ]);
-  await user.selectOptions(await screen.findByRole('combobox',{name:'Clock'}),'2:05 pm');
-  await user.type(screen.getByRole('textbox',{name:'Reason'}),reason);
-  await user.click(screen.getByRole('button',{name:'Save formats'}));
-  await user.click(await screen.findByRole('button',{name:'Reload format set'}));
-  const notice = await screen.findByRole('group',{name:'Access to formats changed'});
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Clock' }), '2:05 pm');
+  await user.type(screen.getByRole('textbox', { name: 'Reason' }), reason);
+  await user.click(screen.getByRole('button', { name: 'Save formats' }));
+  await user.click(await screen.findByRole('button', { name: 'Reload format set' }));
+  const notice = await screen.findByRole('group', { name: 'Access to formats changed' });
   expect(document.activeElement).toBe(notice);
   expect(within(notice).getByText(/no longer have permission/)).toBeDefined();
-  expect(within(notice).getByRole('link',{name:'Go to Settings'}).getAttribute('href')).toBe('/plant-a/settings');
+  expect(within(notice).getByRole('link', { name: 'Go to Settings' }).getAttribute('href')).toBe(
+    '/plant-a/settings',
+  );
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
-  expect(screen.queryByRole('button',{name:/Reload|Save formats/})).toBeNull();
+  expect(screen.queryByRole('button', { name: /Reload|Save formats/ })).toBeNull();
   expect(screen.queryByText(/Try again/)).toBeNull();
 });
 

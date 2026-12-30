@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { settingsHref, useShell } from '@northmes/web-sdk';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
@@ -9,6 +11,7 @@ import { TextareaField } from '../../../../ui/components/textarea-field/index.ts
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { hasErrorCode, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
+import { buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { type Changes, type Formats, PresentationFields } from './presentation-fields.tsx';
 
 const reloaded = 'Formats reloaded.';
@@ -22,6 +25,8 @@ interface Props {
 }
 
 export function PresentationForm({ company, place, initial, save, reload }: Props) {
+  const { plant } = useShell();
+  const [revoked, setRevoked] = useState(false);
   const [saved, setSaved] = useState(initial);
   const [changes, setChanges] = useState<Changes>({});
   const [reason, setReason] = useState('');
@@ -55,8 +60,9 @@ export function PresentationForm({ company, place, initial, save, reload }: Prop
     setFailure('');
     try {
       reset(await reload(), reloaded);
-    } catch {
-      setFailure('Could not reload formats. Your entries are kept. Try again.');
+    } catch (error) {
+      if (isForbidden(error)) setRevoked(true);
+      else setFailure('Could not reload formats. Your entries are kept. Try again.');
     } finally {
       setBusy(false);
     }
@@ -80,14 +86,26 @@ export function PresentationForm({ company, place, initial, save, reload }: Prop
         setConflict(true);
         return;
       }
-      setFailure(
-        isForbidden(error)
-          ? 'You no longer have permission to change formats here.'
-          : (refusalMessage(error) ?? 'Could not save formats. Your entries are kept. Try again.'),
-      );
+      if (isForbidden(error)) setRevoked(true);
+      else
+        setFailure(
+          refusalMessage(error) ?? 'Could not save formats. Your entries are kept. Try again.',
+        );
     } finally {
       setBusy(false);
     }
+  }
+  if (revoked) {
+    return (
+      <ErrorSummary heading="Access to formats changed" errors={[]}>
+        <p>
+          You no longer have permission to change formats at {place}. Your changes were not saved.
+        </p>
+        <Link to={settingsHref(plant)} className={buttonVariants({ variant: 'outline' })}>
+          Go to Settings
+        </Link>
+      </ErrorSummary>
+    );
   }
   return (
     <form
