@@ -338,6 +338,24 @@ it('#1196 shows a busy Save material until the request settles', async () => {
   expect(save.hasAttribute('aria-busy')).toBe(false);
 });
 
+it('#1196 clears validation on correction and keeps an uncertain save warning through edits', async () => {
+  const { user, quantity, save } = await editMaterial(async () => {
+    throw new TypeError('Connection lost');
+  });
+  await user.clear(quantity);
+  await user.type(quantity, '0');
+  await user.click(save);
+  screen.getByText(/Enter a positive total/);
+  await user.clear(quantity);
+  await user.type(quantity, '5');
+  expect(screen.queryByText(/Enter a positive total/)).toBeNull();
+  await user.click(save);
+  await screen.findByText(/Could not confirm the change/);
+  await user.clear(quantity);
+  await user.type(quantity, '6');
+  screen.getByText(/Could not confirm the change/);
+});
+
 it('#1196 pages the lines of one operation without changing operations', async () => {
   const user = userEvent.setup();
   open(

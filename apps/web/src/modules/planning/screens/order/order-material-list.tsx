@@ -123,6 +123,7 @@ function MaterialForm({
       : undefined,
   );
   const [failure, setFailure] = useState('');
+  const [invalid, setInvalid] = useState(false);
   const { data, error, loading } = useQuery(MaterialChoices, {
     variables: {
       article: article.search,
@@ -149,12 +150,8 @@ function MaterialForm({
             note: form.get('note') || undefined,
           },
     );
-    if (!parsed.success) {
-      setFailure(
-        'Choose an article and warehouse. Enter a positive total with up to 12 whole digits and six decimal places.',
-      );
-      return;
-    }
+    setInvalid(!parsed.success);
+    if (!parsed.success) return;
     setBusy(true);
     setFailure('');
     try {
@@ -177,6 +174,10 @@ function MaterialForm({
   return (
     <form
       className="grid gap-4"
+      onChange={(event) => {
+        if (event.target instanceof HTMLElement && event.target.hasAttribute('name'))
+          setInvalid(false);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         void submit(new FormData(event.currentTarget));
@@ -280,6 +281,12 @@ function MaterialForm({
             defaultValue={line?.note ?? ''}
           />
         </>
+      )}
+      {invalid && (
+        <p role="alert">
+          Choose an article and warehouse. Enter a positive total with up to 12 whole digits and six
+          decimal places.
+        </p>
       )}
       {failure && <p role="alert">{failure}</p>}
       <DialogFooter>
