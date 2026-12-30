@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { blockDensity } from '../../board-fields.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 import type { JobOrderRow } from '../gantt/gantt-rows.ts';
 
 /** The least width of a target on the board, in px (plan 07, Targets and density; WCAG 2.5.8). */
 export const minTargetPx = 24;
+
+/** Space reserved for a narrow block's outside label, up to the next cell. */
+export function outsideLabelWidth(width: number, start: number, end: number) {
+  const available = end - start - 6;
+  return width < blockDensity.compact && available >= blockDensity.compact ? available : 0;
+}
 
 /** A short job can sit inside a longer job several cells earlier in the lane. */
 export function labelStarts(cells: readonly Pick<BoardCellItem, 'left' | 'width'>[]) {

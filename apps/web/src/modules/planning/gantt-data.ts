@@ -172,6 +172,8 @@ export interface GanttJobOrder {
   /** Whether another planner's live soft lock holds the row (plan 07, Held). */
   readonly held?: boolean;
   readonly holderId?: string;
+  readonly holderName?: string | null;
+  readonly takenAt?: string;
   readonly reservationId?: string;
   readonly reservedByMe?: boolean;
   /**

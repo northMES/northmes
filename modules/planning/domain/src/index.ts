@@ -120,7 +120,7 @@ export {
   reservationsOn,
   rowsOfOperation,
 } from './plan-context.ts';
-export { lastPieceMinEnd, type Release, releaseOf } from './release.ts';
+export { lastPieceMinEnd, type Release, releaseOf, releasesForOrder } from './release.ts';
 export { releaseBy } from './release-by.ts';
 export {
   combineIntoRun,

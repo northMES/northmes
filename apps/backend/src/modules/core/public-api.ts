@@ -37,3 +37,4 @@ export {
   type SettingsDatabase,
   staleSettings,
 } from './core/settings.ts';
+export { reservationHolderName } from './core/user.service.ts';

@@ -1183,6 +1183,7 @@ export function BoardScreen() {
                 {...(preview !== undefined && { preview })}
                 {...(notAllowed !== undefined && { notAllowed })}
                 selectedOrderId={search.order}
+                orderFilter={query}
                 onSelectOrder={selectOrder}
                 onOpenDetails={openDetails}
                 onBlockMenu={(jobOrderId, anchor) => {
@@ -1251,6 +1252,7 @@ export function BoardScreen() {
             />
             <GanttDetailDrawer
               row={detailRow}
+              showAllLinks
               missingOrder={showMissing}
               chain={undefined}
               onClose={() => {

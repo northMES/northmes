@@ -6,6 +6,7 @@ import type { Connection } from '@northmes/sdk/lists';
 import { sql, type Transaction } from 'kysely';
 import { type UserListArgs, userList } from '../api/user/queries/user.list.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
+import { can } from './access/access.ts';
 import { type RequestScope, readIn, requestScope } from './access/request-scope.ts';
 
 /** A user as core's service hands it out. */
@@ -55,6 +56,17 @@ function placeScopes(
 
 /** The columns of core.user_directory that make a UserRecord. */
 const userColumns = ['id', 'name', 'username', 'banned as blocked'] as const;
+
+/** Project only the active holder's display name into a plant reservation read. */
+export function reservationHolderName(holder: ReturnType<typeof sql<string>>) {
+  const { principal, plantId, companyId } = requestScope('planning.productionOrder:read');
+  if (!plantId || !can(principal, 'planning.jobOrder:lock', plantId)) return sql`null`;
+  return sql`(select nullif(trim(u.name), '') from core.user_directory u
+    where u.id = ${holder} and not u.banned and u.name not like '%@%'
+    and exists (select 1 from core.role_assignment a
+      where a.user_id = u.id and a.company_id = ${companyId}
+        and a.scope_id in (${plantId}, ${companyId})))`;
+}
 
 /**
  * The users of a company in a transaction: the members of its organization and every holder of one
