@@ -1333,7 +1333,7 @@
     },
     "/api/v1/core/commands/create-article": {
       "post": {
-        "description": "Creates an article of the company, assigned to the plants or to All plants that the input names, else to the request's plant. Needs core.article:create; a code that another article of the company uses is refused with core.code_taken.",
+        "description": "Creates an article of the company, assigned to the plants or to All plants that the input names, else to the request's plant. Needs core.article:create at the proposed edit scope. Returning the stored article on retry also needs core.article:create at its current edit scope and core.article:read at the request's plant or, without a plant, at the company. A code that another article of the company uses is refused with core.code_taken.",
         "operationId": "coreCreateArticle",
         "parameters": [
           {

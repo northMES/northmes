@@ -8,8 +8,16 @@ import {
   queryAsCore,
   signIn,
 } from '@northmes/backend/testing';
-import { createTestApp, gqlClient, query, type TestApp, useTestDatabase } from '@northmes/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createTestApp,
+  gqlClient,
+  query,
+  type TestApp,
+  useTestDatabase,
+  withClient,
+} from '@northmes/testing';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AuthService } from '../../../src/modules/core/core/access/auth.service.ts';
 
 const removeMutation = `mutation ($input: CoreRemoveRoleAssignmentInput!) {
   coreRemoveRoleAssignment(input: $input) { id }
@@ -236,6 +244,44 @@ describe('every company keeps an active Company admin', () => {
 
     expect(answers.filter(({ errors }) => errors === undefined)).toHaveLength(1);
     expect(await adminAssignments(company)).toHaveLength(1);
+  });
+
+  it('E05-S08 a repeated block checks who is active after a concurrent change of admins', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const auth = testApp.app.get(AuthService);
+    const company = await acme();
+    const karin = await person(company, company.company);
+    const anna = await person(company, company.company);
+    const oskar = await person(company, undefined, [
+      { scopeId: company.company, permissions: ['core.user:block', 'core.user:read'] },
+    ]);
+    const block = () => oskar.client.send(blockMutation, { input: { id: karin.userId } });
+    expect((await block()).errors).toBeUndefined();
+    expect(await blocked(karin.userId)).toBe(true);
+
+    await withClient({ connectionString: db.appUrl }, async (change) => {
+      await change.query('begin');
+      await change.query(
+        `select pg_advisory_xact_lock(hashtextextended('core.company-admins:' || $1::text, 0))`,
+        [company.company],
+      );
+      const pending = block();
+      await vi.waitFor(
+        async () => {
+          const waiting = await change.query(
+            `select 1 from pg_locks where pg_backend_pid() = any(pg_blocking_pids(pid))
+             and locktype = 'advisory' and not granted`,
+          );
+          expect(waiting.rows).toHaveLength(1);
+        },
+        { timeout: 2000 },
+      );
+      await auth.unblock(karin.userId);
+      await auth.block(anna.userId, undefined);
+      await change.query('commit');
+      expect(refusals(await pending)).toEqual(lastAdmin);
+    });
+    expect(await activeAdmins(company)).toEqual([karin.userId]);
   });
 
   it('E05-S08 two users who each block one of the two Company admins at once leave one', async () => {

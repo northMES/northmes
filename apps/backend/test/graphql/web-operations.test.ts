@@ -3,11 +3,12 @@
 import { globSync, readFileSync } from 'node:fs';
 import { maxAliasesRule } from '@escape.tech/graphql-armor-max-aliases';
 import { maxDepthRule } from '@escape.tech/graphql-armor-max-depth';
-import { buildSchema, Kind, parse, specifiedRules, validate } from 'graphql';
-import { describe, expect, it } from 'vitest';
+import { GraphQLSchemaHost } from '@nestjs/graphql';
+import { type GraphQLSchema, Kind, parse, specifiedRules, validate } from 'graphql';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { withInRepoApp } from '../../src/boot/in-repo-app.ts';
 import { operationCost } from '../../src/graphql/cost.ts';
 import { graphqlLimits } from '../../src/graphql/limits.ts';
-import { schemaSdl } from '../../src/graphql/schema-sdl.ts';
 
 // The web's screens must keep loading under the limits of #477. Each operation file in apps/web
 // holds one operation inside gql`...`; a screen change that crosses a limit fails here, not in the
@@ -35,8 +36,13 @@ function webOperations(): { file: string; source: string }[] {
 const largestPages: Record<string, unknown> = new Proxy({}, { get: () => 100 });
 
 describe('the web operations under the request limits (B4)', () => {
-  it('E06-S11 charges each expansion and each windows selection through aliases and fragments', async () => {
-    const schema = buildSchema(await schemaSdl());
+  let schema: GraphQLSchema;
+  beforeAll(async () => {
+    // Printed SDL drops the field extensions used to price unbounded lists.
+    schema = await withInRepoApp(async (app) => app.get(GraphQLSchemaHost).schema);
+  });
+
+  it('E06-S11 charges each expansion and each windows selection through aliases and fragments', () => {
     const field = 'coreAvailability(equipmentIds:$ids, from:$from, to:$to)';
     function cost(fields: string, fragments = '') {
       const document = parse(`query($ids:[ID!]!, $from:String!, $to:String!) {
@@ -83,8 +89,7 @@ describe('the web operations under the request limits (B4)', () => {
     ).toBeGreaterThan(20_000);
   });
 
-  it('#1116 budgets a full board, scrolling and a reconnect in one minute', async () => {
-    const schema = buildSchema(await schemaSdl());
+  it('#1116 budgets a full board, scrolling and a reconnect in one minute', () => {
     const documents = webOperations();
     function charge(name: string, variables: Record<string, unknown>) {
       const request = documents.find(({ file }) =>
@@ -223,8 +228,30 @@ describe('the web operations under the request limits (B4)', () => {
       2 * fiveOpen + 14 * charge('chunk', { jobLimit: 250 }) + 60 * charge('board-changes', {}),
     ).toBeLessThan(graphqlLimits.rateBudget);
   });
-  it('keeps dense job and assignment retries within the operation limit', async () => {
-    const schema = buildSchema(await schemaSdl());
+
+  function price(source: string) {
+    const document = parse(source);
+    expect(validate(schema, document)).toEqual([]);
+    return operationCost(schema, document, { defaultListSize: 25 });
+  }
+
+  it('B4 allows sibling holder lists but rejects recursive holders through a shared fragment', () => {
+    const role = (fields: string) => `{
+      coreRole(id:"id") { ...People ${fields} }
+    }
+    fragment People on Role { people: holders { id } }`;
+    expect(price(role('others: holders { id }'))).toBeLessThanOrEqual(20000);
+    expect(price(role('others: holders { role { ...People } }'))).toBeGreaterThan(20000);
+  });
+
+  it('B4 allows user assignments alone but rejects recursive assignments and nested holders', () => {
+    const user = (fields: string) => `{ coreUser(id:"id") { roleAssignments { ${fields} } } }`;
+    expect(price(user('role { id }'))).toBeLessThanOrEqual(20000);
+    expect(price(user('user { roleAssignments { id } }'))).toBeGreaterThan(20000);
+    expect(price(user('role { holders { id } }'))).toBeGreaterThan(20000);
+  });
+
+  it('keeps dense job and assignment retries within the operation limit', () => {
     const requests = webOperations().filter(({ file }) =>
       /timeline-(jobs|assignments)\.graphql\.ts$/.test(file),
     );
@@ -248,8 +275,7 @@ describe('the web operations under the request limits (B4)', () => {
   });
   it.each([20, 100])(
     'can read 1,250 timeline orders in pages of %i within one rate window',
-    async (first) => {
-      const schema = buildSchema(await schemaSdl());
+    (first) => {
       const requests = webOperations().filter(({ file }) =>
         /timeline-(rows|jobs)\.graphql\.ts$/.test(file),
       );
@@ -275,8 +301,7 @@ describe('the web operations under the request limits (B4)', () => {
       expect(cost * Math.ceil(1250 / first)).toBeLessThan(graphqlLimits.rateBudget);
     },
   );
-  it('GT5 opens workload with a single clock object regardless of calendar count', async () => {
-    const schema = buildSchema(await schemaSdl());
+  it('GT5 opens workload with a single clock object regardless of calendar count', () => {
     const clock = webOperations().find(({ file }) => file.endsWith('/workload-clock.graphql.ts'));
     if (!clock) throw new Error('Missing workload clock');
     expect(
@@ -287,8 +312,7 @@ describe('the web operations under the request limits (B4)', () => {
     ).toBe(1);
   });
 
-  it('charges the declared timeline bounds for aliases, variables and omitted limits', async () => {
-    const schema = buildSchema(await schemaSdl());
+  it('charges the declared timeline bounds for aliases, variables and omitted limits', () => {
     const cost = (source: string, variables = {}) =>
       operationCost(schema, parse(source), {
         variables,
@@ -321,8 +345,7 @@ describe('the web operations under the request limits (B4)', () => {
     );
   });
 
-  it('B4 every web operation stays within the depth, alias and cost limits', async () => {
-    const schema = buildSchema(await schemaSdl());
+  it('B4 every web operation stays within the depth, alias and cost limits', () => {
     const operations = webOperations();
     const rules = [
       ...specifiedRules,

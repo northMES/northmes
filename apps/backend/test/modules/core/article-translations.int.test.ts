@@ -74,6 +74,49 @@ describe("an article's name translations", () => {
     return { id, answer };
   }
 
+  it('ADR0053 reports each invalid locale once across a list of articles', async () => {
+    const gql = await client();
+    await create(gql, {});
+    await create(gql, {});
+    const result = await gql.send(
+      `query($long:String!){coreArticles(first:2){edges{node{
+      malformed:nameTranslation(locale:"english"){text}
+      oversized:nameTranslation(locale:$long){text}
+    }}}}`,
+      { long: `en-x${'-abcdefgh'.repeat(30)}` },
+    );
+    expect(result.errors?.map((error) => [error.path?.at(-1), error.extensions?.code])).toEqual([
+      ['malformed', 'BAD_USER_INPUT'],
+      ['oversized', 'BAD_USER_INPUT'],
+    ]);
+    expect(result.data).toMatchObject({
+      coreArticles: {
+        edges: [
+          { node: { malformed: null, oversized: null } },
+          { node: { malformed: null, oversized: null } },
+        ],
+      },
+    });
+  });
+
+  it('ADR0053 reads one name translation with its actual language and keeps the original name', async () => {
+    const gql = await client();
+    const british = { ...english, locale: 'en-GB', text: 'Stainless flange DN50' };
+    const { id } = await create(gql, { translations: [english, british] });
+    expect(
+      await gql.send(`{coreArticle(id:"${id}"){
+      name
+      exact:nameTranslation(locale:"EN-gb"){field text locale}
+      base:nameTranslation(locale:"en-US"){field text locale}
+      absent:nameTranslation(locale:"de"){text locale}
+    }}`),
+    ).toMatchObject({
+      data: {
+        coreArticle: { name: 'Fläns DN50 rostfri', exact: british, base: english, absent: null },
+      },
+    });
+  });
+
   it('E06-S06 a new article has no translations unless it is given some, which it keeps in canonical form', async () => {
     const gql = await client();
 

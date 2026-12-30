@@ -5,6 +5,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import type { Locator, Page } from '@playwright/test';
 import { newGroup, newMachine } from '../equipment.ts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+import { includeFirstCalendarChange } from './calendar-frame.ts';
 
 // Keep the confirmed plant calendar in a separate worker from the first-calendar specs.
 test.use({ plugins: [], actionTimeout: 10000 });
@@ -28,7 +29,7 @@ async function save(page: Page) {
   await expect(page.getByText(/Saved times for revision/)).toBeVisible();
 }
 
-async function placeJob(page: Page, code: string) {
+async function placeJob(page: Page, code: string, firstCalendarPublished: () => Promise<boolean>) {
   const order = uniqueCode('MOVE');
   const job = `${order}.10`;
   const routing = page.getByRole('region', { name: 'Routing' });
@@ -83,6 +84,7 @@ async function placeJob(page: Page, code: string) {
   await expect(calendar.or(page.getByRole('grid', { name: /board/ }))).toBeVisible();
   if (await calendar.isVisible()) {
     await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+    await includeFirstCalendarChange(page, firstCalendarPublished);
     await page.getByRole('button', { name: 'Save plant calendar' }).click();
   }
   const block = page.locator(`[data-job-order="${job}"]`);
@@ -129,11 +131,16 @@ async function center(locator: Locator) {
 
 test('#90 a refused drop leaves the saved job on Lathe 1 and a valid drop saves it on Lathe 2', async ({
   page,
+  stack,
   newArticle,
   checkA11y,
 }) => {
   test.slow();
-  const { job, source, rejected, target, moved } = await placeJob(page, (await newArticle()).code);
+  const { job, source, rejected, target, moved } = await placeJob(
+    page,
+    (await newArticle()).code,
+    stack.firstCalendarPublished,
+  );
   const drag = async () => {
     await source.hover();
     const { x, y } = await center(source);
@@ -185,11 +192,16 @@ test('#90 a refused drop leaves the saved job on Lathe 1 and a valid drop saves 
 
 test('#91 keyboard Move skips the mill, cancels and then saves the new machine and time', async ({
   page,
+  stack,
   newArticle,
   checkA11y,
 }) => {
   test.slow();
-  const { job, source, rejected, target, moved } = await placeJob(page, (await newArticle()).code);
+  const { job, source, rejected, target, moved } = await placeJob(
+    page,
+    (await newArticle()).code,
+    stack.firstCalendarPublished,
+  );
   const spoken = page.locator('#announcer-polite');
   expect((await center(rejected)).y).toBeGreaterThan((await center(source)).y);
   expect((await center(rejected)).y).toBeLessThan((await center(target)).y);

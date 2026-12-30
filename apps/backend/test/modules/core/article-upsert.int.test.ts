@@ -303,6 +303,54 @@ describe('upsert of an article by its article number', () => {
     expect(refusals(answer)).toEqual([{ code: 'CONFLICT', errorCode: 'core.version_conflict' }]);
   });
 
+  it('ADR0073 an upsert cannot change an article archived while it waits for the row', async () => {
+    const place = await givenHelAndSto();
+    const { companyAdmin } = await admins(place);
+    const number = code('UP');
+    const id = await givenArticle(db.ownerUrl, { code: number, name: 'Bolt', plants: [place.hel] });
+    const context = {
+      principal: { type: 'system', id: 'fixture' },
+      scopes: [place.company],
+      reason: 'fixture',
+    } as const;
+    const { pending } = await db.command(context, async (tx) => {
+      const archived = await tx.query(
+        'update core.article set archived_at = now() where id = $1 returning version',
+        [id],
+      );
+      expect(archived.rows).toEqual([{ version: 2 }]);
+      // The submitted version matches the uncommitted archive, not the row used for authorization.
+      const pending = upsert(companyAdmin, {
+        id: randomUUIDv7(),
+        code: number,
+        companyId: place.company,
+        name: 'Bolt M8',
+        expectedVersion: 2,
+      });
+      const deadline = Date.now() + 5000;
+      while (
+        !(
+          await tx.query(`select 1 from pg_stat_activity where datname=current_database()
+          and pg_backend_pid()=any(pg_blocking_pids(pid))`)
+        ).rowCount
+      ) {
+        if (Date.now() > deadline) throw new Error('Upsert did not reach the article lock');
+        await tx.query('select pg_stat_clear_snapshot()');
+      }
+      return { pending };
+    });
+    expect(refusals(await pending)).toEqual([
+      { code: 'CONFLICT', errorCode: 'core.version_conflict' },
+    ]);
+    const { rows } = await db.command(context, (tx) =>
+      tx.query(
+        'select name, version, archived_at is not null as archived from core.article where id = $1',
+        [id],
+      ),
+    );
+    expect(rows).toEqual([{ name: 'Bolt', version: 2, archived: true }]);
+  });
+
   it('ADR0073-W3 an upsert on an archived article gets core.archived', async () => {
     const place = await givenHelAndSto();
     const { helAdmin } = await admins(place);

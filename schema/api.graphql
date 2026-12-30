@@ -39,6 +39,14 @@ type Article {
   """The article's name."""
   name: String!
 
+  """
+  The exact or base-language translation of the name. Use name when this is null.
+  """
+  nameTranslation(
+    """Requested BCP 47 language tag, such as en-GB. Up to 255 characters."""
+    locale: String!
+  ): Translation
+
   """A note on the article, or null."""
   note: String
 
@@ -329,6 +337,9 @@ type CalendarVersion {
 
 """The business that uses NorthMES and owns its plants and master data."""
 type Company {
+  """BCP 47 language tag for untranslated master data, null when unset."""
+  dataLanguage: String
+
   """The company's id, the id of its node in the scope tree."""
   id: ID!
 
@@ -968,6 +979,21 @@ input CoreSaveDashboardTabInput {
   layout: String!
 }
 
+"""The input of coreSaveDataLanguage."""
+input CoreSaveDataLanguageInput {
+  """The company that owns the master data."""
+  companyId: ID!
+
+  """BCP 47 tag. Omit or send null to clear."""
+  dataLanguage: String
+
+  """Why the data language changed."""
+  reason: String!
+
+  """Current settings version, initially zero."""
+  version: Int!
+}
+
 """The input of coreSetArticlePlants."""
 input CoreSetArticlePlantsInput {
   """
@@ -1548,6 +1574,15 @@ enum DashboardWidgetType {
 
   """One value, one of the four demo types."""
   VALUE
+}
+
+"""The language of untranslated master data and its settings version."""
+type DataLanguageSettings {
+  """The company data language, null when unset."""
+  dataLanguage: String
+
+  """Current settings version, initially zero."""
+  version: Int!
 }
 
 """
@@ -2198,6 +2233,11 @@ type JobOrder {
   """Rates saved on the job, or null before placement."""
   frozenRates: FrozenRates
 
+  """
+  Matching jobs before paging when ordered first by EQUIPMENT (needs core.equipment:read) or START_DAY (needs core.calendar:read).
+  """
+  groupCount: Int
+
   """Stable job order id."""
   id: ID!
 
@@ -2251,6 +2291,11 @@ type JobOrder {
 
   """Original routing operation version at release."""
   sourceOperationVersion: Int!
+
+  """
+  Plant time zone used by a START_DAY sort. Needs core.calendar:read. Null for other sorts.
+  """
+  startDayTimeZone: String
 
   """Production status, independent of placement."""
   status: String!
@@ -2314,6 +2359,9 @@ enum JobOrderSortField {
   """Sorts by delay."""
   DELAY
 
+  """Sorts by equipment."""
+  EQUIPMENT
+
   """Sorts by name."""
   NAME
 
@@ -2328,6 +2376,9 @@ enum JobOrderSortField {
 
   """Sorts by start."""
   START
+
+  """Sorts by startDay."""
+  START_DAY
 }
 
 """Working time of one machine in the requested range."""
@@ -2400,7 +2451,7 @@ type Mutation {
   ): Tool!
 
   """
-  Gives a user a role of the company at the company or at one of its plants. Needs core.roleAssignment:manage at that scope, and every permission of the role held by the assigner there.
+  Gives a user a role at the company or one of its plants. Every call needs core.roleAssignment:manage and every permission of the role at that scope. A retry returns the stored assignment only if the company, scope, user and role match. It also needs core.user:read and core.role:read at the request's plant or, without a plant, at the company.
   """
   coreAssignRole(
     """The input of the command core.assignRole."""
@@ -2416,7 +2467,7 @@ type Mutation {
   ): User!
 
   """
-  Creates an article of the company, assigned to the plants or to All plants that the input names, else to the request's plant. Needs core.article:create; a code that another article of the company uses is refused with core.code_taken.
+  Creates an article of the company, assigned to the plants or to All plants that the input names, else to the request's plant. Needs core.article:create at the proposed edit scope. Returning the stored article on retry also needs core.article:create at its current edit scope and core.article:read at the request's plant or, without a plant, at the company. A code that another article of the company uses is refused with core.code_taken.
   """
   coreCreateArticle(
     """The input of the command core.createArticle."""
@@ -2470,7 +2521,7 @@ type Mutation {
   ): CreatedIntegrationToken!
 
   """
-  Creates a custom role of the company. Needs core.role:manage at the company; a name that another role of the company has is refused with core.role_name_taken.
+  Creates a custom role of the company. Needs core.role:manage at the company. A retry returns the stored role only for the same company and also needs core.role:read at the request's plant or, without a plant, at the company. A name that another role of the company has is refused with core.role_name_taken.
   """
   coreCreateRole(
     """The input of the command core.createRole."""
@@ -2594,6 +2645,14 @@ type Mutation {
     """The input of the command core.saveDashboardTab."""
     input: CoreSaveDashboardTabInput!
   ): DashboardTab!
+
+  """
+  Set or clear the data language. Needs core.settings:manage at the company.
+  """
+  coreSaveDataLanguage(
+    """The input of the command core.saveDataLanguage."""
+    input: CoreSaveDataLanguageInput!
+  ): DataLanguageSettings!
 
   """
   Replaces the plants of an article: a list of plants, All plants, or neither for an article that only company views show. Needs core.article:assign at the company.
@@ -3011,6 +3070,9 @@ type OrderLateFacts {
   Whether planning fell back to forward scheduling. Null without a complete plan.
   """
   forwardFallback: Boolean
+
+  """Non-cancelled jobs on hard-locked operations."""
+  hardLockedJobOrderIds: [ID!]!
 
   """Whether the planned end exceeds the deadline, if both are known."""
   late: Boolean
@@ -3756,6 +3818,14 @@ type Query {
   The dashboard's tabs at the request's plant: the company's, then the plant's, then the signed-in user's own, each in its order. Needs no permission beyond opening the plant.
   """
   coreDashboardTabs: [DashboardTab!]!
+
+  """
+  The company data language and version. Needs core.settings:manage at the company.
+  """
+  coreDataLanguageSettings(
+    """The company that owns the master data."""
+    companyId: ID!
+  ): DataLanguageSettings!
 
   """
   The machine with this id among those the request reads, or null. Needs core.equipment:read.

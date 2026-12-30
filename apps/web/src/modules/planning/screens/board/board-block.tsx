@@ -260,6 +260,8 @@ export function BoardBlock({
   };
   const id = `board-block-${jobOrder.id}`;
   const lines = blockLines(boardFields.block, row, snapshot, machineNameOf, 'board');
+  const inline = width >= blockDensity.full ? lines.inline : lines.inline.slice(0, 1);
+  const articleIndex = inline.findIndex((field) => field.id === 'article');
   const labelLeft = labelStart ?? left + width + 6;
   const labelWidth = outsideLabelWidth(width, labelLeft, labelEnd ?? scale.widthPx);
   const setupWidth = jobOrder.plannedSetupS > 0 ? scale.x(placement.runStartMs) - left : 0;
@@ -389,13 +391,25 @@ export function BoardBlock({
           <span id={`${id}-number`} className="min-w-[min(9ch,50%)] truncate font-mono font-medium">
             {jobOrder.displayNumber}
           </span>
-          <span id={`${id}-article`} className="sr-only">
-            {order.article},
-          </span>
-          <span aria-hidden className="min-w-0 flex-1 truncate">
-            {width >= blockDensity.full
-              ? [lines.first, lines.second].filter(Boolean).join(' ')
-              : lines.first}
+          {articleIndex < 0 && (
+            <span id={`${id}-article`} className="sr-only">
+              {order.article},
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate">
+            {inline.map((field, index) => (
+              <span key={field.id}>
+                {index === 0 ? '' : index === 1 ? ' ' : ', '}
+                {index === articleIndex ? (
+                  <span id={`${id}-article`}>
+                    {field.text}
+                    <span className="sr-only">,</span>
+                  </span>
+                ) : (
+                  <span aria-hidden>{field.text}</span>
+                )}
+              </span>
+            ))}
           </span>
           {icons.length > 0 && (
             <span

@@ -4,10 +4,20 @@ import { HttpStatus } from '@nestjs/common';
 import { equipment } from '@northmes/core-contracts';
 import { DomainError } from '@northmes/sdk/errors';
 import { type MasterDataRecord, masterDataService } from '@northmes/sdk/master-data';
-import type { Transaction } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import { equipmentList } from '../api/equipment/queries/equipment.list.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { masterDataAccess } from './access/master-data-access.ts';
+import { requestScope } from './access/request-scope.ts';
+
+/** Machine codes in the plant register, including archived machines still on the plan. */
+export function planningMachineCodes() {
+  const { plantId } = requestScope('core.equipment:read');
+  return sql<{
+    machine_id: string;
+    machine_code: string;
+  }>`(select id as machine_id, code as machine_code from core.equipment where scope_id=${plantId})`;
+}
 
 /** A machine as core's service hands it out. */
 export type EquipmentRecord = MasterDataRecord<typeof equipment>;

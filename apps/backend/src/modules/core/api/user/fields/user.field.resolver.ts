@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Context, Parent, ResolveField, Resolver } from '@nestjs/graphql';
+import { Context, Extensions, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import {
   type EffectivePermissionRecord,
@@ -19,6 +19,7 @@ export class UserFieldResolver {
   constructor(@Inject(RoleAssignmentService) private readonly assignments: RoleAssignmentService) {}
 
   /** The roles of every user in an answer are read in one query. */
+  @Extensions({ unboundedList: true })
   @ResolveField(() => [RoleAssignment], {
     description:
       "The user's roles where the request runs, those at the company first: at a plant, at its company and the plant, never at another plant; in company settings, at the company and every plant of it. It needs core.user:read there, and each assignment's role core.role:read.",

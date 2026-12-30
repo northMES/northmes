@@ -91,6 +91,16 @@ If a split shows **STALE**, load its order on the board or Gantt and open **My d
 
 If the job changes again, reload the draft and review the new quantities. If the split would leave nothing on the original job, discard it and choose a smaller quantity. You can only reapply while the job is planned and the operation is unlocked.
 
+## Group plant job orders
+
+Open **Release orders → Plant job orders**. In the table header, open **Group by** and choose:
+
+- **Machine** to list machines in plant code order. This requires permission to read machines.
+- **Start day** to list setup starts by calendar date in the plant's time zone, even before a default calendar exists. For example, a Monday setup at 00:15 appears under Monday even when the production day starts at 06:00. This requires permission to read calendars.
+- **No grouping** to return to a single list.
+
+Both groupings put **Not placed** last and include your private moves. Sort a column to change the order within each group. Each header counts all matching jobs in that group across pages. Select the header to close or reopen the group. A closed group stays closed as you page. The table remembers closed groups separately for each grouping while the page is open.
+
 ## Keep an operation in place
 
 On the plant board or Gantt, open a job's **Details**, choose **Actions**, then **Lock**. Confirm the operation number. The hard lock applies immediately to every job on that operation and stays in place after you leave the board. Choose **Unlock** in the same menu to allow moves again.
@@ -99,9 +109,11 @@ You need permission to lock operations. Finish or discard your move before locki
 
 ## Share the job table
 
+In **Search job orders**, enter part of a job number, production order number or operation name. If you can read articles, you can also enter part of an article number or name. For example, `plate` finds jobs for **Mounting plate** while that article is active and assigned to the plant. Someone who opens your link without article access can get different results.
+
 In **Plant job orders**, choose one or more values under **Machine**, **Status** or **Article**. For example, select two machines and **Planned** to see planned jobs on either machine. Choose **Not placed** to include jobs without a machine. With no status selected, the table lists open jobs.
 
-Each menu counts jobs across all pages using the search, **Late only** and the other menus. Remove a chip to clear one menu. **Clear filters** clears all three menus and keeps your search, **Late only** and sort. Each change returns to the first page.
+Each menu counts jobs across all pages using the search, **Late only** and the other menus. Remove a chip to clear one menu. **Clear filters** clears all three menus and keeps your search, **Late only**, grouping and sort. Each change returns to the first page.
 
 With **Late only** on, a menu may need to compare more than 5,000 orders even when your selection shows only a few jobs. If counts are unavailable, narrow the search. For example, enter the full production order number to check the jobs for that order.
 
@@ -111,7 +123,7 @@ When you select more than 100 machines and articles in total, the table puts tho
 
 If you open a link without permission to read its machines or articles, the table removes the affected filter and opens the first page. It keeps the other filters, search and sort.
 
-Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The table keeps its search and filters when you share the link. Timeline dates and zoom levels do not limit the list.
+Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The link keeps the search, filters, sort and grouping. Groups open expanded for the recipient, who sees their own draft. Timeline dates and zoom levels do not limit the list.
 
 ## Maintain working hours
 
@@ -151,7 +163,9 @@ Opening **Late facts** reads a snapshot of the saved order. **As of** shows when
 
 **Unknown** means the server could not calculate a complete value. For example, a started job needs an actual start to calculate wait. Wait is also unavailable for orders with more than 12 machines or a calculation spanning more than 366 days. A zero wait means the job had no working time to spare before setup. You can open details for up to 100 jobs per order. An operation without jobs counts once.
 
-Fixed jobs have started, paused or finished. A planner reservation applies to the order. **Confirmed at save** lists conflicts a planner accepted at the last save of each placed job. Those conflicts may have changed since then.
+**Fixed jobs** counts jobs that have started, paused or finished. **Hard-locked jobs** counts every job on a locked operation except cancelled jobs, including jobs on other pages. The count shows whether it includes the job you opened. A job can count in both groups. **Planner reservation** applies to the whole order.
+
+**Confirmed at save** lists conflicts a planner accepted at the last save of each placed job. Those conflicts may have changed since then.
 
 ## Check machine capacity for a week
 

@@ -4,6 +4,7 @@ import { Inject, type Type } from '@nestjs/common';
 import { Args, Extensions, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import type { MasterDataDefinition } from '@northmes/contracts';
 import { commandInputArg } from '../commands/mutation-field.ts';
+import { parseGraphQLInput } from '../commands/parse-input.ts';
 import { PLANT_FREE, PlantFree } from '../graphql/plant-free.ts';
 import type { Connection, ListArgs, ListKit } from '../lists/define-list.ts';
 import { bindOperations, type OperationHandlers } from '../operations/bind-operations.ts';
@@ -54,6 +55,9 @@ export function masterDataApi<const Definition extends MasterDataDefinition>(
   const { module, entity, plural, label, pluralLabel, permission } = definition;
   const read = `${permission}:read`;
   const field = `${module}${entity}`;
+  const getInput = definition.get.input.extend({
+    companyId: definition.get.input.shape.id.optional(),
+  });
   const atCompany = definition.scopes.includes('company' as never);
   if (Object.keys(definition.list.filters ?? {}).length > 0 && options.args === undefined) {
     throw new Error(
@@ -61,9 +65,12 @@ export function masterDataApi<const Definition extends MasterDataDefinition>(
     );
   }
   const listArgs = options.args ?? (() => list.Args);
-  const reads = atCompany
-    ? "at a plant the plant's and the company's, in company settings every one of the company"
-    : "at a plant the plant's, in company settings those of every plant of the company";
+  const reads =
+    atCompany && definition.scopes.length === 1
+      ? 'company rows visible to the request'
+      : atCompany
+        ? "at a plant the plant's and the company's, in company settings every one of the company"
+        : "at a plant the plant's, in company settings those of every plant of the company";
 
   @Resolver(type)
   class QueryResolver {
@@ -79,7 +86,11 @@ export function masterDataApi<const Definition extends MasterDataDefinition>(
       @Args('id', { type: () => ID, description: `The ${label}'s id.` }) id: string,
       @Args('companyId', companyIdArg) companyId?: string | null,
     ): Promise<Row | null> {
-      return this.service.byId(id, companyId ?? undefined);
+      const input = parseGraphQLInput(definition.get.name, getInput, {
+        id,
+        companyId: companyId ?? undefined,
+      });
+      return this.service.byId(input.id, input.companyId);
     }
 
     @Query(() => list.Connection, {

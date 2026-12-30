@@ -2,21 +2,24 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
+import type { ModuleRef } from '@nestjs/core';
 import { defineOperations, defineQueryContract } from '@northmes/contracts';
 import { bindOperations } from '@northmes/sdk/operations';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { BootError } from '../../src/boot/boot-error.ts';
+import { accessOf } from '../../src/modules/core/core/access/access.ts';
 import { discoverOperations } from '../../src/operations/discover-operations.ts';
+import { OperationRunner } from '../../src/operations/operation-runner.ts';
 
 const bin = z.object({ id: z.uuid(), code: z.string() });
 
 /** The operations of stock's bins, whose get checks `permission`. */
-function binOperations(permission: string) {
+function binOperations(permission: string, scope: 'plant' | 'company' = 'plant') {
   return defineOperations({
     module: 'stock',
     resource: 'bins',
-    scope: 'plant',
+    scope,
     operations: {
       get: {
         contract: defineQueryContract({
@@ -42,6 +45,39 @@ class StockModule {}
 const stock = { id: 'stock', module: StockModule, permissions: { 'stock.bin': ['read'] } };
 
 describe('discoverOperations', () => {
+  it('ADR0073-W3 a company operation at a plant requires the grant at its company', async () => {
+    const permission = 'stock.bin:read';
+    const provider = bindOperations(binOperations(permission, 'company'), {
+      get: async ({ id }) => ({ id, code: 'B-1' }),
+    });
+    const moduleRef = { get: () => new provider(moduleRef) } as unknown as ModuleRef;
+    const operation = 'stock.getBin';
+    const runner = new OperationRunner(
+      moduleRef,
+      new Map([[operation, { module: 'stock', key: 'get', provider }]]),
+    );
+    const run = (grant: string, plantId?: string, companyId?: string) =>
+      runner.run({
+        operation,
+        surface: 'api',
+        input: { id: '019a836f-0313-7041-8c12-71e2a96645b2' },
+        principal: {
+          userId: 'reader',
+          plantId,
+          companyId,
+          ...accessOf([
+            { id: 'acme', parentId: null, permissions: grant === 'acme' ? [permission] : [] },
+            { id: 'hel', parentId: 'acme', permissions: grant === 'hel' ? [permission] : [] },
+          ]),
+        },
+      });
+
+    const denied = { ok: false, error: { status: 403, code: 'core.forbidden' } };
+    expect(await run('hel', 'hel')).toMatchObject(denied);
+    expect(await run('hel', undefined, 'hel')).toMatchObject(denied);
+    expect(await run('acme', 'hel')).toMatchObject({ ok: true, value: { code: 'B-1' } });
+  });
+
   it('ADR0073-W3 finds the bound operations among the providers of each module, by contract name', () => {
     const found = discoverOperations([stock]);
 

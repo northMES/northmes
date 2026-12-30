@@ -1356,7 +1356,7 @@ describe('E07-S03 planner drafts', () => {
     const { client, planner, viewer, first, second } = await plan();
     expect((await client.send(replace, input(0, second))).errors).toBeUndefined();
     const page = `query($after:String,$machine:ID){
-      planningJobOrders(withMyDraft:true,first:1,after:$after,equipmentId:$machine){
+      planningJobOrders(withMyDraft:true,first:1,after:$after,equipmentId:$machine,orderBy:[{field:EQUIPMENT},{field:START}]){
         totalCount pageInfo{endCursor} edges{node{id equipmentId setupStartAt endAt draftStatus
           productionOrder{lateFacts{plannedEndAt delayS}}}}
       }
@@ -1365,6 +1365,22 @@ describe('E07-S03 planner drafts', () => {
       errorCode: 'core.forbidden',
     });
     const other = await planner();
+    expect(
+      await client.send(`{
+      jobs:planningJobOrders(withMyDraft:true,search:"Ack",equipmentIds:["${second.equipmentId}"]){
+        totalCount edges{node{id}}
+      }
+      machines:planningJobOrderFacets(field:"equipment",withMyDraft:true,search:"Ack"){value count}
+    }`),
+    ).toMatchObject({
+      data: {
+        jobs: { totalCount: 1, edges: [{ node: { id: second.jobOrderId } }] },
+        machines: expect.arrayContaining([
+          { value: 'none', count: 1 },
+          { value: second.equipmentId, count: 1 },
+        ]),
+      },
+    });
     const counts = `{planningJobOrderFacets(field:"equipment",withMyDraft:true){value count}}`;
     expect(await client.send(counts)).toMatchObject({
       data: {

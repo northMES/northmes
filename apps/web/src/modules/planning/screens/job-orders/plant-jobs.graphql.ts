@@ -18,7 +18,7 @@ if (false) {
         totalCount
         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
         edges { node {
-          id displayNumber name sequence status quantity equipmentId setupStartAt endAt productionOrderId draftStatus draftSplitQuantity
+          id displayNumber name sequence status quantity equipmentId setupStartAt endAt productionOrderId draftStatus draftSplitQuantity groupCount startDayTimeZone
           softLock { mine expiresAt }
           operation { isLocked }
           productionOrder {

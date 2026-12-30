@@ -21,6 +21,7 @@ export {
   type ArticleRecord,
   ArticleService,
   requireArticleAssigned,
+  searchablePlantArticles,
 } from './core/article.service.ts';
 export { ArticleServiceModule } from './core/article-service.module.ts';
 export {
@@ -29,12 +30,14 @@ export {
   type CalendarVersionRecord,
   calendarForPlanning,
   deadlineClock,
+  planningTimeZone,
   productionDayOf,
   workloadCalendars,
   workloadClock,
   workloadDeviations,
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
+export { planningMachineCodes } from './core/equipment.service.ts';
 export {
   assignmentsForPlanning,
   routingForRelease,
