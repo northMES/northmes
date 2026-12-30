@@ -245,6 +245,14 @@ async function applyFile(
           ) then
             raise exception 'Plugin migrations cannot use deferrable constraint triggers';
           end if;
+          -- An exclusion recheck can evaluate a plugin's index expression.
+          if exists (
+            select 1 from pg_catalog.pg_constraint k
+            join pg_catalog.pg_class c on c.oid = k.conrelid
+            where k.condeferrable and k.contype = 'x' and c.relowner = current_user::regrole
+          ) then
+            raise exception 'Plugin migrations cannot use deferrable exclusion constraints';
+          end if;
           set constraints all immediate;
           -- A held cursor can run its query during commit, outside this function.
           if exists (select 1 from pg_catalog.pg_cursors where is_holdable) then

@@ -82,6 +82,13 @@ export async function migrate(ownerUrl: string, modules: readonly InstalledModul
                 ) then
                   raise exception 'Plugin migrations cannot use deferrable constraint triggers';
                 end if;
+                if exists (
+                  select 1 from pg_catalog.pg_constraint k
+                  join pg_catalog.pg_class c on c.oid = k.conrelid
+                  where k.condeferrable and k.contype = 'x' and c.relowner = current_user::regrole
+                ) then
+                  raise exception 'Plugin migrations cannot use deferrable exclusion constraints';
+                end if;
                 set constraints all immediate;
                 if exists (select 1 from pg_catalog.pg_cursors where is_holdable) then
                   raise exception 'Plugin migrations cannot leave holdable cursors open';
