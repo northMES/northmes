@@ -13,6 +13,7 @@ describe('HOST_PROVIDED_WEB', () => {
       '@apollo/client',
       '@apollo/client/react',
       '@northmes/web-sdk',
+      '@northmes/ui',
     ]);
   });
 
@@ -21,6 +22,7 @@ describe('HOST_PROVIDED_WEB', () => {
     expect(isHostProvidedWeb('@apollo/client/react')).toBe(true);
     expect(isHostProvidedWeb('react-dom/client')).toBe(false);
     expect(isHostProvidedWeb('@apollo/client/cache')).toBe(false);
+    expect(isHostProvidedWeb('@northmes/ui/internal')).toBe(false);
     expect(isHostProvidedWeb('lodash')).toBe(false);
   });
 });

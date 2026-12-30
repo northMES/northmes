@@ -157,11 +157,12 @@ describe('pnpm plugin:build', () => {
     pluginWithWebPart({
       'web.tsx': [
         "import { defineWebModule } from '@northmes/web-sdk';",
+        "import { usePresentation } from '@northmes/ui';",
         "import { useState } from 'react';",
         "import { greeting } from './greeting.ts';",
         'function Hello() {',
         '  const [count] = useState(0);',
-        '  return <p>{greeting} {count}</p>;',
+        '  return <p>{greeting} {count} {usePresentation().dateFormat}</p>;',
         '}',
         "export default defineWebModule({ id: 'example-hello', version: '0.0.0', routes: () => Hello as never });",
         '',
@@ -181,6 +182,7 @@ describe('pnpm plugin:build', () => {
     expect(entry).toMatch(/from ["']react\/jsx-runtime["']/);
     expect(entry).toMatch(/from ["']react["']/);
     expect(entry).toMatch(/from ["']@northmes\/web-sdk["']/);
+    expect(entry).toMatch(/from ["']@northmes\/ui["']/);
   });
 
   it('ADR 0075 plugin:build builds a plugin with screens only, which has no src/server.ts', async () => {
@@ -216,7 +218,7 @@ describe('pnpm plugin:build', () => {
 
     expect(exitCode).toBe(1);
     expect(errors).toEqual([
-      'web/entry.js imports react-dom/client, which the host does not share. Import only react, react-dom, react/jsx-runtime, @tanstack/react-router, @apollo/client, @apollo/client/react or @northmes/web-sdk, or bundle the package',
+      'web/entry.js imports react-dom/client, which the host does not share. Import only react, react-dom, react/jsx-runtime, @tanstack/react-router, @apollo/client, @apollo/client/react, @northmes/web-sdk or @northmes/ui, or bundle the package',
     ]);
     expect(readdirSync(root)).toEqual(['examples']);
   });

@@ -1,10 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { readFileSync } from 'node:fs';
 import { HOST_PROVIDED_WEB } from '@northmes/web-sdk/host-provided-web';
 import { describe, expect, it } from 'vitest';
 import { sharedFiles, sharedShims, shimText } from './shared-web.mjs';
 
 describe('the shared web files', () => {
+  it('maps each shared package to its generated file before plugins load', () => {
+    const html = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
+    const map = html.match(/<script type="importmap">([\s\S]*?)<\/script>/);
+    expect(map?.index).toBeLessThan(html.indexOf('<script type="module"'));
+    const { imports } = JSON.parse(map?.[1] ?? '{}');
+    expect(Object.keys(imports).sort()).toEqual([...HOST_PROVIDED_WEB].sort());
+    for (const specifier of HOST_PROVIDED_WEB) {
+      expect(imports[specifier]).toBe(`/shared/${sharedFiles[specifier]}`);
+    }
+  });
+
   it('ADR 0075 there is one /shared/ file per shared web specifier', () => {
     expect(Object.keys(sharedFiles)).toEqual([...HOST_PROVIDED_WEB]);
   });
@@ -37,5 +49,8 @@ describe('the shared web files', () => {
     const sdk = shims['apps/web/public/shared/northmes-web-sdk.js'];
     expect(sdk).toContain('  defineWebModule,\n');
     expect(sdk).not.toContain('  WebModule,\n');
+    const ui = shims['apps/web/public/shared/northmes-ui.js'];
+    expect(ui).toContain('  PresentationProvider,\n');
+    expect(ui).toContain('  usePresentation,\n');
   });
 });
