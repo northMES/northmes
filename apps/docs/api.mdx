@@ -62,7 +62,7 @@ Changes also require `core.routing:manage` at the company:
 
 - `coreAddOperationTool`: supply a new assignment `id`, `routingOperationId` and an active `toolId`. The same tool can appear once per operation per plant.
 - `coreUpdateOperationTool`: supply the assignment `id` and `expectedVersion`. Both add and update accept `piecesPerCycle` as positive decimal text with up to 12 whole and six fractional digits. Omit it or send `null` to inherit. On update this clears any previous override.
-- `coreRemoveOperationTool`: supply the assignment `id` and `expectedVersion`. Returns the removed assignment. You can remove an archived tool from an operation.
+- `coreRemoveOperationTool`: supply the assignment `id` and `expectedVersion`. Returns the removed assignment. You can remove an archived tool from an operation. Removal reserves the assignment ID permanently. To assign the same tool again, use a new ID.
 
 ## Release a production order
 

@@ -9,6 +9,7 @@ type Lookup = Pick<CoreContext, 'tx' | 'plantId'>;
 function visibleLink(tx: Lookup['tx'], plant: string, id: string) {
   return tx
     .selectFrom('core.operation_tool')
+    .where('archived_at', 'is', null)
     .where('scope_id', '=', plant)
     .where('id', '=', id)
     .where('routing_operation_id', 'in', assignedOperations(tx, plant).select('id'));
