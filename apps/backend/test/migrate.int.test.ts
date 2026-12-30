@@ -320,9 +320,7 @@ describe('migrate refuses a module whose files break a naming rule', () => {
   });
 });
 
-// Each plugin's fixture folder holds one file that reaches into a schema the plugin does not own.
-// The plugin's owner role may use core and planning through nm_ext, so Postgres refuses the
-// statement itself, as it would for a plugin that tried.
+// The fixture plugins run after core and planning, so both sibling roles already exist.
 describe('migrate confines a plugin to its own schema', () => {
   const db = useTestDatabase({ template: emptyTemplateDatabase });
 
@@ -366,6 +364,104 @@ describe('migrate confines a plugin to its own schema', () => {
       ),
     };
   }
+
+  it('E02-S02 a plugin cannot reset its owner role and the file rolls back', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('reset-owner', ['core']),
+    });
+
+    await expect(run).rejects.toThrow(/cannot set parameter "role"/i);
+    expect(await recordsOf('reset-owner')).toEqual([]);
+    expect(await schemaAndRoleOf('reset_owner')).toEqual({ schemas: [], roles: [] });
+  });
+
+  it('E02-S02 a plugin cannot assume the planning owner role', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('switch-owner', ['planning']),
+    });
+
+    await expect(run).rejects.toThrow(/cannot set parameter "role"/i);
+    expect(await recordsOf('switch-owner')).toEqual([]);
+  });
+
+  it('E02-S02 refuses a plugin cursor that would remain open after commit', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('held-cursor', ['core']),
+    });
+    await expect(run).rejects.toThrow(/holdable cursors/i);
+    expect(await recordsOf('held-cursor')).toEqual([]);
+    expect(await schemaAndRoleOf('held_cursor')).toEqual({ schemas: [], roles: [] });
+  });
+
+  it('E02-S02 records a plugin migration with a temporary table named regrole', async () => {
+    await migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('temp-regrole', ['core']),
+    });
+    expect(await recordsOf('temp-regrole')).toEqual([{ name: '20260124080000_staging.sql' }]);
+  });
+
+  it('E02-S02 refuses a plugin-defined deferred trigger even on a temporary table', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('deferred-trigger', ['core']),
+    });
+    await expect(run).rejects.toThrow(/deferrable constraint triggers/i);
+    expect(await recordsOf('deferred-trigger')).toEqual([]);
+    expect(await schemaAndRoleOf('deferred_trigger')).toEqual({ schemas: [], roles: [] });
+  });
+
+  it('E02-S02 refuses a deferrable plugin exclusion even when initially immediate', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('deferred-exclusion', ['core']),
+    });
+    await expect(run).rejects.toThrow(/deferrable exclusion constraints/i);
+    expect(await recordsOf('deferred-exclusion')).toEqual([]);
+    expect(await schemaAndRoleOf('deferred_exclusion')).toEqual({ schemas: [], roles: [] });
+  });
+
+  it('E02-S02 requires matching column types for a deferred plugin foreign key', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('deferred-cast', ['core']),
+    });
+    await expect(run).rejects.toThrow(/matching column types/i);
+    expect(await recordsOf('deferred-cast')).toEqual([]);
+    expect(await schemaAndRoleOf('deferred_cast')).toEqual({ schemas: [], roles: [] });
+  });
+
+  it('E02-S02 a deferred foreign key failure rolls back only the failing plugin file', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('deferred-key', ['core']),
+    });
+
+    await expect(run).rejects.toThrow(/violates foreign key constraint "item_parent"/);
+    expect(await recordsOf('deferred-key')).toEqual([{ name: '20260116080000_item.sql' }]);
+    expect(await query(db.appUrl, 'select id from deferred_key.item order by id')).toEqual([
+      { id: 1 },
+    ]);
+  });
+
+  it('E02-S02 consecutive plugin files share committed data but no temporary tables', async () => {
+    const result = await migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('fresh-session', ['core']),
+    });
+
+    expect(result.applied).toEqual([
+      'fresh-session/20260118080000_start.sql',
+      'fresh-session/20260119080000_finish.sql',
+    ]);
+    expect(await query(db.appUrl, 'select id from fresh_session.item order by id')).toEqual([
+      { id: 1 },
+      { id: 2 },
+    ]);
+  });
 
   it('E02-S02 a plugin ALTER on core.article is refused', async () => {
     // information_schema lists only the columns that the role may use, and nm_owner holds no
