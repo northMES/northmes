@@ -22,7 +22,7 @@ it('sends 2,000 machines and 2,000 articles with the page query and cursor under
   const equipment = Array.from({ length: 2000 }, () => crypto.randomUUID());
   const article = Array.from({ length: 2000 }, () => crypto.randomUUID());
   const after = 'a'.repeat(2048);
-  renderShellAt(
+  const router = renderShellAt(
     planningLinks.jobOrders(
       { plant: 'plant-a' },
       {
@@ -54,6 +54,21 @@ it('sends 2,000 machines and 2,000 articles with the page query and cursor under
     Array.from(atob(text), (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
   expect(hex(variables.equipmentPacked)).toBe(equipment.join('').replaceAll('-', ''));
   expect(hex(variables.articlePacked)).toBe(article.join('').replaceAll('-', ''));
+  await waitFor(() => expect(router.state.location.hash).toContain('job-filters='));
+  const href = router.state.location.href;
+  expect(new TextEncoder().encode(href.split('#')[0]).length).toBeLessThan(8192);
+  cleanup();
+  const reopened = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'next' } }),
+  });
+  renderShellAt(href, shellModules, reopened);
+  await waitFor(() =>
+    expect(reopened.seen.find((r) => r.operationName === 'PlantJobPage')?.variables).toEqual(
+      variables,
+    ),
+  );
 });
 
 it.each([
