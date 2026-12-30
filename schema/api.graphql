@@ -2348,6 +2348,14 @@ type Mutation {
   ): PlanningSettings!
 
   """
+  Set the hard lock on a released operation. Needs planning.jobOrder:lock and planning.productionOrder:read.
+  """
+  planningSetOperationLocked(
+    """The input of the command planning.setOperationLocked."""
+    input: PlanningSetOperationLockedInput!
+  ): ProductionOrderOperation!
+
+  """
   Replace or clear a plant-local deadline. Needs planning.productionOrder:update.
   """
   planningSetProductionOrderDeadline(
@@ -2722,6 +2730,18 @@ input PlanningSaveSettingsInput {
   version: Int!
 }
 
+"""The input of planningSetOperationLocked."""
+input PlanningSetOperationLockedInput {
+  """Last observed operation version."""
+  expectedVersion: Int!
+
+  """True to prevent moves, false to unlock."""
+  locked: Boolean!
+
+  """Operation ID on the released order."""
+  operationId: ID!
+}
+
 """The input of planningSetProductionOrderDeadline."""
 input PlanningSetProductionOrderDeadlineInput {
   """Remove the deadline. Omit both date and time when true."""
@@ -2822,6 +2842,9 @@ type ProductionOrderOperation {
   """Operation ID on the released order."""
   id: ID!
 
+  """A hard lock prevents moves of all jobs of this operation."""
+  isLocked: Boolean!
+
   """OEE target at release, or null when unset."""
   oeeTargetRatio: Float
 
@@ -2833,6 +2856,9 @@ type ProductionOrderOperation {
 
   """Quantity before the next operation may start, as decimal text."""
   sendAheadQuantity: String!
+
+  """Operation version for planningSetOperationLocked."""
+  version: Int!
 }
 
 """

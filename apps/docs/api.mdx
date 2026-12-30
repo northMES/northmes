@@ -155,6 +155,12 @@ The first move reserves the whole production order. `softLock` on a job shows th
 
 With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
 
+## Lock or unlock a released operation
+
+Read `operation { id version isLocked }` on a job in the board, order list or Gantt. Send `planningSetOperationLocked` the operation's `id` as `operationId`, its `version` as `expectedVersion` and `locked: true` or `false`. The mutation returns the updated operation. It requires `planning.jobOrder:lock` and `planning.productionOrder:read` at the selected plant.
+
+The change takes effect immediately for every job of that operation. Another planner's active reservation on the order blocks both actions (`planning.order_locked`). Reload after `core.version_conflict`. A hard lock refuses new moves with `planning.job_order.pinned`. Existing moves show `STALE` and block Save until you discard them or unlock the operation. Unlocking leaves other reasons for a stale draft in effect.
+
 ## Save a plant schedule
 
 Call `planningCommitScheduleChanges` with the latest draft `version`. Save requires `planning.jobOrder:schedule` in addition to the draft permissions. Validators receive the final setup start, run start and end for each move. Save releases reservations for the orders it commits. Transfers without moves stay reserved. A refusal leaves the draft and the saved schedule unchanged.
