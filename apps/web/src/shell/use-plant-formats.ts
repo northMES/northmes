@@ -6,7 +6,15 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { z } from 'zod';
 import { localPlantSlug } from '../ui/lib/plant-address.ts';
 
-const passwordRequired = z.object({ errorCode: z.literal('core.password_change_required') });
+// The HTTP filter currently sends the message from passwordChangeRequired()
+// without the domain code. Other 403s must leave the session intact.
+const passwordRequired = z.union([
+  z.object({ errorCode: z.literal('core.password_change_required') }),
+  z.object({
+    statusCode: z.literal(403),
+    message: z.literal('You signed in with a temporary password. Choose a new password to continue.'),
+  }),
+]);
 
 const plantFormats = z.object({
   id: z.string().min(1),
