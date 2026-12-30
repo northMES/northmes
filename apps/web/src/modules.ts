@@ -107,7 +107,7 @@ export const shellModules: readonly ShellModule[] = [
           { label: 'Articles', icon: 'Package', link: coreLinks.articles },
           { label: 'Article groups', icon: 'Tags', link: coreLinks.articleGroups },
           { label: 'Routings', icon: 'Route', link: coreLinks.routings },
-          { label: 'Tools', icon: 'Hammer', link: coreLinks.tools },
+          { label: 'Tools', icon: 'Hammer', link: coreLinks.tools, permission: 'core.tool:read' },
           { label: 'Customers', icon: 'Building2', link: coreLinks.customers },
         ],
       },

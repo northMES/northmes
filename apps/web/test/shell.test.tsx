@@ -11,7 +11,14 @@ import { type ShellModule, shellModules } from '../src/modules.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import type { NavIconName } from '../src/ui/lib/nav-icon-names.ts';
 import { Button } from '../src/ui/primitives/button.tsx';
-import { fakeApi, focusedName, linksIn, renderShellAt, setViewport, viewer } from './settings-fixtures.tsx';
+import {
+  fakeApi,
+  focusedName,
+  linksIn,
+  renderShellAt,
+  setViewport,
+  viewer,
+} from './settings-fixtures.tsx';
 
 afterEach(() => {
   cleanup();
@@ -242,7 +249,7 @@ describe('the shell', () => {
     const { fetch } = fakeApi({ CoreViewer: () => viewer(['core.tool:read'], []) });
     renderShellAt('/plant-a/articles', shellModules, { fetch });
 
-    await screen.findByRole('link', {name:'Tools'});
+    await screen.findByRole('link', { name: 'Tools' });
     const groups = await sidebarGroups();
     expect(groups.map(groupLabel)).toEqual(['Core', 'Planning']);
     expect(groups.map(linksIn)).toEqual([
@@ -267,11 +274,13 @@ describe('the shell', () => {
   });
 
   it('#729 hides Tools when the viewer can read another restricted page but lacks core.tool:read', async () => {
-    const { fetch } = fakeApi({ CoreViewer: () => viewer(['core.audit:read','core.tool:update'], []) });
+    const { fetch } = fakeApi({
+      CoreViewer: () => viewer(['core.audit:read', 'core.tool:update'], []),
+    });
     renderShellAt('/plant-a/articles', [...shellModules, audit], { fetch });
-    await screen.findByRole('link', {name:'Audit log'});
-    expect(screen.getByRole('link',{name:'Routings'})).toBeTruthy();
-    expect(screen.queryByRole('link',{name:'Tools'})).toBeNull();
+    await screen.findByRole('link', { name: 'Audit log' });
+    expect(screen.getByRole('link', { name: 'Routings' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Tools' })).toBeNull();
   });
 
   it("E05-S06 the shell gives a page the plant's first sidebar entry the user may open, the way out of a page without access", async () => {
