@@ -10,10 +10,9 @@ import { addPressOperation, assignPress, createPressOrder } from './plant-order.
 // Keep this calendar separate from the specs that expect an unconfigured plant.
 test.use({ plugins: [], actionTimeout: 10000 });
 
-async function prepareBoard(page: Page, code: string, orders: string[], secondMachine = false) {
+async function prepareBoard(page: Page, code: string, orders: string[], machineCount = 1) {
   await addPressOperation(page);
-  await assignPress(page, code);
-  if (secondMachine) await assignPress(page, code);
+  for (let i = 0; i < machineCount; i++) await assignPress(page, code);
   for (const number of orders) {
     const { row } = await createPressOrder(page, code, number);
     await row.getByRole('button', { name: `Release order ${number}` }).press('Enter');
@@ -190,22 +189,22 @@ test('Move keeps focus and ignores Enter while the board refreshes', async ({
   await save(page);
 });
 
-test('Move asks for another machine when the selected machine is no longer allowed', async ({
+test('IN8 Move keeps focus and Start as refreshes remove successive machines', async ({
   page,
   newArticle,
   checkA11y,
 }) => {
   const order = uniqueCode('MACHINE');
-  const { from } = await prepareBoard(page, (await newArticle()).code, [order], true);
+  const { from } = await prepareBoard(page, (await newArticle()).code, [order], 3);
   const start = `${from} 10:00`;
   const dialog = await openMove(page, order, start);
   const machines = dialog.getByRole('radiogroup', { name: 'Machine' });
   const choices = machines.getByRole('radio');
-  await expect(choices).toHaveCount(2);
+  await expect(choices).toHaveCount(3);
   await expect(choices.first()).toBeChecked();
-  let removeMachine = true;
+  let removed = 1;
   await page.route('**/graphql', async (route) => {
-    if (!removeMachine || route.request().postDataJSON().operationName !== 'TimelineJobs')
+    if (!removed || route.request().postDataJSON().operationName !== 'TimelineJobs')
       return route.fallback();
     const response = await route.fetch();
     const json = await response.json();
@@ -213,18 +212,32 @@ test('Move asks for another machine when the selected machine is no longer allow
       (row: { displayNumber: string }) => row.displayNumber === `${order}.10`,
     );
     if (job) {
-      const assignments = json.data.planningGanttAssignments;
-      const index = assignments.findIndex(
-        (row: { routingOperationId: string }) => row.routingOperationId === job.sourceOperationId,
+      let skip = removed;
+      json.data.planningGanttAssignments = json.data.planningGanttAssignments.filter(
+        (row: { routingOperationId: string }) =>
+          row.routingOperationId !== job.sourceOperationId || skip-- <= 0,
       );
-      if (index >= 0) assignments.splice(index, 1);
     }
     return route.fulfill({ json });
   });
   await refreshBoard(page, () => checkA11y('Refreshing machine choices', { busy: true }));
+  await expect(choices).toHaveCount(2);
+  await expect(choices.first()).toBeFocused();
+  await checkA11y('Selected machine removed');
+  removed = 2;
+  await refreshBoard(page, () => expect(choices.first()).toBeFocused());
   await expect(choices).toHaveCount(1);
   const submit = dialog.getByRole('button', { name: 'Move', exact: true });
   await expect(submit).toBeEnabled();
+  await expect(choices).toBeFocused();
+  removed = 3;
+  await refreshBoard(page, () => expect(choices).toBeFocused());
+  await expect(choices).toHaveCount(0);
+  await expect(machines).toBeFocused();
+  await expect(machines).toHaveAccessibleDescription(/No machines are available/);
+  await checkA11y('No machines left');
+  removed = 2;
+  await refreshBoard(page, () => expect(machines).toBeFocused());
   await expect(choices).toBeFocused();
   await submit.press('Enter');
   await expect(machines).toHaveAccessibleDescription(/no longer allowed/i);
@@ -236,7 +249,7 @@ test('Move asks for another machine when the selected machine is no longer allow
   await page.keyboard.press('Space');
   await expect(choices).toBeChecked();
   await expect(machines).not.toHaveAccessibleDescription(/no longer allowed/i);
-  removeMachine = false;
+  removed = 0;
   await submit.press('Enter');
   await expect(block(page, order)).toBeFocused();
   await expect(page.getByRole('tooltip').filter({ hasText: order })).toHaveCSS('opacity', '1');
