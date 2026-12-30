@@ -150,6 +150,10 @@ it('DR7 pages children independently of jobs and searches new parents by number'
   await screen.findByRole('link', { name: 'LEAF (child)' });
   await user.type(screen.getByRole('searchbox', { name: 'Search parent orders' }), 'X');
   await screen.findByRole('option', { name: 'X1 (X1)' });
+  expect(screen.getByText('Search parent orders', { selector: 'label' })).toHaveProperty(
+    'control',
+    screen.getByRole('searchbox', { name: 'Search parent orders' }),
+  );
   expect(screen.queryByRole('option', { name: /^NEW / })).toBeNull();
 });
 it('keeps the released jobs page when reopening a copied link', async () => {
