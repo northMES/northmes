@@ -190,6 +190,28 @@ export async function calendarForPlanning<DB>(
 export class CalendarService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
 
+  timeZones() {
+    const { plantId } = requestScope('core.calendar:read');
+    if (!plantId) throw forbidden('Choose a plant to read time zones.');
+    return this.db.transaction(async (tx) => {
+      const { rows } = await sql<{
+        name: string;
+      }>`select distinct name from pg_timezone_names`.execute(tx);
+      const instant = Temporal.Instant.fromEpochMilliseconds(0);
+      const zones: string[] = [];
+      for (const { name } of rows) {
+        try {
+          instant.toZonedDateTimeISO(name);
+          zones.push(name);
+        } catch (error) {
+          // PostgreSQL can include aliases that the runtime does not recognise.
+          if (!(error instanceof RangeError)) throw error;
+        }
+      }
+      return zones.sort();
+    });
+  }
+
   deviations(first?: number | null) {
     const { plantId } = requestScope('core.calendar:read');
     if (!plantId) throw forbidden('Choose a plant to read deviations.');

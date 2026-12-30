@@ -186,6 +186,7 @@ export interface GanttJobOrder {
 export type OrderStatus = 'planned' | 'released';
 
 export interface GanttOrder {
+  readonly parentOrder?: { readonly id: string; readonly number: string };
   readonly id: string;
   readonly number: string;
   readonly article: string;

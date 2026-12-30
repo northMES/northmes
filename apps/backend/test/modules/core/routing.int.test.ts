@@ -8,8 +8,11 @@ import {
   signIn,
   statementsDuring,
 } from '@northmes/backend/testing';
+import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { toolsForPlanning } from '../../../src/modules/core/public-api.ts';
+import { runAs } from '../../../src/principal.ts';
 import { givenMasterDataPlace } from '../../fixtures/master-data-place.ts';
 
 const create = `mutation ($input: CoreCreateRoutingOperationInput!) {
@@ -139,6 +142,331 @@ describe('company routing operations', () => {
     ).toMatchObject({ data: { coreRoutings: { edges: [board] } } });
     expect(await companyAdmin.send(page, { number: 'BOARD' })).toMatchObject({
       data: { coreRoutings: { edges: [board] } },
+    });
+  });
+
+  it('E06-S06 keeps shared tool assignments local and refuses sibling tools and unauthorized access', async () => {
+    const { companyAdmin, plantAdminA, plantAdminB, plantA, input } = await setup(true);
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    const make = `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`;
+    const toolId = randomUUID();
+    const sibling = randomUUID();
+    for (const [client, id, scope] of [
+      [companyAdmin, toolId, 'company'],
+      [plantAdminB, sibling, 'plant'],
+    ] as const) {
+      expect(
+        await client.send(make, { input: { id, code: scope, name: 'Die', scope } }),
+      ).toMatchObject({ data: { coreCreateTool: { id } } });
+    }
+    const add = `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){id version}}`;
+    const list = `query($toolId:ID){coreOperationTools(toolId:$toolId){edges{node{articleNumber operationNumber piecesPerCycle archived}}}}`;
+    const link = { id: randomUUID(), routingOperationId: input.id, toolId, piecesPerCycle: '8' };
+    expect(await plantAdminA.send(add, { input: link })).toMatchObject({
+      errors: [{ extensions: { code: 'FORBIDDEN' } }],
+    });
+    expect(await companyAdmin.send(add, { input: { ...link, toolId: sibling } })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.crossScopeReference' } }],
+    });
+    expect(await companyAdmin.send(add, { input: { ...link, piecesPerCycle: '0' } })).toMatchObject(
+      { errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] },
+    );
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      data: { coreAddOperationTool: { id: link.id, version: 1 } },
+    });
+    expect(await companyAdmin.send(add, { input: { ...link, id: randomUUID() } })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    const reads = ['core.tool:read', 'core.article:read', 'core.routing:read'];
+    for (const missing of reads) {
+      const client = await plantReader(
+        plantA,
+        reads.filter((key) => key !== missing),
+      );
+      expect(await client.send(list, { toolId })).toMatchObject({
+        errors: [{ extensions: { errorCode: 'core.forbidden' } }],
+      });
+    }
+    expect(await plantAdminB.send(list, { toolId })).toMatchObject({
+      data: { coreOperationTools: { edges: [] } },
+    });
+    expect(await plantAdminA.send(list, { toolId })).toMatchObject({
+      data: {
+        coreOperationTools: {
+          edges: [
+            {
+              node: {
+                articleNumber: 'BOARD',
+                operationNumber: 10,
+                piecesPerCycle: '8.000000',
+                archived: false,
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(
+      await companyAdmin.send(
+        `mutation ($input:CoreSetArticlePlantsInput!){
+      coreSetArticlePlants(input:$input){allPlants}
+    }`,
+        { input: { id: input.articleId, expectedVersion: 1, allPlants: false, plants: [] } },
+      ),
+    ).toMatchObject({ data: { coreSetArticlePlants: { allPlants: false } } });
+    expect(await companyAdmin.send(list, { toolId })).toMatchObject({
+      data: { coreOperationTools: { edges: [] } },
+    });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      errors: [{ extensions: { code: 'NOT_FOUND' } }],
+    });
+  });
+
+  it('ADR0006 reserves removed assignment ids and isolates a replacement from stale commands', async () => {
+    const { companyAdmin, input } = await setup();
+    const toolId = randomUUID();
+    const id = randomUUID();
+    const replacement = randomUUID();
+    const add = `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){id version}}`;
+    const remove = `mutation($input:CoreRemoveOperationToolInput!){coreRemoveOperationTool(input:$input){id}}`;
+    const edit = `mutation($input:CoreUpdateOperationToolInput!){coreUpdateOperationTool(input:$input){version}}`;
+    const list = `query($toolId:ID!){coreOperationTools(toolId:$toolId){edges{node{id version piecesPerCycle}}}}`;
+    const link = { id, toolId, routingOperationId: input.id };
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    expect(
+      await companyAdmin.send(
+        `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`,
+        { input: { id: toolId, code: 'D', name: 'Die', scope: 'plant' } },
+      ),
+    ).toMatchObject({ data: { coreCreateTool: { id: toolId } } });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      data: { coreAddOperationTool: { id, version: 1 } },
+    });
+    const stale = { input: { id, expectedVersion: 1 } };
+    expect(await companyAdmin.send(remove, stale)).toMatchObject({
+      data: { coreRemoveOperationTool: { id } },
+    });
+    expect(await companyAdmin.send(list, { toolId })).toMatchObject({
+      data: { coreOperationTools: { edges: [] } },
+    });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    expect(
+      await companyAdmin.send(add, { input: { ...link, id: replacement, piecesPerCycle: '5' } }),
+    ).toMatchObject({ data: { coreAddOperationTool: { id: replacement, version: 1 } } });
+    for (const command of [edit, remove]) {
+      expect(await companyAdmin.send(command, stale)).toMatchObject({
+        errors: [{ extensions: { code: 'NOT_FOUND' } }],
+      });
+    }
+    expect(await companyAdmin.send(list, { toolId })).toMatchObject({
+      data: {
+        coreOperationTools: {
+          edges: [{ node: { id: replacement, version: 1, piecesPerCycle: '5.000000' } }],
+        },
+      },
+    });
+  });
+
+  function planningChoices(plantA: string, company: string, operationId: string) {
+    if (!app) throw new Error('Missing app');
+    const scoped = app.app.get<ScopedDatabase<unknown>>(DATABASE);
+    return (limit?: number) =>
+      runAs(
+        {
+          userId: randomUUID(),
+          plantId: plantA,
+          readScopes: [company, plantA],
+          writeScopes: [],
+          scopes: new Map(),
+        },
+        () => scoped.transaction((tx) => toolsForPlanning(tx, plantA, [operationId], limit)),
+      );
+  }
+
+  it('E06-S06 bounds active planning choices in tool code order', async () => {
+    const { companyAdmin, plantA, company, input } = await setup();
+    const choices = planningChoices(plantA, company, input.id);
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    const first = randomUUID();
+    const last = randomUUID();
+    for (const [toolId, code] of [
+      [last, 'Z'],
+      [first, 'A'],
+    ] as const) {
+      expect(
+        await companyAdmin.send(
+          `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`,
+          { input: { id: toolId, code, name: 'Die', scope: 'plant' } },
+        ),
+      ).toMatchObject({ data: { coreCreateTool: { id: toolId } } });
+      expect(
+        await companyAdmin.send(
+          `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){toolId}}`,
+          { input: { id: randomUUID(), routingOperationId: input.id, toolId } },
+        ),
+      ).toMatchObject({ data: { coreAddOperationTool: { toolId } } });
+    }
+    expect(await choices()).toMatchObject([{ toolId: first }, { toolId: last }]);
+    expect(await choices(1)).toMatchObject([{ toolId: first }]);
+    expect(await choices(0)).toEqual([]);
+  });
+
+  it('E06-S06 keeps the tool assignment creator and records each editor and remover', async () => {
+    const { companyAdmin, plantA, company, input } = await setup();
+    if (!app) throw new Error('Missing app');
+    const host = app.app;
+    const id = randomUUID();
+    const toolId = randomUUID();
+    const readScope = {
+      principal: { type: 'system', id: 'test' } as const,
+      scopes: [plantA, company],
+      writeScopes: [],
+      reason: 'Read tool assignment provenance',
+    };
+    const slug = await db.command(
+      readScope,
+      async (tx) =>
+        (await tx.query<{ slug: string }>('select slug from core.plant where id = $1', [plantA]))
+          .rows[0]?.slug,
+    );
+    if (!slug) throw new Error('Missing plant');
+    async function manager() {
+      const { userId, authorization } = await signIn(host, db.ownerUrl, [
+        {
+          scopeId: company,
+          permissions: [
+            'core.routing:manage',
+            'core.routing:read',
+            'core.tool:read',
+            'core.article:read',
+          ],
+        },
+      ]);
+      return {
+        userId,
+        client: gqlClient(await host.getUrl(), {
+          headers: { authorization, 'x-northmes-plant': slug },
+        }),
+      };
+    }
+    const provenance = () =>
+      db.command(
+        readScope,
+        async (tx) =>
+          (
+            await tx.query('select created_by, updated_by from core.operation_tool where id = $1', [
+              id,
+            ])
+          ).rows[0],
+      );
+    const creator = await manager();
+    const editor = await manager();
+    const remover = await manager();
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    expect(
+      await companyAdmin.send(
+        `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`,
+        { input: { id: toolId, code: 'T8', name: 'Die', scope: 'plant' } },
+      ),
+    ).toMatchObject({ data: { coreCreateTool: { id: toolId } } });
+    expect(
+      await creator.client.send(
+        `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){id}}`,
+        { input: { id, toolId, routingOperationId: input.id } },
+      ),
+    ).toMatchObject({ data: { coreAddOperationTool: { id } } });
+    expect(await provenance()).toEqual({ created_by: creator.userId, updated_by: creator.userId });
+    expect(
+      await editor.client.send(
+        `mutation($input:CoreUpdateOperationToolInput!){coreUpdateOperationTool(input:$input){id}}`,
+        { input: { id, expectedVersion: 1, piecesPerCycle: '7.25' } },
+      ),
+    ).toMatchObject({ data: { coreUpdateOperationTool: { id } } });
+    expect(await provenance()).toEqual({ created_by: creator.userId, updated_by: editor.userId });
+    expect(
+      await remover.client.send(
+        `mutation($input:CoreRemoveOperationToolInput!){coreRemoveOperationTool(input:$input){id}}`,
+        { input: { id, expectedVersion: 2 } },
+      ),
+    ).toMatchObject({ data: { coreRemoveOperationTool: { id } } });
+    expect(await provenance()).toEqual({ created_by: creator.userId, updated_by: remover.userId });
+  });
+
+  it('E06-S06 versions tool overrides and allows removal after archive', async () => {
+    const { companyAdmin, plantAdminA, plantAdminB, input, plantA, company } = await setup(true);
+    const choices = planningChoices(plantA, company, input.id);
+    const toolId = randomUUID();
+    const id = randomUUID();
+    const add = `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){piecesPerCycle}}`;
+    const edit = `mutation($input:CoreUpdateOperationToolInput!){coreUpdateOperationTool(input:$input){version piecesPerCycle}}`;
+    const remove = `mutation($input:CoreRemoveOperationToolInput!){coreRemoveOperationTool(input:$input){id}}`;
+    const list = `query($articleId:ID){coreOperationTools(articleId:$articleId){edges{node{archived piecesPerCycle}}}}`;
+    const link = { id, toolId, routingOperationId: input.id };
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    expect(
+      await plantAdminA.send(
+        `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`,
+        { input: { id: toolId, code: 'T8', name: 'Die', scope: 'plant' } },
+      ),
+    ).toMatchObject({ data: { coreCreateTool: { id: toolId } } });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      data: { coreAddOperationTool: { piecesPerCycle: null } },
+    });
+    for (const command of [edit, remove]) {
+      expect(await plantAdminA.send(command, { input: { id, expectedVersion: 1 } })).toMatchObject({
+        errors: [{ extensions: { errorCode: 'core.forbidden' } }],
+      });
+      expect(await plantAdminB.send(command, { input: { id, expectedVersion: 1 } })).toMatchObject({
+        errors: [{ extensions: { code: 'NOT_FOUND' } }],
+      });
+    }
+    expect(
+      await companyAdmin.send(edit, { input: { id, expectedVersion: 1, piecesPerCycle: '7.25' } }),
+    ).toMatchObject({
+      data: { coreUpdateOperationTool: { version: 2, piecesPerCycle: '7.250000' } },
+    });
+    expect(await choices()).toEqual([
+      { routingOperationId: input.id, toolId, piecesPerCycle: '7.250000' },
+    ]);
+    expect(await companyAdmin.send(remove, { input: { id, expectedVersion: 1 } })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.version_conflict' } }],
+    });
+    expect(await companyAdmin.send(edit, { input: { id, expectedVersion: 2 } })).toMatchObject({
+      data: { coreUpdateOperationTool: { version: 3, piecesPerCycle: null } },
+    });
+    expect(
+      await plantAdminA.send(
+        `mutation($input:CoreArchiveToolInput!){coreArchiveTool(input:$input){id}}`,
+        { input: { id: toolId, expectedVersion: 1 } },
+      ),
+    ).toMatchObject({ data: { coreArchiveTool: { id: toolId } } });
+    expect(await choices()).toEqual([]);
+    expect(
+      await companyAdmin.send(edit, { input: { id, expectedVersion: 3, piecesPerCycle: '1' } }),
+    ).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] });
+    expect(await companyAdmin.send(list, { articleId: input.articleId })).toMatchObject({
+      data: { coreOperationTools: { edges: [{ node: { archived: true, piecesPerCycle: null } }] } },
+    });
+    expect(await companyAdmin.send(remove, { input: { id, expectedVersion: 3 } })).toMatchObject({
+      data: { coreRemoveOperationTool: { id } },
+    });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.crossScopeReference' } }],
+    });
+    expect(await companyAdmin.send(list, { articleId: input.articleId })).toMatchObject({
+      data: { coreOperationTools: { edges: [] } },
     });
   });
 
@@ -312,9 +640,7 @@ describe('company routing operations', () => {
     });
   });
 
-  it('requires both reads to see overrides and a separate grant to assign a machine', async () => {
-    const { plantA, plantAdminA, plantAdminB, readerA, assignment, local, add, machines, input } =
-      await equipmentSetup();
+  async function plantReader(plantA: string, permissions: string[]) {
     if (!app) throw new Error('Test app not started');
     const { app: host } = app;
     const [plant] = await queryAsCore<{ slug: string }>(
@@ -323,12 +649,15 @@ describe('company routing operations', () => {
       [plantA],
     );
     if (!plant) throw new Error('Missing plant');
-    async function reader(permissions: string[]) {
-      const { authorization } = await signIn(host, db.ownerUrl, [{ scopeId: plantA, permissions }]);
-      return gqlClient(await host.getUrl(), {
-        headers: { authorization, 'x-northmes-plant': plant.slug },
-      });
-    }
+    const { authorization } = await signIn(host, db.ownerUrl, [{ scopeId: plantA, permissions }]);
+    return gqlClient(await host.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': plant.slug },
+    });
+  }
+  it('requires both reads to see overrides and a separate grant to assign a machine', async () => {
+    const { plantA, plantAdminA, plantAdminB, readerA, assignment, local, add, machines, input } =
+      await equipmentSetup();
+    const reader = (permissions: string[]) => plantReader(plantA, permissions);
     const readOnly = await reader(['core.routing:read', 'core.equipment:read']);
     const denied = { errors: [{ extensions: { code: 'FORBIDDEN' } }] };
     expect(

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import {
-  availabilityOf,
   deadlineMs as deadlineMsOf,
+  expandCalendar,
   type GanttFixture,
   type GanttInventoryFixture,
   type GanttPagesFixture,
@@ -11,6 +11,7 @@ import {
   g1Pages,
   runSecondsFor,
   setupSeconds,
+  type Windows,
 } from '@northmes/planning-domain';
 import {
   type EnteredOrders,
@@ -80,7 +81,7 @@ function operationOf(operation: FixtureOrder['operations'][number]): GanttOperat
 function jobOrderOf(
   order: FixtureOrder,
   row: FixtureJobOrder,
-  windowsOf: (equipment: string) => ReturnType<typeof availabilityOf>,
+  windowsOf: (equipment: string) => Windows,
 ): GanttJobOrder {
   return {
     id: row.id,
@@ -118,7 +119,7 @@ function originOf(order: FixtureOrder, pages: GanttPagesFixture): OrderOrigin | 
 
 function orderOf(
   order: FixtureOrder,
-  windowsOf: (equipment: string) => ReturnType<typeof availabilityOf>,
+  windowsOf: (equipment: string) => Windows,
   pages: GanttPagesFixture,
   deadlineMs: number,
 ): GanttOrder {
@@ -382,14 +383,7 @@ export function g1Snapshot(
     }
   }
   const horizon = { fromMs: fromMs - 7 * day, toMs: toMs + 28 * day };
-  const windows = new Map<string, ReturnType<typeof availabilityOf>>();
-  const windowsOf = (equipment: string) => {
-    const known = windows.get(equipment);
-    if (known !== undefined) return known;
-    const expanded = availabilityOf(calendar, equipment, horizon.fromMs, horizon.toMs);
-    windows.set(equipment, expanded);
-    return expanded;
-  };
+  const windowsOf = expandCalendar(calendar, horizon.fromMs, horizon.toMs);
   const base: Omit<GanttSnapshot, 'analysis'> = {
     fixture: fixture.id,
     plant: fixture.plant,

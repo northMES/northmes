@@ -418,6 +418,22 @@ describe('E06-S09 calendar versions', () => {
     ]);
     const reader = gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } });
     expect((await reader.send(query)).errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN' });
+    expect((await reader.send('{ coreCalendarTimeZones }')).errors?.[0]?.extensions).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('E06-S05 lists server time zones that the plant clock can use', async () => {
+    const { client } = await place();
+    const result = await client.send<{ coreCalendarTimeZones: string[] }>(
+      '{ coreCalendarTimeZones }',
+    );
+    expect(result.errors).toBeUndefined();
+    const zones = result.data?.coreCalendarTimeZones ?? [];
+    expect(zones).toEqual(expect.arrayContaining(['UTC', 'Europe/Stockholm', 'Asia/Kathmandu']));
+    expect(zones).toEqual([...new Set(zones)].sort());
+    const instant = Temporal.Instant.from('2026-01-01T00:00Z');
+    for (const zone of zones) instant.toZonedDateTimeISO(zone);
   });
 
   it('uses the plant default unless the machine names another calendar of the same plant', async () => {

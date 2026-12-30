@@ -8,6 +8,10 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
 import { readIn, requestScope } from '../../core/public-api.ts';
+import {
+  type OrderLinkArgs,
+  orderLinkList,
+} from '../api/production-order/queries/order-link.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import type { DraftTx } from './draft.service.ts';
 import { lateFactsForOrders } from './late-facts.ts';
@@ -18,6 +22,7 @@ export type ProductionOrderStatus = 'planned' | 'released';
 
 /** A production order as planning's service hands it out. */
 export interface ProductionOrderRecord {
+  readonly parentOrderId: string | null;
   readonly id: string;
   readonly number: string;
   /** The id of core's article the order makes. */
@@ -36,6 +41,7 @@ export interface ProductionOrderRecord {
 
 /** The columns of planning.production_order that make a ProductionOrderRecord. */
 export const recordColumns = [
+  'parent_order_id as parentOrderId',
   'id',
   'number',
   'article_id as articleId',
@@ -61,6 +67,46 @@ export const recordColumns = [
 @Injectable()
 export class ProductionOrderService {
   constructor(@Inject(DATABASE) private readonly db: SnapshotDatabase<PlanningDatabase>) {}
+
+  links(orderId: string, parents: boolean, args: OrderLinkArgs) {
+    const scope = requestScope('planning.productionOrder:read');
+    const plant = scope.plantId;
+    if (
+      !plant ||
+      !z.object({ orderId: z.uuid(), parents: z.boolean() }).safeParse({ orderId, parents }).success
+    )
+      throw new BadRequestException('Choose a plant and a valid production order.');
+    return readIn(scope, () =>
+      orderLinkList.page(
+        this.db,
+        (tx) => {
+          const orders = tx
+            .selectFrom('planning.production_order')
+            .select(recordColumns)
+            .where('scope_id', '=', plant);
+          if (!parents) return orders.where('parent_order_id', '=', orderId);
+          // Exclude the whole subtree before applying search and pagination. The command
+          // checks again under the plant lock, since a planner can change links meanwhile.
+          return orders.where(sql<boolean>`exists (
+            select 1 from planning.production_order target
+            where target.id=${orderId} and target.scope_id=${plant}
+          ) and id not in (
+            with recursive descendants as (
+              select id from planning.production_order where id=${orderId} and scope_id=${plant}
+              union
+              select child.id from planning.production_order child
+              join descendants d on d.id=child.parent_order_id where child.scope_id=${plant}
+            )
+            select id from descendants
+            union all
+            select parent_order_id from planning.production_order
+            where id=${orderId} and scope_id=${plant} and parent_order_id is not null
+          )`);
+        },
+        args,
+      ),
+    );
+  }
 
   async lateFacts(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');

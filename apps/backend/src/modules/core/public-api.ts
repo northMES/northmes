@@ -30,7 +30,11 @@ export {
   deadlineClock,
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
-export { assignmentsForPlanning, routingForRelease } from './core/routing-record.ts';
+export {
+  assignmentsForPlanning,
+  routingForRelease,
+  toolsForPlanning,
+} from './core/routing-record.ts';
 export {
   appendSettings,
   readSettings,

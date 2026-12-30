@@ -99,6 +99,11 @@ function costOf(
     const name = selection.name.value;
     const field = fieldsOf(type)[name];
     if (name.startsWith('__') || !field) continue;
+    // Each selection reads the server time zone catalogue and checks it against Temporal.
+    if (type?.name === 'Query' && name === 'coreCalendarTimeZones') {
+      cost += 1000;
+      continue;
+    }
     // A deviation can return 100 UUIDs. Charge one unit per ten IDs (about 400 bytes)
     // for each selection, including aliases, even though individual scalars are free.
     if (type?.name === 'CalendarDeviation' && name === 'equipmentIds') {

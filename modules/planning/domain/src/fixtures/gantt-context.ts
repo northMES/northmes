@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { availabilityOf, weeklyCalendar } from '../calendar/calendar.ts';
+import { expandCalendar, weeklyCalendar } from '../calendar/calendar.ts';
 import type { Windows } from '../calendar/windows.ts';
 import type { PlanContext, PlanEquipment, PlanOrder } from '../plan-context.ts';
 import { type GanttFixture, g1 } from './gantt.ts';
@@ -19,15 +19,11 @@ export function g1PlanContext(fixture: GanttFixture = g1): PlanContext {
   const calendar = weeklyCalendar({ timeZone: fixture.plant.timeZone, ...fixture.calendar });
   const nowMs = Date.parse(fixture.now.instant);
   const availability: Record<string, Windows> = {};
+  const windowsOf = expandCalendar(calendar, g1HorizonStartMs, g1HorizonEndMs);
   const equipment: Record<string, PlanEquipment> = {};
   for (const machine of fixture.equipment) {
     equipment[machine.code] = { isPlannable: machine.isPlannable, calendar: machine.calendar };
-    availability[machine.code] = availabilityOf(
-      calendar,
-      machine.code,
-      g1HorizonStartMs,
-      g1HorizonEndMs,
-    );
+    availability[machine.code] = windowsOf(machine.code);
   }
   const orders: PlanOrder[] = fixture.productionOrders.map((order) => ({
     id: g1OrderId(order.number),

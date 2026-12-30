@@ -8,6 +8,7 @@ import {
   type EquipmentArgs,
   operationEquipmentList,
 } from '../api/routing/queries/operation-equipment.list.ts';
+import { operationToolList, type ToolArgs } from '../api/routing/queries/operation-tool.list.ts';
 import { type RegisterArgs, routingList } from '../api/routing/queries/routing.list.ts';
 import {
   type RoutingArgs,
@@ -20,6 +21,7 @@ import {
   assignedOperations,
   equipmentColumns,
   operationColumns,
+  operationTools,
 } from './routing-record.ts';
 
 @Injectable()
@@ -80,6 +82,26 @@ export class RoutingService {
               ? assignedOperations(tx, plantId).select('id').where('id', '=', id)
               : assignedOperations(tx, plantId, id).select('id'),
           ),
+      args,
+    );
+  }
+
+  tools(args: ToolArgs, articleId?: string | null, toolId?: string | null) {
+    const { plantId } = requestScope('core.routing:read');
+    requestScope('core.tool:read');
+    requestScope('core.article:read');
+    if (
+      !plantId ||
+      (articleId == null) === (toolId == null) ||
+      !z.uuid().safeParse(articleId ?? toolId).success
+    )
+      throw new BadRequestException('Choose a plant and one article or tool.');
+    return operationToolList.page(
+      this.db,
+      (tx) => {
+        const links = operationTools(tx, plantId, articleId ?? undefined);
+        return toolId ? links.where('tool_id', '=', toolId) : links;
+      },
       args,
     );
   }
