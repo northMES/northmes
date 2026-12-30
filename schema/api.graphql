@@ -1560,6 +1560,9 @@ type DraftChange {
   """Job version when drafted."""
   baseVersion: Int!
 
+  """Visible writer of the planning version that made the draft stale."""
+  changedByName: String
+
   """Order and operation number when the job still exists."""
   displayNumber: String
 
@@ -1581,8 +1584,14 @@ type DraftChange {
   """The recorded holder is the current planner, even after expiry."""
   holderIsMe: Boolean!
 
+  """Visible current holder after a reservation transfer."""
+  holderName: String
+
   """Job being moved."""
   jobOrderId: ID!
+
+  """The operation has a hard lock."""
+  operationLocked: Boolean!
 
   """Run work on the proposed machine, in seconds."""
   plannedRunS: Int!
@@ -1611,6 +1620,9 @@ type DraftSplit {
   """Job version when drafted."""
   baseVersion: Int!
 
+  """Visible writer of the planning version that made the draft stale."""
+  changedByName: String
+
   """Order and operation number when the job still exists."""
   displayNumber: String
 
@@ -1626,11 +1638,17 @@ type DraftSplit {
   """The recorded holder is the current planner, even after expiry."""
   holderIsMe: Boolean!
 
+  """Visible current holder after a reservation transfer."""
+  holderName: String
+
   """Source job."""
   jobOrderId: ID!
 
   """Client-generated ID of the new unplaced job."""
   newJobOrderId: ID!
+
+  """The operation has a hard lock."""
+  operationLocked: Boolean!
 
   """Order reserved by this change."""
   productionOrderId: ID!

@@ -1930,6 +1930,16 @@ describe('E07-S03 planner drafts', () => {
       });
       await auth.query('update auth.user set banned=true where id=$1', [holderId]);
       await check({ status: 'STALE', changedByName: null });
+      await auth.query('update auth.user set banned=false where id=$1', [holderId]);
+      await db.command(
+        {
+          principal: { type: 'system', id: 'fixture' },
+          scopes: [plant],
+          reason: 'Correct quantities without a user',
+        },
+        (tx) => tx.query('update planning.job_order set quantity=quantity+1'),
+      );
+      await check({ status: 'STALE', changedByName: null });
     });
   });
   it('retakes an expired reservation only while the base version is current', async () => {

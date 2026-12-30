@@ -33,6 +33,9 @@ const row = {
   heldByOther: false,
   holderIsMe: false,
   takenAt: null,
+  operationLocked: false,
+  changedByName: null,
+  holderName: null,
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row], splits: [] };
 

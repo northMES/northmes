@@ -147,6 +147,11 @@ it('shows who reserved each move and split and when the reservation began', asyn
   expect(await screen.findAllByText(/Reserved by Planner B since .*07:15/)).toHaveLength(2);
 });
 
+it('uses a generic holder when the name is hidden', async () => {
+  drawer('', true, false, 'LOCK_LOST', true, vi.fn(), { heldByOther: true, holderName: null });
+  expect(await screen.findAllByText('Reserved by another planner')).toHaveLength(2);
+});
+
 it('identifies the planning writer for stale moves and splits', async () => {
   drawer('', true, true, 'STALE', false, vi.fn(), { changedByName: 'Planner C' });
   expect(await screen.findAllByText('Planning fields changed by Planner C')).toHaveLength(2);
@@ -172,6 +177,7 @@ it('E08-S08 shows how much will split into an unplaced job and prevents saving s
   const line = await screen.findByRole('list', { name: 'Job splits' });
   expect(line.textContent).toContain('Split 12.5 from 42.20 into a new unplaced job');
   expect(line.textContent).toContain('STALE');
+  expect(line.textContent).toContain('Job changed since you drafted it');
   const button = screen.getByRole('button', { name: 'Save changes' });
   expect(button.getAttribute('aria-disabled')).toBe('true');
   await userEvent.click(button);

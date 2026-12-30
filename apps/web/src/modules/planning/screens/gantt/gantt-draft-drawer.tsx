@@ -20,6 +20,7 @@ import type { Run } from '../../gantt-data.ts';
 import {
   type DraftChange,
   type DraftConflict,
+  type DraftStatus,
   draftChangeCount,
   type GanttDraft,
   runSummary,
@@ -130,6 +131,20 @@ function RunLine({
   );
 }
 
+function conflictDetail(row: DraftStatus, timeZone: string) {
+  if (row.status === 'STALE') {
+    if (row.operationLocked) return 'Operation locked';
+    return row.changedByName
+      ? `Planning fields changed by ${row.changedByName}`
+      : 'Job changed since you drafted it';
+  }
+  if (row.status !== 'LOCK_LOST' || !row.heldByOther) return null;
+  const holder = row.holderName ?? 'another planner';
+  return row.takenAt
+    ? `Reserved by ${holder} since ${formatPlantDateTime(Date.parse(row.takenAt), timeZone, { zoneLabel: true })}`
+    : `Reserved by ${holder}`;
+}
+
 function ChangeLine({
   canEdit,
   past,
@@ -159,14 +174,14 @@ function ChangeLine({
             ? 'Start has passed'
             : change.status === 'LOCK_LOST'
               ? change.heldByOther
-                ? 'Reserved by another planner'
+                ? 'Reservation lost'
                 : 'Reservation expired'
               : change.status && change.status !== 'OK'
                 ? change.status
                 : 'Ready to save'}
         </Badge>
         <span className="grow" />
-        {change.status === 'STALE' && (
+        {change.status === 'STALE' && !change.operationLocked && (
           <Button variant="outline" disabled={!rebase} onClick={() => rebase?.(change.jobOrderId)}>
             Reapply to latest job
           </Button>
@@ -180,6 +195,7 @@ function ChangeLine({
           Discard
         </Button>
       </div>
+      {conflictDetail(change, timeZone)}
       <p className="text-xs text-muted-foreground">
         {machineName(change.equipment)},{' '}
         {formatSpan(change.to.setupStartMs, change.to.endMs, timeZone)}
@@ -350,7 +366,7 @@ export function GanttDraftDrawer({
                       <Badge variant="outline">
                         {split.status === 'LOCK_LOST'
                           ? split.heldByOther
-                            ? 'Reserved by another planner'
+                            ? 'Reservation lost'
                             : 'Reservation expired'
                           : split.status && split.status !== 'OK'
                             ? split.status
@@ -365,6 +381,7 @@ export function GanttDraftDrawer({
                         Discard
                       </Button>
                     </div>
+                    {conflictDetail(split, timeZone)}
                   </li>
                 ))}
               </ul>

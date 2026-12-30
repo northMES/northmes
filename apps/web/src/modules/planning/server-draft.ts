@@ -8,7 +8,7 @@ import type {
   PlanningCommitScheduleChangesMutationVariables,
 } from './commit-schedule-changes.graphql.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
-import { emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import { type DraftStatus, emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { PlanningMyDraftQuery } from './my-draft.graphql.ts';
 import { createDraftStore } from './planning-draft.tsx';
 import type { PlanningReplaceDraftMutationVariables } from './replace-draft.graphql.ts';
@@ -56,13 +56,30 @@ function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
     .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
 }
 
-type Reservation = Pick<
-  Saved['changes'][number],
-  'status' | 'expiresAt' | 'holderId' | 'heldByOther' | 'holderIsMe'
->;
+type Reservation = Pick<Saved['changes'][number], keyof DraftStatus>;
 
-function reservationOf({ status, expiresAt, holderId, heldByOther, holderIsMe }: Reservation) {
-  return { status, expiresAt, holderId, heldByOther, holderIsMe };
+function reservationOf({
+  status,
+  expiresAt,
+  holderId,
+  heldByOther,
+  holderIsMe,
+  takenAt,
+  holderName,
+  changedByName,
+  operationLocked,
+}: Reservation): Reservation {
+  return {
+    status,
+    expiresAt,
+    holderId,
+    heldByOther,
+    holderIsMe,
+    takenAt,
+    holderName,
+    changedByName,
+    operationLocked,
+  };
 }
 
 /** A refused save or failed write still owns its local moves and version. */
@@ -78,7 +95,7 @@ function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
     // Status describes the version the server checked, which another tab may have rebased.
     if (row.baseVersion !== change.baseVersion) {
       const { status, ...ownership } = fields;
-      return { ...change, ...ownership };
+      return { ...change, ...ownership, changedByName: null };
     }
     return { ...change, ...fields };
   });
@@ -95,11 +112,7 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
       displayNumber: row.displayNumber ?? row.jobOrderId,
       baseVersion: row.baseVersion,
       quantity: row.quantity.includes('.') ? row.quantity.replace(/\.?0+$/, '') : row.quantity,
-      status: row.status,
-      expiresAt: row.expiresAt,
-      holderId: row.holderId,
-      holderIsMe: row.holderIsMe,
-      heldByOther: row.heldByOther,
+      ...reservationOf(row),
     })),
     changes: saved.changes.map((row) => {
       const local = before.get(row.jobOrderId);
@@ -383,7 +396,7 @@ export function createServerDraft(api: Transport, plant = '') {
       if (hasErrorCode(state.error, 'planning.job_order.past')) return;
       const draft = current();
       const row = draft.changes.find((change) => change.jobOrderId === jobOrderId);
-      if (row?.status !== 'STALE') return;
+      if (row?.status !== 'STALE' || row.operationLocked) return;
       const request = ++generation;
       publish('loading');
       let job: { version?: number; status: string } | undefined;

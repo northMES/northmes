@@ -28,15 +28,22 @@ import {
 } from './gantt-analysis.ts';
 import type { ConstraintCode, GanttOrder, GanttSnapshot } from './gantt-data.ts';
 
-/** One draft change: a job order from its committed span to its draft span (plan 07, Drafts). */
-export interface DraftChange {
-  readonly baseVersion?: number;
-  readonly equipmentId?: string;
+export interface DraftStatus {
   readonly status?: string;
+  readonly operationLocked?: boolean;
+  readonly changedByName?: string | null;
+  readonly holderName?: string | null;
+  readonly takenAt?: string | null;
   readonly expiresAt?: string | null;
   readonly holderId?: string | null;
   readonly heldByOther?: boolean;
   readonly holderIsMe?: boolean;
+}
+
+/** One draft change: a job order from its committed span to its draft span (plan 07, Drafts). */
+export interface DraftChange extends DraftStatus {
+  readonly baseVersion?: number;
+  readonly equipmentId?: string;
   readonly jobOrderId: string;
   readonly displayNumber: string;
   readonly orderId: string;
@@ -52,18 +59,13 @@ export interface DraftChange {
   readonly runS?: number;
 }
 
-export interface DraftSplit {
-  readonly heldByOther?: boolean;
-  readonly holderIsMe?: boolean;
+export interface DraftSplit extends DraftStatus {
   readonly jobOrderId: string;
   readonly newJobOrderId: string;
   readonly baseVersion: number;
   readonly displayNumber: string;
   readonly orderId: string;
   readonly quantity: string;
-  readonly status?: string;
-  readonly expiresAt?: string | null;
-  readonly holderId?: string | null;
 }
 
 export interface GanttDraft {
