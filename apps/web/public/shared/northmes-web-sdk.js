@@ -15,5 +15,6 @@ export const {
   settingsHref,
   settingsPath,
   useContributions,
+  usePlantTime,
   useShell,
 } = shared;
