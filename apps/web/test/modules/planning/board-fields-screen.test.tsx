@@ -75,7 +75,9 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
       ],
     });
     let reads = 0;
-    const { fetch, seen } = fakeApi({
+    const reload = Promise.withResolvers<void>();
+    const save = Promise.withResolvers<void>();
+    const { fetch: respond, seen } = fakeApi({
       CoreCompanies: companies,
       CoreViewer: () => viewer(['planning.settings:manage'], []),
       PlanningSettings: () => ({
@@ -89,6 +91,13 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
             })
           : { planningSaveSettings: settings(4, null) },
     });
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      const response = await respond(url, init);
+      const request = seen.at(-1);
+      if (request?.operationName === 'PlanningSettings' && reads === 2) await reload.promise;
+      if (request?.operationName === 'PlanningSaveSettings' && reads === 2) await save.promise;
+      return response;
+    };
     renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
     const hover = await findList('Hover fields');
     const clear = async () => {
@@ -98,8 +107,24 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     };
     await clear();
     await userEvent.click(await screen.findByRole('button', { name: 'Reload board field list' }));
+    await waitFor(() =>
+      expect(seen.filter((r) => r.operationName === 'PlanningSettings')).toHaveLength(2),
+    );
+    const reason = screen.getByRole('textbox', { name: /Reason/ }) as HTMLTextAreaElement;
+    await userEvent.type(reason, ' late edit');
+    expect(reason.value).toBe('Restore defaults');
+    await userEvent.click(within(hover).getByRole('radio', { name: `Set for ${plant}` }));
+    expect(within(hover).queryByRole('list')).toBeNull();
+    reload.resolve();
     await waitFor(() => expect(fieldNames(hover)).toEqual(['Machine']));
     await clear();
+    await waitFor(() =>
+      expect(seen.filter((r) => r.operationName === 'PlanningSaveSettings')).toHaveLength(2),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(reason.value).toBe('Restore defaults');
+    expect(within(hover).queryByRole('list')).toBeNull();
+    save.resolve();
     expect(await screen.findByText('Board fields saved.')).toBeTruthy();
     expect(
       seen.filter((r) => r.operationName === 'PlanningSaveSettings').at(-1)?.variables,

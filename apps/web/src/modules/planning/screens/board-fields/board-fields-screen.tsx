@@ -83,7 +83,7 @@ function BoardFieldsForm({
   const [saved, setSaved] = useState(initial);
   const { company } = saved;
   const [own, setOwn] = useState<OwnLists>(initial.own);
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<'save' | 'reload'>();
   const [failure, setFailure] = useState('');
   const [conflict, setConflict] = useState(false);
   const [reasonError, setReasonError] = useState('');
@@ -106,15 +106,18 @@ function BoardFieldsForm({
     setStatus('');
   }
   async function reload() {
-    if (!api) return;
+    if (!api || pending) return;
+    setPending('reload');
     try {
       reset(await api.reload());
     } catch {
       setFailure('Could not reload board fields. Your changes are kept. Try again.');
+    } finally {
+      setPending(undefined);
     }
   }
   async function save() {
-    if (!dirty || saving) return;
+    if (!dirty || pending) return;
     setStatus('');
     setFailure('');
     if (api && !reason.trim()) {
@@ -127,7 +130,7 @@ function BoardFieldsForm({
       store.save(plant, own);
       setSaved({ ...saved, own });
     } else {
-      setSaving(true);
+      setPending('save');
       try {
         reset(await api.save(saved, own, reason.trim()));
       } catch (error) {
@@ -140,7 +143,7 @@ function BoardFieldsForm({
           );
         return;
       } finally {
-        setSaving(false);
+        setPending(undefined);
       }
     }
     setStatus('Board fields saved.');
@@ -177,7 +180,7 @@ function BoardFieldsForm({
           ? 'The preview, ERP fields and module fields use sample data. Saving changes which fields the plant shows.'
           : `Showing fixture ${snapshot.fixture}. Example changes last until you reload this tab.`}
       </p>
-      <div inert={saving} className="flex flex-col gap-4">
+      <fieldset disabled={Boolean(pending)} className="flex min-w-0 flex-col gap-4">
         <BoardFieldsListCard
           text={blockText}
           plantName={plantName}
@@ -212,17 +215,17 @@ function BoardFieldsForm({
             hint="Do not enter personal data. Up to 500 characters."
           />
         </FormSection>
-      </div>
-      <p role="status" className="text-sm text-muted-foreground">
-        {!dirty && status}
-      </p>
-      <FormActions
-        saveLabel="Save board fields"
-        saving={saving}
-        onCancel={() => reset(saved)}
-        dirty={dirty}
-        note="Nothing moves on the plan; only what blocks and hover cards show changes."
-      />
+        <p role="status" className="text-sm text-muted-foreground">
+          {!dirty && status}
+        </p>
+        <FormActions
+          saveLabel="Save board fields"
+          saving={pending === 'save'}
+          onCancel={() => reset(saved)}
+          dirty={dirty}
+          note="Nothing moves on the plan; only what blocks and hover cards show changes."
+        />
+      </fieldset>
     </form>
   );
 }
