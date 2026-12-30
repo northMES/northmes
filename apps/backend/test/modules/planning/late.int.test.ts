@@ -12,6 +12,10 @@ import {
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+function packed(ids: string[]) {
+  return Buffer.from(ids.join('').replaceAll('-', ''), 'hex').toString('base64');
+}
+
 describe('E07-S09 committed order facts', () => {
   const db = useTestDatabase();
   let app: TestApp;
@@ -103,6 +107,68 @@ describe('E07-S09 committed order facts', () => {
     };
   }
 
+  it('accepts both full job filters and counts each facet without its own selection', async () => {
+    const { client, article, machine } = await fixture();
+    const others = Array.from({ length: 1999 }, () => randomUUID());
+    const query = `query($m:String!, $a:String!) {
+      planningJobOrders(equipmentPacked:$m,articlePacked:$a){totalCount}
+      machines:planningJobOrderFacets(field:"equipment",equipmentPacked:$m,articlePacked:$a){value count}
+      articles:planningJobOrderFacets(field:"article",equipmentPacked:$m,articlePacked:$a){value code count}
+      statuses:planningJobOrderFacets(field:"status",equipmentPacked:$m,articlePacked:$a){value count}
+    }`;
+    const result = await client.send(query, {
+      m: packed([...others, machine]),
+      a: packed([...others, article]),
+    });
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toMatchObject({
+      planningJobOrders: { totalCount: 2 },
+      machines: expect.arrayContaining([
+        { value: 'none', count: 1 },
+        { value: machine, count: 2 },
+      ]),
+      articles: [{ value: article, code: 'A', count: 2 }],
+      statuses: expect.arrayContaining([{ value: 'planned', count: 2 }]),
+    });
+    expect(
+      await client.send(query, { m: `none:${packed(others)}`, a: packed([article]) }),
+    ).toMatchObject({ data: { planningJobOrders: { totalCount: 1 } } });
+    expect(await client.send(query, { m: packed(others), a: packed([article]) })).toMatchObject({
+      data: { articles: [{ value: article, code: 'A', count: 0 }] },
+    });
+  });
+
+  it('rejects malformed, oversized and conflicting compact job filters', async () => {
+    const { client, article, machine } = await fixture();
+    const full = Array<string>(2000).fill(machine);
+    for (const args of [
+      `articlePacked:""`,
+      `articlePacked:"${packed([article])}!"`,
+      `equipmentPacked:"AQ=="`,
+      `articlePacked:"${Buffer.alloc(16, 1).toString('base64')}"`,
+      `articlePacked:"none:${packed([article])}"`,
+      `equipmentPacked:"none:${packed(full)}"`,
+      `equipmentPacked:"${packed([...full, machine])}"`,
+      `articlePacked:"${packed([...full, article])}"`,
+      `articlePacked:"${packed([article])}",articleIds:["${article}"]`,
+      `equipmentPacked:"${packed([machine])}",equipmentIds:["none"]`,
+    ]) {
+      const result = await client.send(`{planningJobOrders(${args}){totalCount}}`);
+      expect(result.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    }
+    for (const args of [
+      `articlePacked:"${packed([article])}",articleId:"${article}"`,
+      `equipmentPacked:"${packed([machine])}",equipmentId:"none"`,
+    ]) {
+      const result = await client.send(`{planningJobOrders(${args}){totalCount}}`);
+      expect(result.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    }
+    const facet = await client.send(
+      `{planningJobOrderFacets(field:"article",articlePacked:"${packed([article])}",articleIds:["${article}"]){count}}`,
+    );
+    expect(facet.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+  });
+
   it('#86 pages open jobs at this plant by start, with unplaced jobs last in both directions', async () => {
     const { client, context, plant, slug, article, machine, order } = await fixture();
     const other = await fixture();
@@ -117,6 +183,8 @@ describe('E07-S09 committed order facts', () => {
       `equipmentId:"${machine}"`,
       `articleIds:["${article}"]`,
       `equipmentIds:["none","${machine}"]`,
+      `equipmentPacked:"${packed([machine])}"`,
+      `articlePacked:"${packed([article])}"`,
     ]) {
       const result = await reader.send(`{planningJobOrders(${filter}){totalCount}}`);
       expect(result.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');

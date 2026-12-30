@@ -9,6 +9,51 @@ import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtur
 
 afterEach(cleanup);
 
+it('sends 2,000 machines and 2,000 articles with the page query and cursor under 100,000 bytes', async () => {
+  const access = viewer(
+    ['planning.productionOrder:read', 'core.article:read', 'core.equipment:read'],
+    [],
+  );
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+  });
+  const equipment = Array.from({ length: 2000 }, () => crypto.randomUUID());
+  const article = Array.from({ length: 2000 }, () => crypto.randomUUID());
+  const after = 'a'.repeat(2048);
+  renderShellAt(
+    planningLinks.jobOrders(
+      { plant: 'plant-a' },
+      {
+        source: 'plant',
+        equipment: equipment.join(','),
+        article: article.join(','),
+        page: '2',
+        after,
+        status: 'planned,active,paused,finished,cancelled',
+        late: '1',
+        q: '鋼'.repeat(100),
+      },
+    ).href,
+    shellModules,
+    api,
+  );
+  await waitFor(() => expect(api.seen.some((r) => r.operationName === 'PlantJobPage')).toBe(true));
+  const body = api.fetch.mock.calls
+    .map(([, init]) => String(init?.body))
+    .find((text) => JSON.parse(text).operationName === 'PlantJobPage');
+  if (!body) throw new Error('Missing job page');
+  expect(new TextEncoder().encode(body).length).toBeLessThan(100_000);
+  const { query, variables } = JSON.parse(body);
+  expect(query).toContain('planningJobOrderFacets');
+  expect(variables.after).toBe(after);
+  const hex = (text: string) =>
+    Array.from(atob(text), (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  expect(hex(variables.equipmentPacked)).toBe(equipment.join('').replaceAll('-', ''));
+  expect(hex(variables.articlePacked)).toBe(article.join('').replaceAll('-', ''));
+});
+
 it('ADR0091 identifies unavailable machine counts without reporting zero or losing the chip', async () => {
   const access = viewer(['planning.productionOrder:read', 'core.equipment:read'], []);
   const api = fakeApi({
