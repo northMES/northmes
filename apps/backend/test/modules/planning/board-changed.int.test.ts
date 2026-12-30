@@ -43,23 +43,28 @@ describe('E07-S09 board changes', () => {
     const event = randomUUID();
     await db.command(
       { principal: { type: 'system', id: 'fixture' }, scopes: [plantId, other], reason: 'assign' },
-      (tx) => tx.query(
-        `insert into core.event (id,event,entity_type,entity_id,entity_version,scope_id,data,context)
+      (tx) =>
+        tx.query(
+          `insert into core.event (id,event,entity_type,entity_id,entity_version,scope_id,data,context)
          values ($1,'core.operation_tool.changed','core.operation_tool',gen_random_uuid(),1,$2,'{}','{}'),
          (gen_random_uuid(),'core.operation_tool.changed','core.operation_tool',gen_random_uuid(),1,$3,'{}','{}')`,
-        [event, plantId, other],
-      ),
+          [event, plantId, other],
+        ),
     );
     await query(db.appUrl, 'select * from core.publish_events(500)');
     const reads = ['core.routing:read', 'core.article:read', 'core.tool:read'];
     for (const missing of [...reads, undefined]) {
       const permissions = ['planning.productionOrder:read', ...reads.filter((p) => p !== missing)];
-      const { authorization } = await signIn(host.app, db.ownerUrl, [{ scopeId: plantId, permissions }]);
+      const { authorization } = await signIn(host.app, db.ownerUrl, [
+        { scopeId: plantId, permissions },
+      ]);
       const reader = gqlClient(await host.app.getUrl(), {
         headers: { authorization, 'x-northmes-plant': slug },
       });
       const cursor = missing ? 'start' : event;
-      expect(await reader.send(changes)).toMatchObject({ data: { planningBoardChanges: { cursor } } });
+      expect(await reader.send(changes)).toMatchObject({
+        data: { planningBoardChanges: { cursor } },
+      });
       expect(await reader.send(changes, { after: 'start' })).toMatchObject({
         data: { planningBoardChanges: { cursor, changedJobOrderIds: missing ? [] : null } },
       });

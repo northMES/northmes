@@ -249,6 +249,8 @@ Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the boa
 
 Each call reads up to 100 published plan revisions, reservation changes and, for readers with `core.calendar:read`, calendar changes. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order, changing its deadline or changing calendar availability requests this full refresh. Keep the previous cursor until the refresh succeeds. If the server rejects an unknown cursor, capture a new one and reload the board.
 
+Adding, editing or removing a tool assignment also requests a full refresh for readers with `core.routing:read`, `core.article:read` and `core.tool:read` at that plant. The board reloads the tool choices and pieces per cycle.
+
 ## Planning rules
 
 `planningTimelineSettings` gives readers with `planning.productionOrder:read` the effective deadline, frozen window, lead time and duration rules at their plant. It returns `boardBlockFields` and `boardHoverFields` as ordered lists of field IDs. Reading the underlying company and plant overrides requires `planning.settings:manage`.
