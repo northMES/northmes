@@ -1,9 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useMutation } from '@apollo/client/react';
+import {
+  dateFormatHint,
+  type Presentation,
+  parsePlantDate,
+  parsePlantTime,
+} from '@northmes/contracts/format';
 import { setProductionOrderDeadline } from '@northmes/planning-contracts';
-import { useState } from 'react';
+import { usePresentation } from '@northmes/ui';
+import { type PlantTime, usePlantTime } from '@northmes/web-sdk';
+import { useContext, useState } from 'react';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { PlantFormatsPending } from '../../../../ui/lib/plant-formats-pending.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -14,37 +23,59 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../../../ui/primitives/dialog.tsx';
-import type { BoardOrder } from './board.graphql.ts';
+import type { BoardOrder, PlanningBoardQuery } from './board.graphql.ts';
 import { PlanningSetProductionOrderDeadline } from './set-deadline.graphql.ts';
 
 export function OrderDeadline({
   order,
-  inherited,
+  rule,
   editable,
 }: {
   readonly order: BoardOrder;
-  readonly inherited: string;
+  readonly rule: PlanningBoardQuery['planningDeadlineRule'] | undefined;
   readonly editable: boolean;
 }) {
-  const [editing, setEditing] = useState<BoardOrder | null>(null);
+  const presentation = usePresentation();
+  const pending = useContext(PlantFormatsPending);
+  const time = usePlantTime();
+  const inherited = rule
+    ? `${rule.value === 'startOfDay' ? `Start of day, ${time.formatTime('00:00')}` : 'End of shift'} (${rule.source})`
+    : 'Deadline rule unavailable';
+  // Keep the interpretation of a typed slash date stable across reconnects.
+  const [editing, setEditing] = useState<
+    (BoardOrder & { formats: Presentation; clock: PlantTime; rule: string }) | null
+  >(null);
   const [save, { loading }] = useMutation(PlanningSetProductionOrderDeadline);
   const [failure, setFailure] = useState('');
   const value =
     order.deadlineDate === null
       ? 'No deadline'
-      : `${order.deadlineDate} ${order.deadlineTime ?? inherited}`;
+      : `${time.formatDate(order.deadlineDate)} ${order.deadlineTime === null ? inherited : time.formatTime(order.deadlineTime)}`;
 
   async function submit(fields: FormData | null) {
     if (!editing || loading) return;
-    const date = fields?.get('deadlineDate');
-    const time = fields?.get('deadlineTime');
-    const parsed = setProductionOrderDeadline.fields.safeParse(
-      fields === null
-        ? { clear: true }
-        : { deadlineDate: date, ...(time ? { deadlineTime: time } : {}) },
-    );
+    const clock = String(fields?.get('deadlineTime') ?? '').trim();
+    let parsed: ReturnType<typeof setProductionOrderDeadline.fields.safeParse>;
+    try {
+      parsed = setProductionOrderDeadline.fields.safeParse(
+        fields === null
+          ? { clear: true }
+          : {
+              deadlineDate: parsePlantDate(
+                String(fields.get('deadlineDate')).trim(),
+                editing.formats,
+              ),
+              ...(clock ? { deadlineTime: parsePlantTime(clock, editing.formats) } : {}),
+            },
+      );
+    } catch (error) {
+      setFailure(error instanceof RangeError ? error.message : 'Check the deadline date and time.');
+      return;
+    }
     if (!parsed.success) {
-      setFailure('Enter a date as YYYY-MM-DD and a time as HH:MM, or leave the time blank.');
+      setFailure(
+        `Enter a valid date as ${dateFormatHint(editing.formats)} and a valid time, or leave the time blank.`,
+      );
       return;
     }
     setFailure('');
@@ -66,12 +97,15 @@ export function OrderDeadline({
         <Dialog
           open={editing !== null}
           onOpenChange={(open) => {
-            if (loading) return;
+            if (loading || (open && pending)) return;
             setFailure('');
-            setEditing(open ? order : null);
+            setEditing(
+              open ? { ...order, formats: presentation, clock: time, rule: inherited } : null,
+            );
           }}
         >
           <DialogTrigger
+            disabled={pending}
             render={
               <Button variant="outline" aria-label={`Edit deadline for order ${order.number}`} />
             }
@@ -82,8 +116,9 @@ export function OrderDeadline({
             <DialogHeader>
               <DialogTitle>Deadline for order {order.number}</DialogTitle>
               <DialogDescription>
-                Use plant time. Leave the time blank to follow this rule: {inherited}. Enter 00:00
-                to keep midnight even if the rule changes.
+                Use plant time. Leave the time blank to follow this rule: {editing?.rule}. Enter{' '}
+                {(editing?.clock ?? time).formatTime('00:00')} to keep midnight even if the rule
+                changes.
               </DialogDescription>
             </DialogHeader>
             {editing && (
@@ -97,16 +132,20 @@ export function OrderDeadline({
                 <TextField
                   name="deadlineDate"
                   label="Deadline date"
-                  defaultValue={editing.deadlineDate ?? ''}
-                  placeholder="YYYY-MM-DD"
+                  defaultValue={
+                    editing.deadlineDate ? editing.clock.formatDate(editing.deadlineDate) : ''
+                  }
+                  hint={dateFormatHint(editing.formats)}
                   required
                   disabled={loading}
                 />
                 <TextField
                   name="deadlineTime"
                   label="Deadline time"
-                  defaultValue={editing.deadlineTime ?? ''}
-                  placeholder="HH:MM"
+                  defaultValue={
+                    editing.deadlineTime ? editing.clock.formatTime(editing.deadlineTime) : ''
+                  }
+                  hint={editing.formats.hourCycle === 'h12' ? '2:05 pm or 14:05' : 'HH:mm'}
                   optional
                   disabled={loading}
                 />
