@@ -573,6 +573,7 @@ describe('planningReleaseProductionOrder', () => {
 
   const linesQuery = `query($operationId:ID!, $first:Int, $after:String, $before:String) {
     planningOrderMaterialLines(operationId:$operationId, first:$first, after:$after, before:$before) {
+      totalCount
       pageInfo { endCursor startCursor hasNextPage hasPreviousPage }
       edges { node { id articleCode warehouseCode quantity note } }
     }
@@ -611,6 +612,7 @@ describe('planningReleaseProductionOrder', () => {
       };
     };
     const first = await page({ first: 100 });
+    expect(first).toMatchObject({ totalCount: 101 });
     expect(first.edges).toHaveLength(100);
     expect(first.pageInfo).toMatchObject({ hasNextPage: true, hasPreviousPage: false });
     const after = first.pageInfo.endCursor;
@@ -626,7 +628,7 @@ describe('planningReleaseProductionOrder', () => {
     );
     expect((await page({ operationId: second.id })).edges).toEqual([]);
     expect((await outside.send(linesQuery, { operationId })).data).toEqual({
-      planningOrderMaterialLines: { edges: [], pageInfo: expect.any(Object) },
+      planningOrderMaterialLines: { edges: [], pageInfo: expect.any(Object), totalCount: 0 },
     });
     for (const size of [0, 101]) {
       expect(
@@ -640,7 +642,7 @@ describe('planningReleaseProductionOrder', () => {
         input: { id: operationId, materialId, retire: true, expectedVersion: 2 },
       }),
     ).toMatchObject({ data: { planningChangeOrderMaterial: { version: 3 } } });
-    expect((await page({ after })).edges).toEqual([]);
+    expect(await page({ after })).toMatchObject({ edges: [], totalCount: 100 });
   });
 
   const reads = ['planning.productionOrder:read', 'core.article:read', 'core.warehouse:read'];
