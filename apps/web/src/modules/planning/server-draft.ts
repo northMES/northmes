@@ -82,6 +82,10 @@ function reservationOf({
   };
 }
 
+function withoutNames<T>(row: T) {
+  return { ...row, holderName: null, changedByName: null };
+}
+
 /** A refused save or failed write still owns its local moves and version. */
 function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
   local: readonly T[],
@@ -90,7 +94,7 @@ function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
   const byJob = new Map(rows.map((row) => [row.jobOrderId, row]));
   return local.map((change) => {
     const row = byJob.get(change.jobOrderId);
-    if (!row) return change;
+    if (!row) return withoutNames(change);
     const fields = reservationOf(row);
     // Status describes the version the server checked, which another tab may have rebased.
     if (row.baseVersion !== change.baseVersion) {
@@ -432,6 +436,17 @@ export function createServerDraft(api: Transport, plant = '') {
     },
     step(direction: 'undo' | 'redo') {
       if (!editable() || !history[direction](plant)) return false;
+      // History predates the latest permission check. Publish names only after the server confirms them.
+      const draft = current();
+      history.accept(
+        plant,
+        {
+          ...draft,
+          changes: draft.changes.map(withoutNames),
+          splits: (draft.splits ?? []).map(withoutNames),
+        },
+        false,
+      );
       void write();
       return true;
     },
