@@ -12,6 +12,7 @@ import {
   shiftsOn,
 } from '@northmes/planning-domain';
 import { Temporal } from 'temporal-polyfill';
+import type { BoardRange } from './board-refresh.ts';
 import { analyzeGantt, placementWithSegments } from './gantt-analysis.ts';
 import {
   type GanttDataSource,
@@ -354,6 +355,8 @@ export function plantTimeline(
   refreshBoard?: () => void,
 ): GanttDataSource & {
   readonly loadBoard: NonNullable<GanttDataSource['loadBoard']>;
+  readonly watchBoardRange: NonNullable<GanttDataSource['watchBoardRange']>;
+  readonly boardRange: () => BoardRange | undefined;
   readonly loadedJobIds: ReadonlySet<string>;
   readonly reservations: Map<string, number>;
   readonly isPartial: () => boolean;
@@ -377,6 +380,82 @@ export function plantTimeline(
   let patching: Promise<void> | undefined;
   let search: string | undefined;
   let generation = 0;
+  type WatchRange = NonNullable<GanttDataSource['watchBoardRange']>;
+  let watched: Parameters<WatchRange> | undefined;
+  let active: BoardRange | undefined;
+  let reading = 0;
+  async function track<T>(read: () => Promise<T>) {
+    active = undefined;
+    reading++;
+    const revision = generation;
+    try {
+      return await read();
+    } finally {
+      if (revision === generation) reading--;
+    }
+  }
+  const watchBoardRange: WatchRange = (...screen) => {
+    watched = screen;
+    active = undefined;
+    return () => {
+      if (watched !== screen) return;
+      watched = undefined;
+      active = undefined;
+    };
+  };
+  function boardRange() {
+    // A search can finish after the filter closes without another screen render.
+    // Build the snapshot on the next poll and reuse it only until the next read.
+    if (
+      !watched ||
+      reading ||
+      !unplaced ||
+      !chunks.size ||
+      dirtyOrders.size ||
+      changedBoardOrders.size
+    )
+      return;
+    if (active) return active;
+    const [fromMs, toMs, screenJobs, screenOrders] = watched;
+    // Both the screen and this source retain chunks for later scrolling.
+    // A gap between them can cause an extra refresh, never a missed arrival.
+    const retained = [...chunks.values()];
+    // orderOf also knows evicted jobs so an incoming move can patch the right order.
+    // Only the records still held by a reader can become stale on an outside move.
+    const orders = new Set<string>();
+    const jobs = new Set<string>();
+    function retain(rows: readonly GanttJobOrder[]) {
+      for (const job of rows) {
+        jobs.add(job.id);
+        orders.add(job.orderId);
+      }
+    }
+    function retainOrder(order: GanttOrder) {
+      orders.add(order.id);
+      retain(order.jobOrders);
+    }
+    retain(screenJobs);
+    for (const chunk of retained) retain(chunk.jobs);
+    for (const order of screenOrders) retainOrder(order);
+    for (const order of boardOrders.values()) retainOrder(order);
+    for (const [id, detail] of details) {
+      orders.add(id);
+      retain(detail.jobOrders);
+    }
+    for (const cache of [matches, pages])
+      for (const page of cache.values()) for (const order of page.orders) retainOrder(order);
+    for (const [id, waiting] of unplaced) {
+      orders.add(id);
+      for (const job of waiting) jobs.add(job);
+    }
+    active = {
+      from: new Date(Math.min(fromMs, ...retained.map((chunk) => chunk.from))).toISOString(),
+      to: new Date(Math.max(toMs, ...retained.map((chunk) => chunk.to))).toISOString(),
+      hasJob: (id: string) => jobs.has(id),
+      hasOrder: (id: string) => orders.has(id),
+    };
+    return active;
+  }
   let jobsPerOrder = 4;
   const recentGanttPages: { jobs: number; operations: number }[] = [];
   let previousToolsPerJob = 1;
@@ -385,6 +464,9 @@ export function plantTimeline(
   let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {
     generation++;
+    watched = undefined;
+    active = undefined;
+    reading = 0;
     previousBoard = Promise.resolve();
     patching = undefined;
     // Unknown jobs may have entered a partially loaded range. A reconnect or a
@@ -980,35 +1062,38 @@ export function plantTimeline(
     return { jobOrders: chunk.jobs };
   };
   return {
-    loadBoardFrame,
-    loadBoard,
+    loadBoardFrame: () => track(loadBoardFrame),
+    loadBoard: (ids) => track(() => loadBoard(ids)),
+    watchBoardRange,
+    boardRange,
     invalidate,
     loadedJobIds,
     isPartial: () => orderCount === undefined || knownOrders.size < orderCount,
     reservations,
-    loadRows,
-    loadChunk,
-    async load({ filter, from, to }) {
-      let page = await loadRows(filter, { first: ganttPageSize });
-      const orders = [...page.orders];
-      while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
-        page = await loadRows(filter, { first: ganttPageSize, after: page.pageInfo.endCursor });
-        orders.push(...page.orders);
-      }
-      const placed = new Map(
-        (await loadChunk(from, to, filter)).jobOrders.map((job) => [job.id, job]),
-      );
-      const base = {
-        ...page.frame,
-        productionOrders: orders.map((order) => ({
-          ...order,
-          jobOrders: order.jobOrders.map((job) => ({ ...job, ...placed.get(job.id) })),
-        })),
-      };
-      return {
-        ...base,
-        analysis: analyzeGantt(base, { fromMs: Date.parse(from), toMs: Date.parse(to) }),
-      };
-    },
+    loadRows: (...args) => track(() => loadRows(...args)),
+    loadChunk: (...args) => track(() => loadChunk(...args)),
+    load: ({ filter, from, to }) =>
+      track(async () => {
+        let page = await loadRows(filter, { first: ganttPageSize });
+        const orders = [...page.orders];
+        while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
+          page = await loadRows(filter, { first: ganttPageSize, after: page.pageInfo.endCursor });
+          orders.push(...page.orders);
+        }
+        const placed = new Map(
+          (await loadChunk(from, to, filter)).jobOrders.map((job) => [job.id, job]),
+        );
+        const base = {
+          ...page.frame,
+          productionOrders: orders.map((order) => ({
+            ...order,
+            jobOrders: order.jobOrders.map((job) => ({ ...job, ...placed.get(job.id) })),
+          })),
+        };
+        return {
+          ...base,
+          analysis: analyzeGantt(base, { fromMs: Date.parse(from), toMs: Date.parse(to) }),
+        };
+      }),
   };
 }

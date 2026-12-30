@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { watchBoard } from '../../../src/modules/planning/board-refresh.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import {
   applyDraft,
@@ -236,7 +237,11 @@ function savedTimeline(
 ) {
   const job = { ...savedJob(), equipmentId: 'm' as string | null };
   const assignments: { routingOperationId: string; equipmentId: string; retoolTime: number }[] = [];
-  const gate: { beforeJobs?: () => Promise<void>; toolCount?: number } = {};
+  const gate: {
+    beforeJobs?: () => Promise<void>;
+    beforeSearch?: () => Promise<void>;
+    toolCount?: number;
+  } = {};
   const machineReads: unknown[] = [];
   const allDeviations: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
@@ -258,6 +263,7 @@ function savedTimeline(
       context?: unknown;
       variables?: {
         orderIds?: string[];
+        search?: string;
         from?: string;
         jobLimit?: number;
         assignmentLimit?: number;
@@ -269,6 +275,7 @@ function savedTimeline(
       };
     }) => {
       contexts.push(context);
+      if (variables?.search) await gate.beforeSearch?.();
       if (variables?.showArticle !== undefined)
         rowOperations.push(query.definitions[0]?.name?.value ?? '');
       if (variables?.first || variables?.orderIds) selections.push(variables);
@@ -507,6 +514,113 @@ it.each(['initial', 'realtime', 'already patched'])(
     expect(batches.every((ids) => ids.length === 1 && ids[0] === 'o')).toBe(true);
   },
 );
+
+it('#97 skips an outside change only after both caches evict its chunk', async () => {
+  const { timeline, job } = savedTimeline();
+  job.equipmentId = null;
+  await timeline.loadBoard([]);
+  Object.assign(job, { id: 'old', productionOrderId: 'old-order', equipmentId: 'm' });
+  const day = (offset: number) => Date.UTC(2030, 0, 1 + offset);
+  const load = (offset: number) =>
+    timeline.loadChunk(
+      new Date(day(offset)).toISOString(),
+      new Date(day(offset + 1)).toISOString(),
+      {},
+    );
+  const old = await load(0);
+  for (let i = 1; i < 32; i++) await load(i);
+  const stop = timeline.watchBoardRange(day(31), day(32), [], []);
+  expect(timeline.boardRange()?.hasJob('old')).toBe(true);
+  expect(timeline.boardRange()?.hasOrder('old-order')).toBe(true);
+  stop();
+  await load(32);
+  const release = timeline.watchBoardRange(day(0), day(33), old.jobOrders, []);
+  expect(timeline.boardRange()?.hasJob('old')).toBe(true);
+  expect(timeline.boardRange()?.hasOrder('old-order')).toBe(true);
+  release();
+  const detach = timeline.watchBoardRange(day(32), day(33), [], []);
+  vi.useFakeTimers();
+  const read = vi.fn(async () => ({
+    cursor: 'next',
+    changedJobOrderIds: ['old'],
+    outsideProductionOrderIds: ['old-order'],
+  }));
+  const refresh = vi.fn();
+  const unsubscribe = watchBoard(
+    read,
+    () => ({
+      loaded: timeline.loadedJobIds,
+      range: timeline.boardRange(),
+      partial: true,
+      refresh,
+    }),
+    'frame',
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(read).toHaveBeenLastCalledWith(
+      'next',
+      expect.objectContaining({ from: new Date(day(1)).toISOString() }),
+    );
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+    vi.useRealTimers();
+    detach();
+  }
+});
+
+it('#97 restores a cleared search after its last read and protects the late cached match', async () => {
+  const { timeline, job, gate } = savedTimeline();
+  job.equipmentId = null;
+  const from = '2030-01-02T00:00:00Z';
+  const to = '2030-01-03T00:00:00Z';
+  await timeline.loadChunk(from, to, {});
+  await timeline.loadBoard([]);
+  const watch = () => timeline.watchBoardRange(Date.parse(from), Date.parse(to), [], []);
+  const stop = watch();
+  const original = timeline.boardRange();
+  expect(original?.hasOrder('planned')).toBe(false);
+  stop();
+  const reply = Promise.withResolvers<void>();
+  gate.beforeSearch = () => reply.promise;
+  const search = () => timeline.loadRows({ search: '1' }, { first: 100 }, { summariesOnly: true });
+  const pending = search();
+  const detach = watch();
+  expect(timeline.boardRange()).toBeUndefined();
+  reply.resolve();
+  await pending;
+  const restored = timeline.boardRange();
+  expect(restored?.hasOrder('planned')).toBe(true);
+  expect(restored).not.toBe(original);
+  expect(timeline.boardRange()).toBe(restored);
+  await search();
+  expect(timeline.boardRange()?.hasOrder('planned')).toBe(true);
+  expect(timeline.boardRange()).not.toBe(restored);
+  detach();
+  expect(timeline.boardRange()).toBeUndefined();
+});
+
+it('#97 includes retained chunks and sibling orders only while the board is settled', async () => {
+  const { timeline, job } = savedTimeline(false, []);
+  job.equipmentId = null;
+  const from = '2030-01-02T00:00:00.000Z';
+  const middle = '2030-01-03T00:00:00.000Z';
+  const to = '2030-01-04T00:00:00.000Z';
+  await timeline.loadChunk(from, middle, {});
+  await timeline.loadChunk(middle, to, {});
+  await timeline.loadBoard(['o']);
+  expect(timeline.boardRange()).toBeUndefined();
+  const detach = timeline.watchBoardRange(Date.parse(middle), Date.parse(to), [], []);
+  expect(timeline.boardRange()).toMatchObject({ from, to });
+  expect(timeline.boardRange()?.hasOrder('o')).toBe(true);
+  expect(timeline.boardRange()?.hasOrder('unknown')).toBe(false);
+  const pending = timeline.loadBoard([]);
+  expect(timeline.boardRange()).toBeUndefined();
+  await pending;
+  detach();
+  expect(timeline.boardRange()).toBeUndefined();
+});
 
 it('#1116 loads only unplaced, visible and draft orders and reuses their metadata across chunks', async () => {
   const reads: string[][] = [];

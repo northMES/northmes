@@ -295,6 +295,10 @@ Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the boa
 
 Each call reads up to 100 published plan revisions, reservation changes and, for readers with `core.calendar:read`, calendar changes. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order, changing its deadline or changing calendar availability requests this full refresh. Keep the previous cursor until the refresh succeeds.
 
+For a fully loaded board, pass `from` (inclusive) and `to` (exclusive) together and select `outsideProductionOrderIds`. Both arguments are `String` values. Use ISO 8601 instants with `Z` or an explicit offset, up to millisecond precision, such as `2030-01-07T08:10:00+01:00`. Include every retained time chunk in that interval. The field lists the production orders only when every changed job is placed outside the interval. Otherwise it returns null. An unfamiliar job ID alone tells you nothing about whether the job moved into the range.
+
+You can advance the cursor without refreshing the board when the list is nonempty, the same range is still loaded and neither the jobs nor their orders are loaded. Keep checking My draft for reservation transfers. Refresh as usual during loads, with private edits, on reservation expiry or after reconnecting. The job table and order Gantt omit the range.
+
 On `planning.board.unknown_cursor`, call `planningBoardChanges` without `after` to capture a new cursor, then reload the whole board. Changes between the two cursors may be missing. For a network failure, retry with the previous cursor.
 
 Adding, editing or removing a tool assignment also requests a full refresh for readers with `core.routing:read`, `core.article:read` and `core.tool:read` at that plant. The board reloads the tool choices and pieces per cycle.
@@ -468,6 +472,10 @@ When building a host with `@northmes/sdk/rest`, pass `toRestRoutes(declarations,
 The runner receives this ID in `call.correlationId`. The same ID appears in the `x-northmes-correlation-id` response header and the `correlationId` field of a problem response, even if a guard refuses the request or the runner returns a different ID.
 
 If you omit the callback or it returns `undefined`, the SDK generates a UUIDv7. In this case, if the runner returns a problem with its own ID, the SDK keeps that ID in both the problem and the header.
+
+### Request IDs in command events
+
+For a write through GraphQL over HTTP or the public REST API, keep the `x-northmes-correlation-id` response header. The command bus records that ID in `core.event.context` as `correlation_id` on each event it publishes. A retry gets a new request ID. If it returns an existing record without publishing an event, the original event keeps its original ID.
 
 ## Limits
 

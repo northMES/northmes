@@ -157,9 +157,14 @@ it('#1200 uses a generic holder when the name is hidden', async () => {
   expect(await screen.findAllByText('Reserved by another planner')).toHaveLength(2);
 });
 
-it('#1200 identifies the planning writer for stale moves and splits', async () => {
-  drawer('', true, true, 'STALE', false, vi.fn(), { changedByName: 'Planner C' });
+it('#95 shows the planning writer but withholds Reapply while another planner holds the order', async () => {
+  drawer('', true, false, 'STALE', false, vi.fn(), {
+    status: 'STALE',
+    changedByName: 'Planner C',
+    heldByOther: true,
+  });
   expect(await screen.findAllByText('Planning fields changed by Planner C')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Reapply to latest job' })).toBeNull();
 });
 
 it('#1200 explains a hard lock and hides reapply until unlock', async () => {
