@@ -91,6 +91,7 @@ const planning: ShellModule = {
 function apiWith(companies: readonly ReturnType<typeof company>[]) {
   const requests: { operation: string; plant: string | null }[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+    if (String(_url).includes('/web/modules?')) return new Response(null, { status: 503 });
     const { operationName } = JSON.parse(String(init?.body)) as { operationName: string };
     requests.push({
       operation: operationName,

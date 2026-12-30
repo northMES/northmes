@@ -7,6 +7,7 @@ import {
   ContributionsProvider,
   createNorthmesClient,
   createShellRoutes,
+  type NorthmesClientAuth,
   ShellProvider,
   settingsHref,
 } from '@northmes/web-sdk';
@@ -37,6 +38,8 @@ import {
 } from '../ui/components/page-frame/index.ts';
 import { SkipLink } from '../ui/components/skip-link/index.ts';
 import { DataLanguageProvider } from '../ui/lib/data-language.ts';
+import { PlantFormatsPending } from '../ui/lib/plant-formats-pending.ts';
+import { ReconnectContext } from '../ui/lib/reconnect.ts';
 import { applyStoredTheme } from '../ui/lib/theme.ts';
 import { useIsMobile } from '../ui/lib/use-mobile.ts';
 import { SidebarInset, SidebarProvider } from '../ui/primitives/sidebar.tsx';
@@ -86,6 +89,7 @@ import { ShellSidebar } from './shell-sidebar.tsx';
 import { type SettingsButtonTarget, ShellTopBar } from './shell-top-bar.tsx';
 import { ShellUnknownPlant } from './shell-unknown-plant.tsx';
 import type { ShellUser } from './shell-user-menu.tsx';
+import { usePlantFormats } from './use-plant-formats.ts';
 import { CoreViewer } from './viewer.graphql.ts';
 
 export interface ShellRouterOptions {
@@ -97,7 +101,7 @@ export interface ShellRouterOptions {
   readonly apiUrl?: string;
   /** Replaces the browser history, for tests. */
   readonly history?: RouterHistory;
-  /** Replaces the global fetch of each plant's Apollo client, for tests. */
+  /** Replaces fetch for the plant bootstrap and Apollo clients in tests. */
   readonly fetch?: typeof globalThis.fetch;
   /**
    * Opens the return path once the user signed in. main.tsx loads it with a full page load, so the
@@ -193,6 +197,9 @@ export function createShellRouter(
     modules: modules.map(({ module }) => module),
     plantComponent: () => (
       <PlantLayout
+        auth={auth}
+        apiUrl={apiUrl ?? ''}
+        fetch={fetch ?? globalThis.fetch}
         modules={ordered}
         clientFor={clientFor}
         companiesClient={companiesClient}
@@ -375,6 +382,9 @@ function useSidebarOpen(inSettings: boolean, choice: SidebarChoice) {
 }
 
 interface PlantLayoutProps {
+  readonly auth: Required<NorthmesClientAuth>;
+  readonly apiUrl: string;
+  readonly fetch: typeof globalThis.fetch;
   readonly modules: readonly ShellModule[];
   readonly clientFor: (plant: string) => ApolloClient;
   /**
@@ -401,6 +411,9 @@ interface PlantLayoutProps {
  * D2 ST29) instead of the shell; while they load, or when they fail to, the shell shows the slug.
  */
 function PlantLayout({
+  auth,
+  apiUrl,
+  fetch,
   modules,
   clientFor,
   companiesClient,
@@ -409,6 +422,7 @@ function PlantLayout({
   sidebarChoice,
 }: PlantLayoutProps) {
   const { plant } = useParams({ strict: false });
+  const { formats, pending, reconnect } = usePlantFormats(plant, auth, apiUrl, fetch);
   const main = useFocusPageHeading();
   useEffect(applyStoredTheme, []);
   const {
@@ -436,13 +450,19 @@ function PlantLayout({
     () => (viewer === undefined ? undefined : new Set(viewer.coreViewer.companyPermissions)),
     [viewer],
   );
-  const shell = useMemo(
-    () => ({ plant, home: firstOpenPage(modules, plant, permissions) }),
-    [modules, plant, permissions],
-  );
   const loaded = data?.coreCompanies;
   const companies = loaded ?? [];
   const found = plantOf(companies, plant);
+  const current = found && found.plant.id !== formats?.id ? undefined : formats;
+  const shell = useMemo(
+    () => ({
+      plant,
+      home: firstOpenPage(modules, plant, permissions),
+      ...(current && { presentation: current.presentation }),
+      ...(current?.timeZone && { timeZone: current.timeZone }),
+    }),
+    [modules, plant, permissions, current],
+  );
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   // A page is a settings page by its path, whether or not the permissions have loaded, so its
   // layout does not change once they do.
@@ -633,7 +653,11 @@ function PlantLayout({
               >
                 <PageGroupsProvider value={pageGroups}>
                   <DataLanguageProvider value={found?.company.dataLanguage ?? undefined}>
-                    <ContributionsProvider value={contributions}>{page}</ContributionsProvider>
+                    <ReconnectContext.Provider value={reconnect}>
+                      <PlantFormatsPending.Provider value={pending}>
+                        <ContributionsProvider value={contributions}>{page}</ContributionsProvider>
+                      </PlantFormatsPending.Provider>
+                    </ReconnectContext.Provider>
                   </DataLanguageProvider>
                 </PageGroupsProvider>
               </main>

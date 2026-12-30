@@ -30,6 +30,7 @@ export interface SeenRequest {
 export function fakeApi(answers: Answers) {
   const seen: SeenRequest[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+    if (String(_url).includes('/web/modules?')) return new Response(null, { status: 503 });
     const { operationName, variables = {} } = JSON.parse(String(init?.body)) as {
       operationName: string;
       variables?: Record<string, unknown>;
@@ -274,6 +275,7 @@ export function renderShellAt(
   const router = createShellRouter(modules, {
     companyScoped: false,
     session: fakeSession(),
+    fetch: fakeApi({}).fetch,
     ...options,
     history: createMemoryHistory({ initialEntries: [path] }),
   });

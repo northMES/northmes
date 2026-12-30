@@ -6,10 +6,13 @@ import { defineWebModule, usePlantTime, useShell } from '@northmes/web-sdk';
 import { createRoute, useNavigate } from '@tanstack/react-router';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { useContext } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ShellModule, shellModules } from '../src/modules.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import type { NavIconName } from '../src/ui/lib/nav-icon-names.ts';
+import { PlantFormatsPending } from '../src/ui/lib/plant-formats-pending.ts';
+import { ReconnectContext } from '../src/ui/lib/reconnect.ts';
 import { Button } from '../src/ui/primitives/button.tsx';
 import {
   companies,
@@ -144,12 +147,17 @@ const pingQuery: TypedDocumentNode<{ ping: string }> = gql`
 function PingScreen() {
   const { data, error } = useQuery(pingQuery);
   const time = usePlantTime();
+  const pending = useContext(PlantFormatsPending);
+  const reconnect = useContext(ReconnectContext);
   if (error) return <p>{error.message}</p>;
   return (
     <>
       <p>{data ? `The API answered ${data.ping}` : 'Loading'}</p>
       <p>{time.formatDateTime('2026-10-25T23:05:00Z')}</p>
-      <input aria-label="Draft" />
+      <input aria-label="Draft" disabled={pending} />
+      <button type="button" onClick={reconnect}>
+        Retry formats
+      </button>
     </>
   );
 }
@@ -610,6 +618,43 @@ describe('the shell', () => {
 
     await screen.findByRole('heading', { name: 'Board of plant-a' });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')));
+  });
+
+  it('E06-S13 releases input after a failed first read and retries without losing edits', async () => {
+    const first = Promise.withResolvers<Response>();
+    const retry = Promise.withResolvers<Response>();
+    const graphql = fakeApi({ Ping: () => ({ ping: 'pong' }) });
+    let attempts = 0;
+    renderShellAt('/plant-a/quality', [quality], {
+      fetch: async (url, init) => {
+        if (init?.body) return graphql.fetch(url, init);
+        return ++attempts === 1 ? first.promise : retry.promise;
+      },
+    });
+    await screen.findByText('The API answered pong');
+    const draft = screen.getByLabelText<HTMLInputElement>('Draft');
+    expect(draft.disabled).toBe(true);
+    await act(async () => first.resolve(new Response(null, { status: 503 })));
+    await waitFor(() => expect(draft.disabled).toBe(false));
+    const user = userEvent.setup();
+    await user.type(draft, '12');
+    await user.click(screen.getByRole('button', { name: 'Retry formats' }));
+    await waitFor(() => expect(attempts).toBe(2));
+    expect(draft.disabled).toBe(false);
+    await act(async () =>
+      retry.resolve(
+        Response.json({
+          plant: {
+            id: 'a',
+            slug: 'plant-a',
+            timeZone: 'Europe/Stockholm',
+            presentation: { dateFormat: 'dmyDot', hourCycle: 'h23', numberFormat: 'commaPoint' },
+          },
+        }),
+      ),
+    );
+    await screen.findByText('26.10.2026 00:05');
+    expect(screen.getByDisplayValue('12')).toBe(draft);
   });
 
   it('E06-S13 keeps formats separate for identical plant slugs and refreshes in place', async () => {

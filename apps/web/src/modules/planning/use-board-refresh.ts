@@ -3,6 +3,7 @@
 import { useApolloClient } from '@apollo/client/react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { hasErrorCode } from '../../ui/lib/graphql-errors.ts';
+import { ReconnectContext } from '../../ui/lib/reconnect.ts';
 import { PlanningBoardChanges } from './board-changes.graphql.ts';
 import { type BoardRange, type boardRefresh, watchBoard } from './board-refresh.ts';
 
@@ -64,6 +65,7 @@ export function useBoardRefresh(
 ) {
   const client = useApolloClient();
   const changes = useContext(BoardChangeContext);
+  const reconnect = useContext(ReconnectContext);
   const [connected, setConnected] = useState(true);
   const current = useRef({ loaded, refresh, expires, isPartial, reconcileDraft });
   useEffect(() => {
@@ -86,8 +88,11 @@ export function useBoardRefresh(
         },
       }),
       initialCursor,
-      setConnected,
+      (online) => {
+        setConnected(online);
+        if (online) reconnect?.();
+      },
     );
-  }, [client, enabled, initialCursor, changes]);
+  }, [client, enabled, initialCursor, changes, reconnect]);
   return connected;
 }
