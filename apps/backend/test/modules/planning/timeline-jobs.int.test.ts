@@ -240,7 +240,7 @@ describe('E07-S09 timeline job details', () => {
         [plant],
       );
     });
-    return { client, context, plant, dayMachine };
+    return { client, context, plant, dayMachine, machine };
   }
 
   it('GT5 reads only the request plant clock and returns null without a default calendar', async () => {
@@ -265,27 +265,43 @@ describe('E07-S09 timeline job details', () => {
     expect(empty.data).toEqual({ planningWorkloadClock: null });
   });
 
-  it('GT5 offers machine selection when two machines exceed the calendar row limit', async () => {
-    const { client, context, plant, dayMachine } = await nightShift();
+  it.each(['Night', 'Default'])('GT5 skips the oversized %s calendar when unused', async (name) => {
+    const { client, context, plant, dayMachine, machine } = await nightShift();
     await db.command(context, (tx) =>
       tx.query(
         `with versions as (
           insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
           select $1,id,date '2030-01-07'+7*n,20,'anchored'
           from core.calendar cross join generate_series(1,100) n
-          where scope_id=$1 and name='Night' returning id
+          where scope_id=$1 and name=$2 returning id
         ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
           select $1,id,w,d,d,'22:00','05:00'
           from versions cross join generate_series(0,19) w cross join generate_series(1,5) d`,
-        [plant],
+        [plant, name],
       ),
     );
     expect((await client.send(workload, week)).errors?.[0]?.extensions?.errorCode).toBe(
       'planning.workload_limit',
     );
+    const equipmentId = name === 'Night' ? dayMachine : machine;
+    const availableS = name === 'Night' ? 18000 : 25200;
     expect(
-      await client.send(workload, { ids: [dayMachine], to: '2030-01-08T05:00:00Z' }),
-    ).toMatchObject({ data: { planningWorkload: [{ equipment: 'D', availableS: 18000 }] } });
+      await client.send(workload, { ids: [equipmentId], to: '2030-01-08T05:00:00Z' }),
+    ).toMatchObject({ data: { planningWorkload: [{ equipmentId, availableS }] } });
+  });
+
+  it('GT5 uses the plant default alongside an assigned night calendar', async () => {
+    const { client, dayMachine, machine } = await nightShift();
+    const result = await client.send(workload, {
+      ids: [machine, dayMachine],
+      to: '2030-01-08T05:00:00Z',
+    });
+    expect(result.data).toMatchObject({
+      planningWorkload: expect.arrayContaining([
+        expect.objectContaining({ equipmentId: dayMachine, availableS: 18000 }),
+        expect.objectContaining({ equipmentId: machine, availableS: 25200 }),
+      ]),
+    });
   });
 
   it('GT5 groups shifts by machine calendar and keeps the previous evening’s night shift', async () => {
