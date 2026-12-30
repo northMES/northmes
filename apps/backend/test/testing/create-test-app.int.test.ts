@@ -58,6 +58,7 @@ describe('createTestApp', () => {
       'corePlantClock',
       'corePlantRoleAssignments',
       'corePlantTimeZones',
+      'corePresentationSettings',
       'coreRole',
       'coreRoles',
       'coreRoutingEquipment',

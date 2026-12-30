@@ -10,6 +10,7 @@ export const jobOrderList = defineList({
     SEQUENCE: { column: 'sequence', type: 'integer' },
     NAME: { column: 'name', type: 'text' },
     START: { column: 'start_key', type: 'timestamptz' },
+    END: { column: 'end_key', type: 'timestamptz' },
     EQUIPMENT: { column: 'machine_key', type: 'text' },
     START_DAY: { column: 'day_key', type: 'text' },
     DEADLINE: { column: 'deadline_key', type: 'timestamptz' },

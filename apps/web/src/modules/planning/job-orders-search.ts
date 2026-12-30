@@ -86,6 +86,8 @@ export function jobOrdersSearch(raw: Record<string, unknown>): JobOrdersSearch {
 
 const plantSortIds = [
   'start',
+  'end',
+  'machine',
   'name',
   'sequence',
   'job',

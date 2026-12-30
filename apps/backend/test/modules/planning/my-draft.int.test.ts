@@ -1011,6 +1011,22 @@ describe('E07-S03 planner drafts', () => {
         ]),
       },
     });
+    const byEnd = `{planningJobOrders(withMyDraft:true,orderBy:[{field:END}]){
+      edges{node{id}}}}`;
+    expect(await client.send(byEnd)).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [{ node: { id: second.jobOrderId } }, { node: { id: first.jobOrderId } }],
+        },
+      },
+    });
+    expect(await other.send(byEnd)).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [{ node: { id: first.jobOrderId } }, { node: { id: second.jobOrderId } }],
+        },
+      },
+    });
     const counts = `{planningJobOrderFacets(field:"equipment",withMyDraft:true){value count}}`;
     expect(await client.send(counts)).toMatchObject({
       data: {

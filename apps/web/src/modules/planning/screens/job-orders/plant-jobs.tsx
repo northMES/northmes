@@ -45,6 +45,8 @@ const groupSort = {
 } as const;
 const sortFields = {
   start: 'START',
+  end: 'END',
+  machine: 'EQUIPMENT',
   job: 'NUMBER',
   sequence: 'SEQUENCE',
   name: 'NAME',
@@ -255,7 +257,9 @@ function JobList({
   const article = permissions.includes('core.article:read');
   const removedGroup =
     (!equipment && search.group === 'equipment') || (!calendar && search.group === 'startDay');
+  const unavailableSort = !equipment && (search.sort === 'machine' || search.sort === '-machine');
   const removedFilter =
+    unavailableSort ||
     removedGroup ||
     (!equipment && search.equipment != null) ||
     (!article && search.article != null);
@@ -264,11 +268,12 @@ function JobList({
       plantJobsSearch({
         ...search,
         ...(removedGroup && { group: undefined }),
+        ...(unavailableSort && { sort: undefined }),
+        ...(removedFilter && { page: undefined, after: undefined, before: undefined }),
         ...(!equipment && { equipment: undefined }),
         ...(!article && { article: undefined }),
-        ...(removedFilter && { page: undefined, after: undefined, before: undefined }),
       }),
-    [search, equipment, article, removedGroup, removedFilter],
+    [search, equipment, article, removedGroup, unavailableSort, removedFilter],
   );
   const { page = 1, after, before } = view;
   const selections = useMemo(() => selectionVariables(view), [view]);
@@ -337,7 +342,9 @@ function JobList({
       calendar,
       draft,
       sort: [
-        ...(view.group ? [groupSort[view.group]] : []),
+        ...(view.group && groupSort[view.group].field !== sortFields[id]
+          ? [groupSort[view.group]]
+          : []),
         {
           field: sortFields[id],
           direction: desc ? 'DESC' : 'ASC',
@@ -509,9 +516,14 @@ function JobList({
           </>
         ),
       },
-      { id: 'machine', header: 'Machine', cell: (job) => machineName(machines, job.equipmentId) },
+      {
+        id: 'machine',
+        header: 'Machine',
+        sortable: equipment,
+        cell: (job) => machineName(machines, job.equipmentId),
+      },
       { id: 'start', header: 'Start', sortable: true, cell: (job) => at(job.setupStartAt) },
-      { id: 'end', header: 'End', cell: (job) => at(job.endAt) },
+      { id: 'end', header: 'End', sortable: true, cell: (job) => at(job.endAt) },
       {
         id: 'deadline',
         header: 'Deadline',
@@ -607,7 +619,19 @@ function JobList({
         },
       });
     return cols;
-  }, [zone, machines, plant, canPlan, draft, permissions, connected, loading, show, expanded]);
+  }, [
+    zone,
+    machines,
+    equipment,
+    plant,
+    canPlan,
+    draft,
+    permissions,
+    connected,
+    loading,
+    show,
+    expanded,
+  ]);
   const reset = () =>
     void navigate({
       to: '.',

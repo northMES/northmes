@@ -261,7 +261,7 @@ When retrying a register create, use the same ID and scope. Returning an existin
 
 Most fields work at one plant. Send `companySlug/plantSlug` in the `x-northmes-plant` header, for example `acme/stockholm`. Use both slugs from the same `coreCompanies` result. A user who cannot open the requested plant receives `FORBIDDEN` and `core.plant_forbidden`, and no field runs. Article assignments still take local plant slugs within the selected company.
 
-A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, `corePlantTimeZones`, `coreCreatePlant`, and the queries and mutations on data language, articles, article groups, equipment groups, roles, tools and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the addresses a user may open, query `coreCompanies { slug name plants { slug name } }` without the header.
+A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, `corePlantTimeZones`, `coreCreatePlant`, and the queries and mutations on data language, presentation settings, articles, article groups, equipment groups, roles, tools and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the addresses a user may open, query `coreCompanies { slug name plants { slug name } }` without the header.
 
 For compatibility, a bare plant slug works only when the caller can open exactly one matching plant. A qualified address must match both parts. REST credentials remain limited to their company.
 
@@ -338,6 +338,22 @@ For a fully loaded board, pass `from` (inclusive) and `to` (exclusive) together 
 You can advance the cursor without refreshing the board when the list is nonempty, the same range is still loaded and neither the jobs nor their orders are loaded. Keep checking My draft for reservation transfers. Refresh as usual during loads, with private edits, on reservation expiry or after reconnecting. The job table and order Gantt omit the range.
 
 On `planning.board.unknown_cursor`, call `planningBoardChanges` without `after` to capture a new cursor, then reload the whole board. Changes between the two cursors may be missing. For a network failure, retry with the previous cursor.
+
+## Presentation settings
+
+`GET /api/v1/web/modules?plant=<slug>` needs a web session with access to that plant. If you send `x-northmes-plant`, it must match the slug. The response contains `plant` with `id`, `slug`, `name`, `timeZone` and `presentation`. The time zone is `null` until the plant clock is set. The three formats in `presentation` affect display and input only. API timestamps and quantities keep their wire formats.
+
+To edit formats, read `corePresentationSettings { companyVersion plantVersion rules { key value source companyValue } }` with `core.settings:manage`. Each field uses the first available value from the plant, company or default. `source` names that level. For company settings without a plant header, pass `companyId` to the query and mutation input.
+
+Call `coreSavePresentationSettings` with `company: false` and `version: plantVersion` for the plant, or `company: true` and `version: companyVersion` for the company. You need the permission at the scope you change. Include a `reason` and a JSON string in `changes`, for example `{"dateFormat":"dmyDot","hourCycle":null}`. A null clears that field at this scope. Omitted fields keep their overrides. Reload on `core.version_conflict`.
+
+| Key | Default | Other values |
+| --- | --- | --- |
+| `dateFormat` | `iso` | `dmyDot`, `dmySlash`, `mdySlash` |
+| `hourCycle` | `h23` | `h12` |
+| `numberFormat` | `spaceComma` | `commaPoint`, `pointComma` |
+
+The command rejects `timeZone`. Only the plant clock sets the zone.
 
 ## Planning rules
 

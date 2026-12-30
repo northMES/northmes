@@ -87,6 +87,14 @@ If a split shows **STALE**, load its order on the board or Gantt and open **My d
 
 If the job changes again, reload the draft and review the new quantities. If the split would leave nothing on the original job, discard it and choose a smaller quantity. You can only reapply while the job is planned and the operation is unlocked.
 
+## Sort plant job orders
+
+Select **Machine** to sort by machine code or **End** to sort by the job's finish time. Select the same heading again to reverse the order. Both sorts include your private moves and keep **Not placed** last.
+
+**Order end** shows the latest saved finish time among jobs that have not been cancelled. If any of those jobs lacks a saved finish time, the column shows a dash.
+
+Sorting by **Machine** requires permission to read machines. Without it, a shared link sorted by machine opens on the first page sorted by **Start**.
+
 ## Group plant job orders
 
 Open **Release orders → Plant job orders**. In the table header, open **Group by** and choose:
@@ -95,7 +103,9 @@ Open **Release orders → Plant job orders**. In the table header, open **Group 
 - **Start day** to list setup starts by calendar date in the plant's time zone, even before a default calendar exists. For example, a Monday setup at 00:15 appears under Monday even when the production day starts at 06:00. This requires permission to read calendars.
 - **No grouping** to return to a single list.
 
-Both groupings put **Not placed** last and include your private moves. Sort a column to change the order within each group. Each header counts all matching jobs in that group across pages. Select the header to close or reopen the group. A closed group stays closed as you page. The table remembers closed groups separately for each grouping while the page is open.
+Both groupings put **Not placed** last and include your private moves. Sort a column to change the order within each group. When you group and sort by **Machine**, the sort direction controls the order of the machine groups.
+
+Each header counts all matching jobs in that group across pages. Select the header to close or reopen the group. A closed group stays closed as you page. The table remembers closed groups separately for each grouping while the page is open.
 
 ## Keep an operation in place
 

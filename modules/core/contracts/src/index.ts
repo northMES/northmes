@@ -78,6 +78,11 @@ export { articleOperations } from './operations/article.ts';
 export { articleGroupOperations } from './operations/article-group.ts';
 export { createPlant, plantSlug, reservedPlantSlugs } from './plant.ts';
 export {
+  presentationSettings,
+  resolvePresentationSettings,
+  savePresentationSettings,
+} from './presentation.ts';
+export {
   accessReason,
   assignRole,
   createRole,
