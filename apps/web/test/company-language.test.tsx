@@ -39,7 +39,7 @@ describe('#89 General company settings', () => {
       CoreSaveDataLanguage: forbidden,
     });
     const fetch: typeof globalThis.fetch = async (url, init) => {
-      if (JSON.parse(String(init?.body)).operationName === 'CoreSaveDataLanguage') {
+      if (init?.body && JSON.parse(String(init.body)).operationName === 'CoreSaveDataLanguage') {
         started.resolve();
         await pending.promise;
       }

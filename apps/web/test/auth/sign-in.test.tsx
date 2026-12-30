@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellModule } from '../../src/modules.ts';
 import { createShellRouter } from '../../src/shell/index.ts';
 import { expectLogo } from '../product-logo.ts';
+import { companies, modulesFor } from '../settings-fixtures.tsx';
 import {
   alexEmail,
   fakeSession,
@@ -55,7 +56,7 @@ const quality: ShellModule = {
 };
 
 const pong = () =>
-  new Response(JSON.stringify({ data: { ping: 'pong' } }), {
+  new Response(JSON.stringify({ data: { ...companies(), ping: 'pong' } }), {
     headers: { 'content-type': 'application/graphql-response+json' },
   });
 
@@ -85,16 +86,20 @@ function callsOf(
   );
 }
 
+const plantModules = () => modulesFor(companies().coreCompanies[0]?.plants[0]);
+
 /** Renders the web's router at path with the session, and returns the router. */
 function renderAt(
   path: string,
   session: ReturnType<typeof fakeSession>,
   fetch = vi.fn<typeof globalThis.fetch>(async () => pong()),
+  modules = plantModules,
 ) {
   const router = createShellRouter([quality], {
     companyScoped: false,
     session,
-    fetch,
+    fetch: (url, init) =>
+      String(url).includes('/web/modules?') ? Promise.resolve(modules()) : fetch(url, init),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   render(<RouterProvider router={router} />);
@@ -109,6 +114,85 @@ async function signIn(user: ReturnType<typeof userEvent.setup>, email: string, p
 }
 
 describe('sign-in', () => {
+  it('returns to sign-in when boot cannot renew the JWT', async () => {
+    const session = fakeSession();
+    session.token.mockResolvedValue(undefined);
+    const modules = vi.fn(() => new Response(null, { status: 503 }));
+    renderAt('/plant-a/quality', session, undefined, modules);
+    await screen.findByRole('heading', { name: 'Sign in to NorthMES' });
+    expect(session.forget).toHaveBeenCalledOnce();
+    expect(modules).not.toHaveBeenCalled();
+  });
+
+  it('ends the session when JWT renewal returns no token on reconnect', async () => {
+    const session = fakeSession();
+    const modules = vi.fn(plantModules);
+    renderAt('/plant-a/quality', session, undefined, modules);
+    await screen.findByRole('heading', { name: 'The API answered pong' });
+    session.token.mockResolvedValue(undefined);
+    window.dispatchEvent(new Event('online'));
+    await screen.findByRole('heading', { name: 'Sign in to NorthMES' });
+    expect(session.forget).toHaveBeenCalledOnce();
+    expect(modules).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the session through a network failure during renewal and retries on reconnect', async () => {
+    const session = fakeSession();
+    const modules = vi.fn(plantModules);
+    renderAt('/plant-a/quality', session, undefined, modules);
+    await screen.findByRole('heading', { name: 'The API answered pong' });
+    session.token.mockRejectedValueOnce(new Error('Connection interrupted'));
+    window.dispatchEvent(new Event('online'));
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    expect(session.forget).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(modules).toHaveBeenCalledTimes(2));
+    expect(session.forget).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session on a plant refusal and handles a coded password refusal on retry', async () => {
+    const session = fakeSession();
+    let errorCode = 'core.plant_forbidden';
+    renderAt('/plant-a/quality', session, undefined, () =>
+      Response.json({ errorCode }, { status: 403 }),
+    );
+    await screen.findByRole('button', { name: 'Retry plant formats' });
+    expect(session.signOut).not.toHaveBeenCalled();
+    errorCode = 'core.password_change_required';
+    window.dispatchEvent(new Event('online'));
+    await screen.findByRole('heading', { name: 'Sign in to NorthMES' });
+    expect(session.signOut).toHaveBeenCalledOnce();
+  });
+
+  it.each(['boot', 'reconnect'])(
+    'handles a required password change on modules %s',
+    async (when) => {
+      const session = fakeSession();
+      let required = when === 'boot';
+      renderAt('/plant-a/quality', session, undefined, () =>
+        required
+          ? Response.json(
+              {
+                statusCode: 403,
+                message:
+                  'You signed in with a temporary password. Choose a new password to continue.',
+              },
+              { status: 403 },
+            )
+          : plantModules(),
+      );
+      if (when === 'reconnect') {
+        await screen.findByRole('heading', { name: 'The API answered pong' });
+        expect(session.signOut).not.toHaveBeenCalled();
+        required = true;
+        window.dispatchEvent(new Event('online'));
+      }
+      await screen.findByRole('heading', { name: 'Sign in to NorthMES' });
+      expect(session.signOut).toHaveBeenCalledOnce();
+      expect(session.forget).not.toHaveBeenCalled();
+    },
+  );
+
   it('E05-S05 a viewer without a session who opens a plant page gets the sign-in page, and signing in returns them to that page', async () => {
     const user = userEvent.setup();
     const session = fakeSession({ signedIn: false });
@@ -480,11 +564,15 @@ describe('sign-in', () => {
     // After a reset the API refuses every request of the session. The page's requests go out
     // together, so their refusals arrive while the sign-out of the first one is under way.
     const fetch = vi.fn<typeof globalThis.fetch>(async () => passwordChangeRequired());
-    const { router } = renderAt('/plant-a/quality?tab=open', session, fetch);
+    const modules = vi.fn(() =>
+      Response.json({ errorCode: 'core.password_change_required' }, { status: 403 }),
+    );
+    const { router } = renderAt('/plant-a/quality?tab=open', session, fetch, modules);
 
     await screen.findByRole('heading', { level: 1, name: 'Sign in to NorthMES' });
 
-    expect(fetch.mock.calls.length).toBeGreaterThan(1);
+    expect(fetch).toHaveBeenCalled();
+    expect(modules).toHaveBeenCalled();
     expect(session.signOut).toHaveBeenCalledOnce();
     expect(router.state.location.search).toEqual({ redirect: '/plant-a/quality?tab=open' });
   });

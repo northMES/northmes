@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient } from '@apollo/client/react';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { hasErrorCode } from '../../ui/lib/graphql-errors.ts';
+import { PlantFormatsPending } from '../../ui/lib/plant-formats-pending.ts';
+import { connectionProbe, ReconnectContext } from '../../ui/lib/reconnect.ts';
 import { PlanningBoardChanges } from './board-changes.graphql.ts';
 import { type BoardRange, type boardRefresh, watchBoard } from './board-refresh.ts';
 
@@ -36,7 +38,10 @@ async function readPage(
       client.query({
         query: PlanningBoardChanges,
         variables: { after: after ?? null, ...(range && { from: range.from, to: range.to }) },
-        context: { queryDeduplication: false, fetchOptions: { signal: controller.signal } },
+        context: {
+          queryDeduplication: false,
+          fetchOptions: { ...connectionProbe, signal: controller.signal },
+        },
         fetchPolicy: 'no-cache',
       }),
       new Promise<never>((_, reject) =>
@@ -64,12 +69,28 @@ export function useBoardRefresh(
 ) {
   const client = useApolloClient();
   const changes = useContext(BoardChangeContext);
+  const reconnect = useContext(ReconnectContext);
   const [connected, setConnected] = useState(true);
-  const current = useRef({ loaded, refresh, expires, isPartial, reconcileDraft });
-  useEffect(() => {
-    current.current = { loaded, refresh, expires, isPartial, reconcileDraft };
-  }, [loaded, refresh, expires, isPartial, reconcileDraft]);
+  const paused = useContext(PlantFormatsPending);
+  const current = useRef({ loaded, refresh, expires, isPartial, reconcileDraft, paused });
+  useLayoutEffect(() => {
+    current.current = { loaded, refresh, expires, isPartial, reconcileDraft, paused };
+  }, [loaded, refresh, expires, isPartial, reconcileDraft, paused]);
   const enabled = loaded !== undefined;
+  // Keep polling while paused so recovery can trigger verification. Coalesce
+  // missed changes into one full read on this board only. A replacement plant
+  // mounts a new board and never inherits the old cursor or draft.
+  const deferred = useRef<{ cursor?: string; reconcile: boolean }>({ reconcile: false });
+  useEffect(() => {
+    if (paused || !enabled) return;
+    const { cursor, reconcile } = deferred.current;
+    deferred.current = { reconcile: false };
+    if (cursor !== undefined) {
+      changes?.publish(null, cursor);
+      current.current.refresh();
+    }
+    if (reconcile) current.current.reconcileDraft?.();
+  }, [paused, enabled, changes]);
   useEffect(() => {
     if (!enabled) return;
     return watchBoard(
@@ -80,14 +101,25 @@ export function useBoardRefresh(
         advance: changes?.advance,
         range: changes?.range?.(),
         partial: current.current.isPartial?.() ?? false,
+        reconcileDraft() {
+          if (current.current.paused) deferred.current.reconcile = true;
+          else current.current.reconcileDraft?.();
+        },
         refresh(ids, cursor) {
+          if (current.current.paused) {
+            deferred.current.cursor = cursor;
+            return;
+          }
           changes?.publish(ids, cursor);
           current.current.refresh();
         },
       }),
       initialCursor,
-      setConnected,
+      (online) => {
+        setConnected(online);
+        if (online) reconnect?.();
+      },
     );
-  }, [client, enabled, initialCursor, changes]);
+  }, [client, enabled, initialCursor, changes, reconnect]);
   return connected;
 }

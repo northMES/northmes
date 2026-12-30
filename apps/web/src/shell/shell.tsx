@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import type { ApolloClient } from '@apollo/client';
+import { type ApolloClient, ApolloLink } from '@apollo/client';
 import { ApolloProvider, useQuery } from '@apollo/client/react';
 import { reservedPlantSlugs } from '@northmes/core-contracts';
 import {
   ContributionsProvider,
   createNorthmesClient,
   createShellRoutes,
+  type NorthmesClientAuth,
   ShellProvider,
   settingsHref,
 } from '@northmes/web-sdk';
@@ -23,7 +24,16 @@ import {
   useRouterState,
   useSearch,
 } from '@tanstack/react-router';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Subject, takeUntil, throwError } from 'rxjs';
 import type { AuthSession } from '../auth/auth-session.ts';
 import { returnPathOf, signInPath, signInSearch } from '../auth/sign-in-link.ts';
 import { SignInScreen } from '../auth/sign-in-screen/index.ts';
@@ -36,9 +46,13 @@ import {
   type PageFrameTopBarValue,
 } from '../ui/components/page-frame/index.ts';
 import { SkipLink } from '../ui/components/skip-link/index.ts';
+import { announce } from '../ui/lib/announce.ts';
 import { DataLanguageProvider } from '../ui/lib/data-language.ts';
+import { PlantFormatsPending } from '../ui/lib/plant-formats-pending.ts';
+import { ReconnectContext } from '../ui/lib/reconnect.ts';
 import { applyStoredTheme } from '../ui/lib/theme.ts';
 import { useIsMobile } from '../ui/lib/use-mobile.ts';
+import { Button } from '../ui/primitives/button.tsx';
 import { SidebarInset, SidebarProvider } from '../ui/primitives/sidebar.tsx';
 import { CoreCompanies, type ShellCompany } from './companies.graphql.ts';
 import { plantsPath } from './plants-link.ts';
@@ -70,7 +84,7 @@ import {
   sidebarLinks,
   useFocusPageHeading,
 } from './shell-pages.ts';
-import { ShellRouteError } from './shell-route-error.tsx';
+import { PageMounted, ShellRouteError } from './shell-route-error.tsx';
 import {
   SettingsLandingProvider,
   type SettingsLandingState,
@@ -86,6 +100,7 @@ import { ShellSidebar } from './shell-sidebar.tsx';
 import { type SettingsButtonTarget, ShellTopBar } from './shell-top-bar.tsx';
 import { ShellUnknownPlant } from './shell-unknown-plant.tsx';
 import type { ShellUser } from './shell-user-menu.tsx';
+import { usePlantFormats } from './use-plant-formats.ts';
 import { CoreViewer } from './viewer.graphql.ts';
 
 export interface ShellRouterOptions {
@@ -97,7 +112,7 @@ export interface ShellRouterOptions {
   readonly apiUrl?: string;
   /** Replaces the browser history, for tests. */
   readonly history?: RouterHistory;
-  /** Replaces the global fetch of each plant's Apollo client, for tests. */
+  /** Replaces fetch for the plant bootstrap and Apollo clients in tests. */
   readonly fetch?: typeof globalThis.fetch;
   /**
    * Opens the return path once the user signed in. main.tsx loads it with a full page load, so the
@@ -124,16 +139,12 @@ export function createShellRouter(
   modules: readonly ShellModule[],
   { session, apiUrl, history, fetch, onSignedIn, companyScoped = true }: ShellRouterOptions,
 ) {
-  // One client per plant for the router's life (ADR 0018). Switching plants and disposing the
-  // client of the plant left behind come with the plant switcher.
-  const clients = new Map<string, ApolloClient>();
-  const clearCaches = () => Promise.all([...clients.values()].map((client) => client.clearStore()));
   const toSignIn = async (
     search: { redirect?: string; signedOut?: true },
     state: SignInState = {},
   ) => {
     await router.navigate({ to: signInPath, search, state: state as HistoryState });
-    await clearCaches();
+    await companiesClient.clearStore();
   };
   // Whether a refusal for a password change is ending the session. The user stays signed in until
   // the API has answered the sign-out, so a guard on the user alone would let the requests refused
@@ -168,12 +179,6 @@ export function createShellRouter(
   // reads them, and its cache serves every plant switch. The company's settings pages read and
   // write through it too, with the company in their variables (ADR 0066).
   const companiesClient = createNorthmesClient({ apiUrl, fetch, auth });
-  clients.set('', companiesClient);
-  const clientFor = (plant: string): ApolloClient => {
-    const client = clients.get(plant) ?? createNorthmesClient({ plant, apiUrl, fetch, auth });
-    clients.set(plant, client);
-    return client;
-  };
   const signOut = async () => {
     await session.signOut();
     await toSignIn({ signedOut: true });
@@ -193,8 +198,10 @@ export function createShellRouter(
     modules: modules.map(({ module }) => module),
     plantComponent: () => (
       <PlantLayout
+        auth={auth}
+        apiUrl={apiUrl ?? ''}
+        fetch={fetch ?? globalThis.fetch}
         modules={ordered}
-        clientFor={clientFor}
         companiesClient={companiesClient}
         session={session}
         onSignOut={signOut}
@@ -374,9 +381,140 @@ function useSidebarOpen(inSettings: boolean, choice: SidebarChoice) {
   return { open, onOpenChange };
 }
 
+function PlantFormatNotice({
+  failed,
+  verified,
+  locked,
+  retry,
+}: {
+  failed: boolean;
+  verified: boolean;
+  locked: boolean;
+  retry: () => void;
+}) {
+  const message = locked
+    ? 'Editing is paused until the plant at this address is verified.'
+    : failed
+      ? verified
+        ? 'Could not refresh plant formats. Your last verified formats are still in use.'
+        : 'Could not verify the date, time and number formats for this plant.'
+      : 'Loading plant formats…';
+  useEffect(() => {
+    if (failed) return announce(message);
+    const timer = setTimeout(() => announce(message), 500);
+    return () => clearTimeout(timer);
+  }, [failed, message]);
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <p>{message}</p>
+      {failed && (
+        <Button type="button" onClick={retry}>
+          Retry plant formats
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// A portal can render a page action outside the inert subtree. Capture its
+// events in the React tree too, including a form's implicit submit.
+function blockEdit(event: SyntheticEvent) {
+  const target = event.target;
+  if (
+    event.type !== 'submit' &&
+    target instanceof Element &&
+    target.closest('[role="dialog"], [role="alertdialog"]')
+  ) {
+    if ('key' in event && (event.key === 'Escape' || event.key === 'Tab')) return;
+    if (target.closest('[data-dialog-dismiss]')) return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function usePlantClient(
+  plant: string,
+  id: string | undefined,
+  locked: boolean,
+  companiesClient: ApolloClient,
+  auth: Required<NorthmesClientAuth>,
+  apiUrl: string,
+  fetch: typeof globalThis.fetch,
+) {
+  // Bind the first client to the verified ID, then replace its entire cache
+  // if the address changes owner.
+  function open() {
+    let status: 'active' | 'paused' | 'retired' = 'active';
+    let writes = new Subject<never>();
+    const client = createNorthmesClient({
+      plant,
+      auth,
+      apiUrl: apiUrl || undefined,
+      fetch,
+    });
+    const guard = new ApolloLink((operation, forward) => {
+      const probe =
+        operation.operationType === 'query' &&
+        operation.getContext().fetchOptions?.northmesConnectionProbe === true;
+      if (status === 'retired' || (status === 'paused' && !probe))
+        return throwError(() => new Error('Plant identity is no longer verified.'));
+      const response = forward(operation);
+      // Unsubscribe before Apollo processes a late result, even if the
+      // transport ignores cancellation. A resumed client gets a new notifier.
+      return operation.operationType === 'mutation' ? response.pipe(takeUntil(writes)) : response;
+    });
+    client.setLink(guard.concat(client.link));
+    return {
+      plant,
+      id,
+      client,
+      guard,
+      setStatus: (next: typeof status) => {
+        if (next === status) return;
+        status = next;
+        if (next === 'active') writes = new Subject<never>();
+        else writes.error(new DOMException('Plant identity changed.', 'AbortError'));
+      },
+    };
+  }
+  const [scope, setScope] = useState(open);
+  if (scope.plant !== plant || (scope.id !== undefined && scope.id !== id)) {
+    setScope(open());
+  } else if (scope.id !== id) {
+    setScope({ ...scope, id });
+  }
+  const { setStatus, client, guard } = scope;
+  // Company settings under this plant use the shared, plant-free client.
+  // Guard its writes for this visit, leaving directory retries independent.
+  useLayoutEffect(() => {
+    const link = companiesClient.link;
+    companiesClient.setLink(
+      ApolloLink.split(
+        (operation) => operation.operationType === 'mutation',
+        guard.concat(link),
+        link,
+      ),
+    );
+    return () => companiesClient.setLink(link);
+  }, [companiesClient, guard]);
+  useLayoutEffect(() => {
+    setStatus(locked ? 'paused' : 'active');
+    return () => setStatus('retired');
+  }, [setStatus, locked]);
+  useEffect(
+    () => () => {
+      void client.clearStore();
+    },
+    [client],
+  );
+  return client;
+}
+
 interface PlantLayoutProps {
+  readonly auth: Required<NorthmesClientAuth>;
+  readonly apiUrl: string;
+  readonly fetch: typeof globalThis.fetch;
   readonly modules: readonly ShellModule[];
-  readonly clientFor: (plant: string) => ApolloClient;
   /**
    * The client without a plant, which reads the user's companies and plants, and which the
    * company's settings pages read and write through (ADR 0066).
@@ -401,8 +539,10 @@ interface PlantLayoutProps {
  * D2 ST29) instead of the shell; while they load, or when they fail to, the shell shows the slug.
  */
 function PlantLayout({
+  auth,
+  apiUrl,
+  fetch,
   modules,
-  clientFor,
   companiesClient,
   session,
   onSignOut,
@@ -413,9 +553,14 @@ function PlantLayout({
   useEffect(applyStoredTheme, []);
   const {
     data,
+    previousData,
     error: companiesError,
     refetch: refetchCompanies,
-  } = useQuery(CoreCompanies, { client: companiesClient });
+  } = useQuery(CoreCompanies, {
+    client: companiesClient,
+    // A retry must reach the server even when the previous directory request stalled.
+    context: { queryDeduplication: false },
+  });
   // The permissions at the plant and its company, read only when an entry needs one.
   const gated = modules.some(
     (module) =>
@@ -423,26 +568,99 @@ function PlantLayout({
       (module.settingsLinks ?? []).length > 0 ||
       (module.contributions ?? []).length > 0,
   );
+  // A failed refetch may still have a verified editor open. Only a fresh directory
+  // can approve a new response, but the prior directory keeps that editor mounted.
+  const loaded = data?.coreCompanies ?? previousData?.coreCompanies;
+  const companies = loaded ?? [];
+  const found = plantOf(companies, plant);
+  // A stalled original query can remain in flight after a retry has returned.
+  // Wait for the latest retry itself before checking a replacement plant ID.
+  const [refreshing, setRefreshing] = useState<Promise<unknown>>();
+  const refreshDirectory = useCallback(() => {
+    const request = Promise.allSettled([refetchCompanies()]);
+    setRefreshing(request);
+    void request.then(() => setRefreshing((active) => (active === request ? undefined : active)));
+  }, [refetchCompanies]);
+  const {
+    formats: current,
+    failed: formatsFailed,
+    refused,
+    mismatch,
+    missingFromDirectory,
+    reconnect: refreshFormats,
+  } = usePlantFormats(
+    plant,
+    found?.plant.id,
+    !refreshing && !companiesError && !!data,
+    auth,
+    apiUrl,
+    fetch,
+  );
+  const locked = mismatch || (!!current && !found);
+  const client = usePlantClient(plant, current?.id, locked, companiesClient, auth, apiUrl, fetch);
   const {
     data: viewer,
     error: viewerError,
     refetch: refetchViewer,
-  } = useQuery(CoreViewer, { client: clientFor(plant), skip: !gated });
+  } = useQuery(CoreViewer, { client, skip: !gated || !current });
   const permissions = useMemo(
-    () => (viewer === undefined ? undefined : new Set(viewer.coreViewer.plantPermissions)),
-    [viewer],
+    () =>
+      locked || viewer === undefined ? undefined : new Set(viewer.coreViewer.plantPermissions),
+    [viewer, locked],
   );
-  const companyPermissions = useMemo(
+  const readPermissions = useMemo(
     () => (viewer === undefined ? undefined : new Set(viewer.coreViewer.companyPermissions)),
     [viewer],
   );
+  const companyPermissions = locked ? undefined : readPermissions;
+  // A new plant can be missing from the cached directory. Recheck once per visit,
+  // and never use the modules response alone to grant access to the page.
+  const [checkedMiss, setCheckedMiss] = useState<string>();
+  if (checkedMiss !== undefined && (checkedMiss !== plant || found)) setCheckedMiss(undefined);
+  useEffect(() => {
+    if (current || !missingFromDirectory || loaded === undefined || checkedMiss === plant) return;
+    setCheckedMiss(plant);
+    if (!refreshing && !companiesError) refreshDirectory();
+  }, [
+    plant,
+    missingFromDirectory,
+    loaded,
+    checkedMiss,
+    current,
+    refreshing,
+    companiesError,
+    refreshDirectory,
+  ]);
+  // The board subscribes to this callback. Keep its identity stable across retries
+  // so a directory response does not restart polling.
+  const retryDirectory = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    retryDirectory.current =
+      loaded === undefined || mismatch || companiesError || refreshing
+        ? refreshDirectory
+        : undefined;
+  }, [loaded, mismatch, companiesError, refreshing, refreshDirectory]);
+  const reconnect = useCallback(() => {
+    retryDirectory.current?.();
+    refreshFormats();
+  }, [refreshFormats]);
+  useEffect(() => {
+    window.addEventListener('online', reconnect);
+    return () => window.removeEventListener('online', reconnect);
+  }, [reconnect]);
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (current) mounted.current = true;
+  }, [current]);
   const shell = useMemo(
-    () => ({ plant, home: firstOpenPage(modules, plant, permissions) }),
-    [modules, plant, permissions],
+    () => ({
+      plant,
+      home: firstOpenPage(modules, plant, permissions),
+      ...(current && { presentation: current.presentation }),
+      ...(current?.timeZone && { timeZone: current.timeZone }),
+    }),
+    [modules, plant, permissions, current],
   );
-  const loaded = data?.coreCompanies;
-  const companies = loaded ?? [];
-  const found = plantOf(companies, plant);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   // A page is a settings page by its path, whether or not the permissions have loaded, so its
   // layout does not change once they do.
@@ -494,14 +712,26 @@ function PlantLayout({
       href: settingsTarget,
       loading: failed === undefined && ((gated && viewer === undefined) || loaded === undefined),
       failed,
-      retry: () => Promise.allSettled([refetchViewer(), refetchCompanies()]),
+      retry: () =>
+        Promise.allSettled(current ? [refetchViewer(), refetchCompanies()] : [refetchCompanies()]),
     }),
-    [settingsTarget, failed, gated, viewer, loaded, refetchViewer, refetchCompanies],
+    [settingsTarget, failed, gated, viewer, loaded, current, refetchViewer, refetchCompanies],
   );
   // The shell state of a page of the company's settings: the plant's, with its company.
+  // Keep the paused editor on its original company client until verification.
+  const [verifiedCompany, setVerifiedCompany] = useState<{ plantId: string; id: string }>();
+  if (
+    current &&
+    !locked &&
+    companyId &&
+    (verifiedCompany?.plantId !== current.id || verifiedCompany.id !== companyId)
+  )
+    setVerifiedCompany({ plantId: current.id, id: companyId });
+  const editorCompanyId =
+    locked && current && verifiedCompany?.plantId === current.id ? verifiedCompany.id : companyId;
   const companyShell = useMemo(
-    () => (companyId === undefined ? undefined : { ...shell, companyId }),
-    [shell, companyId],
+    () => (editorCompanyId === undefined ? undefined : { ...shell, companyId: editorCompanyId }),
+    [shell, editorCompanyId],
   );
   const sidebar = useSidebarOpen(inSettings, sidebarChoice);
   const [breadcrumb, setBreadcrumb] = useState<HTMLElement | null>(null);
@@ -534,7 +764,10 @@ function PlantLayout({
     }),
     [modules, plant, companies, pathname, inSettings, plantName, breadcrumb, actions],
   );
-  if (loaded !== undefined && found === undefined) {
+  // A cached miss is provisional until modules refuses the plant or the fresh
+  // directory also omits it. A timeout is a retryable failure.
+  const missing = loaded !== undefined && found === undefined;
+  if (!current && missing && !refreshing && !companiesError && (refused || checkedMiss === plant)) {
     return (
       <ShellUnknownPlant
         modules={modules}
@@ -552,16 +785,54 @@ function PlantLayout({
     companyEntry === undefined
       ? undefined
       : gated
-        ? companyPageReadsAt(companyEntry, companyPermissions)
+        ? companyPageReadsAt(companyEntry, readPermissions)
         : 'company';
   // At the company it reads through the client without a plant, with the company in the shell
   // state, once the user's companies say which company the plant is in (ADR 0066). Until then, or
   // until the permissions say where it reads, it shows its loading state under its entry's name, or
   // the failed read with Try again.
-  const waiting = readsAt === undefined ? viewerFailed : companiesFailed;
+  const waiting = companiesFailed ?? (readsAt === undefined ? viewerFailed : undefined);
+  const notice = (!current || locked || formatsFailed || companiesError) && (
+    <PlantFormatNotice
+      failed={formatsFailed || !!companiesError}
+      verified={!!current}
+      locked={!!current && locked}
+      retry={() => {
+        // The retry button leaves the page as the new request starts.
+        main.current?.focus();
+        reconnect();
+      }}
+    />
+  );
+  // Gate the outlet itself: plugins need not know about the host's pending context.
+  // Keep the outlet in the same position if a refresh fails during an edit.
+  const outlet = (
+    <>
+      {notice}
+      {current && (
+        <PageMounted.Provider key={current.id} value={mounted}>
+          <div
+            className="contents"
+            inert={locked}
+            onSubmitCapture={locked ? blockEdit : undefined}
+            onClickCapture={locked ? blockEdit : undefined}
+            onKeyDownCapture={locked ? blockEdit : undefined}
+          >
+            <Outlet />
+          </div>
+        </PageMounted.Provider>
+      )}
+    </>
+  );
   const settingsPage =
-    !companyPage || readsAt === 'plant' ? (
-      <Outlet />
+    (missing || formatsFailed) && !current ? (
+      outlet
+    ) : !current && isSettingsLanding(plant, pathname) ? (
+      <ShellSettingsLanding />
+    ) : !companyPage || readsAt === 'plant' ? (
+      outlet
+    ) : locked && (readsAt === undefined || companyShell === undefined) ? (
+      notice
     ) : readsAt === undefined || companyShell === undefined ? (
       <PageFrame
         title={entryAt(modules, { plant }, pathname)?.label ?? 'Settings'}
@@ -572,7 +843,7 @@ function PlantLayout({
                 status: 'error',
                 title: 'Could not load settings',
                 error: waiting,
-                onRetry: () => (readsAt === undefined ? refetchViewer() : refetchCompanies()),
+                onRetry: () => (companiesFailed ? refetchCompanies() : refetchViewer()),
               }
         }
       >
@@ -580,9 +851,7 @@ function PlantLayout({
       </PageFrame>
     ) : (
       <ApolloProvider client={companiesClient}>
-        <ShellProvider value={companyShell}>
-          <Outlet />
-        </ShellProvider>
+        <ShellProvider value={companyShell}>{outlet}</ShellProvider>
       </ApolloProvider>
     );
   const page = inSettings ? (
@@ -599,10 +868,10 @@ function PlantLayout({
       <SettingsLandingProvider value={landing}>{settingsPage}</SettingsLandingProvider>
     </ShellSettingsLayout>
   ) : (
-    <Outlet />
+    outlet
   );
   return (
-    <ApolloProvider client={clientFor(plant)}>
+    <ApolloProvider client={client}>
       <ShellProvider value={shell}>
         <SkipLink targetId={inSettings ? settingsContentId : mainId} />
         <SidebarProvider open={sidebar.open} onOpenChange={sidebar.onOpenChange}>
@@ -633,7 +902,11 @@ function PlantLayout({
               >
                 <PageGroupsProvider value={pageGroups}>
                   <DataLanguageProvider value={found?.company.dataLanguage ?? undefined}>
-                    <ContributionsProvider value={contributions}>{page}</ContributionsProvider>
+                    <ReconnectContext.Provider value={reconnect}>
+                      <PlantFormatsPending.Provider value={!current || locked}>
+                        <ContributionsProvider value={contributions}>{page}</ContributionsProvider>
+                      </PlantFormatsPending.Provider>
+                    </ReconnectContext.Provider>
                   </DataLanguageProvider>
                 </PageGroupsProvider>
               </main>

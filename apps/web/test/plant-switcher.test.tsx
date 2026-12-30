@@ -10,6 +10,7 @@ import { createShellRouter } from '../src/shell/index.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import { fakeSession } from './auth/fake-session.ts';
 import { expectLogo } from './product-logo.ts';
+import { modulesFor } from './settings-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -91,6 +92,14 @@ const planning: ShellModule = {
 function apiWith(companies: readonly ReturnType<typeof company>[]) {
   const requests: { operation: string; plant: string | null }[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+    if (String(_url).includes('/web/modules?')) {
+      const address = new URL(String(_url), location.origin).searchParams.get('plant');
+      return modulesFor(
+        companies.flatMap((c) =>
+          c.plants.filter((p) => address === ('slug' in c ? `${c.slug}/${p.slug}` : p.slug)),
+        )[0],
+      );
+    }
     const { operationName } = JSON.parse(String(init?.body)) as { operationName: string };
     requests.push({
       operation: operationName,

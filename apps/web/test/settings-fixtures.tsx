@@ -23,6 +23,17 @@ export interface SeenRequest {
   readonly plant: string | null;
 }
 
+export function modulesFor(plant: { id: string; slug: string } | undefined) {
+  if (!plant) return new Response(null, { status: 403 });
+  return Response.json({
+    plant: {
+      ...plant,
+      timeZone: 'UTC',
+      presentation: { dateFormat: 'iso', hourCycle: 'h23', numberFormat: 'spaceComma' },
+    },
+  });
+}
+
 /**
  * A fetch that answers each operation that `answers` names with its data, and leaves every other
  * operation open, so a screen stays in its loading state. It records what it saw.
@@ -30,6 +41,17 @@ export interface SeenRequest {
 export function fakeApi(answers: Answers) {
   const seen: SeenRequest[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+    if (String(_url).includes('/web/modules?')) {
+      const slug = new URL(String(_url), location.origin).searchParams
+        .get('plant')
+        ?.split('/')
+        .at(-1);
+      return modulesFor(
+        companies()
+          .coreCompanies.flatMap((c) => c.plants)
+          .find((p) => p.slug === slug),
+      );
+    }
     const { operationName, variables = {} } = JSON.parse(String(init?.body)) as {
       operationName: string;
       variables?: Record<string, unknown>;
@@ -196,7 +218,12 @@ export const equipment: ShellModule = {
  * A module with one plant settings entry and one company settings entry, so that two of them
  * show how the settings navigation groups the entries of the modules other than core.
  */
-export function settingsModule(id: string, label: string, order: number): ShellModule {
+export function settingsModule(
+  id: string,
+  label: string,
+  order: number,
+  rules = page(`${label} rules`),
+): ShellModule {
   return {
     label,
     order,
@@ -229,7 +256,7 @@ export function settingsModule(id: string, label: string, order: number): ShellM
           createRoute({
             getParentRoute: () => moduleRoute,
             path: 'rules',
-            component: page(`${label} rules`),
+            component: rules,
           }),
         ]);
       },
@@ -274,6 +301,14 @@ export function renderShellAt(
   const router = createShellRouter(modules, {
     companyScoped: false,
     session: fakeSession(),
+    fetch: fakeApi({
+      CoreCompanies: () => ({
+        coreCompanies: companies().coreCompanies.map((company) => ({
+          ...company,
+          plants: company.plants.slice(0, 1),
+        })),
+      }),
+    }).fetch,
     ...options,
     history: createMemoryHistory({ initialEntries: [path] }),
   });

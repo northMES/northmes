@@ -40,6 +40,9 @@ export function ShellUnknownPlant({
   const withPlants = companies.filter(({ plants }) => plants.length > 0);
   useEffect(() => {
     document.title = `${pageNotFound} · NorthMES`;
+    return () => {
+      document.title = 'NorthMES';
+    };
   }, []);
   return (
     <ShellPlantFreePage user={user} onSignOut={onSignOut} main={main} help={help}>

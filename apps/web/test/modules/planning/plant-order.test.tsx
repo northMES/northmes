@@ -32,6 +32,7 @@ function open(
   });
   return renderShellAt(path, shellModules, {
     fetch: async (url, init) => {
+      if (!init?.body) return api.fetch(url, init);
       const { operationName, variables } = JSON.parse(String(init?.body));
       if (operationName === 'PlanningOrderLinks') {
         const second = variables.after === 'cursor-links';
