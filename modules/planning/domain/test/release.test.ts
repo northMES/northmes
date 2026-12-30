@@ -11,6 +11,43 @@ const order = (number: string) => {
 };
 
 describe('releaseOf (plan 07, Rules between operations)', () => {
+  it('GT4 finds a split release across a break in row tie order without pricing each piece', () => {
+    const base = order('1004');
+    const first = base.jobOrders.find((row) => row.operationId === '1004.10');
+    if (!first) throw new Error('Missing 1004.10');
+    let reads = 0;
+    const rates = {
+      ...first.rates,
+      cycleSeconds: 30,
+      planningFactor: 1,
+      piecesPerCycle: 4,
+      get cyclesPerPiece() {
+        reads += 1;
+        return 1;
+      },
+    };
+    const row = { ...first, rates, quantity: 2048 };
+    const split = {
+      ...base,
+      operations: base.operations.map((op) =>
+        op.id === '1004.10' ? { ...op, sendAheadQuantity: 2048 } : op,
+      ),
+      jobOrders: [
+        { ...row, id: 'second', displayNumber: '1004.10b' },
+        row,
+        ...base.jobOrders.filter((job) => job !== first),
+      ],
+    };
+    // Both rows finish cycle 256 at 07:53 UTC, after the 07:30 to 07:45 break.
+    expect(releaseOf(split, '1004.20', context)).toEqual({
+      fromRow: '1004.10b',
+      fromJobOrderId: 'second',
+      pointMs: Date.UTC(2026, 10, 5, 7, 53),
+      atMs: Date.UTC(2026, 10, 5, 8, 23),
+    });
+    expect(reads).toBeLessThan(1024);
+  });
+
   it('GT1 the release of 1001.20 is the end of 1001.10 plus its 1 h lead time', () => {
     expect(releaseOf(order('1001'), '1001.20', context)).toEqual({
       fromRow: '1001.10',
@@ -18,6 +55,26 @@ describe('releaseOf (plan 07, Rules between operations)', () => {
       pointMs: Date.UTC(2026, 10, 4, 7),
       atMs: Date.UTC(2026, 10, 4, 8),
     });
+  });
+
+  it('GT4 counts a short split once and requires the other run to fit the horizon', () => {
+    const base = order('1004');
+    const row = base.jobOrders.find((job) => job.operationId === '1004.10');
+    if (!row?.equipment) throw new Error('Missing 1004.10 machine');
+    const split = {
+      ...base,
+      jobOrders: [
+        ...base.jobOrders,
+        { ...row, id: 'short', displayNumber: '1004.10b', quantity: 60 },
+      ],
+    };
+    // At 07:30 the longer run has made 240 pieces and the shorter one has made 60.
+    expect(releaseOf(split, '1004.20', context)?.pointMs).toBe(Date.UTC(2026, 10, 5, 7, 30));
+    const availability = {
+      ...context.availability,
+      [row.equipment]: [{ fromMs: Date.UTC(2026, 10, 5, 5), toMs: Date.UTC(2026, 10, 5, 7, 30) }],
+    };
+    expect(releaseOf(split, '1004.20', { ...context, availability })).toBeUndefined();
   });
 
   it('GT4 the release of 300 pieces of 1004.10 is Thu 09:15, the setup end plus 9 000 s of run across the break, plus the lead time Thu 09:45', () => {

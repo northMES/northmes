@@ -3,7 +3,14 @@
 // The rules between consecutive operations P and N of one order (plan 07, Rules between
 // operations): the release of N from P's rows at their positions, with the send-ahead quantity and
 // the lead time, and the last-piece bound on each N row's end.
-import { addWork, nextWorkingInstant, subtractWork, type Windows } from './calendar/windows.ts';
+import {
+  addWork,
+  nextWorkingInstant,
+  type Placement,
+  subtractWork,
+  type Windows,
+  workBetween,
+} from './calendar/windows.ts';
 import { oneCycleSeconds, runSecondsFor } from './duration.ts';
 import {
   availabilityOn,
@@ -68,13 +75,25 @@ export function leadBackward(
   return untilMs - leadS * 1000;
 }
 
-/**
- * The instant a predecessor row completes its k-th piece: its run laid from its setup end for the
- * run seconds of k pieces. Null when the row is not placed or the horizon runs out.
- */
-function pieceCompleteAt(row: PlanJobOrder, k: number, windows: Windows): number | null {
-  if (row.placement === undefined) return null;
-  return addWork(windows, row.placement.runStartMs, runSecondsFor(k, row.rates))?.endMs ?? null;
+interface Run {
+  readonly row: PlanJobOrder;
+  readonly pieces: number;
+  readonly laid: Placement;
+}
+
+/** Invert the same rounded run duration used for placement, including whole-cycle batches. */
+function completedBy({ row, pieces, laid }: Run, atMs: number): number {
+  if (atMs < laid.startMs) return 0;
+  if (atMs >= laid.endMs) return pieces;
+  const seconds = workBetween(laid.segments, laid.startMs, atMs);
+  let low = 0;
+  let high = pieces;
+  while (low < high) {
+    const mid = low + Math.ceil((high - low) / 2);
+    if (runSecondsFor(mid, row.rates) <= seconds) low = mid;
+    else high = mid - 1;
+  }
+  return low;
 }
 
 /**
@@ -96,21 +115,42 @@ function releasePoint(
     }
     return latest;
   }
-  // The completion instants of the pieces of every row, merged: the quantity's piece is the
-  // send-ahead quantity's smallest. A row with fewer pieces than the quantity contributes all it has.
-  const completions: { row: PlanJobOrder; atMs: number }[] = [];
+  if (!Number.isSafeInteger(sendAheadQuantity)) return undefined;
+  // Lay each contributing run once. As before, every such run must fit in the horizon.
+  const runs: Run[] = [];
+  let low = Infinity;
+  let high = -Infinity;
+  let total = 0;
   for (const row of rows) {
+    const pieces = Math.min(Math.floor(row.quantity), sendAheadQuantity);
+    if (pieces <= 0 || !row.placement) continue;
     const windows = availabilityOn(context, row.equipment);
-    const pieces = Math.min(row.quantity, sendAheadQuantity);
-    for (let k = 1; k <= pieces; k += 1) {
-      const atMs = pieceCompleteAt(row, k, windows);
-      if (atMs === null) return undefined;
-      completions.push({ row, atMs });
-    }
+    const laid = addWork(windows, row.placement.runStartMs, runSecondsFor(pieces, row.rates));
+    if (!laid) return undefined;
+    runs.push({ row, pieces, laid });
+    low = Math.min(low, laid.startMs);
+    high = Math.max(high, laid.endMs);
+    total += pieces;
   }
-  completions.sort((a, b) => a.atMs - b.atMs);
-  const at = completions[sendAheadQuantity - 1];
-  return at === undefined ? undefined : { row: at.row, pointMs: at.atMs };
+  if (total < sendAheadQuantity) return undefined;
+  const only = runs[0];
+  if (runs.length === 1 && only) return { row: only.row, pointMs: only.laid.endMs };
+
+  // Find the first millisecond with enough pieces across all rows.
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    const completed = runs.reduce((sum, run) => sum + completedBy(run, mid), 0);
+    if (completed >= sendAheadQuantity) high = mid;
+    else low = mid + 1;
+  }
+  // Resolve simultaneous completions in rowsOfOperation order, as in a stable merge.
+  const before = runs.map((run) => completedBy(run, low - 1));
+  let remaining = sendAheadQuantity - before.reduce((sum, count) => sum + count, 0);
+  for (const [index, run] of runs.entries()) {
+    remaining -= completedBy(run, low) - (before[index] ?? 0);
+    if (remaining <= 0) return { row: run.row, pointMs: low };
+  }
+  return undefined;
 }
 
 /**

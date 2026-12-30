@@ -47,6 +47,13 @@ export interface AnalysisRange {
 }
 
 const day = 86_400_000;
+const planningMargin = 53 * 7 * day;
+
+// At 0.15 px/hour three 4K viewports span nearly nine years. Bound both the
+// calendar and daily buckets even when a draft extends the requested range.
+function boundedRange(range: AnalysisRange): AnalysisRange {
+  return { fromMs: range.fromMs, toMs: Math.min(range.toMs, range.fromMs + 12 * 366 * day) };
+}
 
 /** Reuse a week's calendar during a drag. A typed year must not expand thousands of years
  * of shifts, so extend the plan by at most a year from now, plus the usual cascade margin. */
@@ -55,14 +62,14 @@ export function moveRangeOf(base: GanttSnapshotBase, startMs: number): AnalysisR
   const weeks = Math.ceil((startMs - base.nowMs) / week);
   return {
     fromMs: base.nowMs,
-    toMs: Math.max(base.fenceMs, base.nowMs + Math.min(weeks, 53) * week),
+    toMs: Math.max(base.fenceMs, base.nowMs + Math.min(weeks * week, planningMargin)),
   };
 }
 
 /**
- * The horizon the analysis expands availability over: the visible range, every placement and
- * every deadline of the snapshot, with a day before and four weeks after, so a latest placement
- * laid backward from a deadline and a cascade laid forward both stay inside it.
+ * Extend the visible range to nearby placements, deadlines and the fence. A distant
+ * date must not force expansion through all the intervening years. Keep the usual
+ * day before and four weeks after for backward placement and forward cascades.
  */
 function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange {
   let fromMs = Math.min(range.fromMs, base.nowMs);
@@ -75,7 +82,10 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
       toMs = Math.max(toMs, row.placement.endMs);
     }
   }
-  return { fromMs: fromMs - day, toMs: toMs + 28 * day };
+  return {
+    fromMs: Math.max(fromMs, range.fromMs - planningMargin) - day,
+    toMs: Math.min(toMs, range.toMs + planningMargin) + 28 * day,
+  };
 }
 
 /**
@@ -84,7 +94,10 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
  * and the machines. Machines inherit the plant calendar unless they have an override.
  */
 export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): PlanContext {
-  const horizon = horizonOf(base, range);
+  return contextForHorizon(base, horizonOf(base, boundedRange(range)));
+}
+
+function contextForHorizon(base: GanttSnapshotBase, horizon: AnalysisRange): PlanContext {
   const windowsOf = windowsForRange(base.calendar, base.plant.timeZone, horizon);
   const availability: Record<string, Windows> = {};
   const equipment: Record<string, PlanEquipment> = {};
@@ -330,11 +343,13 @@ function splitPredecessors(order: GanttOrder, splits: ReadonlyMap<string, string
  */
 export function analyzeGantt(
   base: GanttSnapshotBase,
-  range: AnalysisRange,
+  requested: AnalysisRange,
   moved?: ReadonlySet<string>,
   splitQuantities?: ReadonlyMap<string, string>,
 ): GanttAnalysis {
-  const context = planContextOf(base, range);
+  const range = boundedRange(requested);
+  const horizon = horizonOf(base, range);
+  const context = contextForHorizon(base, horizon);
   // Only conflict review uses the shorter reservations. Bars, summaries and workload
   // keep the saved split sources until Save creates the unplaced siblings.
   const invalidSetups = new Set<string>();
@@ -344,6 +359,23 @@ export function analyzeGantt(
       )
     : base.productionOrders;
   const review = splitQuantities ? { ...context, orders: reviewOrders } : context;
+  const outside = ({ placement }: GanttJobOrder) =>
+    placement !== undefined &&
+    (placement.setupStartMs < horizon.fromMs || placement.endMs > horizon.toMs);
+  // Backward scheduling from a deadline beyond the calendar would silently use
+  // its last shift. Omit that float throughout the chain, keeping elapsed slack.
+  const floatOrders = base.productionOrders.map((order) => {
+    const { deadlineMs, ...undated } = order;
+    if (
+      deadlineMs === undefined ||
+      deadlineMs < horizon.fromMs ||
+      deadlineMs > horizon.toMs ||
+      order.jobOrders.some(outside)
+    )
+      return undated;
+    return order;
+  });
+  const floatContext = { ...context, orders: floatOrders };
   const text: TextContext = {
     timeZone: base.plant.timeZone,
     machineName: (code) =>
@@ -353,9 +385,22 @@ export function analyzeGantt(
   const orders: Record<string, OrderAnalysis> = {};
   const jobOrders: Record<string, JobOrderAnalysis> = {};
   for (const [index, order] of base.productionOrders.entries()) {
-    const releaseFor = releasesForOrder(order, context);
-    const float = floatOf(order, context, releaseFor);
-    const chain = criticalChain(order, context);
+    // A run before the horizon would otherwise start at the first loaded shift.
+    // Keep the original placements for elapsed time and overlap checks.
+    const releaseOrder = order.jobOrders.some(outside)
+      ? {
+          ...order,
+          jobOrders: order.jobOrders.map((row) => {
+            if (!outside(row)) return row;
+            const { placement: _, ...unplaced } = row;
+            return unplaced;
+          }),
+        }
+      : order;
+    const releaseFor = releasesForOrder(releaseOrder, context);
+    const floatOrder = floatOrders[index] ?? order;
+    const float = floatOf(floatOrder, floatContext, releaseFor);
+    const chain = criticalChain(floatOrder, floatContext);
     // A span covers all saved placements, including unloaded chunks. A draft can move its
     // endpoint, and an unplaced job can extend it, so neither has a known end from that span.
     const saved =
@@ -369,8 +414,8 @@ export function analyzeGantt(
     const plannedStartMs = saved?.fromMs ?? float.plannedStartMs;
     const plannedEndMs = saved?.toMs ?? float.plannedEndMs;
     const slackElapsedS =
-      saved && order.deadlineMs !== undefined
-        ? (order.deadlineMs - saved.toMs) / 1000
+      plannedEndMs !== undefined && order.deadlineMs !== undefined
+        ? (order.deadlineMs - plannedEndMs) / 1000
         : float.slackElapsedS;
     orders[order.id] = {
       ...(slackElapsedS === undefined
@@ -390,8 +435,9 @@ export function analyzeGantt(
     for (const row of reviewOrder.jobOrders) {
       const rowFloat = float.rows[row.id];
       const release = reviewRelease(row);
-      const constraints = constraintsOf(reviewOrder, row, review, plannedEndMs, reviewRelease).map(
-        (line): ConstraintLine => {
+      const constraints = constraintsOf(reviewOrder, row, review, plannedEndMs, reviewRelease)
+        .filter((line) => line.kind !== 'calendar' || !outside(row))
+        .map((line): ConstraintLine => {
           if (line.kind === 'calendar' && invalidSetups.has(row.id))
             return {
               kind: 'calendar',
@@ -401,8 +447,7 @@ export function analyzeGantt(
               text: `The calendar no longer supports the saved setup for ${row.displayNumber}. Reschedule before splitting.`,
             };
           return constraintText(line, text);
-        },
-      );
+        });
       const source = blocked?.get(row.operationId);
       if (
         source &&

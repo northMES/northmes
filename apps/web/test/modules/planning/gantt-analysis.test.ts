@@ -69,6 +69,63 @@ it('includes the Stockholm spring production day only when its clamped start is 
   expect(afterStart.workload).toEqual([]);
 });
 
+it('GT1 bounds calendar expansion for distant deadlines and keeps elapsed slack without partial float', () => {
+  const snapshot = g1Snapshot();
+  const deadlineMs = Date.UTC(2029, 0, 1);
+  const productionOrders = snapshot.productionOrders.map((order) =>
+    order.number === '1001' ? { ...order, deadlineMs } : order,
+  );
+  const base = { ...snapshot, productionOrders };
+  const range = { fromMs: snapshot.nowMs, toMs: snapshot.nowMs + 86_400_000 };
+  const windows = planContextOf(base, range).availability.CNC1;
+  expect(windows?.at(-1)?.toMs).toBeLessThan(Date.UTC(2028, 0, 1));
+  const analysis = analyzeGantt(base, range);
+  const end = Date.UTC(2026, 10, 5, 9, 45);
+  expect(analysis.orders['po-1001']?.slackElapsedS).toBe((deadlineMs - end) / 1000);
+  expect(analysis.jobOrders['jo-1001-10']?.float).toBeUndefined();
+});
+
+it('GT4 omits send-ahead and calendar claims that need an old predecessor outside the horizon', () => {
+  const snapshot = g1Snapshot();
+  const productionOrders = snapshot.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((row) =>
+      row.id === 'jo-1004-10'
+        ? {
+            ...row,
+            placement: {
+              setupStartMs: Date.UTC(2024, 10, 7, 5),
+              runStartMs: Date.UTC(2024, 10, 7, 5, 30),
+              endMs: Date.UTC(2024, 10, 8, 7, 15),
+              segments: [],
+            },
+          }
+        : row,
+    ),
+  }));
+  const { jobOrders } = analyzeGantt(
+    { ...snapshot, productionOrders },
+    { fromMs: Date.UTC(2026, 10, 2), toMs: Date.UTC(2026, 10, 9) },
+  );
+  const successor = jobOrders['jo-1004-20'];
+  const kinds = successor?.constraints.map((line) => line.kind);
+  expect(kinds).toContain('deadline');
+  expect(kinds).toContain('calendar');
+  expect(successor?.release).toBeUndefined();
+  expect(kinds).not.toContain('release');
+  expect(kinds).not.toContain('lastPiece');
+  const predecessor = jobOrders['jo-1004-10']?.constraints.map((line) => line.kind);
+  expect(predecessor).toContain('oneJobAtATime');
+  expect(predecessor).not.toContain('calendar');
+});
+
+it('ADR0089 keeps the viewed week without expanding back to old placements', () => {
+  const range = { fromMs: Date.UTC(2029, 0, 1), toMs: Date.UTC(2029, 0, 8) };
+  const windows = planContextOf(g1Snapshot(), range).availability.CNC1;
+  expect(windows?.[0]?.fromMs).toBeGreaterThan(Date.UTC(2027, 0, 1));
+  expect(windows?.some(({ fromMs }) => fromMs >= range.fromMs && fromMs < range.toMs)).toBe(true);
+});
+
 it('GT2 leaves the root unknown when an undated order blocks 1003 on CNC1', () => {
   const snapshot = g1Snapshot();
   const productionOrders = snapshot.productionOrders.map((order) => {

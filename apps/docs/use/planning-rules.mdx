@@ -57,6 +57,8 @@ If Save reports a machine overlap or an operation sequence conflict, check both 
 
 A saved job keeps its recorded duration. Moving it again uses the machine's current overrides, even if you only change the start time. Check the end time and any moves to later operations before saving.
 
+The Gantt limits how much calendar data it expands. If a placement or deadline falls outside that range, the chart can still show elapsed time to the deadline, but working-time float or a predecessor's release time may be unavailable. A missing value does not mean zero. When the calendar has no working time in the search range, the timeline shows elapsed time.
+
 On the board, click a job or focus it and press **Space** to see how its order's operations follow each other. If two machines share an operation, both jobs link to the next operation. A dashed segment shows the lead time from the job that determines when the next operation can start. Press **Enter** on a job to read the **Before** and **After** entries in **Details**, even when a machine group is collapsed or the lead time label has no room.
 
 In **Plant job orders**, rows marked **My draft** show your proposed **Machine**, **Start** and **End**. Filter by the proposed machine or sort by **Start** to find the job in its new position. Only you can see your draft placement. Other planners see their own draft placement for that job if they have one, or the saved placement otherwise. If the row says **STALE** or **LOCK_LOST**, review the move in **My draft** on the board.
