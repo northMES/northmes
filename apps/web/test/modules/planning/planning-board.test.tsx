@@ -481,7 +481,9 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
       name: /^1001\.10 Bracket L, 999999999999\.999999 pcs,/,
     });
     block.focus();
-    expect(within(await screen.findByRole('tooltip')).getByText('999999999999.999999 pcs')).toBeTruthy();
+    expect(
+      within(await screen.findByRole('tooltip')).getByText('999999999999.999999 pcs'),
+    ).toBeTruthy();
     await userEvent.keyboard('{Enter}');
     expect((await findDetails()).textContent).toContain('999999999999.999999 pcs');
   });

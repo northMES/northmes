@@ -15,6 +15,7 @@ import type {
 import { orderNumbersText } from '../../gantt-draft.ts';
 import { isNotPlaced } from '../../gantt-loaded.ts';
 import { reservationText } from '../../reservation-text.ts';
+import { jobQuantityText } from '../../stock-facts.ts';
 
 /**
  * The rows of the order Gantt tree (plan 18, Rows and the tree): a run above its orders, and under
@@ -388,8 +389,8 @@ export function statusLabel(status: string): string {
 }
 
 /** "600 pcs": the quantity in the stock unit; G1 counts pieces. */
-export function quantityText(quantity: number): string {
-  return `${quantity} pcs`;
+export function quantityText(quantity: number | GanttJobOrder): string {
+  return typeof quantity === 'number' ? `${quantity} pcs` : jobQuantityText(quantity);
 }
 
 /** The run's accessible description: quantity, orders and the deadline date. */
@@ -417,7 +418,7 @@ export function jobOrderSubtext(
   machineName: (code: string | undefined) => string,
 ): string {
   const where = isNotPlaced(jobOrder) ? 'Not placed' : machineName(jobOrder.equipment);
-  return `${where}, ${quantityText(jobOrder.quantity)}, ${statusLabel(jobOrder.status)}`;
+  return `${where}, ${quantityText(jobOrder)}, ${statusLabel(jobOrder.status)}`;
 }
 
 /**
