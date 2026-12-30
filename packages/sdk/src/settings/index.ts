@@ -15,18 +15,32 @@ export async function readSettings<
   { companyId, plantId }: { companyId: string; plantId?: string | undefined },
   load: (scopeIds: string[]) => Promise<readonly SettingsRow[]>,
 ) {
-  // Only the effective settings have all the fields needed for object refinements.
-  const fields = z.strictObject(schema.shape).partial();
-  const parsedDefaults = fields.parse(defaults) as Defaults;
+  type Values = z.output<Schema>;
+  const keys = Object.keys(schema.shape);
+  const raw = z.strictObject(Object.fromEntries(keys.map((key) => [key, z.unknown().optional()])));
+  const parsedDefaults = raw.parse(defaults) as Defaults;
   const rows = await load(plantId === undefined ? [companyId] : [companyId, plantId]);
   // A rollback can encounter fields added by a newer release.
-  const overrides = fields.strip();
-  function at(id: string): Partial<z.output<Schema>> {
+  const overrides = raw.strip();
+  function at(id: string): Partial<Values> {
     const row = rows.find((item) => item.scope_id === id);
-    return row ? (overrides.parse(row.overrides) as Partial<z.output<Schema>>) : {};
+    return row ? (overrides.parse(row.overrides) as Partial<Values>) : {};
   }
-  const plant = plantId === undefined ? {} : at(plantId);
-  const resolved = resolveSettings(schema, parsedDefaults, at(companyId), plant);
-  schema.parse(resolved.values);
-  return resolved;
+  const plant: Partial<Values> = plantId === undefined ? {} : at(plantId);
+  const company = at(companyId);
+  const resolved = resolveSettings(schema, parsedDefaults, company, plant);
+  // Validate shadowed inputs separately. The complete schema transforms each
+  // winning input once and checks cross-field rules on the returned values.
+  for (const key of keys) {
+    const field = schema.shape[key] as z.ZodType;
+    if (plant[key] !== undefined && company[key] !== undefined) field.parse(company[key]);
+    if (resolved.sources[key] !== 'default' && parsedDefaults[key] !== undefined)
+      field.parse(parsedDefaults[key]);
+  }
+  const values = schema.parse(resolved.values) as typeof resolved.values;
+  for (const key of keys as (keyof Values)[]) {
+    if (values[key] === undefined) delete resolved.sources[key];
+    else resolved.sources[key] ??= 'default';
+  }
+  return { values, sources: resolved.sources };
 }

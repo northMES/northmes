@@ -26,13 +26,14 @@ describe('E06-S08 SDK settings reader', () => {
   });
 
   it('refines the same transformed value it returns', async () => {
-    const limits = z.object({ limit: z.number().transform((n) => n + 1) })
+    const limits = z
+      .object({ limit: z.number().transform((n) => n + 1) })
       .refine(({ limit }) => limit === 10, 'Expected ten.');
-    const read = (limit: number) => readSettings(limits, {}, scope, async () => [
-      { scope_id: 'company', overrides: { limit } },
-    ]);
+    const read = (limit: number) =>
+      readSettings(limits, {}, scope, async () => [{ scope_id: 'company', overrides: { limit } }]);
     await expect(read(9)).resolves.toStrictEqual({
-      values: { limit: 10 }, sources: { limit: 'company' },
+      values: { limit: 10 },
+      sources: { limit: 'company' },
     });
     await expect(read(8)).rejects.toThrow('Expected ten.');
   });
