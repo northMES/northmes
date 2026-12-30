@@ -70,14 +70,22 @@ function columns(
       header: 'Order',
       cell: (order) => (
         <a
-          className="inline-block max-w-full font-mono wrap-anywhere text-link underline underline-offset-2"
+          className="inline-block min-w-[6ch] max-w-full font-mono wrap-anywhere text-link underline underline-offset-2"
           href={planningLinks.orders.order({ plant, orderId: order.id }, { source: 'plant' }).href}
         >
           {order.number}
         </a>
       ),
     },
-    { id: 'article', header: 'Article', cell: (order) => <OrderArticle article={order.article} /> },
+    {
+      id: 'article',
+      header: 'Article',
+      cell: (order) => (
+        <div className="min-w-36">
+          <OrderArticle article={order.article} />
+        </div>
+      ),
+    },
     {
       id: 'quantity',
       header: 'Quantity',
@@ -229,47 +237,51 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
       title="Release orders"
       state={state}
       toolbar={
-        <div className="grid w-full max-w-sm gap-2">
-          <Label htmlFor={searchId}>{searchLabel}</Label>
-          <SearchField
-            id={searchId}
-            label={searchLabel}
-            inputRef={searchInput}
-            value={q ?? ''}
-            onSearch={firstPage}
-          />
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="grid w-full max-w-sm gap-2">
+            <Label htmlFor={searchId}>{searchLabel}</Label>
+            <SearchField
+              id={searchId}
+              label={searchLabel}
+              inputRef={searchInput}
+              value={q ?? ''}
+              onSearch={firstPage}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {data?.coreViewer.plantPermissions.includes('planning.productionOrder:read') && (
+              <a
+                className={buttonVariants({ variant: 'outline' })}
+                href={planningLinks.jobOrders({ plant }, { source: 'plant' }).href}
+              >
+                Plant job orders
+              </a>
+            )}
+            {['core.calendar:read', 'core.equipment:read', 'core.equipmentGroup:read'].every(
+              (key) => data?.coreViewer.plantPermissions.includes(key),
+            ) && <TimelineLinks />}
+          </div>
         </div>
       }
       actions={
-        <>
-          {data?.coreViewer.plantPermissions.includes('planning.productionOrder:read') && (
-            <a
-              className={buttonVariants({ variant: 'outline' })}
-              href={planningLinks.jobOrders({ plant }, { source: 'plant' }).href}
-            >
-              Plant job orders
-            </a>
-          )}
-          {['core.calendar:read', 'core.equipment:read', 'core.equipmentGroup:read'].every((key) =>
-            data?.coreViewer.plantPermissions.includes(key),
-          ) && <TimelineLinks />}
-          {canCreate && plantId && (
-            <StockOrderDialog
-              key={recoveryKey}
-              recoveryKey={recoveryKey}
-              listAvailable={!!orders && state.status !== 'error'}
-              focusSearch={() => searchInput.current?.focus()}
-              refresh={async () => {
-                const result = await refetch();
-                if (result.error && !onlyArticleDenied(result.error)) throw result.error;
-              }}
-            />
-          )}
-        </>
+        canCreate &&
+        plantId && (
+          <StockOrderDialog
+            key={recoveryKey}
+            recoveryKey={recoveryKey}
+            listAvailable={!!orders && state.status !== 'error'}
+            focusSearch={() => searchInput.current?.focus()}
+            refresh={async () => {
+              const result = await refetch();
+              if (result.error && !onlyArticleDenied(result.error)) throw result.error;
+            }}
+          />
+        )
       }
     >
       <DataTable
         label="Production orders"
+        scrollLabel="Production orders, scrolls sideways"
         columns={orderColumns}
         rows={orders?.edges.map(({ node }) => node) ?? []}
         getRowId={(order) => order.id}

@@ -194,6 +194,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
             <>
               <DataTable
                 label="Released jobs"
+                scrollLabel="Released jobs, scrolls sideways"
                 columns={columns(quantity, formats)}
                 rows={jobs.edges.map((edge) => edge.node)}
                 getRowId={(job) => job.id}
