@@ -190,6 +190,7 @@ function StockOrderForm({
           inputMode="numeric"
           optional
           hint="Same deadline: lower numbers first, blanks last."
+          error={failure === priorityError ? priorityError : undefined}
           disabled={saving}
           onChange={() => {
             if (failure === priorityError) setFailure('');
@@ -203,11 +204,8 @@ function StockOrderForm({
           disabled={saving}
         />
       </div>
-      {failure && (
-        <p
-          role={failure === priorityError ? undefined : 'alert'}
-          className="text-sm text-destructive"
-        >
+      {failure && failure !== priorityError && (
+        <p role="alert" className="text-sm text-destructive">
           {failure}
         </p>
       )}
