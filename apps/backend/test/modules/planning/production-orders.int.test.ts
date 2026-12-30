@@ -570,6 +570,55 @@ describe('planningProductionOrders', () => {
     expect((await page(`${sort},first:2,search:"p13"`)).numbers).toEqual(['P139', 'P130']);
   });
 
+  it('E07-S01 seeks through unresolved deadlines and blank priorities in either sort direction', async () => {
+    const plant = given.plant();
+    const client = await clientAt(plant);
+    const article = await writeArticle(plant, 'SEEK', 'Plate');
+    await db.command(fixtureAt(plant), async (tx) => {
+      await tx.query(
+        `update core.plant set time_zone='Europe/Stockholm',production_day_start='06:00' where id=$1`,
+        [plant],
+      );
+      await tx.query(
+        `insert into core.settings_change(scope_id,module_id,version,overrides,actor_id,reason)
+         values ($1,'planning',1,'{"deadlineRule":"endOfShift"}',uuidv7(),'fixture')`,
+        [plant],
+      );
+      // No plant shifts. A date without an explicit time is unresolved.
+      await tx.query(
+        `insert into planning.production_order
+           (scope_id, number, article_id, quantity, deadline_date, deadline_time, priority)
+         values ($1,'Early',$2,1,'2030-01-07','00:00',null),
+                ($1,'Late',$2,1,'2030-01-07','12:00',null),
+                ($1,'Closed',$2,1,'2030-01-07',null,1),
+                ($1,'Undated',$2,1,null,null,9999),
+                ($1,'Blank',$2,1,'2030-01-07',null,null)`,
+        [plant, article],
+      );
+    });
+    for (const direction of ['ASC', 'DESC']) {
+      const sort = `orderBy:[{field:DEADLINE,direction:${direction}},
+        {field:PRIORITY,direction:${direction}},{field:NUMBER}]`;
+      const page = async (args: string) => {
+        const result = await client.send<{
+          planningGanttRows: { edges: { cursor: string; node: { order: { number: string } } }[] };
+        }>(`{planningGanttRows(${sort},${args}){edges{cursor node{order{number}}}}}`);
+        expect(result.errors).toBeUndefined();
+        return result.data?.planningGanttRows.edges ?? [];
+      };
+      const first = await page('first:2');
+      const middle = await page(`first:2,after:"${first.at(-1)?.cursor}"`);
+      const last = await page(`first:2,after:"${middle.at(-1)?.cursor}"`);
+      expect([...first, ...middle, ...last].map((e) => e.node.order.number)).toEqual(
+        direction === 'ASC'
+          ? ['Early', 'Late', 'Closed', 'Undated', 'Blank']
+          : ['Late', 'Early', 'Undated', 'Closed', 'Blank'],
+      );
+      expect(await page(`last:2,before:"${last[0]?.cursor}"`)).toEqual(middle);
+      expect(await page(`last:2,before:"${middle[0]?.cursor}"`)).toEqual(first);
+    }
+  });
+
   it('#1116 rejects empty, malformed and oversized Gantt order ID lists and accepts 100 IDs', async () => {
     const client = await clientAt(given.plant());
     const query = `query($ids:[ID!]){planningGanttRows(orderIds:$ids){totalCount}}`;
