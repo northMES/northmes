@@ -6,7 +6,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { EyeOff } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
@@ -15,6 +15,7 @@ import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
+import { Label } from '../../../../ui/primitives/label.tsx';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
 import { OrderDeadline } from './order-deadline.tsx';
@@ -155,6 +156,8 @@ export function ReleaseOrdersScreen() {
 
 function PlantReleaseOrders({ plant }: { readonly plant: string }) {
   const navigate = useNavigate();
+  const searchId = useId();
+  const searchLabel = 'Search by order number';
   const searchInput = useRef<HTMLInputElement>(null);
   const {
     q,
@@ -226,7 +229,7 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
       error,
       onRetry: () => refetch(),
     };
-  } else if (orders === undefined) {
+  } else if (orders === undefined || (loading && orders.totalCount === 0)) {
     state = { status: 'loading' };
   } else if (orders.totalCount === 0) {
     state = {
@@ -249,11 +252,12 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
       title="Release orders"
       state={state}
       toolbar={
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="grid w-full max-w-sm gap-2">
+          <Label htmlFor={searchId}>{searchLabel}</Label>
           <SearchField
-            label="Search by order number"
+            id={searchId}
+            label={searchLabel}
             inputRef={searchInput}
-            className="w-full max-w-sm"
             value={q ?? ''}
             onSearch={firstPage}
           />
@@ -292,8 +296,8 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
         columns={columns(data, plant)}
         rows={orders?.edges.map(({ node }) => node) ?? []}
         getRowId={(order) => order.id}
-        loading={orders === undefined}
-        stale={loading && !!orders}
+        loading={state.status === 'loading'}
+        stale={loading && state.status === 'ready'}
         paging={{
           page,
           pageSize: 25,

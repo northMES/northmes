@@ -187,6 +187,32 @@ function releaseShell(search: Record<string, string>) {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  it('#1226 keeps the order search label associated when the field contains a number', async () => {
+    renderBoard([pageQuery(connection([]), { search: '1001' })], '?q=1001');
+    const search = await screen.findByRole('searchbox', { name: 'Search by order number' });
+    expect(search).toBe(screen.getByDisplayValue('1001'));
+    const label = screen.getByText('Search by order number', { selector: 'label' });
+    expect(label.getAttribute('for')).toBe(search.id);
+    await userEvent.click(label);
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('#1226 shows loading instead of an empty plant when clearing a search with no matches', async () => {
+    const router = renderBoard(
+      [
+        pageQuery(connection([]), { search: 'missing' }),
+        { request: { query: PlanningBoard, variables: {} }, delay: Infinity },
+      ],
+      '?q=missing',
+    );
+    await screen.findByRole('heading', { name: 'No matching production orders' });
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    expect(screen.queryByRole('heading', { name: 'No production orders yet' })).toBeNull();
+    const table = await screen.findByRole('table', { name: 'Production orders' });
+    expect(table.getAttribute('aria-busy')).toBe('true');
+  });
+
   it.each(['1e3', '9007199254740993'])(
     '#1226 sends the exact order number %s from a shared release link',
     async (q) => {
