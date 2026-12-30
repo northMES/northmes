@@ -142,14 +142,18 @@ describe('the web operations under the request limits (B4)', () => {
       frame + charge('rows', { first: 100, showArticle: true }) + jobs(400, 400) + jobs(500, 500);
     const toolsFirst = page - jobs(500, 500) + jobs(400, 1600) + jobs(400, 5000);
     const two = Math.max(page + jobs(500, 5000), toolsFirst) + 2 * half;
-    // Four operations with 13 tools on every order. Groups of six or seven fit.
+    // The first seven orders reveal 52 tools per order. The remaining
+    // groups on this page and all later pages use that density.
     const denseTools =
       toolsFirst +
-      2 *
-        [345, 220, 160, 130, 125, 155, 125, 125, 220, 160, 130, 125, 155, 125, 125].reduce(
-          (sum, size) => sum + jobs(size, size * 3),
-          0,
-        );
+      jobs(345, 1035) +
+      jobs(220, 660) +
+      jobs(160, 480) +
+      jobs(130, 390) +
+      jobs(24, 312) +
+      jobs(48, 624) +
+      jobs(100, 1300) +
+      jobs(200, 2600);
     expect(2 * Math.max(denseTools, two) + 60 * charge('board-changes', {})).toBeLessThan(
       graphqlLimits.rateBudget,
     );
@@ -188,6 +192,12 @@ describe('the web operations under the request limits (B4)', () => {
       frame +
       12 * charge('rows', { first: 100, showArticle: true }) +
       charge('rows', { first: 50, showArticle: true });
+    const remaining = open - frame - charge('rows', { first: 100, showArticle: true });
+    const scroll = 14 * chunk + dense + 60 * charge('board-changes', {});
+    expect(denseTools + remaining + 23 * jobs(200, 2600) + scroll).toBeLessThan(
+      graphqlLimits.rateBudget,
+    );
+    expect(open + 25 * jobs(200, 2600) + scroll).toBeLessThan(graphqlLimits.rateBudget);
     const cold = jobs(400, 400) + jobs(400, 1600) + 11 * jobs(400, 800) + jobs(200, 400);
     const warm = 12 * jobs(400, 800) + jobs(200, 400);
     const shared =

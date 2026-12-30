@@ -461,6 +461,7 @@ export function plantTimeline(
   let previousToolsPerJob = 1;
   let latestToolsPerJob = 1;
   let ganttToolsPerJob: number | undefined;
+  let denseToolsPerOrder = 0;
   let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {
     generation++;
@@ -622,7 +623,12 @@ export function plantTimeline(
         // at every subdivision. Allow one 100-operation order plus five per sibling.
         const dividingTools = mode === 'tools';
         const singleToolList = mode === 'singleToolList';
-        const bound = dividingTools || singleToolList ? 100 + (ids.length - 1) * 5 : initial;
+        const learned = dividingTools && !gantt && denseToolsPerOrder > 0;
+        const bound = learned
+          ? ids.length * jobsPerOrder
+          : dividingTools || singleToolList
+            ? 100 + (ids.length - 1) * 5
+            : initial;
         const showAssignments = !split && allowed;
         const estimate =
           mode === 'estimate' && assignmentsPerOrder !== undefined
@@ -631,11 +637,13 @@ export function plantTimeline(
         const assignmentLimit = showAssignments ? Math.min(bound * 3, estimate) : 1;
         // Keep room for dense routings as groups shrink. Only an individual
         // order that exceeds this estimate needs the full tool read.
-        const toolLimit = dividingTools
-          ? bound * 3
-          : split || singleToolList
-            ? maxTools
-            : Math.min(maxTools, initial * toolBound);
+        const toolLimit = learned
+          ? Math.min(maxTools, ids.length * denseToolsPerOrder)
+          : dividingTools
+            ? bound * 3
+            : split || singleToolList
+              ? maxTools
+              : Math.min(maxTools, initial * toolBound);
         try {
           // The largest job and assignment selections exceed the cost limit together.
           let overrides: readonly Assignment[] | undefined;
@@ -693,6 +701,12 @@ export function plantTimeline(
             (assignment) => assignment.routingOperationId,
           );
           const jobRows = batch.data.planningGanttJobs;
+          // A full board page may never fit. Learn from a successful group,
+          // excluding single-order outliers, and reuse it across invalidations.
+          if (dividingTools && !gantt && ids.length > 1 && batch.data.planningGanttTools) {
+            const perOrder = Math.ceil(batch.data.planningGanttTools.length / ids.length);
+            denseToolsPerOrder = perOrder * pageSize > maxTools ? perOrder : 0;
+          }
           if (!gantt && !split && jobRows.length > Math.max(100, ids.length * 4)) jobsPerOrder = 5;
           let operationBound = initial;
           if (fullGantt && !split) {
@@ -735,6 +749,10 @@ export function plantTimeline(
           // All three lists share a refusal code. If the path is missing,
           // probe tools first without also paying for more jobs and machines.
           const field = overflowField(error);
+          if (learned && field !== 'planningGanttTools') {
+            denseToolsPerOrder = 0;
+            return readBatch(ids, 'tools');
+          }
           if (
             dividingTools &&
             ids.length === 1 &&
@@ -789,7 +807,12 @@ export function plantTimeline(
           await readBatch(ids.slice(middle), next);
         }
       }
-      await readBatch(orderIds);
+      if (showTools && !gantt && denseToolsPerOrder && orderIds.length > 1) {
+        const groups = Math.ceil((orderIds.length * denseToolsPerOrder) / maxTools);
+        const size = Math.ceil(orderIds.length / groups);
+        for (let i = 0; i < orderIds.length; i += size)
+          await readBatch(orderIds.slice(i, i + size), 'tools');
+      } else await readBatch(orderIds);
     }
     if (revision !== generation) throw new Error('Superseded order page.');
     if (!filter.search && !filter.lateOnly && !options?.summariesOnly && !options?.orderIds) {

@@ -1180,13 +1180,24 @@ it.each([
       expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(5000);
       expect(rows.at(-1)?.jobOrders.at(-1)?.tools).toHaveLength(13);
       const request = (jobLimit: number, toolLimit: number) => ({
-        jobLimit, toolLimit, assignmentLimit: jobLimit * 3, showAssignments: true, showTools: true,
+        jobLimit,
+        toolLimit,
+        assignmentLimit: jobLimit * 3,
+        showAssignments: true,
+        showTools: true,
       });
       const half = request(200, 2600);
       expect(limits).toEqual([
-        request(400, 400), request(400, 1600), request(400, 5000),
-        request(345, 1035), request(220, 660), request(160, 480), request(130, 390),
-        request(24, 312), request(48, 624), request(100, 1300),
+        request(400, 400),
+        request(400, 1600),
+        request(400, 5000),
+        request(345, 1035),
+        request(220, 660),
+        request(160, 480),
+        request(130, 390),
+        request(24, 312),
+        request(48, 624),
+        request(100, 1300),
         ...Array(24).fill(half),
       ]);
       timeline.invalidate(null);
