@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { describe, expect, it } from 'vitest';
+import { Temporal } from 'temporal-polyfill';
+import { describe, expect, it, vi } from 'vitest';
 import {
   addWork,
   availabilityOf,
@@ -28,6 +29,55 @@ const a1Input = {
   deviations: [],
 } as const;
 const a1 = weeklyCalendar(a1Input);
+
+it('CAL11 caps wall-clock resolutions at 3,400 for 40 machines on three calendars over 20 weeks', () => {
+  const versions = (start: string) => [
+    {
+      effectiveFrom: '2027-01-01',
+      cycleAnchor: '2027-01-04',
+      weeks: [
+        Array.from({ length: 7 }, (_, i) => [
+          { isoWeekday: i + 1, start, end: '14:00', breaks: a1Input.breaks },
+          {
+            isoWeekday: i + 1,
+            start: '14:30',
+            end: '22:30',
+            breaks: [
+              { start: '16:00', end: '16:15' },
+              { start: '19:00', end: '19:30' },
+            ],
+          },
+        ]).flat(),
+      ],
+    },
+  ];
+  const early = versions('05:00');
+  const late = versions('07:00');
+  const machines = Array.from({ length: 40 }, (_, i) => `M${i}`);
+  const overrides = new Map(
+    machines.flatMap((code, i) => (i % 3 ? [[code, i % 3 === 1 ? early : late] as const] : [])),
+  );
+  const from = Date.UTC(2027, 2, 1);
+  // Every resolveWallClock call converts once. Count midnight lookups too so a
+  // missing date cache cannot hide behind cheap arithmetic after each lookup.
+  const conversions = vi.spyOn(Temporal.PlainDateTime.prototype, 'toZonedDateTime');
+  try {
+    const windows = expandCalendar(
+      { timeZone: 'Europe/Stockholm', versions: versions('06:00'), deviations: [] },
+      from,
+      from + 20 * 7 * 86_400_000,
+      overrides,
+    );
+    const results = machines.map((code) => windows(code));
+    // Two shifts with two breaks each leave six windows per day.
+    for (const result of results) expect(result).toHaveLength(840);
+    expect(new Set(results.map((result) => result[0]?.fromMs)).size).toBe(3);
+    expect(conversions.mock.calls.length).toBeGreaterThan(0);
+    expect(conversions.mock.calls.length).toBeLessThanOrEqual(3400);
+  } finally {
+    conversions.mockRestore();
+  }
+});
 
 for (const [zone, date, start, end, from, to] of [
   ['Australia/Lord_Howe', '2027-10-03', '02:10', '03:00', '2027-10-02T15:30Z', '2027-10-02T16:00Z'],
