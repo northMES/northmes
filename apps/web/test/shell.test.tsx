@@ -330,10 +330,23 @@ describe('the shell', () => {
   });
 
   it('#729 hides Tools when the viewer can read another restricted page but lacks core.tool:read', async () => {
-    const { fetch } = fakeApi({
-      CoreViewer: () => viewer(['core.audit:read', 'core.tool:update'], []),
+    const modules = Promise.withResolvers<void>();
+    let verified = false;
+    const api = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(verified ? ['core.audit:read', 'core.tool:update'] : ['core.tool:read'], []),
     });
-    renderShellAt('/plant-a/articles', [...shellModules, audit], { fetch });
+    renderShellAt('/plant-a/articles', [...shellModules, audit], {
+      fetch: async (url, init) => {
+        if (!init?.body) await modules.promise;
+        return api.fetch(url, init);
+      },
+    });
+    await screen.findByText('Loading plant formats…');
+    await waitFor(() => expect(api.seen.some(r => r.operationName === 'CoreCompanies')).toBe(true));
+    expect(api.seen.some(r => r.operationName === 'CoreViewer')).toBe(false);
+    verified = true;
+    modules.resolve();
     await screen.findByRole('link', { name: 'Audit log' });
     expect(screen.getByRole('link', { name: 'Routings' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Tools' })).toBeNull();
