@@ -341,7 +341,7 @@ On `planning.board.unknown_cursor`, call `planningBoardChanges` without `after` 
 
 ## Presentation settings
 
-`GET /api/v1/web/modules?plant=<slug>` needs a web session with access to that plant. If you send `x-northmes-plant`, it must match the slug. The response contains `plant` with `id`, `slug`, `name`, `timeZone` and `presentation`. The time zone is `null` until the plant clock is set. The three formats in `presentation` affect display and input only. API timestamps and quantities keep their wire formats.
+`GET /api/v1/web/modules?plant=acme/stockholm` needs a web session with access to that plant. If you send `x-northmes-plant`, it must identify the same plant. The response contains `plant` with `id`, local `slug`, `name`, `timeZone` and `presentation`. The time zone is `null` until the plant clock is set. The three formats in `presentation` affect display and input only. API timestamps and quantities keep their wire formats.
 
 To edit formats, read `corePresentationSettings { companyVersion plantVersion rules { key value source companyValue } }` with `core.settings:manage`. Each field uses the first available value from the plant, company or default. `source` names that level. For company settings without a plant header, pass `companyId` to the query and mutation input.
 
