@@ -236,7 +236,7 @@ function savedTimeline(
 ) {
   const job = { ...savedJob(), equipmentId: 'm' as string | null };
   const assignments: { routingOperationId: string; equipmentId: string; retoolTime: number }[] = [];
-  const gate: { beforeJobs?: () => Promise<void> } = {};
+  const gate: { beforeJobs?: () => Promise<void>; toolCount?: number } = {};
   const machineReads: unknown[] = [];
   const allDeviations: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
@@ -281,6 +281,16 @@ function savedTimeline(
       if (variables?.jobLimit) {
         if (variables.orderIds) await gate.beforeJobs?.();
         limits.push(variables.jobLimit);
+        if (variables.showTools && (variables.toolLimit ?? 0) < (gate.toolCount ?? 0))
+          throw new CombinedGraphQLErrors({
+            errors: [
+              {
+                message: 'Too many tools',
+                path: ['planningGanttTools'],
+                extensions: { errorCode: 'planning.board.range_too_large' },
+              },
+            ],
+          });
         if (overflow && variables.jobLimit < 1000)
           throw new PlanningRefusal('planning.board.range_too_large');
       }
@@ -1157,6 +1167,24 @@ it('loads only the operation’s tools on a dense page for a planner with tool a
   const page = await timeline.loadRows({}, { first: 100 }, { fullPages: true });
   expect(selections).toContainEqual(expect.objectContaining({ showTools: true, toolLimit: 5000 }));
   expect(page.orders[1]?.jobOrders[0]?.tools).toMatchObject([{ toolId: 't' }]);
+});
+
+it('keeps the saved job and machine rates when one order exceeds 5,000 tool choices', async () => {
+  const { timeline, selections, gate, job } = savedTimeline(false, [
+    'core.routing:read',
+    'core.equipment:read',
+    'core.tool:read',
+    'core.article:read',
+  ]);
+  gate.toolCount = 5100;
+  Object.assign(job, { toolId: 't' });
+  const page = await timeline.loadRows({}, { first: 100 }, { fullPages: true });
+  const saved = page.orders[1]?.jobOrders[0];
+  expect(saved?.toolId).toBe('t');
+  expect(saved?.tools).toBeUndefined();
+  expect(saved?.machineTimes?.get('M')?.plannedSetupS).toBe(42);
+  expect(selections.filter((read) => 'assignmentLimit' in read && read.assignmentLimit === 5000)).toHaveLength(1);
+  expect(selections.at(-1)).toMatchObject({ showTools: false, jobLimit: 2000 });
 });
 
 it('can load a page with 1200 assignments without exceeding the single request limit', async () => {
