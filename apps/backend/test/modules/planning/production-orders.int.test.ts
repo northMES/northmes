@@ -533,6 +533,37 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('E07-S01 pages equal deadlines by priority before number in both directions', async () => {
+    const plant = given.plant();
+    const client = await clientAt(plant);
+    const article = await writeArticle(plant, 'PAGE', 'Plate');
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.production_order (scope_id, number, article_id, quantity, deadline_date, priority)
+         select $1, 'P' || (100 + i), $2, 1, '2030-01-07', case i when 40 then 1 when 39 then 10 end
+         from generate_series(1,40) i`,
+        [plant, article],
+      ),
+    );
+    const sort = 'orderBy:[{field:DEADLINE},{field:PRIORITY},{field:NUMBER}]';
+    const page = async (args: string) => {
+      const result = await client.send<{
+        planningGanttRows: { edges: { cursor: string; node: { order: { number: string } } }[] };
+      }>(`{planningGanttRows(${args}){edges{cursor node{order{number}}}}}`);
+      expect(result.errors).toBeUndefined();
+      const edges = result.data?.planningGanttRows.edges ?? [];
+      return { numbers: edges.map(e => e.node.order.number), start: edges[0]?.cursor, end: edges.at(-1)?.cursor };
+    };
+    expect((await page('first:1')).numbers).toEqual(['P101']);
+    const first = await page(`${sort},first:20`);
+    const second = await page(`${sort},first:20,after:"${first.end}"`);
+    expect([...first.numbers, ...second.numbers]).toEqual([
+      'P140', 'P139', ...Array.from({ length: 38 }, (_, i) => `P${101 + i}`),
+    ]);
+    expect((await page(`${sort},last:20,before:"${second.start}"`)).numbers).toEqual(first.numbers);
+    expect((await page(`${sort},first:2,search:"p13"`)).numbers).toEqual(['P139', 'P130']);
+  });
+
   it('#1116 rejects empty, malformed and oversized Gantt order ID lists and accepts 100 IDs', async () => {
     const client = await clientAt(given.plant());
     const query = `query($ids:[ID!]){planningGanttRows(orderIds:$ids){totalCount}}`;

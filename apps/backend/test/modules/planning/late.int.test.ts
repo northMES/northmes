@@ -367,6 +367,16 @@ describe('E07-S09 committed order facts', () => {
         `update planning.production_order set deadline_date='2030-01-08' where number='C'`,
       );
     });
+    const rows = await client.send(`{planningGanttRows(first:2,withJobsOnly:true,
+      orderBy:[{field:DEADLINE},{field:PRIORITY},{field:NUMBER}]){
+      totalCount edges{node{order{number}}}
+    }}`);
+    expect(rows.data).toEqual({
+      planningGanttRows: {
+        totalCount: 3,
+        edges: ['B', 'A'].map((number) => ({ node: { order: { number } } })),
+      },
+    });
     const sorted = await client.send(`{planningJobOrders(orderBy:[{field:DEADLINE}]){
       edges{node{displayNumber}}
     }}`);
