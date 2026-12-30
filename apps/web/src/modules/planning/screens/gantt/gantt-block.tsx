@@ -298,6 +298,8 @@ export function GanttBlock({
           move.commit();
           break;
         case 'Escape':
+          // Let the tooltip trigger close its card before cancelling a keyboard move (ADR 0021).
+          if (inMoveMode && event.currentTarget.hasAttribute('data-open')) return;
           // Escape during a drag ends the press too, so its autoscroll stops and the click
           // after letting go selects nothing.
           if (press.current?.dragging === true) endPress(false);

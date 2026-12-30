@@ -155,7 +155,7 @@ export const ganttColumns: readonly GanttColumn[] = [
           ? row.orders.reduce((sum, order) => sum + order.quantity, 0)
           : row.kind === 'order'
             ? row.order.quantity
-            : row.jobOrder.quantity,
+            : row.jobOrder,
       ),
   },
   { id: 'start', header: 'Start', widthPx: 128, minWidthPx: 80, cell: timeCell('fromMs') },

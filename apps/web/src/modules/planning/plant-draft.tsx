@@ -223,12 +223,10 @@ export function PlantDraft({
   const live = useBoardRefresh(
     initialCursor,
     loadedJobIds,
-    () => {
-      refresh();
-      void session?.load();
-    },
+    refresh,
     reservations,
     isPartial,
+    () => void session?.load(),
   );
   const connected = live && !refreshingFrame;
   async function setOperationLocked(input: PlanningSetOperationLockedMutationVariables['input']) {

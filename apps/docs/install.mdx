@@ -187,6 +187,10 @@ The browser warns about the certificate on the first visit, because Caddy signed
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./northmes-root.crt
 ```
 
+## REST request IDs
+
+The server returns a new UUIDv7 in `x-northmes-correlation-id` for each public REST request, including requests to `/api/v1/openapi.json`. It ignores any ID sent by the caller. If a request fails, include this ID when asking for support. The `correlationId` in the problem response matches the header.
+
 ## API rate limits
 
 The REST API under `/api/v1` can limit how many requests each integration token sends per minute. The limits are off by default. Set them in `.env`, then run `docker compose up -d`:

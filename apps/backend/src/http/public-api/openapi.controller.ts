@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { randomUUID } from 'node:crypto';
+import { randomUUIDv7 } from 'node:crypto';
 import { Controller, Get, Inject, Logger, Req, Res, type Type } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { apiPath } from '@northmes/contracts';
 import { type OperationError, operationError } from '@northmes/sdk/operations';
 import { PROBLEM_CONTENT_TYPE, problemOf } from '@northmes/sdk/rest';
 import type { Request, Response } from 'express';
+import { currentCorrelationId } from '../../correlation.ts';
 import { documentJson, openApiDocument } from '../../openapi/document.ts';
 import { type Principal, PrincipalResolver, Public } from '../../principal.ts';
 import { imageVersion } from '../../version.ts';
@@ -65,7 +66,7 @@ export class OpenApiController {
   @Get(apiPath('openapi.json'))
   @Public()
   async document(@Req() request: Request, @Res() response: Response): Promise<void> {
-    const correlationId = randomUUID();
+    const correlationId = currentCorrelationId() ?? randomUUIDv7();
     let principal: Principal | null;
     try {
       principal = await this.#principalOf(headersOf(request));

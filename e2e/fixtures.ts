@@ -49,6 +49,7 @@ export function uniqueCode(prefix: string): string {
 /** A worker's own server: its origin, on a database cloned from the stack's seeded one. */
 interface Stack {
   readonly origin: string;
+  readonly firstCalendarPublished: () => Promise<boolean>;
 }
 
 interface WorkerOptions {
@@ -111,7 +112,8 @@ async function asSuperuser(
   env: Record<string, string>,
   sql: string,
   database = 'postgres',
-): Promise<void> {
+  values?: unknown[],
+) {
   const url = new URL(env.DATABASE_URL ?? '');
   const client = new pg.Client({
     host: url.hostname,
@@ -123,7 +125,7 @@ async function asSuperuser(
   client.on('error', () => {});
   await client.connect();
   try {
-    await client.query(sql);
+    return (await client.query(sql, values)).rowCount;
   } finally {
     await client.end();
   }
@@ -201,7 +203,19 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
       });
       try {
         await listening(server);
-        await use({ origin });
+        await use({
+          origin,
+          // Only the worker clone exposes which event advanced the board cursor.
+          // A full refresh can also come from creating or releasing an order.
+          firstCalendarPublished: async () =>
+            (await asSuperuser(
+              env,
+              `select 1 from core.event where scope_id = $1
+               and event = 'core.calendar.availability_changed' and position is not null limit 1`,
+              database,
+              [seedPlants[0]?.id],
+            )) === 1,
+        });
       } finally {
         // A server that already exited, before it listened or during the tests, emits no second
         // exit, so the fixture waits only for one that still runs.

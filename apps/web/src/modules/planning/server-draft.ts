@@ -8,10 +8,11 @@ import type {
   PlanningCommitScheduleChangesMutationVariables,
 } from './commit-schedule-changes.graphql.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
-import { type DraftStatus, emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import { type DraftSplit, type DraftStatus, emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { PlanningMyDraftQuery } from './my-draft.graphql.ts';
 import { createDraftStore } from './planning-draft.tsx';
 import type { PlanningReplaceDraftMutationVariables } from './replace-draft.graphql.ts';
+import { remainingQuantity } from './split-quantity.ts';
 
 type Saved = PlanningMyDraftQuery['planningMyDraft'];
 type Commit = PlanningCommitScheduleChangesMutation['planningCommitScheduleChanges'];
@@ -147,6 +148,31 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
   };
 }
 
+function splitView(split: DraftSplit, plan: GanttSnapshot): DraftSplit {
+  if (split.status !== 'STALE' || split.operationLocked || split.heldByOther) return split;
+  const order = plan.productionOrders.find((item) => item.id === split.orderId);
+  const job = order?.jobOrders.find((item) => item.id === split.jobOrderId);
+  if (
+    job?.status !== 'planned' ||
+    job.held ||
+    !job.quantityText ||
+    job.version === undefined ||
+    job.version <= split.baseVersion
+  )
+    return split;
+  const operation = order?.operations.find((item) => item.id === job.operationId);
+  if (!operation) return split;
+  if (operation.isLocked) return { ...split, operationLocked: true };
+  return {
+    ...split,
+    review: {
+      version: job.version,
+      quantity: job.quantityText,
+      remaining: remainingQuantity(job.quantityText, split.quantity),
+    },
+  };
+}
+
 function jobsOf(plan: GanttSnapshot) {
   return new Map(
     plan.productionOrders.flatMap((order) => order.jobOrders.map((job) => [job.id, job] as const)),
@@ -160,7 +186,7 @@ function identify(next: GanttDraft, current: GanttDraft, plan: GanttSnapshot): G
   const bases = new Map(current.changes.map((change) => [change.jobOrderId, change.baseVersion]));
   return {
     runs: [],
-    splits: next.splits ?? [],
+    splits: (next.splits ?? []).map(({ review, ...split }) => split),
     changes: next.changes.map((change) => {
       const baseVersion = bases.get(change.jobOrderId) ?? jobs.get(change.jobOrderId)?.version;
       const equipmentId = change.equipmentId ?? machines.get(change.equipment);
@@ -412,7 +438,7 @@ export function createServerDraft(api: Transport, plant = '') {
       const machines = new Map(plan.equipment.map((machine) => [machine.id, machine.code]));
       return {
         runs: [],
-        splits: current().splits ?? [],
+        splits: (current().splits ?? []).map((split) => splitView(split, plan)),
         changes: current().changes.map((change) => {
           const job = jobs.get(change.jobOrderId);
           return {
@@ -434,13 +460,29 @@ export function createServerDraft(api: Transport, plant = '') {
         publish('failed', error);
       }
     },
-    async rebase(jobOrderId: string, plan: GanttSnapshot) {
+    async rebase(jobOrderId: string, plan: GanttSnapshot, reviewed?: DraftSplit) {
       if (state.phase !== 'ready' && state.phase !== 'refused') return;
       // Reapply replaces undo history. Keep it until the elapsed move is corrected.
       if (hasErrorCode(state.error, 'planning.job_order.past')) return;
       const draft = current();
-      const row = draft.changes.find((change) => change.jobOrderId === jobOrderId);
+      const split = draft.splits?.find((item) => item.jobOrderId === jobOrderId);
+      const row = split ?? draft.changes.find((change) => change.jobOrderId === jobOrderId);
       if (row?.status !== 'STALE' || row.operationLocked) return;
+      if (split) {
+        const { review } = splitView(split, plan);
+        if (
+          !api.currentJob ||
+          !review?.remaining ||
+          reviewed?.review?.version !== review.version ||
+          reviewed.review.quantity !== review.quantity ||
+          reviewed.review.remaining !== review.remaining ||
+          reviewed.jobOrderId !== jobOrderId ||
+          reviewed.baseVersion !== split.baseVersion ||
+          reviewed.newJobOrderId !== split.newJobOrderId ||
+          reviewed.quantity !== split.quantity
+        )
+          return;
+      } else if (reviewed) return;
       const request = ++generation;
       publish('loading');
       let job: { version?: number; status: string } | undefined;
@@ -456,9 +498,10 @@ export function createServerDraft(api: Transport, plant = '') {
       if (
         job?.status !== 'planned' ||
         job.version === undefined ||
-        job.version === row.baseVersion
+        job.version === row.baseVersion ||
+        (split && job.version !== reviewed?.review?.version)
       ) {
-        publish('failed', 'reapply-unavailable');
+        publish('failed', split ? 'split-review-changed' : 'reapply-unavailable');
         return;
       }
       const baseVersion = job.version;
@@ -466,8 +509,11 @@ export function createServerDraft(api: Transport, plant = '') {
         plant,
         {
           ...draft,
+          splits: (draft.splits ?? []).map((item) =>
+            item === split ? { ...item, baseVersion } : item,
+          ),
           changes: draft.changes.map((change) =>
-            change === row ? { ...row, baseVersion } : change,
+            change === row ? { ...change, baseVersion } : change,
           ),
         },
         true,

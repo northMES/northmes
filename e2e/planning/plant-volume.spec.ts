@@ -3,6 +3,7 @@
 import { planningLinks } from '@northmes/planning-contracts';
 import { devUsers } from '../../scripts/stack/seed.mjs';
 import { expect, plant, test } from '../fixtures.ts';
+import { includeFirstCalendarChange } from './calendar-frame.ts';
 
 test.use({ volumeOrders: true });
 
@@ -230,6 +231,7 @@ test('#94 a shared board table link keeps the saved job search through sorting a
 
 test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the reader budget', async ({
   page,
+  stack,
   signIn,
   checkA11y,
 }) => {
@@ -253,23 +255,7 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   });
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
   await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
-  // The new calendar publishes asynchronously. Start the measured load with
-  // its cursor so the setup event cannot restart the board halfway through.
-  let awaitingCalendar = true;
-  await page.route('**/graphql', async (route) => {
-    if (awaitingCalendar && route.request().postDataJSON().operationName === 'TimelineFrame') {
-      await expect
-        .poll(async () => {
-          const reply = await route.fetch({
-            postData: { query: '{ planningBoardChanges(after:"start") { changedJobOrderIds } }' },
-          });
-          return (await reply.json()).data?.planningBoardChanges?.changedJobOrderIds;
-        })
-        .toBeNull();
-      awaitingCalendar = false;
-    }
-    return route.fallback();
-  });
+  await includeFirstCalendarChange(page, stack.firstCalendarPublished);
   const start = Date.now();
   const firstBatch = page.waitForResponse(
     (response) =>
@@ -290,19 +276,22 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   // still run against the same plant and the same reader budget.
   const { id, productionOrderId } = (await (await firstBatch).json()).data.planningGanttJobs[0];
   let event = false;
+  let revision = 0;
   const batches: string[][] = [];
   await page.route('**/graphql', async (route) => {
     const { operationName, variables } = route.request().postDataJSON();
     if (operationName === 'TimelineJobs') batches.push(variables.orderIds);
-    if (operationName === 'PlanningBoardChanges' && event) {
+    if (operationName === 'PlanningBoardChanges') {
+      const changedJobOrderIds = event ? [id] : [];
+      if (event) revision++;
       event = false;
       return route.fulfill({
         json: {
           data: {
             planningBoardChanges: {
               __typename: 'PlanningBoardChange',
-              cursor: variables.after,
-              changedJobOrderIds: [id],
+              cursor: revision ? `revision-${revision}` : variables.after,
+              changedJobOrderIds,
             },
           },
         },

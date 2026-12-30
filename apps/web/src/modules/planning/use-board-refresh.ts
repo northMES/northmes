@@ -6,9 +6,7 @@ import { hasErrorCode } from '../../ui/lib/graphql-errors.ts';
 import { PlanningBoardChanges } from './board-changes.graphql.ts';
 import { type boardRefresh, watchBoard } from './board-refresh.ts';
 
-const BoardChangeContext = createContext<ReturnType<typeof boardRefresh>['publish'] | undefined>(
-  undefined,
-);
+const BoardChangeContext = createContext<ReturnType<typeof boardRefresh> | undefined>(undefined);
 export const BoardChangeProvider = BoardChangeContext.Provider;
 
 export async function readChanges(client: ReturnType<typeof useApolloClient>, after?: string) {
@@ -54,14 +52,15 @@ export function useBoardRefresh(
   refresh: () => void,
   expires?: Map<string, number>,
   isPartial?: () => boolean,
+  reconcileDraft?: () => void,
 ) {
   const client = useApolloClient();
-  const publish = useContext(BoardChangeContext);
+  const changes = useContext(BoardChangeContext);
   const [connected, setConnected] = useState(true);
-  const current = useRef({ loaded, refresh, expires, isPartial });
+  const current = useRef({ loaded, refresh, expires, isPartial, reconcileDraft });
   useEffect(() => {
-    current.current = { loaded, refresh, expires, isPartial };
-  }, [loaded, refresh, expires, isPartial]);
+    current.current = { loaded, refresh, expires, isPartial, reconcileDraft };
+  }, [loaded, refresh, expires, isPartial, reconcileDraft]);
   const enabled = loaded !== undefined;
   useEffect(() => {
     if (!enabled) return;
@@ -69,15 +68,16 @@ export function useBoardRefresh(
       (after) => readChanges(client, after),
       () => ({
         ...current.current,
+        hasApplied: changes?.hasApplied,
         partial: current.current.isPartial?.() ?? false,
         refresh(ids, cursor) {
-          publish?.(ids, cursor);
+          changes?.publish(ids, cursor);
           current.current.refresh();
         },
       }),
       initialCursor,
       setConnected,
     );
-  }, [client, enabled, initialCursor, publish]);
+  }, [client, enabled, initialCursor, changes]);
   return connected;
 }

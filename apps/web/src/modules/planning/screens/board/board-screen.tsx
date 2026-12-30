@@ -617,6 +617,8 @@ export function BoardScreen() {
       linkedOrder.current = undefined;
       return;
     }
+    // Keep the link pending while My draft owns focus, including for a missing order.
+    if (draftOpen) return;
     // The filter can request a jump in this same render. Wait for its destination before
     // deciding whether the linked order is in view.
     if (!buffer.isSettled()) return;
@@ -656,6 +658,7 @@ export function BoardScreen() {
   }, [
     model,
     allRows,
+    draftOpen,
     search.order,
     buffer.settled,
     buffer.isSettled,

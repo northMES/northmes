@@ -221,6 +221,9 @@ describe('the slim bar above the order Gantt (ADR 0090)', () => {
     // In keyboard move mode the keys belong to the move.
     const block = gantt.querySelector<HTMLElement>('[data-block]') as HTMLElement;
     block.focus();
+    await screen.findByRole('tooltip');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     fireEvent.keyDown(block, { key: 'm' });
     await waitFor(() => expect(block.getAttribute('data-move-mode')).toBe('true'));
     fireEvent.keyDown(block, { key: 'PageDown', altKey: true });

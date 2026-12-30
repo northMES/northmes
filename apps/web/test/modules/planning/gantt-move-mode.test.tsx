@@ -184,17 +184,25 @@ describe('keyboard move mode on the order Gantt (plan 18, Tree grid semantics)',
     );
   });
 
-  it('Escape cancels move mode and says so; a locked row refuses move mode with the reason', async () => {
+  it('#918 Escape closes the hover card before cancelling move mode; a locked row refuses a move', async () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
     const gantt = await findGantt();
     rowOf(gantt, 'jo-1003-10').focus();
     await userEvent.keyboard('{ArrowRight}');
+    const block = document.activeElement;
+    await screen.findByRole('tooltip');
     await userEvent.keyboard('m');
     await userEvent.keyboard('{ArrowRight}');
     await waitFor(() => {
       expect(gantt.querySelector('[data-move-preview="jo-1003-10"]')).not.toBeNull();
     });
 
+    expect(screen.getByRole('tooltip')).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(document.activeElement).toBe(block);
+    expect(block?.getAttribute('data-move-mode')).toBe('true');
+    expect(gantt.querySelector('[data-move-preview="jo-1003-10"]')).not.toBeNull();
     await userEvent.keyboard('{Escape}');
 
     await waitFor(() => {

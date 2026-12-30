@@ -79,6 +79,11 @@ export interface DraftChange extends DraftStatus {
 }
 
 export interface DraftSplit extends DraftStatus {
+  readonly review?: {
+    readonly version: number;
+    readonly quantity: string;
+    readonly remaining: string | undefined;
+  };
   readonly jobOrderId: string;
   readonly newJobOrderId: string;
   readonly baseVersion: number;
