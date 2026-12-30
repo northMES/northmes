@@ -651,10 +651,14 @@ describe('the shell', () => {
     expect(screen.queryByLabelText('Draft')).toBeNull();
     expect(screen.queryByLabelText('Factor')).toBeNull();
     await act(async () => first.resolve(new Response(null, { status: 503 })));
-    const alert = await screen.findByRole('alert');
+    const main = screen.getByRole('main');
+    const failure = 'Could not verify the date, time and number formats for this plant.';
+    await within(main).findByText(failure);
+    await waitFor(() => expect(document.getElementById('announcer-polite')?.textContent).toBe(failure));
+    expect(within(main).queryByRole('alert')).toBeNull();
     expect(screen.queryByLabelText('Factor')).toBeNull();
     const user = userEvent.setup();
-    await user.click(within(alert).getByRole('button', { name: 'Retry plant formats' }));
+    await user.click(within(main).getByRole('button', { name: 'Retry plant formats' }));
     await waitFor(() => expect(attempts).toBe(2));
     expect(screen.queryByLabelText('Draft')).toBeNull();
     await act(async () =>
@@ -670,6 +674,7 @@ describe('the shell', () => {
       ),
     );
     await screen.findByText('26.10.2026 00:05');
+    expect(document.activeElement).toBe(main);
     const factor = screen.getByLabelText('Factor');
     await user.clear(factor);
     await user.type(factor, '1,234');
@@ -773,7 +778,7 @@ describe('the shell', () => {
         return api.fetch(url, init);
       },
     });
-    if (failure === 'failed') await screen.findByRole('alert');
+    if (failure === 'failed') await screen.findByRole('button', { name: 'Retry plant formats' });
     else await waitFor(() => expect(reads).toBe(1));
     expect(screen.queryByLabelText('Factor')).toBeNull();
     window.dispatchEvent(new Event('online'));
@@ -804,9 +809,16 @@ describe('the shell', () => {
           await vi.advanceTimersByTimeAsync(0);
         });
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(15000);
+          await vi.advanceTimersByTimeAsync(2000);
         });
-        expect(screen.getByRole('alert')).toBeDefined();
+        const main = screen.getByRole('main');
+        expect(within(main).getByText('Loading plant formats…')).toBeDefined();
+        expect(within(main).queryByRole('status')).toBeNull();
+        expect(document.getElementById('announcer-polite')?.textContent).toBe('Loading plant formats…');
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(13000);
+        });
+        expect(screen.getByRole('button', { name: 'Retry plant formats' })).toBeDefined();
         expect(screen.queryByLabelText('Factor')).toBeNull();
       } finally {
         vi.useRealTimers();
