@@ -55,7 +55,19 @@ function drawer(errorCode: string, canSave = true, writing = false, needsReserva
                       errorCode,
                       details:
                         errorCode === 'planning.confirm_conflicts'
-                          ? { conflicts: [{ jobOrderId: 'j', kind: 'FROZEN', otherId: null }] }
+                          ? {
+                              conflicts: [
+                                { jobOrderId: 'j', kind: 'FROZEN', otherId: null },
+                                { jobOrderId: 'j', kind: 'PAST', otherId: null },
+                                { jobOrderId: 'j', kind: 'PRECEDENCE', otherId: 'missing-id' },
+                                {
+                                  jobOrderId: 'j',
+                                  kind: 'OVERLAP',
+                                  otherId: 'outside-draft',
+                                  otherDisplayNumber: 'PRESS-42.1',
+                                },
+                              ],
+                            }
                           : {
                               jobOrderIds: ['j'],
                               conflicts: [
@@ -101,7 +113,13 @@ it('disables Reapply while autosave writes the draft', async () => {
 it('DR2 permits a confirmed conflict only with a reason', async () => {
   const save = drawer('planning.confirm_conflicts');
   const button = await screen.findByRole('button', { name: 'Save changes' });
-  expect(screen.getByRole('dialog').textContent).toContain('42.10: FROZEN');
+  const review = screen.getByRole('dialog').textContent;
+  expect(review).toContain('42.10: Inside the frozen window');
+  expect(review).toContain('42.10: Machine overlap with PRESS-42.1');
+  expect(review).toContain('42.10: Starts in the past');
+  expect(review).toContain('42.10: Operation sequence conflict with another job');
+  expect(review).not.toContain('missing-id');
+  expect(review).not.toContain('outside-draft');
   await userEvent.click(button);
   expect(save).not.toHaveBeenCalled();
   await userEvent.type(screen.getByLabelText('Reason'), 'Rush order');
