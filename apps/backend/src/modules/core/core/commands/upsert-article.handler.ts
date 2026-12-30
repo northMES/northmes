@@ -82,7 +82,8 @@ async function lockAt(
  * article would have, where the bus checks core.article:create. The handler finds the article with
  * the input's article number in the company, without regard to case, under a lock on that number so
  * concurrent upserts of a new number create it once. None: it creates one as core.createArticle
- * does, with the input's source. An archived one: core.archived. An active one: a different name,
+ * does, with the input's source. An existing article needs core.article:read at the request scope.
+ * An archived one: core.archived. An active one: a different name,
  * or translations, an article group, a stock unit or a note the input names that differ, need
  * core.article:update at the article's edit scope, its source stays as it is, and other plants need
  * core.article:assign at the company, both checked with context.require; the change is one update
@@ -112,6 +113,7 @@ export const upsertArticleHandler = {
       .where('code_key', '=', sql<string>`lower(${input.code})`)
       .executeTakeFirst();
     if (!found) return createArticleHandler.handle(input, context);
+    context.require('core.article:read', context.plantId ?? companyId);
     refuseArchived(found);
 
     const changes: Updateable<ArticleTable> = {};
