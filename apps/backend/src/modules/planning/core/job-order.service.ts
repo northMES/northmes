@@ -492,7 +492,20 @@ export class JobOrderService {
       const cache: OrderTimingCache = { byId: new Map() };
       const results = [];
       // Check each field's own candidate limit, sharing only saved order facts.
-      for (const request of requests) results.push(await this.countFacet(tx, cache, request));
+      for (const request of requests) {
+        try {
+          results.push(await this.countFacet(tx, cache, request));
+        } catch (error) {
+          // A loader error rejects only this alias. Database failures still abort the snapshot.
+          if (
+            error instanceof BadRequestException ||
+            (error instanceof DomainError &&
+              (error.code === 'core.forbidden' || error.code === 'core.list.bad_argument'))
+          ) {
+            results.push(error);
+          } else throw error;
+        }
+      }
       return results;
     }, 'repeatable read');
   }
