@@ -21,6 +21,7 @@ export {
   createShellRoutes,
   type PlantBeforeLoad,
   type PlantRoute,
+  plantHref,
   type RootRoute,
   type SettingsRoute,
   type ShellRoutesOptions,
