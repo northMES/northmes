@@ -182,7 +182,34 @@ describe('E07-S03 planner drafts', () => {
           },
         },
       });
-      const refusal = (await client.send(save, { input: { version: 2 } })).errors?.[0]?.extensions;
+      // Only the module role can change a released job's quantity.
+      await withClient({ connectionString: db.ownerUrl }, async (tx) => {
+        await tx.query('set role nm_mod_planning');
+        await tx.query('update planning.job_order set quantity=quantity+1 where id=$1', [
+          first.jobOrderId,
+        ]);
+      });
+      expect(await client.send(read)).toMatchObject({
+        data: {
+          planningMyDraft: {
+            changes: expect.arrayContaining([
+              expect.objectContaining({ ...first, status: 'STALE' }),
+            ]),
+          },
+        },
+      });
+      const reapplied = { ...first, baseVersion: 2 };
+      expect(await client.send(replace, input(2, reapplied, second))).toMatchObject({
+        data: {
+          planningReplaceDraft: {
+            version: 3,
+            changes: expect.arrayContaining([
+              expect.objectContaining({ ...reapplied, status: 'OK', plannedRunS: 660 }),
+            ]),
+          },
+        },
+      });
+      const refusal = (await client.send(save, { input: { version: 3 } })).errors?.[0]?.extensions;
       expect(refusal).toMatchObject({
         errorCode: 'planning.confirm_conflicts',
         details: {
@@ -194,7 +221,7 @@ describe('E07-S03 planner drafts', () => {
       if (!refusal) throw new Error('Expected schedule conflicts');
       const { review } = refusal.details as { review: string };
       expect(
-        await client.send(save, { input: { version: 2, review, reason: 'Confirm elapsed setup' } }),
+        await client.send(save, { input: { version: 3, review, reason: 'Confirm elapsed setup' } }),
       ).toMatchObject({
         data: { planningCommitScheduleChanges: { changes: [] } },
       });

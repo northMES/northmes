@@ -56,6 +56,7 @@ function drawer(errorCode: string, canSave = true, writing = false) {
                         errorCode === 'planning.confirm_conflicts'
                           ? { conflicts: [{ jobOrderId: 'j', kind: 'FROZEN', otherId: null }] }
                           : {
+                              jobOrderId: 'j',
                               jobOrderIds: ['j'],
                               conflicts: [
                                 {
@@ -79,6 +80,19 @@ function drawer(errorCode: string, canSave = true, writing = false) {
   );
   return save;
 }
+
+it('ADR0089 names the elapsed move and explains how to correct it before Save', async () => {
+  drawer('planning.job_order.past');
+  const button = await screen.findByRole('button', { name: 'Save changes' });
+  expect(button.hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('dialog').textContent).toContain(
+    'Draft not synced. The setup start for 42.10 has passed. Move it to now or later, undo it or discard the change.',
+  );
+  expect(screen.queryByRole('button', { name: 'Retry autosave' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Discard draft' }).hasAttribute('disabled')).toBe(
+    false,
+  );
+});
 
 it('disables Reapply while autosave writes the draft', async () => {
   drawer('', true, true);
