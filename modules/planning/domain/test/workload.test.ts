@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
 import {
+  availabilityOf,
   cascade,
   g1,
   g1Expected,
@@ -282,6 +283,51 @@ describe('workload (plan 18, Workload)', () => {
       });
     },
   );
+
+  it('counts overlapping shifts and overtime once, keeping the overtime outside shifts', () => {
+    const wednesday = {
+      timeZone,
+      shifts: [
+        ...calendar.shifts.filter((shift) => shift.isoWeekday !== 3),
+        { isoWeekday: 3, start: '06:00', end: '12:00', breaks: [] },
+        { isoWeekday: 3, start: '11:00', end: '15:00', breaks: [] },
+      ],
+      deviations: [
+        {
+          kind: 'overtime' as const,
+          startsLocal: '2026-11-04T15:30',
+          endsLocal: '2026-11-04T17:00',
+          equipment: ['CNC1'],
+        },
+        {
+          kind: 'overtime' as const,
+          startsLocal: '2026-11-04T10:00',
+          endsLocal: '2026-11-04T16:00',
+          equipment: [],
+        },
+      ],
+    };
+    const shifts = shiftBuckets(wednesday, Date.UTC(2026, 10, 4), Date.UTC(2026, 10, 5));
+    expect(shifts.map((bucket) => bucket.label)).toEqual([
+      '2026-11-04 06:00 to 12:00',
+      '2026-11-04 12:00 to 15:00',
+      '2026-11-04 15:00 to 16:00 overtime',
+      '2026-11-04 16:00 to 17:00 overtime',
+    ]);
+    const availability = {
+      CNC1: availabilityOf(wednesday, 'CNC1', week45.fromMs, week45.toMs),
+      CNC2: availabilityOf(wednesday, 'CNC2', week45.fromMs, week45.toMs),
+    };
+    const cells = workload({ ...context, availability }, shifts);
+    expect(totalsOf(cells.filter((cell) => cell.equipment === 'CNC1'))).toEqual({
+      availableS: 11 * 3600,
+      loadedS: 21_600,
+      setupS: 0,
+    });
+    expect(
+      cells.filter((cell) => cell.equipment === 'CNC2').map((cell) => cell.availableS),
+    ).toEqual([21_600, 10_800, 3600, 0]);
+  });
 
   it('buckets by shift and by ISO week sum to the same totals as buckets by production day', () => {
     const byDay = workload(
