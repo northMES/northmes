@@ -1,70 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { planningLinks } from '@northmes/planning-contracts';
-import type { BrowserContext, Page } from '@playwright/test';
-import { devUsers } from '../../scripts/stack/seed.mjs';
+
+import type { Page } from '@playwright/test';
 import { checkA11y as checkPlanner } from '../a11y.ts';
-import { expect, plant, test, uniqueCode } from '../fixtures.ts';
-import { addPressOperation, assignPress, createPressOrder } from './plant-order.ts';
+import { expect, test, uniqueCode } from '../fixtures.ts';
+import {
+  block,
+  move,
+  openDraft,
+  openMove,
+  openPlanner,
+  prepareBoard,
+  save,
+  takeReservation,
+} from './draft-planners.ts';
 
 // Keep this calendar separate from the specs that expect an unconfigured plant.
 test.use({ plugins: [], actionTimeout: 10000 });
-
-async function prepareBoard(page: Page, code: string, orders: string[], machineCount = 1) {
-  await addPressOperation(page);
-  for (let i = 0; i < machineCount; i++) await assignPress(page, code);
-  for (const number of orders) {
-    const { row } = await createPressOrder(page, code, number);
-    await row.getByRole('button', { name: `Release order ${number}` }).press('Enter');
-    await expect(row).toContainText('Released');
-  }
-  const tuesday = new Date();
-  tuesday.setUTCDate(tuesday.getUTCDate() + 9 - tuesday.getUTCDay());
-  const from = tuesday.toISOString().slice(0, 10);
-  const href = planningLinks.board({ plant }, { source: 'plant', zoom: 'day', from }).href;
-  await page.goto(href);
-  const calendar = page.getByRole('heading', { name: 'Confirm plant working hours' });
-  await expect(calendar.or(page.getByRole('grid', { name: /board/ }))).toBeVisible();
-  if (await calendar.isVisible()) {
-    await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
-    await page.getByRole('button', { name: 'Save plant calendar' }).press('Enter');
-  }
-  return { href, from };
-}
-
-function block(page: Page, order: string) {
-  // Overlapping jobs also name each other in their conflict descriptions.
-  return page.getByRole('gridcell', { name: new RegExp(`^${order}\\.10 `) });
-}
-
-async function openPlanner(context: BrowserContext, href: string) {
-  const planner = await context.newPage();
-  await planner.goto(href);
-  await planner.getByLabel('Email').fill(devUsers.planner.email);
-  await planner.getByLabel('Password', { exact: true }).fill(devUsers.planner.password);
-  await planner.getByRole('button', { name: 'Sign in' }).press('Enter');
-  return planner;
-}
-
-async function openMove(page: Page, order: string, start: string) {
-  const job = block(page, order);
-  await job.press('Shift+F10');
-  const action = page.getByRole('menuitem', { name: 'Move', exact: true });
-  await expect(action).toBeEnabled();
-  await action.press('Enter');
-  const dialog = page.getByRole('dialog', { name: /Move/ });
-  await dialog.getByLabel(/^Start, plant time/).fill(start);
-  return dialog;
-}
-
-async function move(page: Page, order: string, start: string, beforeSubmit?: () => Promise<void>) {
-  const dialog = await openMove(page, order, start);
-  await beforeSubmit?.();
-  const submit = dialog.getByRole('button', { name: 'Move', exact: true });
-  await expect(submit).toBeEnabled();
-  await submit.press('Enter');
-  await expect(block(page, order)).toBeFocused();
-}
 
 async function refreshBoard(page: Page, whileRefreshing: () => Promise<void>) {
   const gate = Promise.withResolvers<void>();
@@ -90,93 +42,6 @@ async function refreshBoard(page: Page, whileRefreshing: () => Promise<void>) {
     gate.resolve();
   }
 }
-
-async function openDraft(page: Page) {
-  await page.getByRole('button', { name: 'My draft, 1 change' }).press('Enter');
-  const drawer = page.getByRole('dialog', { name: /My draft/ });
-  await expect(drawer).toContainText('Ready to save');
-  await expect(drawer.getByRole('button', { name: 'Save changes' })).toBeEnabled();
-  return drawer;
-}
-
-async function save(page: Page) {
-  const submit = page.getByRole('button', { name: 'Save changes' });
-  await submit.focus();
-  await expect(submit).toBeEnabled();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('dialog', { name: /My draft/ })).toBeHidden();
-  await expect(page.getByText(/Saved times for revision/)).toBeVisible();
-}
-
-async function takeReservation(page: Page, order: string) {
-  await page.reload();
-  await block(page, order).press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Break soft lock' }).press('Enter');
-  const transfer = page.getByRole('dialog', { name: `Break soft lock on ${order}` });
-  await transfer.getByLabel('Reason').fill('Shift handover');
-  await transfer.getByRole('button', { name: 'Transfer reservation' }).press('Enter');
-  await expect(transfer).toBeHidden();
-}
-
-test('#95 review a stale split after another planner places the job', async ({
-  page,
-  browser,
-  baseURL,
-  newArticle,
-  checkA11y,
-}, testInfo) => {
-  const order = uniqueCode('SPLIT');
-  const { href, from } = await prepareBoard(page, (await newArticle()).code, [order]);
-  const context = await browser.newContext({ baseURL });
-  try {
-    const planner = await openPlanner(context, href);
-    await block(planner, order).press('Enter');
-    await planner.getByRole('button', { name: `Actions for ${order}.10` }).press('Enter');
-    await planner.getByRole('menuitem', { name: 'Split', exact: true }).press('Enter');
-    const split = planner.getByRole('dialog', { name: `Split job ${order}.10` });
-    await split.getByLabel('Quantity for new job').fill('30');
-    const add = split.getByRole('button', { name: 'Add to draft' });
-    await expect(add).toBeEnabled();
-    await add.press('Enter');
-    await expect(split).toBeHidden();
-    await planner.keyboard.press('Escape');
-    const drawer = await openDraft(planner);
-    await takeReservation(page, order);
-    await expect(drawer).toContainText('Reserved by Dev admin');
-    await checkPlanner(planner, testInfo, 'Split after reservation transfer');
-    await move(page, order, `${from} 10:00`);
-    await openDraft(page);
-    await save(page);
-    await planner.goto(href);
-    await planner.getByRole('button', { name: 'My draft, 1 change' }).press('Enter');
-    const splits = drawer.getByRole('list', { name: 'Job splits' });
-    await expect(splits).toContainText('STALE');
-    await expect(splits).toContainText(
-      /Planned quantity: 120(?:\.0+)?\. Remaining after split: 90\./,
-    );
-    await expect(drawer.getByRole('button', { name: 'Save changes' })).toBeDisabled();
-    await expect(drawer).toHaveCSS('opacity', '1');
-    await checkPlanner(planner, testInfo, 'Stale split with reviewed quantities');
-    const reapply = splits.getByRole('button', { name: `Reapply split of ${order}.10` });
-    await expect(reapply).toBeEnabled();
-    await reapply.focus();
-    await expect(reapply).toBeFocused();
-    await planner.keyboard.press('Enter');
-    await expect(splits).toContainText('Ready to save');
-    await checkPlanner(planner, testInfo, 'Reapplied split before Save');
-    await save(planner);
-    await page.reload();
-    await expect(block(page, order)).toHaveAccessibleName(/10:00 to Tue .* 10:45/);
-    await expect(
-      page
-        .getByRole('row', { name: /^Not placed/ })
-        .getByRole('gridcell', { name: `${order}.10.2` }),
-    ).toBeVisible();
-    await checkA11y('Reapplied split with the remaining job on the saved machine');
-  } finally {
-    await context.close();
-  }
-});
 
 test('DR2 a STALE row can be rebased and saved', async ({
   page,
