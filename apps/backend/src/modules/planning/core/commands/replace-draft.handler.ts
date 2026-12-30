@@ -11,6 +11,7 @@ import {
   resolvePlanningSettings,
 } from '@northmes/planning-contracts';
 import type { HandlerContext } from '@northmes/sdk/commands';
+import { DomainError } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import type { SettingsDatabase } from '../../../core/public-api.ts';
@@ -29,10 +30,25 @@ import { splitSource } from '../split.ts';
 
 export type DraftContext = { tx: DraftTx; publish: HandlerContext['publish'] };
 type Input = z.output<typeof replaceDraft.input>;
+function expandMove(row: unknown) {
+  if (!Array.isArray(row) || (row.length !== 4 && row.length !== 5)) return row;
+  const [jobOrderId, equipmentId, baseVersion, setupStartAt, toolId] = row;
+  return {
+    jobOrderId,
+    equipmentId,
+    baseVersion,
+    setupStartAt,
+    ...(row.length === 5 && { toolId }),
+  };
+}
+
 function decode(text: string) {
   try {
-    return draftMoves.parse(JSON.parse(text)).map((move) => ({
+    const rows: unknown = JSON.parse(text);
+    if (!Array.isArray(rows) || rows.length > 5000) throw new RangeError();
+    return draftMoves.parse(rows.map(expandMove)).map((move) => ({
       ...move,
+      ...(move.toolId && { toolId: move.toolId.toLowerCase() }),
       jobOrderId: move.jobOrderId.toLowerCase(),
       equipmentId: move.equipmentId.toLowerCase(),
     }));
@@ -90,6 +106,12 @@ export async function writeDraft(
 ) {
   const { plantId, owner } = scope;
   const { draft, idle } = await beginEdit(tx, scope);
+  const previousTools = new Map(current.changes.map((row) => [row.jobOrderId, row.toolId]));
+  edits = edits.map((move) =>
+    !('quantity' in move) && move.toolId === undefined && previousTools.has(move.jobOrderId)
+      ? { ...move, toolId: previousTools.get(move.jobOrderId) }
+      : move,
+  );
   const reserved = new Set<string>();
   const previous = [...current.changes, ...current.splits];
   const prior = new Map(previous.map((row) => [row.jobOrderId, row]));
@@ -110,27 +132,49 @@ export async function writeDraft(
     } else if (
       row.kind === 'move' &&
       row.equipmentId === move.equipmentId &&
+      row.toolId === move.toolId &&
       (await matchesDraftStart(tx, plantId, move, row.setupStartAt))
     ) {
       retained.add(move.jobOrderId);
+    }
+  }
+  const prepared = [];
+  for (const move of edits) {
+    if (retained.has(move.jobOrderId)) continue;
+    const row = prior.get(move.jobOrderId);
+    if ('quantity' in move) {
+      const source = await splitSource(tx, plantId, move);
+      prepared.push({ move, p: { productionOrderId: source.production_order_id, split: move } });
+      continue;
+    }
+    const previousMove = row?.kind === 'move' ? row : undefined;
+    try {
+      const p = await preparePlacement(tx, plantId, move, { previous: previousMove });
+      prepared.push({ move, p });
+    } catch (error) {
+      // Preserve the stored times while another tool is corrected. Save checks every choice.
+      if (
+        !(error instanceof DomainError) ||
+        error.code !== 'planning.job_order.tool_unavailable' ||
+        !previousMove ||
+        previousMove.toolId !== move.toolId ||
+        previousMove.equipmentId !== move.equipmentId ||
+        previousMove.baseVersion !== move.baseVersion ||
+        !(await matchesDraftStart(tx, plantId, move, previousMove.setupStartAt))
+      )
+        throw error;
+      retained.add(move.jobOrderId);
+      prepared.push({
+        move,
+        p: { productionOrderId: previousMove.productionOrderId, lockOnly: true },
+      });
     }
   }
   await sql`delete from planning.draft_change where draft_id=${draft.id} and not(job_order_id=any(${[...retained]}::uuid[]))`.execute(
     tx,
   );
   let acquiredLock = false;
-  for (const move of edits) {
-    if (retained.has(move.jobOrderId)) continue;
-    const row = prior.get(move.jobOrderId);
-    const p =
-      'quantity' in move
-        ? {
-            productionOrderId: (await splitSource(tx, plantId, move)).production_order_id,
-            split: move,
-          }
-        : await preparePlacement(tx, plantId, move, {
-            previous: row?.kind === 'move' ? row : undefined,
-          });
+  for (const { move, p } of prepared) {
     if (!reserved.has(p.productionOrderId)) {
       const acquired = await sql<{
         taken: boolean;
@@ -162,6 +206,7 @@ export async function writeDraft(
       }
       reserved.add(p.productionOrderId);
     }
+    if ('lockOnly' in p) continue;
     if ('split' in p) {
       await sql`insert into planning.draft_change(scope_id,draft_id,owner_user_id,job_order_id,production_order_id,
         base_version,kind,new_job_order_id,quantity)
@@ -170,9 +215,9 @@ export async function writeDraft(
       continue;
     }
     await sql`insert into planning.draft_change(scope_id,draft_id,owner_user_id,job_order_id,production_order_id,
-     base_version,equipment_id,setup_start_at,run_start_at,end_at,planned_setup_s,planned_run_s)
+     base_version,equipment_id,tool_id,setup_start_at,run_start_at,end_at,planned_setup_s,planned_run_s)
      values(${plantId},${draft.id},${owner},${move.jobOrderId},${p.productionOrderId},${move.baseVersion},
-        ${p.equipmentId},${p.setupStartAt.toISOString()},${p.runStartAt.toISOString()},${p.endAt.toISOString()},${p.rates.plannedSetupS},${p.rates.plannedRunS})`.execute(
+        ${p.equipmentId},${p.toolId},${p.setupStartAt.toISOString()},${p.runStartAt.toISOString()},${p.endAt.toISOString()},${p.rates.plannedSetupS},${p.rates.plannedRunS})`.execute(
       tx,
     );
   }

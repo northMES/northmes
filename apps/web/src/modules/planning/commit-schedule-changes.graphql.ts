@@ -14,7 +14,7 @@ if (false) {
       planningCommitScheduleChanges(input: $input) {
         version
         revision
-        placements { jobOrderId equipmentId setupStartAt runStartAt endAt }
+        placements { jobOrderId equipmentId toolId setupStartAt runStartAt endAt }
       }
     }
   `;

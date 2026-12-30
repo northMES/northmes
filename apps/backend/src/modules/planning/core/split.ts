@@ -98,6 +98,7 @@ export async function prepareSplit(tx: DraftTx, plantId: string, split: Split) {
     baseVersion: job.version,
     productionOrderId: job.production_order_id,
     equipmentId,
+    toolId: job.tool_id,
     ...times,
     rates: { ...rates, plannedRunS, plannedSetupS },
     frozenWindow: start >= now && start < now + (values.frozenHours ?? 0) * 3600000,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import type { ApolloClient } from '@apollo/client';
+import { type ApolloClient, CombinedGraphQLErrors } from '@apollo/client';
 import { calendarWeeks } from '@northmes/core-contracts';
 import {
   type CalendarDeviation,
@@ -26,6 +26,7 @@ import {
 import { isPlanningRefusal, PlanningRefusal } from './planning-preview.ts';
 import { openWindows, workingCalendarOf } from './timeline/availability-shading.ts';
 import { TimelineAssignments } from './timeline-assignments.graphql.ts';
+import { TimelineBoardRows } from './timeline-board-rows.graphql.ts';
 import { TimelineChunk } from './timeline-chunk.graphql.ts';
 import { TimelineDeviations } from './timeline-deviations.graphql.ts';
 import type { TimelineFrameQuery } from './timeline-frame.graphql.ts';
@@ -35,8 +36,12 @@ import { TimelineRows, type TimelineRowsQuery } from './timeline-rows.graphql.ts
 import { TimelineUnplaced } from './timeline-unplaced.graphql.ts';
 
 type Row = TimelineRowsQuery['planningGanttRows']['edges'][number]['node'];
+type TimelineOrder = Omit<Row['order'], 'parentOrder'> & {
+  readonly parentOrder?: Row['order']['parentOrder'];
+};
 type Assignment = NonNullable<TimelineJobsQuery['planningGanttAssignments']>[number];
 type Job = Omit<TimelineJobsQuery['planningGanttJobs'][number], '__typename'> & {
+  tools?: NonNullable<TimelineJobsQuery['planningGanttTools']>;
   assignments?: readonly Assignment[];
 };
 type Machine = TimelineMachinesQuery['coreEquipmentList']['edges'][number]['node'];
@@ -152,7 +157,7 @@ function frameOf(
   };
 }
 
-function deadline(order: Row['order'], frame: GanttFrame) {
+function deadline(order: TimelineOrder, frame: GanttFrame) {
   const { deadlineDate, deadlineTime } = order;
   if (!deadlineDate) return {};
   const { timeZone } = frame.plant;
@@ -193,32 +198,38 @@ export function releasedJob(
     fixedSeconds: operation.fixedTimeS,
     retoolSeconds: operation.retoolTimeS,
   };
-  const machineTimes = new Map<
-    string,
-    Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
-  >();
-  for (const assignment of job.assignments ?? []) {
-    const machine = machines.get(assignment.equipmentId);
-    if (!machine?.isPlannable || machine.archivedAt) continue;
-    const { cycleTimeEntryValue: value, cycleTimeEntryUnit: unit } = assignment;
-    const effective = {
-      ...rates,
-      cycleSeconds: assignment.cycleTime ?? rates.cycleSeconds,
-      cycleTimeEntry: value != null && unit != null ? { value, unit } : rates.cycleTimeEntry,
-      retoolSeconds: assignment.retoolTime ?? rates.retoolSeconds,
-      piecesPerCycle: assignment.piecesPerCycle ?? operation.piecesPerCycle,
-      cyclesPerPiece: assignment.cyclesPerPiece ?? operation.cyclesPerPiece,
-    };
-    machineTimes.set(machine.code, {
-      plannedRunS: runSecondsFor(job.quantity, effective),
-      plannedSetupS: effective.retoolSeconds + effective.fixedSeconds,
-      rates: {
-        ...effective,
-        piecesPerCycle: Number(effective.piecesPerCycle),
-        cyclesPerPiece: Number(effective.cyclesPerPiece),
-      },
-    });
-  }
+  const timesForTool = (toolId: string | null) => {
+    const tool = job.tools?.find((choice) => choice.toolId === toolId);
+    const machineTimes = new Map<
+      string,
+      Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
+    >();
+    for (const assignment of job.assignments ?? []) {
+      const machine = machines.get(assignment.equipmentId);
+      if (!machine?.isPlannable || machine.archivedAt) continue;
+      const { cycleTimeEntryValue: value, cycleTimeEntryUnit: unit } = assignment;
+      const effective = {
+        ...rates,
+        cycleSeconds: assignment.cycleTime ?? rates.cycleSeconds,
+        cycleTimeEntry: value != null && unit != null ? { value, unit } : rates.cycleTimeEntry,
+        retoolSeconds: assignment.retoolTime ?? rates.retoolSeconds,
+        piecesPerCycle:
+          tool?.piecesPerCycle ?? assignment.piecesPerCycle ?? operation.piecesPerCycle,
+        cyclesPerPiece: assignment.cyclesPerPiece ?? operation.cyclesPerPiece,
+      };
+      machineTimes.set(machine.code, {
+        plannedRunS: runSecondsFor(job.quantity, effective),
+        plannedSetupS: effective.retoolSeconds + effective.fixedSeconds,
+        rates: {
+          ...effective,
+          piecesPerCycle: Number(effective.piecesPerCycle),
+          cyclesPerPiece: Number(effective.cyclesPerPiece),
+        },
+      });
+    }
+    return machineTimes;
+  };
+  const machineTimes = timesForTool(job.toolId);
   const step: GanttOperation = {
     id: operation.id,
     // A job adds a split suffix to the shared order.operation number.
@@ -247,7 +258,10 @@ export function releasedJob(
       }),
     job.plannedSetupS ?? setupSeconds(rates),
   );
-  return { step, row: { ...row, machineTimes } };
+  return {
+    step,
+    row: { ...row, machineTimes, timesForTool, ...(job.tools && { tools: job.tools }) },
+  };
 }
 
 function timelineRow(
@@ -261,6 +275,7 @@ function timelineRow(
     | 'displayNumber'
     | 'status'
     | 'equipmentId'
+    | 'toolId'
     | 'frozenRates'
   >,
   machines: Map<string, Machine>,
@@ -285,6 +300,7 @@ function timelineRow(
     id: job.id,
     version: job.version,
     ...(job.softLock && { takenAt: job.softLock.takenAt, holderName: job.softLock.holderName }),
+    toolId: job.toolId,
     ...(job.softLock?.mine && { reservedByMe: true }),
     ...(job.softLock &&
       !job.softLock.mine && {
@@ -324,6 +340,13 @@ async function readChunk<T>(read: (limit: number) => Promise<T>) {
 }
 
 type Placements = import('./timeline-chunk.graphql.ts').TimelineChunkQuery['planningBoard'];
+
+function overflowField(error: unknown) {
+  return CombinedGraphQLErrors.is(error)
+    ? error.errors.find((e) => e.extensions?.errorCode === 'planning.board.range_too_large')
+        ?.path?.[0]
+    : undefined;
+}
 
 export function plantTimeline(
   client: ApolloClient,
@@ -435,6 +458,11 @@ export function plantTimeline(
     return active;
   }
   let jobsPerOrder = 4;
+  const recentGanttPages: { jobs: number; operations: number }[] = [];
+  let previousToolsPerJob = 1;
+  let latestToolsPerJob = 1;
+  let ganttToolsPerJob: number | undefined;
+  let denseToolsPerOrder = 0;
   let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {
     generation++;
@@ -524,7 +552,7 @@ export function plantTimeline(
     const [{ frame, machines }, result] = await Promise.all([
       context(),
       client.query({
-        query: TimelineRows,
+        query: withJobsOnly ? TimelineBoardRows : TimelineRows,
         // A refresh must not join an identical request started before the event.
         context: { queryDeduplication: false },
         variables: {
@@ -556,22 +584,67 @@ export function plantTimeline(
     if (!options?.summariesOnly && orderIds.length) {
       const allowed =
         permissions.includes('core.routing:read') && permissions.includes('core.equipment:read');
-      // Leave room for a reconnect and a job list in the same rate window.
-      let initial = Math.max(100, orderIds.length * jobsPerOrder);
+      const showTools =
+        allowed &&
+        permissions.includes('core.article:read') &&
+        permissions.includes('core.tool:read');
+      const gantt = showTools && !options?.fullPages && !withJobsOnly;
+      const maxTools = 5000;
+      const wider = gantt ? 5 : 4;
+      // The Gantt pays for 63 small pages twice on reconnect. Remember recurring
+      // peaks up to five choices per job, but let larger outliers age out.
+      const boardBound = withJobsOnly && assignmentsPerOrder === undefined ? 5 : 1;
+      const toolEstimate = gantt ? (ganttToolsPerJob ?? wider) : boardBound;
+      const initialToolBound = Math.max(previousToolsPerJob, latestToolsPerJob, toolEstimate);
+      let toolBound = initialToolBound;
+      // Several jobs may share one source operation. Only full Gantt pages
+      // should inherit a peak, and only for the list that actually grew.
+      const fullGantt = gantt && orderIds.length === pageSize;
+      // One more operation costs less than retrying a whole page when a peak recurs
+      // after the recent pages have expired. Include its machines and tools too.
+      const spare = fullGantt ? 1 : 0;
+      const baseline = orderIds.length * 4 + spare;
+      let initial = gantt ? baseline : Math.max(100, orderIds.length * jobsPerOrder);
+      let recentJobs = 0;
+      if (fullGantt) {
+        for (const page of recentGanttPages) {
+          recentJobs = Math.max(recentJobs, page.jobs);
+          initial = Math.max(initial, page.operations);
+        }
+      }
       async function readBatch(
         ids: string[],
-        mode: 'estimate' | 'wide' | 'split' = 'estimate',
+        mode: 'estimate' | 'wide' | 'split' | 'tools' | 'singleToolList' = 'estimate',
       ): Promise<void> {
         if (revision !== generation) throw new Error('Superseded order page.');
         // The reader pays for the requested bound even if many orders share
         // a routing. Widen only this request if either list overflows.
         const split = mode === 'split';
+        // A tool overflow alone does not justify maximum job and machine reads
+        // at every subdivision. Allow one 100-operation order plus five per sibling.
+        const dividingTools = mode === 'tools';
+        const singleToolList = mode === 'singleToolList';
+        const learned = dividingTools && !gantt && denseToolsPerOrder > 0;
+        const bound = learned
+          ? ids.length * jobsPerOrder
+          : dividingTools || singleToolList
+            ? 100 + (ids.length - 1) * 5
+            : initial;
         const showAssignments = !split && allowed;
         const estimate =
           mode === 'estimate' && assignmentsPerOrder !== undefined
-            ? assignmentsPerOrder * ids.length
-            : initial * 3;
-        const assignmentLimit = showAssignments ? Math.min(initial * 3, estimate) : 1;
+            ? assignmentsPerOrder * ids.length + spare * 3
+            : bound * 3;
+        const assignmentLimit = showAssignments ? Math.min(bound * 3, estimate) : 1;
+        // Keep room for dense routings as groups shrink. Only an individual
+        // order that exceeds this estimate needs the full tool read.
+        const toolLimit = learned
+          ? Math.min(maxTools, ids.length * denseToolsPerOrder)
+          : dividingTools
+            ? bound * 3
+            : split || singleToolList
+              ? maxTools
+              : Math.min(maxTools, initial * toolBound);
         try {
           // The largest job and assignment selections exceed the cost limit together.
           let overrides: readonly Assignment[] | undefined;
@@ -586,19 +659,41 @@ export function plantTimeline(
             overrides = result.data.planningGanttAssignments;
           }
           if (revision !== generation) throw new Error('Superseded order page.');
-          const batch = await client.query({
-            query: TimelineJobs,
-            context: { queryDeduplication: false },
-            variables: {
-              orderIds: ids,
-              jobLimit: split ? 2000 : initial,
-              assignmentLimit,
-              showAssignments,
-            },
-            fetchPolicy: 'no-cache',
+          const readJobs = (includeTools: boolean) =>
+            client.query({
+              query: TimelineJobs,
+              context: { queryDeduplication: false },
+              variables: {
+                orderIds: ids,
+                jobLimit: split
+                  ? 2000
+                  : dividingTools || singleToolList
+                    ? bound
+                    : Math.max(initial, recentJobs),
+                assignmentLimit,
+                showAssignments,
+                showTools: includeTools,
+                toolLimit: includeTools ? toolLimit : 1,
+              },
+              fetchPolicy: 'no-cache',
+            });
+          const batch = await readJobs(showTools).catch((error: unknown) => {
+            // A single order cannot be divided further. Keep the saved tool ID,
+            // but omit choices so moves that need an unreadable rate stay blocked.
+            if (
+              revision !== generation ||
+              (!split && !singleToolList) ||
+              ids.length !== 1 ||
+              !showTools ||
+              !isPlanningRefusal(error, 'planning.board.range_too_large')
+            )
+              throw error;
+            const field = overflowField(error);
+            if (field !== undefined && field !== 'planningGanttTools') throw error;
+            return readJobs(false);
           });
-          if (!batch.data) throw new Error('Missing order jobs.');
           if (revision !== generation) throw new Error('Superseded order page.');
+          if (!batch.data) throw new Error('Missing order jobs.');
           const rates = overrides ?? batch.data.planningGanttAssignments;
           if (rates && (assignmentsPerOrder === undefined || mode !== 'estimate'))
             assignmentsPerOrder = Math.max(1, Math.ceil(rates.length / ids.length));
@@ -606,34 +701,119 @@ export function plantTimeline(
             rates ?? [],
             (assignment) => assignment.routingOperationId,
           );
-          for (const job of batch.data.planningGanttJobs) {
+          const jobRows = batch.data.planningGanttJobs;
+          // A full board page may never fit. Learn from a successful group,
+          // excluding single-order outliers, and reuse it across invalidations.
+          if (dividingTools && !gantt && ids.length > 1 && batch.data.planningGanttTools) {
+            const perOrder = Math.ceil(batch.data.planningGanttTools.length / ids.length);
+            denseToolsPerOrder = perOrder * pageSize > maxTools ? perOrder : 0;
+          }
+          if (!gantt && !split && jobRows.length > Math.max(100, ids.length * 4)) jobsPerOrder = 5;
+          let operationBound = initial;
+          if (fullGantt && !split) {
+            // Cover a peak every third page, then retire it after three lighter pages.
+            const operations = new Set(jobRows.map((job) => job.sourceOperationId)).size;
+            operationBound = Math.max(baseline, operations);
+            recentGanttPages.push({ jobs: jobRows.length, operations });
+            if (recentGanttPages.length > 3) recentGanttPages.shift();
+          }
+          // A short final page and a one-order refresh do not represent a
+          // full page. Keep the last full pages for the next board load.
+          if (batch.data.planningGanttTools && !split && ids.length === pageSize) {
+            previousToolsPerJob = latestToolsPerJob;
+            latestToolsPerJob = Math.max(
+              1,
+              Math.ceil(batch.data.planningGanttTools.length / operationBound),
+            );
+            if (gantt) {
+              // After a retry, keep its successful bound even if the next
+              // page has one more choice per job than the current page.
+              const learned = toolBound > toolEstimate ? wider : latestToolsPerJob;
+              ganttToolsPerJob = Math.max(ganttToolsPerJob ?? 1, Math.min(wider, learned));
+            }
+          }
+          const tools =
+            batch.data.planningGanttTools &&
+            Map.groupBy(batch.data.planningGanttTools, (choice) => choice.routingOperationId);
+          for (const job of jobRows) {
             const jobs = byOrder.get(job.productionOrderId) ?? [];
             jobs.push({
               ...job,
+              ...(tools && { tools: tools.get(job.sourceOperationId) ?? [] }),
               ...(rates && { assignments: assignments.get(job.sourceOperationId) ?? [] }),
             });
             byOrder.set(job.productionOrderId, jobs);
           }
         } catch (error) {
-          if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
           if (revision !== generation) throw new Error('Superseded order page.');
-          // Either list may have overflowed. Restore the full bound before splitting.
-          if (!split && initial < ids.length * 5) {
-            jobsPerOrder = 5;
-            initial = ids.length * jobsPerOrder;
+          if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+          // All three lists share a refusal code. If the path is missing,
+          // probe tools first without also paying for more jobs and machines.
+          const field = overflowField(error);
+          if (learned && field !== 'planningGanttTools') {
+            denseToolsPerOrder = 0;
+            return readBatch(ids, 'tools');
+          }
+          if (
+            dividingTools &&
+            ids.length === 1 &&
+            (field === undefined || field === 'planningGanttTools')
+          )
+            return readBatch(ids, 'singleToolList');
+          if (gantt && !split && toolBound >= wider && initial < ids.length * 5) {
+            // A fifth operation can overflow all three lists at once.
+            initial = ids.length * 5;
             return readBatch(ids, 'wide');
           }
-          if (showAssignments && assignmentLimit < initial * 3) return readBatch(ids, 'wide');
+          if (
+            !split &&
+            !dividingTools &&
+            showTools &&
+            toolLimit < maxTools &&
+            (field === undefined || field === 'planningGanttTools')
+          ) {
+            // A widened jobs read has already paid for one retry.
+            toolBound =
+              toolBound < wider && mode !== 'wide' ? wider : Math.ceil(maxTools / initial);
+            return readBatch(ids, mode);
+          }
+          // Once a tool retry also overflows, subdivide instead of widening
+          // all three lists again when the server omits or changes the path.
+          const canWiden = !split && (toolBound === initialToolBound || ids.length === 1);
+          if (field !== 'planningGanttTools' && canWiden && initial < ids.length * 5) {
+            initial = ids.length * 5;
+            return readBatch(ids, 'wide');
+          }
+          if (
+            field !== 'planningGanttTools' &&
+            canWiden &&
+            showAssignments &&
+            assignmentLimit < bound * 3
+          )
+            return readBatch(ids, 'wide');
           if (ids.length === 1) {
             if (split) throw error;
             return readBatch(ids, 'split');
           }
           const middle = Math.ceil(ids.length / 2);
-          await readBatch(ids.slice(0, middle), 'split');
-          await readBatch(ids.slice(middle), 'split');
+          const next =
+            showTools &&
+            (dividingTools ||
+              (!split && (field === 'planningGanttJobs' || field === 'planningGanttAssignments')) ||
+              (toolLimit === maxTools &&
+                (field === 'planningGanttTools' || (!split && field === undefined))))
+              ? 'tools'
+              : 'split';
+          await readBatch(ids.slice(0, middle), next);
+          await readBatch(ids.slice(middle), next);
         }
       }
-      await readBatch(orderIds);
+      if (showTools && !gantt && denseToolsPerOrder && orderIds.length > 1) {
+        const groups = Math.ceil((orderIds.length * denseToolsPerOrder) / maxTools);
+        const size = Math.ceil(orderIds.length / groups);
+        for (let i = 0; i < orderIds.length; i += size)
+          await readBatch(orderIds.slice(i, i + size), 'tools');
+      } else await readBatch(orderIds);
     }
     if (revision !== generation) throw new Error('Superseded order page.');
     if (!filter.search && !filter.lateOnly && !options?.summariesOnly && !options?.orderIds) {
@@ -657,7 +837,9 @@ export function plantTimeline(
       details.set(id, value);
       return value;
     }
-    const orders = edges.map(({ node: { order, span } }): GanttOrder => {
+    const orders = edges.map(({ node }): GanttOrder => {
+      const { span } = node;
+      const order: TimelineOrder = node.order;
       if (order.status !== 'planned' && order.status !== 'released')
         throw new Error('Unknown order status.');
       return {

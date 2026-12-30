@@ -12,7 +12,14 @@ const plan = {
   equipment: g1.equipment.map((machine) => ({ ...machine, id: `id-${machine.code}` })),
   productionOrders: g1.productionOrders.map((order) => ({
     ...order,
-    jobOrders: order.jobOrders.map((job) => ({ ...job, version: 17 })),
+    jobOrders: order.jobOrders.map((job) => ({
+      ...job,
+      version: 17,
+      tools:
+        job.id === 'jo-1003-10'
+          ? [{ toolId: 'tool-8', code: 'T8', name: 'Die', piecesPerCycle: null }]
+          : [],
+    })),
   })),
 };
 const row = {
@@ -21,6 +28,7 @@ const row = {
   displayNumber: '1003.10',
   productionOrderId: 'po-1003',
   baseVersion: 12,
+  toolId: 'tool-8',
   equipmentId: plan.equipment[0]?.id ?? '',
   status: 'OK',
   plannedRunS: 6600,
@@ -38,6 +46,136 @@ const row = {
   holderName: null,
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row], splits: [] };
+
+it('keeps the first tool correction through a refused Save while the second job still needs a tool', async () => {
+  const other = {
+    ...row,
+    jobOrderId: 'jo-1001-10',
+    productionOrderId: 'po-1001',
+    toolId: 'removed-2',
+  };
+  const first = { ...row, toolId: 'removed-1' };
+  const writes: { version: number; moves: string }[] = [];
+  const commits: number[] = [];
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [first, other] }),
+    replace: async (input) => {
+      writes.push(input);
+      return {
+        ...restored,
+        version: input.version + 1,
+        changes: [
+          { ...first, toolId: null },
+          writes.length === 1 ? other : { ...other, toolId: null },
+        ],
+      };
+    },
+    commit: async ({ version }) => {
+      commits.push(version);
+      if (version === 4)
+        throw new CombinedGraphQLErrors({
+          errors: [
+            {
+              message: 'Tool unavailable',
+              extensions: {
+                errorCode: 'planning.schedule_conflict',
+                details: {
+                  conflicts: [
+                    { jobOrderId: other.jobOrderId, reason: 'planning.job_order.tool_unavailable' },
+                  ],
+                },
+              },
+            },
+          ],
+        });
+      return { version: 6 };
+    },
+  });
+  await session.load();
+  async function clearTool(jobOrderId: string) {
+    const { draft } = moveInDraft(
+      plan,
+      session.view(plan),
+      {
+        jobOrderId,
+        toolId: null,
+        equipment: 'CNC1',
+        setupStartMs: Date.parse(row.setupStartAt),
+      },
+      { cascade: false },
+    );
+    await session.set(draft, plan);
+  }
+  await clearTool(first.jobOrderId);
+  expect(await session.save()).toBe(false);
+  await clearTool(other.jobOrderId);
+  expect(writes.map(({ version, moves }) => [version, JSON.parse(moves)])).toMatchObject([
+    [
+      3,
+      [
+        { jobOrderId: first.jobOrderId, toolId: null },
+        { jobOrderId: other.jobOrderId, toolId: 'removed-2' },
+      ],
+    ],
+    [
+      4,
+      [
+        { jobOrderId: first.jobOrderId, toolId: null },
+        { jobOrderId: other.jobOrderId, toolId: null },
+      ],
+    ],
+  ]);
+  expect(await session.save()).toBe(true);
+  expect(commits).toEqual([4, 5]);
+});
+
+it.each([
+  [500, 0],
+  [399, 50],
+])(
+  'keeps %i tool moves and %i splits within the request limit without dropping off-page jobs',
+  async (count, splitCount) => {
+    const changes = Array.from({ length: count }, () => ({
+      ...row,
+      jobOrderId: crypto.randomUUID(),
+      equipmentId: crypto.randomUUID(),
+      toolId: crypto.randomUUID(),
+    }));
+    const splits = Array.from({ length: splitCount }, () => ({
+      ...row,
+      __typename: 'DraftSplit' as const,
+      jobOrderId: crypto.randomUUID(),
+      newJobOrderId: crypto.randomUUID(),
+      quantity: '123456789012.123456',
+    }));
+    const saved = { ...restored, changes, splits };
+    let moves = '';
+    let encodedSplits = '';
+    const session = createServerDraft({
+      read: async () => saved,
+      replace: async (input) => {
+        moves = input.moves;
+        encodedSplits = input.splits ?? '';
+        return saved;
+      },
+      commit: async () => saved,
+    });
+    await session.load();
+    await session.set(session.get().draft, plan);
+    // Leave 2 kB for the mutation document and the rest of the envelope.
+    expect(JSON.stringify({ moves, splits: encodedSplits }).length).toBeLessThan(98000);
+    expect(JSON.parse(encodedSplits)).toHaveLength(splitCount);
+    expect(JSON.parse(moves)).toEqual(
+      changes.map((job) => [
+        job.jobOrderId,
+        job.equipmentId,
+        12,
+        '2026-11-04T08:00:00.000Z',
+        job.toolId,
+      ]),
+    );
+  },
+);
 
 it('E07-S03 restores a split outside the loaded page, renews it and saves without a move', async () => {
   const input = {
@@ -474,6 +612,7 @@ it('explicitly renews a released reservation during review and drops the old rev
       {
         jobOrderId: row.jobOrderId,
         equipmentId: row.equipmentId,
+        toolId: 'tool-8',
         baseVersion: 12,
         setupStartAt: row.setupStartAt,
       },
@@ -872,6 +1011,7 @@ it('#95 reviews a stale split at full precision and rebases only that split on r
     {
       jobOrderId: row.jobOrderId,
       baseVersion: 12,
+      toolId: 'tool-8',
       equipmentId: row.equipmentId,
       setupStartAt: row.setupStartAt,
     },
@@ -1007,6 +1147,7 @@ it('rebases a stale move only on explicit request, keeping the proposed machine 
     {
       jobOrderId: row.jobOrderId,
       baseVersion: 17,
+      toolId: 'tool-8',
       equipmentId: row.equipmentId,
       setupStartAt: row.setupStartAt,
     },
@@ -1064,6 +1205,33 @@ it('ADR0089 keeps an expired autosave editable and blocks Save until undo syncs'
     { setupStartAt: row.setupStartAt },
     { jobOrderId: stale.jobOrderId, baseVersion: stale.baseVersion },
   ]);
+});
+
+it('resends a queued tool undo when a tool-only edit is refused as past', async () => {
+  const pending = Promise.withResolvers<typeof restored>();
+  const writes: { version: number; moves: string }[] = [];
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async (input) => {
+      writes.push(input);
+      return writes.length === 1 ? pending.promise : { ...restored, version: 4 };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  const draft = session.view(plan);
+  const writing = session.set(
+    { ...draft, changes: draft.changes.map((change) => ({ ...change, toolId: null })) },
+    plan,
+  );
+  expect(session.step('undo')).toBe(true);
+  pending.reject(past);
+  await writing;
+  expect(writes.map(({ version, moves }) => [version, JSON.parse(moves)[0].toolId])).toEqual([
+    [3, null],
+    [3, 'tool-8'],
+  ]);
+  expect(session.get().phase).toBe('ready');
 });
 
 it('ADR0089 sends a queued correction at the unchanged version after a past refusal', async () => {
@@ -1188,6 +1356,7 @@ it('DR1 restores the draft without creating undo history and keeps its base acro
     {
       jobOrderId: row.jobOrderId,
       baseVersion: 12,
+      toolId: 'tool-8',
       equipmentId: row.equipmentId,
       setupStartAt: '2026-11-04T09:00:00.000Z',
     },

@@ -150,6 +150,14 @@ export type JobOrderStatus = 'planned' | 'started' | 'finished';
 export interface GanttJobOrder {
   /** Exact stock quantity for a split, before conversion for timeline calculations. */
   readonly quantityText?: string;
+  readonly toolId?: string | null;
+  readonly tools?: readonly {
+    toolId: string;
+    code: string;
+    name: string;
+    piecesPerCycle: string | null;
+  }[];
+  readonly timesForTool?: (toolId: string | null) => NonNullable<GanttJobOrder['machineTimes']>;
   /** Decimal counts for whole-cycle rounding when a placed job is split. */
   readonly frozenCounts?: { readonly piecesPerCycle: string; readonly cyclesPerPiece: string };
   readonly machineTimes?: ReadonlyMap<

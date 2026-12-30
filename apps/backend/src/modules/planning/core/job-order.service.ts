@@ -14,6 +14,7 @@ import {
   requestScope,
   reservationHolderName,
   searchablePlantArticles,
+  toolsForPlanning,
   workloadClock,
 } from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
@@ -106,8 +107,6 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string, draft?: Draf
       'name',
       'sequence',
       'frozen_rates as frozenRates',
-      'planned_setup_s as plannedSetupS',
-      'planned_run_s as plannedRunS',
       'display_number as displayNumber',
       'production_order_id as productionOrderId',
       'production_order_operation_id as productionOrderOperationId',
@@ -122,6 +121,9 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string, draft?: Draf
     ]);
   if (!draft)
     return jobs.select([
+      'planned_setup_s as plannedSetupS',
+      'planned_run_s as plannedRunS',
+      'tool_id as toolId',
       'equipment_id as equipmentId',
       'setup_start_at as setupStartAt',
       'run_start_at as runStartAt',
@@ -130,13 +132,19 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string, draft?: Draf
       sql<string | null>`null`.as('draftSplitQuantity'),
     ]);
   const moves = sql<{ moved_id: string }>`(select "jobOrderId" as moved_id,
-    "equipmentId" as machine, "setupStartAt" as start_at, "runStartAt" as run_at,
+    "plannedSetupS" as setup_s, "plannedRunS" as run_s,
+    "equipmentId" as machine, "toolId" as tool, "setupStartAt" as start_at, "runStartAt" as run_at,
     "endAt" as finish_at, status as draft_status, quantity as split_quantity
     from (${draftRows(draft)}) changes)`;
   return jobs
     .leftJoin(moves.as('move'), 'move.moved_id', 'id')
     .select([
+      sql<number | null>`coalesce(move.setup_s, planned_setup_s)`.as('plannedSetupS'),
+      sql<number | null>`coalesce(move.run_s, planned_run_s)`.as('plannedRunS'),
       sql<string | null>`coalesce(move.machine, equipment_id)`.as('equipmentId'),
+      sql<string | null>`case when move.machine is null then tool_id else move.tool end`.as(
+        'toolId',
+      ),
       sql<Date | null>`coalesce(move.start_at, setup_start_at)`.as('setupStartAt'),
       sql<Date | null>`coalesce(move.run_at, run_start_at)`.as('runStartAt'),
       sql<Date | null>`coalesce(move.finish_at, end_at)`.as('endAt'),
@@ -331,6 +339,23 @@ export class JobOrderService {
     return ids.map((id) => byOrder.get(id) ?? null);
   }
 
+  async pageTools(ids: readonly string[], first: number) {
+    const scope = requestScope('planning.productionOrder:read');
+    requestScope('core.routing:read');
+    requestScope('core.article:read');
+    requestScope('core.tool:read');
+    const plant = scope.plantId;
+    if (!plant || !jobLimit.safeParse(first).success)
+      throw new BadRequestException('Choose a plant and 1 to 5,000 tools.');
+    const jobs = await this.pageJobs(ids, maxJobs);
+    const operations = [...new Set(jobs.map((job) => job.sourceOperationId))];
+    const rows = await readIn(scope, () =>
+      this.db.transaction((tx) => toolsForPlanning(tx, plant, operations, first + 1)),
+    );
+    if (rows.length > first) throw oversized();
+    return rows;
+  }
+
   async pageAssignments(ids: readonly string[], first: number) {
     const scope = requestScope('planning.productionOrder:read');
     requestScope('core.routing:read');
@@ -374,6 +399,7 @@ export class JobOrderService {
             'quantity',
             'status',
             'equipment_id as equipmentId',
+            'tool_id as toolId',
             'source_operation_id as sourceOperationId',
             'production_order_operation_id as productionOrderOperationId',
             'frozen_rates as frozenRates',

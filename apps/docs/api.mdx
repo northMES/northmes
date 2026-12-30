@@ -303,7 +303,15 @@ To split a planned job, include `splits`, a JSON string containing the complete 
 
 Omitting `splits` keeps pending splits, even when `moves` is `"[]"`. To discard the entire draft, send `"[]"` for both fields. Review both lists before Save.
 
-For a new move or a change of machine or setup start, the server checks the setup start after adjusting it to working time. If it falls before the database clock, `planningReplaceDraft` returns `planning.job_order.past` and leaves the draft unchanged. If a start passes while the move waits in your draft, you can resend the original request with the current draft version. The machine and adjusted start must still match the draft. A calendar change that shifts the start counts as a new placement. To reapply a stale move, send the latest job `baseVersion` with the same machine and start. The server validates the version and recalculates the duration. Save lists the elapsed start as a `PAST` conflict for confirmation with a reason.
+On the plant board, choose a **Tool** in **Move** or select **No tool** to clear it. Later moves keep the choice. The preview uses pieces per cycle from the tool, then the machine, then the released operation, skipping null values. A tool cannot change cycle time. Save checks the assignment again and freezes the tool ID and resolved rates on the job. A later move uses current assignments. NorthMES never sends the tool choice to the ERP.
+
+Query `planningGanttTools(orderIds: ..., first: 5000)` for active choices at this plant. Match `routingOperationId` to the job's `sourceOperationId`. Listing choices and changing the tool require `core.routing:read`, `core.article:read` and `core.tool:read` in addition to the planning permissions. In a draft move, send the chosen `toolId`, send `null` to clear it, or omit it to keep the draft choice or, for a new move, the saved choice. Read `toolId` on draft changes, saved placements and job orders.
+
+If multiple draft tools become unavailable, you can correct one move at a time. Resend the other moves with the same job version, machine, tool and adjusted start to keep their stored times. Save checks every tool again and rejects the whole draft if any choice is still unavailable.
+
+To keep a large draft within the 100,000-byte request limit, you can send each move as `[jobOrderId, equipmentId, baseVersion, setupStartAt]` with an optional fifth value, `toolId`. Omit the fifth value to keep the tool or pass `null` to clear it. The same validation applies to both formats. Upgrade all API replicas before sending compact moves.
+
+For a new move or a change of machine, tool or setup start, the server checks the setup start after adjusting it to working time. If it falls before the database clock, `planningReplaceDraft` returns `planning.job_order.past` and leaves the draft unchanged. If a start passes while the move waits in your draft, you can resend the original request with the current draft version. The machine, tool and adjusted start must still match the draft. A calendar change that shifts the start counts as a new placement. To reapply a stale move, send the latest job `baseVersion` with the same machine, tool and start. The server validates the version and recalculates the duration. Save lists the elapsed start as a `PAST` conflict for confirmation with a reason.
 
 The first move or split reserves the whole production order. On a job, `softLock.takenAt` gives the acquisition time and `expiresAt` gives the expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your changes. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
 
@@ -354,6 +362,10 @@ For a fully loaded board, pass `from` (inclusive) and `to` (exclusive) together 
 You can advance the cursor without refreshing the board when the list is nonempty, the same range is still loaded and neither the jobs nor their orders are loaded. Keep checking My draft for reservation transfers. Refresh as usual during loads, with private edits, on reservation expiry or after reconnecting. The job table and order Gantt omit the range.
 
 On `planning.board.unknown_cursor`, call `planningBoardChanges` without `after` to capture a new cursor, then reload the whole board. Changes between the two cursors may be missing. For a network failure, retry with the previous cursor.
+
+Adding, editing or removing a tool assignment also requests a full refresh for readers with `core.routing:read`, `core.article:read` and `core.tool:read` at that plant. The board reloads the tool choices and pieces per cycle.
+
+The same readers receive a refresh when a tool is created, edited, archived or restored. Company tools refresh boards across the company. Plant tools refresh only their own plant.
 
 ## Presentation settings
 

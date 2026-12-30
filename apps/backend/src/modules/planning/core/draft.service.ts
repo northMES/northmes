@@ -44,6 +44,7 @@ type Row = DraftRow &
   (
     | {
         kind: 'move';
+        toolId: string | null;
         equipmentId: string;
         setupStartAt: Date;
         runStartAt: Date;
@@ -61,7 +62,7 @@ export function draftRows({ plantId, owner }: DraftScope) {
   return sql<DraftRecord>`select d.id,d.version,c.job_order_id as "jobOrderId",
     c.kind,c.new_job_order_id as "newJobOrderId",c.quantity,
     op.display_number || coalesce('.' || j.split_number,'') as "displayNumber",
-    c.production_order_id as "productionOrderId",c.equipment_id as "equipmentId",
+    c.production_order_id as "productionOrderId",c.equipment_id as "equipmentId",c.tool_id as "toolId",
     c.planned_setup_s as "plannedSetupS",c.planned_run_s as "plannedRunS",
     c.setup_start_at as "setupStartAt",c.run_start_at as "runStartAt",c.end_at as "endAt",
     c.base_version as "baseVersion",l.holder_user_id as "holderId",l.taken_at as "takenAt",l.expires_at as "expiresAt",

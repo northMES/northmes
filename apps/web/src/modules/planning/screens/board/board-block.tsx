@@ -12,7 +12,13 @@ import {
   Play,
   UserPen,
 } from 'lucide-react';
-import { type FocusEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef } from 'react';
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../ui/primitives/tooltip.tsx';
 import { blockDensity, blockLines } from '../../board-fields.ts';
@@ -134,7 +140,8 @@ export function BoardBlock({
   // The block whose cursor says not-allowed while a drag is over a machine the operation may not
   // use (#944). Set on the element, so a pointer move renders nothing; any end of the move clears it.
   const refusedCursor = useRef<HTMLElement | undefined>(undefined);
-  useEffect(() => {
+  // Clear during layout: a deferred effect from the idle render can run after the next drag starts.
+  useLayoutEffect(() => {
     if (moving || refusedCursor.current === undefined) return;
     refusedCursor.current.style.cursor = '';
     refusedCursor.current = undefined;

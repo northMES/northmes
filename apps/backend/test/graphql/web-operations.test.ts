@@ -106,22 +106,127 @@ describe('the web operations under the request limits (B4)', () => {
     }
     // An overflow on the first batch raises the estimate for all later reads.
     const batch = (first: number) =>
-      charge('rows', { first, showArticle: true }) +
-      charge('jobs', { jobLimit: first * 5, assignmentLimit: first * 15, showAssignments: true });
-    const open =
+      charge('board-rows', { first, showArticle: true, withJobsOnly: true }) +
+      charge('jobs', {
+        jobLimit: first * 5,
+        assignmentLimit: first * 15,
+        showAssignments: true,
+        showTools: false,
+        toolLimit: 1,
+      });
+    const jobs = (jobLimit: number, toolLimit: number) =>
+      charge('jobs', {
+        jobLimit,
+        toolLimit,
+        assignmentLimit: jobLimit * 3,
+        showAssignments: true,
+        showTools: true,
+      });
+    const frame =
       50 * charge('unplaced', { first: 100 }) +
-      12 * batch(100) +
-      batch(50) +
       charge('frame', {}) +
       charge('deviations', {}) +
       charge('machines', {});
-    // Five opening chunks twice and four additional chunks while scrolling.
-    const initial = charge('jobs', { jobLimit: 400, assignmentLimit: 1200, showAssignments: true });
-    const chunk = charge('chunk', { jobLimit: 50 }) + charge('chunk', { jobLimit: 250 });
-    const dense = charge('chunk', { jobLimit: 5000 });
-    expect(2 * open + 14 * chunk + dense + 60 * charge('board-changes', {}) + initial).toBeLessThan(
+    const boardOpen = frame + 12 * batch(100) + batch(50);
+    // The first of 100 orders has 100 operations with 51 tools each. Price the
+    // subdivision trace in plant-timeline.test.ts, including unsuccessful reads.
+    const half =
+      [345, 220, 160, 130, 115, 105, 100, 100, 105, 110, 125, 155, 220].reduce(
+        (sum, size) => sum + jobs(size, size * 3),
+        0,
+      ) +
+      jobs(100, 5000) +
+      charge('jobs', {
+        jobLimit: 100,
+        assignmentLimit: 300,
+        showAssignments: true,
+        showTools: false,
+        toolLimit: 1,
+      });
+    const page =
+      frame + charge('rows', { first: 100, showArticle: true }) + jobs(400, 400) + jobs(500, 500);
+    const toolsFirst = page - jobs(500, 500) + jobs(400, 1600) + jobs(400, 5000);
+    const two = Math.max(page + jobs(500, 5000), toolsFirst) + 2 * half;
+    // The first seven orders reveal 52 tools per order. The remaining
+    // groups on this page and all later pages use that density.
+    const denseTools =
+      toolsFirst +
+      jobs(345, 1035) +
+      jobs(220, 660) +
+      jobs(160, 480) +
+      jobs(130, 390) +
+      jobs(24, 312) +
+      jobs(48, 624) +
+      jobs(100, 1300) +
+      jobs(200, 2600);
+    expect(2 * Math.max(denseTools, two) + 60 * charge('board-changes', {})).toBeLessThan(
       graphqlLimits.rateBudget,
     );
+    // Five opening chunks twice and four additional chunks while scrolling.
+    const initial = charge('jobs', {
+      jobLimit: 400,
+      assignmentLimit: 1200,
+      showAssignments: true,
+      showTools: false,
+      toolLimit: 1,
+    });
+    const chunk = charge('chunk', { jobLimit: 50 }) + charge('chunk', { jobLimit: 250 });
+    const dense = charge('chunk', { jobLimit: 5000 });
+    // The order Gantt reads 20 orders at a time, including a final request
+    // for 20 that returns only 10. It does not read the board's unplaced list.
+    // Match the exact TimelineJobs traces in plant-timeline.test.ts.
+    const gantt =
+      charge('frame', {}) +
+      charge('deviations', {}) +
+      charge('machines', {}) +
+      63 * charge('rows', { first: 20, showArticle: true, withJobsOnly: false });
+    // Both even and uneven full pages reserve one additional operation with all its choices.
+    const five = 62 * jobs(81, 405) + jobs(40, 200);
+    // A light second page, then the third page fails once and retries with five tools.
+    const bursts = 61 * jobs(81, 405) + 2 * jobs(81, 81) + jobs(40, 200);
+    const ganttShared = 2 * gantt + 14 * chunk + 60 * charge('board-changes', {});
+    expect(ganttShared + 2 * five).toBeLessThan(graphqlLimits.rateBudget);
+    expect(ganttShared + 2 * bursts).toBeLessThan(graphqlLimits.rateBudget);
+    expect(ganttShared + bursts + five).toBeLessThan(graphqlLimits.rateBudget);
+    expect(
+      2 * boardOpen + 14 * chunk + dense + 60 * charge('board-changes', {}) + initial,
+    ).toBeLessThan(graphqlLimits.rateBudget);
+    // The two-tool trace asserted in plant-timeline.test.ts. Even a fresh
+    // timeline on reconnect must cover both the failed probe and its retry.
+    const open =
+      frame +
+      12 * charge('rows', { first: 100, showArticle: true }) +
+      charge('rows', { first: 50, showArticle: true });
+    const remaining = open - frame - charge('rows', { first: 100, showArticle: true });
+    const scroll = 14 * chunk + dense + 60 * charge('board-changes', {});
+    expect(denseTools + remaining + 23 * jobs(200, 2600) + scroll).toBeLessThan(
+      graphqlLimits.rateBudget,
+    );
+    expect(open + 25 * jobs(200, 2600) + scroll).toBeLessThan(graphqlLimits.rateBudget);
+    const cold = jobs(400, 400) + jobs(400, 1600) + 11 * jobs(400, 800) + jobs(200, 400);
+    const warm = 12 * jobs(400, 800) + jobs(200, 400);
+    const shared =
+      2 * open + 14 * charge('chunk', { jobLimit: 250 }) + 60 * charge('board-changes', {});
+    expect(shared + cold + warm).toBeLessThan(graphqlLimits.rateBudget);
+    expect(shared + 2 * cold).toBeLessThan(graphqlLimits.rateBudget);
+    // Alternating pages start with one tool per operation. The second page
+    // overflows once, then the remaining pages and the reconnect fit.
+    const mixed = 2 * jobs(400, 400) + jobs(400, 1600) + 10 * jobs(400, 800) + jobs(200, 400);
+    expect(shared + mixed + warm).toBeLessThan(graphqlLimits.rateBudget);
+    expect(shared + 2 * mixed).toBeLessThan(graphqlLimits.rateBudget);
+    // Four tools per operation need one probe. The same timeline keeps
+    // the observed bound across invalidation.
+    const fourWarm = 12 * jobs(400, 1600) + jobs(200, 800);
+    const fourCold = jobs(400, 400) + fourWarm;
+    expect(shared + fourCold + fourWarm).toBeLessThan(graphqlLimits.rateBudget);
+    expect(shared + 2 * fourCold).toBeLessThan(graphqlLimits.rateBudget);
+    const boardRows = (first: number) =>
+      charge('board-rows', { first, showArticle: true, withJobsOnly: true });
+    const fiveOpen =
+      frame + 12 * boardRows(100) + boardRows(50) + 12 * jobs(400, 2000) + jobs(200, 1000);
+    expect(
+      2 * fiveOpen + 14 * charge('chunk', { jobLimit: 250 }) + 60 * charge('board-changes', {}),
+    ).toBeLessThan(graphqlLimits.rateBudget);
   });
 
   function price(source: string) {
@@ -153,7 +258,13 @@ describe('the web operations under the request limits (B4)', () => {
     expect(requests).toHaveLength(2);
     for (const { file, source } of requests) {
       const variables = file.endsWith('timeline-jobs.graphql.ts')
-        ? { jobLimit: 2000, assignmentLimit: 1, showAssignments: false }
+        ? {
+            jobLimit: 2000,
+            assignmentLimit: 1,
+            showAssignments: false,
+            showTools: true,
+            toolLimit: 5000,
+          }
         : { assignmentLimit: 5000 };
       const cost = operationCost(schema, parse(source), {
         variables,
@@ -177,7 +288,9 @@ describe('the web operations under the request limits (B4)', () => {
             variables: {
               first,
               jobLimit: first * 5,
+              toolLimit: first * 5,
               assignmentLimit: first * 15,
+              showTools: true,
               showAssignments: true,
               showArticle: true,
             },

@@ -37,6 +37,7 @@ export interface PlanningDatabase {
     | 'production_order_operation_id'
     | 'quantity'
     | 'equipment_id'
+    | 'tool_id'
     | 'setup_start_at'
     | 'run_start_at'
     | 'end_at'
@@ -120,6 +121,7 @@ export interface PlanningDatabase {
     quantity: string;
     status: Generated<string>;
     equipment_id: string | null;
+    tool_id: string | null;
     setup_start_at: Date | null;
     run_start_at: Date | null;
     end_at: Date | null;

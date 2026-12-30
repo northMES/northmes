@@ -4,6 +4,7 @@ import { formatDuration, formatPlantDateTime, formatPlantTime } from '@northmes/
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
+import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
@@ -41,7 +42,7 @@ export interface MoveDialogProps {
   /** The preset's name, "Week", for the hint under Start. */
   readonly presetLabel: string;
   /** Runs on Move with the chosen machine and start: the move goes into the draft. */
-  readonly onMove: (equipment: string, setupStartMs: number) => void;
+  readonly onMove: (equipment: string, setupStartMs: number, toolId?: string | null) => void;
   readonly onCancel: () => void;
   /** The element that takes focus once the dialog has closed: its trigger, or the moved block. */
   readonly finalFocus: () => HTMLElement | null;
@@ -56,7 +57,12 @@ function overlapsOf(
   preview: MovePreview | undefined,
   equipment: string,
 ): string {
-  if (preview === undefined || preview.refused === 'UNAVAILABLE') return 'unknown';
+  if (
+    preview === undefined ||
+    preview.refused === 'UNAVAILABLE' ||
+    preview.refused === 'TOOL_UNAVAILABLE'
+  )
+    return 'unknown';
   const { setupStartMs, endMs } = preview.span;
   const timeZone = snapshot.plant.timeZone;
   const names = snapshot.productionOrders.flatMap((order) =>
@@ -101,7 +107,42 @@ function MoveForm({
 }: Omit<MoveDialogProps, 'open' | 'row' | 'finalFocus'> & { readonly row: JobOrderRow }) {
   const timeZone = snapshot.plant.timeZone;
   const placement = row.jobOrder.placement;
+  const [opened] = useState(row.jobOrder);
+  const placementChanged =
+    opened.version !== row.jobOrder.version &&
+    (opened.equipment !== row.jobOrder.equipment ||
+      opened.placement?.setupStartMs !== placement?.setupStartMs);
+  const placementNotice = placementChanged
+    ? 'The saved machine or start changed. Reopen Move to review the latest placement.'
+    : undefined;
+  useEffect(() => {
+    if (placementNotice) announce(placementNotice, 'assertive');
+  }, [placementNotice]);
   const current = row.jobOrder.equipment ?? row.operation.allowedEquipment[0] ?? '';
+  const [savedTool, setSavedTool] = useState(row.jobOrder.toolId);
+  const [toolId, setToolId] = useState(row.jobOrder.toolId);
+  // Missing choices still let the planner undo a local pick. Never offer to
+  // clear a saved tool whose rate the board could not read.
+  const recovering = !row.jobOrder.toolId && (!!toolId || !!opened.tools?.length);
+  const tools = row.jobOrder.tools ?? (recovering ? [] : undefined);
+  // Keep the planner's selection across choice refreshes, but never silently
+  // reapply the previous tool against a newly saved placement.
+  if (savedTool !== row.jobOrder.toolId) {
+    setSavedTool(row.jobOrder.toolId);
+    setToolId(row.jobOrder.toolId);
+  }
+  const unavailable = !!toolId && !!tools && !tools.some((tool) => tool.toolId === toolId);
+  const toolError = 'Choose an active tool or select No tool.';
+  const previousTool = useRef({ savedTool, unavailable });
+  useEffect(() => {
+    const previous = previousTool.current;
+    previousTool.current = { savedTool, unavailable };
+    if (previous.savedTool !== savedTool) {
+      announce('The saved tool changed. Review the selection before moving.', 'assertive');
+    } else if (unavailable && !previous.unavailable) {
+      announce(toolError, 'assertive');
+    }
+  }, [savedTool, unavailable]);
   const [equipment, setEquipment] = useState(current);
   const [text, setText] = useState(
     placement === undefined ? '' : startText(placement.setupStartMs, timeZone),
@@ -110,7 +151,9 @@ function MoveForm({
   const [checkedAt, setCheckedAt] = useState(() => moveNowMs(snapshot));
   // Ends and Overlaps keep the last valid start until Start is valid again (design D3, IN9).
   const [setupStartMs, setSetupStartMs] = useState(placement?.setupStartMs ?? checkedAt);
-  const parsed = startOf(text, timeZone);
+  // Only typing chooses an instant from wall time. The displayed minute loses
+  // seconds and cannot distinguish the two occurrences of a repeated hour.
+  const parsed = startOf(text, timeZone) === undefined ? undefined : setupStartMs;
   const edit = (next: string) => {
     setText(next);
     const instant = startOf(next, timeZone);
@@ -118,6 +161,7 @@ function MoveForm({
   };
   const ids = useId();
   const startId = `${ids}-start`;
+  const toolFieldId = `${ids}-tool`;
   const zone = formatPlantTime(setupStartMs, timeZone, { zoneLabel: true }).split(' ').at(-1);
   const startLabel = `Start, plant time (${zone})`;
   const allowed = row.operation.allowedEquipment;
@@ -151,29 +195,36 @@ function MoveForm({
           code,
           previewOf(
             snapshot,
-            { jobOrderId: row.id, setupStartMs, equipment: code, source: 'keyboard' },
+            { jobOrderId: row.id, toolId, setupStartMs, equipment: code, source: 'keyboard' },
             true,
           ),
         ]),
       ),
-    [allowed, snapshot, row.id, setupStartMs],
+    [allowed, snapshot, row.id, setupStartMs, toolId],
   );
   const chosen = previews.get(equipment);
   const frozen = chosen?.conflicts.some((conflict) => conflict.kind === 'FROZEN_WINDOW') === true;
   // A start before now is refused with PAST as a drag's would be (ADR 0089): Move keeps the
   // dialog open with the refusal on the field.
-  const unchanged = placement?.setupStartMs === parsed && equipment === current;
+  const unchanged =
+    placement?.setupStartMs === parsed && equipment === current && toolId === row.jobOrder.toolId;
   const refusal = chosen === undefined ? 'UNAVAILABLE' : chosen.refused;
   const startError = (nowMs: number) => {
     if (parsed === undefined) return 'Enter a date and time like 2026-11-03 11:30.';
     if (refusal === 'PAST' || (!unchanged && parsed < nowMs))
       return `${refusalMessage(row.jobOrder.displayNumber, 'PAST')} Enter a start at or after ${formatPlantDateTime(firstMinuteFrom(nowMs), timeZone)}.`;
-    if (refusal === undefined) return undefined;
+    if (refusal === undefined || (unavailable && refusal === 'TOOL_UNAVAILABLE')) return undefined;
     const message = refusalMessage(row.jobOrder.displayNumber, refusal);
     return refusal === 'UNAVAILABLE' ? `${message} Try another start or machine.` : message;
   };
   const fieldError = startError(checkedAt);
   const showError = !machineRemoved && submits > 0 && fieldError !== undefined;
+  const errors = [
+    ...(submits > 0 && unavailable
+      ? [{ name: 'tool', fieldId: toolFieldId, message: 'Tool' }]
+      : []),
+    ...(showError ? [{ name: 'start', fieldId: startId, message: startLabel }] : []),
+  ];
   const stepText = formatDuration(stepMs / 1000);
   // A step moves the start one snap from the snapped start the preview shows and writes the
   // snapped start. Backwards, the forward snap of the calendar can land on the same instant again,
@@ -182,7 +233,7 @@ function MoveForm({
   const snappedAt = (atMs: number) =>
     previewOf(
       snapshot,
-      { jobOrderId: row.id, setupStartMs: atMs, equipment, source: 'keyboard' },
+      { jobOrderId: row.id, toolId, setupStartMs: atMs, equipment, source: 'keyboard' },
       true,
     )?.span.setupStartMs ?? atMs;
   const step = (direction: -1 | 1) => {
@@ -213,7 +264,7 @@ function MoveForm({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canMove) return;
+          if (!canMove || placementChanged) return;
           if (machineRemoved) {
             focusMachine(machines.current);
             return;
@@ -221,14 +272,32 @@ function MoveForm({
           const nowMs = moveNowMs(snapshot);
           setCheckedAt(nowMs);
           setSubmits((count) => count + 1);
-          if (parsed !== undefined && startError(nowMs) === undefined) onMove(equipment, parsed);
+          if (parsed !== undefined && !unavailable && startError(nowMs) === undefined) {
+            if (toolId === undefined) onMove(equipment, parsed);
+            else onMove(equipment, parsed, toolId);
+          }
         }}
       >
+        {placementNotice && <p className="text-sm text-destructive">{placementNotice}</p>}
         <ErrorSummary
-          heading="1 field needs attention"
-          errors={showError ? [{ name: 'start', fieldId: startId, message: startLabel }] : []}
+          heading={errors.length === 2 ? '2 fields need attention' : '1 field needs attention'}
+          errors={errors}
           focusKey={submits}
         />
+        {tools && (tools.length > 0 || row.jobOrder.toolId || recovering) && (
+          <SelectField
+            id={toolFieldId}
+            label="Tool"
+            placeholder="No tool"
+            value={toolId ?? ''}
+            onChange={(event) => setToolId(event.currentTarget.value || null)}
+            options={[
+              ...(unavailable && toolId ? [{ value: toolId, label: 'Unavailable tool' }] : []),
+              ...tools.map((tool) => ({ value: tool.toolId, label: `${tool.code}, ${tool.name}` })),
+            ]}
+            {...(unavailable && { error: toolError })}
+          />
+        )}
         <div className="grid gap-1.5">
           <span id={`${ids}-machine`} className="text-xs font-semibold">
             Machine
@@ -286,7 +355,9 @@ function MoveForm({
                       </th>
                       <td id={`${rowId}-ends`} className="px-2 py-1.5 font-mono text-xs">
                         <span className="sr-only">Ends </span>
-                        {preview === undefined || preview.refused === 'UNAVAILABLE'
+                        {preview === undefined ||
+                        preview.refused === 'UNAVAILABLE' ||
+                        preview.refused === 'TOOL_UNAVAILABLE'
                           ? 'unknown'
                           : formatPlantDateTime(preview.span.endMs, timeZone)}
                       </td>
@@ -353,7 +424,7 @@ function MoveForm({
         <Button
           type="submit"
           form={`${ids}-form`}
-          aria-disabled={!canMove}
+          aria-disabled={!canMove || placementChanged}
           className="aria-disabled:opacity-50"
         >
           Move

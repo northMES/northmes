@@ -15,6 +15,7 @@ export class GanttJob extends PickType(JobOrder, [
   'quantity',
   'status',
   'equipmentId',
+  'toolId',
   'frozenRates',
   'plannedSetupS',
   'plannedRunS',

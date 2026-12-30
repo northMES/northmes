@@ -40,11 +40,12 @@ async function load(input: Input, { tx }: DraftContext) {
         if (split.placement) prepared.push(split.placement);
         continue;
       }
-      const { equipmentId, baseVersion, setupStartAt } = row;
+      const { equipmentId, toolId, baseVersion, setupStartAt } = row;
       prepared.push(
         await preparePlacement(tx, scope.plantId, {
           jobOrderId,
           equipmentId,
+          toolId,
           baseVersion,
           setupStartAt: setupStartAt.toISOString(),
         }),
@@ -75,9 +76,10 @@ export const commitScheduleChangesHandler = {
     validated.set(context, plan);
     const { scope, prepared } = plan;
     const moves = prepared.map(
-      ({ jobOrderId, equipmentId, baseVersion, setupStartAt, runStartAt, endAt }) => ({
+      ({ jobOrderId, equipmentId, toolId, baseVersion, setupStartAt, runStartAt, endAt }) => ({
         jobOrderId,
         equipmentId,
+        toolId,
         baseVersion,
         setupStartAt: setupStartAt.toISOString(),
         runStartAt: runStartAt.toISOString(),
@@ -133,6 +135,7 @@ export const commitScheduleChangesHandler = {
             placements: prepared.map((p) => [
               p.jobOrderId,
               p.equipmentId,
+              p.toolId,
               p.setupStartAt,
               p.runStartAt,
               p.endAt,

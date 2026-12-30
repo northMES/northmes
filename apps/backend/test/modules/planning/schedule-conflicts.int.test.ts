@@ -116,6 +116,7 @@ describe('E07-S05 precedence after a move', () => {
         productionOrderId: order,
         baseVersion: jobOrderId === first ? 2 : 1,
         equipmentId: jobOrderId === first ? saw : mill,
+        toolId: null,
         setupStartAt: at(setup),
         runStartAt: at(start),
         endAt: at(end),

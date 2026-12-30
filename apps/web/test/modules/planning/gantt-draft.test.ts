@@ -448,9 +448,19 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     const [conflict] = draftConflicts(applyDraft(committed, draft), draft);
     if (conflict === undefined) throw new Error('no conflict');
 
-    const { draft: cascaded } = cascadeFromHere(committed, draft, conflict);
+    const saved = {
+      ...committed,
+      productionOrders: committed.productionOrders.map((order) => ({
+        ...order,
+        jobOrders: order.jobOrders.map((row) =>
+          row.id === 'jo-1003-20' ? { ...row, toolId: null } : row,
+        ),
+      })),
+    };
+    const { draft: cascaded } = cascadeFromHere(saved, draft, conflict);
 
     expect(cascaded.changes.map((change) => change.displayNumber)).toEqual(['1003.10', '1003.20']);
+    expect(cascaded.changes[1]?.toolId).toBeNull();
     expect(cascaded.changes[1]?.from).toMatchObject({ setupStartMs: wed(11, 45) });
     expect(draftConflicts(applyDraft(committed, cascaded), cascaded)).toEqual([]);
   });

@@ -66,10 +66,11 @@ export const planningSettings = defineSettings({
     label: 'Setup during lead time',
     description: 'Allow setup before the lead time ends.',
   }),
-  toolOverridesCycleTime: z
-    .boolean()
-    .optional()
-    .meta({ label: 'Tool cycle time', description: 'Allow a tool to override the cycle time.' }),
+  toolOverridesCycleTime: z.boolean().optional().meta({
+    label: 'Tool cycle time',
+    description:
+      'Tools can currently override only pieces per cycle. They cannot change seconds per cycle, even when this rule is enabled. This rule awaits product owner confirmation.',
+  }),
   softLockIdleExpiry: z.int32().positive().max(86400).optional().meta({
     label: 'Lock expiry',
     description: 'Idle seconds before a planner loses a draft lock.',

@@ -14,7 +14,7 @@ if (false) {
       planningMyDraft {
         version
         splits { jobOrderId newJobOrderId displayNumber productionOrderId baseVersion quantity status operationLocked changedByName holderName takenAt holderId heldByOther holderIsMe expiresAt }
-        changes { jobOrderId displayNumber productionOrderId equipmentId baseVersion status operationLocked changedByName holderName heldByOther holderIsMe setupStartAt runStartAt endAt plannedSetupS plannedRunS holderId takenAt expiresAt }
+        changes { jobOrderId displayNumber productionOrderId equipmentId toolId baseVersion status operationLocked changedByName holderName heldByOther holderIsMe setupStartAt runStartAt endAt plannedSetupS plannedRunS holderId takenAt expiresAt }
       }
     }
   `;

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { devUsers } from '../../scripts/stack/seed.mjs';
 import { checkA11y as checkObserver } from '../a11y.ts';
 import { confirm as confirmMachine } from '../equipment.ts';
-import { expect, plant, test } from '../fixtures.ts';
+import { expect, plant, test, uniqueCode } from '../fixtures.ts';
 import { addPressOperation, assignPress, createPressOrder } from './plant-order.ts';
 
 // Start with a fresh seeded worker. This flow needs the first calendar and the
@@ -92,12 +93,31 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await checkA11y('Persisted job on the board');
 
   const { machine, machinePage } = await assignPress(page, code);
+  const tool = uniqueCode('DIE');
+  await page.goto(coreLinks.tools.new({ plant }).href);
+  await page.getByLabel('Code').fill(tool);
+  await page.getByLabel('Name', { exact: true }).fill('Mould');
+  await page.getByRole('button', { name: 'Save tool' }).click();
+  await expect(page.getByText('No operations use this tool at this plant.')).toBeVisible();
+  await page.goto(coreLinks.routings.routing({ plant, articleNumber: code }).href);
+  await page.getByRole('button', { name: 'Add tool to operation 10' }).click();
+  const toolDialog = page.getByRole('dialog');
+  await toolDialog.getByLabel('Tool', { exact: true }).selectOption({ label: `${tool}, Mould` });
+  await toolDialog.getByLabel('Pieces per cycle', { exact: true }).fill('2');
+  await toolDialog.getByRole('button', { name: 'Save assignment' }).click();
+  await expect(page.getByRole('link', { name: `${tool} Mould` })).toBeVisible();
   await page.goto(jobsUrl);
   await listedJob.getByRole('link', { name: 'Move LIVE-42.10' }).click();
   const move = page.getByRole('dialog', { name: /Move LIVE-42/ });
   await move.getByRole('button', { name: /Start .* later/ }).click();
   await expect(move).toHaveCSS('opacity', '1');
   await checkA11y('Place an unscheduled job');
+  const choice = move.getByRole('combobox', { name: 'Tool' });
+  const ends = move.getByRole('cell', { name: /^Ends / });
+  const original = await ends.innerText();
+  await choice.selectOption({ label: `${tool}, Mould` });
+  await expect(ends).not.toHaveText(original, { useInnerText: true });
+  await checkA11y('Placement with a tool override');
   await move.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(move).toBeHidden();
   const scheduled = page.locator(`[data-machine="${machine}"] [data-job-order="LIVE-42.10"]`);
@@ -427,6 +447,11 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await retryChunk.press('Enter');
   await expect(move).toBeVisible();
   await expect(page).not.toHaveURL(/move=/);
+  await expect(choice.locator('option:checked')).toHaveText(`${tool}, Mould`);
+  await choice.selectOption('');
+  await expect(choice).toHaveValue('');
+  await expect(ends).toHaveText(original, { useInnerText: true });
+  await checkA11y('Cleared tool in a saved placement');
   await move.press('Escape');
   await page.goto(filteredJobs);
   await listedJob.getByRole('link', { name: 'LIVE-42.10', exact: true }).click();

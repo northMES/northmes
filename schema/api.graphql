@@ -1833,6 +1833,9 @@ type DraftChange {
 
   """When the order was reserved."""
   takenAt: DateTime
+
+  """Selected tool, or null without a tool."""
+  toolId: ID
 }
 
 """A private proposal to split a planned job."""
@@ -2234,6 +2237,9 @@ type GanttJob {
   """Production status, independent of placement."""
   status: String!
 
+  """Selected tool, or null without a tool."""
+  toolId: ID
+
   """Current job version."""
   version: Int!
 }
@@ -2309,6 +2315,24 @@ type GanttSpan {
 
   """First setup start."""
   setupStartAt: DateTime!
+}
+
+"""An active tool for a released operation at this plant."""
+type GanttTool {
+  """Tool code."""
+  code: String!
+
+  """Tool name."""
+  name: String!
+
+  """Pieces per cycle, or null to inherit."""
+  piecesPerCycle: String
+
+  """Source operation."""
+  routingOperationId: ID!
+
+  """Tool identifier."""
+  toolId: ID!
 }
 
 """
@@ -2460,6 +2484,9 @@ type JobOrder {
 
   """Production status, independent of placement."""
   status: String!
+
+  """Selected tool, or null without a tool."""
+  toolId: ID
 
   """Current job version."""
   version: Int!
@@ -3590,7 +3617,7 @@ input PlanningReleaseProductionOrderInput {
 """The input of planningReplaceDraft."""
 input PlanningReplaceDraftInput {
   """
-  JSON array of jobOrderId, equipmentId, baseVersion and setupStartAt. An empty array discards all moves.
+  JSON array of jobOrderId, equipmentId, baseVersion, setupStartAt and optional toolId. Omit to keep the tool or pass null to clear it. An empty array discards all moves.
   """
   moves: String!
 
@@ -4790,6 +4817,17 @@ type Query {
   ): GanttRowConnection!
 
   """
+  Active tool choices. Needs planning.productionOrder:read, core.routing:read, core.article:read and core.tool:read.
+  """
+  planningGanttTools(
+    """Maximum assignments, from 1 to 5,000."""
+    first: Int!
+
+    """One to 100 production order IDs."""
+    orderIds: [ID!]!
+  ): [GanttTool!]!
+
+  """
   Job counts under search and the other filters. Null when comparing more than 5,000 orders for lateness. Needs planning.productionOrder:read and read access to each requested filter.
   """
   planningJobOrderFacets(
@@ -5297,6 +5335,9 @@ type SavedPlacement {
 
   """Setup start."""
   setupStartAt: DateTime!
+
+  """Selected tool, or null without a tool."""
+  toolId: ID
 }
 
 """Your current draft at this plant."""

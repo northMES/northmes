@@ -37,6 +37,7 @@ export function affectedJobs(
       'j.id',
       'j.status',
       'j.equipment_id',
+      'j.tool_id',
       'j.setup_start_at',
       'j.run_start_at',
       'j.end_at',
@@ -69,6 +70,7 @@ export function position(job: Job, proposed?: PreparedPlacement) {
   const unchanged =
     proposed &&
     proposed.equipmentId === job.equipment_id &&
+    proposed.toolId === job.tool_id &&
     proposed.setupStartAt.getTime() === job.setup_start_at?.getTime() &&
     proposed.runStartAt.getTime() === job.run_start_at?.getTime() &&
     proposed.endAt.getTime() === job.end_at?.getTime();

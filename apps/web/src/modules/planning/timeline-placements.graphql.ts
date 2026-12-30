@@ -11,7 +11,7 @@ if (false) {
       planningJobOrders(productionOrderId: $orderId, first: 25, after: $after) {
         pageInfo { hasNextPage endCursor }
         edges { node {
-          id version productionOrderId productionOrderOperationId displayNumber quantity status equipmentId
+          id version productionOrderId productionOrderOperationId displayNumber quantity status equipmentId toolId
           plannedRunS plannedSetupS
           softLock { mine holderId holderName takenAt reservationId expiresAt }
           frozenRates { cycleTimeEntryValue cycleTimeEntryUnit cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }

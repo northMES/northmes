@@ -53,18 +53,34 @@ export function operationTools(tx: Transaction<CoreDatabase>, plant: string, art
 }
 
 /** Active choices in tool code order. The limit applies across all requested operations. */
-export function toolsForPlanning<DB>(
+export async function toolsForPlanning<DB>(
   transaction: Transaction<DB>,
   plant: string,
   ids: readonly string[],
   limit?: number,
+  toolId?: string,
 ) {
-  if (!ids.length) return Promise.resolve([]);
-  const query = assignedTools(transaction as unknown as Transaction<CoreDatabase>, plant)
+  if (!ids.length) return [];
+  let query = assignedTools(transaction as unknown as Transaction<CoreDatabase>, plant)
     .where('archived', '=', false)
     .where('routing_operation_id', 'in', ids)
+    .select(['code', 'name'])
     .orderBy('code')
     .orderBy('routing_operation_id');
+  if (toolId !== undefined) {
+    query = query.where('tool_id', '=', toolId);
+    // Lock only a visible choice. Read it again in a separate statement so a
+    // writer that committed while we waited supplies the rate and eligibility.
+    const locked = await query
+      .select(
+        sql`pg_advisory_xact_lock_shared(hashtextextended('core.placement-tool:' || tool_id::text, 0))`.as(
+          'lock',
+        ),
+      )
+      .limit(1)
+      .executeTakeFirst();
+    if (!locked) return [];
+  }
   return (limit === undefined ? query : query.limit(limit)).execute();
 }
 

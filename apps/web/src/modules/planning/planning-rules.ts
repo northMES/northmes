@@ -85,7 +85,8 @@ export const planningRuleDefinitions: readonly PlanningRuleDefinition[] = [
   {
     key: 'toolOverridesCycleTime',
     label: 'Tool may override cycle time',
-    description: 'Allow the tool to supply the cycle time instead of the operation.',
+    description:
+      'Tools can currently override only pieces per cycle. They cannot change seconds per cycle, even when you select Yes. This rule awaits product owner confirmation.',
     kind: 'choice',
     options: yesNo,
     defaultValue: false,

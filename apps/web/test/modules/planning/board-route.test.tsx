@@ -66,7 +66,7 @@ describe('planning web module', () => {
         },
       }),
       PlanningMyDraft: () => ({ planningMyDraft: { version: 1, changes: [], splits: [] } }),
-      TimelineRows: () => ({
+      TimelineBoardRows: () => ({
         planningGanttRows: {
           edges: [
             { node: { order: { id: 'o', number: '101', status: 'released', quantity: '10' } } },
@@ -88,6 +88,7 @@ describe('planning web module', () => {
             displayNumber: '101.10',
             status: 'planned',
             equipmentId: null,
+            toolId: null,
             quantity: '10',
             cycleTime: 60,
             cycleTimeEntryValue: 60,

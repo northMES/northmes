@@ -15,6 +15,7 @@ const placement = {
   __typename: 'SavedPlacement' as const,
   jobOrderId: 'j',
   equipmentId: 'press',
+  toolId: null,
   displayNumber: '42.10',
   setupStartAt: '2030-01-07T22:45:00Z',
   runStartAt: '2030-01-07T23:05:00Z',
@@ -157,6 +158,10 @@ function drawer(
                                 {
                                   jobOrderId: 'j',
                                   reason: 'planning.job_order.machine_unavailable',
+                                },
+                                {
+                                  jobOrderId: 'j',
+                                  reason: 'planning.job_order.tool_unavailable',
                                 },
                               ],
                             },
@@ -405,6 +410,7 @@ it('DR4 warns before expiry and only extends the lock on request', async () => {
 it('DR2 identifies the conflicting job without offering to override it', async () => {
   const save = drawer('planning.schedule_conflict');
   expect((await screen.findByRole('dialog')).textContent).toContain('42.10: Machine unavailable');
+  expect(screen.getByRole('dialog').textContent).toContain('42.10: Tool unavailable');
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(save).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Reason')).toBeNull();

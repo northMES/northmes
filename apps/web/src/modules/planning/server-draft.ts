@@ -133,6 +133,7 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
         orderId: row.productionOrderId,
         equipment: row.equipmentId,
         equipmentId: row.equipmentId,
+        toolId: row.toolId,
         baseVersion: row.baseVersion,
         setupS: row.plannedSetupS,
         runS: row.plannedRunS,
@@ -195,14 +196,27 @@ function identify(next: GanttDraft, current: GanttDraft, plan: GanttSnapshot): G
   };
 }
 
-function movesOf(draft: GanttDraft) {
+function movesOf(draft: GanttDraft, splits: string) {
+  const rows = draft.changes.map(({ jobOrderId, equipmentId, toolId, baseVersion, to }) => ({
+    jobOrderId,
+    equipmentId,
+    toolId,
+    baseVersion,
+    setupStartAt: new Date(to.setupStartMs).toISOString(),
+  }));
+  const moves = JSON.stringify(rows);
+  // Both JSON strings contain only ASCII. Include escaping and reserve
+  // 2 kB for the operation document and the rest of the request.
+  if (JSON.stringify({ moves, splits }).length < 98000) return moves;
+  // A fifth value of null clears a tool. A four-value row keeps the choice.
   return JSON.stringify(
-    draft.changes.map(({ jobOrderId, equipmentId, baseVersion, to }) => ({
+    rows.map(({ jobOrderId, equipmentId, toolId, baseVersion, setupStartAt }) => [
       jobOrderId,
       equipmentId,
       baseVersion,
-      setupStartAt: new Date(to.setupStartMs).toISOString(),
-    })),
+      setupStartAt,
+      ...(toolId === undefined ? [] : [toolId]),
+    ]),
   );
 }
 
@@ -370,10 +384,11 @@ export function createServerDraft(api: Transport, plant = '') {
             quantity,
           }),
         );
+        const encodedSplits = JSON.stringify(splits);
         const saved = await api.replace({
           version,
-          moves: movesOf(sent),
-          splits: JSON.stringify(splits),
+          moves: movesOf(sent, encodedSplits),
+          splits: encodedSplits,
         });
         version = saved.version;
         const acknowledged = restored(saved, sent);
@@ -396,6 +411,7 @@ export function createServerDraft(api: Transport, plant = '') {
           if (
             !after ||
             after.equipmentId !== before?.equipmentId ||
+            after.toolId !== before?.toolId ||
             after.to.setupStartMs !== before?.to.setupStartMs
           )
             continue;

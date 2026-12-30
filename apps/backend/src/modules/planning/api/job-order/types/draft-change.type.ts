@@ -14,6 +14,8 @@ export class DraftChange {
   })
   displayNumber!: string | null;
   @Field(() => ID, { description: 'Order reserved by this change.' }) productionOrderId!: string;
+  @Field(() => ID, { nullable: true, description: 'Selected tool, or null without a tool.' })
+  toolId!: string | null;
   @Field(() => ID, { description: 'Target machine.' }) equipmentId!: string;
   @Field(() => Int, { description: 'Job version when drafted.' }) baseVersion!: number;
   @Field(() => String, { description: 'OK, LOCK_LOST, STALE, STARTED or ROW_GONE.' })

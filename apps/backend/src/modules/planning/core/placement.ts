@@ -10,19 +10,23 @@ import {
   assignmentsForPlanning,
   availability,
   calendarForPlanning,
+  requestScope,
   type SettingsDatabase,
+  toolsForPlanning,
 } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { loadSettings } from './settings.service.ts';
 
 interface DraftPlacement {
   equipmentId: string;
+  toolId: string | null;
   setupStartAt: Date;
 }
 
 interface PlacementMove {
   jobOrderId: string;
   equipmentId: string;
+  toolId?: string | null | undefined;
   setupStartAt: string;
   baseVersion: number;
 }
@@ -114,6 +118,7 @@ export async function preparePlacement(
       'j.version as jobVersion',
       'j.planning_version as planningVersion',
       'j.setup_start_at',
+      'j.tool_id',
     ])
     .where('j.scope_id', '=', plantId)
     .where('j.id', '=', move.jobOrderId)
@@ -124,6 +129,21 @@ export async function preparePlacement(
     throw refusal(jobOrderId, 'planning.job_order.not_planned', 'Only planned jobs can move.');
   if (baseVersion > job.jobVersion || baseVersion < (job.planningVersion ?? job.jobVersion))
     throw stale(jobOrderId);
+  const toolId = move.toolId === undefined ? job.tool_id : move.toolId;
+  if (toolId !== job.tool_id) {
+    requestScope('core.tool:read');
+    requestScope('core.routing:read');
+    requestScope('core.article:read');
+  }
+  const tool = toolId
+    ? (await toolsForPlanning(tx, plantId, [job.source_operation_id], 1, toolId))[0]
+    : undefined;
+  if (toolId && !tool)
+    throw refusal(
+      jobOrderId,
+      'planning.job_order.tool_unavailable',
+      'Choose an active tool assigned to the operation.',
+    );
   const assignments = await assignmentsForPlanning(tx, plantId, [job.source_operation_id]);
   const override = assignments.find((a) => a.equipmentId === equipmentId);
   const machine = override && (await calendarForPlanning(tx, plantId, equipmentId));
@@ -145,7 +165,7 @@ export async function preparePlacement(
         ? (job.oee_target_ratio ?? 1)
         : 1;
   const unit = cycleUnit.safeParse(override.cycleTimeEntryUnit ?? job.cycle_time_entry_unit);
-  const piecesPerCycle = override.piecesPerCycle ?? job.pieces_per_cycle;
+  const piecesPerCycle = tool?.piecesPerCycle ?? override.piecesPerCycle ?? job.pieces_per_cycle;
   const cyclesPerPiece = override.cyclesPerPiece ?? job.cycles_per_piece;
   const cycleSeconds = override.cycleTimeS ?? job.cycle_time_s;
   const value = override.cycleTimeEntryValue ?? job.cycle_time_entry_value;
@@ -193,6 +213,7 @@ export async function preparePlacement(
     action !== 'review' &&
     times.setupStartAt.getTime() < now &&
     (action.previous?.equipmentId !== equipmentId ||
+      action.previous.toolId !== toolId ||
       action.previous.setupStartAt.getTime() !== times.setupStartAt.getTime())
   )
     throw refusal(jobOrderId, 'planning.job_order.past', 'Choose a setup start at or after now.');
@@ -204,6 +225,7 @@ export async function preparePlacement(
     jobOrderId,
     productionOrderId: job.production_order_id,
     equipmentId,
+    toolId,
     baseVersion: job.jobVersion,
     ...times,
     rates: { ...rates, plannedSetupS, plannedRunS },
@@ -221,7 +243,7 @@ export async function persistPlacement(
 ) {
   const { jobOrderId, equipmentId, setupStartAt, runStartAt, endAt, baseVersion, rates } = p;
   const result = await sql<{ production_order_operation_id: string }>`update planning.job_order set
-      equipment_id=${equipmentId},setup_start_at=${setupStartAt},run_start_at=${runStartAt},end_at=${endAt},
+      equipment_id=${equipmentId},tool_id=${p.toolId},setup_start_at=${setupStartAt},run_start_at=${runStartAt},end_at=${endAt},
       cycle_time_s=${rates.cycleSeconds},pieces_per_cycle=${rates.piecesPerCycle},
       cycle_time_entry_value=${rates.cycleTimeEntry.value},cycle_time_entry_unit=${rates.cycleTimeEntry.unit},
       cycles_per_piece=${rates.cyclesPerPiece},retool_time_s=${rates.retoolSeconds},
@@ -230,8 +252,8 @@ export async function persistPlacement(
       and exists (select 1 from planning.production_order_operation op
         where op.id=job_order.production_order_operation_id and op.scope_id=job_order.scope_id
           and not op.is_locked for update)
-      and (equipment_id,setup_start_at,run_start_at,end_at) is distinct from
-          (${equipmentId}::uuid,${setupStartAt}::timestamptz,${runStartAt}::timestamptz,${endAt}::timestamptz)
+      and (equipment_id,tool_id,setup_start_at,run_start_at,end_at) is distinct from
+          (${equipmentId}::uuid,${p.toolId}::uuid,${setupStartAt}::timestamptz,${runStartAt}::timestamptz,${endAt}::timestamptz)
     returning production_order_operation_id`.execute(tx);
   const changed = result.rows[0];
   if (changed) {

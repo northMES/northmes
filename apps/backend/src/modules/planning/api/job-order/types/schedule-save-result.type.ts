@@ -8,6 +8,7 @@ import { ScheduleDraft } from './schedule-draft.type.ts';
 class SavedPlacement extends PickType(DraftChange, [
   'jobOrderId',
   'equipmentId',
+  'toolId',
   'setupStartAt',
   'runStartAt',
   'endAt',

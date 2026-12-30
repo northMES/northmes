@@ -424,6 +424,9 @@ describe('company routing operations', () => {
     expect(await companyAdmin.send(add, { input: link })).toMatchObject({
       data: { coreAddOperationTool: { piecesPerCycle: null } },
     });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      data: { coreAddOperationTool: { piecesPerCycle: null } },
+    });
     for (const command of [edit, remove]) {
       expect(await plantAdminA.send(command, { input: { id, expectedVersion: 1 } })).toMatchObject({
         errors: [{ extensions: { errorCode: 'core.forbidden' } }],
@@ -438,7 +441,7 @@ describe('company routing operations', () => {
       data: { coreUpdateOperationTool: { version: 2, piecesPerCycle: '7.250000' } },
     });
     expect(await choices()).toEqual([
-      { routingOperationId: input.id, toolId, piecesPerCycle: '7.250000' },
+      { routingOperationId: input.id, toolId, code: 'T8', name: 'Die', piecesPerCycle: '7.250000' },
     ]);
     expect(await companyAdmin.send(remove, { input: { id, expectedVersion: 1 } })).toMatchObject({
       errors: [{ extensions: { errorCode: 'core.version_conflict' } }],
@@ -462,6 +465,16 @@ describe('company routing operations', () => {
     expect(await companyAdmin.send(remove, { input: { id, expectedVersion: 3 } })).toMatchObject({
       data: { coreRemoveOperationTool: { id } },
     });
+    const events = await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plantA], reason: 'tool changes' },
+      (tx) =>
+        tx.query(
+          `select entity_version::int as version, data from core.event
+         where scope_id=$1 and entity_id=$2 and event='core.operation_tool.changed' order by seq`,
+          [plantA, id],
+        ),
+    );
+    expect(events.rows).toEqual([1, 2, 3, 4].map((version) => ({ version, data: {} })));
     expect(await companyAdmin.send(add, { input: link })).toMatchObject({
       errors: [{ extensions: { errorCode: 'core.crossScopeReference' } }],
     });

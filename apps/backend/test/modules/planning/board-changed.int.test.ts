@@ -38,6 +38,127 @@ describe('E07-S09 board changes', () => {
     expect(await client.send(changes)).toMatchObject(refusal);
   });
 
+  it('E07-S09 refreshes company tools across plants but keeps plant tools local', async () => {
+    const { company, plants, slugs } = await givenCompany(db.ownerUrl, { plants: 2 });
+    const url = await host.app.getUrl();
+    const { authorization } = await signIn(host.app, db.ownerUrl, [
+      {
+        scopeId: company,
+        permissions: ['core.tool:create', 'core.tool:read', 'core.tool:archive'],
+      },
+    ]);
+    const writer = gqlClient(url, {
+      headers: { authorization, 'x-northmes-plant': slugs[0] ?? '' },
+    });
+    async function read(index: number, tools: boolean) {
+      const { authorization } = await signIn(host.app, db.ownerUrl, [
+        {
+          scopeId: plants[index] ?? '',
+          permissions: [
+            'planning.productionOrder:read',
+            'core.article:read',
+            'core.routing:read',
+            ...(tools ? ['core.tool:read'] : []),
+          ],
+        },
+      ]);
+      return gqlClient(url, { headers: { authorization, 'x-northmes-plant': slugs[index] ?? '' } });
+    }
+    const first = await read(0, true);
+    const second = await read(1, true);
+    const limited = await read(0, false);
+    const create = `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`;
+    const id = randomUUID();
+    expect(
+      await writer.send(create, { input: { id, code: 'A', name: 'Die', scope: 'company' } }),
+    ).toMatchObject({ data: { coreCreateTool: { id } } });
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    const page = await second.send<{ planningBoardChanges: { cursor: string } }>(changes, {
+      after: 'start',
+    });
+    expect(page).toMatchObject({ data: { planningBoardChanges: { changedJobOrderIds: null } } });
+    const after = page.data?.planningBoardChanges.cursor;
+    if (!after || after === 'start') throw new Error('Missing company tool cursor');
+    expect(
+      await writer.send(create, {
+        input: { id: randomUUID(), code: 'B', name: 'Die', scope: 'plant' },
+      }),
+    ).toMatchObject({ data: { coreCreateTool: { id: expect.any(String) } } });
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    expect(await second.send(changes, { after })).toMatchObject({
+      data: { planningBoardChanges: { cursor: after, changedJobOrderIds: [] } },
+    });
+    expect(await first.send(changes, { after })).toMatchObject({
+      data: { planningBoardChanges: { changedJobOrderIds: null } },
+    });
+    expect(await limited.send(changes, { after: 'start' })).toMatchObject({
+      data: { planningBoardChanges: { cursor: 'start', changedJobOrderIds: [] } },
+    });
+    expect(
+      await writer.send(
+        `mutation($input:CoreArchiveToolInput!){coreArchiveTool(input:$input){id}}`,
+        { input: { id, expectedVersion: 1 } },
+      ),
+    ).toMatchObject({ data: { coreArchiveTool: { id } } });
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    const archived = await second.send<{ planningBoardChanges: { cursor: string } }>(changes, {
+      after,
+    });
+    expect(archived).toMatchObject({
+      data: { planningBoardChanges: { changedJobOrderIds: null } },
+    });
+    const archiveCursor = archived.data?.planningBoardChanges.cursor;
+    if (!archiveCursor || archiveCursor === after) throw new Error('Missing archive cursor');
+    expect(
+      await writer.send(
+        `mutation($input:CoreRestoreToolInput!){coreRestoreTool(input:$input){id}}`,
+        { input: { id, expectedVersion: 2 } },
+      ),
+    ).toMatchObject({ data: { coreRestoreTool: { id } } });
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    expect(await second.send(changes, { after: archiveCursor })).toMatchObject({
+      data: { planningBoardChanges: { changedJobOrderIds: null } },
+    });
+    // A client that lost tool access can resume at the company cursor. Neither
+    // the plant create nor the later company archive may advance its position.
+    expect(await limited.send(changes, { after })).toMatchObject({
+      data: { planningBoardChanges: { cursor: after, changedJobOrderIds: [] } },
+    });
+  });
+
+  it('E07-S09 refreshes tool assignments only for readers of the plant’s tool choices', async () => {
+    const { plantId, other, slug } = await subscriber('planning.productionOrder:read');
+    const event = randomUUID();
+    await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plantId, other], reason: 'assign' },
+      (tx) =>
+        tx.query(
+          `insert into core.event (id,event,entity_type,entity_id,entity_version,scope_id,data,context)
+         values ($1,'core.operation_tool.changed','core.operation_tool',gen_random_uuid(),1,$2,'{}','{}'),
+         (gen_random_uuid(),'core.operation_tool.changed','core.operation_tool',gen_random_uuid(),1,$3,'{}','{}')`,
+          [event, plantId, other],
+        ),
+    );
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    const reads = ['core.routing:read', 'core.article:read', 'core.tool:read'];
+    for (const missing of [...reads, undefined]) {
+      const permissions = ['planning.productionOrder:read', ...reads.filter((p) => p !== missing)];
+      const { authorization } = await signIn(host.app, db.ownerUrl, [
+        { scopeId: plantId, permissions },
+      ]);
+      const reader = gqlClient(await host.app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': slug },
+      });
+      const cursor = missing ? 'start' : event;
+      expect(await reader.send(changes)).toMatchObject({
+        data: { planningBoardChanges: { cursor } },
+      });
+      expect(await reader.send(changes, { after: 'start' })).toMatchObject({
+        data: { planningBoardChanges: { cursor, changedJobOrderIds: missing ? [] : null } },
+      });
+    }
+  });
+
   it('#1265 rejects impossible dates before conversion and requires an explicit zone', async () => {
     const { client } = await subscriber('planning.productionOrder:read');
     for (const from of [

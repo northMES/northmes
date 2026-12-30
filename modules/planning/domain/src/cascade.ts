@@ -86,7 +86,11 @@ export interface CascadeStop {
  * `NOT_ALLOWED` for a machine the operation's routing forbids, refused before a draft change is
  * written (plan 18, The constraint kinds). None is confirmable.
  */
-export type MoveRefusal = 'PINNED' | 'STARTED' | 'LOCKED' | 'NOT_ALLOWED';
+export type MoveRefusal = 'PINNED' | 'STARTED' | 'LOCKED' | 'NOT_ALLOWED' | 'TOOL_UNAVAILABLE';
+
+function missingTool(row: PlanJobOrder) {
+  return row.toolId != null && !row.tools?.some((choice) => choice.toolId === row.toolId);
+}
 
 export interface CascadeResult {
   /** The draft changes, the moved row first, then the successors in the order they moved. */
@@ -297,6 +301,7 @@ export function cascade(
   if (refusal === 'hardLock') return { moves: [], conflicts: [], refused: 'PINNED', order };
   if (refusal === 'started') return { moves: [], conflicts: [], refused: 'STARTED', order };
   if (refusal === 'held') return { moves: [], conflicts: [], refused: 'LOCKED', order };
+  if (missingTool(moved)) return { moves: [], conflicts: [], refused: 'TOOL_UNAVAILABLE', order };
 
   const equipment = move.equipment ?? moved.equipment;
   if (equipment === undefined) return { moves: [], conflicts: [], order };
@@ -409,6 +414,8 @@ export function cascade(
         stop = { row: current.displayNumber, jobOrderId: current.id, reason: fixed };
         break;
       }
+      if (missingTool(current))
+        return { moves: [], conflicts: [], refused: 'TOOL_UNAVAILABLE', order };
       const successorMinEndMs =
         nextTimes && !mustMove ? lastPieceForPlacement(working, successor, ctx) : minEndMs;
       if (successorMinEndMs === null) return horizonStop(order, current);
