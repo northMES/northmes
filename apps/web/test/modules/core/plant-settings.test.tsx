@@ -173,7 +173,7 @@ describe('the calendar pages in plant settings (ADR 0025; design #688, CA1 and C
         name: 'You need the permission to read calendars at this plant',
       }),
     ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'New calendar' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Plant working hours' })).toBeNull();
     cleanup();
 
     renderCoreAt(
@@ -206,8 +206,8 @@ describe('the calendar pages in plant settings (ADR 0025; design #688, CA1 and C
     expect(within(table).getByRole('link', { name: 'A1' }).getAttribute('href')).toBe(
       '/plant-a/settings/calendars/A1',
     );
-    expect(screen.getByRole('button', { name: 'New calendar' }).hasAttribute('disabled')).toBe(
-      true,
+    expect(screen.getByRole('link', { name: 'Plant working hours' }).getAttribute('href')).toBe(
+      '/plant-a/settings/calendars?source=plant&view=hours',
     );
   });
 

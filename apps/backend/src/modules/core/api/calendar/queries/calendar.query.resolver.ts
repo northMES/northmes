@@ -11,6 +11,14 @@ import { CalendarDeviation } from '../types/calendar-deviation.type.ts';
 export class CalendarQueryResolver {
   constructor(@Inject(CalendarService) private readonly calendars: CalendarService) {}
 
+  @Query(() => [String], {
+    description:
+      'Plant clock zones supported by PostgreSQL and Temporal. Needs core.calendar:read.',
+  })
+  coreCalendarTimeZones() {
+    return this.calendars.timeZones();
+  }
+
   @Query(() => CalendarAvailability, {
     description:
       'Up to 93 days and 50,000 windows at the request plant. Needs core.calendar:read and core.equipment:read.',

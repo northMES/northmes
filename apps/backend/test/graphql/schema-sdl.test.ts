@@ -73,6 +73,7 @@ describe('schemaSdl', () => {
       'coreArticles',
       'coreAvailability',
       'coreCalendarDeviations',
+      'coreCalendarTimeZones',
       'coreCalendars',
       'coreCompanies',
       'coreCustomers',
