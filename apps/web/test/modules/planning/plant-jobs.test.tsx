@@ -217,9 +217,9 @@ it('ADR0091 splits setup starts at Stockholm midnight before a default calendar 
     PlantJobPage: () => ({
       coreCalendars: [],
       planningJobOrders: {
-        totalCount: 2,
+        totalCount: 3,
         pageInfo: { hasNextPage: false, hasPreviousPage: false },
-        edges: ['22:15', '23:15'].map((time, i) => ({
+        edges: ['2030-01-06T22:15', '2030-01-06T23:15', '2036-01-06T22:15'].map((time, i) => ({
           node: {
             id: `job${i}`,
             displayNumber: `SAW.${i}`,
@@ -231,7 +231,7 @@ it('ADR0091 splits setup starts at Stockholm midnight before a default calendar 
             equipmentId: 'machine',
             groupCount: 1,
             startDayTimeZone: 'Europe/Stockholm',
-            setupStartAt: `2030-01-06T${time}:00Z`,
+            setupStartAt: `${time}:00Z`,
             endAt: null,
             softLock: null,
             productionOrder: null,
@@ -247,8 +247,9 @@ it('ADR0091 splits setup starts at Stockholm midnight before a default calendar 
   );
   await screen.findByText('SAW.1', {}, { timeout: 15000 });
   expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
-    'Sun 6 Jan 1 job order',
-    'Mon 7 Jan 1 job order',
+    'Sun 6 Jan 2030 1 job order',
+    'Mon 7 Jan 2030 1 job order',
+    'Sun 6 Jan 2036 1 job order',
   ]);
   expect(screen.getByRole('row', { name: /SAW\.1/ }).textContent).toContain('Mon 7 Jan 00:15');
 });
@@ -315,7 +316,7 @@ it('ADR0091 keeps group totals and separate collapsed groups on a shared plant t
   await userEvent.click(screen.getByRole('button', { name: 'Group by: Machine' }));
   await userEvent.click(screen.getByRole('menuitemradio', { name: 'Start day' }));
   await userEvent.keyboard('{Escape}');
-  await screen.findByRole('button', { name: 'Mon 7 Jan 26 job orders' });
+  await screen.findByRole('button', { name: 'Mon 7 Jan 2030 26 job orders' });
   expect(none().getAttribute('aria-expanded')).toBe('true');
   expect(router.state.location.search).toEqual({ ...base, group: 'startDay' });
   expect(
