@@ -35,9 +35,24 @@ export function boardHoverFields(
   row: JobOrderRow,
   snapshot: GanttSnapshot,
   machine: string,
+  hoverIds?: readonly string[],
 ): HoverField[] {
-  const timeZone = snapshot.plant.timeZone;
   const { jobOrder, operation, order } = row;
+  const reservation = {
+    id: 'board:softLock',
+    label: 'Soft lock',
+    value: jobOrder.held
+      ? (jobOrder.holderId ?? 'Another planner')
+      : jobOrder.reservedByMe
+        ? 'You'
+        : 'Nobody',
+  };
+  if (hoverIds !== undefined) {
+    const fields: HoverField[] = shownFields(hoverIds, row, snapshot, () => machine);
+    if (jobOrder.held || jobOrder.reservedByMe) fields.push(reservation);
+    return fields;
+  }
+  const timeZone = snapshot.plant.timeZone;
   const at = (ms: number) => formatPlantDateTime(ms, timeZone);
   const analysis = snapshot.analysis.orders[order.id];
   const fields: HoverField[] = [
@@ -75,15 +90,7 @@ export function boardHoverFields(
             : 'Not late',
     },
     { id: 'status', label: 'Status', value: statusLabel(jobOrder.status) },
-    {
-      id: 'board:softLock',
-      label: 'Soft lock',
-      value: jobOrder.held
-        ? (jobOrder.holderId ?? 'Another planner')
-        : jobOrder.reservedByMe
-          ? 'You'
-          : 'Nobody',
-    },
+    reservation,
   );
   return fields;
 }
@@ -106,10 +113,7 @@ export function BoardHoverCard({
   readonly machine: string;
   readonly states: readonly BoardBlockState[];
 }) {
-  const fields =
-    hoverIds === undefined
-      ? boardHoverFields(row, snapshot, machine)
-      : shownFields(hoverIds, row, snapshot, () => machine);
+  const fields = boardHoverFields(row, snapshot, machine, hoverIds);
   return (
     <div className="grid w-72 gap-1.5 text-data">
       <p className="font-mono text-sm font-semibold">
