@@ -199,13 +199,18 @@ describe('access in company settings, without x-northmes-plant', () => {
     ).toContain('Europe/Stockholm');
   });
 
-  it('E05-S15 a retry must match the original name, slug and clock', async () => {
+  it('E05-S15 a retry must match the original company, name, slug and clock', async () => {
     const { company } = await givenCompany(db.ownerUrl, { plants: 0 });
-    const { client } = await signedIn([{ scopeId: company, permissions: ['core.plant:create'] }]);
+    const other = await givenCompany(db.ownerUrl, { plants: 0 });
+    const { client } = await signedIn([
+      { scopeId: company, permissions: ['core.plant:create'] },
+      { scopeId: other.company, permissions: ['core.plant:create'] },
+    ]);
     const input = plantInput(company, 'retry');
     const first = await client.send(createPlant, { input });
     expect(first.errors).toBeUndefined();
     for (const change of [
+      { companyId: other.company },
       { name: 'South' },
       { slug: 'south' },
       { timeZone: 'UTC' },
