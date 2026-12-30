@@ -15,6 +15,7 @@ const placement = {
   __typename: 'SavedPlacement' as const,
   jobOrderId: 'j',
   equipmentId: 'press',
+  toolId: null,
   displayNumber: '42.10',
   setupStartAt: '2030-01-07T22:45:00Z',
   runStartAt: '2030-01-07T23:05:00Z',
