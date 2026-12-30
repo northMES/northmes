@@ -39,7 +39,9 @@ const reason = 'Match the work instructions';
 
 it('E06-S13 links a reason refused by the command contract to the formats field', async () => {
   renderCoreAt(coreLinks.settings.plantFormats({ plant }).href, [
-    viewerQuery(permission), companiesQuery(), read,
+    viewerQuery(permission),
+    companiesQuery(),
+    read,
   ]);
   await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Clock' }), '2:05 pm');
   const why = screen.getByRole('textbox', { name: 'Reason' });

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
+import { presentationSettings, savePresentationSettings } from '@northmes/core-contracts';
+import { type SettingsEditor, SettingsForm } from '@northmes/ui';
 import { settingsHref, useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -12,88 +15,70 @@ import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-g
 import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { hasErrorCode, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
 import { buttonVariants } from '../../../../ui/primitives/button.tsx';
-import { type Changes, type Formats, PresentationFields } from './presentation-fields.tsx';
+import { type Formats, PresentationFields } from './presentation-fields.tsx';
 
 const reloaded = 'Formats reloaded.';
 
 interface Props {
-  readonly company: boolean;
+  readonly companyId?: string;
   readonly place: string;
   readonly initial: Formats;
   readonly reload: () => Promise<Formats>;
-  readonly save: (changes: Changes, reason: string, version: number) => Promise<Formats>;
+  readonly save: (
+    input: ReturnType<typeof savePresentationSettings.fields.parse>,
+  ) => Promise<Formats>;
 }
 
-export function PresentationForm({ company, place, initial, save, reload }: Props) {
+export function PresentationForm({ companyId, place, initial, save, reload }: Props) {
+  const company = companyId !== undefined;
   const { plant } = useShell();
   const [revoked, setRevoked] = useState(false);
   const [saved, setSaved] = useState(initial);
-  const [changes, setChanges] = useState<Changes>({});
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [failure, setFailure] = useState('');
   const [conflict, setConflict] = useState(false);
-  const [reasonError, setReasonError] = useState('');
   const [status, setStatus] = useState('');
   const [submits, setSubmits] = useState(0);
-  const changed = Object.keys(changes).length > 0;
-  const dirty = changed || reason !== '';
+  const [missingReason, setMissingReason] = useState(false);
 
   // Reload removes the focused conflict action. Resume at the first editable field.
   useEffect(() => {
-    if (status === reloaded && !busy) document.getElementById(fieldId('dateFormat'))?.focus();
-  }, [status, busy]);
+    if (status === reloaded && !reloading) document.getElementById(fieldId('dateFormat'))?.focus();
+  }, [status, reloading]);
 
   function reset(next: Formats, message: string) {
+    setMissingReason(false);
     setSaved(next);
-    setChanges({});
-    setReason('');
-    setReasonError('');
     setFailure('');
     setConflict(false);
     setStatus(message);
   }
 
-  async function reloadFormats() {
-    if (busy) return;
-    setBusy(true);
+  async function reloadFormats(editor: SettingsEditor) {
+    if (reloading || editor.busy) return;
+    setReloading(true);
     setFailure('');
     try {
       reset(await reload(), reloaded);
+      editor.reset();
     } catch (error) {
       if (isForbidden(error)) setRevoked(true);
       else setFailure('Could not reload formats. Your entries are kept. Try again.');
     } finally {
-      setBusy(false);
+      setReloading(false);
     }
   }
 
-  async function submit() {
-    if (busy || conflict) return;
-    setSubmits((n) => n + 1);
-    setStatus('');
-    setFailure(changed ? '' : 'Change a format before saving.');
-    setReasonError(reason.trim() ? '' : 'Enter a reason for changing formats.');
-    if (!changed || !reason.trim()) return;
-    setBusy(true);
-    try {
-      reset(
-        await save(changes, reason.trim(), company ? saved.companyVersion : saved.plantVersion),
-        'Formats saved.',
-      );
-    } catch (error) {
-      if (hasErrorCode(error, 'core.version_conflict')) {
-        setConflict(true);
-        return;
-      }
-      if (isForbidden(error)) setRevoked(true);
-      else
-        setFailure(
-          refusalMessage(error) ?? 'Could not save formats. Your entries are kept. Try again.',
-        );
-    } finally {
-      setBusy(false);
+  function saveError(error: unknown) {
+    if (hasErrorCode(error, 'core.version_conflict')) {
+      setConflict(true);
+      return;
     }
+    if (isForbidden(error)) setRevoked(true);
+    else
+      setFailure(
+        refusalMessage(error) ?? 'Could not save formats. Your entries are kept. Try again.',
+      );
   }
   if (revoked) {
     return (
@@ -107,83 +92,139 @@ export function PresentationForm({ company, place, initial, save, reload }: Prop
       </ErrorSummary>
     );
   }
+  const inherited = presentationSettings.parse(
+    Object.fromEntries(
+      saved.rules
+        .filter((rule) => rule.companyValue != null)
+        .map((rule) => [rule.key, rule.companyValue]),
+    ),
+  );
+  const own = presentationSettings.parse(
+    Object.fromEntries(
+      saved.rules.filter((rule) => rule.source === 'plant').map((rule) => [rule.key, rule.value]),
+    ),
+  );
   return (
-    <form
-      className="flex flex-col gap-4"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
+    <SettingsForm
+      definition={presentationSettings}
+      command={savePresentationSettings}
+      settingsKey="core.presentation"
+      scopeKey={companyId ?? plant}
+      scope={company ? 'company' : 'plant'}
+      companyId={companyId}
+      defaults={DEFAULT_PRESENTATION}
+      company={inherited}
+      plant={own}
+      companyVersion={saved.companyVersion}
+      version={company ? saved.companyVersion : saved.plantVersion}
+      onSaveError={saveError}
+      save={async (input) => {
+        const next = await save(input);
+        reset(next, 'Formats saved.');
+        return company ? next.companyVersion : next.plantVersion;
       }}
     >
-      <UnsavedChangesGuard when={dirty} />
-      {conflict ? (
-        <ConflictSummary noun="format set" errors={[]} onReload={reloadFormats} />
-      ) : (
-        <ErrorSummary
-          heading="Formats not saved"
-          focusKey={submits}
-          errors={[
-            ...(failure ? [{ message: failure }] : []),
-            ...(reasonError ? [{ name: 'reason', message: reasonError }] : []),
-          ]}
-        />
-      )}
-      {conflict && (
-        <p role="alert" className="text-sm text-destructive">
-          {failure}
-        </p>
-      )}
-      <fieldset className="grid min-w-0 gap-4" disabled={busy}>
-        <legend className="sr-only">Formats for {place}</legend>
-        <FormSection
-          title={`Formats for ${place}`}
-          description={
-            company
-              ? 'These formats apply to plants without their own values.'
-              : 'Choose a company value or default to clear a plant override.'
-          }
-        >
-          <PresentationFields
-            rules={saved.rules}
-            changes={changes}
-            company={company}
-            onChange={(next) => {
-              setChanges(next);
+      {(editor) => {
+        const busy = reloading || editor.busy;
+        const dirty = editor.changed || editor.reason !== '';
+        const reasonError =
+          missingReason || editor.error?.field === 'reason'
+            ? editor.reason.trim()
+              ? 'Enter a reason of up to 500 characters.'
+              : 'Enter a reason for changing formats.'
+            : undefined;
+        const message = failure || (!reasonError && editor.error?.message);
+        return (
+          <form
+            className="flex flex-col gap-4"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (busy || conflict) return;
+              setSubmits((n) => n + 1);
               setStatus('');
-              setFailure('');
+              setMissingReason(!editor.reason.trim());
+              setFailure(editor.changed ? '' : 'Change a format before saving.');
+              void editor.submit();
             }}
-          />
-        </FormSection>
-        <FormSection title="Reason for change">
-          <TextareaField
-            name="reason"
-            label="Reason"
-            required
-            maxLength={500}
-            hint="Do not enter personal data. Up to 500 characters."
-            error={reasonError || undefined}
-            value={reason}
-            onChange={(event) => {
-              setReason(event.target.value);
-              setReasonError('');
-              setStatus('');
-            }}
-          />
-        </FormSection>
-      </fieldset>
-      <p role="status">{status}</p>
-      {!conflict && (
-        <FormActions
-          saveLabel="Save formats"
-          saving={busy}
-          dirty={dirty}
-          onCancel={() => {
-            if (!busy) reset(saved, '');
-          }}
-          note="Reload the page to see saved formats across NorthMES."
-        />
-      )}
-    </form>
+          >
+            <UnsavedChangesGuard when={dirty} />
+            {conflict ? (
+              <ConflictSummary
+                noun="format set"
+                errors={[]}
+                onReload={() => reloadFormats(editor)}
+              />
+            ) : (
+              <ErrorSummary
+                heading="Formats not saved"
+                focusKey={submits}
+                errors={[
+                  ...(message ? [{ message }] : []),
+                  ...(reasonError ? [{ name: 'reason', message: reasonError }] : []),
+                ]}
+              />
+            )}
+            {conflict && (
+              <p role="alert" className="text-sm text-destructive">
+                {failure}
+              </p>
+            )}
+            <fieldset className="grid min-w-0 gap-4" disabled={busy}>
+              <legend className="sr-only">Formats for {place}</legend>
+              <FormSection
+                title={`Formats for ${place}`}
+                description={
+                  company
+                    ? 'These formats apply to plants without their own values.'
+                    : 'Choose a company value or default to clear a plant override.'
+                }
+              >
+                <PresentationFields
+                  rules={saved.rules}
+                  editor={editor}
+                  company={company}
+                  onChange={() => {
+                    setStatus('');
+                    setFailure('');
+                  }}
+                />
+              </FormSection>
+              <FormSection title="Reason for change">
+                <TextareaField
+                  name="reason"
+                  label="Reason"
+                  required
+                  maxLength={500}
+                  hint="Do not enter personal data. Up to 500 characters."
+                  error={reasonError || undefined}
+                  value={editor.reason}
+                  onChange={(event) => {
+                    editor.setReason(event.target.value);
+                    setMissingReason(false);
+                    setStatus('');
+                  }}
+                />
+              </FormSection>
+            </fieldset>
+            <p role="status">{status}</p>
+            {!conflict && (
+              <FormActions
+                saveLabel="Save formats"
+                saving={busy}
+                dirty={dirty}
+                onCancel={() => {
+                  if (!busy) {
+                    editor.reset();
+                    reset(saved, '');
+                  }
+                }}
+                note="Reload the page to see saved formats across NorthMES."
+              />
+            )}
+          </form>
+        );
+      }}
+    </SettingsForm>
   );
 }

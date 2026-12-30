@@ -9,7 +9,6 @@ import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
 import { noAccessState } from '../../no-access.tsx';
 import { useCompanyVariables, usePlaces } from '../../use-places.ts';
 import { useViewer } from '../../use-viewer.ts';
-import type { Changes } from './presentation-fields.tsx';
 import { PresentationForm } from './presentation-form.tsx';
 import { CorePresentationSettings } from './presentation-settings.graphql.ts';
 import { CoreSavePresentationSettings } from './save-presentation-settings.graphql.ts';
@@ -42,14 +41,7 @@ export function PresentationScreen() {
     return result.data.corePresentationSettings;
   }
 
-  async function save(changes: Changes, reason: string, version: number) {
-    const input = savePresentationSettings.fields.parse({
-      ...variables,
-      company,
-      version,
-      changes: JSON.stringify(changes),
-      reason,
-    });
+  async function save(input: ReturnType<typeof savePresentationSettings.fields.parse>) {
     const result = await mutate({ variables: { input } });
     if (!result.data) throw new Error('Missing saved formats');
     return result.data.coreSavePresentationSettings;
@@ -78,7 +70,7 @@ export function PresentationScreen() {
         <PresentationForm
           key={variables.companyId ?? plant}
           place={place}
-          company={company}
+          companyId={variables.companyId}
           initial={data.corePresentationSettings}
           save={save}
           reload={reload}
