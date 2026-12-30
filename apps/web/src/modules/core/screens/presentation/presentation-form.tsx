@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { FormActions } from '../../../../ui/components/form-actions/index.ts';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
+import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { hasErrorCode, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
 import { type Changes, type Formats, PresentationFields } from './presentation-fields.tsx';
+
+const reloaded = 'Formats reloaded.';
 
 interface Props {
   readonly company: boolean;
@@ -31,6 +34,11 @@ export function PresentationForm({ company, place, initial, save, reload }: Prop
   const changed = Object.keys(changes).length > 0;
   const dirty = changed || reason !== '';
 
+  // Reload removes the focused conflict action. Resume at the first editable field.
+  useEffect(() => {
+    if (status === reloaded && !busy) document.getElementById(fieldId('dateFormat'))?.focus();
+  }, [status, busy]);
+
   function reset(next: Formats, message: string) {
     setSaved(next);
     setChanges({});
@@ -46,7 +54,7 @@ export function PresentationForm({ company, place, initial, save, reload }: Prop
     setBusy(true);
     setFailure('');
     try {
-      reset(await reload(), 'Formats reloaded.');
+      reset(await reload(), reloaded);
     } catch {
       setFailure('Could not reload formats. Your entries are kept. Try again.');
     } finally {

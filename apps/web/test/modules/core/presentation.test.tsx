@@ -33,14 +33,20 @@ const reason = 'Match the work instructions';
 
 it('E06-S13 links the focused error summary to the required reason and keeps the selected clock', async () => {
   const user = userEvent.setup();
-  renderCoreAt(coreLinks.settings.plantFormats({plant}).href,[viewerQuery(permission),companiesQuery(),read]);
-  const hours = await screen.findByRole<HTMLSelectElement>('combobox',{name:'Clock'});
-  await user.selectOptions(hours,'2:05 pm');
-  await user.click(screen.getByRole('button',{name:'Save formats'}));
-  const summary = await screen.findByRole('group',{name:'Formats not saved'});
+  renderCoreAt(coreLinks.settings.plantFormats({ plant }).href, [
+    viewerQuery(permission),
+    companiesQuery(),
+    read,
+  ]);
+  const hours = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Clock' });
+  await user.selectOptions(hours, '2:05 pm');
+  await user.click(screen.getByRole('button', { name: 'Save formats' }));
+  const summary = await screen.findByRole('group', { name: 'Formats not saved' });
   expect(document.activeElement).toBe(summary);
-  await user.click(within(summary).getByRole('link',{name:/Enter a reason/}));
-  expect(document.activeElement).toBe(screen.getByRole('textbox',{name:'Reason', description:/Enter a reason/}));
+  await user.click(within(summary).getByRole('link', { name: /Enter a reason/ }));
+  expect(document.activeElement).toBe(
+    screen.getByRole('textbox', { name: 'Reason', description: /Enter a reason/ }),
+  );
   expect(hours.value).toBe('h12');
 });
 
