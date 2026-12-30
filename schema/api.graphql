@@ -229,6 +229,15 @@ enum ArticleSortField {
   UPDATED_AT
 }
 
+"""One uninterrupted interval of working time."""
+type AvailabilityWindow {
+  """Inclusive start instant."""
+  from: DateTime!
+
+  """Exclusive end instant."""
+  to: DateTime!
+}
+
 """A working-time calendar of the request plant."""
 type Calendar {
   """The calendar id."""
@@ -251,6 +260,15 @@ type Calendar {
 
   """Versions in effective date order."""
   versions: [CalendarVersion!]!
+}
+
+"""Machine availability at one plant calendar revision."""
+type CalendarAvailability {
+  """Machines in request order."""
+  machines: [MachineAvailability!]!
+
+  """Plant calendar revision used for these windows."""
+  revision: Int!
 }
 
 """A dated change to working time at the plant."""
@@ -1539,7 +1557,7 @@ scalar DateTime
 
 """A move visible only to the planner who drafted it."""
 type DraftChange {
-  """Job version at the start of the move."""
+  """Job version when drafted."""
   baseVersion: Int!
 
   """Order and operation number when the job still exists."""
@@ -1572,7 +1590,7 @@ type DraftChange {
   """Setup work on the proposed machine, in seconds."""
   plannedSetupS: Float!
 
-  """Order reserved by this move."""
+  """Order reserved by this change."""
   productionOrderId: ID!
 
   """Run start."""
@@ -1589,6 +1607,45 @@ type DraftChange {
 
   """Selected tool, or null without a tool."""
   toolId: ID
+}
+
+"""A private proposal to split a planned job."""
+type DraftSplit {
+  """Job version when drafted."""
+  baseVersion: Int!
+
+  """Order and operation number when the job still exists."""
+  displayNumber: String
+
+  """Lock expiry."""
+  expiresAt: DateTime
+
+  """Another planner currently reserves this order."""
+  heldByOther: Boolean!
+
+  """Lock holder."""
+  holderId: ID
+
+  """The recorded holder is the current planner, even after expiry."""
+  holderIsMe: Boolean!
+
+  """Source job."""
+  jobOrderId: ID!
+
+  """Client-generated ID of the new unplaced job."""
+  newJobOrderId: ID!
+
+  """Order reserved by this change."""
+  productionOrderId: ID!
+
+  """Quantity for the new job in decimal stock units."""
+  quantity: String!
+
+  """OK, LOCK_LOST, STALE, STARTED or ROW_GONE."""
+  status: String!
+
+  """When the order was reserved."""
+  takenAt: DateTime
 }
 
 """A duration as entered."""
@@ -2098,8 +2155,11 @@ type JobOrder {
   """Order and operation number."""
   displayNumber: String!
 
+  """Quantity the signed-in planner proposes for a new job, or null."""
+  draftSplitQuantity: String
+
   """
-  OK, STALE, LOCK_LOST, STARTED or ROW_GONE for an applied private placement. Null for saved placement.
+  OK, STALE, LOCK_LOST, STARTED or ROW_GONE for a private move or split. Null for saved jobs.
   """
   draftStatus: String
 
@@ -2238,6 +2298,15 @@ enum JobOrderSortField {
 
   """Sorts by start."""
   START
+}
+
+"""Working time of one machine in the requested range."""
+type MachineAvailability {
+  """The machine id."""
+  equipmentId: ID!
+
+  """Disjoint windows in start order."""
+  windows: [AvailabilityWindow!]!
 }
 
 """
@@ -2609,7 +2678,7 @@ type Mutation {
   ): ScheduleDraft!
 
   """
-  Commit all moves in the current draft together. Needs planning.jobOrder:schedule and planning.jobOrder:lock.
+  Commit all moves and splits together. Needs planning.jobOrder:schedule, planning.jobOrder:lock and planning.productionOrder:read.
   """
   planningCommitScheduleChanges(
     """The input of the command planning.commitScheduleChanges."""
@@ -3095,6 +3164,11 @@ input PlanningBreakSoftLockInput {
 
 """The input of planningCommitScheduleChanges."""
 input PlanningCommitScheduleChangesInput {
+  """
+  Number of splits reviewed at this draft version. Omit only for zero splits.
+  """
+  expectedSplitCount: Int
+
   """Reason for accepting schedule conflicts."""
   reason: String
 
@@ -3181,6 +3255,11 @@ input PlanningReplaceDraftInput {
   JSON array of jobOrderId, equipmentId, baseVersion, setupStartAt and optional toolId. Omit to keep the tool or pass null to clear it. An empty array discards all moves.
   """
   moves: String!
+
+  """
+  JSON array of jobOrderId, baseVersion, newJobOrderId and decimal quantity. Omit to keep splits or send [] to clear them.
+  """
+  splits: String
 
   """Last draft version seen by this tab, zero initially."""
   version: Int!
@@ -3527,6 +3606,20 @@ type Query {
     """Only the articles assigned to no plant and not to All plants."""
     unassigned: Boolean
   ): ArticleConnection!
+
+  """
+  Up to 93 days and 50,000 windows at the request plant. Needs core.calendar:read and core.equipment:read.
+  """
+  coreAvailability(
+    """1 to 100 distinct board machines."""
+    equipmentIds: [ID!]!
+
+    """Inclusive ISO instant with offset."""
+    from: String!
+
+    """Exclusive ISO instant with offset."""
+    to: String!
+  ): CalendarAvailability!
 
   """
   Up to 500 deviations of the current plant in local start order. Needs core.calendar:read.
@@ -4581,6 +4674,9 @@ type ScheduleDraft {
   """Uncommitted moves."""
   changes: [DraftChange!]!
 
+  """Uncommitted splits."""
+  splits: [DraftSplit!]!
+
   """Version for the next edit, zero before the first change."""
   version: Int!
 }
@@ -4595,6 +4691,9 @@ type ScheduleSaveResult {
 
   """Plant revision committed by this save, or null for an empty draft."""
   revision: ID
+
+  """Uncommitted splits."""
+  splits: [DraftSplit!]!
 
   """Version for the next edit, zero before the first change."""
   version: Int!

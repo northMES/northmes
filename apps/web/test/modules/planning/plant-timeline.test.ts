@@ -2,6 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { expect, it } from 'vitest';
+import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
+import {
+  applyDraft,
+  draftConflicts,
+  emptyDraft,
+  moveInDraft,
+} from '../../../src/modules/planning/gantt-draft.ts';
 import { loadedSnapshot } from '../../../src/modules/planning/gantt-loaded.ts';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
 import { plantTimeline, releasedJob } from '../../../src/modules/planning/plant-timeline.ts';
@@ -99,6 +106,80 @@ function savedJob() {
     },
   };
 }
+
+it('TC6 rounds one remaining piece up to two cycles using the exact frozen counts', () => {
+  const job = savedJob();
+  job.frozenRates.cyclesPerPiece = '100000000000.000001';
+  job.frozenRates.piecesPerCycle = '100000000000';
+  job.plannedRunS = 165;
+  const { row } = releasedJob(
+    job as unknown as Parameters<typeof releasedJob>[0],
+    { planningFactorSource: 'factor', planningFactor: 1 } as Parameters<typeof releasedJob>[1],
+    new Map([['m', { code: 'CNC1' }]]) as Parameters<typeof releasedJob>[2],
+  );
+  const plan = g1Snapshot();
+  const start = Date.UTC(2026, 10, 4, 7);
+  const snapshot = {
+    ...plan,
+    productionOrders: plan.productionOrders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((source) =>
+        source.id !== 'jo-1003-10'
+          ? source
+          : {
+              ...row,
+              id: source.id,
+              operationId: source.operationId,
+              orderId: order.id,
+              displayNumber: source.displayNumber,
+              placement: {
+                setupStartMs: start,
+                runStartMs: start + 12000,
+                endMs: start + 177000,
+                segments: [{ fromMs: start, toMs: start + 177000 }],
+              },
+            },
+      ),
+    })),
+  };
+  const split = {
+    jobOrderId: 'jo-1003-10',
+    newJobOrderId: crypto.randomUUID(),
+    baseVersion: 2,
+    orderId: 'po-1003',
+    displayNumber: '1003.10',
+    quantity: '9',
+  };
+  function overlapsAt(seconds: number) {
+    const { draft } = moveInDraft(
+      snapshot,
+      { ...emptyDraft, splits: [split] },
+      { jobOrderId: 'jo-1005-10', setupStartMs: start + seconds * 1000 },
+      { cascade: false },
+    );
+    expect(draft.changes[0]?.to.setupStartMs).toBe(start + seconds * 1000);
+    return draftConflicts(applyDraft(snapshot, draft), draft).some(
+      (line) => line.code === 'OVERLAP' && line.rows.includes('1003.10'),
+    );
+  }
+  // Twelve seconds of setup and two fifteen-second cycles.
+  expect(overlapsAt(41)).toBe(true);
+  expect(overlapsAt(42)).toBe(false);
+});
+
+it('E07-S01 keeps the operation number separate from the job suffix regardless of sibling order', () => {
+  for (const displayNumber of ['JOB-42.10.2', 'JOB-42.10', 'JOB-42.10.3']) {
+    const { row, step } = releasedJob(
+      { ...savedJob(), equipmentId: null, displayNumber, assignments: [] } as unknown as Parameters<
+        typeof releasedJob
+      >[0],
+      { planningFactorSource: 'factor', planningFactor: 1 } as Parameters<typeof releasedJob>[1],
+      new Map(),
+    );
+    expect(row.displayNumber).toBe(displayNumber);
+    expect(step.displayNumber).toBe('JOB-42.10');
+  }
+});
 
 it('resolves cycle and zero setup overrides for the destination without changing saved times', () => {
   const job = {

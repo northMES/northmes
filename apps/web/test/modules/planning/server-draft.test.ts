@@ -42,7 +42,7 @@ const row = {
   holderIsMe: false,
   takenAt: null,
 };
-const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
+const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row], splits: [] };
 
 it('keeps the first tool correction through a refused Save while the second job still needs a tool', async () => {
   const other = {
@@ -126,36 +126,163 @@ it('keeps the first tool correction through a refused Save while the second job 
   expect(commits).toEqual([4, 5]);
 });
 
-it('keeps 500 tool moves within the request limit without dropping off-page jobs', async () => {
-  const changes = Array.from({ length: 500 }, () => ({
-    ...row,
-    jobOrderId: crypto.randomUUID(),
-    equipmentId: crypto.randomUUID(),
-    toolId: crypto.randomUUID(),
-  }));
-  const saved = { ...restored, changes };
-  let moves = '';
+it.each([
+  [500, 0],
+  [399, 50],
+])(
+  'keeps %i tool moves and %i splits within the request limit without dropping off-page jobs',
+  async (count, splitCount) => {
+    const changes = Array.from({ length: count }, () => ({
+      ...row,
+      jobOrderId: crypto.randomUUID(),
+      equipmentId: crypto.randomUUID(),
+      toolId: crypto.randomUUID(),
+    }));
+    const splits = Array.from({ length: splitCount }, () => ({
+      ...row,
+      __typename: 'DraftSplit' as const,
+      jobOrderId: crypto.randomUUID(),
+      newJobOrderId: crypto.randomUUID(),
+      quantity: '123456789012.123456',
+    }));
+    const saved = { ...restored, changes, splits };
+    let moves = '';
+    let encodedSplits = '';
+    const session = createServerDraft({
+      read: async () => saved,
+      replace: async (input) => {
+        moves = input.moves;
+        encodedSplits = input.splits ?? '';
+        return saved;
+      },
+      commit: async () => saved,
+    });
+    await session.load();
+    await session.set(session.get().draft, plan);
+    // Leave 2 kB for the mutation document and the rest of the envelope.
+    expect(JSON.stringify({ moves, splits: encodedSplits }).length).toBeLessThan(98000);
+    expect(JSON.parse(encodedSplits)).toHaveLength(splitCount);
+    expect(JSON.parse(moves)).toEqual(
+      changes.map((job) => [
+        job.jobOrderId,
+        job.equipmentId,
+        12,
+        '2026-11-04T08:00:00.000Z',
+        job.toolId,
+      ]),
+    );
+  },
+);
+
+it('E07-S03 restores a split outside the loaded page, renews it and saves without a move', async () => {
+  const input = {
+    jobOrderId: row.jobOrderId,
+    baseVersion: 12,
+    newJobOrderId: crypto.randomUUID(),
+    quantity: '1.25',
+  };
+  const split = { ...row, ...input, __typename: 'DraftSplit' as const };
+  const saved = { ...restored, changes: [], splits: [split] };
+  const writes: unknown[] = [];
   const session = createServerDraft({
     read: async () => saved,
-    replace: async (input) => {
-      moves = input.moves;
-      return saved;
+    replace: async (request) => {
+      writes.push(request);
+      return { ...saved, version: 4 };
     },
-    commit: async () => saved,
+    commit: async (request) => {
+      writes.push(request);
+      return {
+        version: 5,
+        revision: '82',
+        placements: [{ ...row, __typename: 'SavedPlacement' as const }],
+      };
+    },
   });
   await session.load();
-  await session.set(session.get().draft, plan);
-  expect(JSON.stringify({ moves }).length).toBeLessThan(98000);
-  expect(JSON.parse(moves)).toEqual(
-    changes.map((job) => [
-      job.jobOrderId,
-      job.equipmentId,
-      12,
-      '2026-11-04T08:00:00.000Z',
-      job.toolId,
-    ]),
-  );
+  expect(session.view({ ...plan, productionOrders: [] }).splits).toMatchObject([
+    { ...input, displayNumber: '1003.10', orderId: 'po-1003' },
+  ]);
+  await session.retry();
+  expect(await session.save()).toBe(true);
+  expect(writes).toEqual([
+    { version: 3, moves: '[]', splits: JSON.stringify([input]) },
+    { version: 4, expectedSplitCount: 1 },
+  ]);
+  expect(session.get().draft.splits ?? []).toEqual([]);
+  expect(session.get().confirmation?.placements[0]?.displayNumber).toBe('1003.10');
 });
+
+it('E07-S03 keeps a queued split when autosave refuses a changed past move', async () => {
+  const pending = Promise.withResolvers<typeof restored>();
+  const input = {
+    jobOrderId: 'jo-1001-10',
+    baseVersion: 17,
+    newJobOrderId: crypto.randomUUID(),
+    quantity: '1.25',
+  };
+  const split = { ...input, orderId: 'po-1001', displayNumber: '1001.10' };
+  const writes: unknown[] = [];
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async (request) => {
+      writes.push(request);
+      if (writes.length === 1) return pending.promise;
+      return {
+        ...restored,
+        version: 4,
+        changes: [],
+        splits: [{ ...row, ...split, __typename: 'DraftSplit', productionOrderId: split.orderId }],
+      };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  const next = moveInDraft(
+    plan,
+    session.view(plan),
+    { jobOrderId: row.jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, 9) },
+    { cascade: false },
+  ).draft;
+  const writing = session.set(next, plan);
+  await session.set({ ...next, splits: [split] }, plan);
+  pending.reject(past);
+  await writing;
+  await session.load();
+  expect(session.get()).toMatchObject({ phase: 'refused', draft: { splits: [split] } });
+  expect(await session.save()).toBe(false);
+  expect(writes).toHaveLength(1);
+  await session.set({ ...session.view(plan), changes: [] }, plan);
+  expect(writes[1]).toEqual({ version: 3, moves: '[]', splits: JSON.stringify([input]) });
+  expect(session.get()).toMatchObject({ phase: 'ready', draft: { splits: [split] } });
+});
+
+it('E07-S04 announces a reservation transfer for a draft containing only a split', async () => {
+  const split = {
+    ...row,
+    __typename: 'DraftSplit' as const,
+    newJobOrderId: crypto.randomUUID(),
+    quantity: '1.25',
+    holderIsMe: true,
+  };
+  let latest = split;
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [], splits: [latest] }),
+    replace: async () => restored,
+    commit: async () => {
+      throw new Error('Review changes');
+    },
+  });
+  await session.load();
+  expect(session.takeTransfers()).toEqual([]);
+  expect(await session.save()).toBe(false);
+  latest = { ...split, status: 'LOCK_LOST', holderIsMe: false, heldByOther: true };
+  await session.load();
+  expect(session.get().draft.splits).toMatchObject([{ heldByOther: true, quantity: '1.25' }]);
+  expect(session.takeTransfers()).toEqual(['1003.10']);
+  expect(session.takeTransfers()).toEqual([]);
+});
+
 const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
 
@@ -273,6 +400,7 @@ it('explicitly renews a released reservation during review and drops the old rev
   await session.retry();
   expect(replace).toHaveBeenCalledWith({
     version: 3,
+    splits: '[]',
     moves: JSON.stringify([
       {
         jobOrderId: row.jobOrderId,
@@ -806,7 +934,7 @@ it('ADR0089 sends a queued correction at the unchanged version after a past refu
   await session.clear();
   pending.reject(past);
   await writing;
-  expect(writes[1]).toEqual({ version: 3, moves: '[]' });
+  expect(writes[1]).toEqual({ version: 3, moves: '[]', splits: '[]' });
   expect(session.get()).toMatchObject({ phase: 'ready', draft: { changes: [] } });
 });
 

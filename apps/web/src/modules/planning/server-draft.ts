@@ -33,12 +33,13 @@ interface Transport {
 }
 
 function reservationRows(draft: GanttDraft) {
-  return draft.changes;
+  return [...draft.changes, ...(draft.splits ?? [])];
 }
 
 export function canRenewAfterRefusal(draft: GanttDraft, error: unknown) {
   return (
     !hasErrorCode(error, 'planning.draft_stale') &&
+    !hasErrorCode(error, 'planning.job_order.past') &&
     reservationRows(draft).some((row) => row.status === 'LOCK_LOST' && !row.heldByOther)
   );
 }
@@ -87,6 +88,19 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
   const before = new Map(previous.changes.map((change) => [change.jobOrderId, change]));
   return {
     runs: [],
+    splits: saved.splits.map((row) => ({
+      jobOrderId: row.jobOrderId,
+      newJobOrderId: row.newJobOrderId,
+      orderId: row.productionOrderId,
+      displayNumber: row.displayNumber ?? row.jobOrderId,
+      baseVersion: row.baseVersion,
+      quantity: row.quantity.includes('.') ? row.quantity.replace(/\.?0+$/, '') : row.quantity,
+      status: row.status,
+      expiresAt: row.expiresAt,
+      holderId: row.holderId,
+      holderIsMe: row.holderIsMe,
+      heldByOther: row.heldByOther,
+    })),
     changes: saved.changes.map((row) => {
       const local = before.get(row.jobOrderId);
       return {
@@ -125,6 +139,7 @@ function identify(next: GanttDraft, current: GanttDraft, plan: GanttSnapshot): G
   const bases = new Map(current.changes.map((change) => [change.jobOrderId, change.baseVersion]));
   return {
     runs: [],
+    splits: next.splits ?? [],
     changes: next.changes.map((change) => {
       const baseVersion = bases.get(change.jobOrderId) ?? jobs.get(change.jobOrderId)?.version;
       const equipmentId = change.equipmentId ?? machines.get(change.equipment);
@@ -134,7 +149,7 @@ function identify(next: GanttDraft, current: GanttDraft, plan: GanttSnapshot): G
   };
 }
 
-function movesOf(draft: GanttDraft) {
+function movesOf(draft: GanttDraft, splits: string) {
   const rows = draft.changes.map(({ jobOrderId, equipmentId, toolId, baseVersion, to }) => ({
     jobOrderId,
     equipmentId,
@@ -143,8 +158,10 @@ function movesOf(draft: GanttDraft) {
     setupStartAt: new Date(to.setupStartMs).toISOString(),
   }));
   const moves = JSON.stringify(rows);
-  // The IDs and timestamps are ASCII. Include escaping and reserve 2 kB for the envelope.
-  if (JSON.stringify({ moves }).length < 98000) return moves;
+  // Both JSON strings contain only ASCII. Include escaping and reserve
+  // 2 kB for the operation document and the rest of the request.
+  if (JSON.stringify({ moves, splits }).length < 98000) return moves;
+  // A fifth value of null clears a tool. A four-value row keeps the choice.
   return JSON.stringify(
     rows.map(({ jobOrderId, equipmentId, toolId, baseVersion, setupStartAt }) => [
       jobOrderId,
@@ -165,7 +182,15 @@ export function createServerDraft(api: Transport, plant = '') {
   const current = () => history.get(plant).draft;
   function updateReservations(saved: Saved) {
     const draft = current();
-    history.accept(plant, { ...draft, changes: reconcile(draft.changes, saved.changes) }, false);
+    history.accept(
+      plant,
+      {
+        ...draft,
+        changes: reconcile(draft.changes, saved.changes),
+        splits: reconcile(draft.splits ?? [], saved.splits),
+      },
+      false,
+    );
   }
   let version: number | undefined;
   let confirmation: Confirmation | undefined;
@@ -284,7 +309,20 @@ export function createServerDraft(api: Transport, plant = '') {
     for (;;) {
       const sent = current();
       try {
-        const saved = await api.replace({ version, moves: movesOf(sent) });
+        const splits = (sent.splits ?? []).map(
+          ({ jobOrderId, baseVersion, newJobOrderId, quantity }) => ({
+            jobOrderId,
+            baseVersion,
+            newJobOrderId,
+            quantity,
+          }),
+        );
+        const encodedSplits = JSON.stringify(splits);
+        const saved = await api.replace({
+          version,
+          moves: movesOf(sent, encodedSplits),
+          splits: encodedSplits,
+        });
         version = saved.version;
         const acknowledged = restored(saved, sent);
         if (current() !== sent) {
@@ -333,6 +371,7 @@ export function createServerDraft(api: Transport, plant = '') {
       const machines = new Map(plan.equipment.map((machine) => [machine.id, machine.code]));
       return {
         runs: [],
+        splits: current().splits ?? [],
         changes: current().changes.map((change) => {
           const job = jobs.get(change.jobOrderId);
           return {
@@ -433,7 +472,7 @@ export function createServerDraft(api: Transport, plant = '') {
     async save(reason?: string) {
       if (
         version === undefined ||
-        !current().changes.length ||
+        (!current().changes.length && !current().splits?.length) ||
         hasErrorCode(state.error, 'planning.job_order.past') ||
         (state.phase !== 'ready' && state.phase !== 'refused')
       )
@@ -442,14 +481,19 @@ export function createServerDraft(api: Transport, plant = '') {
       const review = detailsOf(state.error, 'planning.confirm_conflicts')?.review;
       publish('saving');
       try {
+        const draft = current();
         const saved = await api.commit({
           version,
+          ...(draft.splits?.length && { expectedSplitCount: draft.splits.length }),
           ...(reason && { reason }),
           ...(typeof review === 'string' && { review }),
         });
         version = saved.version;
         const names = new Map(
-          current().changes.map((change) => [change.jobOrderId, change.displayNumber]),
+          [...draft.changes, ...(draft.splits ?? [])].map((change) => [
+            change.jobOrderId,
+            change.displayNumber,
+          ]),
         );
         confirmation =
           saved.revision && saved.placements?.length

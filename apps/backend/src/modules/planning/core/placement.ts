@@ -2,17 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, HttpStatus, NotFoundException } from '@nestjs/common';
 import { resolvePlanningSettings } from '@northmes/planning-contracts';
-import {
-  addWork,
-  availabilityOf,
-  runSecondsFor,
-  type WorkingCalendar,
-} from '@northmes/planning-domain';
+import { addWork, runSecondsFor, type WorkingCalendar } from '@northmes/planning-domain';
 import { DomainError, type DomainErrorStatus } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import {
   assignmentsForPlanning,
+  availability,
   calendarForPlanning,
   requestScope,
   type SettingsDatabase,
@@ -59,13 +55,19 @@ function stale(id: string) {
 
 const cycleUnit = z.enum(['SECOND', 'MINUTE', 'PIECES_PER_HOUR', 'PIECES_PER_MINUTE']);
 
-function span(calendar: WorkingCalendar, code: string, start: number, setup: number, run: number) {
+export function span(
+  calendar: WorkingCalendar,
+  code: string,
+  start: number,
+  setup: number,
+  run: number,
+) {
   const fourWeeks = 28 * 86400000;
   const windows = [];
   // Extend by four weeks at a time, up to two years (ADR 0025).
   for (let i = 0; i < 26; i++) {
     const from = start + i * fourWeeks;
-    windows.push(...availabilityOf(calendar, code, from, from + fourWeeks));
+    windows.push(...availability(calendar, code, from, from + fourWeeks));
     const whole = addWork(windows, start, setup + run);
     const setupWork = whole && addWork(windows, start, setup);
     if (whole && setupWork)

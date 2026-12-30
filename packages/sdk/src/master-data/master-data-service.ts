@@ -8,7 +8,12 @@ import {
   NotFoundException,
   type Type,
 } from '@nestjs/common';
-import type { MasterDataDefinition, MasterDataScope, Translation } from '@northmes/contracts';
+import type {
+  EventContract,
+  MasterDataDefinition,
+  MasterDataScope,
+  Translation,
+} from '@northmes/contracts';
 import { GraphQLError } from 'graphql';
 import { type Selectable, type SelectQueryBuilder, sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
@@ -84,6 +89,8 @@ export interface MasterDataServiceOptions<
   /** The register's list, defineList of the definition's list with the GraphQL type, in api/. */
   readonly list: ListKit<string>;
   readonly access: MasterDataAccess<Scope>;
+  /** Publish once per write at the row's scope. The event carries no register fields. */
+  readonly changeEvent?: EventContract<z.ZodType<Record<string, never>, Record<string, never>>>;
   /** The column behind each own output field, such as colorFrom: color_from. */
   readonly columns: { readonly [Field in OwnOutput<Definition>]: string };
   /**
@@ -185,6 +192,7 @@ export function masterDataService<
   Scope extends MasterDataRequestScope,
 >(definition: Definition, options: MasterDataServiceOptions<Definition, Scope>) {
   type Row = MasterDataRecord<Definition>;
+  type SavedRow = Row & Pick<MasterDataRow, 'id' | 'version'>;
   const { module, entity, label, permission } = definition;
   const { table, access, list } = options;
   const register = `${module}.${entity}`;
@@ -216,7 +224,7 @@ export function masterDataService<
       ...Object.entries<string>(options.columns).map(([field, column]) =>
         sql.ref(column).as(field),
       ),
-    ]) as unknown as SelectQueryBuilder<RegisterDb, string, Row & { readonly id: string }>;
+    ]) as unknown as SelectQueryBuilder<RegisterDb, string, SavedRow>;
   }
 
   /** The rows that `scope` reads: the plant's and the company's, or in settings the company's. */
@@ -269,11 +277,23 @@ export function masterDataService<
     };
   }
 
-  /** The one row with this id, after a command changed it. */
-  function selectOne(tx: Transaction<unknown>, id: string): Promise<Row> {
-    return select(tx as Transaction<RegisterDb>)
+  async function publishChange(
+    context: HandlerContext,
+    { id, version }: Pick<MasterDataRow, 'id' | 'version'>,
+    scopeId: string,
+  ): Promise<void> {
+    if (options.changeEvent) {
+      await context.publish(options.changeEvent, { id, version, scopeId }, {});
+    }
+  }
+
+  /** Existing rows keep the scope the bus checked under lock. */
+  async function afterUpdate(context: HandlerContext<MasterDataRow>, id: string): Promise<Row> {
+    const row = await select(context.tx as Transaction<RegisterDb>)
       .where('id', '=', id)
-      .executeTakeFirstOrThrow() as Promise<Row>;
+      .executeTakeFirstOrThrow();
+    await publishChange(context, row, context.target.scope_id);
+    return row as Row;
   }
 
   /** The company a create writes in and the node it writes at (ADR 0007), or undefined. */
@@ -368,6 +388,7 @@ export function masterDataService<
       const row = await select(tx).where('id', '=', input.id).executeTakeFirst();
       // The id is taken where the principal cannot read.
       if (!row) throw new NotFoundException(`${Label} ${input.id} was not found`);
+      if (created) await publishChange(context, row, place.scopeId);
       return row as Row;
     },
   });
@@ -391,7 +412,7 @@ export function masterDataService<
         })
         .where('id', '=', input.id)
         .execute();
-      return selectOne(context.tx, input.id);
+      return afterUpdate(context, input.id);
     },
   });
 
@@ -404,7 +425,7 @@ export function masterDataService<
         .set({ archived_at: sql<Date>`now()` })
         .where('id', '=', id)
         .execute();
-      return selectOne(context.tx, id);
+      return afterUpdate(context, id);
     },
   });
 
@@ -423,7 +444,7 @@ export function masterDataService<
         .set({ archived_at: null })
         .where('id', '=', id)
         .execute();
-      return selectOne(context.tx, id);
+      return afterUpdate(context, id);
     },
   });
 

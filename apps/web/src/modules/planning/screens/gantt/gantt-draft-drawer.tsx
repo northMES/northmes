@@ -53,6 +53,7 @@ export function changesText(count: number): string {
 
 /** One conflict line (plan 18, Resolving a break in the draft) with the actions that fit its kind. */
 function ConflictLine({
+  isSplit,
   canEdit,
   conflict,
   onCascadeFromHere,
@@ -62,6 +63,7 @@ function ConflictLine({
   readonly canEdit: boolean;
   readonly onCascadeFromHere: () => void;
   readonly onMoveBack: () => void;
+  readonly isSplit: boolean;
 }) {
   const precedence = ['LEAD_TIME', 'SEND_AHEAD', 'LAST_PIECE'].includes(conflict.code);
   return (
@@ -72,26 +74,28 @@ function ConflictLine({
       <p className="text-[0.8125rem] leading-[1.125rem]">
         {conflict.text} ({conflict.code})
       </p>
-      <div className="flex flex-wrap gap-1.5">
-        {precedence && (
+      {!isSplit && (
+        <div className="flex flex-wrap gap-1.5">
+          {precedence && (
+            <Button
+              disabled={!canEdit}
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              onClick={onCascadeFromHere}
+            >
+              Cascade from here
+            </Button>
+          )}
           <Button
             disabled={!canEdit}
             variant="outline"
             className="h-7 px-2.5 text-xs"
-            onClick={onCascadeFromHere}
+            onClick={onMoveBack}
           >
-            Cascade from here
+            Move back
           </Button>
-        )}
-        <Button
-          disabled={!canEdit}
-          variant="outline"
-          className="h-7 px-2.5 text-xs"
-          onClick={onMoveBack}
-        >
-          Move back
-        </Button>
-      </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -218,16 +222,16 @@ export function GanttDraftDrawer({
   useEffect(() => {
     if (!confirm) setReason('');
   }, [confirm]);
-  const reservationReason = draft.changes.some((change) => change.heldByOther)
-    ? 'Wait for the other planner to release the order or discard the affected moves.'
-    : draft.changes.some((change) => change.status === 'LOCK_LOST' && !change.holderIsMe)
+  const splits = draft.splits ?? [];
+  const rows = [...draft.changes, ...splits];
+  const reservationReason = rows.some((change) => change.heldByOther)
+    ? 'Wait for the other planner to release the order or discard the affected changes.'
+    : rows.some((change) => change.status === 'LOCK_LOST' && !change.holderIsMe)
       ? 'Choose Extend lock to reserve the order again before saving.'
       : undefined;
   const blocked =
     !!reservationReason ||
-    draft.changes.some(
-      (change) => change.status && change.status !== 'OK' && change.status !== 'LOCK_LOST',
-    );
+    rows.some((change) => change.status && change.status !== 'OK' && change.status !== 'LOCK_LOST');
   const disabled =
     !server?.canSave ||
     blocked ||
@@ -297,7 +301,9 @@ export function GanttDraftDrawer({
         ) : (
           <>
             {conflicts.length === 0 ? (
-              confirm ? null : (
+              confirm ? null : splits.length ? (
+                <p>Save checks the schedule with the reduced quantities.</p>
+              ) : (
                 <p className="text-[0.8125rem] text-muted-foreground">No conflicts in your draft</p>
               )
             ) : (
@@ -311,6 +317,7 @@ export function GanttDraftDrawer({
               >
                 {conflicts.map((conflict) => (
                   <ConflictLine
+                    isSplit={splits.some((split) => split.jobOrderId === conflict.draftRow)}
                     canEdit={history.canEdit}
                     key={`${conflict.code}-${conflict.rows.join('-')}`}
                     conflict={conflict}
@@ -329,6 +336,36 @@ export function GanttDraftDrawer({
                     draft={draft}
                     onSplit={() => onSplitRun(run.id)}
                   />
+                ))}
+              </ul>
+            )}
+            {splits.length > 0 && (
+              <ul aria-label="Job splits" className="grid gap-2">
+                {splits.map((split) => (
+                  <li key={split.jobOrderId} className="grid gap-1">
+                    <p>
+                      Split {split.quantity} from {split.displayNumber} into a new unplaced job.
+                    </p>
+                    <div className="flex items-center justify-between">
+                      <Badge variant="outline">
+                        {split.status === 'LOCK_LOST'
+                          ? split.heldByOther
+                            ? 'Reserved by another planner'
+                            : 'Reservation expired'
+                          : split.status && split.status !== 'OK'
+                            ? split.status
+                            : 'Ready to save'}
+                      </Badge>
+                      <Button
+                        variant="ghost"
+                        disabled={!history.canEdit}
+                        aria-label={`Discard split of ${split.displayNumber}`}
+                        onClick={() => onDiscardChange(split.jobOrderId)}
+                      >
+                        Discard
+                      </Button>
+                    </div>
+                  </li>
                 ))}
               </ul>
             )}
@@ -375,7 +412,7 @@ export function GanttDraftDrawer({
                   </Button>
                 }
                 title={`Discard all ${changesText(count)}?`}
-                description="Every move in your draft is undone and the plan shows the committed rows again."
+                description="This removes every change in your draft. The saved plan stays the same."
                 confirmLabel={`Discard ${changesText(count)}`}
                 destructive
                 onConfirm={async () => history.clear()}

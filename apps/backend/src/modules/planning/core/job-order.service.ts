@@ -99,11 +99,13 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string, draft?: Draf
       'run_start_at as runStartAt',
       'end_at as endAt',
       sql<string | null>`null`.as('draftStatus'),
+      sql<string | null>`null`.as('draftSplitQuantity'),
     ]);
   const moves = sql<{ moved_id: string }>`(select "jobOrderId" as moved_id,
     "plannedSetupS" as setup_s, "plannedRunS" as run_s,
     "equipmentId" as machine, "toolId" as tool, "setupStartAt" as start_at, "runStartAt" as run_at,
-    "endAt" as finish_at, status as draft_status from (${draftRows(draft)}) changes)`;
+    "endAt" as finish_at, status as draft_status, quantity as split_quantity
+    from (${draftRows(draft)}) changes)`;
   return jobs
     .leftJoin(moves.as('move'), 'move.moved_id', 'id')
     .select([
@@ -117,6 +119,7 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string, draft?: Draf
       sql<Date | null>`coalesce(move.run_at, run_start_at)`.as('runStartAt'),
       sql<Date | null>`coalesce(move.finish_at, end_at)`.as('endAt'),
       sql<string | null>`move.draft_status`.as('draftStatus'),
+      sql<string | null>`move.split_quantity`.as('draftSplitQuantity'),
     ]);
 }
 

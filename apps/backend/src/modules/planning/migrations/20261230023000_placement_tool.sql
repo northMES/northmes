@@ -31,7 +31,8 @@ create or replace view planning.job_order_detail with (security_invoker = true) 
   select job.id, job.scope_id, job.version, job.production_order_operation_id,
          job.quantity, job.equipment_id, job.status, op.production_order_id,
          op.source_operation_id, op.source_operation_version, op.sequence,
-         op.display_number, op.name, op.cycle_time_s, op.status as operation_status,
+         op.display_number || coalesce('.' || job.split_number,'') as display_number,
+         op.name, op.cycle_time_s, op.status as operation_status,
          jsonb_build_object('value',op.cycle_time_entry_value,'unit',op.cycle_time_entry_unit) as cycle_time_entry,
          case when op.retool_time_entry_value is not null then
            jsonb_build_object('value',op.retool_time_entry_value,'unit',op.retool_time_entry_unit) end as retool_time_entry,

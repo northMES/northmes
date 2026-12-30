@@ -4,6 +4,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   draftChanged,
   draftMoves,
+  draftSplits,
   lockChanged,
   lockRenewed,
   type replaceDraft,
@@ -25,6 +26,7 @@ import {
 import { matchesDraftStart, preparePlacement } from '../placement.ts';
 import { advancePlanRevision } from '../plan-revision.ts';
 import { loadSettings } from '../settings.service.ts';
+import { splitSource } from '../split.ts';
 
 export type DraftContext = { tx: DraftTx; publish: HandlerContext['publish'] };
 type Input = z.output<typeof replaceDraft.input>;
@@ -57,6 +59,27 @@ function decode(text: string) {
   }
 }
 
+// Match PostgreSQL numeric(18,6) text without rounding through a floating-point number.
+function canonicalQuantity(quantity: string) {
+  const [whole = '', fraction = ''] = quantity.split('.');
+  return `${BigInt(whole)}.${fraction.padEnd(6, '0')}`;
+}
+
+function decodeSplits(text: string) {
+  try {
+    return draftSplits.parse(JSON.parse(text)).map((row) => ({
+      ...row,
+      jobOrderId: row.jobOrderId.toLowerCase(),
+      newJobOrderId: row.newJobOrderId.toLowerCase(),
+      quantity: canonicalQuantity(row.quantity),
+    }));
+  } catch {
+    throw new BadRequestException(
+      'Provide the source job, version, new job ID and positive decimal quantity.',
+    );
+  }
+}
+
 export async function beginEdit(tx: DraftTx, scope: DraftScope) {
   const { plantId, owner } = scope;
   const {
@@ -77,48 +100,67 @@ export async function beginEdit(tx: DraftTx, scope: DraftScope) {
 export async function writeDraft(
   { tx, publish }: DraftContext,
   scope: DraftScope,
-  moves: z.output<typeof draftMoves>,
-  previous: Awaited<ReturnType<typeof readDraft>>['changes'],
+  edits: (z.output<typeof draftMoves>[number] | z.output<typeof draftSplits>[number])[],
+  current: Awaited<ReturnType<typeof readDraft>>,
   action: 'replace' | 'commit' = 'replace',
 ) {
   const { plantId, owner } = scope;
   const { draft, idle } = await beginEdit(tx, scope);
-  const prior = new Map(previous.map((row) => [row.jobOrderId, row]));
-  moves = moves.map((move) =>
-    move.toolId === undefined && prior.has(move.jobOrderId)
-      ? { ...move, toolId: prior.get(move.jobOrderId)?.toolId }
+  const previousTools = new Map(current.changes.map((row) => [row.jobOrderId, row.toolId]));
+  edits = edits.map((move) =>
+    !('quantity' in move) && move.toolId === undefined && previousTools.has(move.jobOrderId)
+      ? { ...move, toolId: previousTools.get(move.jobOrderId) }
       : move,
   );
   const reserved = new Set<string>();
+  const previous = [...current.changes, ...current.splits];
+  const prior = new Map(previous.map((row) => [row.jobOrderId, row]));
   const retained = new Set<string>();
-  const prepared = [];
-  for (const move of moves) {
+  for (const move of edits) {
     const row = prior.get(move.jobOrderId);
-    const sameTarget =
-      row &&
-      row.toolId === move.toolId &&
-      row.equipmentId === move.equipmentId &&
-      row.baseVersion === move.baseVersion;
+    // Reapply validates the new version and recalculates the duration.
+    if (!row || row.baseVersion !== move.baseVersion) continue;
     // Only try to retake a lost reservation when no other planner still holds it.
-    if (
-      sameTarget &&
-      row.status !== 'OK' &&
-      (row.status !== 'LOCK_LOST' || row.heldByOther) &&
+    if (row.status === 'OK' || (row.status === 'LOCK_LOST' && !row.heldByOther)) continue;
+    if ('quantity' in move) {
+      if (
+        row.kind === 'split' &&
+        row.newJobOrderId === move.newJobOrderId &&
+        row.quantity === move.quantity
+      )
+        retained.add(move.jobOrderId);
+    } else if (
+      row.kind === 'move' &&
+      row.equipmentId === move.equipmentId &&
+      row.toolId === move.toolId &&
       (await matchesDraftStart(tx, plantId, move, row.setupStartAt))
     ) {
       retained.add(move.jobOrderId);
+    }
+  }
+  const prepared = [];
+  for (const move of edits) {
+    if (retained.has(move.jobOrderId)) continue;
+    const row = prior.get(move.jobOrderId);
+    if ('quantity' in move) {
+      const source = await splitSource(tx, plantId, move);
+      prepared.push({ move, p: { productionOrderId: source.production_order_id, split: move } });
       continue;
     }
+    const previousMove = row?.kind === 'move' ? row : undefined;
     try {
-      const placement = await preparePlacement(tx, plantId, move, { previous: row });
-      prepared.push({ move, placement });
+      const p = await preparePlacement(tx, plantId, move, { previous: previousMove });
+      prepared.push({ move, p });
     } catch (error) {
-      // Keep the stored times while the planner fixes another job. Save rechecks every tool.
+      // Preserve the stored times while another tool is corrected. Save checks every choice.
       if (
-        !sameTarget ||
         !(error instanceof DomainError) ||
         error.code !== 'planning.job_order.tool_unavailable' ||
-        !(await matchesDraftStart(tx, plantId, move, row.setupStartAt))
+        !previousMove ||
+        previousMove.toolId !== move.toolId ||
+        previousMove.equipmentId !== move.equipmentId ||
+        previousMove.baseVersion !== move.baseVersion ||
+        !(await matchesDraftStart(tx, plantId, move, previousMove.setupStartAt))
       )
         throw error;
       retained.add(move.jobOrderId);
@@ -128,7 +170,7 @@ export async function writeDraft(
     tx,
   );
   let acquiredLock = false;
-  for (const { move, placement: p } of prepared) {
+  for (const { move, p } of prepared) {
     if (!reserved.has(p.productionOrderId)) {
       const acquired = await sql<{
         taken: boolean;
@@ -160,10 +202,17 @@ export async function writeDraft(
       }
       reserved.add(p.productionOrderId);
     }
+    if ('split' in p) {
+      await sql`insert into planning.draft_change(scope_id,draft_id,owner_user_id,job_order_id,production_order_id,
+        base_version,kind,new_job_order_id,quantity)
+        values(${plantId},${draft.id},${owner},${move.jobOrderId},${p.productionOrderId},${move.baseVersion},
+        'split',${p.split.newJobOrderId},${p.split.quantity})`.execute(tx);
+      continue;
+    }
     await sql`insert into planning.draft_change(scope_id,draft_id,owner_user_id,job_order_id,production_order_id,
      base_version,equipment_id,tool_id,setup_start_at,run_start_at,end_at,planned_setup_s,planned_run_s)
      values(${plantId},${draft.id},${owner},${move.jobOrderId},${p.productionOrderId},${move.baseVersion},
-        ${move.equipmentId},${p.toolId},${p.setupStartAt.toISOString()},${p.runStartAt.toISOString()},${p.endAt.toISOString()},${p.rates.plannedSetupS},${p.rates.plannedRunS})`.execute(
+        ${p.equipmentId},${p.toolId},${p.setupStartAt.toISOString()},${p.runStartAt.toISOString()},${p.endAt.toISOString()},${p.rates.plannedSetupS},${p.rates.plannedRunS})`.execute(
       tx,
     );
   }
@@ -174,7 +223,7 @@ export async function writeDraft(
     production_order_id: string;
     order_version: number;
   }>`delete from planning.soft_lock l where l.draft_id=${draft.id}
-   and (${action === 'replace' && moves.length === 0} or l.production_order_id=any(${previousOrders}::uuid[]))
+   and (${action === 'replace' && edits.length === 0} or l.production_order_id=any(${previousOrders}::uuid[]))
    and not exists (select 1 from planning.draft_change c
      where c.draft_id=l.draft_id and c.production_order_id=l.production_order_id)
    returning l.production_order_id,(select o.version from planning.production_order o where o.id=l.production_order_id) as order_version`.execute(
@@ -199,8 +248,13 @@ export const replaceDraftHandler = {
     const scope = draftScope();
     const moves = decode(input.moves);
     const current = await lockDraft(context.tx, scope, input.version);
-    if (!moves.length && !current.id) return current;
-    const locksChanged = await writeDraft(context, scope, moves, current.changes);
+    const splits = input.splits === undefined ? current.splits : decodeSplits(input.splits);
+    const edits = [...moves, ...splits];
+    if (!edits.length && !current.id) return current;
+    const ids = [...edits.map((row) => row.jobOrderId), ...splits.map((row) => row.newJobOrderId)];
+    if (edits.length > 5000 || new Set(ids).size !== ids.length)
+      throw new BadRequestException('Provide up to 5,000 changes with distinct job IDs.');
+    const locksChanged = await writeDraft(context, scope, edits, current);
     const next = await readDraft(context.tx, scope);
     if (locksChanged) await advancePlanRevision(context.tx, scope.plantId);
     return next;
