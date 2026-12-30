@@ -99,6 +99,7 @@ describe('schemaSdl', () => {
       'planningGanttRows',
       'planningJobOrders',
       'planningMyDraft',
+      'planningOrderLinks',
       'planningProductionOrder',
       'planningProductionOrders',
       'planningSettings',

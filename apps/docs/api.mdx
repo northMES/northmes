@@ -28,6 +28,8 @@ Use `planningSetProductionOrderDeadline` with `id`, `expectedVersion` and `deadl
 
 Use `planningLinkChildProductionOrder` with the child's `id`, its `expectedVersion` and the parent's `parentOrderId`. To unlink, omit `parentOrderId` and send `clear: true`. The caller needs `planning.productionOrder:read` and `planning.productionOrder:update` at the plant. Read `parentOrderId` or request `parentOrder { id number }` on `ProductionOrder`. A missing or cross-plant parent returns `core.crossScopeReference`. A cycle returns `planning.production_order.link_cycle`. A changed link increments the child version and the plant revision and publishes `planning.plan.revised`.
 
+`planningOrderLinks(orderId: $id, first: 20, after: $cursor)` lists direct children. Add `parents: true` to list eligible new parents and `search: $number` to filter by part of an order number. Use `pageInfo.endCursor` for the next page while `pageInfo.hasNextPage` is true. Both lists require `planning.productionOrder:read` at the plant.
+
 `planningProductionOrders` and `planningReleaseProductionOrder` return the deadline as two plant-local fields. `deadlineDate` is `YYYY-MM-DD`. A null date means the order has no recorded deadline. When the date is present and `deadlineTime` is null, use the plant's deadline rule. An explicit `00:00` means midnight on that date.
 
 ## Routing operations

@@ -2525,6 +2525,46 @@ type OrderLateFacts {
   softLocked: Boolean!
 }
 
+"""
+One page of the OrderLink list, with keyset paging over opaque cursors.
+"""
+type OrderLinkConnection {
+  """The items of the page in the list's order."""
+  edges: [OrderLinkEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One OrderLink of a page, with its cursor."""
+type OrderLinkEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The OrderLink."""
+  node: ProductionOrder!
+}
+
+"""One entry of the OrderLink list's orderBy."""
+input OrderLinkOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: OrderLinkSortField!
+}
+
+"""The fields the OrderLink list sorts by."""
+enum OrderLinkSortField {
+  """Sorts by number."""
+  NUMBER
+}
+
 """Current reservation of the whole production order."""
 type OrderReservation {
   """When another planner can take the order."""
@@ -3630,6 +3670,45 @@ type Query {
   Current planner draft at the request plant. Needs planning.jobOrder:lock and planning.productionOrder:read.
   """
   planningMyDraft: ScheduleDraft!
+
+  """
+  Direct children or eligible parents at the plant. Needs planning.productionOrder:read.
+  """
+  planningOrderLinks(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OrderLinkOrderBy!]
+
+    """Order whose links to inspect."""
+    orderId: ID!
+
+    """Search eligible new parents instead of listing direct children."""
+    parents: Boolean! = false
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): OrderLinkConnection!
 
   """
   One order at the request plant, or null if absent. Needs planning.productionOrder:read.

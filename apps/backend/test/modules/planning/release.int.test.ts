@@ -125,6 +125,14 @@ describe('planningReleaseProductionOrder', () => {
       headers: { authorization: writer.authorization, 'x-northmes-plant': slug },
     });
     expect(await withoutRead.send(link, { input })).toMatchObject(refusal('core.forbidden'));
+    expect(
+      await withoutRead.send(
+        `query($id:ID!){
+      planningOrderLinks(orderId:$id,parents:true,first:1){edges{node{id}}}
+    }`,
+        { id },
+      ),
+    ).toMatchObject(refusal('core.forbidden'));
     for (const invalid of [
       { id, expectedVersion: 1 },
       { ...input, clear: true },
@@ -212,6 +220,49 @@ describe('planningReleaseProductionOrder', () => {
         data: { changedJobOrderIds: null },
       })),
     );
+  });
+
+  it('DR7 pages direct children and searches eligible parents without descendants', async () => {
+    const plant = given.plant();
+    const root = await writeOrder(plant, 'A1', false);
+    const first = await writeOrder(plant, 'A2', false);
+    const second = await writeOrder(plant, 'A3', false);
+    const leaf = await writeOrder(plant, 'A4', false);
+    await writeOrder(plant, 'A5', false);
+    await writeOrder(plant, 'B1', false);
+    await writeOrder(given.plant(), 'A6', false);
+    const client = await clientAt(plant);
+    for (const [id, parentOrderId] of [
+      [first, root],
+      [second, root],
+      [leaf, first],
+    ]) {
+      expect(
+        (await client.send(link, { input: { id, parentOrderId, expectedVersion: 1 } })).errors,
+      ).toBeUndefined();
+    }
+    const query = `query($orderId:ID!,$parents:Boolean!,$after:String,$search:String){
+      planningOrderLinks(orderId:$orderId,parents:$parents,first:1,after:$after,search:$search){
+        edges{node{number}} pageInfo{endCursor hasNextPage}
+      }
+    }`;
+    const page = (orderId: string, parents = false, after?: string, search?: string) =>
+      client.send<{ planningOrderLinks: { pageInfo: { endCursor: string } } }>(query, {
+        orderId,
+        parents,
+        after,
+        search,
+      });
+    const result = await page(root);
+    const expected = (number: string, hasNextPage: boolean) => ({
+      data: { planningOrderLinks: { edges: [{ node: { number } }], pageInfo: { hasNextPage } } },
+    });
+    expect(result).toMatchObject(expected('A2', true));
+    expect(
+      await page(root, false, result.data?.planningOrderLinks.pageInfo.endCursor),
+    ).toMatchObject(expected('A3', false));
+    expect(await page(root, true, undefined, 'A')).toMatchObject(expected('A5', false));
+    expect(await page(first, true, undefined, 'A')).toMatchObject(expected('A3', true));
   });
 
   it('DR7 commits just one of two concurrent opposite links', async () => {
