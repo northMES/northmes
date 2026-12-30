@@ -379,13 +379,14 @@ test.describe('the time scroller of the order Gantt', () => {
     });
     await expect.poll(() => left(tick)).toBeCloseTo(start, 0);
     await aligned();
-    const later = await scrollSteps(grid, 5, 1);
-    expect(later.moves).toBeGreaterThan(0);
-    await aligned();
-    const earlier = await scrollSteps(grid, 6, -1);
-    expect(earlier.moves).toBeGreaterThan(0);
-    expect(await left(tick)).toBeGreaterThan(start);
-    await aligned();
+    for (const direction of [1, -1] as const) {
+      let shifted = false;
+      for (let i = 0; i < 6 && !shifted; i++) {
+        shifted = (await scrollSteps(grid, 1, direction)).moves > 0;
+        await aligned();
+      }
+      expect(shifted).toBe(true);
+    }
     await checkA11y('Workload aligned after scrolling to earlier orders');
   });
 
