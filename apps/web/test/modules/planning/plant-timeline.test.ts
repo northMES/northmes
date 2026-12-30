@@ -373,7 +373,7 @@ it('#1108 a new frame never joins queries from a previous connection', async () 
   const { timeline, contexts } = savedTimeline(true, ['core.routing:read', 'core.equipment:read']);
   await timeline.loadRows({}, { first: 20 });
   await timeline.loadChunk('2030-01-01T00:00:00Z', '2030-01-02T00:00:00Z', {});
-  expect(contexts).toHaveLength(7);
+  expect(contexts).toHaveLength(8);
   for (const context of contexts) expect(context).toMatchObject({ queryDeduplication: false });
 });
 

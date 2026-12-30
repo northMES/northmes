@@ -62,9 +62,10 @@ describe('the web operations under the request limits (B4)', () => {
       charge('machines', {});
     // Five opening chunks twice and four additional chunks while scrolling.
     const retry = charge('jobs', { jobLimit: 500, assignmentLimit: 1500, showAssignments: true });
-    expect(
-      2 * open + 14 * charge('chunk', { jobLimit: 250 }) + 60 * charge('board-changes', {}) + retry,
-    ).toBeLessThan(graphqlLimits.rateBudget);
+    const chunk = charge('chunk', { jobLimit: 50 }) + charge('chunk', { jobLimit: 250 });
+    expect(2 * open + 14 * chunk + 60 * charge('board-changes', {}) + retry).toBeLessThan(
+      graphqlLimits.rateBudget,
+    );
   });
   it('keeps dense job and assignment retries within the operation limit', async () => {
     const schema = buildSchema(await schemaSdl());
