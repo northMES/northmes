@@ -148,6 +148,8 @@ export type JobOrderStatus = 'planned' | 'started' | 'finished';
 export interface GanttJobOrder {
   /** Exact stock quantity for a split, before conversion for timeline calculations. */
   readonly quantityText?: string;
+  /** Decimal counts for whole-cycle rounding when a placed job is split. */
+  readonly frozenCounts?: { readonly piecesPerCycle: string; readonly cyclesPerPiece: string };
   readonly machineTimes?: ReadonlyMap<
     string,
     Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
@@ -340,7 +342,8 @@ export interface ConstraintLine {
   readonly text: string;
   readonly holds: boolean;
   /** The conflict code of a broken line, such as LEAD_TIME. */
-  readonly code?: ConstraintCode;
+  readonly code?: ConstraintCode | 'PRECEDENCE';
+  readonly splitSourceId?: string;
   /** The other rows or orders a broken line involves, by display number or order number. */
   readonly involves?: readonly string[];
   /** The instant that clears a broken release or last-piece line. */

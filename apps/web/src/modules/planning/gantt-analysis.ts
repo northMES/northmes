@@ -13,6 +13,7 @@ import {
   criticalChain,
   type ConstraintLine as DomainConstraintLine,
   floatOf,
+  operationsInSequence,
   type PlanContext,
   type PlanEquipment,
   productionDayBuckets,
@@ -283,7 +284,7 @@ function orderForReview(
     if (!split || !row.placement || !row.equipment) return row;
     const remaining = remainingQuantity(row.quantityText ?? String(row.quantity), split);
     if (!remaining) return row;
-    const plannedRunS = runSecondsFor(remaining, row.rates);
+    const plannedRunS = runSecondsFor(remaining, { ...row.rates, ...row.frozenCounts });
     const work = addWork(
       context.availability[row.equipment] ?? [],
       row.placement.setupStartMs,
@@ -299,6 +300,21 @@ function orderForReview(
     };
   });
   return { ...order, jobOrders };
+}
+
+// Save cannot release a successor while the new sibling has no placement.
+// Keep that dependency out of the visible rows until the split is saved.
+function splitPredecessors(order: GanttOrder, splits: ReadonlyMap<string, string>) {
+  const operations = operationsInSequence(order);
+  const blocked = new Map<string, GanttJobOrder>();
+  for (const row of order.jobOrders) {
+    if (!splits.has(row.id)) continue;
+    const index = operations.findIndex((op) => op.id === row.operationId);
+    if (index < 0) continue;
+    const next = operations[index + 1];
+    if (next && !blocked.get(next.id)?.placement) blocked.set(next.id, row);
+  }
+  return blocked;
 }
 
 /**
@@ -359,17 +375,30 @@ export function analyzeGantt(
       }),
     };
     const reviewOrder = reviewOrders[index] ?? order;
-    const reviewRelease =
-      reviewOrder === order ? releaseFor : releasesForOrder(reviewOrder, review);
+    const blocked = splitQuantities ? splitPredecessors(reviewOrder, splitQuantities) : undefined;
+    const reviewRelease: typeof releaseFor = (row) =>
+      blocked?.has(row.operationId) ? undefined : releaseFor(row);
     for (const row of reviewOrder.jobOrders) {
       const rowFloat = float.rows[row.id];
       const release = reviewRelease(row);
+      const constraints = constraintsOf(reviewOrder, row, review, plannedEndMs, reviewRelease).map(
+        (line) => constraintText(line, text),
+      );
+      const source = blocked?.get(row.operationId);
+      if (source && row.placement && (source.placement || moved?.has(row.id))) {
+        constraints.push({
+          kind: 'release',
+          holds: false,
+          code: 'PRECEDENCE',
+          splitSourceId: source.id,
+          involves: [source.displayNumber],
+          text: `${row.displayNumber} is scheduled while the new job split from ${source.displayNumber} is unplaced.`,
+        });
+      }
       jobOrders[row.id] = {
         ...(rowFloat !== undefined && { float: rowFloat }),
         ...(release !== undefined && { release }),
-        constraints: constraintsOf(reviewOrder, row, review, plannedEndMs, reviewRelease).map(
-          (line) => constraintText(line, text),
-        ),
+        constraints,
       };
     }
   }

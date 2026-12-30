@@ -274,6 +274,12 @@ function timelineRow(
     orderId: job.productionOrderId,
     quantity: Number(job.quantity),
     quantityText: job.quantity,
+    ...(frozen && {
+      frozenCounts: {
+        piecesPerCycle: frozen.piecesPerCycle,
+        cyclesPerPiece: frozen.cyclesPerPiece,
+      },
+    }),
     rates: effectiveRates,
     displayNumber: job.displayNumber,
     status:

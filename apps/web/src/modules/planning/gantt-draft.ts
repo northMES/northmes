@@ -79,7 +79,7 @@ export const emptyDraft: GanttDraft = { changes: [], runs: [] };
  * The code of a draft conflict: a broken constraint line, or `PAST` for a draft row whose setup
  * start passed while it waited, which Save lists for a confirmation with a reason (ADR 0089).
  */
-export type DraftConflictCode = ConstraintCode | 'PAST';
+export type DraftConflictCode = ConstraintCode | 'PAST' | 'PRECEDENCE';
 
 /** A conflict the draft creates, as the My draft list shows it, with the rows its actions act on. */
 export interface DraftConflict {
@@ -87,7 +87,7 @@ export interface DraftConflict {
   readonly orderId: string;
   /** The two rows, the earlier first, by display number. */
   readonly rows: readonly [string, string];
-  /** The draft row the conflict comes from, which Move back discards. */
+  /** The move or split that caused the conflict. Only moves support Move back. */
   readonly draftRow: string;
   /** The later row of a precedence break, whose order Cascade from here walks. */
   readonly laterRow: string;
@@ -115,8 +115,17 @@ export function applyDraft(
   },
 ): GanttSnapshot {
   const pendingSplits = new Set(draft.splits?.map((split) => split.jobOrderId));
-  if (draft.changes.length === 0 && draft.runs.length === 0)
-    return pendingSplits.size ? { ...committed, pendingSplits } : committed;
+  const splitQuantities = pendingSplits.size
+    ? new Map(draft.splits?.map((split) => [split.jobOrderId, split.quantity]))
+    : undefined;
+  if (draft.changes.length === 0 && draft.runs.length === 0) {
+    if (!splitQuantities) return committed;
+    return {
+      ...committed,
+      pendingSplits,
+      analysis: analyzeGantt(committed, range, undefined, splitQuantities),
+    };
+  }
   const context = planContextOf(committed, {
     fromMs: range.fromMs,
     toMs: draft.changes.reduce((end, change) => Math.max(end, change.to.endMs), range.toMs),
@@ -145,9 +154,6 @@ export function applyDraft(
     }),
   }));
   const base: GanttSnapshotBase = { ...committed, productionOrders, runs: draft.runs };
-  const splitQuantities = pendingSplits.size
-    ? new Map(draft.splits?.map((split) => [split.jobOrderId, split.quantity]))
-    : undefined;
   return {
     ...base,
     pendingSplits,
@@ -289,6 +295,19 @@ export function draftConflicts(applied: GanttSnapshot, draft: GanttDraft): Draft
       const lines = applied.analysis.jobOrders[row.id]?.constraints ?? [];
       for (const line of lines) {
         if (line.holds || line.code === undefined) continue;
+        if (line.code === 'PRECEDENCE') {
+          const split = draft.splits?.find((item) => item.jobOrderId === line.splitSourceId);
+          if (split)
+            conflicts.push({
+              code: line.code,
+              orderId: order.id,
+              rows: [split.displayNumber, row.displayNumber],
+              draftRow: split.jobOrderId,
+              laterRow: row.id,
+              text: line.text,
+            });
+          continue;
+        }
         if (
           !['LEAD_TIME', 'SEND_AHEAD', 'LAST_PIECE', 'OVERLAP', 'CLOSED_TIME'].includes(line.code)
         )

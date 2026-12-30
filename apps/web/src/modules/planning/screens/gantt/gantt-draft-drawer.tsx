@@ -72,26 +72,28 @@ function ConflictLine({
       <p className="text-[0.8125rem] leading-[1.125rem]">
         {conflict.text} ({conflict.code})
       </p>
-      <div className="flex flex-wrap gap-1.5">
-        {precedence && (
+      {conflict.code !== 'PRECEDENCE' && (
+        <div className="flex flex-wrap gap-1.5">
+          {precedence && (
+            <Button
+              disabled={!canEdit}
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              onClick={onCascadeFromHere}
+            >
+              Cascade from here
+            </Button>
+          )}
           <Button
             disabled={!canEdit}
             variant="outline"
             className="h-7 px-2.5 text-xs"
-            onClick={onCascadeFromHere}
+            onClick={onMoveBack}
           >
-            Cascade from here
+            Move back
           </Button>
-        )}
-        <Button
-          disabled={!canEdit}
-          variant="outline"
-          className="h-7 px-2.5 text-xs"
-          onClick={onMoveBack}
-        >
-          Move back
-        </Button>
-      </div>
+        </div>
+      )}
     </li>
   );
 }

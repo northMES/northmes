@@ -25,6 +25,39 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
 
+  it('reports the unplaced split sibling before both saved and rescheduled successors', () => {
+    const split = {
+      jobOrderId: 'jo-1003-10',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.10',
+      quantity: '300',
+    };
+    const splitOnly = { ...emptyDraft, splits: [split] };
+    const { draft } = moveInDraft(
+      committed,
+      splitOnly,
+      { jobOrderId: 'jo-1003-20', setupStartMs: wed(9, 16) },
+      { cascade: false },
+    );
+    expect(draft.changes[0]?.to.setupStartMs).toBe(wed(9, 16));
+    for (const pending of [splitOnly, draft]) {
+      const applied = applyDraft(committed, pending);
+      expect(draftConflicts(applied, pending)).toMatchObject([
+        {
+          code: 'PRECEDENCE',
+          rows: ['1003.10', '1003.20'],
+          text: expect.stringContaining('unplaced'),
+        },
+      ]);
+      expect(applied.analysis.jobOrders['jo-1003-20']?.release).toBeUndefined();
+      expect(
+        applied.productionOrders.flatMap((order) => order.jobOrders).map((job) => job.id),
+      ).not.toContain(split.newJobOrderId);
+    }
+  });
+
   it('reviews a move against the shortened run across a break without shortening the saved bar', () => {
     // 300 pieces at 24 seconds from 07:00 UTC, with a 07:30 to 07:45 break.
     const split = {
