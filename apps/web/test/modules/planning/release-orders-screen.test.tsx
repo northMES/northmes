@@ -574,6 +574,60 @@ describe('ReleaseOrdersScreen', () => {
     ]);
     expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12.5 m');
   });
+  it('#1226 reads the recovered order even while an identical pre-creation list request is pending', async () => {
+    const id = crypto.randomUUID();
+    const planner = viewer(stockPermissions, [], { plant: stockPermissions });
+    const key = `northmes.stock-order:${planner.coreViewer.userId}:plant`;
+    const lookup = Promise.withResolvers<void>();
+    const stale = Promise.withResolvers<void>();
+    let unfilteredReads = 0;
+    const api = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => planner,
+      PendingStockOrder: () => ({ planningProductionOrder: { id, number: 'PO-99' } }),
+      PlanningBoard: ({ search }) => ({
+        ...planner,
+        planningDeadlineRule: { value: 'endOfShift', source: 'company' },
+        planningProductionOrderList: connection(
+          search || unfilteredReads === 1
+            ? []
+            : [{ ...order('PO-99', '1', 'planned', bracket), id }],
+        ),
+      }),
+    });
+    sessionStorage.setItem(key, id);
+    try {
+      renderShellAt(
+        planningLinks.release({ plant: 'plant-a' }, { q: 'missing' }).href,
+        shellModules,
+        {
+          fetch: async (url, init) => {
+            const { operationName, variables } = JSON.parse(String(init?.body));
+            if (operationName === 'PendingStockOrder') await lookup.promise;
+            if (operationName === 'PlanningBoard' && !variables.search) {
+              unfilteredReads++;
+              const response = api.fetch(url, init);
+              if (unfilteredReads === 1) await stale.promise;
+              return response;
+            }
+            return api.fetch(url, init);
+          },
+        },
+      );
+      await screen.findByRole('button', { name: 'Retry stock order' });
+      await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+      await waitFor(() => expect(unfilteredReads).toBe(1));
+      lookup.resolve();
+      await screen.findByRole('button', { name: 'Dismiss confirmation' });
+      await waitFor(() => expect(unfilteredReads).toBe(2));
+      await rowOf('PO-99');
+    } finally {
+      stale.resolve();
+      lookup.resolve();
+      sessionStorage.removeItem(key);
+    }
+  });
+
   it.each(['found', 'failed', 'refresh failed'])(
     '#1068 announces stock order recovery and keeps the result visible: %s',
     async (outcome) => {

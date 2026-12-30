@@ -182,6 +182,8 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
     },
     errorPolicy: 'all',
     fetchPolicy: 'network-only',
+    // A recovery refresh must read after creation, even if the same page is still loading.
+    context: { queryDeduplication: false },
   });
   const data = current ?? (loading ? previousData : undefined);
   const orders = data?.planningProductionOrderList;
