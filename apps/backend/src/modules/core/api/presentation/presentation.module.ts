@@ -5,5 +5,8 @@ import { PresentationService } from '../../core/presentation.service.ts';
 import { SavePresentationSettings } from './mutations/save-presentation-settings.mutation.ts';
 import { PresentationQueryResolver } from './queries/presentation.query.resolver.ts';
 
-@Module({ providers: [PresentationService, PresentationQueryResolver, SavePresentationSettings] })
+@Module({
+  exports: [PresentationService],
+  providers: [PresentationService, PresentationQueryResolver, SavePresentationSettings],
+})
 export class PresentationModule {}

@@ -23,10 +23,9 @@ export const corePermissions = {
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 /**
- * The permissions that the API checks only at the company: assigning articles to plants (ADR 0073),
- * changing article groups, which are the company's register, creating and revoking integration
- * tokens (ADR 0073), editing roles, creating users, blocking them and resetting their passwords.
- * Plant admin holds every installed permission but these.
+ * Permissions reserved for Company admin in the default roles. A custom role can grant
+ * core.settings:manage at a plant for presentation overrides. Data language still requires
+ * that permission at the company.
  */
 export const companyPermissions: readonly string[] = [
   'core.article:assign',
@@ -51,8 +50,7 @@ export const companyAdminRoleKey = 'core-company-admin';
  * origin module, and a new company gets them when it is created, so a permission of a module or a
  * plugin installed later reaches them at the next migrate. Company admin holds every installed
  * permission, so its holder can assign any role (ADR 0066, M-61). Plant admin holds every installed
- * permission except the company-level ones, so at its plant it can assign any role but Company
- * admin.
+ * permission except those in companyPermissions. It can assign only roles whose permissions it holds.
  */
 export function coreRoles(
   installed: readonly string[],

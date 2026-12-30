@@ -12,6 +12,7 @@ import { EquipmentModule } from './api/equipment/equipment.module.ts';
 import { EquipmentGroupModule } from './api/equipment-group/equipment-group.module.ts';
 import { IntegrationTokenModule } from './api/integration-token/integration-token.module.ts';
 import { PresentationModule } from './api/presentation/presentation.module.ts';
+import { WebModulesController } from './api/presentation/web-modules.controller.ts';
 import { RoleModule } from './api/role/role.module.ts';
 import { RoleAssignmentModule } from './api/role-assignment/role-assignment.module.ts';
 import { RoutingModule } from './api/routing/routing.module.ts';
@@ -26,6 +27,8 @@ import { AdministrationServiceModule } from './core/administration-service.modul
  * admin commands.
  */
 @Module({
+  // Register the GET before the host's shell fallback, ahead of nested modules.
+  controllers: [WebModulesController],
   imports: [
     AccessApiModule,
     AdministrationServiceModule,

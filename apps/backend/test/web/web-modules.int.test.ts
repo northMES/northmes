@@ -28,6 +28,7 @@ describe('E06-S13 GET /api/v1/web/modules', () => {
 
   it('requires a session and refuses inaccessible, unknown and conflicting plants', async () => {
     const {
+      company,
       plants: [plant],
       slugs: [a, b],
     } = await givenCompany(db.ownerUrl, { plants: 2 });
@@ -38,7 +39,10 @@ describe('E06-S13 GET /api/v1/web/modules', () => {
     expect((await boot(a)).status).toBe(401);
     expect((await boot(b, authorization)).status).toBe(403);
     expect((await boot('unknown', authorization)).status).toBe(403);
-    expect((await boot(b, authorization, a)).status).toBe(403);
+    const both = await signIn(host.app, db.ownerUrl, [
+      { scopeId: company, permissions: ['core.article:read'] },
+    ]);
+    expect((await boot(b, both.authorization, a)).status).toBe(403);
     expect((await boot('', authorization)).status).toBe(400);
   });
 

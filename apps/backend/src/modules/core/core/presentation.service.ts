@@ -8,6 +8,10 @@ import {
 } from '@northmes/core-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import type { Transaction } from 'kysely';
+import { type Principal, runAs } from '../../../principal.ts';
+import type { CoreDatabase } from '../infrastructure/database.ts';
+import { accessOf, atPlant, canOpen } from './access/access.ts';
+import { plantForbidden } from './access/principal.service.ts';
 import { forbidden, type RequestScope, readIn, requestScope } from './access/request-scope.ts';
 import { readSettings, type SettingsDatabase } from './settings.ts';
 
@@ -61,7 +65,33 @@ export function presentationRecord({
 
 @Injectable()
 export class PresentationService {
-  constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<SettingsDatabase>) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: ScopedDatabase<SettingsDatabase & CoreDatabase>,
+  ) {}
+
+  async boot(principal: Principal, slug: string) {
+    // The plant directory is readable before scope resolution. Only open a
+    // settings transaction after checking the session and any plant header.
+    const plant = await this.db.transaction((tx) =>
+      tx
+        .selectFrom('core.plant')
+        .select(['id', 'slug', 'name', 'company_id', 'time_zone'])
+        .where('slug', '=', slug)
+        .executeTakeFirst(),
+    );
+    if (
+      !plant ||
+      !canOpen(principal, plant.id) ||
+      (principal.plantId && principal.plantId !== plant.id)
+    )
+      throw plantForbidden(slug);
+    const { id, name, company_id: companyId, time_zone: timeZone } = plant;
+    const { readScopes } = atPlant(accessOf([...principal.scopes.values()]), id);
+    const { values } = await runAs({ ...principal, plantId: id, readScopes, writeScopes: [] }, () =>
+      this.db.transaction((tx) => loadPresentation(tx, { companyId, plantId: id })),
+    );
+    return { plant: { id, slug, name, timeZone, presentation: values } };
+  }
 
   read(companyId?: string) {
     const scope = presentationScope(companyId);

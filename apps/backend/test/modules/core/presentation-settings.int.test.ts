@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { givenCompany, hostFactory, signIn } from '@northmes/backend/testing';
+import { givenArticle, givenCompany, hostFactory, signIn } from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -44,6 +44,43 @@ describe('E06-S13 presentation settings', () => {
         }),
     };
   }
+
+  it('keeps GraphQL timestamps unchanged when the company changes all three formats', async () => {
+    const {
+      company,
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    const id = await givenArticle(db.ownerUrl, {
+      plants: [plant],
+      code: 'BR-410',
+      name: 'Bracket',
+    });
+    const { authorization } = await signIn(host.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['core.article:read'] },
+    ]);
+    const client = gqlClient(await host.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    const read = () =>
+      client.send('query ($id: ID!) { coreArticle(id:$id) { updatedAt } }', { id });
+    const before = await read();
+    expect(before.data).toMatchObject({
+      coreArticle: { updatedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/) },
+    });
+    const admin = await at(company, slug);
+    expect(
+      (
+        await admin.save(
+          { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'commaPoint' },
+          0,
+          true,
+        )
+      ).errors,
+    ).toBeUndefined();
+    expect(await read()).toEqual(before);
+  });
 
   it('refuses management reads and writes without the permission at the target scope', async () => {
     const {
