@@ -1729,6 +1729,12 @@ type FrozenRates {
   """
   cycleTimeEntry: CycleTimeEntry!
 
+  """Cycle unit used at placement."""
+  cycleTimeEntryUnit: CycleTimeUnit!
+
+  """Cycle value used at placement."""
+  cycleTimeEntryValue: Float!
+
   """Cycles per piece as decimal text."""
   cyclesPerPiece: String!
 

@@ -44,7 +44,8 @@ function savedJob() {
     plannedSetupS: 12,
     plannedRunS: 150,
     frozenRates: {
-      cycleTimeEntry: { value: 240, unit: 'PIECES_PER_HOUR' },
+      cycleTimeEntryValue: 240,
+      cycleTimeEntryUnit: 'PIECES_PER_HOUR',
       cycleSeconds: 15,
       piecesPerCycle: '1',
       cyclesPerPiece: '1',
