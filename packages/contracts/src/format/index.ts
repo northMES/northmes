@@ -4,16 +4,34 @@
 // web, the server and later reports print the same strings. Every Intl call of the workspace lives
 // in this folder; everything else takes a formatted string from here.
 
-/**
- * The pinned base locale (ADR 0061): Gregorian calendar, Latin digits, and the en-GB order of day
- * before month, never the process or browser default, so a time reads the same on every host.
- */
-export const pinnedLocale = 'en-GB-u-ca-gregory-nu-latn';
+import { isoDate, numericDate } from './date.ts';
+import { type PlantPresentation, type Presentation, pinnedLocale } from './presentation.ts';
 
-/** The parts a plant-time formatter prints: the date, the clock, or both. */
-type PlantTimeParts = 'date' | 'time' | 'dateTime';
+export { dateFormatHint, formatIsoWeek, parsePlantDate } from './date.ts';
+export {
+  formatMeasure,
+  formatNumber,
+  formatQuantity,
+  measureAccessibleName,
+  parseDecimal,
+  parseNumber,
+  parseQuantity,
+} from './number.ts';
+export {
+  DEFAULT_PRESENTATION,
+  dateFormat,
+  hourCycle,
+  numberFormat,
+  type PlantPresentation,
+  type Presentation,
+  pinnedLocale,
+} from './presentation.ts';
+
+type PlantTimeParts = 'date' | 'day' | 'time';
 
 export interface PlantTimeOptions {
+  /** With presentation settings, auto labels clocks within an hour of an offset change. */
+  readonly zoneName?: 'auto' | 'always' | 'never';
   /**
    * Adds the short zone name, such as CET: a screen asks for it when the browser zone differs from
    * the plant zone (ADR 0061), so a planner elsewhere knows the clock is the plant's.
@@ -24,14 +42,24 @@ export interface PlantTimeOptions {
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 /** One Intl formatter per zone, parts and zone label, kept because constructing one is slow. */
-function formatter(timeZone: string, parts: PlantTimeParts, zoneLabel: boolean) {
-  const key = `${timeZone}|${parts}|${zoneLabel ? 'zone' : ''}`;
+function formatter(
+  timeZone: string,
+  parts: PlantTimeParts,
+  zoneLabel: boolean,
+  hourCycle: Presentation['hourCycle'] = 'h23',
+) {
+  const key = `${timeZone}|${parts}|${hourCycle}|${zoneLabel ? 'zone' : ''}`;
   const existing = formatters.get(key);
   if (existing !== undefined) return existing;
   const options: Intl.DateTimeFormatOptions = {
     timeZone,
-    ...(parts !== 'time' && { weekday: 'short', day: 'numeric', month: 'short' }),
-    ...(parts !== 'date' && { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+    ...(parts === 'day' && { weekday: 'short', day: 'numeric', month: 'short' }),
+    ...(parts === 'date' && { year: 'numeric', day: '2-digit', month: '2-digit' }),
+    ...(parts === 'time' && {
+      hour: hourCycle === 'h12' ? 'numeric' : '2-digit',
+      minute: '2-digit',
+      hourCycle,
+    }),
     ...(zoneLabel && { timeZoneName: 'short' }),
   };
   const created = new Intl.DateTimeFormat(pinnedLocale, options);
@@ -39,55 +67,93 @@ function formatter(timeZone: string, parts: PlantTimeParts, zoneLabel: boolean) 
   return created;
 }
 
-/**
- * The parts assembled by kind, so the locale's own punctuation, such as the comma en-GB puts
- * between the date and the clock, never reaches the screen: "Tue 3 Nov 11:30 CET".
- */
-function assemble(formatted: Intl.DateTimeFormat, epochMs: number): string {
-  const values = new Map<string, string>();
-  for (const part of formatted.formatToParts(epochMs)) {
-    if (part.type !== 'literal') values.set(part.type, part.value);
-  }
-  const date = [values.get('weekday'), values.get('day'), values.get('month')].filter(
-    (part) => part !== undefined,
+function partsOf(formatted: Intl.DateTimeFormat, epochMs: number) {
+  return Object.fromEntries(
+    formatted.formatToParts(epochMs).map(({ type, value }) => [type, value]),
   );
-  const clock =
-    values.has('hour') && values.has('minute')
-      ? `${values.get('hour')}:${values.get('minute')}`
-      : '';
-  return [date.join(' '), clock, values.get('timeZoneName') ?? '']
-    .filter((part) => part !== '')
-    .join(' ');
 }
 
-/** An instant as the plant's weekday, day, month and clock: "Tue 3 Nov 11:30". */
+function clock(formatted: Intl.DateTimeFormat, epochMs: number): string {
+  const { hour, minute, dayPeriod, timeZoneName } = partsOf(formatted, epochMs);
+  return [`${hour}:${minute}`, dayPeriod?.toLowerCase(), timeZoneName].filter(Boolean).join(' ');
+}
+
+function milliseconds(value: number | string): number {
+  return typeof value === 'number' ? value : Temporal.Instant.from(value).epochMilliseconds;
+}
+
+/** A numeric date and clock. A zone string keeps the board's short weekday layout. */
 export function formatPlantDateTime(
-  epochMs: number,
-  timeZone: string,
-  { zoneLabel = false }: PlantTimeOptions = {},
+  value: number | string,
+  p: string | PlantPresentation,
+  options: PlantTimeOptions = {},
 ): string {
-  return assemble(formatter(timeZone, 'dateTime', zoneLabel), epochMs);
+  const epochMs = milliseconds(value);
+  return `${formatPlantDate(epochMs, p)} ${formatPlantTime(epochMs, p, options)}`;
 }
 
-/** An instant as the plant's weekday, day and month: "Fri 6 Nov". */
-export function formatPlantDate(epochMs: number, timeZone: string): string {
-  return assemble(formatter(timeZone, 'date', false), epochMs);
+/** A local ISO date keeps its fields. Only instants need the plant zone. */
+export function formatPlantDate(value: number | string, p: string | PlantPresentation): string {
+  if (typeof p === 'string') {
+    const { weekday, day, month } = partsOf(formatter(p, 'day', false), milliseconds(value));
+    return `${weekday} ${day} ${month}`;
+  }
+  if (typeof value === 'string' && isoDate.test(value)) {
+    const [year, month, day] = Temporal.PlainDate.from(value).toString().split('-');
+    return numericDate(year, month, day, p);
+  }
+  const { year, month, day } = partsOf(formatter(p.timeZone, 'date', false), milliseconds(value));
+  return numericDate(year, month, day, p);
 }
 
-/** An instant as the plant's clock: "11:30". */
+function nearOffsetChange(epochMs: number, zone: string): boolean {
+  const local = Temporal.Instant.fromEpochMilliseconds(epochMs).toZonedDateTimeISO(zone);
+  return (
+    local.subtract({ hours: 1 }).offset !== local.offset ||
+    local.add({ hours: 1 }).offset !== local.offset
+  );
+}
+
+/** An instant or a wall clock. A wall clock alone has no offset or zone label. */
 export function formatPlantTime(
-  epochMs: number,
-  timeZone: string,
-  { zoneLabel = false }: PlantTimeOptions = {},
+  value: number | string,
+  p: string | PlantPresentation,
+  { zoneLabel, zoneName }: PlantTimeOptions = {},
 ): string {
-  return assemble(formatter(timeZone, 'time', zoneLabel), epochMs);
+  const zone = typeof p === 'string' ? p : p.timeZone;
+  const cycle = typeof p === 'string' ? 'h23' : p.hourCycle;
+  if (typeof value === 'string' && /^\d\d:/.test(value)) {
+    const { hour, minute } = Temporal.PlainTime.from(value);
+    return clock(formatter('UTC', 'time', false, cycle), (hour * 60 + minute) * 60000);
+  }
+  const epochMs = milliseconds(value);
+  const mode =
+    zoneName ??
+    (zoneLabel === undefined && typeof p !== 'string' ? 'auto' : zoneLabel ? 'always' : 'never');
+  const label = mode === 'always' || (mode === 'auto' && nearOffsetChange(epochMs, zone));
+  return clock(formatter(zone, 'time', label, cycle), epochMs);
+}
+
+export function parsePlantTime(text: string, p: Presentation): string {
+  if (/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(text)) return text;
+  if (p.hourCycle === 'h12') {
+    const match = /^(0?[1-9]|1[0-2]):([0-5]\d) (am|pm)$/i.exec(text);
+    if (match) {
+      const hour = (Number(match[1]) % 12) + (match[3].toLowerCase() === 'pm' ? 12 : 0);
+      return `${String(hour).padStart(2, '0')}:${match[2]}`;
+    }
+    throw new RangeError('Enter a time like 2:05 pm or 14:05.');
+  }
+  throw new RangeError('Enter a time as HH:mm.');
 }
 
 /** A plant date, "2026-11-05", as its weekday, day and month: "Thu 5 Nov". */
-export function formatPlantDay(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-').map(Number);
-  if (year === undefined || month === undefined || day === undefined) return isoDate;
-  return formatPlantDate(Date.UTC(year, month - 1, day), 'UTC');
+export function formatPlantDay(value: string | number, p?: PlantPresentation): string {
+  if (typeof value === 'string' && isoDate.test(value)) {
+    return formatPlantDate(Date.parse(`${value}T00:00Z`), 'UTC');
+  }
+  if (!p) return String(value);
+  return formatPlantDate(value, p.timeZone);
 }
 
 /** Two instants as a span in plant time: "Tue 3 Nov 11:30 to Thu 5 Nov 10:45". */

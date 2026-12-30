@@ -42,7 +42,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await page.goto(planningLinks.release({ plant }).href);
   // Put LIVE-42 beyond the first 20 orders. The board must still find its unplaced
   // job, and the Gantt must restore the private move before that page is loaded.
-  for (let index = 0; index < 20; index++) {
+  for (let index = 0; index <= 20; index++) {
     await page.getByRole('button', { name: 'New stock order' }).click();
     const form = page.getByRole('dialog');
     await form
@@ -50,7 +50,11 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
       .selectOption({ label: `${code}, Mounting plate` });
     await form.getByLabel('Quantity', { exact: true }).fill('1');
     await form.getByLabel('Deadline date', { exact: true }).fill(deadline);
-    await form.getByLabel('Order number', { exact: false }).fill(`EARLY-${index}`);
+    // This order would sort onto page two by number alone.
+    if (index === 20) await form.getByLabel(/^Priority/).fill('1');
+    await form
+      .getByLabel('Order number', { exact: false })
+      .fill(index === 20 ? 'Z-FIRST' : `EARLY-${index}`);
     await form.getByRole('button', { name: 'Create order' }).click();
     await expect(form).toBeHidden();
   }
@@ -65,6 +69,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await monday.click();
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const filter = page.getByRole('searchbox', { name: 'Filter orders' });
+  await expect(page.getByRole('button', { name: 'Actions for order Z-FIRST' })).toBeVisible();
+  await checkA11y('Priority order on the first Gantt page');
   await filter.fill('LIVE-42');
   await expect(page.getByText('LIVE-42', { exact: true }).first()).toBeVisible();
   await checkA11y('Persisted order on the Gantt');
@@ -105,7 +111,13 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(drawer).toHaveCSS('opacity', '1');
   await checkA11y('Restored server draft');
   let disconnected = true;
+  const details = Promise.withResolvers<void>();
+  let detailReads = 0;
   await page.route('**/graphql', async (route) => {
+    if (route.request().postDataJSON().operationName === 'PlantOperationFacts') {
+      detailReads++;
+      await details.promise;
+    }
     if (disconnected && route.request().postDataJSON().operationName === 'PlanningBoardChanges')
       return route.abort();
     return route.fallback();
@@ -284,10 +296,14 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   const whyLate = listedJob.getByRole('button', { name: 'Late facts for LIVE-42.10' });
   await expect(whyLate).toHaveText('Late facts', { useInnerText: true });
   await expect(whyLate).toHaveAttribute('aria-expanded', 'false');
+  expect(detailReads).toBe(0);
   await whyLate.press('Enter');
   await expect(whyLate).toHaveAttribute('aria-expanded', 'true');
   await expect(whyLate).toBeFocused();
   const facts = page.getByRole('region', { name: 'Late facts for LIVE-42.10' });
+  await expect(facts).toContainText('Loading operation times');
+  await checkA11y('Loading saved operation times');
+  details.resolve();
   await expect(facts).toContainText('Start of day');
   await expect(facts).toContainText('Forward scheduling fallbackNo');
   await expect(facts).toContainText('DeadlineWed 1 Jan 2020 00:00');
@@ -306,7 +322,24 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(facts).toContainText(`Planned end${end}`);
   const days = Math.floor((savedEnd - Date.parse('2020-01-01T00:00:00+01:00')) / 86_400_000);
   await expect(facts).toContainText(`Delay${days} days`);
+  await expect(facts).toContainText(/Operation 10: wait \d+ .*run time \d+/);
+  await expect(facts).toContainText('Fixed jobs: 0');
+  expect(detailReads).toBe(1);
   await checkA11y('Saved plan late facts expanded');
+  await expect(whyLate).toBeFocused();
+  const refreshFacts = facts.getByRole('button', { name: 'Refresh late facts for LIVE-42.10' });
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/graphql') &&
+        response.request().postDataJSON().operationName === 'PlantOperationFacts',
+    ),
+    refreshFacts.press('Enter'),
+  ]);
+  await expect(facts).toContainText('Fixed jobs: 0');
+  expect(detailReads).toBe(2);
+  await expect(refreshFacts).toBeFocused();
+  await whyLate.focus();
   await page.keyboard.press('Space');
   await expect(whyLate).toBeFocused();
   await expect(whyLate).toHaveAttribute('aria-expanded', 'false');
@@ -431,6 +464,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
   const transfer = page.getByRole('dialog', { name: 'Break soft lock on LIVE-42' });
   await expect(transfer).toContainText(heldBy);
+  await expect(transfer).toHaveCSS('opacity', '1');
   await checkA11y('Gantt confirmation identifies the reservation holder');
   await transfer.getByLabel('Reason').fill('Do not transfer yet');
   await transfer.getByRole('button', { name: 'Cancel' }).click();

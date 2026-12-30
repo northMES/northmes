@@ -4,8 +4,50 @@ import { expect, it } from 'vitest';
 import { loadedSnapshot } from '../../../src/modules/planning/gantt-loaded.ts';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
 import { plantTimeline, releasedJob } from '../../../src/modules/planning/plant-timeline.ts';
+import { buildGanttRows } from '../../../src/modules/planning/screens/gantt/gantt-rows.ts';
 import { openWindows } from '../../../src/modules/planning/timeline/availability-shading.ts';
 import { workloadOf } from '../../../src/modules/planning/workload-lanes.ts';
+
+it('E07-S01 the Gantt breaks saved deadline ties by ascending priority with blanks last', async () => {
+  function edge(number: string, priority: number | null, deadlineDate = '2030-01-02') {
+    return {
+      node: {
+        order: {
+          id: number,
+          number,
+          priority,
+          deadlineDate,
+          deadlineTime: null,
+          status: 'planned',
+          quantity: '1',
+        },
+      },
+    };
+  }
+  const data = {
+    coreViewer: { plantPermissions: [] },
+    coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
+    coreEquipmentList: { edges: [], pageInfo: {} },
+    planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
+    planningGanttRows: {
+      edges: [edge('10', null), edge('20', 10), edge('30', 2), edge('40', null, '2030-01-01')],
+      pageInfo: {},
+      totalCount: 4,
+    },
+  };
+  const timeline = plantTimeline(
+    { query: async () => ({ data }) } as unknown as Parameters<typeof plantTimeline>[0],
+    'plant',
+    data as unknown as Parameters<typeof plantTimeline>[2],
+  );
+  const { frame, orders } = await timeline.loadRows({}, { first: 20 }, { summariesOnly: true });
+  const rows = buildGanttRows({
+    ...frame,
+    productionOrders: orders,
+    analysis: { orders: {}, jobOrders: {}, workload: [] },
+  });
+  expect(rows.map(({ order }) => order.number)).toEqual(['40', '30', '20', '10']);
+});
 
 function savedJob() {
   return {
@@ -603,6 +645,19 @@ it.each([
   },
 );
 
+it('E07-S01 requests deadline, priority and number on every Gantt page and filtered search', async () => {
+  const { timeline, selections } = savedTimeline();
+  await timeline.loadRows({}, { first: 100 });
+  await timeline.loadRows({}, { first: 100, after: 'next' });
+  await timeline.loadRows({ search: 'ABC' }, { first: 100 });
+  const orderBy = [{ field: 'DEADLINE' }, { field: 'PRIORITY' }, { field: 'NUMBER' }];
+  expect(selections.filter((s) => s.showArticle !== undefined)).toMatchObject([
+    { first: 20, orderBy },
+    { first: 20, after: 'next', orderBy },
+    { first: 20, search: 'ABC', orderBy },
+  ]);
+});
+
 it('keeps board orders separate from Gantt rows even at the same page size', async () => {
   const { timeline, selections } = savedTimeline(false);
   await timeline.loadRows({}, { first: 100 }, { fullPages: true });
@@ -618,6 +673,8 @@ it('keeps board orders separate from Gantt rows even at the same page size', asy
     { withJobsOnly: true },
     { withJobsOnly: true, search: 'ABC' },
   ]);
+  expect(selections[2]).not.toHaveProperty('orderBy');
+  expect(selections[3]).not.toHaveProperty('orderBy');
 });
 
 it('can load a page with 1200 assignments without exceeding the single request limit', async () => {

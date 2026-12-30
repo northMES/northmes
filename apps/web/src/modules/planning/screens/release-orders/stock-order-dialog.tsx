@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -20,6 +21,8 @@ import {
 import type { BoardOrder } from './board.graphql.ts';
 import { PlanningCreateProductionOrder } from './create-stock-order.graphql.ts';
 import { StockArticles } from './stock-articles.graphql.ts';
+
+const priorityError = 'Enter a whole number from 1 to 9999 for priority, or leave it empty.';
 
 function StockOrderForm({
   id,
@@ -55,12 +58,19 @@ function StockOrderForm({
     if (saving || loading) return;
     const time = form.get('deadlineTime');
     const number = form.get('number');
+    const priority = String(form.get('priority') ?? '');
+    if (priority !== '' && !/^[1-9]\d{0,3}$/.test(priority.trim())) {
+      setFailure(priorityError);
+      announce(priorityError);
+      return;
+    }
     const parsed = createProductionOrder.input.safeParse({
       id,
       articleId: form.get('articleId'),
       quantity: form.get('quantity'),
       deadlineDate: form.get('deadlineDate'),
       ...(time ? { deadlineTime: time } : {}),
+      ...(priority ? { priority: Number(priority) } : {}),
       ...(number ? { number } : {}),
     });
     if (!parsed.success) {
@@ -105,7 +115,7 @@ function StockOrderForm({
   }
   return (
     <form
-      className="grid gap-4"
+      className="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         void submit(new FormData(event.currentTarget));
@@ -173,14 +183,28 @@ function StockOrderForm({
           disabled={saving}
         />
       </div>
-      <TextField
-        name="number"
-        label="Order number"
-        optional
-        placeholder={`PO-${id.slice(-12).toUpperCase()}`}
-        disabled={saving}
-      />
-      {failure && (
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          name="priority"
+          label="Priority"
+          inputMode="numeric"
+          optional
+          hint="Same deadline: lower numbers first, blanks last."
+          error={failure === priorityError ? priorityError : undefined}
+          disabled={saving}
+          onChange={() => {
+            if (failure === priorityError) setFailure('');
+          }}
+        />
+        <TextField
+          name="number"
+          label="Order number"
+          optional
+          placeholder={`PO-${id.slice(-12).toUpperCase()}`}
+          disabled={saving}
+        />
+      </div>
+      {failure && failure !== priorityError && (
         <p role="alert" className="text-sm text-destructive">
           {failure}
         </p>
@@ -276,7 +300,7 @@ export function StockOrderDialog({
         <DialogTrigger render={<Button ref={trigger} />}>
           {pending && !id ? 'Retry stock order' : 'New stock order'}
         </DialogTrigger>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[calc(100vh_-_--spacing(8))] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>New stock order</DialogTitle>
             <DialogDescription>

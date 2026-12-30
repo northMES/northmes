@@ -346,6 +346,7 @@ export interface CoreDatabase {
   'core.customer': CustomerTable;
   'core.equipment': EquipmentTable;
   'core.equipment_group': EquipmentGroupTable;
+  'core.tool': MasterDataTable;
   'core.scope': ScopeTable;
   'core.company': CompanyTable;
   'core.plant': PlantTable;

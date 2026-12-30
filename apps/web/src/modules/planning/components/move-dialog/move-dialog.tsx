@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration, formatPlantDateTime, formatPlantTime } from '@northmes/contracts/format';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -28,6 +29,8 @@ import { startOf, startText } from './move-dialog-start.ts';
 
 export interface MoveDialogProps {
   readonly open: boolean;
+  /** Keep the planner's input while a board refresh temporarily prevents moves. */
+  readonly canMove: boolean;
   /** The job order the dialog moves, kept while it closes so it fades out with its content. */
   readonly row: JobOrderRow | undefined;
   /** The plan with the planner's draft applied, which the Ends and Overlaps columns read. */
@@ -76,12 +79,19 @@ function firstMinuteFrom(ms: number): number {
   return Math.ceil(ms / 60_000) * 60_000;
 }
 
+function focusMachine(group: HTMLDivElement | null) {
+  if (!group) return;
+  const checked = group.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+  (checked ?? group.querySelector<HTMLElement>('[role="radio"]') ?? group).focus();
+}
+
 /**
  * The body of the Move dialog for one job order: its state starts from the row each time the
  * dialog opens, so a dialog closed without Move leaves nothing behind.
  */
 function MoveForm({
   row,
+  canMove,
   snapshot,
   machineName,
   stepMs,
@@ -111,6 +121,29 @@ function MoveForm({
   const zone = formatPlantTime(setupStartMs, timeZone, { zoneLabel: true }).split(' ').at(-1);
   const startLabel = `Start, plant time (${zone})`;
   const allowed = row.operation.allowedEquipment;
+  const machines = useRef<HTMLDivElement>(null);
+  const machineRemoved = !allowed.includes(equipment);
+  const machineError = machineRemoved
+    ? `The selected machine is no longer allowed. ${
+        allowed.length ? 'Choose another machine.' : 'No machines are available for this operation.'
+      }`
+    : undefined;
+  useEffect(() => {
+    if (machineError) announce(machineError, 'assertive');
+  }, [machineError]);
+  const wasRemoved = useRef(false);
+  useEffect(() => {
+    // Another refresh can remove the focused alternative before the planner selects it.
+    // Keep focus on Start or any other control the planner has moved to.
+    const active = document.activeElement;
+    if (
+      (machineRemoved && !wasRemoved.current) ||
+      (wasRemoved.current && (active === document.body || active === machines.current))
+    ) {
+      focusMachine(machines.current);
+    }
+    wasRemoved.current = machineRemoved;
+  }, [allowed, machineRemoved]);
   const previews = useMemo(
     () =>
       new Map(
@@ -140,7 +173,7 @@ function MoveForm({
     return refusal === 'UNAVAILABLE' ? `${message} Try another start or machine.` : message;
   };
   const fieldError = startError(checkedAt);
-  const showError = submits > 0 && fieldError !== undefined;
+  const showError = !machineRemoved && submits > 0 && fieldError !== undefined;
   const stepText = formatDuration(stepMs / 1000);
   // A step moves the start one snap from the snapped start the preview shows and writes the
   // snapped start. Backwards, the forward snap of the calendar can land on the same instant again,
@@ -180,6 +213,11 @@ function MoveForm({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!canMove) return;
+          if (machineRemoved) {
+            focusMachine(machines.current);
+            return;
+          }
           const nowMs = moveNowMs(snapshot);
           setCheckedAt(nowMs);
           setSubmits((count) => count + 1);
@@ -196,10 +234,13 @@ function MoveForm({
             Machine
           </span>
           <RadioGroup
+            ref={machines}
+            tabIndex={allowed.length ? undefined : -1}
             value={equipment}
             onValueChange={(value) => setEquipment(String(value))}
             aria-labelledby={`${ids}-machine`}
-            aria-describedby={`${ids}-machines`}
+            aria-invalid={machineRemoved}
+            aria-describedby={machineRemoved ? `${ids}-machine-error` : `${ids}-machines`}
             className="block"
           >
             <table className="w-full text-start text-[0.8125rem]">
@@ -259,6 +300,11 @@ function MoveForm({
               </tbody>
             </table>
           </RadioGroup>
+          {machineError && (
+            <p id={`${ids}-machine-error`} className="text-sm text-destructive">
+              {machineError}
+            </p>
+          )}
           <span id={`${ids}-machines`} className="text-xs text-muted-foreground">
             {allowed.length === 1 ? '1 allowed machine' : `${allowed.length} allowed machines`} for
             operation {row.operation.sequence}, {row.operation.name}.
@@ -304,7 +350,12 @@ function MoveForm({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" form={`${ids}-form`}>
+        <Button
+          type="submit"
+          form={`${ids}-form`}
+          aria-disabled={!canMove}
+          className="aria-disabled:opacity-50"
+        >
           Move
         </Button>
       </DialogFooter>

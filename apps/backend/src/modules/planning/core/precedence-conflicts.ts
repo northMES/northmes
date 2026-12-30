@@ -20,8 +20,13 @@ import type { DraftTx } from './draft.service.ts';
 import type { PreparedPlacement } from './placement.ts';
 import { loadSettings } from './settings.service.ts';
 
-function affectedJobs(tx: DraftTx, plant: string, orderIds: string[]) {
-  return tx
+export function affectedJobs(
+  tx: DraftTx,
+  plant: string,
+  orderIds: readonly string[],
+  limit?: number,
+) {
+  const query = tx
     .selectFrom('planning.job_order_detail as j')
     .innerJoin(
       'planning.production_order_operation as op',
@@ -54,13 +59,13 @@ function affectedJobs(tx: DraftTx, plant: string, orderIds: string[]) {
     .where('op.production_order_id', 'in', orderIds)
     .orderBy('op.production_order_id')
     .orderBy('op.sequence')
-    .orderBy('j.id')
-    .execute();
+    .orderBy('j.id');
+  return (limit === undefined ? query : query.limit(limit)).execute();
 }
 
-type Job = Awaited<ReturnType<typeof affectedJobs>>[number];
+export type Job = Awaited<ReturnType<typeof affectedJobs>>[number];
 
-function position(job: Job, proposed: PreparedPlacement | undefined) {
+export function position(job: Job, proposed?: PreparedPlacement) {
   // persistPlacement keeps frozen rates for an unchanged machine and interval.
   const unchanged =
     proposed &&
@@ -104,7 +109,7 @@ function position(job: Job, proposed: PreparedPlacement | undefined) {
 
 type Placed = NonNullable<ReturnType<typeof position>>;
 
-function operation(job: Job, row: Placed): PlanOperation {
+export function operation(job: Job, row: Placed): PlanOperation {
   return {
     id: job.operationId,
     displayNumber: job.display_number,
@@ -120,7 +125,7 @@ function operation(job: Job, row: Placed): PlanOperation {
 
 /** Cache the four-week calendar expansions for this save. Two placements
  * can be years apart, but a single placement spans at most 26 chunks. */
-function calendarReader(tx: DraftTx, plantId: string) {
+export function calendarReader(tx: DraftTx, plantId: string) {
   const machines = new Map<string, Awaited<ReturnType<typeof calendarForPlanning>>>();
   const chunks = new Map<string, Windows>();
   const chunkMs = 28 * 86_400_000;

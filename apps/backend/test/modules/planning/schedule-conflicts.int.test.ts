@@ -7,6 +7,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DraftTx } from '../../../src/modules/planning/core/draft.service.ts';
+import { operationWaits } from '../../../src/modules/planning/core/operation-waits.ts';
 import {
   type PreparedPlacement,
   persistPlacement,
@@ -35,6 +36,7 @@ describe('E07-S05 precedence after a move', () => {
     quantity = 4,
     lead = 0,
     previousLead = 0,
+    operationCycle = 600,
     working = false,
     overlap = true,
   } = {}) {
@@ -91,7 +93,7 @@ describe('E07-S05 precedence after a move', () => {
         insert into planning.production_order_operation(scope_id,production_order_id,sequence,display_number,
           name,source_operation_id,source_operation_version,quantity,cycle_time_s,cycle_time_entry_value,
           cycle_time_entry_unit,retool_time_s,fixed_time_s,lead_time_s,pieces_per_cycle,cycles_per_piece,send_ahead_quantity)
-        select ${plant},${order},n,n::text,'Step',uuidv7(),1,${quantity},600,600,'SECOND',0,0,
+        select ${plant},${order},n,n::text,'Step',uuidv7(),1,${quantity},${operationCycle},${operationCycle},'SECOND',0,0,
           case when n=1 then ${previousLead}::float8 else ${lead}::float8 end,1,1,case when n=1 then ${send}::numeric else 0 end
         from generate_series(1,2) n returning id,sequence
       ) insert into planning.job_order(id,scope_id,production_order_operation_id,quantity)
@@ -124,7 +126,7 @@ describe('E07-S05 precedence after a move', () => {
           planningFactor: 1,
           piecesPerCycle: '1',
           cyclesPerPiece: '1',
-          retoolSeconds: 0,
+          retoolSeconds: (at(start).getTime() - at(setup).getTime()) / 1000,
           fixedSeconds: 0,
           plannedSetupS: (at(start).getTime() - at(setup).getTime()) / 1000,
           plannedRunS: (at(end).getTime() - at(start).getTime()) / 1000,
@@ -132,6 +134,8 @@ describe('E07-S05 precedence after a move', () => {
       };
     }
     return {
+      company,
+      order,
       first,
       second,
       move,
@@ -141,6 +145,41 @@ describe('E07-S05 precedence after a move', () => {
       conflict: [{ jobOrderId: second, otherId: first, kind: 'PRECEDENCE' }],
     };
   }
+
+  it('#86 clamps overlapping setup to the fence when the release is only ten minutes later', async () => {
+    const { company, order, plant, run, move, second, first } = await fixture({ send: 1 });
+    const saw = move(first, '08:00', '08:40').equipmentId;
+    await run((tx) =>
+      persistPlacement(tx, plant, { ...move(second, '09:30', '10:10', '09:00'), equipmentId: saw }),
+    );
+    const waits = await run((tx) =>
+      operationWaits(tx, { companyId: company, plantId: plant }, order, at('08:00')),
+    );
+    expect(waits.get(2)).toBe(3600);
+  });
+
+  it('#86 measures saved waits on the receiving machine after send-ahead, working lead and overlapping setup', async () => {
+    const { company, order, plant, run, move, second } = await fixture({
+      send: 2,
+      lead: 900,
+      operationCycle: 1200,
+      working: true,
+    });
+    const waits = (asOf = at('07:30')) =>
+      run((tx) => operationWaits(tx, { companyId: company, plantId: plant }, order, asOf));
+    expect((await waits()).get(2)).toBeUndefined();
+    await run((tx) => persistPlacement(tx, plant, move(second, '09:10', '09:50', '09:00')));
+    // Frozen cycle 600 s, not the operation's 1200 s. Two pieces at 08:20,
+    // mill opens 08:30, release 08:45. Setup could start at 08:35.
+    expect(await waits()).toEqual(
+      new Map([
+        [1, 0],
+        [2, 1500],
+      ]),
+    );
+    expect((await waits(at('08:55'))).get(2)).toBe(300);
+    expect((await waits(new Date('2027-01-01T00:00Z'))).get(2)).toBeUndefined();
+  });
 
   it('uses frozen send-ahead rates when the predecessor placement stays unchanged', async () => {
     const { check, move, first, second } = await fixture({ send: 3 });
