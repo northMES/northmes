@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { StockUnitCode } from '@northmes/contracts';
-import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { DATABASE } from '@northmes/sdk/data';
+import { DomainError } from '@northmes/sdk/errors';
 import { sql } from 'kysely';
 import { z } from 'zod';
+import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
 import { readIn, requestScope } from '../../core/public-api.ts';
 import {
   type OrderLinkArgs,
   orderLinkList,
 } from '../api/production-order/queries/order-link.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import type { DraftTx } from './draft.service.ts';
 import { lateFactsForOrders } from './late-facts.ts';
+import { operationWaits } from './operation-waits.ts';
 
 /** Where a production order stands. */
 export type ProductionOrderStatus = 'planned' | 'released';
@@ -60,7 +64,7 @@ export const recordColumns = [
  */
 @Injectable()
 export class ProductionOrderService {
-  constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<PlanningDatabase>) {}
+  constructor(@Inject(DATABASE) private readonly db: SnapshotDatabase<PlanningDatabase>) {}
 
   links(orderId: string, parents: boolean, args: OrderLinkArgs) {
     const scope = requestScope('planning.productionOrder:read');
@@ -111,13 +115,56 @@ export class ProductionOrderService {
     );
   }
 
+  async lateDetails(id: string) {
+    const scope = requestScope('planning.productionOrder:read');
+    const { plantId, companyId } = scope;
+    if (!plantId || !z.uuid().safeParse(id).success)
+      throw new BadRequestException('Choose a plant and a valid production order.');
+    return readIn(scope, () =>
+      this.db.transaction(async (tx) => {
+        const place = { plantId, companyId };
+        // Bound both the legacy aggregates and the per-job confirmation lookup.
+        // An operation without a job still contributes a row to the comparison.
+        const overflow = await tx
+          .selectFrom('planning.production_order_operation as op')
+          .leftJoin('planning.job_order as j', 'j.production_order_operation_id', 'op.id')
+          .where('op.scope_id', '=', plantId)
+          .where('op.production_order_id', '=', id)
+          .where(sql<boolean>`j.status is distinct from 'cancelled'`)
+          .select('op.id')
+          .offset(100)
+          .limit(1)
+          .executeTakeFirst();
+        if (overflow)
+          throw new DomainError({
+            code: 'planning.job_order_limit',
+            status: HttpStatus.BAD_REQUEST,
+            message: 'Late details support at most 100 jobs or empty operations per order.',
+          });
+        const [facts] = await lateFactsForOrders(tx, place, [id]);
+        if (!facts) return null;
+        const waits = await operationWaits(tx, place, id, facts.asOf);
+        const [savedConflictKinds] = await this.savedConflicts(tx, plantId, [id]);
+        return {
+          facts: { ...facts, savedConflictKinds: savedConflictKinds ?? [] },
+          operations: facts.operationTimes.map((time) => ({
+            ...time,
+            waitWorkingS: waits.get(time.sequence) ?? null,
+          })),
+        };
+      }, 'repeatable read'),
+    );
+  }
+
   async confirmedConflictKinds(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');
     const { plantId } = scope;
     if (!plantId || !ids.length) return ids.map(() => []);
-    const { rows } = await readIn(scope, () =>
-      this.db.transaction((tx) =>
-        sql<{ id: string; kind: string }>`
+    return readIn(scope, () => this.db.transaction((tx) => this.savedConflicts(tx, plantId, ids)));
+  }
+
+  private async savedConflicts(tx: DraftTx, plantId: string, ids: readonly string[]) {
+    const { rows } = await sql<{ id: string; kind: string }>`
       select distinct op.production_order_id as id, conflict->>'kind' as kind
       from planning.production_order_operation op
       join planning.job_order j on j.production_order_operation_id=op.id
@@ -131,9 +178,7 @@ export class ProductionOrderService {
         and j.status<>'cancelled' and j.equipment_id is not null
         and (conflict->>'jobOrderId'=j.id::text
           or (conflict->>'kind'='OVERLAP' and conflict->>'otherId'=j.id::text))
-      order by id,kind`.execute(tx),
-      ),
-    );
+      order by id,kind`.execute(tx);
     const byOrder = Map.groupBy(rows, (row) => row.id);
     return ids.map((id) => byOrder.get(id)?.map((row) => row.kind) ?? []);
   }

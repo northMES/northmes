@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Args, ID, Query, Resolver } from '@nestjs/graphql';
+import { Args, Context, Extensions, ID, Query, Resolver } from '@nestjs/graphql';
+import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import {
   type ProductionOrderRecord,
   ProductionOrderService,
 } from '../../../core/production-order.service.ts';
+import { OrderLateDetails } from '../types/order-late-details.type.ts';
 import { ProductionOrder } from '../types/production-order.type.ts';
 import { type OrderLinkArgs, orderLinkList } from './order-link.list.ts';
 
@@ -30,6 +32,29 @@ export class ProductionOrderQueryResolver {
     parents: boolean,
   ) {
     return this.orders.links(orderId, parents, args);
+  }
+
+  // Allow at most two calendar analyses per operation, even under aliases.
+  @Extensions({ additionalCost: 8000 })
+  @Query(() => OrderLateDetails, {
+    nullable: true,
+    description:
+      'Read one saved order and its operation waits at the request plant. Needs planning.productionOrder:read. Null if absent.',
+  })
+  planningOrderLateDetails(
+    @Args('id', { type: () => ID, description: 'Production order ID.' }) id: string,
+    @Context() context: RequestContext,
+  ) {
+    return loaderFor(context, 'planning.orderLateDetails', async (ids: readonly string[]) => {
+      const results = await Promise.allSettled(ids.map((key) => this.orders.lateDetails(key)));
+      // The loader rejects only the key whose entry is an Error.
+      return results.map((result) => {
+        if (result.status === 'fulfilled') return result.value;
+        return result.reason instanceof Error
+          ? result.reason
+          : new Error('Late details unavailable.');
+      });
+    }).load(id.toLowerCase());
   }
 
   @Query(() => ProductionOrder, {

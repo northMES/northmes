@@ -13,6 +13,7 @@ import {
 } from '../../components/column-resizer/index.ts';
 import { zoomOverlayReserve } from '../../components/range-controls/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
+import { reservationText } from '../../reservation-text.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 import { GanttMarkerLayer, overlayMarkers } from '../gantt/gantt-marker-layer.tsx';
 import { type MovePreview, type NotAllowed, tooltipText } from '../gantt/gantt-move.ts';
@@ -25,6 +26,7 @@ import {
 import { BoardBlock } from './board-block.tsx';
 import { type BoardCellItem, labelStarts } from './board-cells.ts';
 import { BoardCluster } from './board-cluster.tsx';
+import { BoardLinks, type LinkLane } from './board-links.tsx';
 import type { BoardModel } from './board-rows.ts';
 
 /** The board uses the same single-line rows as the order Gantt. */
@@ -67,6 +69,7 @@ export interface BoardGridProps {
   readonly notAllowed?: NotAllowed;
   /** The selected order, by id, whose job orders carry aria-selected. */
   readonly selectedOrderId: string | undefined;
+  readonly orderFilter?: string;
   readonly onSelectOrder: (orderId: string) => void;
   /** Opens the Details of a job order, by id. */
   readonly onOpenDetails: (jobOrderId: string) => void;
@@ -233,6 +236,7 @@ export function BoardGrid({
   preview,
   notAllowed,
   selectedOrderId,
+  orderFilter,
   onSelectOrder,
   onOpenDetails,
   onBlockMenu,
@@ -264,6 +268,7 @@ export function BoardGrid({
   const showNotPlaced = model.notPlaced.length > 0;
   let rowIndex = showNotPlaced ? 2 : 1;
   const bodyRows: ReactNode[] = [];
+  const lanes = new Map<string, LinkLane>();
   let bodyRem = 0;
   for (const group of model.groups) {
     rowIndex += 1;
@@ -315,6 +320,9 @@ export function BoardGrid({
       bodyRem += boardRowRem.machine;
       const code = machine.equipment.code;
       const cells = cellsOf(code);
+      if (selectedOrderId !== undefined) {
+        lanes.set(code, { cells, centerRem: bodyRem - boardRowRem.machine / 2 });
+      }
       const starts = labelStarts(cells);
       // A machine the moving job order may not go to is greyed out with a hatch, so the cue does
       // not rest on colour alone, and its row header says so (#944).
@@ -581,6 +589,11 @@ export function BoardGrid({
                 <span className="font-mono font-medium">{row.jobOrder.displayNumber}</span>
                 {row.order.article}
                 <span className="sr-only">, {quantityText(row.jobOrder.quantity)}, not placed</span>
+                {row.jobOrder.takenAt && (
+                  <span className="truncate">
+                    Soft lock: {reservationText(row.jobOrder, snapshot.plant.timeZone)}
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -598,6 +611,16 @@ export function BoardGrid({
         >
           {bands}
           <GanttMarkerLayer markers={overlayMarkers(snapshot)} scale={scale} />
+          {selectedOrderId !== undefined && (
+            <BoardLinks
+              orderId={selectedOrderId}
+              orderFilter={orderFilter}
+              lanes={lanes}
+              heightRem={bodyRem}
+              scale={scale}
+              snapshot={snapshot}
+            />
+          )}
         </div>
       </div>
     </div>

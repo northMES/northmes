@@ -14,7 +14,11 @@ export class OrderLateFactsFieldResolver {
     description:
       'Conflict kinds confirmed at the last save of each placed job. These are historical, not a live check.',
   })
-  confirmedConflictKinds(@Parent() facts: OrderLateFacts, @Context() context: RequestContext) {
+  confirmedConflictKinds(
+    @Parent() facts: OrderLateFacts & { savedConflictKinds?: string[] },
+    @Context() context: RequestContext,
+  ) {
+    if (facts.savedConflictKinds) return facts.savedConflictKinds;
     return loaderFor(context, 'planning.confirmedConflictKinds', (ids: readonly string[]) =>
       this.orders.confirmedConflictKinds(ids),
     ).load(facts.productionOrderId);

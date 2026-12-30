@@ -99,6 +99,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.equipment:read',
       'core.equipmentGroup:read',
       'core.routing:read',
+      'core.tool:read',
       'planning.jobOrder:lock',
       'planning.jobOrder:schedule',
       'planning.productionOrder:create',
@@ -216,6 +217,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.role',
       'core.roleAssignment',
       'core.routing',
+      'core.tool',
       'core.user',
     ]);
   });

@@ -19,10 +19,12 @@ import { blockDensity, blockLines } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { orderNumbersText } from '../../gantt-draft.ts';
 import { useMoveOf } from '../../move-store.ts';
+import { reservationText } from '../../reservation-text.ts';
 import { useGanttView } from '../gantt/gantt-context.ts';
 import { pointerStart } from '../gantt/gantt-move.ts';
 import { type JobOrderRow, quantityText } from '../gantt/gantt-rows.ts';
 import { type BoardBlockState, boardBlockStates, borderMarkerOf } from './board-block-states.ts';
+import { outsideLabelWidth } from './board-cells.ts';
 import { BoardHoverCard } from './board-hover-card.tsx';
 
 /** The pointer travel from which a press is a drag, not a click. */
@@ -259,12 +261,15 @@ export function BoardBlock({
   const id = `board-block-${jobOrder.id}`;
   const lines = blockLines(boardFields.block, row, snapshot, machineNameOf, 'board');
   const labelLeft = labelStart ?? left + width + 6;
-  const labelWidth = (labelEnd ?? scale.widthPx) - labelLeft - 6;
+  const labelWidth = outsideLabelWidth(width, labelLeft, labelEnd ?? scale.widthPx);
   const setupWidth = jobOrder.plannedSetupS > 0 ? scale.x(placement.runStartMs) - left : 0;
   const facts = [
     quantityText(jobOrder.quantity),
     machine,
     formatSpan(placement.setupStartMs, placement.endMs, timeZone),
+    ...(jobOrder.reservedByMe && jobOrder.takenAt
+      ? [`Soft lock: ${reservationText(jobOrder, timeZone)}`]
+      : []),
     ...states.map((state) => state.text),
     ...lines.extraNames,
   ].join(', ');
@@ -418,7 +423,7 @@ export function BoardBlock({
           {facts}
         </span>
       </TooltipTrigger>
-      {width < blockDensity.compact && labelWidth >= blockDensity.compact && (
+      {labelWidth > 0 && (
         <span
           aria-hidden
           data-outside-label={jobOrder.id}

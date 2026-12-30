@@ -19,6 +19,11 @@ import {
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { loadSettings } from './settings.service.ts';
 
+interface DraftPlacement {
+  equipmentId: string;
+  setupStartAt: Date;
+}
+
 interface PlacementMove {
   jobOrderId: string;
   equipmentId: string;
@@ -68,10 +73,27 @@ function span(calendar: WorkingCalendar, code: string, start: number, setup: num
   }
 }
 
+// A stale or locked row can stay in the draft without validating a new job version.
+export async function matchesDraftStart(
+  tx: Transaction<PlanningDatabase>,
+  plantId: string,
+  move: PlacementMove,
+  stored: Date,
+) {
+  const start = Date.parse(move.setupStartAt);
+  if (start === stored.getTime()) return true;
+  if (!Number.isFinite(start) || start > stored.getTime()) return false;
+  const machine = await calendarForPlanning(tx, plantId, move.equipmentId);
+  if (!machine?.calendar) return false;
+  const times = span(machine.calendar, machine.machineCode, start, 0, 0);
+  return times?.setupStartAt.getTime() === stored.getTime();
+}
+
 export async function preparePlacement(
   tx: Transaction<PlanningDatabase>,
   plantId: string,
   move: PlacementMove,
+  action: 'review' | { previous: DraftPlacement | undefined } = 'review',
 ) {
   const { jobOrderId, equipmentId, baseVersion } = move;
   const start = Date.parse(move.setupStartAt);
@@ -165,6 +187,14 @@ export async function preparePlacement(
       'The machine has insufficient working time in the next two years.',
     );
   const now = machine.now.getTime();
+  // ADR 0089: only the same placement under today's calendar can wait for confirmation at Save.
+  if (
+    action !== 'review' &&
+    times.setupStartAt.getTime() < now &&
+    (action.previous?.equipmentId !== equipmentId ||
+      action.previous.setupStartAt.getTime() !== times.setupStartAt.getTime())
+  )
+    throw refusal(jobOrderId, 'planning.job_order.past', 'Choose a setup start at or after now.');
   const until = now + (values.frozenHours ?? 0) * 3600000;
   const frozenWindow = [job.setup_start_at, times.setupStartAt].some(
     (date) => date !== null && date.getTime() >= now && date.getTime() < until,

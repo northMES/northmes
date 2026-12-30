@@ -56,6 +56,8 @@ describe('createTestApp', () => {
       'coreRoutingEquipment',
       'coreRoutingOperations',
       'coreRoutings',
+      'coreTool',
+      'coreTools',
       'coreUser',
       'coreUsers',
       'coreViewer',

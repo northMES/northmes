@@ -71,6 +71,7 @@ export function g1PlanContext(fixture: GanttFixture = g1): PlanContext {
       leadTimeBasis: fixture.settings.leadTimeBasis,
       retoolOverlapsLeadTime: fixture.settings.retoolOverlapsLeadTime,
     },
+    coverageFromMs: g1HorizonStartMs,
     availability,
     orders,
     equipment,

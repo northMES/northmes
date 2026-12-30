@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 // The analysis of a Gantt snapshot from the domain functions (plan 18, Where the computation runs):
 // the snapshot's orders are the plan context of @northmes/planning-domain, so floatOf,
-// criticalChain, releaseOf, constraintsOf and workload run over the loaded plan in the browser, the
+// criticalChain, releasesForOrder, constraintsOf and workload run over the loaded plan in the browser, the
 // draft included, with the same code the server runs at Save (ADR 0057). The text the screens show
 // for a constraint line and a binding constraint is rendered here, from the structured values.
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
@@ -18,7 +18,7 @@ import {
   productionDayBuckets,
   type RowFloat,
   type Release as RowRelease,
-  releaseOf,
+  releasesForOrder,
   type Windows,
   workload,
 } from '@northmes/planning-domain';
@@ -98,6 +98,7 @@ export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): Pl
     nowMs: base.nowMs,
     fenceMs: base.fenceMs,
     settings: base.settings,
+    coverageFromMs: horizon.fromMs,
     availability,
     orders: base.productionOrders,
     equipment,
@@ -289,7 +290,8 @@ export function analyzeGantt(
   const orders: Record<string, OrderAnalysis> = {};
   const jobOrders: Record<string, JobOrderAnalysis> = {};
   for (const order of base.productionOrders) {
-    const float = floatOf(order, context);
+    const releaseFor = releasesForOrder(order, context);
+    const float = floatOf(order, context, releaseFor);
     const chain = criticalChain(order, context);
     // A span covers all saved placements, including unloaded chunks. A draft can move its
     // endpoint, and an unplaced job can extend it, so neither has a known end from that span.
@@ -320,11 +322,11 @@ export function analyzeGantt(
     };
     for (const row of order.jobOrders) {
       const rowFloat = float.rows[row.id];
-      const release = releaseOf(order, row.operationId, context);
+      const release = releaseFor(row);
       jobOrders[row.id] = {
         ...(rowFloat !== undefined && { float: rowFloat }),
         ...(release !== undefined && { release }),
-        constraints: constraintsOf(order, row, context, plannedEndMs).map((line) =>
+        constraints: constraintsOf(order, row, context, plannedEndMs, releaseFor).map((line) =>
           constraintText(line, text),
         ),
       };
