@@ -38,6 +38,30 @@ const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [r
 const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
 
+it('observes the first autosave reservation even when the next edit fails before the alert is read', async () => {
+  const saved = { ...restored, version: 4, changes: [{ ...mine, baseVersion: 17 }] };
+  const first = Promise.withResolvers<typeof saved>();
+  const replace = vi.fn().mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('Transferred'));
+  const read = vi.fn().mockResolvedValueOnce({ ...restored, changes: [] })
+    .mockResolvedValue({ ...restored, version: 4, changes: [{ ...taken, baseVersion: 17 }] });
+  const session = createServerDraft({ read, replace, commit: async () => restored });
+  await session.load();
+  const move = (hour: number) => moveInDraft(plan, session.view(plan), {
+    jobOrderId: row.jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, hour),
+  }, { cascade: false }).draft;
+  const pending = session.set(move(8), plan);
+  await session.set(move(9), plan);
+  await session.load();
+  first.resolve(saved);
+  await pending;
+  expect(session.get()).toMatchObject({
+    phase: 'failed', retryWrite: true, canUndo: true,
+    draft: { changes: [{ heldByOther: true, to: { setupStartMs: Date.UTC(2026, 10, 4, 9) } }] },
+  });
+  expect(session.takeTransfers()).toEqual(['1003.10']);
+  expect(session.takeTransfers()).toEqual([]);
+});
+
 it('explicitly renews a released reservation during review and drops the old review token', async () => {
   let latest = mine;
   const replace = vi.fn(async () => ({ ...restored, version: 4, changes: [mine] }));
