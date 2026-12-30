@@ -574,7 +574,7 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
   );
   expect(await screen.findByRole('link', { name: 'Move LIVE.2' })).toBeTruthy();
   const split = within(screen.getByRole('row', { name: /LIVE\.4/ }));
-  expect(split.getByText('My draft: split 2.125000 into a new job')).toBeTruthy();
+  expect(split.getByText('My draft: split 2,125 into a new job')).toBeTruthy();
   expect(split.queryByRole('link', { name: /^Move/ })).toBeNull();
   expect(split.getByText('Mon 7 Jan 08:10')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Group by: Machine' })).toBeTruthy();

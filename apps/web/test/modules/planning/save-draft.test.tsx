@@ -240,7 +240,7 @@ it('E07-S04 requires a released split reservation to be taken again before Save'
 it('E08-S08 shows how much will split into an unplaced job and prevents saving stale splits', async () => {
   const save = drawer('', true, false, 'STALE');
   const line = await screen.findByRole('list', { name: 'Job splits' });
-  expect(line.textContent).toContain('Split 12.5 from 42.20 into a new unplaced job');
+  expect(line.textContent).toContain('Split 12,5 from 42.20 into a new unplaced job');
   expect(line.textContent).toContain('STALE');
   expect(line.textContent).toContain('Job changed since you drafted it');
   expect(line.textContent).toContain('Load the order on the board or Gantt');
@@ -258,7 +258,7 @@ it('#95 shows both quantities before explicitly reapplying the reviewed split', 
   const save = drawer('', true, false, 'STALE', false, vi.fn(), { review }, [], rebase);
   const line = await screen.findByRole('list', { name: 'Job splits' });
   expect(line.textContent).toContain(
-    'Planned quantity: 12.500001. Remaining after split: 0.000001.',
+    'Planned quantity: 12,500001. Remaining after split: 0,000001.',
   );
   expect(rebase).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Reapply split of 42.20' }));
@@ -272,7 +272,7 @@ it('#95 shows both quantities before explicitly reapplying the reviewed split', 
 it('#95 explains why a split that leaves nothing cannot be reapplied', async () => {
   drawer('', true, false, 'STALE', false, vi.fn(), { review: { version: 7, quantity: '12.5' } });
   expect((await screen.findByRole('list', { name: 'Job splits' })).textContent).toContain(
-    'Planned quantity: 12.5. Discard this split and choose a smaller quantity.',
+    'Planned quantity: 12,5. Discard this split and choose a smaller quantity.',
   );
   expect(screen.queryByRole('button', { name: /Reapply split/ })).toBeNull();
 });
