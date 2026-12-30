@@ -74,6 +74,13 @@ describe("an article's name translations", () => {
     return { id, answer };
   }
 
+  it('ADR0053 refuses malformed language tags on article name reads', async () => {
+    const gql = await client();
+    const { id } = await create(gql, {});
+    const result = await gql.send(`{coreArticle(id:"${id}"){nameTranslation(locale:"english"){text}}}`);
+    expect(result.errors?.[0]?.extensions).toMatchObject({ code: 'BAD_USER_INPUT' });
+  });
+
   it('E06-S06 a new article has no translations unless it is given some, which it keeps in canonical form', async () => {
     const gql = await client();
 
