@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject, Injectable } from '@nestjs/common';
-import { planningSettings, resolvePlanningSettings } from '@northmes/planning-contracts';
+import {
+  planningDefaults,
+  planningSettings,
+  resolvePlanningSettings,
+} from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { readSettings as effectiveSettings } from '@northmes/sdk/settings';
 import type { Transaction } from 'kysely';
 import { z } from 'zod';
 import { readSettings, requestScope, type SettingsDatabase } from '../../core/public-api.ts';
@@ -20,6 +25,15 @@ export function settingsScope() {
 // A rollback can encounter fields added by a newer release. Carry them through
 // edits, but expose only fields in this version's definition.
 export const storedSettings = z.looseObject(planningSettings.shape);
+
+function effectiveRules(
+  tx: Transaction<SettingsDatabase>,
+  scope: ReturnType<typeof settingsScope>,
+) {
+  return effectiveSettings(planningSettings, planningDefaults, scope, (ids) =>
+    readSettings(tx, 'planning', ids),
+  );
+}
 
 export async function loadSettings(
   tx: Transaction<SettingsDatabase>,
@@ -63,8 +77,7 @@ export class SettingsService {
   timeline() {
     const scope = plantScope('planning.productionOrder:read');
     return this.db.transaction(async (tx) => {
-      const { company, plant } = await loadSettings(tx, scope);
-      const { values } = resolvePlanningSettings(company.overrides, plant.overrides);
+      const { values } = await effectiveRules(tx, scope);
       return {
         boardBlockFields: values.boardBlockFields,
         boardHoverFields: values.boardHoverFields,
@@ -82,8 +95,7 @@ export class SettingsService {
   deadlineRule() {
     const scope = plantScope('planning.productionOrder:read');
     return this.db.transaction(async (tx) => {
-      const { company, plant } = await loadSettings(tx, scope);
-      const { values, sources } = resolvePlanningSettings(company.overrides, plant.overrides);
+      const { values, sources } = await effectiveRules(tx, scope);
       return { value: values.deadlineRule, source: sources.deadlineRule };
     });
   }
