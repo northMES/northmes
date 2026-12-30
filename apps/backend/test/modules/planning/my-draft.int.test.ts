@@ -241,6 +241,69 @@ describe('E07-S03 planner drafts', () => {
     ).toBe('planning.schedule_conflict');
     expect((await client.send(tools, { id: orderId })).data).toEqual({ planningGanttTools: [] });
   });
+  it('lets a planner correct unavailable tools one at a time and rechecks every tool on Save', async () => {
+    const { client, first, release, assignTool } = await plan();
+    const other = (await release()).first;
+    const a = await assignTool(8);
+    const b = await assignTool(4);
+    const original = { ...first, toolId: a.toolId };
+    const remaining = { ...other, setupStartAt: '2030-01-07T09:00:00.000Z', toolId: b.toolId };
+    expect((await client.send(replace, input(0, original, remaining))).errors).toBeUndefined();
+    expect((await a.remove()).errors).toBeUndefined();
+    expect((await b.remove()).errors).toBeUndefined();
+    const cleared = { ...first, toolId: null };
+    for (const edit of [{ setupStartAt: '2030-01-07T10:00:00.000Z' }, { toolId: a.toolId }]) {
+      expect(
+        await client.send(replace, input(1, cleared, { ...remaining, ...edit })),
+      ).toMatchObject({
+        errors: [{ extensions: { errorCode: 'planning.job_order.tool_unavailable' } }],
+      });
+    }
+    expect((await client.send(replace, input(1, cleared, remaining))).errors).toBeUndefined();
+    expect(await client.send(save, { input: { version: 2 } })).toMatchObject({
+      errors: [
+        {
+          extensions: {
+            errorCode: 'planning.schedule_conflict',
+            details: {
+              conflicts: [
+                { jobOrderId: other.jobOrderId, reason: 'planning.job_order.tool_unavailable' },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    expect(
+      (
+        await client.send(
+          '{planningMyDraft{version changes{jobOrderId toolId plannedRunS setupStartAt}}}',
+        )
+      ).data,
+    ).toEqual({
+      planningMyDraft: {
+        version: 2,
+        changes: expect.arrayContaining([
+          {
+            jobOrderId: first.jobOrderId,
+            toolId: null,
+            plannedRunS: 600,
+            setupStartAt: first.setupStartAt,
+          },
+          {
+            jobOrderId: other.jobOrderId,
+            toolId: b.toolId,
+            plannedRunS: 180,
+            setupStartAt: remaining.setupStartAt,
+          },
+        ]),
+      },
+    });
+    expect(
+      (await client.send(replace, input(2, cleared, { ...remaining, toolId: null }))).errors,
+    ).toBeUndefined();
+    expect((await client.send(save, { input: { version: 3 } })).errors).toBeUndefined();
+  });
   it('refuses a tool assigned at a different plant', async () => {
     const [local, other] = await Promise.all([plan(), plan()]);
     const { toolId } = await other.assignTool(8);

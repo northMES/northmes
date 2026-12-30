@@ -44,6 +44,88 @@ const row = {
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
 
+it('keeps the first tool correction through a refused Save while the second job still needs a tool', async () => {
+  const other = {
+    ...row,
+    jobOrderId: 'jo-1001-10',
+    productionOrderId: 'po-1001',
+    toolId: 'removed-2',
+  };
+  const first = { ...row, toolId: 'removed-1' };
+  const writes: { version: number; moves: string }[] = [];
+  const commits: number[] = [];
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [first, other] }),
+    replace: async (input) => {
+      writes.push(input);
+      return {
+        ...restored,
+        version: input.version + 1,
+        changes: [
+          { ...first, toolId: null },
+          writes.length === 1 ? other : { ...other, toolId: null },
+        ],
+      };
+    },
+    commit: async ({ version }) => {
+      commits.push(version);
+      if (version === 4)
+        throw new CombinedGraphQLErrors({
+          errors: [
+            {
+              message: 'Tool unavailable',
+              extensions: {
+                errorCode: 'planning.schedule_conflict',
+                details: {
+                  conflicts: [
+                    { jobOrderId: other.jobOrderId, reason: 'planning.job_order.tool_unavailable' },
+                  ],
+                },
+              },
+            },
+          ],
+        });
+      return { version: 6 };
+    },
+  });
+  await session.load();
+  async function clearTool(jobOrderId: string) {
+    const { draft } = moveInDraft(
+      plan,
+      session.view(plan),
+      {
+        jobOrderId,
+        toolId: null,
+        equipment: 'CNC1',
+        setupStartMs: Date.parse(row.setupStartAt),
+      },
+      { cascade: false },
+    );
+    await session.set(draft, plan);
+  }
+  await clearTool(first.jobOrderId);
+  expect(await session.save()).toBe(false);
+  await clearTool(other.jobOrderId);
+  expect(writes.map(({ version, moves }) => [version, JSON.parse(moves)])).toMatchObject([
+    [
+      3,
+      [
+        { jobOrderId: first.jobOrderId, toolId: null },
+        { jobOrderId: other.jobOrderId, toolId: 'removed-2' },
+      ],
+    ],
+    [
+      4,
+      [
+        { jobOrderId: first.jobOrderId, toolId: null },
+        { jobOrderId: other.jobOrderId, toolId: null },
+      ],
+    ],
+  ]);
+  expect(await session.save()).toBe(true);
+  expect(commits).toEqual([4, 5]);
+});
+
 it('keeps 500 tool moves within the request limit without dropping off-page jobs', async () => {
   const changes = Array.from({ length: 500 }, () => ({
     ...row,
