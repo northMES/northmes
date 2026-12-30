@@ -3,11 +3,12 @@
 import { skipToken, useQuery } from '@apollo/client/react';
 import { formatDuration } from '@northmes/contracts/format';
 import { resolveWallClock } from '@northmes/planning-domain';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Temporal } from 'temporal-polyfill';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { frameRefresh } from '../../board-refresh.ts';
@@ -42,16 +43,16 @@ function productionWeek(timeZone: string, dayStart: string, week: string | undef
   const today = Temporal.Instant.fromEpochMilliseconds(now)
     .toZonedDateTimeISO(timeZone)
     .toPlainDate();
-  const date = week
-    ? Temporal.PlainDate.from(week)
-    : now < at(today)
-      ? today.subtract({ days: 1 })
-      : today;
-  const monday = date.subtract({ days: date.dayOfWeek - 1 });
+  const current = now < at(today) ? today.subtract({ days: 1 }) : today;
+  const startOfWeek = (date: Temporal.PlainDate) => date.subtract({ days: date.dayOfWeek - 1 });
+  const thisMonday = startOfWeek(current);
+  const monday = week ? startOfWeek(Temporal.PlainDate.from(week)) : thisMonday;
   const next = monday.add({ weeks: 1 });
   return {
     monday,
     next,
+    isCurrent: monday.equals(thisMonday),
+    label: `${monday.toString()} to ${next.subtract({ days: 1 }).toString()}`,
     variables: { from: new Date(at(monday)).toISOString(), to: new Date(at(next)).toISOString() },
   };
 }
@@ -112,6 +113,24 @@ export function PlantWorkload({
     undefined,
     () => true,
   );
+  const weekLabel = range?.label;
+  const machineLabel = pages
+    ? list.loading
+      ? 'Loading machines…'
+      : machines && `Machine page ${pages.length + 1}`
+    : undefined;
+  useEffect(() => {
+    if (weekLabel) announce(weekLabel);
+  }, [weekLabel]);
+  useEffect(() => {
+    if (machineLabel) announce(machineLabel);
+  }, [machineLabel]);
+  const wasConnected = useRef(connected);
+  useEffect(() => {
+    if (wasConnected.current !== connected)
+      announce(connected ? 'Live updates resumed.' : 'Live updates paused. Reconnecting…');
+    wasConnected.current = connected;
+  }, [connected]);
   const rows = ready ? data?.planningWorkload : undefined;
   const limited = hasErrorCode(error, 'planning.workload_limit');
   let state: PageState = { status: 'ready' };
@@ -179,7 +198,13 @@ export function PlantWorkload({
               >
                 Previous week
               </Button>
-              <Button variant="outline" onClick={() => onChange()}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (range.isCurrent) announce(range.label);
+                  onChange();
+                }}
+              >
                 This week
               </Button>
               <Button
@@ -189,9 +214,7 @@ export function PlantWorkload({
               >
                 Next week
               </Button>
-              <span role="status">
-                {range.monday.toString()} to {range.next.subtract({ days: 1 }).toString()}
-              </span>
+              <span>{weekLabel}</span>
             </div>
             {pages && (
               <div className="flex flex-wrap gap-2 items-end">
@@ -228,9 +251,7 @@ export function PlantWorkload({
                     ]}
                   />
                 )}
-                <span role="status">
-                  {list.loading ? 'Loading machines…' : `Machine page ${pages.length + 1}`}
-                </span>
+                <span>{machineLabel}</span>
               </div>
             )}
             <p className="text-sm">

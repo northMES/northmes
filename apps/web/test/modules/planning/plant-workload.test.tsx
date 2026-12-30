@@ -10,7 +10,11 @@ import { companies, fakeApi, Refusal, renderShellAt, viewer } from '../../settin
 afterEach(cleanup);
 
 function openWorkload() {
-  const permissions = ['planning.productionOrder:read', 'core.calendar:read', 'core.equipment:read'];
+  const permissions = [
+    'planning.productionOrder:read',
+    'core.calendar:read',
+    'core.equipment:read',
+  ];
   const api = fakeApi({
     CoreCompanies: companies,
     CoreViewer: () => viewer(permissions, []),
@@ -38,11 +42,12 @@ it('GT5 announces the current week again when This week is pressed twice', async
   const user = openWorkload();
   const button = await screen.findByRole('button', { name: 'This week' });
   const dates = screen.getByText(/^\d{4}-\d\d-\d\d to /, { selector: 'span' }).textContent;
-  await user.click(button);
   await waitFor(() => expect(spoken()).toBe(dates));
-  await user.click(button);
-  await waitFor(() => expect(spoken()).toBe(''));
-  await waitFor(() => expect(spoken()).toBe(dates));
+  for (let press = 0; press < 2; press++) {
+    await user.click(button);
+    await waitFor(() => expect(spoken()).toBe(''));
+    await waitFor(() => expect(spoken()).toBe(dates));
+  }
 });
 
 it('GT5 announces each machine page through the shell when browsing workload', async () => {
@@ -51,4 +56,6 @@ it('GT5 announces each machine page through the shell when browsing workload', a
   await waitFor(() => expect(spoken()).toBe('Machine page 1'));
   await user.click(screen.getByRole('button', { name: 'Next machines' }));
   await waitFor(() => expect(spoken()).toBe('Machine page 2'));
+  await user.click(screen.getByRole('button', { name: 'Previous machines' }));
+  await waitFor(() => expect(spoken()).toBe('Machine page 1'));
 });
