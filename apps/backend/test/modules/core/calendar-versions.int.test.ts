@@ -130,6 +130,85 @@ describe('E06-S09 calendar versions', () => {
       return id;
     }
 
+    it.each(['add', 'remove', 'assign', 'edit'])(
+      'locks machines before the plant and leaves the calendar free while waiting to %s',
+      async (action) => {
+        const { plant, client } = await place();
+        const id = randomUUID();
+        const effectiveFrom = '2027-08-16';
+        const calendar = await client.send<{ coreCreateCalendarVersion: { calendarId: string } }>(
+          create,
+          { input: { ...setup, id, effectiveFrom } },
+        );
+        const calendarId = calendar.data?.coreCreateCalendarVersion.calendarId;
+        const machineId = await machine(client, 'M1');
+        const exception = { ...holiday, equipmentIds: [machineId] };
+        const deviation = action === 'remove' ? await save(client, exception) : undefined;
+        function change() {
+          if (action === 'remove') return client.send(remove, { input: { id: deviation } });
+          if (action === 'edit')
+            return client.send(update, {
+              input: { ...pattern, effectiveFrom, id, expectedVersion: 1 },
+            });
+          if (action === 'assign')
+            return client.send(
+              `mutation($input: CoreSetEquipmentCalendarInput!) {
+              coreSetEquipmentCalendar(input:$input) { id }
+            }`,
+              { input: { id: machineId, expectedVersion: 1, calendarId } },
+            );
+          return client.send(add, { input: exception });
+        }
+        const { pending, machines, calendars, versions } = await db.command(
+          {
+            principal: { type: 'system', id: 'fixture' },
+            scopes: [plant],
+            reason: 'Competing version creation',
+          },
+          async (tx) => {
+            await tx.query('select id from core.plant where id=$1 for update', [plant]);
+            const pending = change();
+            const deadline = Date.now() + 3000;
+            while (
+              !(
+                await tx.query(`select 1 from pg_stat_activity where datname=current_database()
+              and pg_backend_pid()=any(pg_blocking_pids(pid))`)
+              ).rowCount
+            ) {
+              if (Date.now() > deadline)
+                throw new Error('Calendar change did not reach plant lock');
+              await tx.query('select pg_stat_clear_snapshot()');
+            }
+            return {
+              pending,
+              machines: (
+                await tx.query('select id from core.equipment where id=$1 for update skip locked', [
+                  machineId,
+                ])
+              ).rowCount,
+              calendars: (
+                await tx.query('select id from core.calendar where id=$1 for update skip locked', [
+                  calendarId,
+                ])
+              ).rowCount,
+              versions: (
+                await tx.query(
+                  'select id from core.calendar_version where id=$1 for update skip locked',
+                  [id],
+                )
+              ).rowCount,
+            };
+          },
+        );
+        expect((await pending).errors).toBeUndefined();
+        expect({ machines, calendars, versions }).toEqual({
+          machines: action === 'edit' ? 1 : 0,
+          calendars: 1,
+          versions: 1,
+        });
+      },
+    );
+
     it('requires calendar read to list and manage to add or remove', async () => {
       const { client, plant, slug, url } = await configured();
       const id = await save(client, holiday);
