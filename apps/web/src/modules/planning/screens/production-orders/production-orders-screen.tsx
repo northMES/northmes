@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import {
+  formatDuration,
+  formatPlantDateTime,
+  type PlantPresentation,
+} from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ChartNoAxesGantt, Clock, Ellipsis, Plus } from 'lucide-react';
@@ -30,7 +35,7 @@ import {
 } from '../../components/order-list-toolbar/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { createReason } from '../../mock-reasons.ts';
-import { plantTime, timelineLinks } from '../../order-facts.ts';
+import { timelineLinks } from '../../order-facts.ts';
 import {
   groupCountText,
   groupedOrderRows,
@@ -74,6 +79,7 @@ const groupChoices: readonly {
 
 /** What the cells read besides their row. */
 interface CellView {
+  readonly formats: PlantPresentation;
   readonly snapshot: GanttSnapshot;
   readonly plant: string;
 }
@@ -125,7 +131,6 @@ function RowActions({ row, view }: { readonly row: OrderListRow; readonly view: 
 function columnsOf(view: CellView): readonly DataTableColumn<OrderListRow>[] {
   const customerName = (code: string) =>
     view.snapshot.customers?.find((customer) => customer.code === code)?.name ?? code;
-  const { timeZone } = view.snapshot.plant;
   return [
     {
       id: 'order',
@@ -162,7 +167,7 @@ function columnsOf(view: CellView): readonly DataTableColumn<OrderListRow>[] {
         <span className="font-mono">
           {row.order.deadlineMs === undefined
             ? 'Unknown'
-            : formatPlantDateTime(row.order.deadlineMs, timeZone)}
+            : formatPlantDateTime(row.order.deadlineMs, view.formats)}
         </span>
       ),
     },
@@ -197,7 +202,7 @@ function columnsOf(view: CellView): readonly DataTableColumn<OrderListRow>[] {
         <span className="font-mono">
           {row.analysis?.plannedEndMs === undefined
             ? 'Not placed'
-            : plantTime(view.snapshot, row.analysis.plannedEndMs)}
+            : formatPlantDateTime(row.analysis.plannedEndMs, view.formats)}
         </span>
       ),
     },
@@ -253,6 +258,7 @@ function sortText(sort: { readonly id: OrderSortId; readonly desc: boolean }): s
  */
 export function ProductionOrdersScreen() {
   const { plant } = useShell();
+  const presentation = usePresentation();
   const view = orderListSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const show = (next: OrderListSearch) =>
@@ -300,7 +306,14 @@ export function ProductionOrdersScreen() {
     picked: view[key] ?? [],
   }));
 
-  const cellView = snapshot === undefined ? undefined : { snapshot, plant };
+  const cellView =
+    snapshot === undefined
+      ? undefined
+      : {
+          snapshot,
+          plant,
+          formats: { ...presentation, timeZone: snapshot.plant.timeZone },
+        };
   const columns = useMemo(() => (cellView === undefined ? [] : columnsOf(cellView)), [cellView]);
   const lateCount = rows.filter((row) => row.analysis?.late).length;
   const notPlaced = rows.filter((row) => row.analysis?.plannedEndMs === undefined).length;
@@ -373,9 +386,12 @@ export function ProductionOrdersScreen() {
     <PageFrame
       title="Production orders"
       meta={
-        snapshot?.erp === undefined ? undefined : (
+        snapshot?.erp === undefined || !cellView ? undefined : (
           <span className="text-sm text-muted-foreground">
-            ERP data as of {plantTime(snapshot, snapshot.erp.importedAtMs)}
+            ERP data as of{' '}
+            {snapshot.erp.importedAtMs === undefined
+              ? 'Unknown'
+              : formatPlantDateTime(snapshot.erp.importedAtMs, cellView.formats)}
           </span>
         )
       }

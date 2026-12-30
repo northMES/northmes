@@ -57,6 +57,7 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
     ).toBe('ascending');
     const row1001 = rowOf('data-order', '1001');
     expect(row1001.textContent).toContain('Hallberg Verkstad AB, Svea Komponent AB');
+    expect(row1001.textContent).toContain('2026-11-06 15:00');
     expect(row1001.textContent).toContain('2026-11-05 10:45');
     expect(within(row1001).getByRole('link', { name: '1001' }).getAttribute('href')).toBe(
       '/plant-a/planning/orders/po-1001',
