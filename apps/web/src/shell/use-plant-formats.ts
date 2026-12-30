@@ -67,7 +67,13 @@ export function usePlantFormats(
       if (signal.aborted) return;
       setVisit((previous) =>
         previous.address === plant
-          ? { ...previous, candidate: undefined, failed: true, refused }
+          ? {
+              ...previous,
+              candidate: undefined,
+              failed: true,
+              refused,
+              mismatch: !!previous.mismatch || (refused && !!previous.verified),
+            }
           : previous,
       );
     }
@@ -123,13 +129,15 @@ export function usePlantFormats(
       active?.abort();
     };
   }, [plant, auth, apiUrl, fetch]);
-  const formats = visit.verified?.id === plantId ? visit.verified : undefined;
-  const changed = plantId !== undefined && visit.verified !== undefined && !formats;
+  // Keep the previous editor mounted but locked while the two reads disagree,
+  // including when the new directory arrives before the new formats.
+  const formats = visit.verified;
+  const changed = plantId !== undefined && formats !== undefined && formats.id !== plantId;
   return {
     formats,
     failed: visit.failed || changed || (!directoryReady && directoryTimedOut),
     refused: visit.refused,
-    mismatch: visit.mismatch || changed,
+    mismatch: !!visit.mismatch || changed,
     missingFromDirectory: plantId === undefined && visit.candidate !== undefined,
     reconnect,
   };
