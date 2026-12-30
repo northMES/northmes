@@ -81,6 +81,7 @@ const groupChoices: readonly {
 /** What the cells read besides their row. */
 interface CellView {
   readonly formats: PlantPresentation;
+  readonly dateTime: (instant: number) => string;
   readonly snapshot: GanttSnapshot;
   readonly plant: string;
 }
@@ -168,9 +169,7 @@ function columnsOf(view: CellView): readonly DataTableColumn<OrderListRow>[] {
       sortable: true,
       cell: (row) => (
         <span className="font-mono">
-          {row.order.deadlineMs === undefined
-            ? 'Unknown'
-            : formatPlantDateTime(row.order.deadlineMs, view.formats)}
+          {row.order.deadlineMs === undefined ? 'Unknown' : view.dateTime(row.order.deadlineMs)}
         </span>
       ),
     },
@@ -205,7 +204,7 @@ function columnsOf(view: CellView): readonly DataTableColumn<OrderListRow>[] {
         <span className="font-mono">
           {row.analysis?.plannedEndMs === undefined
             ? 'Not placed'
-            : formatPlantDateTime(row.analysis.plannedEndMs, view.formats)}
+            : view.dateTime(row.analysis.plannedEndMs)}
         </span>
       ),
     },
@@ -309,14 +308,18 @@ export function ProductionOrdersScreen() {
     picked: view[key] ?? [],
   }));
 
-  const cellView =
-    snapshot === undefined
-      ? undefined
-      : {
-          snapshot,
-          plant,
-          formats: { ...presentation, timeZone: snapshot.plant.timeZone },
-        };
+  const cellView = useMemo<CellView | undefined>(() => {
+    if (!snapshot) return undefined;
+    const formats = { ...presentation, timeZone: snapshot.plant.timeZone };
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone === formats.timeZone;
+    return {
+      snapshot,
+      plant,
+      formats,
+      dateTime: (instant) =>
+        formatPlantDateTime(instant, formats, { zoneName: local ? 'auto' : 'always' }),
+    };
+  }, [snapshot, plant, presentation]);
   const columns = useMemo(() => (cellView === undefined ? [] : columnsOf(cellView)), [cellView]);
   const lateCount = rows.filter((row) => row.analysis?.late).length;
   const notPlaced = rows.filter((row) => row.analysis?.plannedEndMs === undefined).length;
@@ -394,7 +397,7 @@ export function ProductionOrdersScreen() {
             ERP data as of{' '}
             {snapshot.erp.importedAtMs === undefined
               ? 'Unknown'
-              : formatPlantDateTime(snapshot.erp.importedAtMs, cellView.formats)}
+              : cellView.dateTime(snapshot.erp.importedAtMs)}
           </span>
         )
       }

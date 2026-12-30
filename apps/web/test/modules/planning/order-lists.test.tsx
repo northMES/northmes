@@ -50,7 +50,8 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
 
     expect(orderRows()).toEqual(['1003', '1002', '1001', '1004', '1005', '1006']);
     expect(statusLine()).toBe('6 production orders, 1 late. Sorted by deadline, then priority.');
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Stockholm' ? '' : ' CET';
+    const zone =
+      Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Stockholm' ? '' : ' CET';
     expect(screen.getByText(`ERP data as of 2026-11-02 06:40${zone}`)).toBeTruthy();
     expect(screen.getByText('Showing fixture G1.')).toBeTruthy();
     expect(
