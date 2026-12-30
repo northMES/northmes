@@ -333,6 +333,62 @@ test.describe('the time scroller of the order Gantt', () => {
     expect(hit.onList).toBe(true);
   });
 
+  test('#914 workload and order rows follow each other across a left buffer shift', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn(ganttHref({ zoom: 'week', from: '2026-11-02' }));
+    const grid = page.getByRole('treegrid', { name: /order Gantt/ });
+    await expect(grid).toBeVisible();
+    await expect(grid).not.toHaveAttribute('aria-busy', 'true');
+    await page.getByRole('button', { name: 'View' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Hide closed time' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Workload' }).click();
+    await page.keyboard.press('Escape');
+    const lanes = page.locator('[data-workload-lanes]');
+    // The production day starts at 06:00, six hours after the date header.
+    const tick = grid.locator('[data-tier="bottom"]').filter({ hasText: 'Tue 3 Nov 06:00' });
+    const bucket = page.locator('[data-lane="CNC1"] [data-bucket="2026-11-03"]');
+    const left = (cell: Locator) =>
+      cell.evaluate((element) => element.getBoundingClientRect().left);
+    // A normal bar is centred inside its bucket. Recover the bucket edge using
+    // the distance between two consecutive production day starts.
+    const tomorrow = grid.locator('[data-tier="bottom"]').filter({ hasText: 'Wed 4 Nov 06:00' });
+    const bucketLeft = async () => {
+      const width = (await left(tomorrow)) - (await left(tick));
+      return bucket.evaluate((bar, span) => {
+        const rect = bar.getBoundingClientRect();
+        return rect.left - (span - rect.width) / 2;
+      }, width);
+    };
+    const aligned = async () => {
+      await expect
+        .poll(async () => Math.abs((await left(tick)) - (await bucketLeft())))
+        .toBeLessThan(1);
+    };
+    await aligned();
+    const start = await left(tick);
+    await grid.evaluate((element) => {
+      element.scrollLeft += 80;
+    });
+    await expect.poll(bucketLeft).toBeCloseTo(start - 80, 0);
+    await aligned();
+    await lanes.evaluate((element) => {
+      element.scrollLeft -= 80;
+    });
+    await expect.poll(() => left(tick)).toBeCloseTo(start, 0);
+    await aligned();
+    const later = await scrollSteps(grid, 5, 1);
+    expect(later.moves).toBeGreaterThan(0);
+    await aligned();
+    const earlier = await scrollSteps(grid, 6, -1);
+    expect(earlier.moves).toBeGreaterThan(0);
+    expect(await left(tick)).toBeGreaterThan(start);
+    await aligned();
+    await checkA11y('Workload aligned after scrolling to earlier orders');
+  });
+
   // The workload lanes had the treegrid rows' defect: a lane as wide as its scroller took its
   // sticky label with it once the scroll passed the lane's width (#910).
   test('#910 the workload labels stay in view, as wide as the sticky tree columns, after the buffer moves and the panel scrolls to the far right', async ({
