@@ -480,9 +480,16 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
   await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
   await checkA11y('Plant Gantt with saved hover order');
-  const board = planningLinks.board({ plant }, { source: 'plant' }).href;
+  // An hour of work can span a weekend when the move starts near the end of a shift.
+  // Quarter zoom keeps the label outside the block even then.
+  const board = planningLinks.board({ plant }, { source: 'plant', zoom: 'quarter' }).href;
   await page.goto(board);
-  await expect(scheduled.locator('[id$="-article"] + span')).toContainText('120 pcs');
+  const outside = page.locator('[data-outside-label]').filter({ hasText: 'LIVE-42.10' });
+  const jobName = new RegExp(`^LIVE-42\\.10 ${code}\\s*, 120 pcs`);
+  await expect(scheduled).toHaveAccessibleName(jobName);
+  await expect(outside).toHaveText('LIVE-42.10 120 pcs');
+  await expect(outside).toBeInViewport({ ratio: 1 });
+  expect(await outside.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
   await scheduled.focus();
   await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
   await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
@@ -519,7 +526,10 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(transfer).toBeHidden();
   await page.goto(board);
   await expect(scheduled).toHaveAccessibleName(heldBy);
-  await expect(scheduled.locator('[id$="-article"] + span')).toContainText(code);
+  await expect(scheduled).toHaveAccessibleName(jobName);
+  await expect(outside).toHaveText(`LIVE-42.10 ${code}`);
+  await expect(outside).toBeInViewport({ ratio: 1 });
+  expect(await outside.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
   await scheduled.focus();
   const heldCard = page.getByRole('tooltip');
   await expect(heldCard.getByText('Soft lock', { exact: true })).toBeVisible();
