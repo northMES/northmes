@@ -13,7 +13,45 @@ function defineSettings<T extends z.ZodRawShape>(fields: T) {
   return z.strictObject(fields);
 }
 
+export const maxBlockFields = 4;
+const boardField = z.union([
+  z.enum([
+    'operation',
+    'article',
+    'quantity',
+    'machine',
+    'setupStart',
+    'runStart',
+    'end',
+    'setupAndRun',
+    'orderDeadline',
+    'lateBy',
+    'freeFloat',
+    'status',
+    'customer',
+    'priority',
+  ]),
+  z
+    .string()
+    .max(132)
+    .regex(/^erp:\S(?:.*\S)?$/u)
+    .refine((id) => !/\p{Cc}|\p{Cs}/u.test(id)),
+  z
+    .string()
+    .max(133)
+    .regex(/^slot:[\w-]+(?:\.[\w-]+)+$/),
+]);
+const unique = (ids: string[]) => new Set(ids).size === ids.length;
+
 export const planningSettings = defineSettings({
+  boardBlockFields: z.array(boardField).max(maxBlockFields).refine(unique).optional().meta({
+    label: 'Block fields',
+    description: 'Ordered fields after the job number on a block.',
+  }),
+  boardHoverFields: z.array(boardField).refine(unique).optional().meta({
+    label: 'Hover fields',
+    description: 'Ordered fields in the hover card and Details.',
+  }),
   frozenHours: z.number().min(0).max(720).optional().meta({
     label: 'Frozen window',
     description: 'Elapsed hours in which jobs keep their machine and sequence.',
@@ -54,6 +92,18 @@ export const planningSettings = defineSettings({
 
 type Settings = z.output<typeof planningSettings>;
 const defaults = {
+  boardBlockFields: ['article', 'quantity', 'end'],
+  boardHoverFields: [
+    'operation',
+    'article',
+    'quantity',
+    'setupStart',
+    'end',
+    'machine',
+    'orderDeadline',
+    'status',
+    'customer',
+  ],
   planningFactorSource: 'oeeTarget',
   leadTimeBasis: 'elapsed',
   retoolOverlapsLeadTime: true,

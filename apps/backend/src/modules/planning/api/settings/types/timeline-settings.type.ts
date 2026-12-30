@@ -4,6 +4,10 @@ import { Field, Float, ObjectType } from '@nestjs/graphql';
 
 @ObjectType({ description: 'Effective rules needed to display the plan at the request plant.' })
 export class TimelineSettings {
+  @Field(() => [String], { description: 'Ordered field ids on each job order block.' })
+  boardBlockFields!: string[];
+  @Field(() => [String], { description: 'Ordered field ids on hover and focus.' })
+  boardHoverFields!: string[];
   @Field(() => String, { description: 'Time rule for date-only deadlines.' }) deadlineRule!: string;
   @Field(() => Float, { nullable: true, description: 'Frozen hours, or null when unset.' })
   frozenHours!: number | null;

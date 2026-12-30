@@ -173,6 +173,50 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
     expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe('1003.10 Turn');
   });
 
+  it('looks up the linked order again after clearing a filter with no matches', async () => {
+    const user = userEvent.setup();
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02', order: 'po-1003', q: 'NONE' },
+      undefined,
+      'board',
+    );
+    await user.click(await screen.findByRole('button', { name: 'Clear filter' }));
+    const drawer = await findDetails();
+    expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe('1003.10 Turn');
+  });
+
+  it('waits for a changed filter to bring the linked order into view before opening Details', async () => {
+    const user = userEvent.setup();
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-23', order: 'po-1003', q: 'NONE' },
+      undefined,
+      'board',
+    );
+    await screen.findByRole('button', { name: 'Clear filter' });
+    const filter = screen.getByRole('searchbox', { name: 'Filter orders' });
+    await user.click(filter);
+    await user.keyboard('{Control>}a{/Control}1003');
+    const drawer = await findDetails();
+    expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe('1003.10 Turn');
+  });
+
+  it('opens a dismissible Details message when the linked order is only in the buffer', async () => {
+    const user = userEvent.setup();
+    const router = renderGanttRoute(
+      { zoom: 'week', from: '2026-11-06', order: 'po-1003' },
+      undefined,
+      'board',
+    );
+    const drawer = await findDetails();
+    expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe(
+      'Order not found in this view',
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(detailsOpen()).toBe(false));
+    await waitFor(() => expect(router.state.location.search.order).toBeUndefined());
+    expect(router.state.location.search).toMatchObject({ zoom: 16, from: '2026-11-06' });
+  });
+
   it("Details' Move, a step and Apply put the move in the draft and return focus to the block", async () => {
     const user = userEvent.setup();
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');

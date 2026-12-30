@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { devUsers } from '../../scripts/stack/seed.mjs';
 import { checkA11y as checkObserver } from '../a11y.ts';
-import { confirm as confirmMachine, newGroup, newMachine } from '../equipment.ts';
-import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+import { confirm as confirmMachine } from '../equipment.ts';
+import { expect, plant, test } from '../fixtures.ts';
+import { addPressOperation, assignPress, createPressOrder } from './plant-order.ts';
+
+// Start with a fresh seeded worker. This flow needs the first calendar and the
+// full GraphQL budget of the admin who creates the orders and tests the transfer.
+test.use({ volumeOrders: false });
 
 test('DR1 place a released stock order, restore the plant draft and save it to the plan', async ({
   page,
@@ -17,25 +21,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
 }, testInfo) => {
   test.slow();
   const { code } = await newArticle();
-  const panel = page.getByRole('region', { name: 'Routing' });
-  await panel.getByRole('button', { name: 'Add operation' }).click();
-  const operation = page.getByRole('dialog');
-  await operation.getByLabel('Operation name').fill('Press');
-  await operation.getByLabel('Cycle time or rate').fill('30');
-  await operation.getByRole('button', { name: 'Save operation' }).click();
-  await expect(panel).toContainText('1 operation.');
-  await page.goto(planningLinks.release({ plant }).href);
-  await page.getByRole('button', { name: 'New stock order' }).click();
-  await page
-    .getByLabel('Article', { exact: true })
-    .selectOption({ label: `${code}, Mounting plate` });
-  await page.getByLabel('Quantity', { exact: true }).fill('120');
-  const deadline = `${new Date().getUTCFullYear() + 1}-04-04`;
-  await page.getByLabel('Deadline date', { exact: true }).fill(deadline);
-  await page.getByLabel('Order number', { exact: false }).fill('LIVE-42');
-  await page.getByRole('button', { name: 'Create order' }).click();
-  const row = page.getByRole('row').filter({ hasText: 'LIVE-42' });
-  await expect(row).toContainText('Planned');
+  await addPressOperation(page);
+  const { row, deadline } = await createPressOrder(page, code, 'LIVE-42');
   await checkA11y('Stock order before the first calendar');
   await row.getByRole('button', { name: 'Release order LIVE-42' }).click();
   await expect(row).toContainText('Released');
@@ -87,19 +74,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(unplaced.getByRole('gridcell', { name: `LIVE-42.10 ${code}` })).toBeVisible();
   await checkA11y('Persisted job on the board');
 
-  const group = uniqueCode('GROUP');
-  const machine = uniqueCode('PRESS');
-  await newGroup(page, plant, { code: group, name: 'Assembly', scope: /^Plant A$/ });
-  await newMachine(page, plant, { code: machine, name: 'Bench', group: `Assembly (${group})` });
-  const machinePage = page.url();
-  await page.goto(coreLinks.routings.routing({ plant, articleNumber: code }).href);
-  await page.getByRole('button', { name: 'Assign machine to operation 10' }).click();
-  const assignment = page.getByRole('dialog');
-  await assignment
-    .getByLabel('Machine', { exact: true })
-    .selectOption({ label: `${machine}, Bench` });
-  await assignment.getByRole('button', { name: 'Assign machine' }).click();
-  await expect(page.getByRole('row').filter({ hasText: machine })).toContainText('Inherited:');
+  const { machine, machinePage } = await assignPress(page, code);
   await page.goto(jobsUrl);
   await listedJob.getByRole('link', { name: 'Move LIVE-42.10' }).click();
   const move = page.getByRole('dialog', { name: /Move LIVE-42/ });
@@ -221,6 +196,49 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(scheduled).toBeVisible();
   await expect(open).toHaveCount(0);
   await checkA11y('Committed job after reload');
+  const actions = page.getByRole('button', { name: 'Actions for LIVE-42.10' });
+  const changeLock = async (label: 'Lock' | 'Unlock') => {
+    await scheduled.press('Enter');
+    await actions.press('Enter');
+    if (label === 'Unlock') {
+      await expect(page.getByRole('menuitem', { name: 'Move', exact: true })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    }
+    await page.getByRole('menuitem', { name: label, exact: true }).press('Enter');
+    const confirmation = page.getByRole('alertdialog');
+    await expect(confirmation).toContainText('LIVE-42.10');
+    await expect(confirmation).toHaveCSS('opacity', '1');
+    await checkA11y(`${label} a released operation`);
+    await confirmation.getByRole('button', { name: `${label} operation` }).press('Enter');
+    await expect(confirmation).toBeHidden();
+    await expect(actions).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(actions).toBeHidden();
+    await page.reload();
+    await expect(scheduled).toBeVisible();
+    // Reloading the selected order opens Details again.
+    const details = page.getByRole('dialog').filter({ has: actions });
+    await expect(details).toHaveCSS('opacity', '1');
+    await checkA11y(`${label} result in restored Details`);
+    await details.press('Escape');
+    await expect(details).toBeHidden();
+  };
+  await changeLock('Lock');
+  await expect(scheduled).toHaveAccessibleName(/locked/i);
+  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
+  await checkA11y('Hard lock after reload');
+  const lockedBoard = planningLinks.board({ plant }, { source: 'plant' }).href;
+  await page.goto(jobsUrl);
+  await page.getByRole('searchbox', { name: 'Search job orders' }).fill('LIVE-42');
+  await expect(listedJob).toContainText('Hard lock');
+  await expect(listedJob.getByRole('link', { name: 'Move LIVE-42.10' })).toHaveCount(0);
+  await checkA11y('Hard lock in the job list');
+  await page.goto(lockedBoard);
+  await expect(scheduled).toHaveAccessibleName(/locked/i);
+  await changeLock('Unlock');
+  await expect(scheduled).not.toHaveAccessibleName(/locked/i);
   await scheduled.press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Open order' }).click();
   await expect(page.getByRole('heading', { name: 'Order LIVE-42', exact: true })).toBeVisible();
@@ -287,10 +305,55 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await expect(page.getByLabel('Email')).toBeVisible();
   };
+  await page.goto(planningLinks.settings.boardFields({ plant }).href);
+  const blockFields = page.getByRole('region', { name: 'Block fields' });
+  const hoverFields = page.getByRole('region', { name: 'Hover fields' });
+  await expect(blockFields).toBeVisible();
+  await checkA11y('Plant board fields before overrides');
+  await blockFields.getByRole('radio', { name: `Set for ${plant}` }).click();
+  await blockFields.getByRole('button', { name: 'Move Article down' }).click();
+  await hoverFields.getByRole('radio', { name: `Set for ${plant}` }).click();
+  await hoverFields.getByRole('button', { name: 'Move Operation down' }).click();
+  await hoverFields.getByRole('button', { name: 'Add hover fields' }).click();
+  const picker = page.getByRole('dialog', { name: 'Add hover fields' });
+  await expect(picker.getByRole('checkbox', { name: /^Quantity/ })).toBeVisible();
+  await expect(
+    picker.getByRole('checkbox', { name: /^(PACKING|ERP change|Tool life)/ }),
+  ).toHaveCount(0);
+  await picker.getByRole('searchbox').fill('LOT_CODE');
+  await picker.getByRole('checkbox', { name: /LOT_CODE/ }).click();
+  await checkA11y('Plant CustomData key chosen');
+  await picker.getByRole('button', { name: 'Add 1 field' }).click();
+  await page.getByRole('button', { name: 'Save board fields' }).click();
+  await expect(page.getByRole('textbox', { name: /Reason/ })).toBeFocused();
+  await checkA11y('Plant board fields require a reason');
+  await page.getByRole('textbox', { name: /Reason/ }).fill('Show quantity first');
+  await page.getByRole('button', { name: 'Save board fields' }).click();
+  await expect(page.getByText('Board fields saved.', { exact: true })).toBeVisible();
+  await checkA11y('Saved plant board fields');
+  await page.reload();
+  await expect(hoverFields.getByRole('button', { name: 'Remove LOT_CODE' })).toBeVisible();
+  await expect(blockFields.getByRole('listitem').first()).toContainText('Quantity');
+  await checkA11y('Reloaded plant board fields');
+  // An order reader gets the effective lists without access to planning settings.
   await signOut();
+  await signIn(planningLinks.gantt({ plant }, { source: 'plant' }).href, devUsers.planner);
+  await expect(filter).toBeVisible();
+  await filter.fill('LIVE-42');
+  await expect(
+    page.locator('[data-block-line="1"], [data-outside-label]').filter({ hasText: 'LIVE-42.10' }),
+  ).toHaveText('LIVE-42.10 120 pcs');
+  await page.locator('[data-block]').first().focus();
+  await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
+  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
+  await checkA11y('Plant Gantt with saved hover order');
   const board = planningLinks.board({ plant }, { source: 'plant' }).href;
-  await signIn(board, devUsers.planner);
-  await expect(scheduled).toBeVisible();
+  await page.goto(board);
+  await expect(scheduled.locator('[id$="-article"] + span')).toContainText('120 pcs');
+  await scheduled.focus();
+  await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
+  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
+  await checkA11y('Plant board with saved hover order');
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menuitem', { name: 'Break soft lock' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Move' }).click();
@@ -300,7 +363,15 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(page.locator('main').getByText('Saving draft…', { exact: true })).toBeHidden();
   await checkA11y('Planner holding a private order reservation');
   await signOut();
-  await signIn(planningLinks.gantt({ plant }, { source: 'plant' }).href);
+  await signIn(planningLinks.settings.boardFields({ plant }).href);
+  for (const list of [blockFields, hoverFields]) {
+    await list.getByRole('radio', { name: 'Use the company value' }).click();
+  }
+  await page.getByRole('textbox', { name: /Reason/ }).fill('Restore company lists');
+  await page.getByRole('button', { name: 'Save board fields' }).click();
+  await expect(page.getByText('Board fields saved.', { exact: true })).toBeVisible();
+  await checkA11y('Plant board fields restored to company lists');
+  await page.goto(planningLinks.gantt({ plant }, { source: 'plant' }).href);
   await filter.fill('LIVE-42');
   await page.getByRole('button', { name: 'Actions for order LIVE-42' }).click();
   await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
@@ -309,6 +380,13 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await transfer.getByRole('button', { name: 'Cancel' }).click();
   await expect(transfer).toBeHidden();
   await page.goto(board);
+  await expect(scheduled.locator('[id$="-article"] + span')).toContainText(code);
+  await scheduled.focus();
+  const heldCard = page.getByRole('tooltip');
+  await expect(heldCard.getByText('Soft lock', { exact: true })).toBeVisible();
+  await expect(heldCard).toContainText(devUsers.planner.id);
+  await expect(heldCard).toHaveCSS('opacity', '1');
+  await checkA11y('Board hover card with the reservation holder');
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menuitem', { name: 'Move' })).toBeDisabled();
   await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
@@ -316,18 +394,56 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(confirm).toBeDisabled();
   await expect(transfer).toHaveCSS('opacity', '1');
   await checkA11y('Transfer an order reservation');
-  await transfer.getByLabel('Reason').fill('Shift handover');
-  await confirm.click();
-  await expect(transfer).toBeHidden();
+  const holder = await browser.newContext({
+    baseURL,
+    reducedMotion: 'reduce',
+    extraHTTPHeaders: {
+      'x-forwarded-for': `10.202.${testInfo.repeatEachIndex % 256}.${testInfo.retry + 1}`,
+    },
+  });
+  try {
+    const previous = await holder.newPage();
+    await previous.goto(board);
+    await previous.getByLabel('Email').fill(devUsers.planner.email);
+    await previous.getByLabel('Password', { exact: true }).fill(devUsers.planner.password);
+    await previous.getByRole('button', { name: 'Sign in' }).click();
+    await previous.getByRole('button', { name: 'My draft, 1 change' }).click();
+    const review = previous.getByRole('dialog', { name: /My draft/ });
+    await expect(review).toContainText('Ready to save');
+    await review.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    });
+    await checkObserver(previous, testInfo, 'Planner reviewing a reserved job');
+    await transfer.getByLabel('Reason').fill('Shift handover');
+    await confirm.click();
+    await expect(transfer).toBeHidden();
+    await expect(
+      previous.getByRole('alert').filter({ hasText: 'Another planner took' }),
+    ).toHaveText(
+      'Another planner took the reservation for LIVE-42.10. Your move is still in My draft.',
+      { timeout: 10000 },
+    );
+    await expect(review).toContainText('LIVE-42.10');
+    await expect(review.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    await checkObserver(
+      previous,
+      testInfo,
+      'Planner hears a reservation transfer while reviewing a private draft',
+    );
+  } finally {
+    await holder.close();
+  }
   await expect(open).toHaveCount(0);
   await page.reload();
+  await expect(scheduled).toBeVisible();
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menuitem', { name: 'Move' })).toBeEnabled();
   await page.keyboard.press('Escape');
   await signOut();
   await signIn(board, devUsers.planner);
   await expect(open).toBeVisible();
-  await expect(page.locator('main').getByText(/Order lock expired or lost/)).toBeVisible();
+  await expect(page.locator('main').getByText(/Another planner holds a reservation/)).toBeVisible();
+  await expect(page.locator('#announcer-assertive')).toBeEmpty();
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
   await expect(page.getByRole('menuitem', { name: 'Break soft lock' })).toHaveCount(0);

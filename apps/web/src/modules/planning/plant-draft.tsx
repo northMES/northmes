@@ -5,7 +5,7 @@ import { useApolloClient } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { TextField } from '../../ui/components/text-field/index.ts';
-import { announce } from '../../ui/lib/announce.ts';
+import { announce, attachAlerts } from '../../ui/lib/announce.ts';
 import { Button } from '../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -22,6 +22,10 @@ import { PlantDraftContext, type ReservationTarget } from './planning-draft.tsx'
 import { ReapplyJob } from './reapply-job.graphql.ts';
 import { PlanningReplaceDraft } from './replace-draft.graphql.ts';
 import { createServerDraft, type ServerDraft } from './server-draft.ts';
+import {
+  PlanningSetOperationLocked,
+  type PlanningSetOperationLockedMutationVariables,
+} from './set-operation-locked.graphql.ts';
 import { useBoardRefresh } from './use-board-refresh.ts';
 
 const sessions = new WeakMap<ApolloClient, Map<string, ServerDraft>>();
@@ -194,7 +198,23 @@ export function PlantDraft({
     [client, plant, lock],
   );
   useEffect(() => {
-    void session?.load();
+    const detachAlerts = attachAlerts(session);
+    if (!session) return detachAlerts;
+    const announceTransfers = () => {
+      const jobs = session.takeTransfers();
+      if (!jobs.length) return;
+      announce(
+        `Another planner took the reservation for ${jobs.join(', ')}. ${jobs.length === 1 ? 'Your move is' : 'Your moves are'} still in My draft.`,
+        'assertive',
+      );
+    };
+    const unsubscribe = session.subscribe(announceTransfers);
+    announceTransfers();
+    void session.load();
+    return () => {
+      unsubscribe();
+      detachAlerts();
+    };
   }, [session]);
   const live = useBoardRefresh(
     initialCursor,
@@ -207,6 +227,23 @@ export function PlantDraft({
     isPartial,
   );
   const connected = live && !refreshingFrame;
+  async function setOperationLocked(input: PlanningSetOperationLockedMutationVariables['input']) {
+    try {
+      const { data } = await client.mutate({
+        mutation: PlanningSetOperationLocked,
+        variables: { input },
+        fetchPolicy: 'no-cache',
+      });
+      if (data?.planningSetOperationLocked.isLocked !== input.locked)
+        throw new Error('Missing lock result.');
+    } catch {
+      throw new Error(
+        'Could not confirm the lock change. Close this dialog and check the operation and its reservation before trying again.',
+      );
+    } finally {
+      refresh();
+    }
+  }
   return (
     <PlantDraftContext.Provider
       value={{
@@ -214,6 +251,7 @@ export function PlantDraft({
         connected,
         refresh,
         canSave: permissions.includes('planning.jobOrder:schedule'),
+        ...(lock && connected && { setOperationLocked }),
         ...(canTransfer && connected && { requestTransfer: setTarget }),
       }}
     >

@@ -11,6 +11,17 @@ import { operationLinks } from '../../operation-links.ts';
 import { materialShortText } from './gantt-block-states.ts';
 import type { JobOrderRow } from './gantt-rows.ts';
 
+export function draftBlocksLockChange(
+  { operation, order }: Pick<JobOrderRow, 'operation' | 'order'>,
+  draftRowIds: ReadonlySet<string> | undefined,
+) {
+  // Unlocking lets a draft made before the hard lock become valid again.
+  return (
+    !operation.isLocked &&
+    order.jobOrders.some((job) => job.operationId === operation.id && draftRowIds?.has(job.id))
+  );
+}
+
 /** The exception line of a job order's header, by the kind that picked it. */
 export interface DetailsException {
   readonly kind: 'constraint' | 'late' | 'early' | 'material' | 'held' | 'locked';

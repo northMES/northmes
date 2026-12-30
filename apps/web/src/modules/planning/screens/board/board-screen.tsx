@@ -606,13 +606,29 @@ export function BoardScreen() {
       setDetailFor(undefined);
     }
   }, [search.order, detailRow]);
-  const openedFromLink = useRef(false);
+  const linkedOrder = useRef(search.order);
+  const [missingOrder, setMissingOrder] = useState<string>();
+  const showMissing = missingOrder !== undefined && missingOrder === search.order && !detailRow;
   useEffect(() => {
-    if (openedFromLink.current || model === undefined) return;
+    const visible = buffer.settled;
+    if (!linkedOrder.current || !model || !visible || (query && (!matchesKnown || noMatch))) return;
+    if (linkedOrder.current !== search.order) {
+      linkedOrder.current = undefined;
+      return;
+    }
+    // The filter can request a jump in this same render. Wait for its destination before
+    // deciding whether the linked order is in view.
+    if (!buffer.isSettled()) return;
     // The order's first operation in the range: by operation sequence, then by setup start. Its
     // block draws once its time chunk has loaded, so the link waits for the chunks loading.
     const first = allRows
-      .filter((row) => row.order.id === search.order)
+      .filter((row) => {
+        const span = row.jobOrder.placement;
+        return (
+          row.order.id === search.order &&
+          (!span || (span.setupStartMs < visible.toMs && span.endMs > visible.fromMs))
+        );
+      })
       .sort(
         (a, b) =>
           a.operation.sequence - b.operation.sequence ||
@@ -621,15 +637,36 @@ export function BoardScreen() {
       )[0];
     if (
       first === undefined &&
-      (chunksLoading || chunks.chunks.length === 0 || rowList.next !== 'done')
+      (!ready ||
+        chunksLoading ||
+        banded.length ||
+        chunks.chunks.length === 0 ||
+        rowList.next !== 'done')
     ) {
       return;
     }
-    openedFromLink.current = true;
-    if (first === undefined) return;
+    linkedOrder.current = undefined;
+    if (first === undefined) {
+      setMissingOrder(search.order);
+      return;
+    }
     detailReturn.current = first.jobOrder.id;
     setDetailFor(first.jobOrder.id);
-  }, [model, allRows, search.order, chunksLoading, chunks.chunks.length, rowList.next]);
+  }, [
+    model,
+    allRows,
+    search.order,
+    buffer.settled,
+    buffer.isSettled,
+    query,
+    matchesKnown,
+    noMatch,
+    ready,
+    banded.length,
+    chunksLoading,
+    chunks.chunks.length,
+    rowList.next,
+  ]);
 
   const boardFields = useBoardFields(plant);
   // Up and Down in move mode step through the allowed machines in the board's row order, past the
@@ -1216,8 +1253,14 @@ export function BoardScreen() {
             <GanttDetailDrawer
               row={detailRow}
               showAllLinks
+              missingOrder={showMissing}
               chain={undefined}
               onClose={() => {
+                if (showMissing) {
+                  setMissingOrder(undefined);
+                  void setSearch(withOrder(search, undefined), 'replace');
+                  return;
+                }
                 // A move begun in Details ends with it, without a change (plan 07, the Escape stack).
                 if (moveStore.get() !== undefined) moveActions?.cancel({ refocus: false });
                 setDetailFor(undefined);
@@ -1246,7 +1289,9 @@ export function BoardScreen() {
                 setDetailFor(undefined);
               }}
               finalFocus={() =>
-                detailReturn.current === undefined ? null : detailTarget(detailReturn.current)
+                detailReturn.current === undefined
+                  ? filterInput.current
+                  : detailTarget(detailReturn.current)
               }
             />
             <GanttDraftDrawer

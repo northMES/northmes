@@ -114,13 +114,30 @@ export const commitScheduleChangesHandler = {
           }),
         )
         .digest('hex');
-      if (!input.reason || input.review !== review)
+      if (!input.reason || input.review !== review) {
+        // A conflicting job may be outside the planner's draft and loaded dates.
+        const ids = [...new Set(conflicts.flatMap((c) => (c.otherId ? [c.otherId] : [])))];
+        const jobs = ids.length
+          ? await tx
+              .selectFrom('planning.job_order_detail')
+              .select(['id', 'display_number'])
+              .where('scope_id', '=', scope.plantId)
+              .where('id', 'in', ids)
+              .execute()
+          : [];
+        const numbers = new Map(jobs.map((job) => [job.id, job.display_number]));
         throw new DomainError({
           code: 'planning.confirm_conflicts',
           status: HttpStatus.CONFLICT,
           message: 'Review the schedule conflicts and enter a reason to proceed.',
-          details: { conflicts, review },
+          details: {
+            conflicts: conflicts.map((c) =>
+              c.otherId ? { ...c, otherDisplayNumber: numbers.get(c.otherId) } : c,
+            ),
+            review,
+          },
         });
+      }
     }
     const changed: string[] = [];
     for (const p of prepared) {

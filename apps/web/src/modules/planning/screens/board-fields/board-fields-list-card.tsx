@@ -5,9 +5,8 @@ import { useId } from 'react';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import { Label } from '../../../../ui/primitives/label.tsx';
 import { RadioGroup, RadioGroupItem } from '../../../../ui/primitives/radio-group.tsx';
-import type { BoardFieldOption } from '../../board-fields.ts';
+import type { BoardFieldCatalog, BoardFieldOption } from '../../board-fields.ts';
 import { BoardFieldsEditor } from './board-fields-editor.tsx';
-import type { BoardFieldsCatalog } from './board-fields-picker.tsx';
 
 /** What a list card says about its setting (plan 07, Settings; #762). */
 export interface BoardFieldsListText {
@@ -45,7 +44,7 @@ export function BoardFieldsListCard({
   /** The plant's own list; null while it uses the company value. */
   readonly ownIds: readonly string[] | null;
   readonly optionOf: (id: string) => BoardFieldOption;
-  readonly catalog: BoardFieldsCatalog;
+  readonly catalog: BoardFieldCatalog;
   readonly onChange: (ids: readonly string[] | null) => void;
 }) {
   const baseId = useId();
@@ -57,7 +56,7 @@ export function BoardFieldsListCard({
       <div className="grid gap-x-6 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-1">
           <code className="font-mono text-xs text-muted-foreground">{text.settingKey}</code>
-          <p className="text-xs text-muted-foreground">Proposed default: {text.defaultText}.</p>
+          <p className="text-xs text-muted-foreground">Default: {text.defaultText}.</p>
           <div className="mt-1 grid gap-0.5 rounded-md bg-muted px-2.5 py-2">
             <span className="text-xs text-muted-foreground">Company value</span>
             <b className="font-medium">{companyText}</b>
