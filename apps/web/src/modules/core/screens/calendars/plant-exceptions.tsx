@@ -81,6 +81,11 @@ function Exceptions({
     return ids.length ? ids.map((id) => names.get(id) ?? id).join('; ') : 'Whole plant';
   }
 
+  function showFailure(message: string) {
+    setFailure(message);
+    announce(message);
+  }
+
   async function add(form: HTMLFormElement) {
     if (busy) return;
     const values = new FormData(form);
@@ -89,10 +94,11 @@ function Exceptions({
     const reason = String(values.get('reason')).trim();
     const kind = values.get('kind');
     const machine = values.get('machine');
-    if (endsLocal <= startsLocal) return setFailure('End must be later than start.');
-    if (!reason) return setFailure('Enter a reason for the exception.');
+    if (!startsLocal || !endsLocal) return showFailure('Enter the start and end in plant time.');
+    if (endsLocal <= startsLocal) return showFailure('End must be later than start.');
+    if (!reason) return showFailure('Enter a reason for the exception.');
     if (typeof machine !== 'string' || (machine !== 'all' && !names.has(machine)))
-      return setFailure('Select a machine or the whole plant.');
+      return showFailure('Select a machine or the whole plant.');
     const input = createCalendarDeviation.input.safeParse({
       startsLocal,
       endsLocal,
@@ -100,7 +106,7 @@ function Exceptions({
       kind,
       equipmentIds: machine === 'all' ? [] : [machine],
     });
-    if (!input.success) return setFailure('Check the exception kind, machine and local dates.');
+    if (!input.success) return showFailure('Check the exception kind, machine and local dates.');
     setBusy(true);
     setFailure('');
     try {
@@ -109,7 +115,7 @@ function Exceptions({
       announce('Calendar exception added.');
       await refresh();
     } catch (error) {
-      setFailure(
+      showFailure(
         hasErrorCode(error, 'core.calendar_deviation_limit')
           ? 'This plant has 500 exceptions. Remove an old exception before adding another.'
           : 'Could not confirm the exception. Check the times and reload the list before trying again.',
@@ -126,6 +132,7 @@ function Exceptions({
       </p>
       {canManage && (
         <form
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
             void add(event.currentTarget);
@@ -176,7 +183,7 @@ function Exceptions({
           {settled && !machines && (
             <p>Machine names are unavailable. Only whole-plant exceptions can be added.</p>
           )}
-          {failure && <p role="alert">{failure}</p>}
+          {failure && <p>{failure}</p>}
         </form>
       )}
       <section className="grid min-w-0 gap-2">

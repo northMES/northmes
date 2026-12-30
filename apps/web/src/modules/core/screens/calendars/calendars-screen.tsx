@@ -107,7 +107,7 @@ function ExampleCalendars() {
         forbidden ? undefined : (
           <div className="flex items-center gap-2">
             <Link
-              className="text-sm text-link underline"
+              className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-sm text-link underline"
               to={coreLinks.settings.calendars({ plant }, { source: 'plant' }).href}
             >
               Plant exceptions
