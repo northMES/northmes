@@ -84,6 +84,34 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     }
     expect(picker.getByText(/Plant orders do not supply CustomData/)).toBeTruthy();
   });
+  it('E08-S02 labels missing board lists as defaults and starts a plant list from the default', async () => {
+    const { fetch } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(['planning.settings:manage'], []),
+      PlanningSettings: () => ({
+        planningSettings: {
+          __typename: 'PlanningSettings',
+          companyVersion: 3,
+          plantVersion: 1,
+          rules: [],
+        },
+      }),
+    });
+    renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
+    const block = await findList('Block fields');
+    for (const list of [block, await findList('Hover fields')]) {
+      expect(
+        within(list).getByRole('radio', { name: 'Use the default', checked: true }),
+      ).toBeTruthy();
+      expect(within(list).getByText('Default value')).toBeTruthy();
+      expect(within(list).queryByText('Company value')).toBeNull();
+    }
+    expect(screen.getByText(/Both lists use their defaults/)).toBeTruthy();
+    await userEvent.click(within(block).getByRole('radio', { name: `Set for ${plant}` }));
+    expect(fieldNames(block)).toEqual(['Article', 'Quantity', 'End']);
+    await userEvent.click(within(block).getByRole('radio', { name: 'Use the default' }));
+    expect(screen.queryByText('Changes not saved')).toBeNull();
+  });
   it('E08-S02 blocks a combined patch over 4096 characters and lets the planner save one list', async () => {
     const hoverIds = Array.from({ length: 30 }, (_, i) => `erp:${String(i).padStart(128, 'X')}`);
     const value = JSON.stringify(hoverIds);
@@ -109,7 +137,11 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     });
     renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
     const block = await findList('Block fields');
-    for (const list of [block, await findList('Hover fields')]) {
+    const hover = await findList('Hover fields');
+    expect(
+      within(hover).getByRole('radio', { name: 'Use the company value', checked: true }),
+    ).toBeTruthy();
+    for (const list of [block, hover]) {
       await userEvent.click(within(list).getByRole('radio', { name: `Set for ${plant}` }));
     }
     await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Keep fields');
@@ -119,7 +151,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
       await screen.findByText(/4096 characters.*Remove fields or save one list at a time/),
     ).toBeTruthy();
     expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
-    await userEvent.click(within(block).getByRole('radio', { name: 'Use the company value' }));
+    await userEvent.click(within(block).getByRole('radio', { name: 'Use the default' }));
     await userEvent.click(save);
     await waitFor(() =>
       expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject(
