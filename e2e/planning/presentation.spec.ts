@@ -41,7 +41,8 @@ test('E06-S13 live order deadlines follow the company and plant across a same-do
   await page.getByRole('button', { name: /Plant A, switch plant/ }).click();
   await page.getByRole('menuitem', { name: 'Plant B' }).click();
   await expect(order).toContainText('2026-11-05 10:45 am');
-  await expect(order).toContainText('2026-11-06 3:00 pm');
+  // G1 overrides the deadline rule at Plant A only. Plant B defaults to midnight.
+  await expect(order).toContainText('2026-11-06 12:00 am');
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(listStart);
   await checkA11y('Plant B production order dates');
 
