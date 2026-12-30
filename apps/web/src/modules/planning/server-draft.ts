@@ -151,6 +151,10 @@ export type ServerDraft = ReturnType<typeof createServerDraft>;
 export function createServerDraft(api: Transport, plant = '') {
   const history = createDraftStore();
   const current = () => history.get(plant).draft;
+  function updateReservations(saved: Saved) {
+    const draft = current();
+    history.accept(plant, { ...draft, changes: reconcile(draft.changes, saved.changes) }, false);
+  }
   let version: number | undefined;
   let confirmation: Confirmation | undefined;
   const listeners = new Set<() => void>();
@@ -237,11 +241,7 @@ export function createServerDraft(api: Transport, plant = '') {
       if (!force) refreshPending = false;
       if (preserve) {
         const draft = current();
-        history.accept(
-          plant,
-          { ...draft, changes: reconcile(draft.changes, saved.changes) },
-          false,
-        );
+        updateReservations(saved);
         observe(restored(saved, draft));
         publish(state.phase, state.error, state.retryWrite);
         return;
@@ -276,6 +276,7 @@ export function createServerDraft(api: Transport, plant = '') {
         version = saved.version;
         const acknowledged = restored(saved, sent);
         if (current() !== sent) {
+          updateReservations(saved);
           observe(acknowledged);
           continue;
         }
