@@ -20,6 +20,7 @@ import { useContext, useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { type ShellModule, shellModules } from '../src/modules.ts';
+import { CoreCompanies } from '../src/shell/companies.graphql.ts';
 import { usePlantFormats } from '../src/shell/use-plant-formats.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import type { NavIconName } from '../src/ui/lib/nav-icon-names.ts';
@@ -770,6 +771,35 @@ describe('the shell', () => {
       expect(result.current.mismatch).toBe(false);
     },
   );
+
+  it('E06-S13 retries a verified plant missing from a shared directory update without losing the company draft', async () => {
+    opened.mockClear();
+    const user = userEvent.setup();
+    let missing = false;
+    const api = fakeApi({
+      CoreCompanies: () => {
+        const directory = companies();
+        if (missing) directory.coreCompanies[0]?.plants.shift();
+        return directory;
+      },
+      CoreViewer: () => viewer([], []),
+      Ping: () => ({ping:'original'}),
+    });
+    renderShellAt('/plant-a/settings/checks/rules', [settingsModule('checks','Checks',20,PingScreen)], {fetch:api.fetch});
+    const draft = await screen.findByLabelText('Draft');
+    await user.type(draft, 'unsaved');
+    const client = opened.mock.calls[0]?.[0];
+    if (!client) throw new Error('Missing company client');
+    missing = true;
+    await act(async () => { await client.query({query:CoreCompanies,fetchPolicy:'network-only'}); });
+    await screen.findByText(/Editing is paused/);
+    const retry = screen.getByRole('button', {name:'Retry plant formats'});
+    missing = false;
+    await user.click(retry);
+    await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
+    expect(screen.getByDisplayValue('unsaved')).toBe(draft);
+    expect(api.seen.filter(r => r.operationName === 'CoreCompanies')).toHaveLength(3);
+  });
 
   it.each(['mismatch', 'retirement', 'company settings mismatch'])(
     'E06-S13 cancels dispatched saves on %s even if fetch returns success later',
