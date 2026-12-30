@@ -10,7 +10,9 @@ import {
 } from '@northmes/backend/testing';
 import { PROBLEM_TYPE_BASE } from '@northmes/sdk/rest';
 import { createTestApp, type TestApp, useTestDatabase } from '@northmes/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { currentCorrelationId } from '../../src/correlation.ts';
+import { PublicApiCredentials } from '../../src/http/public-api/public-api-credentials.ts';
 
 const backendVersion = (
   JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
@@ -40,11 +42,38 @@ describe('GET /api/v1/openapi.json', () => {
   async function get(headers: Record<string, string> = {}) {
     const response = await fetch(`${url}/api/v1/openapi.json`, { headers });
     return {
+      correlationId: response.headers.get('x-northmes-correlation-id'),
       status: response.status,
       contentType: response.headers.get('content-type') ?? '',
       body: (await response.json()) as Record<string, unknown>,
     };
   }
+
+  it('ADR0046 public REST and OpenAPI refusals carry the id seen during credential resolution', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const seen: (string | undefined)[] = [];
+    const credentials = testApp.app.get(PublicApiCredentials);
+    const resolve = vi.spyOn(credentials, 'resolve').mockImplementation(async () => {
+      seen.push(currentCorrelationId());
+      return null;
+    });
+    const caller = '01900000-0000-7000-8000-000000000001';
+    try {
+      for (const path of ['core/articles', 'openapi.json']) {
+        const response = await fetch(`${url}/api/v1/${path}`, {
+          headers: { 'x-northmes-correlation-id': caller, authorization: 'Bearer invalid' },
+        });
+        const id = response.headers.get('x-northmes-correlation-id');
+        expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        expect(id).not.toBe(caller);
+        expect(await response.json()).toMatchObject({ code: 'core.unauthenticated', correlationId: id });
+        expect(seen.at(-1)).toBe(id);
+      }
+      expect(new Set(seen).size).toBe(2);
+    } finally {
+      resolve.mockRestore();
+    }
+  });
 
   it('ADR0073-W4 an anonymous request gets 401 core.unauthenticated as a problem', async () => {
     const { status, contentType, body } = await get();
@@ -69,11 +98,12 @@ describe('GET /api/v1/openapi.json', () => {
     const { company } = await givenCompany(db.ownerUrl, {});
     const userId = await givenUser(db.ownerUrl, [{ scopeId: company, permissions: [] }]);
 
-    const { status, contentType, body } = await get({
+    const { status, contentType, body, correlationId } = await get({
       authorization: givenPublicApiToken({ userId, companyId: company }),
     });
 
     expect(status).toBe(200);
+    expect(correlationId).toBeTruthy();
     expect(contentType).toMatch(/^application\/json/);
     expect(body).toMatchObject({ openapi: '3.1.0', info: { version: backendVersion } });
     expect(Object.keys(body.paths as object)).toEqual(
