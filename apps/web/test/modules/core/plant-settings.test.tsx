@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -10,6 +10,8 @@ import type {
 } from '../../../src/modules/core/plant-settings-data.ts';
 import { g1PlantSettingsSnapshot } from '../../../src/modules/core/plant-settings-data-g1.ts';
 import { CoreCalendarDeviations } from '../../../src/modules/core/screens/calendars/calendar-deviations.graphql.ts';
+import { CoreCreateCalendarDeviation } from '../../../src/modules/core/screens/calendars/create-calendar-deviation.graphql.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { plant, renderCoreAt } from './core-app.tsx';
 import { machinesQuery } from './equipment-fixtures.ts';
 
@@ -56,6 +58,65 @@ function heightsOf(labels: readonly HTMLElement[]): number[] {
 }
 
 describe('the calendar pages in plant settings (ADR 0025; design #688, CA1 and CA2)', () => {
+  it.each([
+    ['missing date', '', 'Enter the start and end in plant time.'],
+    ['reversed dates', '2030-01-07T05:00', 'End must be later than start.'],
+    [
+      'failed save',
+      '2030-01-07T08:00',
+      'Could not confirm the exception. Check the times and reload the list before trying again.',
+    ],
+  ])(
+    '#72 shows the exception error inline and announces it only through the shell: %s',
+    async (scenario, end, message) => {
+      const user = userEvent.setup();
+      const start = '2030-01-07T06:00';
+      renderCoreAt(coreLinks.settings.calendars({ plant }, { source: 'plant' }).href, [
+        machinesQuery(),
+        {
+          request: { query: CoreCalendarDeviations },
+          result: {
+            data: {
+              coreViewer: { plantPermissions: ['core.calendar:manage'] },
+              coreCalendars: [{ isDefault: true, timeZone: 'Europe/Stockholm' }],
+              coreCalendarDeviations: [],
+            },
+          },
+        },
+        ...(scenario === 'failed save'
+          ? [
+              {
+                request: {
+                  query: CoreCreateCalendarDeviation,
+                  variables: {
+                    input: {
+                      startsLocal: start,
+                      endsLocal: end,
+                      kind: 'nonWorking',
+                      reason: 'Repair',
+                      equipmentIds: [],
+                    },
+                  },
+                },
+                error: new Error('Offline'),
+              },
+            ]
+          : []),
+      ]);
+      await screen.findByRole('option', { name: 'CNC1, CNC 1' });
+      await user.selectOptions(screen.getByLabelText('Machine'), 'all');
+      fireEvent.change(screen.getByLabelText('Start in plant time'), { target: { value: start } });
+      fireEvent.change(screen.getByLabelText('End in plant time'), { target: { value: end } });
+      await user.type(screen.getByLabelText('Reason'), 'Repair');
+      await user.click(screen.getByRole('button', { name: 'Add exception' }));
+      const inline = await screen.findByText(message, { selector: 'form p' });
+      expect(inline.closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+      await waitFor(() =>
+        expect(document.getElementById(politeRegionId)?.textContent).toBe(message),
+      );
+    },
+  );
+
   it('#72 identifies missing machines in the exception row and removal dialog', async () => {
     const equipmentIds = [crypto.randomUUID(), crypto.randomUUID()];
     renderCoreAt(coreLinks.settings.calendars({ plant }, { source: 'plant' }).href, [
