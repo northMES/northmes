@@ -75,12 +75,10 @@ export async function readCalendars(
     .orderBy('b.position');
   if (versionId) query = query.where('v.id', '=', versionId);
   if (workload) {
-    query = query.where('c.scope_id', '=', workload.plantId).limit(10001);
-    query = workload.calendarIds.length
-      ? query.where(({ eb, or }) =>
-          or([eb('c.is_default', '=', true), eb('c.id', 'in', workload.calendarIds)]),
-        )
-      : query.where('c.is_default', '=', true);
+    query = query
+      .where('c.scope_id', '=', workload.plantId)
+      .where('c.id', 'in', workload.calendarIds)
+      .limit(10001);
   }
   if (machine) {
     query = query.where('c.scope_id', '=', machine.scope_id);
@@ -205,13 +203,17 @@ export async function workloadClock<DB>(transaction: Transaction<DB>, plantId: s
     .innerJoin('core.plant as p', 'p.id', 'c.scope_id')
     .where('c.scope_id', '=', plantId)
     .where('c.is_default', '=', true)
-    .select(['p.time_zone', 'p.production_day_start'])
+    .select(['c.id', 'p.time_zone', 'p.production_day_start'])
     .executeTakeFirst();
   if (!clock?.time_zone || !clock.production_day_start) return null;
-  return { timeZone: clock.time_zone, productionDayStart: clock.production_day_start.slice(0, 5) };
+  return {
+    defaultCalendarId: clock.id,
+    timeZone: clock.time_zone,
+    productionDayStart: clock.production_day_start.slice(0, 5),
+  };
 }
 
-/** Read the default and selected machine calendars in the caller's planning snapshot. */
+/** Only patterns used by selected machines count toward the workload limit. */
 export async function workloadCalendars<DB>(
   transaction: Transaction<DB>,
   plantId: string,
@@ -226,16 +228,22 @@ export async function workloadCalendars<DB>(
     .where('is_plannable', '=', true)
     .select(['id', 'code', 'calendar_id as calendarId']);
   if (ids) query = query.where('id', 'in', ids);
-  const machines = await query.limit(501).execute();
-  if (machines.length > 500) onLimit();
-  if (!machines.length) return { machines, calendars: [] };
-  const calendarIds = [...new Set(machines.flatMap((m) => (m.calendarId ? [m.calendarId] : [])))];
+  const rows = await query.limit(501).execute();
+  if (rows.length > 500) onLimit();
+  if (!rows.length) return { machines: [], calendars: [], clock: null };
+  const clock = await workloadClock(tx, plantId);
+  if (!clock) throw new BadRequestException('Confirm plant working hours.');
+  const machines = rows.map((row) => ({
+    ...row,
+    calendarId: row.calendarId ?? clock.defaultCalendarId,
+  }));
+  const calendarIds = [...new Set(machines.map((m) => m.calendarId))];
   const calendars = await readCalendars(tx, undefined, undefined, {
     plantId,
     calendarIds,
     onLimit,
   });
-  return { machines, calendars };
+  return { machines, calendars, clock };
 }
 
 /** ADR 0025 rule 8. The caller includes the parts of jobs outside the report. */

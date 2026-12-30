@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, HttpStatus } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import {
   availabilityOf,
   isoWeekBuckets,
@@ -35,11 +35,14 @@ export async function savedWorkload(
     equipmentIds?: string[] | null | undefined;
   },
 ) {
-  const { machines, calendars } = await workloadCalendars(tx, plant, input.equipmentIds, oversized);
-  if (!machines.length) return [];
-  const base = calendars.find((c) => c.isDefault);
-  if (!base) throw new BadRequestException('Confirm plant working hours.');
-  const { timeZone, productionDayStart } = base;
+  const { machines, calendars, clock } = await workloadCalendars(
+    tx,
+    plant,
+    input.equipmentIds,
+    oversized,
+  );
+  if (!clock) return [];
+  const { timeZone, productionDayStart } = clock;
   const fromMs = input.from.getTime();
   const toMs = input.to.getTime();
   const buckets =
@@ -119,7 +122,7 @@ export async function savedWorkload(
     end: resolveLocalDateTime(timeZone, d.endsLocal),
   }));
   for (const machine of byId.values()) {
-    const calendar = patterns.get(machine.calendarId ?? base.id);
+    const calendar = patterns.get(machine.calendarId);
     if (!calendar) throw new Error('Missing machine calendar.');
     const key = `${calendar.id}:${machine.fromMs}:${machine.toMs}`;
     const relevant = timed.flatMap(({ d, start, end }) =>
@@ -149,7 +152,7 @@ export async function savedWorkload(
   else {
     let pairs = 0;
     let count = 0;
-    for (const [id, group] of Map.groupBy(machines, (m) => m.calendarId ?? base.id)) {
+    for (const [id, group] of Map.groupBy(machines, (m) => m.calendarId)) {
       const calendar = patterns.get(id);
       if (!calendar) throw new Error('Missing machine calendar.');
       const windows = Object.fromEntries(group.map((m) => [m.code, availability[m.code] ?? []]));
