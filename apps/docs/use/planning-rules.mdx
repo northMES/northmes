@@ -69,7 +69,9 @@ After confirming plant working hours, open **Settings**, **Calendars**, **Plant 
 
 A machine can work overtime during a plant holiday. If two exceptions apply at the same scope, the closure takes priority.
 
-To correct an exception, first record its kind, times, reason and every machine listed under **Saved exceptions**. Removing the exception removes it for all those machines. The form adds one machine at a time. If several machines share the exception, add a corrected entry for each machine or use the API to submit the full list together. Check that every machine is covered before resuming scheduling. Choose **Whole plant** only for an exception that applies to the entire plant.
+To correct an exception, first record its kind, times, reason and every machine listed under **Saved exceptions**. If a machine appears only as an ID, check whether it was archived. Restore archived machines before replacing the exception. Neither the form nor the API can add an archived machine.
+
+The form adds one machine at a time. If several machines share the exception, add a corrected entry for each machine or use the API to submit the full list together. Verify the replacement covers every machine before you remove the original. Removing it affects all those machines. Choose **Whole plant** only for an exception that applies to the entire plant.
 
 ## Check why an order is late
 
