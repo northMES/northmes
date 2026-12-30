@@ -231,6 +231,7 @@ export function releasedJob(
     sendAheadQuantity: Number(operation.sendAheadQuantity),
     isLocked: operation.isLocked,
     version: operation.version,
+    assignmentsUnavailable: job.assignments === undefined,
     allowedEquipment: [...machineTimes.keys()],
   };
   const row = timelineRow(
@@ -607,7 +608,10 @@ export function plantTimeline(
           );
           for (const job of batch.data.planningGanttJobs) {
             const jobs = byOrder.get(job.productionOrderId) ?? [];
-            jobs.push({ ...job, assignments: assignments.get(job.sourceOperationId) ?? [] });
+            jobs.push({
+              ...job,
+              ...(rates && { assignments: assignments.get(job.sourceOperationId) ?? [] }),
+            });
             byOrder.set(job.productionOrderId, jobs);
           }
         } catch (error) {

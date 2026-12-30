@@ -52,7 +52,7 @@ import {
   openSectionsOf,
   otherHoverFields,
 } from './gantt-details.ts';
-import { moveRefusalOf, refusalMessage, stepMessage } from './gantt-move.ts';
+import { moveRefusalOf, noMachineReason, refusalMessage, stepMessage } from './gantt-move.ts';
 import {
   earlyText,
   type GanttRow,
@@ -550,13 +550,12 @@ function JobOrderDetails({
       ?.sendAheadQuantity ?? 0;
   const holding = analysis?.constraints.filter((line) => line.holds).length ?? 0;
   const live = useContext(PlantDraftContext);
+  const readOnly = 'Machine is read-only in Details.';
   const machineReason = !live
     ? phase1Reason
     : refused
       ? refusalMessage(jobOrder.displayNumber, refused)
-      : !operation.allowedEquipment.length
-        ? 'No allowed machine at this plant.'
-        : 'Machine is read-only in Details.';
+      : (noMachineReason(operation, readOnly) ?? readOnly);
   const [pending, setPending] = useState<{
     operationId: string;
     expectedVersion: number;

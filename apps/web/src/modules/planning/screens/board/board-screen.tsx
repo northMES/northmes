@@ -79,6 +79,7 @@ import { changesText, GanttDraftDrawer } from '../gantt/gantt-draft-drawer.tsx';
 import {
   movedMessage,
   moveRefusalOf,
+  noMachineReason,
   previewOf,
   refusalMessage,
   staysOverdue,
@@ -750,13 +751,12 @@ export function BoardScreen() {
       announce('This job is no longer in view. Reopen it from Job orders.');
       return;
     }
-    const reason = moveRefusalOf(snapshot, move);
-    if (reason || !row.operation.allowedEquipment.length) {
-      announce(
-        reason
-          ? refusalMessage(row.jobOrder.displayNumber, reason)
-          : 'No allowed machine at this plant.',
-      );
+    const refused = moveRefusalOf(snapshot, move);
+    const reason = refused
+      ? refusalMessage(row.jobOrder.displayNumber, refused)
+      : noMachineReason(row.operation);
+    if (reason) {
+      announce(reason);
       detailReturn.current = move;
       setDetailFor(move);
       return;
