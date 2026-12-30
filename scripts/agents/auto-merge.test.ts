@@ -47,13 +47,13 @@ describe('ADR0099 auto-merge under the main ruleset', () => {
       ),
     });
     for (const state of ['blocked', 'behind', 'unstable', 'unknown', 'dirty']) {
-        expect(mergeMutation(state, true, 'APPROVED')).toEqual({
-          mutation: 'enablePullRequestAutoMerge',
-          now: false,
-          query: expect.stringContaining(
-            'enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $sha })',
-          ),
-        });
+      expect(mergeMutation(state, true, 'APPROVED')).toEqual({
+        mutation: 'enablePullRequestAutoMerge',
+        now: false,
+        query: expect.stringContaining(
+          'enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $sha })',
+        ),
+      });
     }
   });
 });

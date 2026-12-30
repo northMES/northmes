@@ -19,8 +19,6 @@ export function assertEligible({ authorId, baseRef, fromFork }) {
 const mutations = {
   enqueuePullRequest:
     'mutation($id: ID!, $sha: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $sha }) { clientMutationId } }',
-  mergePullRequest:
-    'mutation($id: ID!, $sha: GitObjectID!) { mergePullRequest(input: { pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $sha }) { clientMutationId } }',
   enablePullRequestAutoMerge:
     'mutation($id: ID!, $sha: GitObjectID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $sha }) { clientMutationId } }',
 };
@@ -33,12 +31,9 @@ const mutations = {
  * @returns {{ mutation: keyof typeof mutations, query: string, now: boolean }}
  */
 export function mergeMutation(mergeableState, queueEnabled, reviewDecision) {
+  if (!queueEnabled) throw new Error('The required merge queue is disabled on main.');
   const now = mergeableState === 'clean' && reviewDecision === 'APPROVED';
-  const mutation = now
-    ? queueEnabled
-      ? 'enqueuePullRequest'
-      : 'mergePullRequest'
-    : 'enablePullRequestAutoMerge';
+  const mutation = now ? 'enqueuePullRequest' : 'enablePullRequestAutoMerge';
   return { mutation, query: mutations[mutation], now };
 }
 
@@ -102,7 +97,6 @@ if (import.meta.main) {
   // with "clean status"; the queue takes it.
   if (
     errors &&
-    queueEnabled &&
     reviewDecision === 'APPROVED' &&
     !now &&
     errors.some(({ message }) => /clean status/i.test(message))
@@ -117,9 +111,7 @@ if (import.meta.main) {
   }
   console.log(
     now
-      ? queueEnabled
-        ? `#${pullNumber} is in the merge queue. GitHub builds it on the latest main, checks it and squash-merges it. You are done.`
-        : `#${pullNumber} is squash-merged.`
-      : `Auto-merge is on for #${pullNumber}. It ${queueEnabled ? 'joins the merge queue' : 'squash-merges'} after GitHub confirms approval and all required checks pass.`,
+      ? `#${pullNumber} is in the merge queue. GitHub builds it on the latest main, checks it and squash-merges it.`
+      : `Auto-merge is on for #${pullNumber}. It joins the merge queue after GitHub confirms approval and all required checks pass.`,
   );
 }
