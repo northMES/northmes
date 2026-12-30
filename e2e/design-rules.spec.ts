@@ -224,6 +224,33 @@ test.describe('the design rules from computed style', () => {
     await expectTwoToneRing(checkbox);
   });
 
+  test('#728 #729 D1 WCAG 2.5.8 a read-only mark is a target at least 24 px wide and high, shows the two-tone ring on keyboard focus and draws its tone from the data attribute the unit tests read', async ({
+    page,
+    signIn,
+  }) => {
+    const bracket = coreLinks.routings.routing({ plant, articleNumber: '20-1001' }).href;
+    await signIn(`${bracket}?preview=g1`);
+    const main = page.getByRole('main');
+    const marks = main.getByRole('button', { name: 'From the ERP' });
+    await expect(marks.first()).toBeVisible();
+    await expectTargets(marks);
+
+    // Focus arrives by keyboard: back one stop, then forward onto the routing legend's lock.
+    const mark = marks.first();
+    await mark.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expectTwoToneRing(mark);
+
+    await expect(mark).toHaveAttribute('data-mark-tone', 'neutral');
+    await expect(mark).toHaveCSS('color', await paint(page, 'var(--muted-foreground)'));
+
+    const kept = main.getByRole('button', { name: 'Kept in NorthMES' });
+    await expectTargets(kept);
+    await expect(kept.first()).toHaveAttribute('data-mark-tone', 'warning');
+    await expect(kept.first()).toHaveCSS('color', await paint(page, 'var(--warning)'));
+  });
+
   test("ui-222 DE1 the sections of a record page stack 16 px apart, a section's first block sits 16 px under its heading row, and the footnote sits 16 px under the last section", async ({
     page,
     signIn,
