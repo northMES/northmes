@@ -16,6 +16,16 @@ type Tx = Transaction<PlanningDatabase>;
 async function seed(tx: Tx, plant: string, article: string, owner: string, orders: number) {
   const steps = 5000 / orders;
   const machine = randomUUID();
+  // Only one of the 5,000 assigned articles has orders. A scan per job must fail the read budget.
+  if (orders === 5000) {
+    await sql`with catalog as (
+      insert into core.article(scope_id, company_id, scope_span, edit_scope_id, all_plants, code, name)
+      select scope_id, company_id, scope_span, ${plant}, false, 'B'||n, 'Bracket'
+      from core.article cross join generate_series(1,4999) n where id=${article}
+      returning id, scope_id
+    ) insert into core.article_plant(article_id, plant_id, scope_id, edit_scope_id)
+      select id, ${plant}, scope_id, ${plant} from catalog`.execute(tx);
+  }
   await sql`update core.plant set time_zone='UTC',production_day_start='06:00' where id=${plant}`.execute(
     tx,
   );
@@ -64,7 +74,8 @@ async function seed(tx: Tx, plant: string, article: string, owner: string, order
 
 async function reads(tx: Tx) {
   const { rows } = await sql<{ n: string }>`select sum(seq_tup_read+idx_tup_fetch) as n
-    from pg_stat_xact_user_tables where schemaname='planning'`.execute(tx);
+    from pg_stat_xact_user_tables where schemaname='planning'
+      or (schemaname='core' and relname in ('article','article_plant'))`.execute(tx);
   return Number(rows[0]?.n);
 }
 
@@ -129,7 +140,7 @@ describe('saved delay after a bulk release', () => {
               const elapsed = Math.round(performance.now() - started);
               const visits = (await reads(tx)) - before;
               console.log(
-                `${orders} orders, article search, page, total and three facets: ${elapsed} ms, ${visits} planning row visits`,
+                `${orders} orders, article search, page, total and three facets: ${elapsed} ms, ${visits} planning and article row visits`,
               );
               expect(total).toBe(5000);
               expect(page.edges).toHaveLength(25);
