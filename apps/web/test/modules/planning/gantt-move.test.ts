@@ -90,7 +90,7 @@ function successorPlan(sendAheadQuantity: number) {
   };
 }
 
-it('Cascade from here reports when its calendar cannot reach the seventh piece', () => {
+it('E07-S03 Cascade from here reports when its calendar cannot reach the seventh piece', () => {
   const snapshot = successorPlan(7);
   const fromMs = Date.UTC(2027, 0, 1);
   const { draft } = moveInDraft(snapshot, emptyDraft, move(fromMs, 'jo-1003-20', 'MILL1'), {
@@ -104,7 +104,7 @@ it('Cascade from here reports when its calendar cannot reach the seventh piece',
   expect(result.draft).toBe(draft);
 });
 
-it('counts two working days from the predecessor in 2026 before the long shutdown', () => {
+it('E07-S03 counts two working days from the predecessor in 2026 before the long shutdown', () => {
   const snapshot = successorPlan(0);
   const request = move(Date.UTC(2029, 0, 2, 0, 1), 'jo-1003-20', 'MILL1');
   const preview = previewOf(snapshot, request, true);
@@ -114,7 +114,7 @@ it('counts two working days from the predecessor in 2026 before the long shutdow
 });
 
 it.each([true, false])(
-  'refuses a move when piece seven falls beyond coverage (cascade %s)',
+  'E07-S03 refuses a move when piece seven falls beyond coverage (cascade %s)',
   (cascade) => {
     const snapshot = successorPlan(7);
     const request = move(Date.UTC(2026, 0, 1, 0, 30), 'jo-1003-20', 'MILL1');
@@ -127,7 +127,7 @@ it.each([true, false])(
 );
 
 it.each([true, false])(
-  'refuses a move after piece six when the last piece is beyond coverage (cascade %s)',
+  'E07-S03 refuses a move after piece six when the last piece is beyond coverage (cascade %s)',
   (cascade) => {
     const snapshot = successorPlan(6);
     const request = move(Date.UTC(2026, 0, 1, 1, 1), 'jo-1003-20', 'MILL1');
@@ -140,7 +140,7 @@ it.each([true, false])(
 );
 
 it.each([7, 6])(
-  'leaves the draft intact when a split sibling needs shifts beyond coverage (send-ahead %s)',
+  'E07-S03 leaves the draft intact when a split sibling needs shifts beyond coverage (send-ahead %s)',
   (pieces) => {
     const base = successorPlan(pieces);
     const productionOrders = base.productionOrders.map((order) => {
@@ -177,7 +177,7 @@ it.each([7, 6])(
 );
 
 it.each([true, false])(
-  'blocks an edit when the historical lead cannot be established (cascade %s)',
+  'E07-S03 blocks an edit when the historical lead cannot be established (cascade %s)',
   (cascade) => {
     const base = successorPlan(0);
     const snapshot = {
