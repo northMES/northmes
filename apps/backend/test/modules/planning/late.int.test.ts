@@ -203,6 +203,71 @@ describe('E07-S09 committed order facts', () => {
     );
   });
 
+  it('ADR0091 searches active assigned articles only with article read access', async () => {
+    const { client, context, plant, slug, article, order } = await fixture();
+    const part = await givenArticle(db.ownerUrl, {
+      plants: [plant],
+      code: 'AX-78',
+      name: 'Bracket',
+    });
+    await db.command(context, (tx) =>
+      tx.query('update planning.production_order set article_id=$1 where id=$2', [part, order]),
+    );
+    const { authorization } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read'] },
+    ]);
+    const reader = gqlClient(await app.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': String(slug) },
+    });
+    const query = `query($q:String!){
+      jobs:planningJobOrders(first:1,search:$q){totalCount edges{node{displayNumber}}}
+      status:planningJobOrderFacets(field:"status",search:$q){value count}
+    }`;
+    const none = { data: { jobs: { totalCount: 0, edges: [] }, status: [] } };
+    for (const q of ['x-7', 'AcKe']) {
+      expect(await reader.send(query, { q })).toMatchObject(none);
+    }
+    expect(await reader.send(query, { q: 'saW' })).toMatchObject({
+      data: { jobs: { totalCount: 3 }, status: [{ value: 'planned', count: 3 }] },
+    });
+    for (const q of ['x-7', 'AcKe']) {
+      expect(await client.send(query, { q })).toMatchObject({
+        data: {
+          jobs: { totalCount: 1, edges: [{ node: { displayNumber: 'A' } }] },
+          status: [{ value: 'planned', count: 1 }],
+        },
+      });
+    }
+    expect(await client.send(query, { q: 'LatE' })).toMatchObject({
+      data: {
+        jobs: { totalCount: 2, edges: [{ node: { displayNumber: 'B' } }] },
+        status: [{ value: 'planned', count: 2 }],
+      },
+    });
+    expect(
+      await client.send(`{
+      jobs:planningJobOrders(search:"ack",late:true,orderBy:[{field:DELAY}]){totalCount}
+      counts:planningJobOrderFacets(field:"article",search:"ack",late:true){value count}
+      filtered:planningJobOrders(search:"ack",articleIds:["${article}"]){totalCount}
+    }`),
+    ).toMatchObject({
+      data: {
+        jobs: { totalCount: 1 },
+        counts: [{ value: part, count: 1 }],
+        filtered: { totalCount: 0 },
+      },
+    });
+    await db.command(context, async (tx) => {
+      await tx.query('update core.article set archived_at=now() where id=$1', [part]);
+      await tx.query('delete from core.article_plant where article_id=$1', [article]);
+    });
+    expect(await client.send(query, { q: 'ack' })).toMatchObject(none);
+    expect(await client.send(query, { q: 'plate' })).toMatchObject(none);
+    expect(await client.send(query, { q: 'Saw' })).toMatchObject({
+      data: { jobs: { totalCount: 3 } },
+    });
+  });
+
   it('#86 pages open jobs at this plant by start, with unplaced jobs last in both directions', async () => {
     const { client, context, plant, slug, article, machine, order } = await fixture();
     const other = await fixture();
