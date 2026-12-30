@@ -170,6 +170,37 @@ describe('E06-S13 presentation settings', () => {
     });
   });
 
+  it('preserves newer format fields on edit without exposing them as settings', async () => {
+    const { company, plants: [plant], slugs: [slug] } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    const manager = await at(plant, slug);
+    const context = {
+      principal: { type: 'system' as const, id: 'fixture' },
+      scopes: [plant, company],
+      reason: 'Format compatibility',
+    };
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into core.settings_change(scope_id,module_id,version,actor_id,reason,overrides)
+         values ($1,'core.presentation',1,$2,'Newer version','{"futureField":"wide"}')`,
+        [plant, manager.userId],
+      ),
+    );
+    expect((await manager.save({ hourCycle: 'h12' }, 1)).data).toMatchObject({
+      coreSavePresentationSettings: {
+        plantVersion: 2,
+        rules: [{ key: 'dateFormat' }, { key: 'hourCycle', value: 'h12' }, { key: 'numberFormat' }],
+      },
+    });
+    const { rows } = await db.command(context, (tx) =>
+      tx.query(
+        `select overrides from core.settings_change where scope_id=$1 and module_id='core.presentation' and version=2`,
+        [plant],
+      ),
+    );
+    expect(rows).toEqual([{ overrides: { futureField: 'wide', hourCycle: 'h12' } }]);
+  });
+
   it('records one revision per change and none for stale or unchanged edits', async () => {
     const {
       company,
