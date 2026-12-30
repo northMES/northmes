@@ -104,7 +104,9 @@ function costOf(
     if (type?.name === 'AvailabilityWindow') {
       // Unaliased client metadata merges into one response key, even across fragments.
       if (name === '__typename' && !selection.alias) continue;
-      cost += 15;
+      // The response repeats each key for every window. The base cost covers
+      // 16 characters, then the machines multiplier charges for each extra byte.
+      cost += 15 + Math.max(0, (selection.alias?.value.length ?? 0) - 16);
       continue;
     }
     const field = fieldsOf(type)[name];

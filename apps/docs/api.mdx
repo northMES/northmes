@@ -309,7 +309,7 @@ query {
 
 Supply 1 to 100 distinct ids of active machines that the board shows (`isPlannable` or `isOee`). A missing or inaccessible machine fails the whole request with `NOT_FOUND`. Both instants need an offset or `Z`, with at most millisecond precision. Request at most 93 elapsed days and 50,000 windows. Split larger requests by machine or time.
 
-Select `coreAvailability` and `windows` once per operation. Even a revision-only query expands the calendars. The query accepts up to 10,000 pattern rows across the selected calendar versions, including the version in force on the preceding day. Each shift counts once per break, or once if it has no breaks.
+Select `coreAvailability` and `windows` once per operation. Even a revision-only query expands the calendars. Window field aliases longer than 16 characters cost 100 extra units per additional character. The query accepts up to 10,000 pattern rows across the selected calendar versions, including the version in force on the preceding day. Each shift counts once per break, or once if it has no breaks.
 
 The answer keeps the machine order. Each window includes `from` and excludes `to`. Windows cover only the requested range, including any part of an earlier shift that continues into it. A machine with no working time returns `windows: []`. The revision covers the plant calendar, machine assignments and deviations. If it differs between chunks, reload the older chunks.
 
