@@ -20,6 +20,7 @@ if (false) {
         edges { node {
           id displayNumber name sequence status quantity equipmentId setupStartAt endAt productionOrderId
           softLock { mine expiresAt }
+          operation { isLocked }
           productionOrder {
             number stockUnit deadlineDate deadlineTime
             article @include(if:$article) { id code name }

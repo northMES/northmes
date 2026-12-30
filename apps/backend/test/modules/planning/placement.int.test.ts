@@ -98,6 +98,22 @@ describe('E07-S05 placement', () => {
     });
   });
 
+  it('#1158 refuses both a preview and a previously prepared placement after a hard lock', async () => {
+    const { run, plant, move } = await fixture();
+    const prepared = await run((tx) => preparePlacement(tx, plant, move));
+    await run((tx) =>
+      sql`update planning.production_order_operation set is_locked=true where scope_id=${plant}`.execute(
+        tx,
+      ),
+    );
+    await expect(run((tx) => persistPlacement(tx, plant, prepared))).rejects.toMatchObject({
+      code: 'planning.job_order.pinned',
+    });
+    await expect(run((tx) => preparePlacement(tx, plant, move))).rejects.toMatchObject({
+      code: 'planning.job_order.pinned',
+    });
+  });
+
   it('refuses a started job even at its current version', async () => {
     const { run, plant, move } = await fixture('active');
     await expect(run((tx) => preparePlacement(tx, plant, move))).rejects.toMatchObject({
