@@ -4,7 +4,7 @@
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "check": "node scripts/check-node.mjs && turbo run lint typecheck && pnpm gen --check && vitest run --project unit --project integration --project web --project types",
     "check:full": "pnpm check && pnpm test:tz && pnpm e2e",
