@@ -25,7 +25,7 @@ type WorkloadJob = Pick<
   PlanJobOrder,
   'id' | 'displayNumber' | 'equipment' | 'placement' | 'plannedSetupS' | 'plannedRunS'
 >;
-type WorkloadPlan = Pick<PlanContext, 'availability'> & {
+type WorkloadPlan = Pick<PlanContext, 'availability' | 'coverageFromMs' | 'coverageToMs'> & {
   readonly orders: readonly { readonly jobOrders: readonly WorkloadJob[] }[];
 };
 
@@ -308,7 +308,7 @@ export function shiftWorkload(
   for (const [shifts, machines] of groups) {
     const availability = Object.fromEntries(machines);
     const jobOrders = machines.flatMap(([code]) => jobs.get(code) ?? []);
-    const group = { availability, orders: [{ jobOrders }] };
+    const group = { ...context, availability, orders: [{ jobOrders }] };
     const gaps = closedGaps(group, shifts, timeZone, productionDayStart, fromMs, toMs);
     const buckets = [...shifts, ...gaps]
       .filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs)
@@ -364,10 +364,13 @@ function closedGaps(
 function partsOf(
   row: WorkloadJob,
   windows: Windows,
+  { coverageFromMs = -Infinity, coverageToMs = Infinity }: WorkloadPlan,
 ): { setup: Windows; run: Windows; closedS: number; anchorMs: number; laid: boolean } | undefined {
   const span = row.placement;
   if (span === undefined) return undefined;
   const planned = row.plannedSetupS + row.plannedRunS;
+  // Only a complete calendar can establish a shortfall against the full planned duration.
+  const covered = span.setupStartMs >= coverageFromMs && span.endMs <= coverageToMs;
   const laidWorkingS = workBetween(windows, span.setupStartMs, span.endMs);
   const setup = addWork(windows, span.setupStartMs, Math.min(row.plannedSetupS, laidWorkingS));
   const run = addWork(
@@ -380,7 +383,7 @@ function partsOf(
   return {
     setup: setup?.segments ?? [],
     run: run?.segments ?? [],
-    closedS: Math.max(0, planned - laidWorkingS),
+    closedS: covered ? Math.max(0, planned - laidWorkingS) : 0,
     anchorMs: last?.toMs ?? span.setupStartMs,
     laid: last !== undefined,
   };
@@ -432,7 +435,7 @@ export function workload(
       let closedS = 0;
       const items: WorkloadItem[] = [];
       for (const row of rowsOn.get(equipment) ?? []) {
-        const parts = partsByJob.get(row) ?? partsOf(row, windows);
+        const parts = partsByJob.get(row) ?? partsOf(row, windows, context);
         if (parts === undefined) continue;
         partsByJob.set(row, parts);
         const rowSetup = workBetween(parts.setup, bucket.fromMs, bucket.toMs);
