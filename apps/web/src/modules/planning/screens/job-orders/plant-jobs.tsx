@@ -12,11 +12,13 @@ import { DataTable, type DataTableColumn } from '../../../../ui/components/data-
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { frameRefresh } from '../../board-refresh.ts';
 import { OrderListToolbar } from '../../components/order-list-toolbar/index.ts';
 import { plantJobsSearch } from '../../job-orders-search.ts';
+import { sortOf } from '../../order-list-search.ts';
 import { machinesAt } from '../../plant-timeline.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
 import { plantDateOf } from '../../timeline/time-scale.ts';
@@ -28,6 +30,15 @@ import { PlantJobPage, type PlantJobPageQuery } from './plant-jobs.graphql.ts';
 type Job = PlantJobPageQuery['planningJobOrders']['edges'][number]['node'];
 type Machines = Awaited<ReturnType<typeof machinesAt>>;
 const statuses = ['planned', 'active', 'paused', 'finished', 'cancelled'];
+const sortFields = {
+  start: 'START',
+  job: 'NUMBER',
+  sequence: 'SEQUENCE',
+  name: 'NAME',
+  deadline: 'DEADLINE',
+  plannedEnd: 'PLANNED_END',
+  lateBy: 'DELAY',
+} as const;
 const label = (status: string) => status.charAt(0).toUpperCase() + status.slice(1);
 
 /** Capture the event cursor before reading a page, including jobs outside the board's dates. */
@@ -86,8 +97,7 @@ export function PlantJobs() {
       active = false;
     };
   }, [canReadMachines, client, reloadMachines]);
-  const desc = view.sort?.startsWith('-') ?? false;
-  const id = view.sort?.replace(/^-/, '') ?? 'start';
+  const { id, desc } = sortOf<keyof typeof sortFields>(view, 'start');
   const { data, previousData, error, refetch, loading } = useQuery(PlantJobPage, {
     skip: cursor === undefined,
     fetchPolicy: 'no-cache',
@@ -105,14 +115,7 @@ export function PlantJobs() {
       draft,
       sort: [
         {
-          field:
-            id === 'name'
-              ? 'NAME'
-              : id === 'sequence'
-                ? 'SEQUENCE'
-                : id === 'job'
-                  ? 'NUMBER'
-                  : 'START',
+          field: sortFields[id],
           direction: desc ? 'DESC' : 'ASC',
         },
       ],
@@ -228,6 +231,7 @@ export function PlantJobs() {
       {
         id: 'deadline',
         header: 'Deadline',
+        sortable: true,
         cell: ({ productionOrder: order }) =>
           order?.lateFacts?.deadlineAt
             ? at(order.lateFacts.deadlineAt)
@@ -238,11 +242,13 @@ export function PlantJobs() {
       {
         id: 'plannedEnd',
         header: 'Order end',
+        sortable: true,
         cell: (job) => at(job.productionOrder?.lateFacts?.plannedEndAt),
       },
       {
-        id: 'late',
+        id: 'lateBy',
         header: 'Saved plan',
+        sortable: true,
         cell: (job) => {
           const delay = job.productionOrder?.lateFacts?.delayS;
           const text = savedPlanLabel(delay);
@@ -346,6 +352,20 @@ export function PlantJobs() {
       title: 'Could not load job orders',
       error: access.error,
       onRetry: () => access.refetch(),
+    };
+  else if (hasErrorCode(error, 'planning.job_order_limit'))
+    state = {
+      status: 'error',
+      title: 'Too many orders to compare',
+      description:
+        'Narrow the search to 5,000 production orders or fewer, add a filter or reset the job list.',
+      error,
+      onRetry: () => refetch(),
+      action: (
+        <Button variant="link" onClick={reset}>
+          Reset job list
+        </Button>
+      ),
     };
   else if (error)
     state = {

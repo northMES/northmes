@@ -150,6 +150,7 @@ export interface DraftHistory {
  */
 export function usePlanningDraft(
   plan?: GanttSnapshot,
+  ready = true,
 ): readonly [GanttDraft, (draft: GanttDraft) => void, DraftHistory] {
   const [local] = useState(createDraftStore);
   const live = useContext(PlantDraftContext);
@@ -168,10 +169,11 @@ export function usePlanningDraft(
   );
   const phase = session?.get().phase ?? 'ready';
   const canEdit =
-    !live ||
-    (live.connected &&
-      !!session &&
-      (phase === 'ready' || phase === 'writing' || phase === 'refused'));
+    ready &&
+    (!live ||
+      (live.connected &&
+        !!session &&
+        (phase === 'ready' || phase === 'writing' || phase === 'refused')));
   const setDraft = useCallback(
     (next: GanttDraft) => {
       if (!canEdit) return;
@@ -202,6 +204,7 @@ export function usePlanningDraft(
           ...(plan && { timeZone: plan.plant.timeZone }),
           phase,
           error: session?.get().error,
+          // The drawer explains missing permission separately from a pending refresh.
           canSave: !!session && live.canSave,
           save: async (reason?: string) => {
             if (!canEdit || !live.canSave || !session || !(await session.save(reason)))

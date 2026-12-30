@@ -14,10 +14,16 @@ export type JobOrderOrderBy = {
 
 /** The fields the JobOrder list sorts by. */
 export type JobOrderSortField =
+  /** Sorts by deadline. */
+  | 'DEADLINE'
+  /** Sorts by delay. */
+  | 'DELAY'
   /** Sorts by name. */
   | 'NAME'
   /** Sorts by number. */
   | 'NUMBER'
+  /** Sorts by plannedEnd. */
+  | 'PLANNED_END'
   /** Sorts by sequence. */
   | 'SEQUENCE'
   /** Sorts by start. */

@@ -35,6 +35,37 @@ function webOperations(): { file: string; source: string }[] {
 const largestPages: Record<string, unknown> = new Proxy({}, { get: () => 100 });
 
 describe('the web operations under the request limits (B4)', () => {
+  it('#1116 budgets a full board, scrolling and a reconnect in one minute', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const documents = webOperations();
+    function charge(name: string, variables: Record<string, unknown>) {
+      const request = documents.find(({ file }) =>
+        file.endsWith(`/${name === 'board-changes' ? name : `timeline-${name}`}.graphql.ts`),
+      );
+      if (!request) throw new Error(`Missing timeline ${name}`);
+      return (
+        graphqlLimits.operationBaseCost +
+        operationCost(schema, parse(request.source), {
+          variables,
+          defaultListSize: graphqlLimits.defaultListSize,
+        })
+      );
+    }
+    const batch = (first: number) =>
+      charge('rows', { first, showArticle: true }) +
+      charge('jobs', { jobLimit: first * 4, assignmentLimit: first * 12, showAssignments: true });
+    const open =
+      50 * charge('unplaced', { first: 100 }) +
+      12 * batch(100) +
+      batch(50) +
+      charge('frame', {}) +
+      charge('machines', {});
+    // Five opening chunks twice and four additional chunks while scrolling.
+    const retry = charge('jobs', { jobLimit: 500, assignmentLimit: 1500, showAssignments: true });
+    expect(
+      2 * open + 14 * charge('chunk', { jobLimit: 250 }) + 60 * charge('board-changes', {}) + retry,
+    ).toBeLessThan(graphqlLimits.rateBudget);
+  });
   it('keeps dense job and assignment retries within the operation limit', async () => {
     const schema = buildSchema(await schemaSdl());
     const requests = webOperations().filter(({ file }) =>
