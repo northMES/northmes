@@ -270,12 +270,18 @@ export function moveInDraft(
   if (result.moves.some((m) => applied.pendingSplits?.has(m.jobOrderId)))
     return { draft, result: { moves: [], conflicts: [], order, refused: 'SPLIT_PENDING' } };
   if (result.refused !== undefined || result.moves.length === 0) return { draft, result };
-  const tools = new Map(selected.jobOrders.map((row) => [row.id, row.toolId]));
-  const moves = result.moves.map((placed) => {
+  return {
+    draft: withMoves(draft, () => order.id, movesWithTools(selected, result.moves)),
+    result,
+  };
+}
+
+function movesWithTools(order: GanttOrder, moves: readonly PlacedMove[]) {
+  const tools = new Map(order.jobOrders.map((row) => [row.id, row.toolId]));
+  return moves.map((placed) => {
     const toolId = tools.get(placed.jobOrderId);
     return toolId === undefined ? placed : { ...placed, toolId };
   });
-  return { draft: withMoves(draft, () => order.id, moves), result };
 }
 
 /** The display numbers of a conflict line, as its text names the rows. */
@@ -439,7 +445,7 @@ export function cascadeFromHere(
   });
   if (moved.some((m) => applied.pendingSplits?.has(m.jobOrderId)))
     return { draft, refused: 'SPLIT_PENDING' };
-  return { draft: withMoves(draft, () => order.id, moved) };
+  return { draft: withMoves(draft, () => order.id, movesWithTools(order, moved)) };
 }
 
 /**
