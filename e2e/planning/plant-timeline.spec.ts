@@ -146,12 +146,20 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
       .getByRole('gridcell', { name: `LIVE-42.10 ${code}` });
     const committed = other.locator(`[data-machine="${machine}"] [data-job-order="LIVE-42.10"]`);
     await expect(waiting).toBeVisible();
+    await expect(waiting).toHaveAccessibleName(/Dev admin since .+ \d{2}:\d{2}/);
     await expect(committed).toHaveCount(0);
     await checkObserver(
       other,
       testInfo,
       'Another planner sees the unplaced job during a private move',
     );
+    await waiting.press('Enter');
+    await expect(other.getByRole('dialog')).toHaveCSS('opacity', '1');
+    await expect(other.getByRole('region', { name: 'At a glance' })).toContainText(
+      /Dev admin since .+ \d{2}:\d{2}/,
+    );
+    await checkObserver(other, testInfo, 'Private reservation in job details');
+    await other.keyboard.press('Escape');
     await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
     await open.click();
     const commit = page.waitForResponse(
@@ -192,6 +200,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     await checkA11y('Server-confirmed placement times');
     await expect(scheduled).toBeVisible();
     await expect(committed).toBeVisible({ timeout: 10000 });
+    await expect(committed).not.toHaveAccessibleName(/Dev admin since/);
     await expect(waiting).toHaveCount(0);
     await checkObserver(
       other,
@@ -416,24 +425,30 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await checkA11y('Plant board fields restored to company lists');
   await page.goto(planningLinks.gantt({ plant }, { source: 'plant' }).href);
   await filter.fill('LIVE-42');
+  const heldBy = /Alex Lund since .+ \d{2}:\d{2}/;
+  await expect(page.getByRole('gridcell', { name: /Order LIVE-42,/ })).toHaveAccessibleName(heldBy);
   await page.getByRole('button', { name: 'Actions for order LIVE-42' }).click();
   await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
   const transfer = page.getByRole('dialog', { name: 'Break soft lock on LIVE-42' });
+  await expect(transfer).toContainText(heldBy);
+  await checkA11y('Gantt confirmation identifies the reservation holder');
   await transfer.getByLabel('Reason').fill('Do not transfer yet');
   await transfer.getByRole('button', { name: 'Cancel' }).click();
   await expect(transfer).toBeHidden();
   await page.goto(board);
+  await expect(scheduled).toHaveAccessibleName(heldBy);
   await expect(scheduled.locator('[id$="-article"] + span')).toContainText(code);
   await scheduled.focus();
   const heldCard = page.getByRole('tooltip');
   await expect(heldCard.getByText('Soft lock', { exact: true })).toBeVisible();
-  await expect(heldCard).toContainText(devUsers.planner.id);
+  await expect(heldCard).toContainText(heldBy);
   await expect(heldCard).toHaveCSS('opacity', '1');
   await checkA11y('Board hover card with the reservation holder');
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menuitem', { name: 'Move' })).toBeDisabled();
   await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
   const confirm = transfer.getByRole('button', { name: 'Transfer reservation' });
+  await expect(transfer).toContainText(heldBy);
   await expect(confirm).toBeDisabled();
   await expect(transfer).toHaveCSS('opacity', '1');
   await checkA11y('Transfer an order reservation');
@@ -493,5 +508,6 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await checkA11y('Original planner retains the private move after transfer');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
+  await expect(page.getByRole('tooltip')).toContainText(/Dev admin since .+ \d{2}:\d{2}/);
   await checkA11y('Held job details after reservation transfer');
 });

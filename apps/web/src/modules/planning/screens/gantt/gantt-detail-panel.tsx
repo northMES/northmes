@@ -38,6 +38,7 @@ import { type MaterialShortage, roundQuantity } from '../../material-projection.
 import { phase1Reason, planReason } from '../../mock-reasons.ts';
 import { useMoveOf } from '../../move-store.ts';
 import { PlantDraftContext } from '../../planning-draft.tsx';
+import { reservationText } from '../../reservation-text.ts';
 import { amountText, quantityWithUnit, signedQuantity, whenText } from '../../stock-facts.ts';
 import { durationsOf, releaseText } from './gantt-block-states.ts';
 import type { ChainView } from './gantt-chain.ts';
@@ -642,6 +643,9 @@ function JobOrderDetails({
       )}
       <section aria-label="At a glance">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
+          {jobOrder.takenAt && (
+            <Field label="Soft lock">{reservationText(jobOrder, timeZone)}</Field>
+          )}
           <dt className="text-muted-foreground">
             <label htmlFor="gantt-detail-machine">Machine</label>
           </dt>
@@ -836,6 +840,7 @@ function OrderDetails({
 }) {
   const { snapshot, timeZone, machineName, runActions } = useGanttView();
   const { order, analysis } = row;
+  const reserved = order.jobOrders.find((job) => job.takenAt);
   const span = rowSpan(row);
   const shown = chain !== undefined && chain.order.id === order.id;
   const combine = runActions?.canCombine(order.id);
@@ -878,6 +883,7 @@ function OrderDetails({
         menu={<ActionsMenu name={`Actions for order ${order.number}`} actions={actions} />}
       />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
+        {reserved && <Field label="Soft lock">{reservationText(reserved, timeZone)}</Field>}
         <Field label="Deadline">
           {order.deadlineMs === undefined
             ? order.deadlineDate
