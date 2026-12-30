@@ -131,7 +131,7 @@ describe('the web operations under the request limits (B4)', () => {
       jobs(500, 2000) +
       jobs(500, 5000) +
       [345, 220, 160, 130, 115, 105, 100, 100, 105, 110, 125, 155, 220, 345].reduce(
-        (sum, size) => sum + jobs(size, 5000),
+        (sum, size) => sum + jobs(size, size === 100 ? 5000 : size * 5),
         0,
       ) +
       charge('jobs', {

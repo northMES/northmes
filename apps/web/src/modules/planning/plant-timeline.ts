@@ -544,8 +544,14 @@ export function plantTimeline(
             ? assignmentsPerOrder * ids.length + spare * 3
             : bound * 3;
         const assignmentLimit = showAssignments ? Math.min(bound * 3, estimate) : 1;
-        const toolLimit =
-          split || mode === 'tools' ? maxTools : Math.min(maxTools, initial * toolBound);
+        // While isolating an oversized order, reserve five choices per job.
+        // Only a single remaining order needs the full limit before giving up.
+        const dividingTools = mode === 'tools' && ids.length > 1;
+        const toolLimit = dividingTools
+          ? bound * 5
+          : split || mode === 'tools'
+            ? maxTools
+            : Math.min(maxTools, initial * toolBound);
         try {
           // The largest job and assignment selections exceed the cost limit together.
           let overrides: readonly Assignment[] | undefined;
@@ -648,6 +654,7 @@ export function plantTimeline(
           }
           if (
             !split &&
+            !dividingTools &&
             showTools &&
             toolLimit < maxTools &&
             (field === undefined || field === 'planningGanttTools')
@@ -668,7 +675,7 @@ export function plantTimeline(
           const middle = Math.ceil(ids.length / 2);
           const next =
             showTools &&
-            toolLimit === maxTools &&
+            (dividingTools || toolLimit === maxTools) &&
             (field === 'planningGanttTools' || (!split && field === undefined))
               ? 'tools'
               : 'split';
