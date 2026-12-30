@@ -1904,8 +1904,14 @@ input GanttRowOrderBy {
 
 """The fields the GanttRow list sorts by."""
 enum GanttRowSortField {
+  """Sorts by deadline."""
+  DEADLINE
+
   """Sorts by number."""
   NUMBER
+
+  """Sorts by priority."""
+  PRIORITY
 }
 
 """The span of the placed jobs for one production order."""
@@ -2828,6 +2834,11 @@ input PlanningCreateProductionOrderInput {
   """Plant order number. Omit for a number based on the order ID."""
   number: String
 
+  """
+  Priority from 1 to 9999. For equal deadlines, lower numbers come first and unassigned orders come last.
+  """
+  priority: Int
+
   """Positive quantity in stock units, as decimal text."""
   quantity: String!
 }
@@ -2979,6 +2990,9 @@ type ProductionOrder {
 
   """The order number."""
   number: String!
+
+  """For equal deadlines, lower numbers come first and null comes last."""
+  priority: Int
 
   """
   The quantity to make in the article's unit, as decimal text with six decimals.
