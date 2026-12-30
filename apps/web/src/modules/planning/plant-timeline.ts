@@ -57,7 +57,7 @@ function versionsOf(calendar: Calendar): CalendarVersion[] {
   });
 }
 
-export async function machinesAt(client: ApolloClient) {
+export async function machinesAt(client: ApolloClient, groups = true) {
   const machines = new Map<string, Machine>();
   const seen = new Set<string>();
   let after: string | undefined;
@@ -65,7 +65,7 @@ export async function machinesAt(client: ApolloClient) {
     const { data } = await client.query({
       query: TimelineMachines,
       context: { queryDeduplication: false },
-      variables: { after },
+      variables: { after, groups },
       fetchPolicy: 'no-cache',
     });
     if (!data) throw new Error('Missing machines.');

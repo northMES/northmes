@@ -99,7 +99,12 @@ describe('saved delay after a bulk release', () => {
         code: 'A',
         name: 'Plate',
       });
-      const permissions = ['planning.productionOrder:read', 'planning.jobOrder:lock'];
+      const permissions = [
+        'planning.productionOrder:read',
+        'planning.jobOrder:lock',
+        'core.article:read',
+        'core.equipment:read',
+      ];
       const scopes = new Map([
         [company, { id: company, parentId: null, permissions: [] }],
         [plant, { id: plant, parentId: company, permissions }],
@@ -111,6 +116,20 @@ describe('saved delay after a bulk release', () => {
             // Keep the bulk insert and page in one transaction so autoanalyze cannot mask a bad plan.
             await seed(tx, plant, article, userId, orders);
             const service = new JobOrderService({ transaction: (fn) => fn(tx) });
+            const start = performance.now();
+            const initial = await reads(tx);
+            const counts = await service.facets(
+              ['equipment', 'article', 'status'].map((field) => ({
+                field,
+                filter: { withMyDraft: true, late: true },
+              })),
+            );
+            expect(counts).toMatchObject([[{ count: 5000 }], [{ count: 5000 }], [{ count: 5000 }]]);
+            const visitsForMenus = (await reads(tx)) - initial;
+            console.log(
+              `${orders} orders, three late facets, 100 draft moves: ${Math.round(performance.now() - start)} ms, ${visitsForMenus} row visits`,
+            );
+            expect(visitsForMenus).toBeLessThan(250_000);
             const steps = 5000 / orders;
             for (const withMyDraft of [true, false]) {
               const before = await reads(tx);

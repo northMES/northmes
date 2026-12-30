@@ -104,6 +104,7 @@ describe('schemaSdl', () => {
       'planningGanttJobs',
       'planningGanttRows',
       'planningGanttTools',
+      'planningJobOrderFacets',
       'planningJobOrders',
       'planningMyDraft',
       'planningOrderLateDetails',

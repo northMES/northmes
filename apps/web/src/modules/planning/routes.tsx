@@ -40,7 +40,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
     ),
   });
   const tableSearch = (raw: Record<string, unknown>) =>
-    raw.source === 'plant' ? plantJobsSearch(raw) : urlSearchOf(jobOrdersSearch(raw));
+    urlSearchOf(raw.source === 'plant' ? plantJobsSearch(raw) : jobOrdersSearch(raw));
   const boardRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.board).path,
