@@ -3,7 +3,7 @@
 import { changeOrderMaterial } from '@northmes/planning-contracts';
 import { defineCommand } from '@northmes/sdk/commands';
 import { changeOrderMaterialHandler } from '../../../core/commands/change-order-material.handler.ts';
-import { MaterialRevision } from '../types/order-material.type.ts';
+import { MaterialRevision } from '../types/material-revision.type.ts';
 
 export const ChangeOrderMaterial = defineCommand(changeOrderMaterial, {
   returns: () => MaterialRevision,

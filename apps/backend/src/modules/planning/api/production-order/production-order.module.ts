@@ -3,6 +3,7 @@
 import { Module } from '@nestjs/common';
 import { ArticleServiceModule } from '../../../core/public-api.ts';
 import { ProductionOrderServiceModule } from '../../core/production-order-service.module.ts';
+import { MaterialLinesResolver } from './fields/operation-materials.field.resolver.ts';
 import { OrderLateFactsFieldResolver } from './fields/order-late-facts.field.resolver.ts';
 import { ProductionOrderFieldResolver } from './fields/production-order.field.resolver.ts';
 import { ChangeOrderMaterial } from './mutations/change-order-material.mutation.ts';
@@ -13,10 +14,7 @@ import { SetProductionOrderDeadline } from './mutations/set-production-order-dea
 import { operationMaterialsList, orderMaterialList } from './queries/operation-materials.list.ts';
 import { orderLinkList } from './queries/order-link.list.ts';
 import { productionOrderList } from './queries/production-order.list.ts';
-import {
-  MaterialLinesResolver,
-  ProductionOrderQueryResolver,
-} from './queries/production-order.query.resolver.ts';
+import { ProductionOrderQueryResolver } from './queries/production-order.query.resolver.ts';
 
 /**
  * planning's GraphQL surface for ProductionOrder: its query, its article field, which reads core's
