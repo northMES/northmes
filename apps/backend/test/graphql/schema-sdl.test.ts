@@ -145,6 +145,7 @@ describe('schemaSdl', () => {
       'planningBreakSoftLock',
       'planningCommitScheduleChanges',
       'planningCreateProductionOrder',
+      'planningLinkChildProductionOrder',
       'planningReleaseProductionOrder',
       'planningReplaceDraft',
       'planningSaveSettings',

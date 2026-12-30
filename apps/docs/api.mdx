@@ -26,6 +26,8 @@ On **Release orders**, select **Edit** beside a deadline. Use the plant's local 
 
 Use `planningSetProductionOrderDeadline` with `id`, `expectedVersion` and `deadlineDate` to replace a deadline. It requires `planning.productionOrder:update` at the order's plant. Omit `deadlineTime` to use the plant rule, even if the previous deadline had a time. To remove the deadline, send `clear: true` instead of a date and time. If the order has changed, reload it before editing again.
 
+Use `planningLinkChildProductionOrder` with the child's `id`, its `expectedVersion` and the parent's `parentOrderId`. To unlink, omit `parentOrderId` and send `clear: true`. The caller needs `planning.productionOrder:read` and `planning.productionOrder:update` at the plant. Read `parentOrderId` or request `parentOrder { id number }` on `ProductionOrder`. A missing or cross-plant parent returns `core.crossScopeReference`. A cycle returns `planning.production_order.link_cycle`. A changed link increments the child version and the plant revision and publishes `planning.plan.revised`.
+
 `planningProductionOrders` and `planningReleaseProductionOrder` return the deadline as two plant-local fields. `deadlineDate` is `YYYY-MM-DD`. A null date means the order has no recorded deadline. When the date is present and `deadlineTime` is null, use the plant's deadline rule. An explicit `00:00` means midnight on that date.
 
 ## Routing operations

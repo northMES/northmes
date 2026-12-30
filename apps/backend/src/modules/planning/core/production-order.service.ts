@@ -14,6 +14,7 @@ export type ProductionOrderStatus = 'planned' | 'released';
 
 /** A production order as planning's service hands it out. */
 export interface ProductionOrderRecord {
+  readonly parentOrderId: string | null;
   readonly id: string;
   readonly number: string;
   /** The id of core's article the order makes. */
@@ -31,6 +32,7 @@ export interface ProductionOrderRecord {
 
 /** The columns of planning.production_order that make a ProductionOrderRecord. */
 export const recordColumns = [
+  'parent_order_id as parentOrderId',
   'id',
   'number',
   'article_id as articleId',

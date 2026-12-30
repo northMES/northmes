@@ -2339,6 +2339,14 @@ type Mutation {
   ): ProductionOrder!
 
   """
+  Set or clear the parent of an order. Needs planning.productionOrder:read and planning.productionOrder:update at its plant.
+  """
+  planningLinkChildProductionOrder(
+    """The input of the command planning.linkChildProductionOrder."""
+    input: PlanningLinkChildProductionOrderInput!
+  ): ProductionOrder!
+
+  """
   Releases a planned production order. Needs planning.productionOrder:release; command validators of other modules and plugins may veto it.
   """
   planningReleaseProductionOrder(
@@ -2680,6 +2688,23 @@ type PlanningDeadlineRule {
   value: String!
 }
 
+"""The input of planningLinkChildProductionOrder."""
+input PlanningLinkChildProductionOrderInput {
+  """Remove the link. Omit parentOrderId when true."""
+  clear: Boolean
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Parent production order at the same plant."""
+  parentOrderId: String
+}
+
 """The input of planningReleaseProductionOrder."""
 input PlanningReleaseProductionOrderInput {
   """
@@ -2806,6 +2831,12 @@ type ProductionOrder {
 
   """The order number."""
   number: String!
+
+  """The manually linked parent, including when outside this page."""
+  parentOrder: ProductionOrder
+
+  """Manually linked parent at this plant, if any."""
+  parentOrderId: ID
 
   """
   The quantity to make in the article's unit, as decimal text with six decimals.

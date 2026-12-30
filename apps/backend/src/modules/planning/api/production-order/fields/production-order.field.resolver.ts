@@ -19,6 +19,17 @@ export class ProductionOrderFieldResolver {
     @Inject(ProductionOrderService) private readonly orders: ProductionOrderService,
   ) {}
 
+  @ResolveField(() => ProductionOrder, {
+    nullable: true,
+    description: 'The manually linked parent, including when outside this page.',
+  })
+  parentOrder(@Parent() order: ProductionOrderRecord, @Context() context: RequestContext) {
+    if (!order.parentOrderId) return null;
+    return loaderFor(context, 'planning.parentOrder', (ids: readonly string[]) =>
+      this.orders.byIds(ids),
+    ).load(order.parentOrderId);
+  }
+
   @ResolveField(() => OrderLateFacts, {
     nullable: true,
     description: 'Committed order timing at the request plant, if visible.',

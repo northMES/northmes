@@ -101,25 +101,149 @@ describe('planningReleaseProductionOrder', () => {
 
   it('DR7 restricts linking to planners at the same plant and checks the child version', async () => {
     if (!testApp) throw new Error('the test app did not start');
-    const { plants: [plant=''], slugs:[slug=''] } = await givenCompany(db.ownerUrl);
-    const id = await writeOrder(plant,'1001',false);
-    const parentOrderId = await writeOrder(plant,'1002',false);
-    const other = await writeOrder(given.plant(),'1003',false);
+    const {
+      plants: [plant = ''],
+      slugs: [slug = ''],
+    } = await givenCompany(db.ownerUrl);
+    const id = await writeOrder(plant, '1001', false);
+    const parentOrderId = await writeOrder(plant, '1002', false);
+    const other = await writeOrder(given.plant(), '1003', false);
     const { authorization } = await signIn(testApp.app, db.ownerUrl, [
-      {scopeId:plant, permissions:['planning.productionOrder:read']},
+      { scopeId: plant, permissions: ['planning.productionOrder:read'] },
     ]);
-    const viewer = gqlClient(await testApp.app.getUrl(), { headers:{authorization,'x-northmes-plant':slug} });
-    const input = {id,parentOrderId,expectedVersion:1};
+    const viewer = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    const input = { id, parentOrderId, expectedVersion: 1 };
     const client = await clientAt(plant);
-    const refusal = (errorCode:string) => ({errors:[{extensions:{errorCode}}]});
-    expect(await viewer.send(link,{input})).toMatchObject(refusal('core.forbidden'));
-    expect(await client.send(link,{input:{...input,parentOrderId:other}})).toMatchObject(refusal('core.crossScopeReference'));
-    expect(await client.send(link,{input:{...input,parentOrderId:id}})).toMatchObject(refusal('planning.production_order.link_cycle'));
-    expect(await client.send(link,{input})).toMatchObject({data:{planningLinkChildProductionOrder:{id,parentOrderId,version:2}}});
-    expect(await client.send(link,{input:{id,clear:true,expectedVersion:1}})).toMatchObject(refusal('core.version_conflict'));
-    expect(await viewer.send(links)).toMatchObject({data:{planningProductionOrders:[
-      {id,parentOrderId,version:2},{id:parentOrderId,parentOrderId:null,version:1}
-    ]}});
+    const refusal = (errorCode: string) => ({ errors: [{ extensions: { errorCode } }] });
+    expect(await viewer.send(link, { input })).toMatchObject(refusal('core.forbidden'));
+    const writer = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:update'] },
+    ]);
+    const withoutRead = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization: writer.authorization, 'x-northmes-plant': slug },
+    });
+    expect(await withoutRead.send(link, { input })).toMatchObject(refusal('core.forbidden'));
+    for (const invalid of [{ id, expectedVersion: 1 }, { ...input, clear: true }]) {
+      expect(await client.send(link, { input: invalid })).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+    expect(await client.send(link, { input: { ...input, parentOrderId: other } })).toMatchObject(
+      refusal('core.crossScopeReference'),
+    );
+    expect(await client.send(link, { input: { ...input, parentOrderId: id } })).toMatchObject(
+      refusal('planning.production_order.link_cycle'),
+    );
+    expect(await client.send(link, { input })).toMatchObject({
+      data: { planningLinkChildProductionOrder: { id, parentOrderId, version: 2 } },
+    });
+    expect(
+      await client.send(link, { input: { id, clear: true, expectedVersion: 1 } }),
+    ).toMatchObject(refusal('core.version_conflict'));
+    expect(await viewer.send(links)).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          { id, parentOrderId, version: 2 },
+          { id: parentOrderId, parentOrderId: null, version: 1 },
+        ],
+      },
+    });
+  });
+
+  it('DR7 keeps nested links, rejects descendants and revises the plan only on changes', async () => {
+    const plant = given.plant();
+    const root = await writeOrder(plant, '1001', false);
+    const middle = await writeOrder(plant, '1002', false);
+    const leaf = await writeOrder(plant, '1003', false);
+    const client = await clientAt(plant);
+    const change = (id: string, parentOrderId: string | null, expectedVersion = 1) =>
+      client.send(link, {
+        input: { id, expectedVersion, ...(parentOrderId ? { parentOrderId } : { clear: true }) },
+      });
+    expect(await change(middle, root)).toMatchObject({
+      data: { planningLinkChildProductionOrder: { version: 2 } },
+    });
+    expect(await change(leaf, middle)).toMatchObject({
+      data: { planningLinkChildProductionOrder: { version: 2 } },
+    });
+    expect(await change(root, leaf)).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.production_order.link_cycle' } }],
+    });
+    expect(await change(middle, root, 2)).toMatchObject({
+      data: { planningLinkChildProductionOrder: { version: 2 } },
+    });
+    expect(
+      await client.send(`{planningProductionOrders { number parentOrder { number } }}`),
+    ).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          { number: '1001', parentOrder: null },
+          { number: '1002', parentOrder: { number: '1001' } },
+          { number: '1003', parentOrder: { number: '1002' } },
+        ],
+      },
+    });
+    expect(await change(middle, null, 2)).toMatchObject({
+      data: { planningLinkChildProductionOrder: { version: 3, parentOrderId: null } },
+    });
+    expect(await client.send(links)).toMatchObject({
+      data: {
+        planningProductionOrders: [
+          { id: root, parentOrderId: null, version: 1 },
+          { id: middle, parentOrderId: null, version: 3 },
+          { id: leaf, parentOrderId: middle, version: 2 },
+        ],
+      },
+    });
+    const result = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(`select revision, entity_version,data
+      from planning.plant_plan_state join core.event using(scope_id)
+      where event='planning.plan.revised' and entity_id=scope_id order by entity_version`),
+    );
+    expect(result.rows).toEqual(
+      ['1', '2', '3'].map((entity_version) => ({
+        revision: '3',
+        entity_version,
+        data: { changedJobOrderIds: null },
+      })),
+    );
+  });
+
+  it('DR7 commits just one of two concurrent opposite links', async () => {
+    const plant = given.plant();
+    const a = await writeOrder(plant, '1001', false);
+    const b = await writeOrder(plant, '1002', false);
+    const client = await clientAt(plant);
+    const send = (id: string, parentOrderId: string) =>
+      client.send(link, { input: { id, parentOrderId, expectedVersion: 1 } });
+    const results = await Promise.all([send(a, b), send(b, a)]);
+    const [child, parent] = results[0].data ? [a, b] : [b, a];
+    expect(results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          data: {
+            planningLinkChildProductionOrder: { id: child, parentOrderId: parent, version: 2 },
+          },
+        }),
+        expect.objectContaining({
+          errors: [
+            expect.objectContaining({
+              extensions: expect.objectContaining({
+                errorCode: 'planning.production_order.link_cycle',
+              }),
+            }),
+          ],
+        }),
+      ]),
+    );
+    expect((await client.send(links)).data).toEqual({
+      planningProductionOrders: expect.arrayContaining([
+        { id: child, parentOrderId: parent, version: 2 },
+        { id: parent, parentOrderId: null, version: 1 },
+      ]),
+    });
   });
 
   it('refuses release without a routing and leaves the order available for setup', async () => {

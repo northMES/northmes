@@ -9,6 +9,8 @@ import { StockUnit } from '../../../../core/public-api.ts';
   description: 'An order to make a quantity of one article at one plant.',
 })
 export class ProductionOrder {
+  @Field(() => ID, { nullable: true, description: 'Manually linked parent at this plant, if any.' })
+  parentOrderId!: string | null;
   @Field(() => ID, { description: "The order's id." }) id!: string;
   @Field(() => String, { description: 'The order number.' }) number!: string;
   /** Decimal text until a decimal scalar is chosen (open item M-34). */
