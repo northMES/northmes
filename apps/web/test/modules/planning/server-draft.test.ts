@@ -151,6 +151,88 @@ it('E07-S04 announces a reservation transfer for a draft containing only a split
 const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
 
+const namedConflicts = {
+  ...restored,
+  changes: [{ ...taken, holderName: 'Planner B' }],
+  splits: [
+    {
+      ...row,
+      __typename: 'DraftSplit' as const,
+      jobOrderId: 'jo-1001-10',
+      productionOrderId: 'po-1001',
+      newJobOrderId: 'new',
+      quantity: '1.25',
+      status: 'STALE',
+      changedByName: 'Planner C',
+    },
+  ],
+};
+
+it.each(['undo', 'redo'] as const)(
+  'keeps revoked names hidden through %s and a failed autosave',
+  async (direction) => {
+    let revoked = false;
+    const session = createServerDraft({
+      read: async () =>
+        revoked
+          ? {
+              ...namedConflicts,
+              changes: namedConflicts.changes.map((change) => ({ ...change, holderName: null })),
+              splits: namedConflicts.splits.map((split) => ({ ...split, changedByName: null })),
+            }
+          : namedConflicts,
+      replace: async () => {
+        if (revoked) throw new Error('Offline');
+        return namedConflicts;
+      },
+      commit: async () => restored,
+    });
+    await session.load();
+    await session.set(session.view(plan), plan);
+    if (direction === 'redo') {
+      expect(session.step('undo')).toBe(true);
+      await vi.waitFor(() => expect(session.get().phase).toBe('ready'));
+    }
+    const names = (holderName: string | null, changedByName: string | null) => {
+      expect(session.view(plan)).toMatchObject({
+        changes: [{ holderName }],
+        splits: [{ changedByName }],
+      });
+    };
+    names('Planner B', 'Planner C');
+    revoked = true;
+    await session.load();
+    names(null, null);
+    expect(session.step(direction)).toBe(true);
+    names(null, null);
+    await vi.waitFor(() => expect(session.get().phase).toBe('failed'));
+    names(null, null);
+    revoked = false;
+    await session.retry();
+    names('Planner B', 'Planner C');
+  },
+);
+
+it('clears names on missing server rows while keeping failed local moves and splits', async () => {
+  let missing = false;
+  const session = createServerDraft({
+    read: async () => (missing ? { ...restored, changes: [], splits: [] } : namedConflicts),
+    replace: async () => {
+      throw new Error('Offline');
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  await session.set(session.view(plan), plan);
+  expect(session.get().phase).toBe('failed');
+  missing = true;
+  await session.load();
+  expect(session.get().draft).toMatchObject({
+    changes: [{ jobOrderId: row.jobOrderId, holderName: null }],
+    splits: [{ quantity: '1.25', changedByName: null }],
+  });
+});
+
 it('observes the first autosave reservation even when the next edit fails before the alert is read', async () => {
   const saved = { ...restored, version: 4, changes: [{ ...mine, baseVersion: 17 }] };
   const first = Promise.withResolvers<typeof saved>();
