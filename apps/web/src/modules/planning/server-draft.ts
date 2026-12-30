@@ -256,13 +256,16 @@ export function createServerDraft(api: Transport, plant = '') {
     const delay = first - Date.now();
     refreshTimer = setTimeout(() => void load(), delay <= 0 ? 5000 : Math.min(delay, 2147483647));
   }
-  const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
-    if (accessDenied(error)) clearNames();
+  const notify = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
     if (phase === 'ready') observe(state.draft);
     scheduleRefresh();
     for (const listener of listeners) listener();
     if (refreshPending && settled()) void read(false, true);
+  };
+  const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
+    if (accessDenied(error)) clearNames();
+    notify(phase, error, retryWrite);
   };
   const editable = () =>
     state.phase === 'ready' || state.phase === 'writing' || state.phase === 'refused';
@@ -300,7 +303,8 @@ export function createServerDraft(api: Transport, plant = '') {
         const draft = current();
         updateReservations(saved);
         observe(restored(saved, draft));
-        publish(state.phase, state.error, state.retryWrite);
+        // The write error is historical. The new read determines which names are visible.
+        notify(state.phase, state.error, state.retryWrite);
         return;
       }
       const reset = force || version !== saved.version;
@@ -317,7 +321,7 @@ export function createServerDraft(api: Transport, plant = '') {
         publish('failed', error);
       } else if (accessDenied(error)) {
         clearNames();
-        publish(state.phase, state.error, state.retryWrite);
+        notify(state.phase, state.error, state.retryWrite);
       } else scheduleRefresh();
     }
   }
