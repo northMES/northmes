@@ -32,6 +32,7 @@ const props = {
   settingsKey: 'core.presentation',
   defaults: { clock: '24h' },
   company: { clock: '12h' },
+  companyVersion: 1,
   plant: {},
   version: 3,
 } as const;
@@ -112,6 +113,31 @@ it('E06-S08 a clean refresh advances values and version and ignores an older res
   expect(screen.getByLabelText('Clock')).toHaveProperty('value', '24h');
   view.rerender(<SettingsForm {...props} version={4} save={save} />);
   fireEvent.click(screen.getByRole('button', { name: 'Clear plant value for Clock' }));
+  submit('Use company clock');
+  await screen.findByText('Settings saved.');
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    company: false,
+    version: 5,
+    changes: '{"clock":null}',
+    reason: 'Use company clock',
+  });
+});
+
+it('E06-S08 clearing a plant override previews and validates the latest company value after out-of-order refreshes', async () => {
+  const save = vi.fn().mockResolvedValue(6);
+  const rules = defineSettings({
+    clock: z.enum(['12h', '24h']).meta({ label: 'Clock', description: 'Clock style.' }),
+  });
+  const form = { ...props, definition: rules, defaults: {}, save };
+  const view = render(<SettingsForm {...form} company={{}} />);
+  view.rerender(<SettingsForm {...form} version={5} plant={{ clock: '24h' }} company={{}} />);
+  // The company changes without a plant write. A slower response then arrives for both scopes.
+  view.rerender(<SettingsForm {...form} version={5} plant={{ clock: '24h' }} companyVersion={3} />);
+  view.rerender(<SettingsForm {...form} version={4} companyVersion={2} company={{}} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear plant value for Clock' }));
+  expect(
+    screen.getByRole('combobox', { description: 'Clock style. Source: company.' }),
+  ).toHaveProperty('value', '12h');
   submit('Use company clock');
   await screen.findByText('Settings saved.');
   expect(save).toHaveBeenCalledExactlyOnceWith({

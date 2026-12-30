@@ -15,23 +15,23 @@ interface Draft {
   changes: Record<string, { value: unknown; presentation: Presentation }>;
 }
 
-export interface SettingsFormProps<S extends z.ZodObject, C extends z.ZodObject> {
+export type SettingsFormProps<S extends z.ZodObject, C extends z.ZodObject> = {
   definition: S;
   command: { fields: C };
   /** Stable definition identity, for example core.presentation. */
   settingsKey: string;
-  scope: 'company' | 'plant';
   /** Identifies the selected plant or company. Change it on explicit reload to discard edits. */
   scopeKey: string;
   defaults: Partial<z.output<S>>;
   company: Partial<z.output<S>>;
   plant: Partial<z.output<S>>;
+  /** Version of the scope being edited, used for the save command. */
   version: number;
   companyId?: string;
   optionLabel?: (name: string, value: string) => string;
   /** Return the version committed at this scope. */
   save: (input: z.output<C>) => Promise<number>;
-}
+} & ({ scope: 'company'; companyVersion?: number } | { scope: 'plant'; companyVersion: number });
 
 export function SettingsForm<S extends z.ZodObject, C extends z.ZodObject>(
   props: SettingsFormProps<S, C>,
@@ -48,6 +48,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   scope,
   command,
   version,
+  companyVersion,
   companyId,
   save,
   optionLabel,
@@ -56,6 +57,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   const presentation = usePresentation();
   const isCompany = scope === 'company';
   const [saved, setSaved] = useState({ own: isCompany ? company : plant, version });
+  const [inherited, setInherited] = useState({ company, version: companyVersion ?? version });
   const [draft, setDraft] = useState<Draft>({ version, changes: {} });
   const { changes } = draft;
   const [reason, setReason] = useState('');
@@ -64,6 +66,10 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   const [busy, setBusy] = useState(false);
   const dirty = Object.keys(changes).length > 0;
   const conflict = dirty && draft.version !== saved.version;
+  // Company overrides can change without advancing the plant version, and vice versa.
+  if (scope === 'plant' && companyVersion > inherited.version) {
+    setInherited({ company, version: companyVersion });
+  }
   if (version > saved.version) {
     setSaved({ own: isCompany ? company : plant, version });
     setStatus('');
@@ -83,7 +89,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   const { values, sources } = resolveSettings(
     definition,
     defaults,
-    isCompany ? own : company,
+    isCompany ? own : inherited.company,
     isCompany ? {} : own,
   );
 
