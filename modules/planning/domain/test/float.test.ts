@@ -4,6 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   constraintsOf,
+  earliestStartOf,
   floatOf,
   g1Expected,
   g1PlanContext,
@@ -87,6 +88,27 @@ describe('floatOf (plan 18, Float and the critical chain)', () => {
     });
     expect(updated.rows.a?.earliestStartMs).toBe(Date.UTC(2026, 10, 5, 9, 15));
     expect(updated.rows.c?.earliestStartMs).toBe(Date.UTC(2026, 10, 5, 10));
+  });
+
+  it('leaves overlapping setup unknown when coverage starts after the fence', () => {
+    const order = orderOf('1003');
+    const row = order.jobOrders[0];
+    if (!row) throw new Error('Missing fixture job');
+    const clipped = {
+      ...context,
+      settings: { ...context.settings, retoolOverlapsLeadTime: true },
+      availability: { mill: [{ fromMs: 300000, toMs: 7200000 }] },
+      fenceMs: 0,
+    };
+    expect(
+      earliestStartOf(
+        order,
+        { ...row, equipment: 'mill', plannedSetupS: 1800 },
+        600000,
+        clipped,
+        300000,
+      ),
+    ).toBeUndefined();
   });
 
   it('GT2 a partially placed order starts at its placed job and has no end or deadline comparison', () => {

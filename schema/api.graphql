@@ -2478,6 +2478,31 @@ type OperationTimes {
   sequence: Int!
 }
 
+"""Saved run and wait in working seconds for one operation."""
+type OperationTiming {
+  """Total run seconds of the operation, null before every job is placed."""
+  plannedRunS: Float
+
+  """Operation sequence at release."""
+  sequence: Int!
+
+  """
+  Working seconds from earliest allowed setup to saved setup, summed across jobs. Null when unknown.
+  """
+  waitWorkingS: Float
+}
+
+"""One consistent snapshot of a saved order and its operation timings."""
+type OrderLateDetails {
+  """
+  Deadline comparison, fixed jobs, reservation and confirmed conflicts at the time of this read.
+  """
+  facts: OrderLateFacts!
+
+  """Wait and run totals by operation sequence."""
+  operations: [OperationTiming!]!
+}
+
 """
 Deadline comparison for the complete committed order, independent of the visible dates.
 """
@@ -3625,6 +3650,14 @@ type Query {
   Current planner draft at the request plant. Needs planning.jobOrder:lock and planning.productionOrder:read.
   """
   planningMyDraft: ScheduleDraft!
+
+  """
+  Read one saved order and its operation waits at the request plant. Needs planning.productionOrder:read. Null if absent.
+  """
+  planningOrderLateDetails(
+    """Production order ID."""
+    id: ID!
+  ): OrderLateDetails
 
   """
   One order at the request plant, or null if absent. Needs planning.productionOrder:read.

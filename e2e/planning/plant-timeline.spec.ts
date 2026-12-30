@@ -105,7 +105,13 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(drawer).toHaveCSS('opacity', '1');
   await checkA11y('Restored server draft');
   let disconnected = true;
+  const details = Promise.withResolvers<void>();
+  let detailReads = 0;
   await page.route('**/graphql', async (route) => {
+    if (route.request().postDataJSON().operationName === 'PlantOperationFacts') {
+      detailReads++;
+      await details.promise;
+    }
     if (disconnected && route.request().postDataJSON().operationName === 'PlanningBoardChanges')
       return route.abort();
     return route.fallback();
@@ -275,10 +281,14 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   const whyLate = listedJob.getByRole('button', { name: 'Late facts for LIVE-42.10' });
   await expect(whyLate).toHaveText('Late facts', { useInnerText: true });
   await expect(whyLate).toHaveAttribute('aria-expanded', 'false');
+  expect(detailReads).toBe(0);
   await whyLate.press('Enter');
   await expect(whyLate).toHaveAttribute('aria-expanded', 'true');
   await expect(whyLate).toBeFocused();
   const facts = page.getByRole('region', { name: 'Late facts for LIVE-42.10' });
+  await expect(facts.getByRole('status')).toContainText('Loading operation times');
+  await checkA11y('Loading saved operation times');
+  details.resolve();
   await expect(facts).toContainText('Start of day');
   await expect(facts).toContainText('Forward scheduling fallbackNo');
   await expect(facts).toContainText('DeadlineWed 1 Jan 2020 00:00');
@@ -297,7 +307,24 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(facts).toContainText(`Planned end${end}`);
   const days = Math.floor((savedEnd - Date.parse('2020-01-01T00:00:00+01:00')) / 86_400_000);
   await expect(facts).toContainText(`Delay${days} days`);
+  await expect(facts).toContainText(/Operation 10: wait \d+ .*run time \d+/);
+  await expect(facts).toContainText('Fixed jobs: 0');
+  expect(detailReads).toBe(1);
   await checkA11y('Saved plan late facts expanded');
+  await expect(whyLate).toBeFocused();
+  const refreshFacts = facts.getByRole('button', { name: 'Refresh late facts for LIVE-42.10' });
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/graphql') &&
+        response.request().postDataJSON().operationName === 'PlantOperationFacts',
+    ),
+    refreshFacts.press('Enter'),
+  ]);
+  await expect(facts).toContainText('Fixed jobs: 0');
+  expect(detailReads).toBe(2);
+  await expect(refreshFacts).toBeFocused();
+  await whyLate.focus();
   await page.keyboard.press('Space');
   await expect(whyLate).toBeFocused();
   await expect(whyLate).toHaveAttribute('aria-expanded', 'false');
