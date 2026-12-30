@@ -31,14 +31,9 @@ export class BoardChangesService {
     const { plantId, principal } = requestScope('planning.productionOrder:read');
     if (!plantId || !cursor.safeParse(after).success)
       throw new BadRequestException('Choose a plant and a valid board cursor.');
-    const contracts = [
-      planRevised,
-      lockChanged,
-      lockRenewed,
-      ...(can(principal, 'core.calendar:read', plantId) ? [calendarChanged] : []),
-    ];
+    const contracts = [planRevised, lockChanged, lockRenewed, calendarChanged];
     return this.db.transaction(async (tx) => {
-      const events = tx
+      const published = tx
         .selectFrom('core.event')
         .where('scope_id', '=', plantId)
         .where((eb) =>
@@ -52,6 +47,10 @@ export class BoardChangesService {
           ),
         )
         .where('position', 'is not', null);
+      // An earlier calendar cursor still marks a position after calendar access is revoked.
+      const events = can(principal, 'core.calendar:read', plantId)
+        ? published
+        : published.where('event', '!=', calendarChanged.name);
       if (!after) {
         const latest = await events.select('id').orderBy('position', 'desc').executeTakeFirst();
         return { cursor: latest?.id ?? 'start', changedJobOrderIds: [] };
@@ -59,7 +58,8 @@ export class BoardChangesService {
       const position =
         after === 'start'
           ? '0'
-          : (await events.select('position').where('id', '=', after).executeTakeFirst())?.position;
+          : (await published.select('position').where('id', '=', after).executeTakeFirst())
+              ?.position;
       if (!position) throw new BadRequestException('Unknown board cursor.');
       const rows = await events
         .select(['id', 'data', 'event', 'entity_id'])
