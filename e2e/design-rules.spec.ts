@@ -187,6 +187,33 @@ test.describe('the design rules from computed style', () => {
     expect(await positions()).toEqual(expanded);
   });
 
+  test('D2 PL6 an open group keeps the next module in place and the short rail scrolls without motion', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await signIn(coreLinks.articles({ plant }).href);
+    const nav = page.getByRole('navigation', { name: 'Main', exact: true });
+    await expect(nav.getByRole('link', { name: 'Articles' })).toBeVisible();
+    const board = nav.getByRole('link', { name: 'Planning board' });
+    const top = (await board.boundingBox())?.y;
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expect(nav.getByRole('button', { name: 'Master data' })).toHaveAttribute(
+      'aria-haspopup',
+      'menu',
+    );
+    expect((await board.boundingBox())?.y).toBe(top);
+    await expect(board.getByText('Planning board')).toHaveCSS('transition-duration', '0s');
+    const last = nav.getByRole('link', { name: 'Release orders' });
+    await expect(last).not.toBeInViewport();
+    await board.hover();
+    await page.mouse.wheel(0, 500);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await checkA11y('The scrolled rail with Master data in a flyout');
+  });
+
   test('WCAG 2.5.8 every link of the plant list and of All pages is a target at least 24 px wide and high', async ({
     page,
     signIn,
