@@ -446,33 +446,55 @@ describe('ReleaseOrdersScreen', () => {
     ]);
     expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12.5 m');
   });
-  it.each(['found', 'failed'])(
-    '#1068 announces a %s stock order lookup and keeps the message visible',
+  it.each(['found', 'failed', 'refresh failed'])(
+    '#1068 announces stock order recovery and keeps the result visible: %s',
     async (outcome) => {
       const key = 'northmes.stock-order:planner:plant';
       const id = crypto.randomUUID();
       sessionStorage.setItem(key, id);
       try {
         renderBoard([
-          pageQuery(connection([]), {}, [
-            'core.article:read',
-            'core.routing:read',
-            'planning.productionOrder:create',
-          ]),
+          pageQuery(connection([]), {}, stockPermissions),
           {
             request: { query: PendingStockOrder, variables: { id } },
-            ...(outcome === 'found'
+            ...(outcome !== 'failed'
               ? { result: { data: { planningProductionOrder: { id, number: 'PO-99' } } } }
               : { error: new Error('Offline') }),
           },
+          ...(outcome === 'failed'
+            ? []
+            : outcome === 'refresh failed'
+              ? [{ request: { query: PlanningBoard }, error: new Error('Offline') }]
+              : [
+                  pageQuery(
+                    connection([{ ...order('PO-99', '1', 'planned', bracket), id }]),
+                    {},
+                    stockPermissions,
+                  ),
+                ]),
         ]);
         const message =
-          outcome === 'found'
+          outcome !== 'failed'
             ? 'Order PO-99 was created.'
             : 'Could not confirm creation. Retry with the original details.';
         await waitFor(() => expect(spoken()).toBe(message));
         const visible = screen.getByText(message, { selector: 'span,p' });
         expect(visible.closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+        if (outcome === 'found') await rowOf('PO-99');
+        if (outcome === 'refresh failed') {
+          await screen.findByRole('heading', { name: 'Could not load the production orders' });
+          expect(
+            screen.getByText('Order created. Reload to see it.', { selector: 'p' }),
+          ).toBeTruthy();
+        }
+        if (outcome !== 'failed') {
+          expect(visible.isConnected).toBe(true);
+          expect(screen.getByRole('button', { name: 'Dismiss confirmation' })).toBeTruthy();
+          expect(
+            screen.queryByRole('button', { name: /New stock order|Retry stock order/ }),
+          ).toBeNull();
+          expect(sessionStorage.getItem(key)).toBe(id);
+        }
       } finally {
         sessionStorage.removeItem(key);
       }

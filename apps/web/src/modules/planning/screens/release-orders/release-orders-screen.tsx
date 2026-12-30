@@ -179,13 +179,16 @@ export function ReleaseOrdersScreen() {
   const orders = data?.planningProductionOrderList;
   const next = orders?.pageInfo.hasNextPage && orders.pageInfo.endCursor;
   const previous = orders?.pageInfo.hasPreviousPage && orders.pageInfo.startCursor;
-  const plantId = data?.coreViewer.plants[0]?.plantId;
-  const recoveryKey = `northmes.stock-order:${data?.coreViewer.userId}:${plantId}`;
+  // Keep the confirmation mounted if the list refresh fails. Only current permissions
+  // can enable a new submission.
+  const viewer = data?.coreViewer ?? previousData?.coreViewer;
+  const plantId = viewer?.plants[0]?.plantId;
+  const recoveryKey = `northmes.stock-order:${viewer?.userId}:${plantId}`;
   const canCreate = [
     'planning.productionOrder:create',
     'core.routing:read',
     'core.article:read',
-  ].every((key) => data?.coreViewer.plantPermissions.includes(key));
+  ].every((key) => viewer?.plantPermissions.includes(key));
   const stalePage =
     page > 1 &&
     !loading &&
@@ -264,8 +267,16 @@ export function ReleaseOrdersScreen() {
           {['core.calendar:read', 'core.equipment:read', 'core.equipmentGroup:read'].every((key) =>
             data?.coreViewer.plantPermissions.includes(key),
           ) && <TimelineLinks />}
-          {canCreate && plantId && orders && (
-            <StockOrderDialog key={recoveryKey} recoveryKey={recoveryKey} refresh={refetch} />
+          {canCreate && plantId && (
+            <StockOrderDialog
+              key={recoveryKey}
+              recoveryKey={recoveryKey}
+              listAvailable={!!orders && state.status !== 'error'}
+              refresh={async () => {
+                const result = await refetch();
+                if (result.error && !onlyArticleDenied(result.error)) throw result.error;
+              }}
+            />
           )}
         </>
       }

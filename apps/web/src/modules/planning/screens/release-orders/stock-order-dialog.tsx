@@ -250,9 +250,11 @@ function StockOrderForm({
 export function StockOrderDialog({
   refresh,
   recoveryKey,
+  listAvailable,
 }: {
   readonly refresh: () => Promise<unknown>;
   recoveryKey: string;
+  readonly listAvailable: boolean;
 }) {
   // Persist only the command ID, scoped to this viewer and plant. An interrupted submission
   // can be reconciled by ID even when a search or page excludes the new order.
@@ -278,19 +280,9 @@ export function StockOrderDialog({
     }
     setPending(null);
   }
-  function refreshOrders(message: string) {
-    setFailure('');
-    void refresh().catch(() => {
-      setFailure(message);
-      announce(message);
-    });
-  }
   function close() {
     setId(null);
-    if (pending) {
-      restoreFocus.current = true;
-      refreshOrders('Could not refresh the order list. Reload before trying again.');
-    }
+    if (pending) restoreFocus.current = true;
   }
   const lookup = useQuery(PendingStockOrder, {
     skip: !pending || !!id,
@@ -304,6 +296,22 @@ export function StockOrderDialog({
       ? 'Could not confirm creation. Retry with the original details.'
       : undefined;
   useReadFeedback(lookupMessage);
+  // The list can finish before the original create commits. Refresh once the ID
+  // lookup confirms it, keeping the pending ID until the planner dismisses it.
+  const refreshed = useRef<string | null>(null);
+  const recoveredId = recovered ? recovered.id : null;
+  useEffect(() => {
+    if (!recoveredId || refreshed.current === recoveredId) return;
+    refreshed.current = recoveredId;
+    void refresh().catch(() => {
+      if (refreshed.current === recoveredId) reportRefreshFailure();
+    });
+  }, [recoveredId, refresh]);
+  function reportRefreshFailure() {
+    const message = 'Order created. Reload to see it.';
+    setFailure(message);
+    announce(message);
+  }
   useEffect(() => {
     if (!restoreFocus.current || id || lookup.loading) return;
     restoreFocus.current = false;
@@ -316,12 +324,13 @@ export function StockOrderDialog({
     return (
       <>
         <span>{lookupMessage}</span>
-        {failure && <p>{failure}</p>}
+        {failure && !listAvailable && <p>{failure}</p>}
         <Button
           ref={dismiss}
           variant="outline"
           onClick={() => {
             restoreFocus.current = true;
+            refreshed.current = null;
             clear();
             setFailure('');
           }}
@@ -330,6 +339,7 @@ export function StockOrderDialog({
         </Button>
       </>
     );
+  if (!listAvailable && !createdNumber) return null;
   return (
     <>
       <Dialog
@@ -342,7 +352,9 @@ export function StockOrderDialog({
           } else close();
         }}
       >
-        <DialogTrigger render={<Button ref={trigger} loading={lookup.loading} />}>
+        <DialogTrigger
+          render={<Button ref={trigger} disabled={!listAvailable} loading={lookup.loading} />}
+        >
           {pending && !id ? 'Retry stock order' : 'New stock order'}
         </DialogTrigger>
         <DialogContent className="max-h-[calc(100vh_-_--spacing(8))] overflow-y-auto sm:max-w-xl">
@@ -381,14 +393,15 @@ export function StockOrderDialog({
                 announce(confirmation(number));
                 clear();
                 setId(null);
-                refreshOrders('Order created. Reload to see it.');
+                setFailure('');
+                void refresh().catch(reportRefreshFailure);
               }}
             />
           )}
         </DialogContent>
       </Dialog>
       {createdNumber && <span>{confirmation(createdNumber)}</span>}
-      {failure && <p>{failure}</p>}
+      {failure && !listAvailable && <p>{failure}</p>}
       {lookupMessage && <p>{lookupMessage}</p>}
     </>
   );
