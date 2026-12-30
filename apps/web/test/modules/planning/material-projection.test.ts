@@ -18,6 +18,24 @@ const snapshot = g1InventorySnapshot();
 const at = (ms: number) => formatPlantDateTime(ms, snapshot.plant.timeZone);
 
 describe('the projected balance of an article (plan 07, Material warnings; design #729)', () => {
+  it('accepts a rounded numeric preview balance and demand at the stock precision limit', () => {
+    const quantity = Number('999999999999.999999');
+    const stock = { article: '30-2011', warehouse: 'A-QH' };
+    const projection = projectionOf(
+      {
+        ...snapshot,
+        balances: [{ ...stock, quantity }],
+        movements: [{
+          ...stock, id: 'out', quantity: -quantity, kind: 'transferOut', counted: true,
+          atMs: snapshot.nowMs, dateOnly: false, dateFrom: 'ERP date', reference: 'Transfer',
+        }],
+      },
+      stock.article,
+    );
+    expect(projection.start).toBe(1_000_000_000_000);
+    expect(projection.steps[0]?.balance).toBe(0);
+  });
+
   it('#729 SA1 keeps a millionth in stock after a large receipt and matching demand', () => {
     const base = {
       article: '30-2011',
