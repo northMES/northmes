@@ -610,7 +610,8 @@ export function BoardScreen() {
   const [missingOrder, setMissingOrder] = useState<string>();
   const showMissing = missingOrder !== undefined && missingOrder === search.order && !detailRow;
   useEffect(() => {
-    if (!linkedOrder.current || model === undefined) return;
+    const visible = buffer.settled;
+    if (!linkedOrder.current || !model || !visible || (query && (!matchesKnown || noMatch))) return;
     if (linkedOrder.current !== search.order) {
       linkedOrder.current = undefined;
       return;
@@ -618,7 +619,13 @@ export function BoardScreen() {
     // The order's first operation in the range: by operation sequence, then by setup start. Its
     // block draws once its time chunk has loaded, so the link waits for the chunks loading.
     const first = allRows
-      .filter((row) => row.order.id === search.order)
+      .filter((row) => {
+        const span = row.jobOrder.placement;
+        return (
+          row.order.id === search.order &&
+          (!span || (span.setupStartMs < visible.toMs && span.endMs > visible.fromMs))
+        );
+      })
       .sort(
         (a, b) =>
           a.operation.sequence - b.operation.sequence ||
@@ -646,6 +653,10 @@ export function BoardScreen() {
     model,
     allRows,
     search.order,
+    buffer.settled,
+    query,
+    matchesKnown,
+    noMatch,
     ready,
     banded.length,
     chunksLoading,
