@@ -119,9 +119,12 @@ function MoveForm({
     if (placementNotice) announce(placementNotice, 'assertive');
   }, [placementNotice]);
   const current = row.jobOrder.equipment ?? row.operation.allowedEquipment[0] ?? '';
-  const tools = row.jobOrder.tools;
   const [savedTool, setSavedTool] = useState(row.jobOrder.toolId);
   const [toolId, setToolId] = useState(row.jobOrder.toolId);
+  // Missing choices still let the planner undo a local pick. Never offer to
+  // clear a saved tool whose rate the board could not read.
+  const recovering = !row.jobOrder.toolId && (!!toolId || !!opened.tools?.length);
+  const tools = row.jobOrder.tools ?? (recovering ? [] : undefined);
   // Keep the planner's selection across choice refreshes, but never silently
   // reapply the previous tool against a newly saved placement.
   if (savedTool !== row.jobOrder.toolId) {
@@ -281,7 +284,7 @@ function MoveForm({
           errors={errors}
           focusKey={submits}
         />
-        {tools && (tools.length > 0 || row.jobOrder.toolId || toolId) && (
+        {tools && (tools.length > 0 || row.jobOrder.toolId || recovering) && (
           <SelectField
             id={toolFieldId}
             label="Tool"
