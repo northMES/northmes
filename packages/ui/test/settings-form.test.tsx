@@ -259,6 +259,54 @@ it('E06-S08 a newer version leaves a dirty draft visible and blocks stale saves 
   expect(save).not.toHaveBeenCalled();
 });
 
+it('E06-S08 custom controls cannot edit or reset a draft during submission', async () => {
+  const pending = Promise.withResolvers<number>();
+  const save = vi.fn(() => pending.promise);
+  render(
+    <SettingsForm {...props} save={save}>
+      {(editor) => (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              editor.change('clock', '24h');
+              editor.setReason('Night shift');
+            }}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void editor.submit();
+              editor.change('clock', '12h');
+              editor.setReason('Another shift');
+            }}
+          >
+            Apply
+          </button>
+          <button type="button" onClick={editor.reset}>
+            Reset
+          </button>
+          <output>
+            {editor.busy ? 'Saving' : 'Ready'}: {String(editor.values.clock)} ({editor.reason})
+          </output>
+        </>
+      )}
+    </SettingsForm>,
+  );
+  fireEvent.click(screen.getByText('Edit'));
+  fireEvent.click(screen.getByText('Apply'));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(screen.getByRole('status').textContent).toBe('Saving: 24h (Night shift)');
+  fireEvent.click(screen.getByText('Reset'));
+  expect(screen.getByRole('status').textContent).toBe('Saving: 24h (Night shift)');
+  pending.reject(new Error('Save refused'));
+  await screen.findByText('Ready: 24h (Night shift)');
+  fireEvent.click(screen.getByText('Reset'));
+  expect(screen.getByRole('status').textContent).toBe('Ready: 12h ()');
+});
+
 it('E06-S08 a late save response cannot roll back a newer refresh', async () => {
   const pending = Promise.withResolvers<number>();
   const save = vi.fn(() => pending.promise);

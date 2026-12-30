@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { resolveSettings, type SettingSource } from '@northmes/contracts';
 import { formatNumber, type Presentation, parseNumber } from '@northmes/contracts/format';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { usePresentation } from '../../presentation.tsx';
 
@@ -90,6 +90,8 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   const [error, setError] = useState<{ target?: string; field?: string; message: string }>();
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  // Custom controls can call another editor method before the busy state renders.
+  const submitting = useRef(false);
   const dirty = Object.keys(changes).length > 0;
   const conflict = dirty && draft.version !== saved.version;
   // Company overrides can change without advancing the plant version, and vice versa.
@@ -120,7 +122,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   );
 
   function change(name: string, value: unknown = null) {
-    if (!Object.hasOwn(definition.shape, name)) return;
+    if (submitting.current || !Object.hasOwn(definition.shape, name)) return;
     setDraft((current) => {
       const previous = current.changes[name];
       // Keep the decimal separator used when this edit began, even across a shell refresh.
@@ -168,7 +170,8 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   }
 
   async function submit() {
-    if (busy || conflict || !dirty) return;
+    if (submitting.current || conflict || !dirty) return;
+    submitting.current = true;
     setError(undefined);
     setBusy(true);
     try {
@@ -222,16 +225,19 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
       if (onSaveError) onSaveError(cause);
       else setError({ message: 'Could not save settings. Your entries are kept.' });
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
   function reset() {
+    if (submitting.current) return;
     setDraft({ version: saved.version, changes: {} });
     setReason('');
     setError(undefined);
     setStatus('');
   }
   function editReason(value: string) {
+    if (submitting.current) return;
     setReason(value);
     setError(undefined);
     setStatus('');
