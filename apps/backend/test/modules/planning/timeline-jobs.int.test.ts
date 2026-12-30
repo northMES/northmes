@@ -241,6 +241,7 @@ describe('E07-S09 timeline job details', () => {
   it('reads the frozen rates instead of release values even without a current routing', async () => {
     const { client } = await fixture();
     const fields = `cycleTime plannedSetupS plannedRunS frozenRates {
+      cycleTimeEntryValue cycleTimeEntryUnit
       cycleTimeEntry { value unit } cycleSeconds piecesPerCycle cyclesPerPiece retoolSeconds fixedSeconds planningFactor idealSecondsPerPiece
     }`;
     const placed = {
@@ -248,6 +249,8 @@ describe('E07-S09 timeline job details', () => {
       plannedSetupS: 240,
       plannedRunS: 240,
       frozenRates: {
+        cycleTimeEntryValue: 60,
+        cycleTimeEntryUnit: 'PIECES_PER_HOUR',
         cycleTimeEntry: { value: 60, unit: 'PIECES_PER_HOUR' },
         cycleSeconds: 60,
         piecesPerCycle: '2.000000',
