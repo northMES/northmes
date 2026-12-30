@@ -5,7 +5,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
-import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
+import { companies, fakeApi, Refusal, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -147,6 +147,36 @@ it.each([
     );
   },
 );
+
+it('#1184 narrows an oversized shared Late only view by machine before any page succeeds', async () => {
+  const access = viewer(['planning.productionOrder:read', 'core.equipment:read'], []);
+  const machine = crypto.randomUUID();
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    TimelineMachines: () => ({
+      coreEquipmentList: {
+        pageInfo: { hasNextPage: false },
+        edges: [{ node: { id: machine, name: 'Bench', code: 'M1' } }],
+      },
+    }),
+    PlantJobPage: () => new Refusal({
+      message: 'Too many orders',
+      extensions: { code: 'BAD_USER_INPUT', errorCode: 'planning.job_order_limit' },
+    }),
+  });
+  renderShellAt(
+    planningLinks.jobOrders({ plant: 'plant-a' }, { source: 'plant', late: '1' }).href,
+    shellModules,
+    api,
+  );
+  await screen.findByText('Too many orders to compare');
+  await userEvent.click(screen.getByRole('button', { name: 'Machine' }));
+  await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Bench (M1)' }));
+  await waitFor(() => expect(api.seen.filter((r) => r.operationName === 'PlantJobPage').at(-1)?.variables)
+    .toMatchObject({ equipmentIds: [machine], late: true }));
+});
 
 it('ADR0091 identifies unavailable machine counts without reporting zero or losing the chip', async () => {
   const access = viewer(['planning.productionOrder:read', 'core.equipment:read'], []);
