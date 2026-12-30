@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { type INestApplication, Logger } from '@nestjs/common';
-import { given, gqlClient, useTestDatabase } from '@northmes/testing';
+import { type GqlEvent, given, gqlClient, useTestDatabase } from '@northmes/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { boot } from '../../src/boot/boot.ts';
+import { currentCorrelationId } from '../../src/correlation.ts';
 import type { InRepoModule } from '../../src/modules.ts';
-import { dispatch } from '../fixtures/commands/dispatch.ts';
+import { dispatch, ReleaseJob } from '../fixtures/commands/dispatch.ts';
 import { dispatcher } from '../fixtures/commands/dispatcher.ts';
 import { BROKEN_CHECK_ERROR, brokenRules } from '../fixtures/commands/failing-validators.ts';
 import { auditRules, releaseLimits } from '../fixtures/commands/validators.ts';
@@ -14,6 +15,30 @@ import { faulty, UNKNOWN_ERROR_TEXT } from '../fixtures/graphql/faulty.ts';
 import { serverEnvKeys, useServerEnv } from '../fixtures/server-env.ts';
 
 const JOB_ID = '01920000-0000-7000-8000-0000000000a1';
+const HEADER = 'x-northmes-correlation-id';
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+async function release(booted: INestApplication, id = JOB_ID) {
+  const response = await fetch(new URL('/graphql', await booted.getUrl()), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-northmes-plant': given.plant(),
+      [HEADER]: JOB_ID,
+    },
+    body: JSON.stringify({
+      query: `mutation ($input: DispatchReleaseJobInput!) {
+        dispatchReleaseJob(input: $input) { id status }
+      }`,
+      variables: { input: { id, expectedVersion: 1 } },
+    }),
+  });
+  const correlationId = response.headers.get(HEADER);
+  const answer = { status: response.status, ...((await response.json()) as GqlEvent) };
+  expect(correlationId).toEqual(expect.stringMatching(UUID_V7));
+  expect(correlationId).not.toBe(JOB_ID);
+  return { answer, correlationId };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -78,18 +103,33 @@ describe('the exception filter', () => {
     });
   });
 
-  it('E02-S04 a veto reaches the client with code, errorCode core.command_rejected and details.rejectedBy', async () => {
-    const booted = await bootFixtures(dispatch, dispatcher, releaseLimits, auditRules);
-    const client = gqlClient(await booted.getUrl(), {
-      headers: { 'x-northmes-plant': given.plant() },
+  it('E02-S04 overlapping command handlers each see their own HTTP correlation id', async () => {
+    const booted = await bootFixtures(dispatch, dispatcher);
+    const both = Promise.withResolvers<void>();
+    let started = 0;
+    let timeout: ReturnType<typeof setTimeout>;
+    vi.spyOn(ReleaseJob.command, 'handle').mockImplementation(async ({ id }) => {
+      if (++started === 1) {
+        timeout = setTimeout(() => both.reject(new Error('Commands did not overlap')), 2000);
+      } else {
+        clearTimeout(timeout);
+        both.resolve();
+      }
+      await both.promise;
+      return { id, status: currentCorrelationId() ?? 'missing' };
     });
 
-    const answer = await client.send(
-      `mutation ($input: DispatchReleaseJobInput!) {
-        dispatchReleaseJob(input: $input) { id status }
-      }`,
-      { input: { id: JOB_ID, expectedVersion: 1 } },
-    );
+    const [first, second] = await Promise.all([release(booted), release(booted, given.plant())]);
+    expect(first.correlationId).not.toBe(second.correlationId);
+    for (const { answer, correlationId } of [first, second]) {
+      expect(answer.data).toMatchObject({ dispatchReleaseJob: { status: correlationId } });
+    }
+    expect(currentCorrelationId()).toBeUndefined();
+  });
+
+  it('E02-S04 a veto reaches the client with code, errorCode core.command_rejected and details.rejectedBy', async () => {
+    const booted = await bootFixtures(dispatch, dispatcher, releaseLimits, auditRules);
+    const { answer, correlationId } = await release(booted);
 
     // Both modules veto. release-limits boots first, so its veto is the one the client gets.
     expect(answer).toMatchObject({
@@ -102,6 +142,7 @@ describe('the exception filter', () => {
           extensions: {
             code: 'PRECONDITION',
             errorCode: 'core.command_rejected',
+            correlationId,
             details: { rejectedBy: 'release-limits' },
           },
         },
@@ -111,17 +152,10 @@ describe('the exception filter', () => {
 
   it('E02-S04 a throwing validator reaches the client as Unexpected error. with a correlation id that the server log names, and without its text', async () => {
     const booted = await bootFixtures(dispatch, dispatcher, brokenRules);
-    const client = gqlClient(await booted.getUrl(), {
-      headers: { 'x-northmes-plant': given.plant() },
-    });
     const logged = errorLog();
 
-    const answer = await client.send(
-      `mutation ($input: DispatchReleaseJobInput!) {
-        dispatchReleaseJob(input: $input) { id status }
-      }`,
-      { input: { id: JOB_ID, expectedVersion: 1 } },
-    );
+    const { answer, correlationId } = await release(booted);
+    expect(correlationIdOf(answer)).toBe(correlationId);
 
     expect(answer).toMatchObject({
       status: 200,

@@ -407,6 +407,10 @@ Errors follow the GraphQL format: the answer has an `errors` list, and each erro
 }
 ```
 
+For each GraphQL HTTP request, the server generates a UUIDv7 and returns it in the `x-northmes-correlation-id` response header, even if it rejects the origin or body size before reading the query. It ignores any value the caller sends. Domain errors and masked failures carry the same ID in `extensions.correlationId`.
+
+For subscriptions over server-sent events (SSE), a refusal or masked failure during setup carries the HTTP request ID. Once the stream opens, each masked event failure gets its own ID. An administrator can use the ID in `extensions.correlationId` to find that failure in the server log.
+
 - `extensions.code` is the kind of error: `BAD_USER_INPUT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `PRECONDITION`, `UNAVAILABLE` or `RATE_LIMITED`.
 - `extensions.errorCode` is a stable NorthMES code, such as `core.forbidden` for a missing permission or `core.version_conflict` for a change made on an older version. Codes are never renamed after a release.
 - `extensions.details` holds values that a code documents, such as `retryAfterSeconds` for `core.rate_limited`.
