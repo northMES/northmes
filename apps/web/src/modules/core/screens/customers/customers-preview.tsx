@@ -225,7 +225,7 @@ function plural(count: number, one: string, many: string): string {
 /**
  * The customers register under Master data (design #728, CU1 to CU5): a core code register like
  * the articles, read-only for the planner, because the ERP sends each customer's number and name
- * (ADR 0032). One row per customer with the From the ERP tag, its number, its open customer order
+ * (ADR 0032). One row per customer with the From the ERP lock icon, its number, its open customer order
  * lines, the production orders that supply them, its late and unsupplied lines and its next wanted
  * date, and a link to its lines on the customer orders list. Search, Source, With late lines, With
  * lines not supplied and the sort live in the URL (ADR 0062); the columns stay local. The preview
