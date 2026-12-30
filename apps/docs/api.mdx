@@ -165,6 +165,8 @@ Send `planningReplaceDraft` the current `version` and `moves`, a JSON string con
 
 The first move reserves the whole production order. `softLock` on a job shows the holder and expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your moves. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
 
+Request `heldByOther` and `holderIsMe` on each draft change. When `heldByOther` is true, another planner currently reserves the order. `holderIsMe` identifies your own reservation even after expiry. If both are false on a `LOCK_LOST` row, replace the draft to request the reservation again before saving.
+
 With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
 
 ## Save a plant schedule
@@ -175,7 +177,7 @@ Request `revision` and `placements { jobOrderId equipmentId setupStartAt runStar
 
 If Save returns `planning.confirm_conflicts`, review `details.conflicts`. To accept them, repeat the command with the same version, `details.review` as `review` and a `reason` of 3 to 500 characters. A changed plan can require another review. The server records the reason with the schedule revision.
 
-Review includes starts in the past, frozen times, new machine overlaps and operation sequence conflicts. If more than 200 conflicts need review, `planning.too_many_conflicts` stops the save. Resolve conflicts or save fewer moves together.
+Review includes starts in the past, frozen times, new machine overlaps and operation sequence conflicts. For conflicts between jobs, `otherId` identifies the second job and `otherDisplayNumber` gives its job number when available, even if it is outside the draft. If more than 200 conflicts need review, `planning.too_many_conflicts` stops the save. Resolve conflicts or save fewer moves together.
 
 For `planning.schedule_conflict`, check each `jobOrderId` and `reason` in `details.conflicts`, then reload the draft and resolve the affected jobs. A reason cannot override another planner's reservation or move a started job. If a validator returns `core.command_rejected`, check `details.rejectedBy` for the module that refused the save.
 

@@ -322,9 +322,45 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(confirm).toBeDisabled();
   await expect(transfer).toHaveCSS('opacity', '1');
   await checkA11y('Transfer an order reservation');
-  await transfer.getByLabel('Reason').fill('Shift handover');
-  await confirm.click();
-  await expect(transfer).toBeHidden();
+  const holder = await browser.newContext({
+    baseURL,
+    reducedMotion: 'reduce',
+    extraHTTPHeaders: {
+      'x-forwarded-for': `10.202.${testInfo.repeatEachIndex % 256}.${testInfo.retry + 1}`,
+    },
+  });
+  try {
+    const previous = await holder.newPage();
+    await previous.goto(board);
+    await previous.getByLabel('Email').fill(devUsers.planner.email);
+    await previous.getByLabel('Password', { exact: true }).fill(devUsers.planner.password);
+    await previous.getByRole('button', { name: 'Sign in' }).click();
+    await previous.getByRole('button', { name: 'My draft, 1 change' }).click();
+    const review = previous.getByRole('dialog', { name: /My draft/ });
+    await expect(review).toContainText('Ready to save');
+    await review.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    });
+    await checkObserver(previous, testInfo, 'Planner reviewing a reserved job');
+    await transfer.getByLabel('Reason').fill('Shift handover');
+    await confirm.click();
+    await expect(transfer).toBeHidden();
+    await expect(
+      previous.getByRole('alert').filter({ hasText: 'Another planner took' }),
+    ).toHaveText(
+      'Another planner took the reservation for LIVE-42.10. Your move is still in My draft.',
+      { timeout: 10000 },
+    );
+    await expect(review).toContainText('LIVE-42.10');
+    await expect(review.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    await checkObserver(
+      previous,
+      testInfo,
+      'Planner hears a reservation transfer while reviewing a private draft',
+    );
+  } finally {
+    await holder.close();
+  }
   await expect(open).toHaveCount(0);
   await page.reload();
   await scheduled.press('Shift+F10');
@@ -333,7 +369,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await signOut();
   await signIn(board, devUsers.planner);
   await expect(open).toBeVisible();
-  await expect(page.locator('main').getByText(/Order lock expired or lost/)).toBeVisible();
+  await expect(page.locator('main').getByText(/Another planner holds a reservation/)).toBeVisible();
+  await expect(page.locator('#announcer-assertive')).toBeEmpty();
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
   await expect(page.getByRole('menuitem', { name: 'Break soft lock' })).toHaveCount(0);
