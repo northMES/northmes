@@ -407,6 +407,14 @@ export async function seed({ appUrl, ownerUrl }) {
               set_config('northmes.user_id', $2, true)`,
       [[seedCompany.id, plantA, plantB], devAdmin.id],
     );
+    const { rows } = await client.query(
+      `select c.slug || '/' || p.slug as address
+       from core.company c join core.plant p on p.company_id = c.id
+       where c.id = $1 and p.id = $2`,
+      [seedCompany.id, plantA],
+    );
+    const boardPlant = rows[0]?.address;
+    if (typeof boardPlant !== 'string') throw new Error('Missing seeded board address');
     // Each article belongs to the company and is assigned to its one plant, which is its edit
     // scope (ADR 0073).
     for (const { id, plant, code, name } of articles) {
@@ -452,6 +460,7 @@ export async function seed({ appUrl, ownerUrl }) {
       );
     }
     await client.query('commit');
+    return boardPlant;
   } finally {
     await client.end();
   }

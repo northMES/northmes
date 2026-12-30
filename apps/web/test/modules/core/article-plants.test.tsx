@@ -31,7 +31,7 @@ import {
 
 afterEach(cleanup);
 
-it('uses the local article assignment at a company-qualified plant address', () => {
+it('ADR0073-W2 uses the local article assignment at a company-qualified plant address', () => {
   const article = { allPlants: false, plants: [{ slug: 'west' }] };
   expect(editedAtPlant(article, 'acme/west')).toBe(true);
   expect(editedAtPlant(article, 'acme/east')).toBe(false);
@@ -149,7 +149,7 @@ interface CreateInput {
 }
 
 describe("an article's plants", () => {
-  it('starts a new assignment when switching companies on New article', async () => {
+  it('ADR0073-W2 starts a new assignment when switching companies on New article', async () => {
     const router = renderCoreAt(
       coreLinks.articles.new({ plant: 'acme/plant-a' }).href,
       [

@@ -51,7 +51,7 @@ describe('.claude/launch.json', () => {
     expect(scripts[demo?.runtimeArgs?.[0] ?? '']).toBe(`node ${relative(root, demoScript)}`);
 
     // pnpm demo starts the stack, which took port 50001, and handoff gave the demo PORT 4567.
-    const plan = await demoPlan({ PORT: '50001' }, { PORT: '4567' });
+    const plan = await demoPlan({ PORT: '50001' }, { PORT: '4567' }, 'demo-works/plant-a');
 
     expect(plan.build).toEqual({ name: 'build', command: 'pnpm', args: ['build'], env: {} });
     expect(plan.server).toEqual({

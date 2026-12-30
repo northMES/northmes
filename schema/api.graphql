@@ -738,7 +738,7 @@ input CoreCreatePlantInput {
   """Local production day start, HH:mm."""
   productionDayStart: String!
 
-  """Installation-wide URL segment."""
+  """Plant URL segment, unique within the company."""
   slug: String!
 
   """IANA zone from corePlantTimeZones."""

@@ -14,7 +14,7 @@ export type CoreCreatePlantInput = {
   readonly name: string;
   /** Local production day start, HH:mm. */
   readonly productionDayStart: string;
-  /** Installation-wide URL segment. */
+  /** Plant URL segment, unique within the company. */
   readonly slug: string;
   /** IANA zone from corePlantTimeZones. */
   readonly timeZone: string;

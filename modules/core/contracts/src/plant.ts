@@ -47,7 +47,7 @@ export const createPlant = defineCommandContract({
   fields: z.object({
     companyId: z.uuid().describe('Company that owns the new plant.'),
     name: z.string().trim().min(1).max(80).describe('Plant name.'),
-    slug: plantSlug.describe('Installation-wide URL segment.'),
+    slug: plantSlug.describe('Plant URL segment, unique within the company.'),
     timeZone: z.string().min(1).max(100).describe('IANA zone from corePlantTimeZones.'),
     productionDayStart: z
       .string()

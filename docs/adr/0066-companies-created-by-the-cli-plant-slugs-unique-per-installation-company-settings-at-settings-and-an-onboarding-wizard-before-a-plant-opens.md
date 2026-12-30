@@ -1,6 +1,6 @@
 ---
 status: "proposed"
-date: 2026-10-08
+date: 2026-12-30
 decision-makers: proposed by the planning session, to be confirmed by Krister Johansson
 consulted: Krister Johansson
 informed: contributors, coding agents, pilot IT, hosting partners
