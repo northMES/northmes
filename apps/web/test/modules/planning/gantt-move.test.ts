@@ -2,7 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
-import { applyDraft, emptyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
+import {
+  applyDraft,
+  cascadeFromHere,
+  draftConflicts,
+  emptyDraft,
+  moveInDraft,
+} from '../../../src/modules/planning/gantt-draft.ts';
 import {
   notAllowedOf,
   pointerStart,
@@ -23,6 +29,182 @@ const nowMs = committed.nowMs;
 
 const move = (setupStartMs: number, jobOrderId = 'jo-1001-10', equipment = 'CNC1') =>
   ({ jobOrderId, setupStartMs, equipment, source: 'pointer' }) as const;
+
+function successorPlan(sendAheadQuantity: number) {
+  const order = committed.productionOrders.find((each) => each.number === '1003');
+  if (!order) throw new Error('Missing order 1003');
+  const nowMs = Date.UTC(2026, 0, 1);
+  const week = Array.from({ length: 7 }, (_, i) => ({
+    isoWeekday: i + 1,
+    start: '00:00',
+    end: '00:00',
+    breaks: [],
+  }));
+  const saved = sendAheadQuantity ? Date.UTC(2027, 2, 1, 1) : Date.UTC(2029, 0, 2);
+  return {
+    ...committed,
+    nowMs,
+    fenceMs: nowMs,
+    plant: { ...committed.plant, timeZone: 'UTC' },
+    settings: { ...committed.settings, leadTimeBasis: 'working' as const },
+    calendar: {
+      name: 'Continuous',
+      versions: [{ effectiveFrom: '2025-01-01', cycleAnchor: '2025-01-06', weeks: [week] }],
+      deviations: [
+        {
+          kind: 'nonWorking' as const,
+          equipment: [sendAheadQuantity ? 'CNC1' : 'MILL1'],
+          startsLocal: sendAheadQuantity ? '2026-01-01T01:00' : '2027-12-01T00:00',
+          endsLocal: sendAheadQuantity ? '2027-03-01T00:00' : '2029-01-01T00:00',
+        },
+      ],
+    },
+    productionOrders: [
+      {
+        ...order,
+        deadlineMs: saved + 60 * minute,
+        operations: order.operations.map((op) => ({
+          ...op,
+          sendAheadQuantity: op.sequence === 10 ? sendAheadQuantity : 0,
+          leadTimeS: op.sequence === 20 && !sendAheadQuantity ? 172800 : 0,
+        })),
+        jobOrders: order.jobOrders.map((row) => {
+          const first = row.equipment === 'CNC1';
+          const start = first ? nowMs : saved;
+          const quantity = first ? (sendAheadQuantity ? 7 : 6) : 1;
+          const cycleSeconds = first ? 600 : 60;
+          const endMs =
+            first && sendAheadQuantity
+              ? Date.UTC(2027, 2, 1, 0, 10)
+              : start + quantity * cycleSeconds * 1000;
+          return {
+            ...row,
+            quantity,
+            rates: { ...row.rates, cycleSeconds },
+            plannedRunS: quantity * cycleSeconds,
+            placement: { setupStartMs: start, runStartMs: start, endMs, segments: [] },
+          };
+        }),
+      },
+    ],
+  };
+}
+
+it('E07-S03 Cascade from here reports when its calendar cannot reach the seventh piece', () => {
+  const snapshot = successorPlan(7);
+  const fromMs = Date.UTC(2027, 0, 1);
+  const { draft } = moveInDraft(snapshot, emptyDraft, move(fromMs, 'jo-1003-20', 'MILL1'), {
+    cascade: false,
+  });
+  const applied = applyDraft(snapshot, draft, { fromMs, toMs: Date.UTC(2027, 0, 8) });
+  const conflict = draftConflicts(applied, draft).find((line) => line.code === 'SEND_AHEAD');
+  if (!conflict) throw new Error('Missing send-ahead conflict');
+  const result = cascadeFromHere(snapshot, draft, conflict);
+  expect(result.refused).toBe('UNAVAILABLE');
+  expect(result.draft).toBe(draft);
+});
+
+it('E07-S03 counts two working days from the predecessor in 2026 before the long shutdown', () => {
+  const snapshot = successorPlan(0);
+  const request = move(Date.UTC(2029, 0, 2, 0, 1), 'jo-1003-20', 'MILL1');
+  const preview = previewOf(snapshot, request, true);
+  const { draft } = moveInDraft(snapshot, emptyDraft, request);
+  expect(preview?.span.setupStartMs).toBe(request.setupStartMs);
+  expect(draft.changes[0]?.to.setupStartMs).toBe(request.setupStartMs);
+});
+
+it.each([true, false])(
+  'E07-S03 refuses a move when piece seven falls beyond coverage (cascade %s)',
+  (cascade) => {
+    const snapshot = successorPlan(7);
+    const request = move(Date.UTC(2026, 0, 1, 0, 30), 'jo-1003-20', 'MILL1');
+    const preview = previewOf(snapshot, request, cascade);
+    const { draft, result } = moveInDraft(snapshot, emptyDraft, request, { cascade });
+    expect(preview?.refused).toBe('UNAVAILABLE');
+    expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+    expect(draft).toEqual(emptyDraft);
+  },
+);
+
+it.each([true, false])(
+  'E07-S03 refuses a move after piece six when the last piece is beyond coverage (cascade %s)',
+  (cascade) => {
+    const snapshot = successorPlan(6);
+    const request = move(Date.UTC(2026, 0, 1, 1, 1), 'jo-1003-20', 'MILL1');
+    const preview = previewOf(snapshot, request, cascade);
+    const { draft, result } = moveInDraft(snapshot, emptyDraft, request, { cascade });
+    expect(preview?.refused).toBe('UNAVAILABLE');
+    expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+    expect(draft).toEqual(emptyDraft);
+  },
+);
+
+it.each([7, 6])(
+  'E07-S03 leaves the draft intact when a split sibling needs shifts beyond coverage (send-ahead %s)',
+  (pieces) => {
+    const base = successorPlan(pieces);
+    const productionOrders = base.productionOrders.map((order) => {
+      const sibling = order.jobOrders.find((row) => row.equipment === 'CNC1');
+      if (!sibling) throw new Error('Missing 1003.10');
+      return {
+        ...order,
+        operations: order.operations.map((op) =>
+          op.sequence === 10 ? { ...op, allowedEquipment: ['CNC1', 'CNC2'] } : op,
+        ),
+        jobOrders: [
+          ...order.jobOrders,
+          {
+            ...sibling,
+            id: 'split',
+            displayNumber: '1003.10b',
+            equipment: 'CNC2',
+            quantity: 1,
+            plannedRunS: 600,
+            placement: { ...sibling.placement, endMs: base.nowMs + 10 * minute },
+          },
+        ],
+      };
+    });
+    const snapshot = { ...base, productionOrders };
+    const request = move(Date.UTC(2026, 0, 1, 0, 30), 'split', 'CNC2');
+    for (const cascade of [true, false]) {
+      const { draft, result } = moveInDraft(snapshot, emptyDraft, request, { cascade });
+      expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+      expect(draft).toEqual(emptyDraft);
+      expect(previewOf(snapshot, request, cascade)?.refused).toBe('UNAVAILABLE');
+    }
+  },
+);
+
+it.each([true, false])(
+  'E07-S03 blocks an edit when the historical lead cannot be established (cascade %s)',
+  (cascade) => {
+    const base = successorPlan(0);
+    const snapshot = {
+      ...base,
+      calendar: {
+        ...base.calendar,
+        deviations: base.calendar.deviations.map((d) => ({
+          ...d,
+          startsLocal: '2026-01-01T01:00',
+        })),
+      },
+    };
+    const request = move(Date.UTC(2029, 0, 2, 0, 1), 'jo-1003-20', 'MILL1');
+    expect(previewOf(snapshot, request, cascade)?.refused).toBe('UNAVAILABLE');
+    expect(moveInDraft(snapshot, emptyDraft, request, { cascade }).draft).toEqual(emptyDraft);
+  },
+);
+
+it('ADR0089 previews and drafts a one-minute adjustment to a job three years ahead', () => {
+  const past = Date.UTC(2023, 10, 2);
+  const snapshot = { ...committed, nowMs: past, fenceMs: past };
+  const request = move(Date.UTC(2026, 10, 3, 10, 31));
+  const preview = previewOf(snapshot, request, false);
+  const { draft } = moveInDraft(snapshot, emptyDraft, request, { cascade: false });
+  expect(preview?.span.setupStartMs).toBe(request.setupStartMs);
+  expect(draft.changes[0]?.to).toEqual(preview?.span);
+});
 
 it('#1108 previews and drafts an undated job six weeks away, keeping the break in its working segments', () => {
   const snapshot = {

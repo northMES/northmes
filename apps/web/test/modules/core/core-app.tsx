@@ -91,6 +91,7 @@ export function renderCoreAt(
     warehousesSource = g1WarehousesSource,
     routingsSource = g1RoutingsSource,
     readsAtPlant = false,
+    companyScoped = false,
   }: {
     readonly contributions?: readonly SlotContribution[];
     readonly dataLanguage?: string;
@@ -100,11 +101,13 @@ export function renderCoreAt(
     readonly warehousesSource?: WarehousesSource;
     readonly routingsSource?: RoutingsSource | null;
     readonly readsAtPlant?: boolean;
+    readonly companyScoped?: boolean;
   } = {},
 ) {
   const router = createRouter({
     routeTree: createShellRoutes({
       modules: [coreModule],
+      companyScoped,
       plantComponent: () => <PlantStub readsAtPlant={readsAtPlant} />,
     }),
     history: createMemoryHistory({ initialEntries: [href] }),

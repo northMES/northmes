@@ -59,17 +59,68 @@ export async function migrate(ownerUrl: string, modules: readonly InstalledModul
           if (done.get(name) !== hash) throw new MigrationError(`${m.manifest.id}/${name}: changed after it was applied (checksum mismatch)`);
           continue;
         }
+        // Keep the advisory lock on the original connection and discard plugin session state.
+        const writer = m.kind === "plugin" ? new pg.Client({ connectionString: ownerUrl }) : client;
+        if (writer !== client) await writer.connect();
         try {
-          await client.query("begin");
-          await client.query(`set local role ${q(role)}`);
-          await client.query(sql);
-          await client.query("reset role");
-          await client.query(`insert into northmes_meta.migration (module, name, sha256) values ($1, $2, $3)`, [m.manifest.id, name, hash]);
-          await client.query("commit");
+          await writer.query("begin");
+          await writer.query(`insert into northmes_meta.migration (module, name, sha256) values ($1, $2, $3)`, [m.manifest.id, name, hash]);
+          await writer.query(`set local role ${q(role)}`);
+          if (m.kind === "plugin") {
+            // PostgreSQL forbids role changes inside this plugin-owned function.
+            await writer.query(`create function pg_temp.apply_migration(text) returns void
+              language plpgsql security definer as $body$
+              begin
+                execute $1;
+                for pass in 1..2 loop
+                  set local search_path = pg_catalog, pg_temp;
+                  if exists (
+                    select 1 from pg_catalog.pg_trigger t
+                    join pg_catalog.pg_class c on c.oid = t.tgrelid
+                    join pg_catalog.pg_proc p on p.oid = t.tgfoid
+                    where t.tgdeferrable and not t.tgisinternal
+                      and (c.relowner = current_user::pg_catalog.regrole or p.proowner = current_user::pg_catalog.regrole)
+                  ) then
+                    raise exception 'Plugin migrations cannot use deferrable constraint triggers';
+                  end if;
+                  if exists (
+                    select 1 from pg_catalog.pg_constraint k
+                    join pg_catalog.pg_class c on c.oid = k.conrelid
+                    where k.condeferrable and k.contype = 'x' and c.relowner = current_user::pg_catalog.regrole
+                  ) then
+                    raise exception 'Plugin migrations cannot use deferrable exclusion constraints';
+                  end if;
+                  if exists (
+                    select 1 from pg_catalog.pg_constraint k
+                    join pg_catalog.pg_class c on c.oid = k.conrelid
+                    cross join lateral pg_catalog.generate_subscripts(k.conkey, 1) as pos(i)
+                    join pg_catalog.pg_attribute child on child.attrelid = k.conrelid and child.attnum = k.conkey[i]
+                    join pg_catalog.pg_attribute parent on parent.attrelid = k.confrelid and parent.attnum = k.confkey[i]
+                    where k.condeferrable and k.contype = 'f' and c.relowner = current_user::pg_catalog.regrole
+                      and child.atttypid <> parent.atttypid
+                  ) then
+                    raise exception 'Deferrable plugin foreign keys require matching column types';
+                  end if;
+                  if pass = 1 then
+                    set constraints all immediate;
+                  end if;
+                end loop;
+                if exists (select 1 from pg_catalog.pg_cursors where is_holdable) then
+                  raise exception 'Plugin migrations cannot leave holdable cursors open';
+                end if;
+              end
+              $body$`);
+            await writer.query("select pg_temp.apply_migration($1)", [sql]);
+          } else {
+            await writer.query(sql);
+          }
+          await writer.query("commit");
           applied.push(`${m.manifest.id}/${name}`);
         } catch (e) {
-          await client.query("rollback");
+          await writer.query("rollback");
           throw new MigrationError(`${m.manifest.id}/${name} failed: ${(e as Error).message}`);
+        } finally {
+          if (writer !== client) await writer.end();
         }
       }
     }

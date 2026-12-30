@@ -5,6 +5,7 @@ import { coreLinks } from '@northmes/core-contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { editedAtPlant } from '../../../src/modules/core/article-plants.ts';
 import { CoreCompanies } from '../../../src/modules/core/companies.graphql.ts';
 import { CoreArchiveArticle } from '../../../src/modules/core/screens/article/archive-article.graphql.ts';
 import { CoreSetArticlePlants } from '../../../src/modules/core/screens/edit-article/set-article-plants.graphql.ts';
@@ -30,6 +31,12 @@ import {
 
 afterEach(cleanup);
 
+it('ADR0073-W2 uses the local article assignment at a company-qualified plant address', () => {
+  const article = { allPlants: false, plants: [{ slug: 'west' }] };
+  expect(editedAtPlant(article, 'acme/west')).toBe(true);
+  expect(editedAtPlant(article, 'acme/east')).toBe(false);
+});
+
 /** coreCompanies: Acme AB with Plant A, Plant B and Plant C. */
 function companiesQuery(): MockLink.MockedResponse {
   return {
@@ -40,6 +47,7 @@ function companiesQuery(): MockLink.MockedResponse {
           {
             __typename: 'Company',
             id: '019a0000-0000-7000-8000-0000000c0001',
+            slug: 'acme',
             name: 'Acme AB',
             plants: [plants.a, plants.b, plants.c],
           },
@@ -141,6 +149,45 @@ interface CreateInput {
 }
 
 describe("an article's plants", () => {
+  it('ADR0073-W2 starts a new assignment when switching companies on New article', async () => {
+    const router = renderCoreAt(
+      coreLinks.articles.new({ plant: 'acme/plant-a' }).href,
+      [
+        assigner(),
+        {
+          request: { query: CoreCompanies },
+          result: {
+            data: {
+              coreCompanies: [
+                {
+                  __typename: 'Company',
+                  id: 'one',
+                  name: 'Acme',
+                  slug: 'acme',
+                  plants: [plants.a],
+                },
+                {
+                  __typename: 'Company',
+                  id: 'two',
+                  name: 'Other',
+                  slug: 'other',
+                  plants: [{ ...plants.a, id: 'other-a', name: 'Other A' }, plants.b],
+                },
+              ],
+            },
+          },
+        },
+      ],
+      { companyScoped: true },
+    );
+    const checked = async (name: string) =>
+      (await screen.findByRole('checkbox', { name })).getAttribute('aria-checked');
+    expect(await checked('Plant A')).toBe('true');
+    await router.navigate({ to: coreLinks.articles.new({ plant: 'other/plant-b' }).href });
+    expect(await checked('Plant B')).toBe('true');
+    expect(await checked('Other A')).toBe('false');
+  });
+
   it("ADR0073-W2 the articles list shows each article's plants: All plants, one or two names, or the number from three on", async () => {
     const rows = [
       withPlants(article('AX-500', 'Axle 20 mm'), true, []),

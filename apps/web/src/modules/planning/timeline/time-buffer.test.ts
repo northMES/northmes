@@ -28,6 +28,23 @@ const hidingClosed: ZoomPlant = {
 const levels: readonly ZoomLevel[] = ['quarter-hours', 'hours', 'day', 'week', '4weeks', 'quarter'];
 
 describe('the buffer of the endless axis (ADR 0089, The endless axis)', () => {
+  it('ADR0089 keeps a fully closed calendar bounded and scrollable around the anchor', () => {
+    let longest = 0;
+    const plant: ZoomPlant = {
+      ...plain,
+      closedOf: (range) => {
+        longest = Math.max(longest, range.toMs - range.fromMs);
+        return [range];
+      },
+    };
+    const anchorMs = Date.UTC(2026, 10, 4, 8);
+    const range = bufferAround({ anchorMs, anchorX: 900, viewportPx: 900, zoom: 'hours', plant });
+    const scale = bufferScale(range, 'hours', plant);
+    expect(longest).toBeLessThanOrEqual(28 * 24 * hour);
+    expect(scale.widthPx).toBeCloseTo(2700, 0);
+    expect(scale.x(anchorMs)).toBeCloseTo(900, 0);
+  });
+
   it('ADR0089 draws three viewport widths around an anchor, with the anchor at its x', () => {
     const anchorMs = Date.UTC(2026, 10, 4, 8);
     const range = bufferAround({

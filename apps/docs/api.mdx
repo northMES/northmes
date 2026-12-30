@@ -236,7 +236,7 @@ Queries and mutations go to `/graphql` on your NorthMES host, as an HTTP `POST` 
 curl https://<NORTHMES_HOST>/graphql \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $JWT" \
-  -H 'x-northmes-plant: plant-1' \
+  -H 'x-northmes-plant: acme/stockholm' \
   -d '{"query":"{ coreArticles(first: 10) { edges { node { code name } } } }"}'
 ```
 
@@ -259,9 +259,15 @@ A request carries a short-lived JWT of the signed-in person as a bearer token. T
 
 When retrying a register create, use the same ID and scope. Returning an existing row requires permission to read it at the request scope. A single register lookup expects UUIDs for the row and, when supplied, the company. Invalid IDs return `BAD_USER_INPUT` with the field name.
 
-Most fields work at one plant. Name it by its slug in the `x-northmes-plant` header. The user must be able to open the plant, else the request fails with `FORBIDDEN` and `core.plant_forbidden`, and no field runs.
+Most fields work at one plant. Send `companySlug/plantSlug` in the `x-northmes-plant` header, for example `acme/stockholm`. Use both slugs from the same `coreCompanies` result. A user who cannot open the requested plant receives `FORBIDDEN` and `core.plant_forbidden`, and no field runs. Article assignments still take local plant slugs within the selected company.
 
-A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, `coreCustomers`, customer mutations, the queries and mutations on data language, presentation settings, articles, article groups, equipment groups, roles, tools and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Pass `companyId` where the query or command accepts it. Some commands identify the company by the record they change. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
+A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, `corePlantTimeZones`, `coreCreatePlant`, `coreCustomers`, customer mutations, the queries and mutations on data language, presentation settings, articles, article groups, equipment groups, roles, tools and users, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Pass `companyId` where the query or command accepts it. Some commands identify the company by the record they change. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the addresses a user may open, query `coreCompanies { slug name plants { slug name } }` without the header.
+
+For compatibility, a bare plant slug works only when the caller can open exactly one matching plant. A qualified address must match both parts. REST credentials remain limited to their company.
+
+Omit the plant header for `corePlantTimeZones(companyId: ID!)` and `coreCreatePlant`. Both require `core.plant:create` at the company. Supply `id`, `companyId`, `name`, `slug`, `timeZone` and `productionDayStart` (`HH:mm`) in the mutation input. A duplicate slug within the company returns `core.plant_slug_taken` on `slug`.
+
+If the response is lost, resend the same input. The command trims leading and trailing spaces from the name before comparing it. A retry in the same company with a different trimmed name, slug, time zone or production day start returns `core.plant_id_conflict`.
 
 ## Customers
 
@@ -343,7 +349,7 @@ On `planning.board.unknown_cursor`, call `planningBoardChanges` without `after` 
 
 ## Presentation settings
 
-`GET /api/v1/web/modules?plant=<slug>` needs a web session with access to that plant. If you send `x-northmes-plant`, it must match the slug. The response contains `plant` with `id`, `slug`, `name`, `timeZone` and `presentation`. The time zone is `null` until the plant clock is set. The three formats in `presentation` affect display and input only. API timestamps and quantities keep their wire formats.
+`GET /api/v1/web/modules?plant=acme/stockholm` needs a web session with access to that plant. If you send `x-northmes-plant`, it must identify the same plant. The response contains `plant` with `id`, local `slug`, `name`, `timeZone` and `presentation`. The time zone is `null` until the plant clock is set. The three formats in `presentation` affect display and input only. API timestamps and quantities keep their wire formats.
 
 To edit formats, read `corePresentationSettings { companyVersion plantVersion rules { key value source companyValue } }` with `core.settings:manage`. Each field uses the first available value from the plant, company or default. `source` names that level. For company settings without a plant header, pass `companyId` to the query and mutation input.
 
@@ -383,16 +389,29 @@ A plant that selects `planningFactorSource: "factor"` can inherit the company's 
 
 ## Plant calendars
 
-Before first setup, query `{ coreCalendarTimeZones }` with `core.calendar:read` and the plant header. The list contains time zone names that both PostgreSQL and Temporal recognise. Choose a production day start that occurs exactly once each day in that zone. The server checks clock changes for the next ten years.
+With `core.calendar:read` and the plant header, query `{ corePlantClock { timeZone productionDayStart } }`. If the clock is set, omit both fields when creating the first calendar. If the result is null, choose a zone from `{ coreCalendarTimeZones }` and provide both fields. The list contains time zone names that both PostgreSQL and Temporal recognise. Choose a production day start that occurs exactly once each day in that zone. The server checks clock changes for the next ten years.
 
 With `core.calendar:read` and the plant header set, query `coreCalendars { id name isDefault timeZone productionDayStart revision versions { id version effectiveFrom cycleAnchor weekRule weeksJson frozen } }`. The first calendar is the plant default. A plant without a calendar returns an empty list.
 
-Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. For example, these variables set up a Saturday night shift with a break across midnight:
+Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. If `corePlantClock` returns a saved clock, these variables set up a Saturday night shift with a break across midnight:
 
 ```json
 {
   "input": {
     "id": "019c2253-7d00-7000-8000-000000000001",
+    "calendarName": "Mill",
+    "effectiveFrom": "2027-08-16",
+    "weeksJson": "[[{\"isoWeekday\":6,\"start\":\"22:00\",\"end\":\"06:00\",\"breaks\":[{\"start\":\"23:50\",\"end\":\"00:10\"}]}]]"
+  }
+}
+```
+
+If `corePlantClock` returns `null`, use this example instead. Creating the first calendar also sets the plant clock:
+
+```json
+{
+  "input": {
+    "id": "019c2253-7d00-7000-8000-000000000002",
     "calendarName": "Mill",
     "timeZone": "Europe/Stockholm",
     "productionDayStart": "06:00",
@@ -402,7 +421,7 @@ Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. For ex
 }
 ```
 
-Generate a new version id for each create. The first write fixes the plant time zone and production day start. Choose a start that occurs exactly once each day for the next ten years. For later versions, supply `calendarId`, omit both calendar fields to use the default, or supply `calendarName` to create another calendar.
+Generate a new version id for each create. For later versions, supply `calendarId`, omit both calendar fields to use the default, or supply `calendarName` to create another calendar.
 
 `weeksJson` contains one array per week. Monday is day 1. The cycle starts on the Monday of the effective week. For ISO week parity, set `weekRule` to `isoParity` and supply two weeks, odd then even. A shift uses the version in effect on its start date, even if a new version starts during the shift.
 

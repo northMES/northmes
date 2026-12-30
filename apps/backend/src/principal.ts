@@ -74,7 +74,7 @@ export abstract class PrincipalResolver {
   abstract resolve(headers: Headers): Promise<Principal | null>;
 }
 
-/** The header that names a request's plant by its slug, the plant's segment of the web's URLs. */
+/** The web header names companySlug/plantSlug, or a bare slug for one accessible plant. */
 export const PLANT_HEADER = 'x-northmes-plant';
 
 /** The metadata key of Public. */

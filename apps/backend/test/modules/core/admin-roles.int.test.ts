@@ -265,6 +265,7 @@ const companyLevel = [
   'core.customer:create',
   'core.customer:update',
   'core.integration:manage',
+  'core.plant:create',
   'core.role:manage',
   'core.routing:manage',
   'core.settings:manage',

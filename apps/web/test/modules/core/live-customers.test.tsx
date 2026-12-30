@@ -270,7 +270,7 @@ it.each([false, true])(
   '#69 a number link opens the live customer; company write permission: %s',
   async (company) => {
     renderCoreAt(
-      coreLinks.customers.customer({ plant, customerId: 'P-1' }).href,
+      '/acme/plant-a/customers/P-1',
       [
         viewerQuery(rights, company ? rights : []),
         {
@@ -278,11 +278,16 @@ it.each([false, true])(
           result: { data: { coreCustomerByCode: buyer } },
         },
       ],
-      { customersSource: null },
+      { customersSource: null, companyScoped: true },
     );
     await screen.findByRole('heading', { name: 'Valve works', level: 1 });
     expect(screen.queryByText('Customer order lines')).toBeNull();
     expect(Boolean(screen.queryByRole('button', { name: 'Archive' }))).toBe(company);
     expect(Boolean(screen.queryByRole('link', { name: 'Edit' }))).toBe(company);
+    if (company) {
+      expect(screen.getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe(
+        `/acme/plant-a/customers/${buyer.id}/edit`,
+      );
+    }
   },
 );

@@ -44,7 +44,7 @@ test.describe('the landing at /', () => {
     }
     await checkA11y('landing plant picker');
 
-    const plantA = seedPlants.find(({ slug }) => slug === plant);
+    const plantA = seedPlants[0];
     await page
       .getByRole('main')
       .getByRole('link', { name: plantA?.name ?? '' })

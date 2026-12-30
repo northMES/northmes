@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -15,6 +16,7 @@ import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
+import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/primitives/alert.tsx';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
@@ -155,7 +157,8 @@ function NewCustomerOrderForm({
   useEffect(() => {
     if (target !== undefined) void navigate({ to: target, replace: true });
   }, [target, navigate]);
-  const plantName = snapshot.plants?.find((each) => each.slug === plant)?.name ?? plant;
+  const plantName =
+    snapshot.plants?.find((each) => each.slug === localPlantSlug(plant))?.name ?? plant;
   const articles = [...new Set((snapshot.routings ?? []).map((routing) => routing.article))];
   const views = lineViews(draft, snapshot);
   // After the first Create the errors follow the entries, so a fixed field loses its error at once.

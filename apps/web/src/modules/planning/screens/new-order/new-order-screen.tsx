@@ -17,6 +17,7 @@ import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
+import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/primitives/alert.tsx';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
@@ -166,7 +167,8 @@ function NewOrderForm({
     if (target !== undefined) void navigate({ to: target, replace: true });
   }, [target, navigate]);
   const [picked, setPicked] = useState('');
-  const plantName = snapshot.plants?.find((each) => each.slug === plant)?.name ?? plant;
+  const plantName =
+    snapshot.plants?.find((each) => each.slug === localPlantSlug(plant))?.name ?? plant;
   const articles = [...new Set((snapshot.routings ?? []).map((routing) => routing.article))];
   // After the first Create the errors follow the entries, so a fixed field loses its error at once.
   const errors = submits === 0 ? {} : errorsOf(draft, snapshot, plantName);
@@ -494,7 +496,7 @@ export function NewOrderScreen() {
     (each) =>
       each.id === search.line &&
       each.productionOrderId === undefined &&
-      (each.deliveringPlant === undefined || each.deliveringPlant === plant),
+      (each.deliveringPlant === undefined || each.deliveringPlant === localPlantSlug(plant)),
   );
   let state: PageState = { status: 'ready' };
   if (search.preview === 'forbidden') {

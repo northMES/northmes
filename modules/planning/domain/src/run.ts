@@ -356,7 +356,9 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
           const release = releaseForPlacement(order, operation.id, ctx, current.equipment);
           if (release === undefined) continue;
           const placed =
-            release.atMs === null ? null : placeUnderRelease(order, current, release, ctx);
+            release === null || release.atMs === null
+              ? null
+              : placeUnderRelease(order, current, release, ctx);
           if (placed === null || current.equipment === undefined) {
             recordStop({ row: current.displayNumber, jobOrderId: current.id, reason: 'horizon' });
             continue;

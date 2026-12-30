@@ -9,7 +9,7 @@ Every ADR is public and self-contained. It states the names, versions, measured 
 | Area | ADRs |
 |---|---|
 | Release 1 scope | 0055 |
-| Repository, tooling, releases and delivery | 0001, 0004, 0038, 0048, 0049, 0050, 0058, 0063, 0065, 0069, 0079, 0084, 0085, 0086, 0087, 0088, 0093, 0095 |
+| Repository, tooling, releases and delivery | 0001, 0004, 0038, 0048, 0049, 0050, 0058, 0063, 0065, 0069, 0079, 0084, 0085, 0086, 0087, 0088, 0093, 0095, 0098 |
 | Architecture, modules and plugins | 0002, 0003, 0022, 0037, 0057, 0064, 0068, 0070, 0075 |
 | Data and platform | 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012, 0013, 0014, 0017, 0023, 0024, 0054, 0059, 0060, 0066, 0071 |
 | GraphQL, realtime and MCP | 0015, 0016, 0018, 0034, 0070 |
@@ -162,7 +162,7 @@ On 2026-12-18 the index holds 97 ADRs: 52 accepted and 45 proposed, 93 for relea
 | 0063 | [Agent skills from library authors, pinned in the repository](0063-agent-skills-from-library-authors-pinned-in-the-repository.md) | accepted | 1 | |
 | 0064 | [REST routes under /api/v1 and OpenAPI from Zod contracts](0064-rest-routes-under-api-v1-and-openapi-from-zod-contracts.md) | accepted | 1 | |
 | 0065 | [CodeRabbit check run and a required approval on main](0065-coderabbit-check-run-and-a-required-approval-on-main.md) | proposed | 1 | |
-| 0066 | [Companies created by the CLI, plant slugs unique per installation, company settings at /settings and an onboarding wizard before a plant opens](0066-companies-created-by-the-cli-plant-slugs-unique-per-installation-company-settings-at-settings-and-an-onboarding-wizard-before-a-plant-opens.md) | proposed | 1 | |
+| 0066 | [Companies created by the CLI, plant slugs unique per company, company settings at /settings and an onboarding wizard before a plant opens](0066-companies-created-by-the-cli-plant-slugs-unique-per-installation-company-settings-at-settings-and-an-onboarding-wizard-before-a-plant-opens.md) | proposed | 1 | |
 | 0067 | [Plant switcher across companies, nav icons by lucide name and a top bar slot](0067-plant-switcher-across-companies-nav-icons-by-lucide-name-and-a-top-bar-slot.md) | proposed | 1 | maintainer (the top bar slot id; top bar items drawn from data) |
 | 0068 | [Extension points declared by their owners, contributions as manifest data with code by id, and a plugin inventory](0068-extension-points-declared-by-their-owners-contributions-as-manifest-data-with-code-by-id-and-a-plugin-inventory.md) | proposed | 1 | maintainer (the ledger rows of the nine release 1 pieces; the AI budget banner as the first banner contribution; top bar items drawn from data; roles only for plugin permissions; plant-free fields for the notifications module; the command.rejected security event and the validator record at the first regulated sale; acceptance before the skeleton's validator story) |
 | 0069 | [Require each CI job as a status check on main](0069-require-each-ci-job-as-a-status-check-on-main.md) | accepted | 1 | |
@@ -194,5 +194,6 @@ On 2026-12-18 the index holds 97 ADRs: 52 accepted and 45 proposed, 93 for relea
 | 0095 | [Current head approval for every agent pull request](0095-current-head-approval-for-every-agent-pull-request.md) | proposed | 1 | |
 | 0096 | [Start planning with inherited settings and add detail as needed](0096-start-planning-with-inherited-settings-and-add-detail-as-needed.md) | proposed | 1 | maintainer (the minimum planning path) |
 | 0097 | [Undo and redo by draft action](0097-undo-and-redo-by-draft-action.md) | proposed | 1 | |
+| 0098 | [Backport fixes to supported release lines](0098-backport-fixes-to-supported-release-lines.md) | proposed | later | maintainer (M-112: covered minor lines, fix classes by major, five-year LTS coverage and support end dates) |
 
-Next free number: 0098. Only Krister Johansson sets a status to accepted.
+Next free number: 0099. Only Krister Johansson sets a status to accepted.

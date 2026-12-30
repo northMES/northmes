@@ -97,6 +97,7 @@ export const coreLinks = defineCoreLinks(
         path: 'calendars',
         children: { calendar: { path: '$calendarId' } },
       },
+      plants: { path: 'plants' },
       general: { path: 'general' },
       users: {
         path: 'users',
