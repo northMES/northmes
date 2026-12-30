@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+import { includeFirstCalendarChange } from './calendar-frame.ts';
 
 test.use({ plugins: [], actionTimeout: 12000 });
 
@@ -28,6 +29,7 @@ test('#1168 split a released job by keyboard, restore the draft and save both qu
   const board = planningLinks.board({ plant }, { source: 'plant' }).href;
   await page.goto(board);
   await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await includeFirstCalendarChange(page);
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const source = `${number}.10`;
   await page.getByRole('gridcell', { name: `${source} BR-140` }).press('Enter');
@@ -42,6 +44,7 @@ test('#1168 split a released job by keyboard, restore the draft and save both qu
   await amount.fill('12.5');
   await expect(split).toContainText('107.5');
   await checkA11y('Split with a positive remainder');
+  await expect(split.getByRole('button', { name: 'Add to draft' })).toBeEnabled();
   await amount.press('Enter');
   await expect(split).toBeHidden();
   await page.keyboard.press('Escape');
