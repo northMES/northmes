@@ -542,6 +542,10 @@ export function createServerDraft(api: Transport, plant = '') {
         return false;
       }
     },
+    backToDraft() {
+      if (state.phase === 'refused' && hasErrorCode(state.error, 'planning.confirm_conflicts'))
+        publish('ready');
+    },
     async save(reason?: string) {
       if (
         version === undefined ||
