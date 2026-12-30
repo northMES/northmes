@@ -56,7 +56,8 @@ test('maintain shifts and breaks without rewriting a frozen calendar', async ({
   await checkA11y('Two shifts with a lunch break');
   const save = page.getByRole('button', { name: 'Save working hours' });
   await save.click();
-  await expect(page.getByText(/Check the plant time zone and shift times/)).toBeVisible();
+  const main = page.getByRole('main');
+  await expect(main.getByText(/Check the plant time zone and shift times/)).toBeVisible();
   await checkA11y('Invalid plant time zone');
   await zone.fill('Europe/Stockholm');
   await save.press('Enter');
@@ -116,7 +117,6 @@ test('maintain shifts and breaks without rewriting a frozen calendar', async ({
   await choose.selectOption({ label: `${machine}, Mill` });
   await calendar.selectOption({ label: 'Nights' });
   await assign.press('Enter');
-  const main = page.getByRole('main');
   await expect(main.getByText('Current calendar: Nights')).toBeVisible();
   await page.reload();
   await choose.selectOption({ label: `${machine}, Mill` });
@@ -137,7 +137,7 @@ test('maintain shifts and breaks without rewriting a frozen calendar', async ({
     await route.abort();
   });
   await save.click();
-  await expect(page.getByText(/Could not confirm the save/)).toBeVisible();
+  await expect(main.getByText(/Could not confirm the save/)).toBeVisible();
   await expect(save).toBeDisabled();
   await checkA11y('Unconfirmed calendar write');
   await page.getByRole('button', { name: 'Reload working hours' }).click();
@@ -147,7 +147,7 @@ test('maintain shifts and breaks without rewriting a frozen calendar', async ({
   await shift.getByLabel('End', { exact: true }).fill('16:30');
   lose = 'CoreUpdateCalendarVersion';
   await save.click();
-  await expect(page.getByText(/Could not confirm the save/)).toBeVisible();
+  await expect(main.getByText(/Could not confirm the save/)).toBeVisible();
   await expect(save).toBeDisabled();
   await checkA11y('Unconfirmed calendar update');
   lose = '';
@@ -159,7 +159,7 @@ test('maintain shifts and breaks without rewriting a frozen calendar', async ({
   await edit.click();
   update('forbidden');
   await save.click();
-  await expect(page.getByText(/You no longer have permission to save working hours/)).toBeVisible();
+  await expect(main.getByText(/You no longer have permission to save working hours/)).toBeVisible();
   await checkA11y('Calendar management permission revoked');
   update('pass');
   await reload.click();

@@ -58,6 +58,26 @@ async function announced(message: string) {
   await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
 }
 
+it('CA1 announces the same rotation error on each keyboard save and keeps it visible', async () => {
+  renderCoreAt(url, [hours('core.calendar:manage')]);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Edit version' }));
+  await user.selectOptions(screen.getByLabelText('Rotation'), 'isoParity');
+  const save = screen.getByRole('button', { name: 'Save working hours' });
+  const message = 'ISO parity needs exactly two weeks, odd then even.';
+  const main = within(screen.getByRole('main'));
+  save.focus();
+  await user.keyboard('{Enter}');
+  expect(main.getByText(message)).toBeTruthy();
+  await announced(message);
+  await user.keyboard('{Enter}');
+  await announced('');
+  expect(main.getByText(message)).toBeTruthy();
+  await announced(message);
+  expect(main.queryByRole('alert')).toBeNull();
+  expect(document.activeElement).toBe(save);
+});
+
 it('CA1 announces a machine load failure and keeps the recovery instructions visible', async () => {
   renderCoreAt(url, [
     hours('core.equipment:read'),

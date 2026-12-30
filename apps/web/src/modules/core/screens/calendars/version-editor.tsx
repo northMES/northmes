@@ -10,6 +10,7 @@ import {
 } from '@northmes/core-contracts';
 import { useState } from 'react';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode, isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { Field, FieldLabel } from '../../../../ui/primitives/field.tsx';
@@ -164,16 +165,24 @@ export function VersionEditor({
   const [confirmDate, setConfirmDate] = useState('');
   const [date, setDate] = useState(draft.effectiveFrom);
   const editing = draft.expectedVersion !== undefined;
+  function showFailure(message: string) {
+    setFailure(message);
+    announce(message);
+  }
+  function requireReload(message: string) {
+    setReloadMessage(message);
+    announce(message);
+  }
   async function submit(form: HTMLFormElement) {
     if (busy || reloadMessage) return;
     const values = new FormData(form);
     const pattern = calendarWeeks.safeParse(weeks);
     if (!pattern.success)
-      return setFailure(
+      return showFailure(
         'Enter at least one shift. Check that start and end differ and each break fits inside its shift.',
       );
     if (weekRule === 'isoParity' && weeks.length !== 2)
-      return setFailure('ISO parity needs exactly two weeks, odd then even.');
+      return showFailure('ISO parity needs exactly two weeks, odd then even.');
     const common = {
       id: draft.id,
       effectiveFrom: date,
@@ -194,7 +203,7 @@ export function VersionEditor({
           }),
         });
     if (!result.success)
-      return setFailure(
+      return showFailure(
         'Check the name, date and times. The pattern must fit in 250,000 characters.',
       );
     setBusy(true);
@@ -206,39 +215,41 @@ export function VersionEditor({
     } catch (error) {
       setBusy(false);
       if (isForbidden(error))
-        return setReloadMessage(
+        return requireReload(
           'You no longer have permission to save working hours. Reload to check your access.',
         );
       if (hasErrorCode(error, 'core.version_conflict'))
-        return setReloadMessage(
+        return requireReload(
           'Another user changed this version. Reload working hours before editing.',
         );
       if (hasErrorCode(error, 'core.calendar_confirmation_required')) {
         setConfirmDate(date);
-        return setFailure(
+        return showFailure(
           'This version starts partway through a week. Confirm the start date to save.',
         );
       }
       if (hasErrorCode(error, 'core.plant_clock_frozen'))
-        return setReloadMessage(
+        return requireReload(
           'Another administrator set the plant clock. Reload working hours to see the saved settings.',
         );
       if (
         CombinedGraphQLErrors.is(error) &&
         error.errors.some(({ extensions }) => extensions?.code === 'BAD_USER_INPUT')
       )
-        return setFailure(
+        return showFailure(
           first
             ? 'Check the plant time zone and shift times. The production day must start at a time that occurs once every day.'
             : 'Check the date, rotation and shift times.',
         );
       if (hasErrorCode(error, 'core.calendar_frozen'))
-        return setFailure('Frozen hours cannot change. Create a version with a future start date.');
+        return showFailure(
+          'Frozen hours cannot change. Create a version with a future start date.',
+        );
       if (hasErrorCode(error, 'core.calendar_date_taken'))
-        return setFailure('Another version starts on that date. Choose a different date.');
+        return showFailure('Another version starts on that date. Choose a different date.');
       if (hasErrorCode(error, 'core.calendar_name_taken'))
-        return setFailure('Choose a different calendar name.');
-      return setReloadMessage(
+        return showFailure('Choose a different calendar name.');
+      return requireReload(
         'Could not confirm the save. Reload working hours and check the saved versions before trying again.',
       );
     }
@@ -368,7 +379,7 @@ export function VersionEditor({
         >
           Add week
         </Button>
-        {failure && <p role="alert">{failure}</p>}
+        {failure && <p>{failure}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" loading={busy}>
             {confirmDate ? 'Confirm start date and save' : 'Save working hours'}
@@ -380,7 +391,7 @@ export function VersionEditor({
       </fieldset>
       {reloadMessage && (
         <div className="mt-4 grid gap-2">
-          <p role="alert">{reloadMessage}</p>
+          <p>{reloadMessage}</p>
           <Button type="button" onClick={() => window.location.reload()}>
             Reload working hours
           </Button>
