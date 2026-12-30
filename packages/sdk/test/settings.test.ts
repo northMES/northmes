@@ -16,7 +16,7 @@ describe('E06-S08 SDK settings reader', () => {
   it('accepts schema inputs as defaults and exposes the parsed output type', async () => {
     const converted = z.object({
       count: z.string().transform(Number),
-      limit: z.number().transform((n) => n > 0 ? n : undefined),
+      limit: z.number().transform((n) => (n > 0 ? n : undefined)),
     });
     const result = await readSettings(converted, { count: '7', limit: 0 }, scope, async () => []);
     expectTypeOf(result.values.count).toEqualTypeOf<number>();
