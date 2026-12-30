@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { randomUUIDv7 } from 'node:crypto';
 import {
   type Grant,
   givenAssignment,
@@ -244,6 +245,71 @@ describe('every company keeps an active Company admin', () => {
 
     expect(answers.filter(({ errors }) => errors === undefined)).toHaveLength(1);
     expect(await adminAssignments(company)).toHaveLength(1);
+  });
+
+  it('E05-S08 a global block during handover leaves the second company an active admin', async () => {
+    const first = await acme();
+    const second = await acme();
+    const successor = await person(first, first.company, [
+      { scopeId: second.company, permissions: ['core.user:read'] },
+    ]);
+    const blocker = await person(first, first.company, [
+      { scopeId: second.company, permissions: ['core.user:block', 'core.user:read'] },
+    ]);
+    const outgoing = await person(second, second.company);
+
+    await withClient({ connectionString: db.appUrl }, async (change) => {
+      await change.query('begin');
+      await change.query(
+        `select pg_advisory_xact_lock(hashtextextended('core.company-admins:' || $1::text, 0))`,
+        [first.company],
+      );
+      const block = blocker.client.send(blockMutation, { input: { id: successor.userId } });
+      const waiting = async (pid?: number) => {
+        const result = await change.query<{ pid: number }>(
+          `select pid from pg_locks where coalesce($1::int, pg_backend_pid()) = any(pg_blocking_pids(pid))
+           and locktype = 'advisory' and not granted`,
+          [pid ?? null],
+        );
+        return result.rows[0]?.pid;
+      };
+      const blockingPid = await vi.waitFor(async () => {
+        const pid = await waiting();
+        expect(pid).toBeDefined();
+        return pid;
+      });
+
+      // Let the handover finish or reach the pending block before releasing the first company.
+      let finished = false;
+      const handover = async () => {
+        const grant = await outgoing.client.send(
+          `mutation ($input: CoreAssignRoleInput!) { coreAssignRole(input: $input) { id } }`,
+          {
+            input: {
+              id: randomUUIDv7(),
+              userId: successor.userId.toUpperCase(),
+              roleId: second.adminRole.id,
+              scopeId: second.company,
+            },
+          },
+        );
+        const removal = await outgoing.client.send(removeMutation, {
+          input: { id: outgoing.assignmentId },
+        });
+        finished = true;
+        return { grant, removal };
+      };
+      const pending = handover();
+      await vi.waitFor(async () =>
+        expect(finished || (await waiting(blockingPid)) !== undefined).toBe(true),
+      );
+      await change.query('commit');
+      const { grant, removal } = await pending;
+      expect((await block).errors).toBeUndefined();
+      expect(grant.errors).toBeUndefined();
+      expect(refusals(removal)).toEqual(lastAdmin);
+      expect(await activeAdmins(second)).toEqual([outgoing.userId]);
+    });
   });
 
   it('E05-S08 a repeated block checks who is active after a concurrent change of admins', async () => {
