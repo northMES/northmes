@@ -200,6 +200,69 @@ describe('company routing operations', () => {
     });
   });
 
+  it('E06-S06 versions tool overrides and allows removal after archive', async () => {
+    const { companyAdmin, plantAdminA, plantAdminB, input } = await setup(true);
+    const toolId = randomUUID();
+    const id = randomUUID();
+    const add = `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){piecesPerCycle}}`;
+    const edit = `mutation($input:CoreUpdateOperationToolInput!){coreUpdateOperationTool(input:$input){version piecesPerCycle}}`;
+    const remove = `mutation($input:CoreRemoveOperationToolInput!){coreRemoveOperationTool(input:$input){id}}`;
+    const list = `query($articleId:ID){coreOperationTools(articleId:$articleId){edges{node{archived piecesPerCycle}}}}`;
+    const link = { id, toolId, routingOperationId: input.id };
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    expect(
+      await plantAdminA.send(
+        `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`,
+        { input: { id: toolId, code: 'T8', name: 'Die', scope: 'plant' } },
+      ),
+    ).toMatchObject({ data: { coreCreateTool: { id: toolId } } });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      data: { coreAddOperationTool: { piecesPerCycle: null } },
+    });
+    for (const command of [edit, remove]) {
+      expect(await plantAdminA.send(command, { input: { id, expectedVersion: 1 } })).toMatchObject({
+        errors: [{ extensions: { errorCode: 'core.forbidden' } }],
+      });
+      expect(await plantAdminB.send(command, { input: { id, expectedVersion: 1 } })).toMatchObject({
+        errors: [{ extensions: { code: 'NOT_FOUND' } }],
+      });
+    }
+    expect(
+      await companyAdmin.send(edit, { input: { id, expectedVersion: 1, piecesPerCycle: '7.25' } }),
+    ).toMatchObject({
+      data: { coreUpdateOperationTool: { version: 2, piecesPerCycle: '7.250000' } },
+    });
+    expect(await companyAdmin.send(remove, { input: { id, expectedVersion: 1 } })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.version_conflict' } }],
+    });
+    expect(await companyAdmin.send(edit, { input: { id, expectedVersion: 2 } })).toMatchObject({
+      data: { coreUpdateOperationTool: { version: 3, piecesPerCycle: null } },
+    });
+    expect(
+      await plantAdminA.send(
+        `mutation($input:CoreArchiveToolInput!){coreArchiveTool(input:$input){id}}`,
+        { input: { id: toolId, expectedVersion: 1 } },
+      ),
+    ).toMatchObject({ data: { coreArchiveTool: { id: toolId } } });
+    expect(
+      await companyAdmin.send(edit, { input: { id, expectedVersion: 3, piecesPerCycle: '1' } }),
+    ).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] });
+    expect(await companyAdmin.send(list, { articleId: input.articleId })).toMatchObject({
+      data: { coreOperationTools: { edges: [{ node: { archived: true, piecesPerCycle: null } }] } },
+    });
+    expect(await companyAdmin.send(remove, { input: { id, expectedVersion: 3 } })).toMatchObject({
+      data: { coreRemoveOperationTool: { id } },
+    });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.crossScopeReference' } }],
+    });
+    expect(await companyAdmin.send(list, { articleId: input.articleId })).toMatchObject({
+      data: { coreOperationTools: { edges: [] } },
+    });
+  });
+
   it('refuses a plant admin changing a company routing', async () => {
     const { plantAdminA, input } = await setup();
     expect(await plantAdminA.send(create, { input })).toMatchObject({
