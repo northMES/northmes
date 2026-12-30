@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -122,6 +123,14 @@ function MoveForm({
   const allowed = row.operation.allowedEquipment;
   const machines = useRef<HTMLDivElement>(null);
   const machineRemoved = !allowed.includes(equipment);
+  const machineError = machineRemoved
+    ? `The selected machine is no longer allowed. ${
+        allowed.length ? 'Choose another machine.' : 'No machines are available for this operation.'
+      }`
+    : undefined;
+  useEffect(() => {
+    if (machineError) announce(machineError, 'assertive');
+  }, [machineError]);
   const wasRemoved = useRef(false);
   useEffect(() => {
     // Another refresh can remove the focused alternative before the planner selects it.
@@ -291,12 +300,9 @@ function MoveForm({
               </tbody>
             </table>
           </RadioGroup>
-          {machineRemoved && (
-            <p id={`${ids}-machine-error`} role="alert" className="text-sm text-destructive">
-              The selected machine is no longer allowed.{' '}
-              {allowed.length
-                ? 'Choose another machine.'
-                : 'No machines are available for this operation.'}
+          {machineError && (
+            <p id={`${ids}-machine-error`} className="text-sm text-destructive">
+              {machineError}
             </p>
           )}
           <span id={`${ids}-machines`} className="text-xs text-muted-foreground">
