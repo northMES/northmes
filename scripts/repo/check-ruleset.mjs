@@ -48,7 +48,12 @@ const mainRefs = new Set(['~DEFAULT_BRANCH', '~ALL', 'refs/heads/main']);
 /**
  * The problems of the main ruleset's enforcement, target and required status checks against the
  * workflows' jobs.
- * @param {{ enforcement?: string, conditions?: { ref_name?: { include?: string[], exclude?: string[] } }, rules?:{ type: string, parameters?: { merge_method?: string, strict_required_status_checks_policy?: boolean, required_status_checks?: { context: string, integration_id?: number }[] } }[] }} ruleset
+ * @param {{ enforcement?: string, conditions?: { ref_name?: { include?: string[], exclude?: string[] } }, rules?:{ type: string, parameters?: {
+ *   merge_method?: string, grouping_strategy?: string, required_approving_review_count?: number,
+ *   require_code_owner_review?: boolean, dismiss_stale_reviews_on_push?: boolean,
+ *   required_review_thread_resolution?: boolean, strict_required_status_checks_policy?: boolean,
+ *   required_status_checks?: { context: string, integration_id?: number }[]
+ * } }[] }} ruleset
  * @param {{ file: string, jobs: Record<string, { name?: string }> }[]} workflows
  * @returns {string[]} one line per problem, none when the ruleset matches
  */
@@ -93,13 +98,14 @@ export function checkRuleset(ruleset, workflows) {
   const protectedReview = (ruleset.rules ?? []).some(
     ({ type, parameters }) =>
       type === 'pull_request' &&
-      parameters?.required_approving_review_count >= 1 &&
+      parameters?.required_approving_review_count === 1 &&
       parameters.require_code_owner_review === true &&
-      parameters.dismiss_stale_reviews_on_push === true,
+      parameters.dismiss_stale_reviews_on_push === true &&
+      parameters.required_review_thread_resolution === true,
   );
   if (!protectedReview) {
     problems.push(
-      'Require at least one approval, code owner review and dismissal of stale approvals on push. A workflow check alone cannot protect its own definition.',
+      'Require one approval, code owner review, dismissal of stale approvals on push and resolution of review conversations.',
     );
   }
 
@@ -193,7 +199,7 @@ if (import.meta.main) {
   }
   const problems = checkRuleset(ruleset, workflows);
   if (problems.length > 0) {
-    console.error(`The main ruleset (${mainRuleset}) does not match the workflow jobs:`);
+    console.error(`The main ruleset (${mainRuleset}) has these problems:`);
     for (const problem of problems) {
       console.error(`- ${problem}`);
     }
