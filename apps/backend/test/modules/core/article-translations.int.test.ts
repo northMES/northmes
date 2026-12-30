@@ -77,7 +77,9 @@ describe("an article's name translations", () => {
   it('ADR0053 refuses malformed language tags on article name reads', async () => {
     const gql = await client();
     const { id } = await create(gql, {});
-    const result = await gql.send(`{coreArticle(id:"${id}"){nameTranslation(locale:"english"){text}}}`);
+    const result = await gql.send(
+      `{coreArticle(id:"${id}"){nameTranslation(locale:"english"){text}}}`,
+    );
     expect(result.errors?.[0]?.extensions).toMatchObject({ code: 'BAD_USER_INPUT' });
   });
 
@@ -85,13 +87,17 @@ describe("an article's name translations", () => {
     const gql = await client();
     const british = { ...english, locale: 'en-GB', text: 'Stainless flange DN50' };
     const { id } = await create(gql, { translations: [english, british] });
-    expect(await gql.send(`{coreArticle(id:"${id}"){
+    expect(
+      await gql.send(`{coreArticle(id:"${id}"){
       name
       exact:nameTranslation(locale:"EN-gb"){field text locale}
       base:nameTranslation(locale:"en-US"){field text locale}
       absent:nameTranslation(locale:"de"){text locale}
-    }}`)).toMatchObject({
-      data: { coreArticle: { name: 'Fläns DN50 rostfri', exact: british, base: english, absent: null } },
+    }}`),
+    ).toMatchObject({
+      data: {
+        coreArticle: { name: 'Fläns DN50 rostfri', exact: british, base: english, absent: null },
+      },
     });
   });
 

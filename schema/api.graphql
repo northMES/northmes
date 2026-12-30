@@ -39,6 +39,14 @@ type Article {
   """The article's name."""
   name: String!
 
+  """
+  The exact or base-language translation of the name. Use name when this is null.
+  """
+  nameTranslation(
+    """Requested BCP 47 language tag, such as en-GB."""
+    locale: String!
+  ): Translation
+
   """A note on the article, or null."""
   note: String
 

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, Inject } from '@nestjs/common';
 import { Args, Context, Parent, ResolveField, Resolver } from '@nestjs/graphql';
-import { dataLanguage } from '@northmes/contracts';
+import { dataLanguage, resolveLocalizedValue } from '@northmes/contracts';
 import { loaderFor, type RequestContext, Translation } from '@northmes/sdk/graphql';
 import type { ArticleRecord } from '../../../core/article.service.ts';
 import {
@@ -12,7 +12,7 @@ import {
 import { ArticleGroup } from '../../article-group/types/article-group.type.ts';
 import { Article } from '../types/article.type.ts';
 
-/** The fields of Article that read another entity. */
+/** Additional fields of Article. */
 @Resolver(() => Article)
 export class ArticleFieldResolver {
   constructor(@Inject(ArticleGroupService) private readonly groups: ArticleGroupService) {}
@@ -23,12 +23,16 @@ export class ArticleFieldResolver {
   })
   nameTranslation(
     @Parent() article: ArticleRecord,
-    @Args('locale', { type: () => String, description: 'Requested BCP 47 language tag, such as en-GB.' })
+    @Args('locale', {
+      type: () => String,
+      description: 'Requested BCP 47 language tag, such as en-GB.',
+    })
     locale: string,
   ): Translation | null {
     const tag = dataLanguage.safeParse(locale);
     if (!tag.success) throw new BadRequestException('Choose a language.');
-    return article.translations.find((entry) => entry.field === 'name' && entry.locale === tag.data) ?? null;
+    const { text, lang } = resolveLocalizedValue(article, tag.data, null);
+    return lang ? { field: 'name', locale: lang, text } : null;
   }
 
   /** The request's core.articleGroup loader reads the groups of every article in a list with one query. */

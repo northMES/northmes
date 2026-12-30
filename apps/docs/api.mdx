@@ -32,6 +32,10 @@ Use `planningLinkChildProductionOrder` with the child's `id`, its `expectedVersi
 
 `planningProductionOrders` and `planningReleaseProductionOrder` return the deadline as two plant-local fields. `deadlineDate` is `YYYY-MM-DD`. A null date means the order has no recorded deadline. When the date is present and `deadlineTime` is null, use the plant's deadline rule. An explicit `00:00` means midnight on that date.
 
+## Article names
+
+Read `name` and `nameTranslation(locale: "en-GB") { text locale }` on `Article`. The translation uses `en-GB` first, then `en`. Use the returned `locale` for the text's `lang` attribute. If the translation is null, display `name` in the company's data language. The stored name stays unchanged.
+
 ## Routing operations
 
 Use `coreRoutings(withOperations: true)` to list articles eligible for stock orders. The server excludes empty routings before it pages the results.
