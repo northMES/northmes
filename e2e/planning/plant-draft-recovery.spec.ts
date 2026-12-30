@@ -244,6 +244,16 @@ test('IN8 Move keeps focus and Start as refreshes remove successive machines', a
   await refreshBoard(page, () => expect(machines).toBeFocused());
   await expect(choices).toBeFocused();
   await expect(alert).toContainText('Choose another machine.');
+  const startField = dialog.getByLabel(/^Start, plant time/);
+  await startField.focus();
+  removed = 3;
+  await refreshBoard(page, () => expect(startField).toBeFocused());
+  await expect(choices).toHaveCount(0);
+  await expect(startField).toBeFocused();
+  removed = 2;
+  await refreshBoard(page, () => expect(startField).toBeFocused());
+  await expect(choices).toHaveCount(1);
+  await expect(startField).toBeFocused();
   await submit.press('Enter');
   await expect(machines).toHaveAccessibleDescription(/no longer allowed/i);
   await expect(choices).toBeFocused();
