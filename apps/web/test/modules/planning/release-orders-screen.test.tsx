@@ -858,6 +858,110 @@ describe('ReleaseOrdersScreen', () => {
     await waitFor(() => expect(spoken()).toBe('Loading articles…'));
   });
 
+  it('waits for the initial plant formats before opening a stock order', async () => {
+    const { refresh } = renderWithFormats(
+      [
+        pageQuery(connection([]), {}, stockPermissions),
+        { request: { query: StockArticles, variables: { search: '' } }, delay: Infinity },
+      ],
+      undefined,
+      true,
+    );
+    const trigger = await screen.findByRole('button', { name: 'New stock order' });
+    expect(trigger.hasAttribute('disabled')).toBe(true);
+    refresh(formats);
+    await userEvent.click(trigger);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/Example: 1\.234,5/)).toBeTruthy();
+    expect(dialog.getByText('DD.MM.YYYY')).toBeTruthy();
+    expect(dialog.getByText('2:05 pm or 14:05')).toBeTruthy();
+  });
+
+  it('retries a stored ID with the exact quantity and wall time in the formats at open across reconnect', async () => {
+    const user = userEvent.setup();
+    const key = 'northmes.stock-order:planner:plant';
+    const id = crypto.randomUUID();
+    const articleId = crypto.randomUUID();
+    const input = {
+      id,
+      articleId,
+      quantity: '123456789012.123456',
+      deadlineDate: '2026-10-25',
+      deadlineTime: '02:30',
+    };
+    const created = { ...order('PO-42', input.quantity, 'planned', bracket), ...input };
+    sessionStorage.setItem(key, id);
+    try {
+      const { refresh } = renderWithFormats(
+        [
+          pageQuery(connection([]), {}, stockPermissions),
+          {
+            request: { query: PendingStockOrder, variables: { id } },
+            result: { data: { planningProductionOrder: null } },
+          },
+          {
+            request: { query: StockArticles, variables: { search: '' } },
+            result: {
+              data: {
+                coreRoutings: {
+                  edges: [
+                    {
+                      node: {
+                        id: articleId,
+                        articleId,
+                        articleNumber: bracket.code,
+                        articleName: bracket.name,
+                        operationCount: 1,
+                      },
+                    },
+                  ],
+                  pageInfo: { hasNextPage: false },
+                },
+              },
+            },
+          },
+          {
+            request: { query: PlanningCreateProductionOrder, variables: { input } },
+            error: new Error('Response lost'),
+          },
+          {
+            request: { query: PlanningCreateProductionOrder, variables: { input } },
+            result: { data: { planningCreateProductionOrder: created } },
+          },
+          pageQuery(connection([created]), {}, stockPermissions),
+        ],
+        formats,
+      );
+      const retry = await screen.findByRole('button', { name: 'Retry stock order' });
+      await waitFor(() => expect(retry.hasAttribute('aria-busy')).toBe(false));
+      await user.click(retry);
+      const dialog = within(screen.getByRole('dialog'));
+      await user.selectOptions(await dialog.findByRole('combobox', { name: 'Article' }), articleId);
+      const quantity = dialog.getByLabelText('Quantity');
+      await user.type(quantity, '12.34,5');
+      await user.type(dialog.getByLabelText('Deadline date'), '25.10.2026');
+      await user.type(dialog.getByLabelText(/^Deadline time/), '2:30 am');
+      const submit = dialog.getByRole('button', { name: 'Create order' });
+      await user.click(submit);
+      await waitFor(() => expect(spoken()).toBe('Enter a number like 1.234,5.'));
+      expect(dialog.getByText(/Enter the original values using the formats shown/)).toBeTruthy();
+      await user.clear(quantity);
+      await user.type(quantity, '123.456.789.012,123456');
+      await user.click(submit);
+      await dialog.findByText(/Could not confirm creation/);
+      expect(sessionStorage.getItem(key)).toBe(id);
+      refresh();
+      expect(dialog.getByText('DD.MM.YYYY')).toBeTruthy();
+      await user.click(submit);
+      const row = await rowOf('PO-42');
+      expect(cellOf(row, 'Deadline').textContent).toBe('2026-10-25 02:30');
+      expect(cellOf(row, 'Quantity').textContent).toBe('123\u00a0456\u00a0789\u00a0012,123456');
+      expect(sessionStorage.getItem(key)).toBeNull();
+    } finally {
+      sessionStorage.removeItem(key);
+    }
+  });
+
   it('creates the first stock order using just an article, quantity and deadline date', async () => {
     const user = userEvent.setup();
     const coreViewer = {
