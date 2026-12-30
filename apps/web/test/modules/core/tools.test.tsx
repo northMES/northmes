@@ -296,6 +296,50 @@ describe('Tools', () => {
     expect(field('Name').readOnly).toBe(false);
   });
 
+  it.each(['code', 'name', 'scope'])(
+    '#729 keeps the draft when a lost create response returns a different %s on retry',
+    async (changed) => {
+      const user = userEvent.setup();
+      let id = '';
+      renderCoreAt(newTool, [
+        companiesQuery(),
+        admin(true),
+        {
+          request: {
+            query: CoreCreateTool,
+            variables: ({ input }) => {
+              id = input.id;
+              return (
+                input.code === 'ASM' && input.name === 'Assembly die' && input.scope === 'plant'
+              );
+            },
+          },
+          error: new Error('Lost response'),
+        },
+        {
+          request: { query: CoreCreateTool, variables: ({ input }) => input.id === id },
+          result: () => ({ data: { coreCreateTool: { ...asm, id } } }),
+        },
+      ]);
+      await user.type(await screen.findByRole('textbox', { name: 'Code' }), 'ASM');
+      await user.type(field('Name'), 'Assembly die');
+      await user.click(screen.getByRole('button', { name: 'Save tool' }));
+      await screen.findByText('Your entries are kept. Try again.');
+      if (changed === 'scope') await user.click(screen.getByRole('radio', { name: /^Acme AB/ }));
+      else await user.type(field(changed === 'code' ? 'Code' : 'Name'), '2');
+      await user.click(screen.getByRole('button', { name: 'Save tool' }));
+      const saved = await screen.findByRole('link', { name: /Open saved tool ASM/ });
+      expect(saved.getAttribute('href')).toBe(coreLinks.tools.tool({ plant, toolId: id }).href);
+      expect(saved.getAttribute('target')).toBe('_blank');
+      expect(field('Code').value).toBe(changed === 'code' ? 'ASM2' : 'ASM');
+      expect(field('Name').value).toBe(changed === 'name' ? 'Assembly die2' : 'Assembly die');
+      expect(
+        screen.getByRole('radio', { name: /^Acme AB/, checked: changed === 'scope' }),
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Save tool' })).toBeNull();
+    },
+  );
+
   it('#729 New tool puts a taken code on Code and keeps the entries', async () => {
     const user = userEvent.setup();
     renderCoreAt(newTool, [

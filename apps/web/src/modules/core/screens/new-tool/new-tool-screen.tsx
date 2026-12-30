@@ -16,7 +16,7 @@ import {
   toolFormFields,
 } from '../../components/tool-form/index.ts';
 import { showRegisterSaveError } from '../../master-data/register-save-error.ts';
-import { CoreTool } from '../../tool.graphql.ts';
+import { CoreTool, type Tool } from '../../tool.graphql.ts';
 import { createToolForbiddenState } from '../../tool-states.tsx';
 import { usePlaces } from '../../use-places.ts';
 import { useViewer } from '../../use-viewer.ts';
@@ -30,6 +30,7 @@ export function NewToolScreen() {
   const viewer = useViewer();
   const places = usePlaces();
   const [id] = useState(() => uuidv7());
+  const [saved, setSaved] = useState<Tool>();
   const plantName = places.plant?.name ?? 'the plant';
   const scopes: ScopeChoice[] = [
     ...(viewer.can(permission) ? [{ value: 'plant' as const, label: plantName }] : []),
@@ -76,6 +77,11 @@ export function NewToolScreen() {
       });
       if (!created) return;
       const tool = created.coreCreateTool;
+      // A retry with the same id returns the first successful create (ADR 0012).
+      if (tool.code !== code || tool.name !== name || tool.scope !== scope) {
+        setSaved(tool);
+        return;
+      }
       announce(`Tool ${tool.code} created`);
       await navigate({
         to: coreLinks.tools.tool({ plant, toolId: tool.id }).href,
@@ -107,7 +113,21 @@ export function NewToolScreen() {
   return (
     <PageFrame title="New tool" crumbs={[{ label: 'Tools', href: tools }]} state={state}>
       {state.status === 'ready' && (
-        <ToolForm form={form} onSave={save} cancelHref={tools} scopes={scopes} />
+        <ToolForm
+          form={form}
+          onSave={save}
+          cancelHref={tools}
+          scopes={scopes}
+          editable={!saved}
+          recovery={
+            saved && {
+              code: saved.code,
+              name: saved.name,
+              scope: saved.scope,
+              href: coreLinks.tools.tool({ plant, toolId: saved.id }).href,
+            }
+          }
+        />
       )}
     </PageFrame>
   );

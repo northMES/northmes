@@ -45,6 +45,7 @@ export interface ToolFormProps {
   readonly conflict?: { readonly onReload: () => Promise<void> };
   /** False on a tool the user may not change or that is archived. */
   readonly editable?: boolean;
+  readonly recovery?: { code: string; name: string; scope: string; href: string } | undefined;
 }
 
 export function ToolForm({
@@ -56,6 +57,7 @@ export function ToolForm({
   notes = [],
   conflict,
   editable = true,
+  recovery,
 }: ToolFormProps) {
   const scopeId = useId();
   const { isDirty, isSubmitting } = form.formState;
@@ -63,7 +65,11 @@ export function ToolForm({
   const fieldCount = errors.filter(({ name }) => name !== undefined).length;
   const scope = form.watch('scope');
   return (
-    <form noValidate onSubmit={form.handleSubmit(onSave)} className="flex flex-col gap-4">
+    <form
+      noValidate
+      onSubmit={editable ? form.handleSubmit(onSave) : (event) => event.preventDefault()}
+      className="flex flex-col gap-4"
+    >
       {conflict === undefined ? (
         <ErrorSummary
           heading={
@@ -73,7 +79,25 @@ export function ToolForm({
           }
           errors={errors}
           focusKey={form.formState.submitCount}
-        />
+        >
+          {recovery && (
+            <>
+              <p>
+                An earlier save created {recovery.code} ({recovery.name}) at {recovery.scope} scope.
+                Your latest changes were not saved. Copy them from the fields below to edit the
+                saved tool. Its scope cannot change.
+              </p>
+              <a
+                className="text-link underline"
+                href={recovery.href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open saved tool {recovery.code} in a new tab
+              </a>
+            </>
+          )}
+        </ErrorSummary>
       ) : (
         <ConflictSummary noun="tool" errors={errors} onReload={conflict.onReload} />
       )}
