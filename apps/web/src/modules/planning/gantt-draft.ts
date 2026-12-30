@@ -35,6 +35,8 @@ export interface DraftChange {
   readonly status?: string;
   readonly expiresAt?: string | null;
   readonly holderId?: string | null;
+  readonly heldByOther?: boolean;
+  readonly holderIsMe?: boolean;
   readonly jobOrderId: string;
   readonly displayNumber: string;
   readonly orderId: string;
