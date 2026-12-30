@@ -7,6 +7,10 @@ import { checkA11y as checkObserver } from '../a11y.ts';
 import { confirm as confirmMachine, newGroup, newMachine } from '../equipment.ts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
 
+// Start with a fresh seeded worker. This flow needs the first calendar and the
+// full GraphQL budget of the admin who creates the orders and tests the transfer.
+test.use({ volumeOrders: false });
+
 test('DR1 place a released stock order, restore the plant draft and save it to the plan', async ({
   page,
   browser,
@@ -221,66 +225,6 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(scheduled).toBeVisible();
   await expect(open).toHaveCount(0);
   await checkA11y('Committed job after reload');
-  const signOut = async () => {
-    await page.getByRole('button', { name: /, account$/ }).click();
-    await page.getByRole('menuitem', { name: 'Sign out' }).click();
-    await expect(page.getByLabel('Email')).toBeVisible();
-  };
-  await page.goto(planningLinks.settings.boardFields({ plant }).href);
-  const blockFields = page.getByRole('region', { name: 'Block fields' });
-  const hoverFields = page.getByRole('region', { name: 'Hover fields' });
-  await expect(blockFields).toBeVisible();
-  await checkA11y('Plant board fields before overrides');
-  await blockFields.getByRole('radio', { name: `Set for ${plant}` }).click();
-  await blockFields.getByRole('button', { name: 'Move Article down' }).click();
-  await hoverFields.getByRole('radio', { name: `Set for ${plant}` }).click();
-  await hoverFields.getByRole('button', { name: 'Move Operation down' }).click();
-  await hoverFields.getByRole('button', { name: 'Add hover fields' }).click();
-  const picker = page.getByRole('dialog', { name: 'Add hover fields' });
-  await picker.getByRole('searchbox').fill('LOT_CODE');
-  await picker.getByRole('checkbox', { name: /LOT_CODE/ }).click();
-  await checkA11y('Plant CustomData key chosen');
-  await picker.getByRole('button', { name: 'Add 1 field' }).click();
-  await page.getByRole('button', { name: 'Save board fields' }).click();
-  await expect(page.getByRole('textbox', { name: /Reason/ })).toBeFocused();
-  await checkA11y('Plant board fields require a reason');
-  await page.getByRole('textbox', { name: /Reason/ }).fill('Show quantity first');
-  await page.getByRole('button', { name: 'Save board fields' }).click();
-  await expect(page.getByText('Board fields saved.', { exact: true })).toBeVisible();
-  await checkA11y('Saved plant board fields');
-  await page.reload();
-  await expect(hoverFields.getByRole('button', { name: 'Remove LOT_CODE' })).toBeVisible();
-  await expect(blockFields.getByRole('listitem').first()).toContainText('Quantity');
-  await checkA11y('Reloaded plant board fields');
-  // An order reader gets the effective lists without access to planning settings.
-  await signOut();
-  await signIn(planningLinks.gantt({ plant }, { source: 'plant' }).href, devUsers.planner);
-  await expect(filter).toBeVisible();
-  await filter.fill('LIVE-42');
-  await expect(
-    page.locator('[data-block-line="1"], [data-outside-label]').filter({ hasText: 'LIVE-42.10' }),
-  ).toHaveText('LIVE-42.10 120 pcs');
-  await page.locator('[data-block]').first().focus();
-  await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
-  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
-  await checkA11y('Plant Gantt with saved hover order');
-  await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
-  await expect(scheduled.locator('[id$="-article"] + span')).toContainText('120 pcs');
-  await scheduled.focus();
-  await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
-  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
-  await checkA11y('Plant board with saved hover order');
-  await signOut();
-  await signIn(planningLinks.settings.boardFields({ plant }).href);
-  for (const list of [blockFields, hoverFields]) {
-    await list.getByRole('radio', { name: 'Use the company value' }).click();
-  }
-  await page.getByRole('textbox', { name: /Reason/ }).fill('Restore company lists');
-  await page.getByRole('button', { name: 'Save board fields' }).click();
-  await expect(page.getByText('Board fields saved.', { exact: true })).toBeVisible();
-  await checkA11y('Plant board fields restored to company lists');
-  await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
-  await expect(scheduled.locator('[id$="-article"] + span')).toContainText(code);
   await scheduled.press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Open order' }).click();
   await expect(page.getByRole('heading', { name: 'Order LIVE-42', exact: true })).toBeVisible();
@@ -342,10 +286,60 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await page.goto(machinePage);
   await confirmMachine(page, 'Restore', 'machine');
 
+  const signOut = async () => {
+    await page.getByRole('button', { name: /, account$/ }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await expect(page.getByLabel('Email')).toBeVisible();
+  };
+  await page.goto(planningLinks.settings.boardFields({ plant }).href);
+  const blockFields = page.getByRole('region', { name: 'Block fields' });
+  const hoverFields = page.getByRole('region', { name: 'Hover fields' });
+  await expect(blockFields).toBeVisible();
+  await checkA11y('Plant board fields before overrides');
+  await blockFields.getByRole('radio', { name: `Set for ${plant}` }).click();
+  await blockFields.getByRole('button', { name: 'Move Article down' }).click();
+  await hoverFields.getByRole('radio', { name: `Set for ${plant}` }).click();
+  await hoverFields.getByRole('button', { name: 'Move Operation down' }).click();
+  await hoverFields.getByRole('button', { name: 'Add hover fields' }).click();
+  const picker = page.getByRole('dialog', { name: 'Add hover fields' });
+  await expect(picker.getByRole('checkbox', { name: /^Quantity/ })).toBeVisible();
+  await expect(
+    picker.getByRole('checkbox', { name: /^(PACKING|ERP change|Tool life)/ }),
+  ).toHaveCount(0);
+  await picker.getByRole('searchbox').fill('LOT_CODE');
+  await picker.getByRole('checkbox', { name: /LOT_CODE/ }).click();
+  await checkA11y('Plant CustomData key chosen');
+  await picker.getByRole('button', { name: 'Add 1 field' }).click();
+  await page.getByRole('button', { name: 'Save board fields' }).click();
+  await expect(page.getByRole('textbox', { name: /Reason/ })).toBeFocused();
+  await checkA11y('Plant board fields require a reason');
+  await page.getByRole('textbox', { name: /Reason/ }).fill('Show quantity first');
+  await page.getByRole('button', { name: 'Save board fields' }).click();
+  await expect(page.getByText('Board fields saved.', { exact: true })).toBeVisible();
+  await checkA11y('Saved plant board fields');
+  await page.reload();
+  await expect(hoverFields.getByRole('button', { name: 'Remove LOT_CODE' })).toBeVisible();
+  await expect(blockFields.getByRole('listitem').first()).toContainText('Quantity');
+  await checkA11y('Reloaded plant board fields');
+  // An order reader gets the effective lists without access to planning settings.
   await signOut();
+  await signIn(planningLinks.gantt({ plant }, { source: 'plant' }).href, devUsers.planner);
+  await expect(filter).toBeVisible();
+  await filter.fill('LIVE-42');
+  await expect(
+    page.locator('[data-block-line="1"], [data-outside-label]').filter({ hasText: 'LIVE-42.10' }),
+  ).toHaveText('LIVE-42.10 120 pcs');
+  await page.locator('[data-block]').first().focus();
+  await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
+  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
+  await checkA11y('Plant Gantt with saved hover order');
   const board = planningLinks.board({ plant }, { source: 'plant' }).href;
-  await signIn(board, devUsers.planner);
-  await expect(scheduled).toBeVisible();
+  await page.goto(board);
+  await expect(scheduled.locator('[id$="-article"] + span')).toContainText('120 pcs');
+  await scheduled.focus();
+  await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
+  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
+  await checkA11y('Plant board with saved hover order');
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menuitem', { name: 'Break soft lock' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Move' }).click();
@@ -355,7 +349,15 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(page.locator('main').getByText('Saving draft…', { exact: true })).toBeHidden();
   await checkA11y('Planner holding a private order reservation');
   await signOut();
-  await signIn(planningLinks.gantt({ plant }, { source: 'plant' }).href);
+  await signIn(planningLinks.settings.boardFields({ plant }).href);
+  for (const list of [blockFields, hoverFields]) {
+    await list.getByRole('radio', { name: 'Use the company value' }).click();
+  }
+  await page.getByRole('textbox', { name: /Reason/ }).fill('Restore company lists');
+  await page.getByRole('button', { name: 'Save board fields' }).click();
+  await expect(page.getByText('Board fields saved.', { exact: true })).toBeVisible();
+  await checkA11y('Plant board fields restored to company lists');
+  await page.goto(planningLinks.gantt({ plant }, { source: 'plant' }).href);
   await filter.fill('LIVE-42');
   await page.getByRole('button', { name: 'Actions for order LIVE-42' }).click();
   await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
@@ -364,6 +366,13 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await transfer.getByRole('button', { name: 'Cancel' }).click();
   await expect(transfer).toBeHidden();
   await page.goto(board);
+  await expect(scheduled.locator('[id$="-article"] + span')).toContainText(code);
+  await scheduled.focus();
+  const heldCard = page.getByRole('tooltip');
+  await expect(heldCard.getByText('Soft lock', { exact: true })).toBeVisible();
+  await expect(heldCard).toContainText(devUsers.planner.id);
+  await expect(heldCard).toHaveCSS('opacity', '1');
+  await checkA11y('Board hover card with the reservation holder');
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menuitem', { name: 'Move' })).toBeDisabled();
   await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
@@ -376,6 +385,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(transfer).toBeHidden();
   await expect(open).toHaveCount(0);
   await page.reload();
+  await expect(scheduled).toBeVisible();
   await scheduled.press('Shift+F10');
   await expect(page.getByRole('menuitem', { name: 'Move' })).toBeEnabled();
   await page.keyboard.press('Escape');
