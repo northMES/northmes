@@ -16,14 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../../../ui/primitives/dialog.tsx';
-import type { BoardFieldOption } from '../../board-fields.ts';
-
-/** The catalog's groups as the picker shows them (#762, BF4). */
-export interface BoardFieldsCatalog {
-  readonly core: readonly BoardFieldOption[];
-  readonly erp: readonly BoardFieldOption[];
-  readonly module: readonly BoardFieldOption[];
-}
+import type { BoardFieldCatalog, BoardFieldOption } from '../../board-fields.ts';
 
 /**
  * The field picker (#762, BF4): the NorthMES fields, the ERP fields found in the imported orders
@@ -42,7 +35,7 @@ export function BoardFieldsPicker({
 }: {
   readonly open: boolean;
   readonly title: string;
-  readonly catalog: BoardFieldsCatalog;
+  readonly catalog: BoardFieldCatalog;
   readonly added: readonly string[];
   /** How many more fields the list takes; none for no limit. */
   readonly room?: number;
@@ -69,7 +62,9 @@ export function BoardFieldsPicker({
       label: id.slice(4),
       source: 'erp',
       sourceLabel: 'CustomData',
-      description: 'Shown on orders that supply this key.',
+      description: catalog.plant
+        ? 'Save the key for future use.'
+        : 'Shown on orders that supply this key.',
     });
   }
   const groups = [
@@ -101,6 +96,7 @@ export function BoardFieldsPicker({
           <DialogDescription>
             The fields go to the end of the list; move them afterwards. Fields already in the list
             are marked Added. To add a CustomData key, type its exact name in Search fields.
+            {catalog.plant && ' Plant orders do not supply CustomData values yet.'}
             {room !== undefined && ` The list takes ${room} more.`}
           </DialogDescription>
         </DialogHeader>

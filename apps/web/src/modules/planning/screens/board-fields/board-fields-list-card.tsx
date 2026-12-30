@@ -5,9 +5,8 @@ import { useId } from 'react';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import { Label } from '../../../../ui/primitives/label.tsx';
 import { RadioGroup, RadioGroupItem } from '../../../../ui/primitives/radio-group.tsx';
-import type { BoardFieldOption } from '../../board-fields.ts';
+import type { BoardFieldCatalog, BoardFieldOption } from '../../board-fields.ts';
 import { BoardFieldsEditor } from './board-fields-editor.tsx';
-import type { BoardFieldsCatalog } from './board-fields-picker.tsx';
 
 /** What a list card says about its setting (plan 07, Settings; #762). */
 export interface BoardFieldsListText {
@@ -45,7 +44,7 @@ export function BoardFieldsListCard({
   /** The plant's own list; null while it uses the company value. */
   readonly ownIds: readonly string[] | null;
   readonly optionOf: (id: string) => BoardFieldOption;
-  readonly catalog: BoardFieldsCatalog;
+  readonly catalog: BoardFieldCatalog;
   readonly onChange: (ids: readonly string[] | null) => void;
 }) {
   const baseId = useId();

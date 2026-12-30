@@ -46,6 +46,42 @@ function fieldNames(list: HTMLElement): string[] {
 }
 
 describe('the board fields page in plant settings (plan 07, Board settings; #762)', () => {
+  it('E08-S02 keeps unavailable settings without offering sample order or module fields on the live plant', async () => {
+    const { fetch } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(['planning.settings:manage'], []),
+      PlanningSettings: () => ({
+        planningSettings: {
+          __typename: 'PlanningSettings',
+          plantVersion: 1,
+          rules: [
+            {
+              __typename: 'PlanningRule',
+              key: 'boardHoverFields',
+              value: '["erp:DRAWING_REV","slot:connector.erpChange","machine"]',
+              companyValue: null,
+              source: 'plant',
+            },
+          ],
+        },
+      }),
+    });
+    renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
+    const hover = await findList('Hover fields');
+    expect(fieldNames(hover)).toEqual(['DRAWING_REV', 'connector.erpChange', 'Machine']);
+    expect(within(hover).getAllByText('Not available')).toHaveLength(2);
+    const preview = within(screen.getByRole('region', { name: 'Preview' }));
+    expect(preview.getByText('Machine')).toBeTruthy();
+    expect(preview.queryByText('DRAWING_REV')).toBeNull();
+    expect(preview.queryByText('ERP change')).toBeNull();
+    await userEvent.click(within(hover).getByRole('button', { name: 'Add hover fields' }));
+    const picker = within(await screen.findByRole('dialog'));
+    expect(picker.getByRole('checkbox', { name: /^Quantity/ })).toBeTruthy();
+    for (const name of [/^PACKING/, /^ERP change/, /^Tool life/, /^Priority/, /^Customer/]) {
+      expect(picker.queryByRole('checkbox', { name })).toBeNull();
+    }
+    expect(picker.getByText(/Plant orders do not supply CustomData/)).toBeTruthy();
+  });
   it('E08-S02 blocks a combined patch over 4096 characters and lets the planner save one list', async () => {
     const hoverIds = Array.from({ length: 30 }, (_, i) => `erp:${String(i).padStart(128, 'X')}`);
     const value = JSON.stringify(hoverIds);

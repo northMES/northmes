@@ -62,7 +62,8 @@ const hoverText: BoardFieldsListText = {
     'The board and Gantt show the card on hover and keyboard focus. Details includes the same fields.',
   addLabel: 'Add hover fields',
   emptyTitle: 'No hover fields',
-  emptyText: 'The board keeps the title and state badges. The Gantt keeps its analysis.',
+  emptyText:
+    'The board keeps the title, state badges and any reservation holder. The Gantt keeps its analysis.',
 };
 
 /** The form of a loaded page: both list cards, the preview, the reason and the Save bar. */
@@ -88,7 +89,8 @@ function BoardFieldsForm({
   const reasonInput = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState('');
   const [reason, setReason] = useState('');
-  const catalog = useMemo(() => boardFieldCatalog(snapshot), [snapshot]);
+  const example = api ? undefined : snapshot;
+  const catalog = useMemo(() => boardFieldCatalog(example), [example]);
   const optionOf = (id: string) => boardFieldOption(id, catalog);
   const plantName = api
     ? plant
@@ -152,9 +154,11 @@ function BoardFieldsForm({
     setStatus('Board fields saved.');
   }
   const errors = failure ? [{ message: failure }] : [];
+  // The sample job illustrates layout only. It must not supply unavailable plant values.
+  const available = (id: string) => !catalog.plant || catalog.core.some((field) => field.id === id);
   const shown: BoardFieldLists = {
-    block: own.block ?? company.block,
-    hover: own.hover ?? company.hover,
+    block: (own.block ?? company.block).filter(available),
+    hover: (own.hover ?? company.hover).filter(available),
   };
   const setCount = [own.block, own.hover].filter((list) => list !== null).length;
   return (
@@ -180,7 +184,7 @@ function BoardFieldsForm({
       </p>
       <p className="text-xs text-muted-foreground">
         {api
-          ? 'The preview, ERP fields and module fields use sample data. Saving changes which fields the plant shows.'
+          ? 'The preview uses a sample job. Plant orders do not supply customer, priority, CustomData or module fields yet. Saved entries stay in the lists but are skipped on the plan.'
           : `Showing fixture ${snapshot.fixture}. Example changes last until you reload this tab.`}
       </p>
       <fieldset disabled={Boolean(pending)} className="flex min-w-0 flex-col gap-4">
