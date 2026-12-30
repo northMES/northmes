@@ -27,7 +27,12 @@ export function formatNumber(
   p: Presentation,
   { decimals = 6 } = {},
 ): string {
-  if (typeof value === 'string' ? !/^-?\d+(?:\.\d+)?$/.test(value) : !Number.isFinite(value)) {
+  // Check the range without rounding the decimal text passed to the formatter.
+  if (
+    typeof value === 'string'
+      ? !/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value))
+      : !Number.isFinite(value)
+  ) {
     throw new RangeError('Expected a finite decimal.');
   }
   const { group, decimal } = signs[p.numberFormat];
