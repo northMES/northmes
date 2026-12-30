@@ -205,10 +205,11 @@ export function earliestStartOf(
   row: PlanJobOrder,
   releaseMs: number | undefined,
   context: PlanContext,
-  coverageFromMs?: number,
+  coverageFromMs = context.coverageFromMs,
 ): number | undefined {
   if (row.status !== 'planned' && row.actualStartMs !== undefined) return row.actualStartMs;
   const windows = availabilityOn(context, row.equipment);
+  if (!windows.length) return;
   let bound = context.fenceMs;
   if (order.earliestStartMs != null) bound = Math.max(bound, order.earliestStartMs);
   if (releaseMs !== undefined) {

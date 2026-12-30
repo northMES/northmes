@@ -98,6 +98,7 @@ export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): Pl
     nowMs: base.nowMs,
     fenceMs: base.fenceMs,
     settings: base.settings,
+    coverageFromMs: horizon.fromMs,
     availability,
     orders: base.productionOrders,
     equipment,

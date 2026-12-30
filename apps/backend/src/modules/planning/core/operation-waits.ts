@@ -75,8 +75,7 @@ function rowWait(job: Job, previous: Job[], base: Omit<PlanContext, 'orders'>) {
   const context = { ...base, orders: [order] };
   const release = first && releaseInstant(order, context, first, rows, next);
   if (first && release === undefined) return;
-  // The expansion below always covers the fence, including any closed time.
-  const earliest = earliestStartOf(order, next, release, context, base.fenceMs);
+  const earliest = earliestStartOf(order, next, release, context);
   if (earliest === undefined) return;
   return workBetween(windows, earliest, next.placement.setupStartMs);
 }
@@ -111,7 +110,13 @@ export async function operationWaits(
   for (const [sequence, step] of Map.groupBy(jobs, (j) => j.sequence)) {
     let total: number | undefined = 0;
     for (const job of step) {
-      const wait = rowWait(job, previous, { nowMs, fenceMs, settings, availability });
+      const wait = rowWait(job, previous, {
+        nowMs,
+        fenceMs,
+        settings,
+        availability,
+        coverageFromMs: from,
+      });
       if (wait === undefined) {
         total = undefined;
         break;
