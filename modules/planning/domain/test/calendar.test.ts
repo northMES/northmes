@@ -5,6 +5,7 @@ import {
   addWork,
   availabilityOf,
   deadlineMs,
+  expandCalendar,
   nextWorkingInstant,
   subtractWork,
   weeklyCalendar,
@@ -27,6 +28,81 @@ const a1Input = {
   deviations: [],
 } as const;
 const a1 = weeklyCalendar(a1Input);
+
+for (const [zone, date, start, end, from, to] of [
+  ['Australia/Lord_Howe', '2027-10-03', '02:10', '03:00', '2027-10-02T15:30Z', '2027-10-02T16:00Z'],
+  ['Australia/Lord_Howe', '2027-04-04', '01:45', '02:15', '2027-04-03T14:45Z', '2027-04-03T15:45Z'],
+  ['America/Santiago', '2026-09-06', '00:20', '02:00', '2026-09-06T04:00Z', '2026-09-06T05:00Z'],
+  [
+    'Asia/Kathmandu',
+    '2027-04-04',
+    '01:45:00.123',
+    '02:15',
+    '2027-04-03T20:00:00.123Z',
+    '2027-04-03T20:30Z',
+  ],
+] as const) {
+  it(`CAL11 resolves the Sunday shift in ${zone} on ${date}`, () => {
+    const calendar = weeklyCalendar({
+      timeZone: zone,
+      weekdays: [7],
+      shift: { start, end },
+      breaks: [],
+    });
+    const day = Date.parse(`${date}T00:00Z`);
+    expect(availabilityOf(calendar, undefined, day - 86400000, day + 86400000)).toEqual([
+      { fromMs: Date.parse(from), toMs: Date.parse(to) },
+    ]);
+  });
+}
+
+it('CAL11 collapses the skipped Friday in Apia without losing Saturday', () => {
+  const calendar = weeklyCalendar({
+    timeZone: 'Pacific/Apia',
+    weekdays: [5, 6],
+    shift: { start: '06:00', end: '14:00' },
+    breaks: [],
+  });
+  expect(availabilityOf(calendar, undefined, Date.UTC(2011, 11, 29), Date.UTC(2012, 0, 1))).toEqual(
+    [{ fromMs: Date.UTC(2011, 11, 30, 16), toMs: Date.UTC(2011, 11, 31) }],
+  );
+});
+
+it('CAL11 shares plant windows while machine overtime can reopen part of a holiday', () => {
+  const windows = expandCalendar(
+    {
+      ...a1,
+      deviations: [
+        { kind: 'nonWorking', startsLocal: '2026-11-02T10:00', endsLocal: '2026-11-02T15:00' },
+        {
+          kind: 'overtime',
+          startsLocal: '2026-11-02T12:00',
+          endsLocal: '2026-11-02T14:00',
+          equipment: ['MILL1', 'MILL2'],
+        },
+        {
+          kind: 'nonWorking',
+          startsLocal: '2026-11-02T13:00',
+          endsLocal: '2026-11-02T15:00',
+          equipment: ['MILL1'],
+        },
+      ],
+    },
+    Date.UTC(2026, 10, 2, 8),
+    Date.UTC(2026, 10, 2, 14),
+  );
+  const morning = { fromMs: Date.UTC(2026, 10, 2, 8), toMs: Date.UTC(2026, 10, 2, 9) };
+  expect(windows('MILL1')).toEqual([
+    morning,
+    { fromMs: Date.UTC(2026, 10, 2, 11), toMs: Date.UTC(2026, 10, 2, 12) },
+  ]);
+  expect(windows('MILL2')).toEqual([
+    morning,
+    { fromMs: Date.UTC(2026, 10, 2, 11), toMs: Date.UTC(2026, 10, 2, 13) },
+  ]);
+  expect(windows('CNC1')).toEqual([morning]);
+  expect(windows('CNC2')).toBe(windows('CNC1'));
+});
 
 it('E07-S08 TC10 changes the latest start only for date-only deadlines', () => {
   const windows = availabilityOf(

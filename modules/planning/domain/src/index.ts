@@ -10,6 +10,7 @@ export {
   type CalendarVersion,
   type ClockSpan,
   deadlineMs,
+  expandCalendar,
   resolveLocalDateTime,
   resolveWallClock,
   type Shift,
