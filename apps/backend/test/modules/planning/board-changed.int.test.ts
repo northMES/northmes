@@ -51,8 +51,8 @@ describe('E07-S09 board changes', () => {
             JSON.stringify({
               plantId,
               all: true,
-              fromLocal: '2030-01-07T00:00',
-              toLocal: '2030-01-08T00:00',
+              fromLocal: null,
+              toLocal: null,
             }),
           ],
         ),

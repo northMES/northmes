@@ -8,6 +8,7 @@ import {
   signIn,
   signInAt,
 } from '@northmes/backend/testing';
+import { calendarChanged } from '@northmes/core-contracts';
 import { availabilityOf } from '@northmes/planning-domain';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
@@ -173,7 +174,18 @@ describe('E06-S09 calendar versions', () => {
       });
     });
 
-    it('publishes the affected machines and local range on creation and deletion', async () => {
+    it('keeps v1 compatible with date-only starts and an unbounded end', () => {
+      const data = { plantId: randomUUID(), all: true, fromLocal: '2027-03-28', toLocal: null };
+      expect(calendarChanged.data.safeParse(data).success).toBe(true);
+      expect(
+        calendarChanged.data.safeParse({ ...data, fromLocal: holiday.startsLocal }).success,
+      ).toBe(false);
+      expect(calendarChanged.data.safeParse({ ...data, toLocal: holiday.endsLocal }).success).toBe(
+        false,
+      );
+    });
+
+    it('invalidates all dates in v1 for the affected machines or plant on creation and deletion', async () => {
       const { client, plant } = await configured();
       const equipmentIds = [await machine(client, 'M1'), await machine(client, 'M2')].sort();
       const id = await save(client, { ...holiday, equipmentIds });
@@ -181,6 +193,8 @@ describe('E06-S09 calendar versions', () => {
         coreCalendarDeviations: [{ id, ...holiday, equipmentIds }],
       });
       expect((await client.send(remove, { input: { id } })).errors).toBeUndefined();
+      const holidayId = await save(client, holiday);
+      expect((await client.send(remove, { input: { id: holidayId } })).errors).toBeUndefined();
       const events = await db.command(
         {
           principal: { type: 'system', id: 'calendar' },
@@ -189,21 +203,18 @@ describe('E06-S09 calendar versions', () => {
         },
         (tx) =>
           tx.query(
-            `select entity_version::int as revision,data from core.event
+            `select schema_version,entity_version::int as revision,data from core.event
         where scope_id=$1 and event='core.calendar.availability_changed' and entity_version>1 order by seq`,
             [plant],
           ),
       );
-      const data = {
-        plantId: plant,
-        all: false,
-        equipmentIds,
-        fromLocal: holiday.startsLocal,
-        toLocal: holiday.endsLocal,
-      };
+      const all = { plantId: plant, all: true, fromLocal: null, toLocal: null };
+      const machines = { ...all, all: false, equipmentIds };
       expect(events.rows).toEqual([
-        { revision: 2, data },
-        { revision: 3, data },
+        { schema_version: 1, revision: 2, data: machines },
+        { schema_version: 1, revision: 3, data: machines },
+        { schema_version: 1, revision: 4, data: all },
+        { schema_version: 1, revision: 5, data: all },
       ]);
     });
 
