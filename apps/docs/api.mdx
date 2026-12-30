@@ -48,6 +48,8 @@ Open **Routings**, select the article and choose **Assign machine** under the op
 
 `coreOperationEquipment(routingOperationId: ID!)` lists active machines at the current plant in machine code order. It needs `core.routing:read` and `core.equipment:read`. A null rate means the machine inherits that value from the operation.
 
+On `OperationEquipment`, select `cycleTimeEntryValue` and `cycleTimeEntryUnit` to read the same override as `cycleTimeEntry { value unit }` at a lower query cost. Both fields are null when the machine inherits the cycle time. Use the entered value and unit for duration calculations to avoid rounding a rate converted to seconds.
+
 `coreRoutingEquipment(articleId: ID!)` pages through the same assignments for all operations of one routing with the same permissions. Match `routingOperationId` to the operation's `id`. Both lists return `machineCode` and `machineName` for active machines.
 
 `coreAddOperationEquipment` also requires `core.routing:assignEquipment`. Supply a new `id`, `routingOperationId` and `equipmentId`. Set `isDefault` on at most one machine per operation at each plant. Supply `cycleTime`, `retoolTime`, `piecesPerCycle` or `cyclesPerPiece` only when the machine needs a different value. A zero retool time overrides the shared setup time.
@@ -90,6 +92,28 @@ Read `routingSnapshotStatus` on the order. `pending` means it has not been relea
 
 Read `lateFacts` on the order for the resolved deadline, planned end and comparison time (`asOf`). Positive `slackS` means time remains. Negative slack gives the delay in `delayS` as a positive number. If the deadline cannot be resolved or any non-cancelled job lacks a saved end, the screen shows **Unknown** and `late`, `delayS` and `slackS` are null. `confirmedConflictKinds` describes the conflicts confirmed at the last save of each placed job. It does not predict current conflicts.
 
+### Read operation waits for one order
+
+Use `planningOrderLateDetails` when a planner opens an order's late facts. It needs `planning.productionOrder:read` at the request plant and returns null for an absent order or one at another plant. The list's `lateFacts.operationTimes` still returns the saved run times without expanding machine calendars.
+
+```graphql
+query OrderLateDetails($id: ID!) {
+  planningOrderLateDetails(id: $id) {
+    facts {
+      asOf deadlineAt deadlineRule plannedEndAt delayS forwardFallback
+      fixedJobOrderIds softLocked confirmedConflictKinds
+    }
+    operations { sequence waitWorkingS plannedRunS }
+  }
+}
+```
+
+The server reads `facts` and `operations` in one repeatable-read transaction. Use `facts.asOf` for this comparison. A save since the list loaded can change the delay or clear it. Refresh the snapshot on request. Refetching each open order on every plant event can exhaust the rate budget. If an alias requests an invalid ID or an oversized order, the error applies to that alias and a valid sibling still returns its snapshot.
+
+`waitWorkingS` counts working seconds on the assigned machine between the earliest allowed setup and the saved setup. The calculation uses the frozen window at `asOf`, the saved rates, the operation release and the effective machine calendar. `plannedRunS` excludes setup. Each value sums the jobs in the operation. Null means a complete value is unavailable. Zero is a known value.
+
+The server refuses more than 100 non-cancelled jobs with `planning.job_order_limit`. An operation without jobs counts once. More than 12 machines or a calendar span over 366 days leaves waits null. Each selection of `planningOrderLateDetails` adds 8,000 cost units, so at most two fit in the default 20,000-unit operation budget. Aliases for the same ID share the read within a request.
+
 ## Find jobs across a plant
 
 Open **Release orders → Plant job orders** to see open jobs across all dates. You can inspect released jobs before setting up a calendar or assigning machines. Search by job number, order number or operation name. Select an article code to filter by that article. Choose **Not placed** under **Machine** to find jobs that need scheduling. Select a job number to open its order.
@@ -119,6 +143,8 @@ For the order Gantt, page independently with `planningGanttRows(first: 20)`. Pas
 Each `edges.node` has the `order` and its `jobs` in operation sequence. The Gantt also shows planned orders and historical releases with no saved operations. Both have an empty `jobs` list. Use `order.routingSnapshotStatus` to distinguish them. Narrow the order search or reduce the page size if the page exceeds 5,000 jobs.
 
 For a large timeline, omit nested `jobs` and send the IDs of released orders on each page to `planningGanttJobs(orderIds: ...)`. Pass 1 to 100 order IDs and group the returned summaries by `productionOrderId`. The query ignores duplicate IDs and orders outside the selected plant. It requires `planning.productionOrder:read` and returns at most 5,000 jobs.
+
+On `GanttJob` and `FrozenRates`, `cycleTimeEntryValue` and `cycleTimeEntryUnit` return the same values as `cycleTimeEntry { value unit }`. The two scalar fields save one unit of query cost per requested job. Read them on `GanttJob` for the release rate and on `frozenRates` for the rate used when the placement was saved.
 
 Read `span { setupStartAt endAt }` for the first setup and last end across all dates. The span is null until at least one job is placed. Job summaries omit individual placement times. Request `operation { retoolTimeS fixedTimeS leadTimeS }` for the base durations in seconds at release. A saved placement can have different machine rates.
 

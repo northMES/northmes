@@ -102,7 +102,13 @@ function costOf(
     const named = getNamedType(field.type);
     if (!isCompositeType(named)) continue;
     const ownSlice = sliceOf(selection, field, walk);
-    const item = 1 + costOf(selection.selectionSet, named, walk, ownSlice, seen);
+    // Some resolvers do bounded work independent of the selected child fields.
+    // Charge each occurrence, including aliases, before execution and rate limiting.
+    const extra = field.extensions?.additionalCost;
+    const item =
+      1 +
+      (typeof extra === 'number' && extra > 0 ? extra : 0) +
+      costOf(selection.selectionSet, named, walk, ownSlice, seen);
     if (!isListType(getNullableType(field.type))) {
       cost += item;
       continue;
