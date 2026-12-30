@@ -449,7 +449,9 @@ For a machine `m` and a bucket `[a, b)`:
 - `freeS = max(0, availableS - loadedS)`: the working time still open in the bucket, which is what a planner looks for when placing work.
 - `overloadS = max(0, loadedS - availableS) + closedS`, where `closedS` is work laid in closed time (only after a calendar change on committed rows).
 - `utilization = loadedS / availableS` as a permille integer; undefined when `availableS = 0` (shown as "closed").
-- Buckets follow the zoom level ([ADR 0089](../adr/0089-zoom-levels-and-an-endless-time-axis-that-loads-by-time-chunk-on-the-planning-board-and-the-order-gantt.md), decided): `day` and every finer level bucket by shift (from the plant calendar's shifts, plus one bucket per overtime deviation outside a shift), `week` by production day, `4weeks` and `quarter` by ISO week, `year` by month. The production day boundary is the plant's `production_day_start` ([ADR 0025](../adr/0025-plant-calendars-shift-patterns-and-the-production-day.md)). The fixture buckets by production day with day start 06:00 on a calendar whose shifts lie inside one date, so the buckets equal plant dates there.
+- Buckets follow the zoom level ([ADR 0089](../adr/0089-zoom-levels-and-an-endless-time-axis-that-loads-by-time-chunk-on-the-planning-board-and-the-order-gantt.md), decided): `day` and every finer level bucket by shift, `week` by production day, `4weeks` and `quarter` by ISO week, `year` by month. Each machine uses its own shifts or inherits the plant shifts. Overtime outside those shifts has separate buckets. The production day boundary is the plant's `production_day_start` ([ADR 0025](../adr/0025-plant-calendars-shift-patterns-and-the-production-day.md)). The fixture buckets by production day with day start 06:00 on a calendar whose shifts lie inside one date, so the buckets equal plant dates there.
+
+If a calendar change leaves a committed job order wholly outside shifts and overtime, the shift view counts its overload in the closed interval that contains its setup start. The interval stops at the production day boundaries or the nearest shift or overtime boundary. It adds no availability or load.
 
 ### The workload lane
 
