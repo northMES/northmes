@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { gql, type TypedDocumentNode } from '@apollo/client';
-import { useQuery } from '@apollo/client/react';
+import { useApolloClient, useQuery } from '@apollo/client/react';
 import { defineSettings } from '@northmes/contracts';
 import { SettingsForm } from '@northmes/ui';
 import { defineWebModule, usePlantTime, useShell } from '@northmes/web-sdk';
 import { createRoute, useNavigate } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { useContext } from 'react';
+import { useContext, useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { type ShellModule, shellModules } from '../src/modules.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import type { NavIconName } from '../src/ui/lib/nav-icon-names.ts';
-import { ReconnectContext } from '../src/ui/lib/reconnect.ts';
+import { connectionProbe, ReconnectContext } from '../src/ui/lib/reconnect.ts';
 import { Button } from '../src/ui/primitives/button.tsx';
 import {
   companies,
@@ -148,12 +148,29 @@ const pingQuery: TypedDocumentNode<{ ping: string }> = gql`
 `;
 
 const save = vi.fn(async (_input: { changes: string }) => 2);
+const opened = vi.fn((_client: ReturnType<typeof useApolloClient>) => {});
 const rules = defineSettings({
   factor: z.number().meta({ label: 'Factor', description: 'Planning factor.' }),
 });
 
 function PingScreen() {
   const reconnect = useContext(ReconnectContext);
+  const client = useApolloClient();
+  useEffect(() => {
+    opened(client);
+    // Board polling runs outside the page's click and form handlers.
+    const poll = () => {
+      void client
+        .query({
+          query: pingQuery,
+          fetchPolicy: 'no-cache',
+          context: { fetchOptions: connectionProbe },
+        })
+        .then(() => reconnect?.());
+    };
+    window.addEventListener('test-board-poll', poll);
+    return () => window.removeEventListener('test-board-poll', poll);
+  }, [client, reconnect]);
   const { data, error } = useQuery(pingQuery);
   const time = usePlantTime();
   const { plant } = useShell();
@@ -163,9 +180,6 @@ function PingScreen() {
       <p>{data ? `The API answered ${data.ping}` : 'Loading'}</p>
       <p>{time.formatDateTime('2026-10-25T23:05:00Z')}</p>
       <input aria-label="Draft" />
-      <button type="button" onClick={reconnect}>
-        Board reconnected
-      </button>
       <SettingsForm
         definition={rules}
         settingsKey="quality.rules"
@@ -701,6 +715,7 @@ describe('the shell', () => {
     'E06-S13 a draft and cached permissions belong to the verified plant at a reused address (%s)',
     async (outcome) => {
       save.mockClear();
+      opened.mockClear();
       const user = userEvent.setup();
       const nextViewer = Promise.withResolvers<void>();
       const id = '019a0000-0000-7000-8000-00000000a1a0';
@@ -723,6 +738,7 @@ describe('the shell', () => {
         }),
         CoreViewer: () => viewer(directoryId === id ? ['core.audit:read'] : [], []),
         Ping: () => ({ ping: directoryId === id ? 'original' : 'replacement' }),
+        SaveFactor: () => ({ saveFactor: true }),
       });
       renderShellAt('/acme/plant-a/quality', [quality, audit], {
         companyScoped: true,
@@ -735,6 +751,13 @@ describe('the shell', () => {
       });
       await screen.findByText('The API answered original');
       await screen.findByRole('link', { name: 'Audit log' });
+      const original = opened.mock.calls[0]?.[0];
+      if (!original) throw new Error('Missing plant client');
+      const autosave = (fetchOptions = {}) =>
+        original.mutate({
+          mutation: gql`mutation SaveFactor { saveFactor }`,
+          context: { fetchOptions },
+        });
       const factor = screen.getByLabelText('Factor');
       await user.clear(factor);
       await user.type(factor, '42');
@@ -744,6 +767,9 @@ describe('the shell', () => {
       modulesId = 'replacement';
       window.dispatchEvent(new Event('online'));
       const retry = await screen.findByRole('button', { name: 'Retry plant formats' });
+      await expect(autosave()).rejects.toThrow();
+      if (outcome === 'original') await expect(autosave(connectionProbe)).rejects.toThrow();
+      expect(api.seen.some((r) => r.operationName === 'SaveFactor')).toBe(false);
       if (outcome === 'original') {
         await act(async () => {
           fireEvent.submit(form);
@@ -770,6 +796,9 @@ describe('the shell', () => {
       expect(screen.queryByRole('link', { name: 'Audit log' })).toBeNull();
       expect(screen.queryByDisplayValue('Original draft')).toBeNull();
       expect(screen.getByLabelText('Factor')).toHaveProperty('value', '1');
+      expect(original.readQuery({ query: pingQuery })).toBeNull();
+      await expect(autosave()).rejects.toThrow();
+      expect(api.seen.some((r) => r.operationName === 'SaveFactor')).toBe(false);
       nextViewer.resolve();
       await waitFor(() =>
         expect(api.seen.filter((r) => r.operationName === 'CoreViewer')).toHaveLength(2),
@@ -784,7 +813,7 @@ describe('the shell', () => {
     async (source) => {
       const reconnect = async () => {
         if (source === 'board') {
-          await userEvent.setup().click(screen.getByRole('button', { name: 'Board reconnected' }));
+          window.dispatchEvent(new Event('test-board-poll'));
         } else {
           window.dispatchEvent(new Event('online'));
         }

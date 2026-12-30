@@ -3,7 +3,7 @@
 import { useApolloClient } from '@apollo/client/react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { hasErrorCode } from '../../ui/lib/graphql-errors.ts';
-import { ReconnectContext } from '../../ui/lib/reconnect.ts';
+import { connectionProbe, ReconnectContext } from '../../ui/lib/reconnect.ts';
 import { PlanningBoardChanges } from './board-changes.graphql.ts';
 import { type BoardRange, type boardRefresh, watchBoard } from './board-refresh.ts';
 
@@ -37,7 +37,10 @@ async function readPage(
       client.query({
         query: PlanningBoardChanges,
         variables: { after: after ?? null, ...(range && { from: range.from, to: range.to }) },
-        context: { queryDeduplication: false, fetchOptions: { signal: controller.signal } },
+        context: {
+          queryDeduplication: false,
+          fetchOptions: { ...connectionProbe, signal: controller.signal },
+        },
         fetchPolicy: 'no-cache',
       }),
       new Promise<never>((_, reject) =>
