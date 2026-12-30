@@ -10,7 +10,12 @@ import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
-import { fieldErrorsOf, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
+import {
+  fieldErrorsOf,
+  hasErrorCode,
+  isForbidden,
+  refusalMessage,
+} from '../../../../ui/lib/graphql-errors.ts';
 import { landingPath } from '../../../../ui/lib/landing-link.ts';
 import {
   fieldProps,
@@ -154,7 +159,7 @@ function CreatePlantForm({
       name = data.coreCreatePlant.name;
     } catch (error) {
       const message = refusalMessage(error);
-      if (!message) return keepForRetry();
+      if (!message || hasErrorCode(error, 'core.internal')) return keepForRetry();
       setPending(undefined);
       const issues = fieldErrorsOf(error);
       setServerErrors(form, issues.length ? issues : [{ path: [], message }]);

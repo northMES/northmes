@@ -109,23 +109,26 @@ describe('the landing at /', () => {
     expect(main.queryByRole('button', { name: 'Create plant' })).toBeNull();
     expect(main.getByRole('button', { name: 'Reload' })).toBeDefined();
   });
-  it.each(['create', 'masked'] as const)('E05-S15 an unconfirmed response locks the values until the same request succeeds: %s', async (failure) => {
-    const { inputs, user, name } = await submitFirstPlant(failure);
-    const retry = await screen.findByRole('button', { name: 'Retry creation' });
-    await waitFor(() =>
-      expect(document.getElementById('announcer-polite')?.textContent).toContain(
-        'Creation is unconfirmed.',
-      ),
-    );
-    await user.type(name, 'changed');
-    expect((name as HTMLInputElement).value).toBe('Plant N');
-    await user.click(retry);
-    await within(screen.getByRole('main')).findByText('Plant N created.');
-    expect(inputs).toEqual([expect.objectContaining({ id: expect.any(String) }), inputs[0]]);
-    await waitFor(() =>
-      expect(document.getElementById('announcer-polite')?.textContent).toBe('Plant N created.'),
-    );
-  });
+  it.each(['create', 'masked'] as const)(
+    'E05-S15 an unconfirmed response locks the values until the same request succeeds: %s',
+    async (failure) => {
+      const { inputs, user, name } = await submitFirstPlant(failure);
+      const retry = await screen.findByRole('button', { name: 'Retry creation' });
+      await waitFor(() =>
+        expect(document.getElementById('announcer-polite')?.textContent).toContain(
+          'Creation is unconfirmed.',
+        ),
+      );
+      await user.type(name, 'changed');
+      expect((name as HTMLInputElement).value).toBe('Plant N');
+      await user.click(retry);
+      await within(screen.getByRole('main')).findByText('Plant N created.');
+      expect(inputs).toEqual([expect.objectContaining({ id: expect.any(String) }), inputs[0]]);
+      await waitFor(() =>
+        expect(document.getElementById('announcer-polite')?.textContent).toBe('Plant N created.'),
+      );
+    },
+  );
   it('E05-S15 one plant still opens if the empty company permission read fails', async () => {
     const { fetch } = fakeApi({
       CoreCompanies: () => companiesWith(['plant-a'], [{ ...nordic, plants: [] }]),
