@@ -29,6 +29,7 @@ import { reservationText } from '../../reservation-text.ts';
 import { useGanttView } from '../gantt/gantt-context.ts';
 import { pointerStart } from '../gantt/gantt-move.ts';
 import { type JobOrderRow, quantityText } from '../gantt/gantt-rows.ts';
+import { BoardArticle } from './board-article.tsx';
 import { type BoardBlockState, boardBlockStates, borderMarkerOf } from './board-block-states.ts';
 import { outsideLabelWidth } from './board-cells.ts';
 import { BoardHoverCard } from './board-hover-card.tsx';
@@ -400,7 +401,7 @@ export function BoardBlock({
           </span>
           {articleIndex < 0 && (
             <span id={`${id}-article`} className="sr-only">
-              {order.article},
+              <BoardArticle order={order} />,
             </span>
           )}
           <span className="min-w-0 flex-1 truncate">
@@ -409,7 +410,7 @@ export function BoardBlock({
                 {index === 0 ? '' : index === 1 ? ' ' : ', '}
                 {index === articleIndex ? (
                   <span id={`${id}-article`}>
-                    {field.text}
+                    <BoardArticle order={order} />
                     <span className="sr-only">,</span>
                   </span>
                 ) : (
@@ -451,7 +452,8 @@ export function BoardBlock({
           className="pointer-events-none absolute top-1.5 h-7 truncate text-xs leading-7 font-medium text-foreground"
           style={{ left: `${labelLeft}px`, maxWidth: `${labelWidth}px` }}
         >
-          <span className="font-mono">{jobOrder.displayNumber}</span> {lines.first}
+          <span className="font-mono">{jobOrder.displayNumber}</span>{' '}
+          {lines.inline[0]?.id === 'article' ? <BoardArticle order={order} /> : lines.first}
         </span>
       )}
       {/* The board's hover card is a tooltip, as the Gantt's; the role is set here. */}

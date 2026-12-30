@@ -77,8 +77,9 @@ export function renderGanttRoute(
   store?: BoardFieldsStore,
   rules?: PlanningRulesStore,
   entered?: EnteredOrdersStore,
+  language?: string,
 ) {
-  return renderPlanningAt(planningHref(page, search), source, store, rules, entered);
+  return renderPlanningAt(planningHref(page, search), source, store, rules, entered, language);
 }
 
 /**
@@ -94,9 +95,15 @@ export function renderPlanningAt(
   store?: BoardFieldsStore,
   rules?: PlanningRulesStore,
   entered?: EnteredOrdersStore,
+  language?: string,
 ) {
   const { fetch } = fakeApi({
-    CoreCompanies: companies,
+    CoreCompanies: () => ({
+      coreCompanies: companies().coreCompanies.map((company) => ({
+        ...company,
+        dataLanguage: language ?? null,
+      })),
+    }),
     CoreViewer: () => viewer(['planning.productionOrder:read'], []),
   });
   const router = createShellRouter(shellModules, {

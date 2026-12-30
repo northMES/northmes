@@ -34,6 +34,7 @@ import {
   keyedWidth,
   widthWithin,
 } from '../../components/column-resizer/index.ts';
+import { BoardArticle } from '../board/board-article.tsx';
 import { useGanttView } from './gantt-context.ts';
 import { GanttRowMenu } from './gantt-row-menu.tsx';
 import {
@@ -673,7 +674,10 @@ export function GanttRowHeader({
       ) : (
         <span aria-hidden className="size-6 shrink-0" />
       )}
-      <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={subtext}>
+      <span
+        className="flex min-w-0 items-center gap-1.5 whitespace-nowrap"
+        title={original.kind === 'order' ? `${original.order.article}, ${subtext}` : subtext}
+      >
         {original.kind === 'order' && original.order.parentOrder && <span aria-hidden>↳</span>}
         <span
           className={cn(
@@ -692,8 +696,9 @@ export function GanttRowHeader({
           </span>
         )}
         {original.kind === 'order' && (
-          <span aria-hidden className="truncate text-xs text-muted-foreground">
-            {original.order.article}
+          <span className="truncate text-xs text-muted-foreground">
+            <BoardArticle order={original.order} />
+            <span className="sr-only">,</span>
           </span>
         )}
         {badges}

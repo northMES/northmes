@@ -13,8 +13,8 @@ if (false) {
         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
         edges { node {
           id
-          span { setupStartAt endAt }
-          order { id number quantity deadlineDate deadlineTime priority status routingSnapshotStatus article @include(if:$showArticle) { code } }
+          firstSetupStartAt lastEndAt
+          order { id number quantity deadlineDate deadlineTime priority status routingSnapshotStatus article @include(if:$showArticle) { code name nameTranslation(locale:"en") { text locale } } }
         } }
       }
     }

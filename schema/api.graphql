@@ -2246,6 +2246,9 @@ type GanttJob {
 
 """A production order row independent of the visible time chunks."""
 type GanttRow {
+  """First setup start across all dates, or null without placed jobs."""
+  firstSetupStartAt: DateTime
+
   """Production order ID."""
   id: ID!
 
@@ -2254,6 +2257,9 @@ type GanttRow {
     """Maximum jobs per order. Refuses larger results."""
     first: Int! = 100
   ): [GanttJob!]!
+
+  """Last exclusive end across all dates, or null without placed jobs."""
+  lastEndAt: DateTime
 
   """The production order, including its recorded deadline."""
   order: ProductionOrder!

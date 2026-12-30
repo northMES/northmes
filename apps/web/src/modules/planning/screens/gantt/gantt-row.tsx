@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cn } from 'cn';
-import { type KeyboardEvent, useLayoutEffect, useRef } from 'react';
+import { type KeyboardEvent, useId, useLayoutEffect, useRef } from 'react';
 import { useMoveOf } from '../../move-store.ts';
 import { blockContent, GanttBlock, GanttMovePreview } from './gantt-block.tsx';
 import { useGanttView } from './gantt-context.ts';
@@ -97,6 +97,7 @@ export function GanttRowView({
       (placement.setupStartMs < scale.range.toMs &&
         (placement.endMs > scale.range.fromMs || placement.setupStartMs >= scale.range.fromMs)));
   const timeCell = useRef<HTMLDivElement>(null);
+  const labelId = useId();
   useLayoutEffect(() => {
     const cell = timeCell.current;
     if (showBlock && cell && document.activeElement === cell) {
@@ -106,6 +107,8 @@ export function GanttRowView({
   const shading =
     original.kind === 'jobOrder' ? closedWindowsOf(original.jobOrder.equipment) : closedWindows;
   const onChain = chainRowIds.has(original.id);
+  const fallback =
+    !summary && !showBlock ? blockContent(original, view, onChain, labelId) : undefined;
   const markers = reference ? [] : rowMarkers(original, snapshot, scale, { onChain });
   const background = original.kind === 'jobOrder' ? 'bg-lane' : 'bg-muted';
   return (
@@ -224,9 +227,10 @@ export function GanttRowView({
           tabIndex={-1}
           {...(!showBlock && {
             'data-cell-focus': true,
-            'aria-label': blockContent(original, view, onChain).name,
+            ...fallback?.attributes,
           })}
         >
+          {fallback?.label}
           <TimeCellShading windows={shading} scale={scale} nowMs={snapshot.nowMs} />
           <GanttMarkerLayer markers={markers} scale={scale} />
           {showBlock && (

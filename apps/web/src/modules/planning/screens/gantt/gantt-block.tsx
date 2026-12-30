@@ -23,11 +23,13 @@ import {
   visibleAreaOf,
 } from '../../timeline/autoscroll.ts';
 import { isCoarseLevel, type TimeScale } from '../../timeline/time-scale.ts';
-import { blockName, blockStates } from './gantt-block-states.ts';
+import { BoardArticle } from '../board/board-article.tsx';
+import { blockFacts, blockStates } from './gantt-block-states.ts';
 import { type GanttViewContext, useGanttView } from './gantt-context.ts';
 import { GanttHoverCard, GanttHoverFields, hoverFields } from './gantt-hover-card.tsx';
 import { pointerStart, tooltipText } from './gantt-move.ts';
 import type { JobOrderRow } from './gantt-rows.ts';
+import { jobOrderTitle } from './gantt-rows.ts';
 
 /** Minimum width for the material cue. */
 const cueWidth = 16;
@@ -54,18 +56,50 @@ export function blockBox(
 }
 
 /** A time cell keeps the block's full name even when its placement is outside the buffer. */
-export function blockContent(row: JobOrderRow, view: GanttViewContext, onChain: boolean) {
+export function blockContent(
+  row: JobOrderRow,
+  view: GanttViewContext,
+  onChain: boolean,
+  id: string,
+  width?: number,
+) {
   const { snapshot, machineName, draftRowIds, boardFields, materialShortages } = view;
   const inDraft = draftRowIds?.has(row.jobOrder.id) === true;
   const material = materialShortages?.get(row.operation.displayNumber);
   const lines = blockLines(boardFields.block, row, snapshot, machineName);
-  const name = blockName(row, snapshot, machineName(row.jobOrder.equipment), {
+  const facts = blockFacts(row, snapshot, machineName(row.jobOrder.equipment), {
     onChain,
     inDraft,
     material,
     extraNames: lines.extraNames,
   });
-  return { inDraft, material, lines, name };
+  const title = jobOrderTitle(row);
+  const articleIndex = lines.inline.findIndex((field) => field.id === 'article');
+  const visible =
+    width !== undefined && (articleIndex === 0 || (articleIndex > 0 && width >= blockDensity.full));
+  const article = row.order.articleName ? (
+    <span id={`${id}-article`}>
+      <BoardArticle order={row.order} />
+      <span className="sr-only">,</span>
+    </span>
+  ) : (
+    row.order.article
+  );
+  const label = row.order.articleName ? (
+    <>
+      <span id={id} hidden>
+        {title},
+      </span>
+      {!visible && <span className="sr-only">{article}</span>}
+      <span id={`${id}-facts`} hidden>
+        {facts}
+      </span>
+    </>
+  ) : null;
+  const attributes = label
+    ? { 'aria-labelledby': `${id} ${id}-article ${id}-facts` }
+    : { 'aria-label': `${title}, ${row.order.article}, ${facts}` };
+  return { inDraft, material, lines, label, attributes, article };
 }
 
 /**
@@ -151,7 +185,14 @@ export function GanttBlock({
   if (jobOrder.placement === undefined) return null;
   const { placement } = jobOrder;
   const { left, width } = blockBox(scale, placement);
-  const { inDraft, material, lines, name } = blockContent(row, view, onChain);
+  const {
+    inDraft,
+    material,
+    lines,
+    label: accessibleLabel,
+    attributes,
+    article,
+  } = blockContent(row, view, onChain, `${descriptionId}-name`, width);
   const states = blockStates(row, snapshot, { onChain, inDraft, material });
   const short = material !== undefined && material.length > 0;
   const locked = states.some((state) => state.kind === 'locked');
@@ -161,7 +202,7 @@ export function GanttBlock({
   const label = (
     <>
       <span className="font-mono">{operation.displayNumber}</span>
-      {lines.first && ` ${lines.first}`}
+      {lines.first && <> {lines.inline[0]?.id === 'article' ? article : lines.first}</>}
     </>
   );
   const outside = width < blockDensity.compact;
@@ -328,7 +369,7 @@ export function GanttBlock({
             <button
               type="button"
               tabIndex={-1}
-              aria-label={name}
+              {...attributes}
               aria-describedby={focused ? descriptionId : undefined}
               data-block={jobOrder.id}
               data-cell-focus
@@ -372,6 +413,7 @@ export function GanttBlock({
             />
           }
         >
+          {accessibleLabel}
           {finished && (
             // The order color as the leading edge; a child, so the focus ring still paints.
             <span
@@ -466,7 +508,12 @@ export function GanttBlock({
                 className="relative z-[2] min-w-0 truncate"
                 style={{ background: color }}
               >
-                {lines.second}
+                {lines.inline.slice(1).map((field, index) => (
+                  <span key={field.id}>
+                    {index > 0 && ', '}
+                    {field.id === 'article' ? article : field.text}
+                  </span>
+                ))}
               </span>
               {lines.trailing.length > 0 && (
                 <span
@@ -513,6 +560,7 @@ export function GanttBlock({
       )}
       {focused && (
         <GanttHoverFields
+          order={row.order}
           id={descriptionId}
           hidden
           fields={hoverFields(row, snapshot, machineName, boardFields.hover, material ?? [])}

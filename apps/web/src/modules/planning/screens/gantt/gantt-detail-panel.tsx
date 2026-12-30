@@ -40,6 +40,7 @@ import { useMoveOf } from '../../move-store.ts';
 import { PlantDraftContext } from '../../planning-draft.tsx';
 import { reservationText } from '../../reservation-text.ts';
 import { amountText, quantityWithUnit, signedQuantity, whenText } from '../../stock-facts.ts';
+import { BoardArticle } from '../board/board-article.tsx';
 import { durationsOf, releaseText } from './gantt-block-states.ts';
 import type { ChainView } from './gantt-chain.ts';
 import { useGanttView } from './gantt-context.ts';
@@ -273,7 +274,7 @@ function DetailsHeader({
   readonly title: string;
   readonly orderId?: string;
   readonly orderNumber?: string;
-  readonly subline: string;
+  readonly subline: ReactNode;
   readonly badge?: ReactNode;
   readonly exception?: DetailsException | undefined;
   readonly menu: ReactNode;
@@ -638,7 +639,11 @@ function JobOrderDetails({
         title={jobOrderTitle(row)}
         orderId={order.id}
         orderNumber={order.number}
-        subline={`${order.article}, ${quantityText(jobOrder)}`}
+        subline={
+          <>
+            <BoardArticle order={order} />, {quantityText(jobOrder)}
+          </>
+        }
         badge={<Badge variant="outline">{statusLabel(jobOrder.status)}</Badge>}
         exception={exception}
         menu={<ActionsMenu name={`Actions for ${jobOrder.displayNumber}`} actions={actions} />}
@@ -951,7 +956,12 @@ function OrderDetails({
     <>
       <DetailsHeader
         title={`Order ${order.number}`}
-        subline={`${order.article}, ${quantityText(order.quantity)}${order.priority === null ? '' : `, priority ${order.priority}`}`}
+        subline={
+          <>
+            <BoardArticle order={order} />, {quantityText(order.quantity)}
+            {order.priority === null ? '' : `, priority ${order.priority}`}
+          </>
+        }
         badge={<Badge variant="outline">{statusLabel(order.status)}</Badge>}
         exception={exception}
         menu={<ActionsMenu name={`Actions for order ${order.number}`} actions={actions} />}

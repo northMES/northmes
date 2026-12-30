@@ -8,7 +8,6 @@ import { quantityWithUnit } from '../../stock-facts.ts';
 import { workingMsBetween } from '../../timeline/availability-shading.ts';
 import {
   type JobOrderRow,
-  jobOrderTitle,
   latenessText,
   quantityText,
   savedSetupOf,
@@ -157,18 +156,18 @@ export function durationsOf(
 }
 
 /**
- * The accessible name of a block (plan 07, Block states): the row, the article, the quantity, the
+ * The facts after the title and article in a block's accessible name: the quantity, the
  * machine, the times, the setup and run durations, the status, the release relation, the words of
  * the block fields the name does not already say (#762) and every state cue in words, so a screen
  * reader hears what the block shows and the hover card adds.
  */
-export function blockName(
+export function blockFacts(
   row: JobOrderRow,
   snapshot: GanttSnapshot,
   machineName: string,
   options: BlockStateOptions & { readonly extraNames?: readonly string[] } = {},
 ): string {
-  const { jobOrder, order } = row;
+  const { jobOrder } = row;
   const timeZone = snapshot.plant.timeZone;
   // A row whose placement comes with a time chunk not loaded yet is placed, its time unknown.
   const span =
@@ -180,8 +179,6 @@ export function blockName(
   const states = blockStates(row, snapshot, options);
   const release = releaseText(row, timeZone, snapshot.settings.retoolOverlapsLeadTime);
   return [
-    jobOrderTitle(row),
-    order.article,
     quantityText(jobOrder),
     machineName,
     span,

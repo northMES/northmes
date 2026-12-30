@@ -393,6 +393,7 @@ function savedTimeline(
   );
   return {
     timeline,
+    order: node.order,
     rowOperations,
     batches,
     job,
@@ -406,6 +407,20 @@ function savedTimeline(
     allDeviations,
   };
 }
+
+it('keeps article codes and uses the returned language only for translated names', async () => {
+  const { timeline, order } = savedTimeline(false, ['core.article:read']);
+  const article = { code: 'AX', name: 'Fläns', nameTranslation: { text: 'Flange', locale: 'en' } };
+  Object.assign(order, { article });
+  expect((await timeline.loadRows({}, { first: 20 })).orders[1]).toMatchObject({
+    article: 'AX',
+    articleName: { text: 'Flange', locale: 'en' },
+  });
+  Object.assign(article, { nameTranslation: null });
+  expect(
+    (await timeline.loadRows({}, { first: 20 }, { withJobsOnly: true })).orders[1]?.articleName,
+  ).toEqual({ text: 'Fläns' });
+});
 
 it('replaces a full exception page before computing machine availability', async () => {
   const { timeline, data, allDeviations } = savedTimeline();

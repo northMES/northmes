@@ -14,6 +14,7 @@ import {
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { useGanttView } from '../gantt/gantt-context.ts';
 import type { JobOrderRow } from '../gantt/gantt-rows.ts';
+import { BoardArticle } from './board-article.tsx';
 import { type BoardBlockState, boardBlockStates } from './board-block-states.ts';
 
 /**
@@ -146,7 +147,7 @@ export function BoardCluster({
                   onOpenDetails(row.jobOrder.id);
                 }}
               >
-                {row.jobOrder.displayNumber} {row.order.article}
+                {row.jobOrder.displayNumber} <BoardArticle order={row.order} />
                 {row.order.id === selectedOrderId && (
                   <span className="ms-auto font-sans text-xs text-muted-foreground">Selected</span>
                 )}

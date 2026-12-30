@@ -3,10 +3,44 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { createG1BoardFieldsStore } from '../../../src/modules/planning/board-fields-store.ts';
+import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { labelStarts } from '../../../src/modules/planning/screens/board/board-cells.ts';
-import { plant, renderGanttRoute } from './gantt-fixtures.tsx';
+import { plant, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
+
+it.each([
+  { text: 'Bracket', locale: 'en', expected: 'en' },
+  { text: 'Fäste', locale: undefined, expected: 'sv' },
+])(
+  'ADR0053 keeps $expected in the job label without changing the article code',
+  async ({ text, locale, expected }) => {
+    const snapshot = g1Snapshot();
+    const source = sourceOf({
+      ...snapshot,
+      productionOrders: snapshot.productionOrders.map((order) => ({
+        ...order,
+        article: 'AX-1',
+        articleName: { text, locale },
+      })),
+    });
+    renderGanttRoute(
+      { zoom: 'day', from: '2026-11-03' },
+      source,
+      'board',
+      undefined,
+      undefined,
+      undefined,
+      'sv',
+    );
+    const cell = await screen.findByRole('gridcell', { name: /1001\.10 AX-1/ });
+    const label = document.getElementById(
+      cell.getAttribute('aria-labelledby')?.split(' ')[1] ?? '',
+    );
+    expect(label?.querySelector(`[lang="${expected}"]`)?.textContent).toBe(text);
+    expect(label?.textContent).toBe(`AX-1 ${text},`);
+  },
+);
 
 it('keeps narrow labels past every overlapping earlier cell, even when jobs nest', () => {
   expect(

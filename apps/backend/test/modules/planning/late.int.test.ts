@@ -748,12 +748,18 @@ describe('E07-S09 committed order facts', () => {
     });
     const rows = await client.send(`{planningGanttRows(first:2,withJobsOnly:true,
       orderBy:[{field:DEADLINE},{field:PRIORITY},{field:NUMBER}]){
-      totalCount edges{node{order{number}}}
+      totalCount edges{node{order{number} firstSetupStartAt lastEndAt}}
     }}`);
     expect(rows.data).toEqual({
       planningGanttRows: {
         totalCount: 3,
-        edges: ['B', 'A'].map((number) => ({ node: { order: { number } } })),
+        edges: ['B', 'A'].map((number) => ({
+          node: {
+            order: { number },
+            firstSetupStartAt: '2030-01-07T08:00:00.000Z',
+            lastEndAt: '2030-01-07T08:08:00.000Z',
+          },
+        })),
       },
     });
     const sorted = await client.send(`{planningJobOrders(orderBy:[{field:DEADLINE}]){

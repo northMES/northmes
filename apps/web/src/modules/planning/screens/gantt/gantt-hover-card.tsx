@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
 import { shownFields } from '../../board-fields.ts';
-import type { GanttSnapshot } from '../../gantt-data.ts';
+import type { GanttOrder, GanttSnapshot } from '../../gantt-data.ts';
 import type { MaterialShortage } from '../../material-projection.ts';
 import { reservationText } from '../../reservation-text.ts';
+import { BoardArticle } from '../board/board-article.tsx';
 import { durationsOf, materialShortText } from './gantt-block-states.ts';
 import { type JobOrderRow, jobOrderTitle, quantityText, savedSetupOf } from './gantt-rows.ts';
 
@@ -116,10 +117,13 @@ export function GanttHoverCard({
   return (
     <div className="grid w-72 gap-1 text-data">
       <p className="font-mono text-sm font-semibold">{jobOrderTitle(row)}</p>
-      <p className="text-xs opacity-80">
-        {row.order.article}, {quantityText(row.jobOrder)}, order {row.order.number}
+      <p className="min-w-0 wrap-anywhere text-xs opacity-80">
+        <BoardArticle order={row.order} />, {quantityText(row.jobOrder)}, order {row.order.number}
       </p>
-      <GanttHoverFields fields={hoverFields(row, snapshot, machineName, hoverIds, material)} />
+      <GanttHoverFields
+        order={row.order}
+        fields={hoverFields(row, snapshot, machineName, hoverIds, material)}
+      />
     </div>
   );
 }
@@ -129,10 +133,12 @@ export function GanttHoverCard({
  * list, hidden (#902): the title and the order line are left out, since its name holds them.
  */
 export function GanttHoverFields({
+  order,
   fields,
   id,
   hidden,
 }: {
+  readonly order: GanttOrder;
   readonly fields: readonly HoverField[];
   readonly id?: string;
   readonly hidden?: boolean;
@@ -151,7 +157,9 @@ export function GanttHoverFields({
         ) : (
           <div key={field.id} className="contents">
             <dt className="opacity-80">{field.label}</dt>
-            <dd className="text-end font-mono text-xs">{field.value}</dd>
+            <dd className="min-w-0 wrap-anywhere text-end font-mono text-xs">
+              {field.id === 'article' ? <BoardArticle order={order} /> : field.value}
+            </dd>
           </div>
         ),
       )}

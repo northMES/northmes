@@ -23,6 +23,7 @@ import {
   TimeCellShading,
   timeHeaderHeightRem,
 } from '../gantt/gantt-time-area.tsx';
+import { BoardArticle } from './board-article.tsx';
 import { BoardBlock } from './board-block.tsx';
 import { type BoardCellItem, labelStarts } from './board-cells.ts';
 import { BoardCluster } from './board-cluster.tsx';
@@ -590,7 +591,9 @@ export function BoardGrid({
                   />
                 )}
                 <span className="font-mono font-medium">{row.jobOrder.displayNumber}</span>
-                {row.order.article}
+                <span className="truncate">
+                  <BoardArticle order={row.order} />
+                </span>
                 <span className="sr-only">, {quantityText(row.jobOrder)}, not placed</span>
                 {row.jobOrder.takenAt && (
                   <span className="truncate">
