@@ -331,6 +331,28 @@ it.each(['between pages', 'after both pages', 'after Save'])(
   },
 );
 
+it('#1265 reloads for a pending Save when polling passes its incomplete page', async () => {
+  const jobs = Array.from({ length: 200 }, (_, i) => `evicted-${i}`);
+  const saved = Promise.withResolvers<{ cursor: string; changedJobOrderIds: string[] }>();
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ cursor: 'middle', changedJobOrderIds: jobs.slice(0, 50) })
+    .mockReturnValueOnce(saved.promise);
+  const apply = vi.fn();
+  const board = boardRefresh('anchor', read, apply);
+  const local = board.refresh();
+  board.advance('anchor', 'zulu');
+  await local;
+  apply.mockClear();
+  const saving = board.refresh();
+  expect(read).toHaveBeenLastCalledWith('middle');
+  board.advance('zulu', 'alpha');
+  // Save is event 201, but the page requested at 50 ends at 150.
+  saved.resolve({ cursor: 'partial', changedJobOrderIds: jobs.slice(50, 150) });
+  await saving;
+  expect(apply).toHaveBeenCalledExactlyOnceWith(null);
+});
+
 it('#1265 resumes contiguous skipped pages after a delayed local read returns the first page', async () => {
   const pending = Promise.withResolvers<{ cursor: string; changedJobOrderIds: string[] }>();
   const read = vi

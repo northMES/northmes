@@ -59,6 +59,7 @@ export function boardRefresh(
   let published: Change | undefined;
   let reading = 0;
   const skipped: { after: string; next: string }[] = [];
+  const needsReload = () => needsFrame || skipped.length > 0;
   function advance(after: string, next: string) {
     // Cursors are opaque. Only follow a page that starts at the applied revision.
     // Moving it during a local read would make the read look superseded.
@@ -74,7 +75,7 @@ export function boardRefresh(
     } else if (after !== localAnchor) {
       // A local page and a poll from the same anchor can end at different events.
       // Once polling continues past that fork, one local page might not reach Save.
-      // Keep the local cursor and reload the frame on the next local action.
+      // Keep the local cursor and reload the frame for the pending or next action.
       needsFrame = true;
     }
   }
@@ -96,21 +97,20 @@ export function boardRefresh(
         apply(change.changedJobOrderIds);
         return;
       }
-      if (needsFrame || skipped.length) {
+      if (needsReload()) {
         apply(null);
         return;
       }
       const after = cursor;
+      let change: Change | undefined;
       reading++;
       try {
-        const change = await read(after).catch(() => undefined);
+        change = await read(after).catch(() => undefined);
         if (cursor !== after) return;
         if (change) {
           localAnchor = after;
           cursor = change.cursor;
         }
-        const ids = change?.changedJobOrderIds;
-        apply(ids?.length ? ids : null);
       } finally {
         reading--;
         if (!reading) {
@@ -118,6 +118,9 @@ export function boardRefresh(
           skipped.length = 0;
         }
       }
+      // A skip during this read can reveal that its page ends before the local change.
+      const ids = change?.changedJobOrderIds;
+      apply(!needsReload() && ids?.length ? ids : null);
     },
   };
 }
