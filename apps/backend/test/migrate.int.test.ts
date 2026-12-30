@@ -396,6 +396,14 @@ describe('migrate confines a plugin to its own schema', () => {
     expect(await schemaAndRoleOf('held_cursor')).toEqual({ schemas: [], roles: [] });
   });
 
+  it('E02-S02 records a plugin migration with a temporary table named regrole', async () => {
+    await migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('temp-regrole', ['core']),
+    });
+    expect(await recordsOf('temp-regrole')).toEqual([{ name: '20260124080000_staging.sql' }]);
+  });
+
   it('E02-S02 refuses a plugin-defined deferred trigger even on a temporary table', async () => {
     const run = migrate({
       ownerUrl: db.ownerUrl,

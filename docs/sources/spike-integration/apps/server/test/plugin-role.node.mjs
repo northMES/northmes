@@ -53,6 +53,14 @@ test("plugin files cannot leave a holdable cursor open", async (t) => {
   await assert.rejects(migrate(owner.href, [plugin]), /holdable cursors/i);
 });
 
+test("a plugin migration can use a temporary table named regrole", async (t) => {
+  const { owner, dir } = await setup(t);
+  const file = join(dir, "staging.sql");
+  writeFileSync(file, "create temporary table regrole (id integer);");
+  const plugin = { kind: "plugin", manifest: { id: "sample" }, names: { sql: "sample" }, migrationFiles: [file] };
+  assert.deepEqual((await migrate(owner.href, [plugin])).applied, ["sample/staging.sql"]);
+});
+
 test("plugin files cannot defer exclusion checks on temporary tables", async (t) => {
   const { owner, dir } = await setup(t);
   const file = join(dir, "slots.sql");
