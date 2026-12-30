@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import type { ApolloClient } from '@apollo/client';
+import { type ApolloClient, CombinedGraphQLErrors } from '@apollo/client';
 import { calendarWeeks } from '@northmes/core-contracts';
 import {
   type CalendarDeviation,
@@ -25,6 +25,7 @@ import {
 import { isPlanningRefusal, PlanningRefusal } from './planning-preview.ts';
 import { openWindows, workingCalendarOf } from './timeline/availability-shading.ts';
 import { TimelineAssignments } from './timeline-assignments.graphql.ts';
+import { TimelineBoardRows } from './timeline-board-rows.graphql.ts';
 import { TimelineChunk } from './timeline-chunk.graphql.ts';
 import { TimelineDeviations } from './timeline-deviations.graphql.ts';
 import type { TimelineFrameQuery } from './timeline-frame.graphql.ts';
@@ -34,8 +35,12 @@ import { TimelineRows, type TimelineRowsQuery } from './timeline-rows.graphql.ts
 import { TimelineUnplaced } from './timeline-unplaced.graphql.ts';
 
 type Row = TimelineRowsQuery['planningGanttRows']['edges'][number]['node'];
+type TimelineOrder = Omit<Row['order'], 'parentOrder'> & {
+  readonly parentOrder?: Row['order']['parentOrder'];
+};
 type Assignment = NonNullable<TimelineJobsQuery['planningGanttAssignments']>[number];
 type Job = Omit<TimelineJobsQuery['planningGanttJobs'][number], '__typename'> & {
+  tools?: NonNullable<TimelineJobsQuery['planningGanttTools']>;
   assignments?: readonly Assignment[];
 };
 type Machine = TimelineMachinesQuery['coreEquipmentList']['edges'][number]['node'];
@@ -151,7 +156,7 @@ function frameOf(
   };
 }
 
-function deadline(order: Row['order'], frame: GanttFrame) {
+function deadline(order: TimelineOrder, frame: GanttFrame) {
   const { deadlineDate, deadlineTime } = order;
   if (!deadlineDate) return {};
   const { timeZone } = frame.plant;
@@ -192,32 +197,38 @@ export function releasedJob(
     fixedSeconds: operation.fixedTimeS,
     retoolSeconds: operation.retoolTimeS,
   };
-  const machineTimes = new Map<
-    string,
-    Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
-  >();
-  for (const assignment of job.assignments ?? []) {
-    const machine = machines.get(assignment.equipmentId);
-    if (!machine?.isPlannable || machine.archivedAt) continue;
-    const { cycleTimeEntryValue: value, cycleTimeEntryUnit: unit } = assignment;
-    const effective = {
-      ...rates,
-      cycleSeconds: assignment.cycleTime ?? rates.cycleSeconds,
-      cycleTimeEntry: value != null && unit != null ? { value, unit } : rates.cycleTimeEntry,
-      retoolSeconds: assignment.retoolTime ?? rates.retoolSeconds,
-      piecesPerCycle: assignment.piecesPerCycle ?? operation.piecesPerCycle,
-      cyclesPerPiece: assignment.cyclesPerPiece ?? operation.cyclesPerPiece,
-    };
-    machineTimes.set(machine.code, {
-      plannedRunS: runSecondsFor(job.quantity, effective),
-      plannedSetupS: effective.retoolSeconds + effective.fixedSeconds,
-      rates: {
-        ...effective,
-        piecesPerCycle: Number(effective.piecesPerCycle),
-        cyclesPerPiece: Number(effective.cyclesPerPiece),
-      },
-    });
-  }
+  const timesForTool = (toolId: string | null) => {
+    const tool = job.tools?.find((choice) => choice.toolId === toolId);
+    const machineTimes = new Map<
+      string,
+      Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
+    >();
+    for (const assignment of job.assignments ?? []) {
+      const machine = machines.get(assignment.equipmentId);
+      if (!machine?.isPlannable || machine.archivedAt) continue;
+      const { cycleTimeEntryValue: value, cycleTimeEntryUnit: unit } = assignment;
+      const effective = {
+        ...rates,
+        cycleSeconds: assignment.cycleTime ?? rates.cycleSeconds,
+        cycleTimeEntry: value != null && unit != null ? { value, unit } : rates.cycleTimeEntry,
+        retoolSeconds: assignment.retoolTime ?? rates.retoolSeconds,
+        piecesPerCycle:
+          tool?.piecesPerCycle ?? assignment.piecesPerCycle ?? operation.piecesPerCycle,
+        cyclesPerPiece: assignment.cyclesPerPiece ?? operation.cyclesPerPiece,
+      };
+      machineTimes.set(machine.code, {
+        plannedRunS: runSecondsFor(job.quantity, effective),
+        plannedSetupS: effective.retoolSeconds + effective.fixedSeconds,
+        rates: {
+          ...effective,
+          piecesPerCycle: Number(effective.piecesPerCycle),
+          cyclesPerPiece: Number(effective.cyclesPerPiece),
+        },
+      });
+    }
+    return machineTimes;
+  };
+  const machineTimes = timesForTool(job.toolId);
   const step: GanttOperation = {
     id: operation.id,
     displayNumber: job.displayNumber,
@@ -244,7 +255,10 @@ export function releasedJob(
       }),
     job.plannedSetupS ?? setupSeconds(rates),
   );
-  return { step, row: { ...row, machineTimes } };
+  return {
+    step,
+    row: { ...row, machineTimes, timesForTool, ...(job.tools && { tools: job.tools }) },
+  };
 }
 
 function timelineRow(
@@ -258,6 +272,7 @@ function timelineRow(
     | 'displayNumber'
     | 'status'
     | 'equipmentId'
+    | 'toolId'
     | 'frozenRates'
   >,
   machines: Map<string, Machine>,
@@ -282,6 +297,7 @@ function timelineRow(
     id: job.id,
     version: job.version,
     ...(job.softLock && { takenAt: job.softLock.takenAt, holderName: job.softLock.holderName }),
+    toolId: job.toolId,
     ...(job.softLock?.mine && { reservedByMe: true }),
     ...(job.softLock &&
       !job.softLock.mine && {
@@ -347,6 +363,8 @@ export function plantTimeline(
   let search: string | undefined;
   let generation = 0;
   let jobsPerOrder = 4;
+  let previousToolsPerJob = 1;
+  let latestToolsPerJob = 1;
   let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {
     generation++;
@@ -433,7 +451,7 @@ export function plantTimeline(
     const [{ frame, machines }, result] = await Promise.all([
       context(),
       client.query({
-        query: TimelineRows,
+        query: withJobsOnly ? TimelineBoardRows : TimelineRows,
         // A refresh must not join an identical request started before the event.
         context: { queryDeduplication: false },
         variables: {
@@ -465,6 +483,20 @@ export function plantTimeline(
     if (!options?.summariesOnly && orderIds.length) {
       const allowed =
         permissions.includes('core.routing:read') && permissions.includes('core.equipment:read');
+      const showTools =
+        allowed &&
+        permissions.includes('core.article:read') &&
+        permissions.includes('core.tool:read');
+      // Alternating pages need the larger of the last two observations.
+      // Two lighter pages retire a dense outlier without another probe.
+      const maxTools = 5000;
+      // Repeating the entire first board page to discover tool density costs
+      // more than reserving five choices per job on that page.
+      let toolBound = Math.max(
+        previousToolsPerJob,
+        latestToolsPerJob,
+        withJobsOnly && assignmentsPerOrder === undefined ? 5 : 1,
+      );
       // Leave room for a reconnect and a job list in the same rate window.
       let initial = Math.max(100, orderIds.length * jobsPerOrder);
       async function readBatch(
@@ -481,6 +513,7 @@ export function plantTimeline(
             ? assignmentsPerOrder * ids.length
             : initial * 3;
         const assignmentLimit = showAssignments ? Math.min(initial * 3, estimate) : 1;
+        const toolLimit = split ? maxTools : Math.min(maxTools, initial * toolBound);
         try {
           // The largest job and assignment selections exceed the cost limit together.
           let overrides: readonly Assignment[] | undefined;
@@ -503,11 +536,13 @@ export function plantTimeline(
               jobLimit: split ? 2000 : initial,
               assignmentLimit,
               showAssignments,
+              showTools,
+              toolLimit: showTools ? toolLimit : 1,
             },
             fetchPolicy: 'no-cache',
           });
-          if (!batch.data) throw new Error('Missing order jobs.');
           if (revision !== generation) throw new Error('Superseded order page.');
+          if (!batch.data) throw new Error('Missing order jobs.');
           const rates = overrides ?? batch.data.planningGanttAssignments;
           if (rates && (assignmentsPerOrder === undefined || mode !== 'estimate'))
             assignmentsPerOrder = Math.max(1, Math.ceil(rates.length / ids.length));
@@ -515,21 +550,55 @@ export function plantTimeline(
             rates ?? [],
             (assignment) => assignment.routingOperationId,
           );
+          if (!split && batch.data.planningGanttJobs.length > Math.max(100, ids.length * 4))
+            jobsPerOrder = 5;
+          // A short final page and a one-order refresh do not represent a
+          // full page. Keep the last full pages for the next board load.
+          if (batch.data.planningGanttTools && !split && ids.length === pageSize) {
+            previousToolsPerJob = latestToolsPerJob;
+            latestToolsPerJob = Math.max(
+              1,
+              Math.ceil(batch.data.planningGanttTools.length / initial),
+            );
+          }
+          const tools =
+            batch.data.planningGanttTools &&
+            Map.groupBy(batch.data.planningGanttTools, (choice) => choice.routingOperationId);
           for (const job of batch.data.planningGanttJobs) {
             const jobs = byOrder.get(job.productionOrderId) ?? [];
-            jobs.push({ ...job, assignments: assignments.get(job.sourceOperationId) ?? [] });
+            jobs.push({
+              ...job,
+              ...(tools && { tools: tools.get(job.sourceOperationId) ?? [] }),
+              assignments: assignments.get(job.sourceOperationId) ?? [],
+            });
             byOrder.set(job.productionOrderId, jobs);
           }
         } catch (error) {
-          if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
           if (revision !== generation) throw new Error('Superseded order page.');
-          // Either list may have overflowed. Restore the full bound before splitting.
-          if (!split && initial < ids.length * 5) {
-            jobsPerOrder = 5;
-            initial = ids.length * jobsPerOrder;
+          if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+          // All three lists share a refusal code. If the path is missing,
+          // probe tools first without also paying for more jobs and machines.
+          const field = CombinedGraphQLErrors.is(error)
+            ? error.errors.find((e) => e.extensions?.errorCode === 'planning.board.range_too_large')
+                ?.path?.[0]
+            : undefined;
+          if (
+            !split &&
+            showTools &&
+            toolLimit < maxTools &&
+            (field === undefined || field === 'planningGanttTools')
+          ) {
+            // Four choices still fit a full board and reconnect. Beyond
+            // that, probe the list ceiling once and learn from the result.
+            toolBound = toolBound < 4 ? 4 : Math.ceil(maxTools / initial);
+            return readBatch(ids, mode);
+          }
+          if (field !== 'planningGanttTools' && !split && initial < ids.length * 5) {
+            initial = ids.length * 5;
             return readBatch(ids, 'wide');
           }
-          if (showAssignments && assignmentLimit < initial * 3) return readBatch(ids, 'wide');
+          if (field !== 'planningGanttTools' && showAssignments && assignmentLimit < initial * 3)
+            return readBatch(ids, 'wide');
           if (ids.length === 1) {
             if (split) throw error;
             return readBatch(ids, 'split');
@@ -563,7 +632,9 @@ export function plantTimeline(
       details.set(id, value);
       return value;
     }
-    const orders = edges.map(({ node: { order, span } }): GanttOrder => {
+    const orders = edges.map(({ node }): GanttOrder => {
+      const { span } = node;
+      const order: TimelineOrder = node.order;
       if (order.status !== 'planned' && order.status !== 'released')
         throw new Error('Unknown order status.');
       return {

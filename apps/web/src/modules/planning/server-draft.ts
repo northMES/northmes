@@ -97,6 +97,7 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
         orderId: row.productionOrderId,
         equipment: row.equipmentId,
         equipmentId: row.equipmentId,
+        toolId: row.toolId,
         baseVersion: row.baseVersion,
         setupS: row.plannedSetupS,
         runS: row.plannedRunS,
@@ -134,13 +135,24 @@ function identify(next: GanttDraft, current: GanttDraft, plan: GanttSnapshot): G
 }
 
 function movesOf(draft: GanttDraft) {
+  const rows = draft.changes.map(({ jobOrderId, equipmentId, toolId, baseVersion, to }) => ({
+    jobOrderId,
+    equipmentId,
+    toolId,
+    baseVersion,
+    setupStartAt: new Date(to.setupStartMs).toISOString(),
+  }));
+  const moves = JSON.stringify(rows);
+  // The IDs and timestamps are ASCII. Include escaping and reserve 2 kB for the envelope.
+  if (JSON.stringify({ moves }).length < 98000) return moves;
   return JSON.stringify(
-    draft.changes.map(({ jobOrderId, equipmentId, baseVersion, to }) => ({
+    rows.map(({ jobOrderId, equipmentId, toolId, baseVersion, setupStartAt }) => [
       jobOrderId,
       equipmentId,
       baseVersion,
-      setupStartAt: new Date(to.setupStartMs).toISOString(),
-    })),
+      setupStartAt,
+      ...(toolId === undefined ? [] : [toolId]),
+    ]),
   );
 }
 

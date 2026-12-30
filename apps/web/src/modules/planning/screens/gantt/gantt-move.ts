@@ -16,6 +16,7 @@ import {
 } from '@northmes/planning-domain';
 import { moveRangeOf, orderOfRow, planContextOf } from '../../gantt-analysis.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
+import { orderWithTool } from '../../gantt-draft.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 
 /**
@@ -26,6 +27,7 @@ import type { TimeScale } from '../../timeline/time-scale.ts';
 export type GanttMoveRefusal = MoveRefusal | 'PAST' | 'UNAVAILABLE';
 
 export interface MoveState {
+  readonly toolId?: string | null | undefined;
   readonly jobOrderId: string;
   /** The setup start the row is held at, before the calendar and release snaps. */
   readonly setupStartMs: number;
@@ -71,6 +73,8 @@ export function moveRefusalOf(
   if (operation?.isLocked) return 'PINNED';
   if (row.status !== 'planned') return 'STARTED';
   if (row.held) return 'LOCKED';
+  // Keep Move available to replace an archived choice when the list is visible.
+  if (row.toolId && !row.tools) return 'TOOL_UNAVAILABLE';
   return undefined;
 }
 
@@ -107,6 +111,7 @@ export function refusalMessage(displayNumber: string, refused: GanttMoveRefusal)
     PINNED: 'locked',
     STARTED: 'started',
     LOCKED: 'held by another planner',
+    TOOL_UNAVAILABLE: 'a tool rate needed for this move is unavailable',
     NOT_ALLOWED: 'the machine is not allowed for its operation',
     PAST: 'it would start before now',
     UNAVAILABLE: 'no working time was found in the checked range',
@@ -181,10 +186,18 @@ export function moveNowMs(snapshot: GanttSnapshot): number {
 
 /** Whether the move holds the row at its own start on its own machine, so it moves nothing. */
 function heldInPlace(
-  row: { readonly placement?: { readonly setupStartMs: number }; readonly equipment?: string },
+  row: {
+    readonly toolId?: string | null;
+    readonly placement?: { readonly setupStartMs: number };
+    readonly equipment?: string;
+  },
   move: MoveState,
 ): boolean {
-  return row.placement?.setupStartMs === move.setupStartMs && row.equipment === move.equipment;
+  return (
+    row.placement?.setupStartMs === move.setupStartMs &&
+    row.equipment === move.equipment &&
+    (move.toolId === undefined || move.toolId === row.toolId)
+  );
 }
 
 /**
@@ -236,7 +249,7 @@ export function previewOf(
   }
   const context = moveContextOf(applied, move.setupStartMs);
   const result = cascade(
-    order,
+    orderWithTool(order, move),
     { jobOrderId: move.jobOrderId, setupStartMs: move.setupStartMs, equipment: move.equipment },
     context,
     { cascade: cascadeOn },

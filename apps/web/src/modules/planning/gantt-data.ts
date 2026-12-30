@@ -146,6 +146,14 @@ export interface GanttPlacement {
 export type JobOrderStatus = 'planned' | 'started' | 'finished';
 
 export interface GanttJobOrder {
+  readonly toolId?: string | null;
+  readonly tools?: readonly {
+    toolId: string;
+    code: string;
+    name: string;
+    piecesPerCycle: string | null;
+  }[];
+  readonly timesForTool?: (toolId: string | null) => NonNullable<GanttJobOrder['machineTimes']>;
   readonly machineTimes?: ReadonlyMap<
     string,
     Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>

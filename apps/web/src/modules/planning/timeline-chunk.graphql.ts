@@ -11,7 +11,7 @@ if (false) {
   gql`
     query TimelineChunk($from:DateTime!,$to:DateTime!,$jobLimit:Int! = 250) {
       planningBoard(from:$from,to:$to,first:$jobLimit) {
-        id version productionOrderId productionOrderOperationId displayNumber quantity status equipmentId
+        id version productionOrderId productionOrderOperationId displayNumber quantity status equipmentId toolId
         plannedRunS plannedSetupS
         softLock { mine holderId holderName takenAt reservationId expiresAt }
         frozenRates { cycleTimeEntryValue cycleTimeEntryUnit cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }

@@ -30,7 +30,12 @@ export function loadedSnapshot(
         return loaded;
       }
       if (loaded !== undefined)
-        return row.machineTimes ? { ...loaded, machineTimes: row.machineTimes } : loaded;
+        return {
+          ...loaded,
+          ...(row.machineTimes && { machineTimes: row.machineTimes }),
+          ...(row.tools && { tools: row.tools }),
+          ...(row.timesForTool && { timesForTool: row.timesForTool }),
+        };
       return row.equipment === undefined ? row : { ...row, awaitingPlacement: true };
     }),
   }));

@@ -26,12 +26,31 @@ import {
   placementWithSegments,
   planContextOf,
 } from './gantt-analysis.ts';
-import type { ConstraintCode, GanttOrder, GanttSnapshot } from './gantt-data.ts';
+import type { ConstraintCode, GanttJobOrder, GanttOrder, GanttSnapshot } from './gantt-data.ts';
+
+function withTool(row: GanttJobOrder, toolId: string | null | undefined): GanttJobOrder {
+  if (toolId === undefined || toolId === row.toolId) return row;
+  return { ...row, toolId, ...(row.timesForTool && { machineTimes: row.timesForTool(toolId) }) };
+}
+
+export function orderWithTool(
+  order: GanttOrder,
+  move: { jobOrderId: string; toolId?: string | null | undefined },
+): GanttOrder {
+  if (move.toolId === undefined) return order;
+  return {
+    ...order,
+    jobOrders: order.jobOrders.map((row) =>
+      row.id === move.jobOrderId ? withTool(row, move.toolId) : row,
+    ),
+  };
+}
 
 /** One draft change: a job order from its committed span to its draft span (plan 07, Drafts). */
 export interface DraftChange {
   readonly baseVersion?: number;
   readonly equipmentId?: string;
+  readonly toolId?: string | null;
   readonly status?: string;
   readonly expiresAt?: string | null;
   readonly holderId?: string | null;
@@ -110,11 +129,12 @@ export function applyDraft(
     jobOrders: order.jobOrders.map((row) => {
       const change = byRow.get(row.id);
       if (change === undefined) return row;
-      const times = row.machineTimes?.get(change.equipment);
+      const selected = withTool(row, change.toolId);
+      const times = selected.machineTimes?.get(change.equipment);
       const plannedSetupS = change.setupS ?? times?.plannedSetupS ?? row.plannedSetupS;
       const plannedRunS = change.runS ?? times?.plannedRunS ?? row.plannedRunS;
       return {
-        ...row,
+        ...selected,
         rates: times?.rates ?? row.rates,
         equipment: change.equipment,
         plannedSetupS,
@@ -135,7 +155,7 @@ export function applyDraft(
 function withMoves(
   draft: GanttDraft,
   orderOf: (jobOrderId: string) => string,
-  moves: readonly PlacedMove[],
+  moves: readonly (PlacedMove & { toolId?: string | null })[],
   runId?: string,
 ): GanttDraft {
   const changes = [...draft.changes];
@@ -150,6 +170,9 @@ function withMoves(
       displayNumber: move.displayNumber,
       orderId: orderOf(move.jobOrderId),
       equipment: move.equipment,
+      ...(move.toolId !== undefined
+        ? { toolId: move.toolId }
+        : existing?.toolId !== undefined && { toolId: existing.toolId }),
       ...((existing?.from ?? move.from) !== undefined && { from: existing?.from ?? move.from }),
       to: move.to,
       reason:
@@ -163,6 +186,7 @@ function withMoves(
     if (
       existing !== undefined &&
       existing.equipment === change.equipment &&
+      existing.toolId === change.toolId &&
       existing.to.setupStartMs === change.to.setupStartMs &&
       existing.to.runStartMs === change.to.runStartMs &&
       existing.to.endMs === change.to.endMs &&
@@ -188,7 +212,7 @@ function withMoves(
 export function moveInDraft(
   committed: GanttSnapshot,
   draft: GanttDraft,
-  move: Move,
+  move: Move & { toolId?: string | null | undefined },
   options: CascadeOptions = {},
 ): { readonly draft: GanttDraft; readonly result: CascadeResult } {
   const applied = applyDraft(committed, draft);
@@ -199,9 +223,15 @@ export function moveInDraft(
     throw new Error(`No job order ${move.jobOrderId} in the plan`);
   }
   const context = planContextOf(applied, moveRangeOf(applied, move.setupStartMs));
-  const result = cascade(order, move, context, options);
+  const selected = orderWithTool(order, move);
+  const result = cascade(selected, move, context, options);
   if (result.refused !== undefined || result.moves.length === 0) return { draft, result };
-  return { draft: withMoves(draft, () => order.id, result.moves), result };
+  const tools = new Map(selected.jobOrders.map((row) => [row.id, row.toolId]));
+  const moves = result.moves.map((placed) => {
+    const toolId = tools.get(placed.jobOrderId);
+    return toolId === undefined ? placed : { ...placed, toolId };
+  });
+  return { draft: withMoves(draft, () => order.id, moves), result };
 }
 
 /** The display numbers of a conflict line, as its text names the rows. */

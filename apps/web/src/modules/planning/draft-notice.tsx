@@ -15,6 +15,7 @@ const reasons = new Map([
   ['OVERLAP', 'Machine overlap'],
   ['PRECEDENCE', 'Operation sequence conflict'],
   ['planning.job_order.machine_unavailable', 'Machine unavailable'],
+  ['planning.job_order.tool_unavailable', 'Tool unavailable. Choose another tool or No tool'],
   ['planning.job_order.not_planned', 'Job is no longer planned'],
   ['planning.job_order.invalid_rates', 'Check operation rates and the planning factor'],
   ['planning.job_order.no_capacity', 'Insufficient working time'],

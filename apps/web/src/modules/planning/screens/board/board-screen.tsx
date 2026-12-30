@@ -749,9 +749,14 @@ export function BoardScreen() {
       : allRows.find((row) => row.jobOrder.id === moveDialogFor);
   // Move in the dialog goes through the same draft move as a drag (plan 07, Moving without
   // dragging), with its announcement, and focus returns to the block by id.
-  const moveFromDialog = (jobOrderId: string, equipment: string, setupStartMs: number) => {
+  const moveFromDialog = (
+    jobOrderId: string,
+    equipment: string,
+    setupStartMs: number,
+    toolId?: string | null,
+  ) => {
     if (!canMove || committed === undefined || snapshot === undefined) return;
-    const state = { jobOrderId, setupStartMs, equipment, source: 'keyboard' } as const;
+    const state = { jobOrderId, setupStartMs, equipment, toolId, source: 'keyboard' } as const;
     const preview = previewOf(snapshot, state, true);
     if (preview === undefined) return;
     // A start before now is refused with PAST in the preview, as the cascade knows no now, and an
@@ -761,12 +766,7 @@ export function BoardScreen() {
       return;
     }
     if (staysOverdue(snapshot, state)) return;
-    const { draft: next, result } = moveInDraft(
-      committed,
-      draft,
-      { jobOrderId, setupStartMs, equipment },
-      { cascade: true },
-    );
+    const { draft: next, result } = moveInDraft(committed, draft, state, { cascade: true });
     if (result.refused !== undefined) {
       announce(refusalMessage(preview.displayNumber, result.refused));
       return;
@@ -1237,10 +1237,10 @@ export function BoardScreen() {
               machineName={view.machineName}
               stepMs={zoomLevels[zoom].stepMs}
               presetLabel={zoomLevels[zoom].label}
-              onMove={(equipment, setupStartMs) => {
+              onMove={(equipment, setupStartMs, toolId) => {
                 if (moveDialogFor === undefined) return;
                 setMoveDialogOpen(false);
-                moveFromDialog(moveDialogFor, equipment, setupStartMs);
+                moveFromDialog(moveDialogFor, equipment, setupStartMs, toolId);
               }}
               onCancel={() => setMoveDialogOpen(false)}
               finalFocus={() =>

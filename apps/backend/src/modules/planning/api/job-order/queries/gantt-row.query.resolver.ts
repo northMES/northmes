@@ -7,7 +7,7 @@ import { OperationEquipment } from '../../../../core/public-api.ts';
 import { JobOrderService } from '../../../core/job-order.service.ts';
 import type { ProductionOrderRecord } from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
-import { GanttJob } from '../types/gantt-job.type.ts';
+import { GanttJob, GanttTool } from '../types/gantt-job.type.ts';
 import { GanttRow } from '../types/gantt-row.type.ts';
 import { GanttSpan } from '../types/gantt-span.type.ts';
 import { type GanttRowArgs, ganttRowList } from './gantt-row.list.ts';
@@ -59,6 +59,19 @@ export class GanttRowQueryResolver {
     first: number,
   ) {
     return this.service.pageJobs(ids, first);
+  }
+
+  @Query(() => [GanttTool], {
+    description:
+      'Active tool choices. Needs planning.productionOrder:read, core.routing:read, core.article:read and core.tool:read.',
+  })
+  planningGanttTools(
+    @Args('orderIds', { type: () => [ID], description: 'One to 100 production order IDs.' })
+    ids: string[],
+    @Args('first', { type: () => Int, description: 'Maximum assignments, from 1 to 5,000.' })
+    first: number,
+  ) {
+    return this.service.pageTools(ids, first);
   }
 
   @Query(() => [OperationEquipment], {

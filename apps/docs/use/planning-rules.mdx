@@ -53,7 +53,9 @@ To transfer a reservation, open the job menu with **Shift+F10** on the board or 
 
 If Save reports a machine overlap or an operation sequence conflict, check both job numbers. The other job can belong to the saved plan outside your draft. To fix the conflict, close **My draft** and adjust the move. To accept it, explain why in **Reason** and choose **Save changes** again.
 
-A saved job keeps its recorded duration. Moving it again uses the machine's current overrides, even if you only change the start time. Check the end time and any moves to later operations before saving.
+In **Move**, choose a **Tool** assigned to the operation or select **No tool** to clear the choice. You need permission to read tools, articles and routings. Changing only the tool keeps the exact start time. Later moves keep the choice. If the tool becomes unavailable, choose another tool or clear it. If you cannot read a tool rate, the board blocks moves that would shift that job, including moves of earlier operations that would shift it automatically.
+
+The preview uses the first available value for pieces per cycle from the tool, the machine or the released operation, in that order. A tool does not change cycle time. A saved job keeps its recorded duration. Moving it again uses current overrides, even if you only change the start time. Check the end time and any moves to later operations before saving.
 
 On the board, click a job or focus it and press **Space** to see how its order's operations follow each other. If two machines share an operation, both jobs link to the next operation. A dashed segment shows the lead time from the job that determines when the next operation can start. Press **Enter** on a job to read the **Before** and **After** entries in **Details**, even when a machine group is collapsed or the lead time label has no room.
 

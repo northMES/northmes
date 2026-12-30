@@ -50,6 +50,9 @@ export interface JobOrderSpan {
 export type JobOrderStatus = 'planned' | 'started' | 'finished';
 
 export interface PlanJobOrder {
+  readonly toolId?: string | null;
+  /** Active choices visible to the planner, absent without read access. */
+  readonly tools?: readonly { readonly toolId: string }[];
   readonly machineTimes?: ReadonlyMap<
     string,
     Pick<PlanJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>

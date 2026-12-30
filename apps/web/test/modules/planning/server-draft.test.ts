@@ -195,6 +195,7 @@ it('explicitly renews a released reservation during review and drops the old rev
       {
         jobOrderId: row.jobOrderId,
         equipmentId: row.equipmentId,
+        toolId: 'tool-8',
         baseVersion: 12,
         setupStartAt: row.setupStartAt,
       },

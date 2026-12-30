@@ -69,6 +69,8 @@ export class JobOrder {
   fixedTimeEntry!: DurationEntry | null;
   @Field(() => DurationEntry, { nullable: true, description: 'Lead time as entered at release.' })
   leadTimeEntry!: DurationEntry | null;
+  @Field(() => ID, { nullable: true, description: 'Selected tool, or null without a tool.' })
+  toolId!: string | null;
   @Field(() => ID, { nullable: true, description: 'Assigned machine, or null before placement.' })
   equipmentId!: string | null;
   cycleTimeS!: number;

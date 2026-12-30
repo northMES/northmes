@@ -12,6 +12,7 @@ export const draftMoves = z
     z.strictObject({
       jobOrderId: z.uuid(),
       equipmentId: z.uuid(),
+      toolId: z.uuid().nullish(),
       baseVersion: z.int32().positive(),
       setupStartAt: z.iso.datetime(),
     }),
@@ -46,7 +47,7 @@ export const replaceDraft = defineCommandContract({
       .string()
       .max(1000000)
       .describe(
-        'JSON array of jobOrderId, equipmentId, baseVersion and setupStartAt. An empty array discards all moves.',
+        'JSON array of jobOrderId, equipmentId, baseVersion, setupStartAt and optional toolId. Omit to keep the tool or pass null to clear it. An empty array discards all moves.',
       ),
   }),
 });

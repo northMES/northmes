@@ -27,10 +27,25 @@ import { loadSettings } from '../settings.service.ts';
 
 export type DraftContext = { tx: DraftTx; publish: HandlerContext['publish'] };
 type Input = z.output<typeof replaceDraft.input>;
+function expandMove(row: unknown) {
+  if (!Array.isArray(row) || (row.length !== 4 && row.length !== 5)) return row;
+  const [jobOrderId, equipmentId, baseVersion, setupStartAt, toolId] = row;
+  return {
+    jobOrderId,
+    equipmentId,
+    baseVersion,
+    setupStartAt,
+    ...(row.length === 5 && { toolId }),
+  };
+}
+
 function decode(text: string) {
   try {
-    return draftMoves.parse(JSON.parse(text)).map((move) => ({
+    const rows: unknown = JSON.parse(text);
+    if (!Array.isArray(rows) || rows.length > 5000) throw new RangeError();
+    return draftMoves.parse(rows.map(expandMove)).map((move) => ({
       ...move,
+      ...(move.toolId && { toolId: move.toolId.toLowerCase() }),
       jobOrderId: move.jobOrderId.toLowerCase(),
       equipmentId: move.equipmentId.toLowerCase(),
     }));
@@ -67,13 +82,23 @@ export async function writeDraft(
 ) {
   const { plantId, owner } = scope;
   const { draft, idle } = await beginEdit(tx, scope);
-  const reserved = new Set<string>();
   const prior = new Map(previous.map((row) => [row.jobOrderId, row]));
+  moves = moves.map((move) =>
+    move.toolId === undefined && prior.has(move.jobOrderId)
+      ? { ...move, toolId: prior.get(move.jobOrderId)?.toolId }
+      : move,
+  );
+  const reserved = new Set<string>();
   const retained = new Set<string>();
   for (const move of moves) {
     const row = prior.get(move.jobOrderId);
     // Reapply validates the new version and recalculates the duration.
-    if (!row || row.equipmentId !== move.equipmentId || row.baseVersion !== move.baseVersion)
+    if (
+      !row ||
+      row.toolId !== move.toolId ||
+      row.equipmentId !== move.equipmentId ||
+      row.baseVersion !== move.baseVersion
+    )
       continue;
     // Only try to retake a lost reservation when no other planner still holds it.
     if (row.status === 'OK' || (row.status === 'LOCK_LOST' && !row.heldByOther)) continue;
@@ -118,9 +143,9 @@ export async function writeDraft(
       reserved.add(p.productionOrderId);
     }
     await sql`insert into planning.draft_change(scope_id,draft_id,owner_user_id,job_order_id,production_order_id,
-     base_version,equipment_id,setup_start_at,run_start_at,end_at,planned_setup_s,planned_run_s)
+     base_version,equipment_id,tool_id,setup_start_at,run_start_at,end_at,planned_setup_s,planned_run_s)
      values(${plantId},${draft.id},${owner},${move.jobOrderId},${p.productionOrderId},${move.baseVersion},
-        ${move.equipmentId},${p.setupStartAt.toISOString()},${p.runStartAt.toISOString()},${p.endAt.toISOString()},${p.rates.plannedSetupS},${p.rates.plannedRunS})`.execute(
+        ${move.equipmentId},${p.toolId},${p.setupStartAt.toISOString()},${p.runStartAt.toISOString()},${p.endAt.toISOString()},${p.rates.plannedSetupS},${p.rates.plannedRunS})`.execute(
       tx,
     );
   }
