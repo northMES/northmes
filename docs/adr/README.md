@@ -195,5 +195,6 @@ On 2026-12-18 the index holds 97 ADRs: 52 accepted and 45 proposed, 93 for relea
 | 0096 | [Start planning with inherited settings and add detail as needed](0096-start-planning-with-inherited-settings-and-add-detail-as-needed.md) | proposed | 1 | maintainer (the minimum planning path) |
 | 0097 | [Undo and redo by draft action](0097-undo-and-redo-by-draft-action.md) | proposed | 1 | |
 | 0098 | [Backport fixes to supported release lines](0098-backport-fixes-to-supported-release-lines.md) | proposed | later | maintainer (M-112: covered minor lines, fix classes by major, five-year LTS coverage and support end dates) |
+| 0099 | [Use GitHub approvals and code owners for merge decisions](0099-use-github-approvals-and-code-owners-for-merge-decisions.md) | proposed | 1 | |
 
-Next free number: 0099. Only Krister Johansson sets a status to accepted.
+Next free number: 0100. Only Krister Johansson sets a status to accepted.
