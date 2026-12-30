@@ -12,6 +12,10 @@ test('E06-S13 live order deadlines follow the company and plant across a same-do
   signIn,
   checkA11y,
 }) => {
+  // Exercise the supported browser floor before any application code loads (ADR 0024).
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(globalThis, 'Temporal');
+  });
   const save = async (choice: string) => {
     await page.getByRole('combobox', { name: 'Date format' }).selectOption(choice);
     await page.getByRole('textbox', { name: 'Reason' }).fill('Match the shift sheet');
