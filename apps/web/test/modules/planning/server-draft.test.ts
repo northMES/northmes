@@ -41,21 +41,35 @@ const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST
 it('observes the first autosave reservation even when the next edit fails before the alert is read', async () => {
   const saved = { ...restored, version: 4, changes: [{ ...mine, baseVersion: 17 }] };
   const first = Promise.withResolvers<typeof saved>();
-  const replace = vi.fn().mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('Transferred'));
-  const read = vi.fn().mockResolvedValueOnce({ ...restored, changes: [] })
+  const replace = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockRejectedValueOnce(new Error('Transferred'));
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ ...restored, changes: [] })
     .mockResolvedValue({ ...restored, version: 4, changes: [{ ...taken, baseVersion: 17 }] });
   const session = createServerDraft({ read, replace, commit: async () => restored });
   await session.load();
-  const move = (hour: number) => moveInDraft(plan, session.view(plan), {
-    jobOrderId: row.jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, hour),
-  }, { cascade: false }).draft;
+  const move = (hour: number) =>
+    moveInDraft(
+      plan,
+      session.view(plan),
+      {
+        jobOrderId: row.jobOrderId,
+        setupStartMs: Date.UTC(2026, 10, 4, hour),
+      },
+      { cascade: false },
+    ).draft;
   const pending = session.set(move(8), plan);
   await session.set(move(9), plan);
   await session.load();
   first.resolve(saved);
   await pending;
   expect(session.get()).toMatchObject({
-    phase: 'failed', retryWrite: true, canUndo: true,
+    phase: 'failed',
+    retryWrite: true,
+    canUndo: true,
     draft: { changes: [{ heldByOther: true, to: { setupStartMs: Date.UTC(2026, 10, 4, 9) } }] },
   });
   expect(session.takeTransfers()).toEqual(['1003.10']);

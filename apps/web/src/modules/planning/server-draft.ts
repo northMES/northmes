@@ -162,10 +162,13 @@ export function createServerDraft(api: Transport, plant = '') {
     confirmation,
   });
   let state = snapshot('loading');
-  // A read can finish after the board unmounts and before Gantt subscribes.
-  let compared = state.draft;
-  // An unsynced move may have no ownership fields. Compare only server observations.
+  // Two responses may arrive between subscriptions, or before the last queued edit finishes.
+  const transfers: string[] = [];
   let observed = state.draft;
+  function observe(draft: GanttDraft) {
+    for (const job of transferredJobs(observed, draft)) transfers.push(job);
+    observed = draft;
+  }
   // The board already advanced its cursor. Keep the refresh pending until its read
   // completes, including when a new edit supersedes an in-flight read.
   let refreshPending = false;
@@ -195,7 +198,7 @@ export function createServerDraft(api: Transport, plant = '') {
   }
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
-    if (phase === 'ready') observed = state.draft;
+    if (phase === 'ready') observe(state.draft);
     scheduleRefresh();
     for (const listener of listeners) listener();
     if (refreshPending && settled()) void read(false, true);
@@ -239,7 +242,7 @@ export function createServerDraft(api: Transport, plant = '') {
           { ...draft, changes: reconcile(draft.changes, saved.changes) },
           false,
         );
-        observed = current();
+        observe(restored(saved, draft));
         publish(state.phase, state.error, state.retryWrite);
         return;
       }
@@ -271,8 +274,12 @@ export function createServerDraft(api: Transport, plant = '') {
         const sent = current();
         const saved = await api.replace({ version, moves: movesOf(sent) });
         version = saved.version;
-        if (current() !== sent) continue;
-        history.accept(plant, restored(saved, sent), false);
+        const acknowledged = restored(saved, sent);
+        if (current() !== sent) {
+          observe(acknowledged);
+          continue;
+        }
+        history.accept(plant, acknowledged, false);
         publish('ready');
         return;
       }
@@ -283,10 +290,7 @@ export function createServerDraft(api: Transport, plant = '') {
   return {
     get: () => state,
     takeTransfers() {
-      if (compared === observed) return [];
-      const jobs = transferredJobs(compared, observed);
-      compared = observed;
-      return jobs;
+      return transfers.splice(0);
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
