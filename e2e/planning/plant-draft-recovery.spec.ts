@@ -184,6 +184,7 @@ test('Move keeps focus and ignores Enter while the board refreshes', async ({
   await expect(submit).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(block(page, order)).toBeFocused();
+  await expect(page.getByRole('tooltip').filter({ hasText: order })).toHaveCSS('opacity', '1');
   await checkA11y('Move after refresh');
   await openDraft(page);
   await save(page);
@@ -202,8 +203,10 @@ test('Move asks for another machine when the selected machine is no longer allow
   const choices = machines.getByRole('radio');
   await expect(choices).toHaveCount(2);
   await expect(choices.first()).toBeChecked();
+  let removeMachine = true;
   await page.route('**/graphql', async (route) => {
-    if (route.request().postDataJSON().operationName !== 'TimelineJobs') return route.fallback();
+    if (!removeMachine || route.request().postDataJSON().operationName !== 'TimelineJobs')
+      return route.fallback();
     const response = await route.fetch();
     const json = await response.json();
     const job = json.data.planningGanttJobs.find(
@@ -233,8 +236,10 @@ test('Move asks for another machine when the selected machine is no longer allow
   await page.keyboard.press('Space');
   await expect(choices).toBeChecked();
   await expect(machines).not.toHaveAccessibleDescription(/no longer allowed/i);
+  removeMachine = false;
   await submit.press('Enter');
   await expect(block(page, order)).toBeFocused();
+  await expect(page.getByRole('tooltip').filter({ hasText: order })).toHaveCSS('opacity', '1');
   await checkA11y('Move to the replacement machine');
   await openDraft(page);
   await save(page);
