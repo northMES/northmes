@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { breakSoftLock } from '@northmes/planning-contracts';
-import { detailsOf, hasErrorCode } from '../../ui/lib/graphql-errors.ts';
+import { detailsOf, hasErrorCode, isForbidden } from '../../ui/lib/graphql-errors.ts';
 import type { PlanningBreakSoftLockMutationVariables } from './break-soft-lock.graphql.ts';
 import type {
   PlanningCommitScheduleChangesMutation,
@@ -84,6 +84,10 @@ function reservationOf({
 
 function withoutNames<T>(row: T) {
   return { ...row, holderName: null, changedByName: null };
+}
+
+function accessDenied(error: unknown) {
+  return isForbidden(error) || hasErrorCode(error, 'core.forbidden');
 }
 
 /** A refused save or failed write still owns its local moves and version. */
@@ -183,6 +187,18 @@ export type ServerDraft = ReturnType<typeof createServerDraft>;
 export function createServerDraft(api: Transport, plant = '') {
   const history = createDraftStore();
   const current = () => history.get(plant).draft;
+  function clearNames() {
+    const draft = current();
+    history.accept(
+      plant,
+      {
+        ...draft,
+        changes: draft.changes.map(withoutNames),
+        splits: (draft.splits ?? []).map(withoutNames),
+      },
+      false,
+    );
+  }
   function updateReservations(saved: Saved) {
     const draft = current();
     history.accept(
@@ -241,6 +257,7 @@ export function createServerDraft(api: Transport, plant = '') {
     refreshTimer = setTimeout(() => void load(), delay <= 0 ? 5000 : Math.min(delay, 2147483647));
   }
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
+    if (accessDenied(error)) clearNames();
     state = snapshot(phase, error, retryWrite);
     if (phase === 'ready') observe(state.draft);
     scheduleRefresh();
@@ -298,6 +315,9 @@ export function createServerDraft(api: Transport, plant = '') {
       if (!preserve || state.phase === 'ready') {
         failedRefresh = !force;
         publish('failed', error);
+      } else if (accessDenied(error)) {
+        clearNames();
+        publish(state.phase, state.error, state.retryWrite);
       } else scheduleRefresh();
     }
   }
@@ -437,16 +457,7 @@ export function createServerDraft(api: Transport, plant = '') {
     step(direction: 'undo' | 'redo') {
       if (!editable() || !history[direction](plant)) return false;
       // History predates the latest permission check. Publish names only after the server confirms them.
-      const draft = current();
-      history.accept(
-        plant,
-        {
-          ...draft,
-          changes: draft.changes.map(withoutNames),
-          splits: (draft.splits ?? []).map(withoutNames),
-        },
-        false,
-      );
+      clearNames();
       void write();
       return true;
     },

@@ -172,13 +172,19 @@ it.each(['ready', 'failed', 'refused'] as const)(
   'removes names when a refresh loses permission on a %s draft',
   async (phase) => {
     const denied = new CombinedGraphQLErrors({
-      errors: [{ message: 'Denied', extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
+      errors: [
+        { message: 'Denied', extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } },
+      ],
     });
     const failure = new Error('Pending work');
     const session = createServerDraft({
       read: vi.fn().mockResolvedValueOnce(namedConflicts).mockRejectedValueOnce(denied),
-      replace: async () => { throw failure; },
-      commit: async () => { throw failure; },
+      replace: async () => {
+        throw failure;
+      },
+      commit: async () => {
+        throw failure;
+      },
     });
     await session.load();
     if (phase === 'failed') await session.set(session.view(plan), plan);
