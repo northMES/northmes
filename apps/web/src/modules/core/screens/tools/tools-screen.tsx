@@ -120,6 +120,13 @@ export function ToolsScreen() {
   const show = (next: ToolListSearch) =>
     navigate({ to: '.', search: urlSearchOf(next), replace: true });
   const showArchived = view.archived === 1;
+  // Preview bookmarks can request fields the register does not report.
+  const unavailable = [view.source && 'Source', view.unused && 'Not used only'].filter(Boolean);
+  const removeUnavailable = () => {
+    const { source: _source, unused: _unused, ...rest } = view;
+    show(rest);
+    document.getElementById(searchFieldId)?.focus();
+  };
   const setShowArchived = (shown: boolean) => {
     const { archived: _, ...rest } = view;
     show(shown ? { ...rest, archived: 1 } : rest);
@@ -220,6 +227,17 @@ export function ToolsScreen() {
       toolbar={
         forbidden ? undefined : (
           <div className="flex flex-col gap-3">
+            {unavailable.length > 0 && (
+              <div role="note" className="flex flex-wrap items-center gap-2 text-sm">
+                <span>
+                  Filters not applied: {unavailable.join(', ')}. These filters are unavailable for
+                  this register.
+                </span>
+                <Button variant="link" onClick={removeUnavailable}>
+                  Remove unavailable filters
+                </Button>
+              </div>
+            )}
             <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <SearchField

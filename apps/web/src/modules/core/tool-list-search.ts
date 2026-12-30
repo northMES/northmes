@@ -7,7 +7,15 @@ export interface ToolListSearch {
   readonly q?: string;
   readonly scope?: readonly ToolScope[];
   readonly archived?: 1;
+  readonly source?: readonly ('erp' | 'import' | 'northmes')[];
+  readonly unused?: 1;
 }
+
+const flag = z
+  .union([z.literal(1), z.literal('1'), z.literal(true)])
+  .transform(() => 1 as const)
+  .optional()
+  .catch(undefined);
 
 const keys = z.object({
   q: z
@@ -17,11 +25,9 @@ const keys = z.object({
     .optional()
     .catch(undefined),
   scope: commaList(['company', 'plant'] as const),
-  archived: z
-    .union([z.literal(1), z.literal('1'), z.literal(true)])
-    .transform(() => 1 as const)
-    .optional()
-    .catch(undefined),
+  archived: flag,
+  source: commaList(['erp', 'import', 'northmes'] as const),
+  unused: flag,
 });
 
 export function toolListSearch(raw: Record<string, unknown>): ToolListSearch {

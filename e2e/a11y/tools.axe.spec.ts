@@ -37,6 +37,11 @@ test.describe('the tools pages', () => {
     await page.goto(tools);
     await expect(page.getByRole('table', { name: 'Tools of Plant A' })).toBeVisible();
     await checkA11y('the tools list');
+    await page.goto(coreLinks.tools({ plant }, { source: 'erp', unused: '1' }).href);
+    await expect(page.getByText(/Filters not applied: Source, Not used only/)).toBeVisible();
+    await checkA11y('a tool list with preview filters');
+    await page.getByRole('button', { name: 'Remove unavailable filters' }).click();
+    await expect(page.getByRole('searchbox', { name: 'Search tools' })).toBeFocused();
     await page.locator('button[aria-haspopup="menu"]', { hasText: /^Scope/ }).click();
     await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
     await checkA11y('the Scope menu open');

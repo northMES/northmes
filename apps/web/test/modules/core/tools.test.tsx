@@ -112,16 +112,26 @@ function toolQuery(found: Tool): MockLink.MockedResponse {
 
 describe('Tools', () => {
   it('#729 explains unsupported preview filters and removes only those filters on request', async () => {
-    const router = renderCoreAt(coreLinks.tools({plant},{scope:'plant',source:'import',unused:'1'}).href, [
-      companiesQuery(), admin(), toolsQuery([asm,heat]), toolsQuery([asm,heat],true),
-    ]);
-    await screen.findByRole('link',{name:'ASM'});
-    expect(screen.queryByRole('link',{name:'HEAT'})).toBeNull();
+    const router = renderCoreAt(
+      coreLinks.tools({ plant }, { scope: 'plant', source: 'import', unused: '1' }).href,
+      [companiesQuery(), admin(), toolsQuery([asm, heat]), toolsQuery([asm, heat], true)],
+    );
+    await screen.findByRole('link', { name: 'ASM' });
+    expect(screen.queryByRole('link', { name: 'HEAT' })).toBeNull();
     expect(screen.getByText(/Filters not applied: Source, Not used only/)).toBeTruthy();
-    await userEvent.click(screen.getByRole('checkbox',{name:'Show archived'}));
-    await waitFor(()=>expect(router.state.location.search).toEqual({scope:'plant',source:'import',unused:1,archived:1}));
-    await userEvent.click(screen.getByRole('button',{name:'Remove unavailable filters'}));
-    await waitFor(()=>expect(router.state.location.search).toEqual({scope:'plant',archived:1}));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        scope: 'plant',
+        source: 'import',
+        unused: 1,
+        archived: 1,
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Remove unavailable filters' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ scope: 'plant', archived: 1 }),
+    );
   });
   it('#729 an old code link opens the exact visible tool even when a partial match comes first', async () => {
     const archived = tool('T-311', 'Die', { archivedAt: lastChanged });
