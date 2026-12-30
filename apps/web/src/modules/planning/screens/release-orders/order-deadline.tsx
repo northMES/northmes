@@ -12,6 +12,7 @@ import { usePresentation } from '@northmes/ui';
 import { type PlantTime, usePlantTime } from '@northmes/web-sdk';
 import { useContext, useState } from 'react';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { PlantFormatsPending } from '../../../../ui/lib/plant-formats-pending.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
@@ -52,6 +53,11 @@ export function OrderDeadline({
       ? 'No deadline'
       : `${time.formatDate(order.deadlineDate)} ${order.deadlineTime === null ? inherited : time.formatTime(order.deadlineTime)}`;
 
+  function report(message: string) {
+    setFailure(message);
+    announce(message);
+  }
+
   async function submit(fields: FormData | null) {
     if (!editing || loading) return;
     const clock = String(fields?.get('deadlineTime') ?? '').trim();
@@ -69,11 +75,11 @@ export function OrderDeadline({
             },
       );
     } catch (error) {
-      setFailure(error instanceof RangeError ? error.message : 'Check the deadline date and time.');
+      report(error instanceof RangeError ? error.message : 'Check the deadline date and time.');
       return;
     }
     if (!parsed.success) {
-      setFailure(
+      report(
         `Enter a valid date as ${dateFormatHint(editing.formats)} and a valid time, or leave the time blank.`,
       );
       return;
@@ -85,9 +91,7 @@ export function OrderDeadline({
       });
       setEditing(null);
     } catch {
-      setFailure(
-        'Could not save the deadline. Reload the order to check for changes and try again.',
-      );
+      report('Could not save the deadline. Reload the order to check for changes and try again.');
     }
   }
   return (
@@ -149,11 +153,7 @@ export function OrderDeadline({
                   optional
                   disabled={loading}
                 />
-                {failure && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {failure}
-                  </p>
-                )}
+                {failure && <p className="text-sm text-destructive">{failure}</p>}
                 <DialogFooter>
                   {editing.deadlineDate !== null && (
                     <Button
