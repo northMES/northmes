@@ -1179,6 +1179,42 @@ describe('E07-S03 planner drafts', () => {
       },
     });
   });
+  it('E06-S10 saves the job in machine overtime during a plant holiday', async () => {
+    const { client, first } = await plan();
+    for (const change of [
+      {
+        kind: 'nonWorking',
+        equipmentIds: [],
+        startsLocal: '2030-01-07T00:00',
+        endsLocal: '2030-01-08T00:00',
+      },
+      {
+        kind: 'overtime',
+        equipmentIds: [first.equipmentId],
+        startsLocal: '2030-01-07T07:15',
+        endsLocal: '2030-01-07T07:30',
+      },
+    ]) {
+      const result = await client.send(
+        `mutation($input:CoreCreateCalendarDeviationInput!){
+        coreCreateCalendarDeviation(input:$input){id}
+      }`,
+        { input: { ...change, reason: 'Holiday cover' } },
+      );
+      expect(result.errors).toBeUndefined();
+    }
+    expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
+    const result = await client.send(`mutation{planningCommitScheduleChanges(input:{version:1}){
+      placements{setupStartAt endAt}
+    }}`);
+    expect(result.data).toEqual({
+      planningCommitScheduleChanges: {
+        placements: [
+          { setupStartAt: '2030-01-07T07:15:00.000Z', endAt: '2030-01-07T07:25:00.000Z' },
+        ],
+      },
+    });
+  });
   it('validates the start after a new calendar shifts the draft into maintenance', async () => {
     const { client, first } = await plan();
     expect((await client.send(replace, input(0, first))).errors).toBeUndefined();

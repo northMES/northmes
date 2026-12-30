@@ -34,6 +34,7 @@ export interface PlantPageSearch {
 
 /** The URL keys of a calendar's page: the first plant date of the week its week view shows. */
 export interface CalendarPageSearch {
+  readonly source?: 'plant';
   readonly week?: string;
   /** The page state the mock source answers with, as on the plant page. */
   readonly preview?: PlantSettingsPreview;
@@ -137,6 +138,7 @@ export function calendarPageSearch(raw: Record<string, unknown>): CalendarPageSe
   const week = z.iso.date().optional().catch(undefined).parse(raw.week);
   const previewed = preview.parse(raw.preview);
   return {
+    ...(raw.source === 'plant' && { source: 'plant' as const }),
     ...(week !== undefined && { week }),
     ...(previewed !== undefined && { preview: previewed }),
   };

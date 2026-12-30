@@ -23,6 +23,7 @@ import { plantSettingsActionReason } from '../../plant-settings-reasons.ts';
 import { calendarPageSearch } from '../../plant-settings-search.ts';
 import { usePlantSettings } from '../../plant-settings-source-context.ts';
 import { plantSettingsForbiddenState } from '../../plant-settings-states.ts';
+import { PlantExceptions } from './plant-exceptions.tsx';
 
 /**
  * The list's columns. They need the snapshot only for the machines' names, so the loading state
@@ -76,6 +77,12 @@ function columnsOf(
 export function CalendarsScreen() {
   const { plant } = useShell();
   const search = calendarPageSearch(useSearch({ strict: false }));
+  return search.source === 'plant' ? <PlantExceptions key={plant} /> : <ExampleCalendars />;
+}
+
+function ExampleCalendars() {
+  const { plant } = useShell();
+  const search = calendarPageSearch(useSearch({ strict: false }));
   const { snapshot, error, retry } = usePlantSettings(search.preview);
   const columns = useMemo(() => columnsOf(snapshot, plant), [snapshot, plant]);
   const forbidden = snapshot === undefined && error instanceof PlantSettingsForbidden;
@@ -98,10 +105,18 @@ export function CalendarsScreen() {
       title="Calendars"
       actions={
         forbidden ? undefined : (
-          <Button disabled>
-            <Plus aria-hidden />
-            New calendar
-          </Button>
+          <div className="flex items-center gap-2">
+            <Link
+              className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-sm text-link underline"
+              to={coreLinks.settings.calendars({ plant }, { source: 'plant' }).href}
+            >
+              Plant exceptions
+            </Link>
+            <Button disabled>
+              <Plus aria-hidden />
+              New calendar
+            </Button>
+          </div>
         )
       }
       toolbar={

@@ -60,6 +60,7 @@ describe('the web operations under the request limits (B4)', () => {
       12 * batch(100) +
       batch(50) +
       charge('frame', {}) +
+      charge('deviations', {}) +
       charge('machines', {});
     // Five opening chunks twice and four additional chunks while scrolling.
     const initial = charge('jobs', { jobLimit: 400, assignmentLimit: 1200, showAssignments: true });
@@ -120,6 +121,14 @@ describe('the web operations under the request limits (B4)', () => {
         variables,
         defaultListSize: graphqlLimits.defaultListSize,
       });
+    expect(cost('{ coreCalendarDeviations { id } }')).toBe(500);
+    expect(cost('{ coreCalendarDeviations(first:25) { equipmentIds } }')).toBe(275);
+    expect(cost('{ coreCalendarDeviations { a:equipmentIds b:equipmentIds } }')).toBe(10500);
+    expect(
+      cost(
+        '{ a:coreCalendarDeviations { equipmentIds } b:coreCalendarDeviations { equipmentIds } }',
+      ),
+    ).toBe(11000);
     const board = `planningBoard(from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}`;
     expect(cost(`{a:${board} b:${board}}`)).toBe(10000);
     const jobs = `planningGanttJobs(orderIds:["id"],first:$n){id}`;

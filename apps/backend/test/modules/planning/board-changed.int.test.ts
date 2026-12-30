@@ -29,13 +29,85 @@ describe('E07-S09 board changes', () => {
     const client = gqlClient(await host.app.getUrl(), {
       headers: { authorization, 'x-northmes-plant': slug },
     });
-    return { client, plantId, other };
+    return { client, plantId, other, slug };
   }
 
   it('refuses a member without order read', async () => {
     const { client } = await subscriber('core.article:read');
     const refusal = { errors: [{ extensions: { code: 'FORBIDDEN' } }] };
     expect(await client.send(changes)).toMatchObject(refusal);
+  });
+
+  it('#72 reloads the board after a calendar change only for calendar readers', async () => {
+    const { client, plantId, slug } = await subscriber('planning.productionOrder:read');
+    await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plantId], reason: 'holiday' },
+      (tx) =>
+        tx.query(
+          `insert into core.event (id,event,entity_type,entity_id,entity_version,scope_id,data,context)
+        values (gen_random_uuid(),'core.calendar.availability_changed','core.calendar',$1,1,$1,$2,'{}')`,
+          [
+            plantId,
+            JSON.stringify({
+              plantId,
+              all: true,
+              fromLocal: null,
+              toLocal: null,
+            }),
+          ],
+        ),
+    );
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    expect(await client.send(changes)).toMatchObject({
+      data: { planningBoardChanges: { cursor: 'start', changedJobOrderIds: [] } },
+    });
+    expect(await client.send(changes, { after: 'start' })).toMatchObject({
+      data: { planningBoardChanges: { cursor: 'start', changedJobOrderIds: [] } },
+    });
+    const { authorization } = await signIn(host.app, db.ownerUrl, [
+      { scopeId: plantId, permissions: ['planning.productionOrder:read', 'core.calendar:read'] },
+    ]);
+    const reader = gqlClient(await host.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    const page = await reader.send<{ planningBoardChanges: { cursor: string } }>(changes, {
+      after: 'start',
+    });
+    expect(page).toMatchObject({
+      data: {
+        planningBoardChanges: {
+          cursor: expect.not.stringMatching(/^start$/),
+          changedJobOrderIds: null,
+        },
+      },
+    });
+    const after = page.data?.planningBoardChanges.cursor;
+    const job = randomUUID();
+    const revision = randomUUID();
+    await db.command(
+      {
+        principal: { type: 'system', id: 'fixture' },
+        scopes: [plantId],
+        reason: 'holiday and job',
+      },
+      (tx) =>
+        tx.query(
+          `insert into core.event (id,event,entity_type,entity_id,entity_version,scope_id,data,context)
+           values (gen_random_uuid(),'core.calendar.availability_changed','core.calendar',$1,2,$1,$2,'{}'),
+                  ($3,'planning.plan.revised','planning.plan',$1,1,$1,$4,'{}')`,
+          [
+            plantId,
+            JSON.stringify({ plantId, all: true, fromLocal: null, toLocal: null }),
+            revision,
+            JSON.stringify({ changedJobOrderIds: [job] }),
+          ],
+        ),
+    );
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    // Resume the reader's cursor with only order read. Skip the second holiday.
+    expect(await client.send(changes, { after })).toMatchObject({
+      data: { planningBoardChanges: { cursor: revision, changedJobOrderIds: [job] } },
+    });
   });
 
   it('resumes after 100 revisions and requests a full reload above 200 IDs or for a changed order', async () => {
@@ -112,10 +184,12 @@ describe('E07-S09 board changes', () => {
       async (tx) => {
         // Keep the committed tail unpublished while the two HTTP requests run.
         await tx.query("select pg_advisory_xact_lock(hashtextextended('core.publish_events', 0))");
-        await revise(plantId, randomUUID());
-        expect(await client.send(changes, { after: foreign })).toMatchObject({
-          errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
-        });
+        const unpublished = await revise(plantId, randomUUID());
+        for (const cursor of [foreign, unpublished]) {
+          expect(await client.send(changes, { after: cursor })).toMatchObject({
+            errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+          });
+        }
         expect(await client.send(changes, { after })).toMatchObject({
           data: { planningBoardChanges: { changedJobOrderIds: [job] } },
         });

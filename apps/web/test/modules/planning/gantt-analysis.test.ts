@@ -14,6 +14,20 @@ import { chainOf as chainView } from '../../../src/modules/planning/screens/gant
  */
 const ms = (instant: string) => Date.parse(instant);
 
+it('includes the Stockholm spring production day only when its clamped start is in range', () => {
+  const snapshot = g1Snapshot();
+  const base = {
+    ...snapshot,
+    plant: { ...snapshot.plant, productionDayStart: '02:30' },
+    productionOrders: [],
+  };
+  const toMs = ms('2027-03-28T03:00Z');
+  const atStart = analyzeGantt(base, { fromMs: ms('2027-03-28T01:00Z'), toMs });
+  expect(atStart.workload[0]).toMatchObject({ label: '2027-03-28' });
+  const afterStart = analyzeGantt(base, { fromMs: ms('2027-03-28T01:15Z'), toMs });
+  expect(afterStart.workload).toEqual([]);
+});
+
 it('GT2 leaves the root unknown when an undated order blocks 1003 on CNC1', () => {
   const snapshot = g1Snapshot();
   const productionOrders = snapshot.productionOrders.map((order) => {

@@ -253,6 +253,33 @@ type Calendar {
   versions: [CalendarVersion!]!
 }
 
+"""A dated change to working time at the plant."""
+type CalendarDeviation {
+  """Exclusive plant-local end, YYYY-MM-DDTHH:mm."""
+  endsLocal: String!
+
+  """Affected machines. An empty list means the whole plant."""
+  equipmentIds: [ID!]!
+
+  """Deviation id."""
+  id: ID!
+
+  """overtime or nonWorking."""
+  kind: String!
+
+  """Reason for the deviation."""
+  reason: String!
+
+  """Inclusive plant-local start, YYYY-MM-DDTHH:mm."""
+  startsLocal: String!
+}
+
+"""The result of adding or removing a calendar deviation."""
+type CalendarDeviationChange {
+  """Deviation id."""
+  id: ID!
+}
+
 """A shift pattern in effect from a local date until the next version."""
 type CalendarVersion {
   """The calendar this version belongs to."""
@@ -488,6 +515,24 @@ input CoreCreateArticleInput {
 
   """The translations of the name; an empty list removes them."""
   translations: [TranslationInput!]
+}
+
+"""The input of coreCreateCalendarDeviation."""
+input CoreCreateCalendarDeviationInput {
+  """Exclusive local end, YYYY-MM-DDTHH:mm."""
+  endsLocal: String!
+
+  """Up to 100 machines, or [] for the whole plant."""
+  equipmentIds: [String!]!
+
+  """overtime or nonWorking."""
+  kind: String!
+
+  """Reason for the deviation."""
+  reason: String!
+
+  """Inclusive local start, YYYY-MM-DDTHH:mm."""
+  startsLocal: String!
 }
 
 """The input of coreCreateCalendarVersion."""
@@ -753,6 +798,12 @@ input CoreCreateUserInput {
   The handle that lists show for the user: 3 to 30 letters, digits, dots and underscores, stored in lower case. It never changes.
   """
   username: String!
+}
+
+"""The input of coreDeleteCalendarDeviation."""
+input CoreDeleteCalendarDeviationInput {
+  """Deviation id."""
+  id: ID!
 }
 
 """The input of coreDeleteRole."""
@@ -2204,6 +2255,14 @@ type Mutation {
     input: CoreCreateArticleGroupInput!
   ): ArticleGroup!
 
+  """
+  Add overtime or non-working time. Needs core.calendar:manage at the plant.
+  """
+  coreCreateCalendarDeviation(
+    """The input of the command core.createCalendarDeviation."""
+    input: CoreCreateCalendarDeviationInput!
+  ): CalendarDeviationChange!
+
   """Add a calendar version at this plant. Needs core.calendar:manage."""
   coreCreateCalendarVersion(
     """The input of the command core.createCalendarVersion."""
@@ -2265,6 +2324,12 @@ type Mutation {
     """The input of the command core.createUser."""
     input: CoreCreateUserInput!
   ): CreatedUser!
+
+  """Remove a deviation. Needs core.calendar:manage at the plant."""
+  coreDeleteCalendarDeviation(
+    """The input of the command core.deleteCalendarDeviation."""
+    input: CoreDeleteCalendarDeviationInput!
+  ): CalendarDeviationChange!
 
   """
   Deletes a custom role that nobody holds. Needs core.role:manage at the role's company; a role someone holds is refused with core.role_in_use.
@@ -3215,6 +3280,14 @@ type Query {
     """Only the articles assigned to no plant and not to All plants."""
     unassigned: Boolean
   ): ArticleConnection!
+
+  """
+  Up to 500 deviations of the current plant in local start order. Needs core.calendar:read.
+  """
+  coreCalendarDeviations(
+    """Read the first 1 to 500 deviations."""
+    first: Int
+  ): [CalendarDeviation!]!
 
   """
   Calendars of the current plant, default first, then by name. Needs core.calendar:read.

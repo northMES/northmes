@@ -71,6 +71,16 @@ You need permission to lock operations. Finish or discard your move before locki
 
 Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The table keeps its search and filters when you share the link. Timeline dates and zoom levels do not limit the list.
 
+## Add a holiday or overtime
+
+After confirming plant working hours, open **Settings**, **Calendars**, **Plant exceptions**. Choose **Closure** or **Overtime**, then select **Whole plant** or a machine. Enter the start and end in plant time and give a reason. Choose **Add exception**. To close a full day, enter midnight on that date through midnight the next day.
+
+A machine can work overtime during a plant holiday. If two exceptions apply at the same scope, the closure takes priority.
+
+To correct an exception, first record its kind, times, reason and every machine listed under **Saved exceptions**. If a machine appears only as an ID, check whether it was archived. Restore archived machines before replacing the exception. Neither the form nor the API can add an archived machine.
+
+The form adds one machine at a time. If several machines share the exception, add a corrected entry for each machine or use the API to submit the full list together. Verify the replacement covers every machine before you remove the original. Removing it affects all those machines. Choose **Whole plant** only for an exception that applies to the entire plant.
+
 ## Check why an order is late
 
 Open **Plant job orders** and select **Late only**. In the **Saved plan** column, expand **Late facts** for a job. Compare the order deadline with the latest planned end among jobs that have not been cancelled. The delay includes time outside working shifts.

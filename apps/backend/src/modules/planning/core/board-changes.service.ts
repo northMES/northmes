@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { calendarChanged } from '@northmes/core-contracts';
 import { lockChanged, lockRenewed, planRevised } from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { z } from 'zod';
-import { requestScope } from '../../core/public-api.ts';
+import { can, requestScope } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 
 interface EventLog extends PlanningDatabase {
@@ -27,16 +28,17 @@ export class BoardChangesService {
 
   /** Page by published position, but expose only a plant-local event id, never a global count. */
   read(after?: string | null) {
-    const { plantId } = requestScope('planning.productionOrder:read');
+    const { plantId, principal } = requestScope('planning.productionOrder:read');
     if (!plantId || !cursor.safeParse(after).success)
       throw new BadRequestException('Choose a plant and a valid board cursor.');
+    const contracts = [planRevised, lockChanged, lockRenewed, calendarChanged];
     return this.db.transaction(async (tx) => {
-      const events = tx
+      const published = tx
         .selectFrom('core.event')
         .where('scope_id', '=', plantId)
         .where((eb) =>
           eb.or(
-            [planRevised, lockChanged, lockRenewed].map((contract) =>
+            contracts.map((contract) =>
               eb.and([
                 eb('event', '=', contract.name),
                 eb('schema_version', '=', contract.version),
@@ -45,6 +47,10 @@ export class BoardChangesService {
           ),
         )
         .where('position', 'is not', null);
+      // An earlier calendar cursor still marks a position after calendar access is revoked.
+      const events = can(principal, 'core.calendar:read', plantId)
+        ? published
+        : published.where('event', '!=', calendarChanged.name);
       if (!after) {
         const latest = await events.select('id').orderBy('position', 'desc').executeTakeFirst();
         return { cursor: latest?.id ?? 'start', changedJobOrderIds: [] };
@@ -52,7 +58,8 @@ export class BoardChangesService {
       const position =
         after === 'start'
           ? '0'
-          : (await events.select('position').where('id', '=', after).executeTakeFirst())?.position;
+          : (await published.select('position').where('id', '=', after).executeTakeFirst())
+              ?.position;
       if (!position) throw new BadRequestException('Unknown board cursor.');
       const rows = await events
         .select(['id', 'data', 'event', 'entity_id'])
@@ -64,6 +71,7 @@ export class BoardChangesService {
       const jobs = new Set<string>();
       const orders = new Set<string>();
       for (const row of rows) {
+        if (row.event === calendarChanged.name) return { cursor: next, changedJobOrderIds: null };
         if (row.event === lockChanged.name || row.event === lockRenewed.name) {
           orders.add(row.entity_id);
           continue;
