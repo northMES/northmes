@@ -11,7 +11,7 @@ import { addPressOperation, assignPress, createPressOrder } from './plant-order.
 // full GraphQL budget of the admin who creates the orders and tests the transfer.
 test.use({ volumeOrders: false });
 
-test('DR1 place a released stock order, restore the plant draft and save it to the plan', async ({
+test('DR1 place a released stock order, restore the plant draft and focus the committed block after Save', async ({
   page,
   browser,
   baseURL,
@@ -243,6 +243,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
       );
     await announcements.evaluate(({ observer }) => observer.disconnect());
     await announcements.dispose();
+    await expect(scheduled).toBeFocused();
     await page.getByText(/Saved times for revision/).click();
     await expect(page.getByText(/LIVE-42\.10: setup .*run .*end /)).toBeVisible();
     await checkA11y('Server-confirmed placement times');
@@ -250,6 +251,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     await expect(committed).toBeVisible({ timeout: 10000 });
     await expect(committed).not.toHaveAccessibleName(/Dev admin since/);
     await expect(waiting).toHaveCount(0);
+    await expect(page.getByText(/Saved times for revision/)).toBeFocused();
     await checkObserver(
       other,
       testInfo,
