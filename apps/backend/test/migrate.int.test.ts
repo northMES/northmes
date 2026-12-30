@@ -406,6 +406,16 @@ describe('migrate confines a plugin to its own schema', () => {
     expect(await schemaAndRoleOf('deferred_trigger')).toEqual({ schemas: [], roles: [] });
   });
 
+  it('E02-S02 refuses a deferrable plugin exclusion even when initially immediate', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('deferred-exclusion', ['core']),
+    });
+    await expect(run).rejects.toThrow(/deferrable exclusion constraints/i);
+    expect(await recordsOf('deferred-exclusion')).toEqual([]);
+    expect(await schemaAndRoleOf('deferred_exclusion')).toEqual({ schemas: [], roles: [] });
+  });
+
   it('E02-S02 a deferred foreign key failure rolls back only the failing plugin file', async () => {
     const run = migrate({
       ownerUrl: db.ownerUrl,

@@ -53,6 +53,14 @@ test("plugin files cannot leave a holdable cursor open", async (t) => {
   await assert.rejects(migrate(owner.href, [plugin]), /holdable cursors/i);
 });
 
+test("plugin files cannot defer exclusion checks on temporary tables", async (t) => {
+  const { owner, dir } = await setup(t);
+  const file = join(dir, "slots.sql");
+  writeFileSync(file, "create temp table slots (slot int4range, exclude using gist (slot with &&) deferrable initially deferred);");
+  const plugin = { kind: "plugin", manifest: { id: "sample" }, names: { sql: "sample" }, migrationFiles: [file] };
+  await assert.rejects(migrate(owner.href, [plugin]), /deferrable exclusion constraints/i);
+});
+
 test("plugin files cannot install a deferrable constraint trigger", async (t) => {
   const { owner, dir } = await setup(t);
   const file = join(dir, "check.sql");
