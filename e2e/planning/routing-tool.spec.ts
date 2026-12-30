@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { coreLinks } from '@northmes/core-contracts';
+import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+
+test('E06-S06 manage a tool on a live operation and follow its usage', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  const code = uniqueCode('DIE');
+  await signIn(coreLinks.tools.new({ plant }).href);
+  await page.getByLabel('Code').fill(code);
+  await page.getByLabel('Name', { exact: true }).fill('Mould');
+  await page.getByRole('button', { name: 'Save tool' }).click();
+  await expect(page.getByText('No operations use this tool at this plant.')).toBeVisible();
+  await checkA11y('Tool without assignments');
+  const routing = coreLinks.routings.routing({ plant, articleNumber: 'BR-140' }).href;
+  await page.goto(routing);
+  const add = page.getByRole('button', { name: 'Add tool to operation 10' });
+  await expect(add).toBeVisible();
+  await checkA11y('Routing before tool assignment');
+  await add.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Tool', { exact: true }).selectOption({ label: `${code}, Mould` });
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await checkA11y('Add tool to operation');
+  const count = dialog.getByLabel('Pieces per cycle', { exact: true });
+  await count.fill('0');
+  const save = dialog.getByRole('button', { name: 'Save assignment' });
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('positive');
+  await checkA11y('Invalid tool override');
+  await count.fill('7,25');
+  await save.click();
+  const tool = page.getByRole('link', { name: `${code} Mould` });
+  await expect(tool).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('7.25 pieces per cycle')).toBeVisible();
+  await checkA11y('Operation with a tool override');
+  await tool.click();
+  const usage = page.getByRole('link', { name: 'BR-140, operation 10' });
+  await expect(usage).toBeVisible();
+  await checkA11y('Tool with a routing assignment');
+  await usage.click();
+  await page.getByRole('button', { name: `Edit ${code}` }).click();
+  await expect(count).toHaveValue('7.25');
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await checkA11y('Edit the tool override');
+  await count.fill('');
+  await save.click();
+  await expect(page.getByText('No override', { exact: true })).toBeVisible();
+  await checkA11y('Operation with inherited pieces per cycle');
+  await page.getByRole('button', { name: `Remove ${code}` }).click();
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await checkA11y('Confirm removal of a tool');
+  await dialog.getByRole('button', { name: 'Remove assignment' }).click();
+  await expect(tool).toHaveCount(0);
+  await page.reload();
+  await expect(add).toBeVisible();
+  await expect(tool).toHaveCount(0);
+});

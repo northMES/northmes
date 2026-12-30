@@ -6,6 +6,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CoreCreateRoutingOperation } from '../../../src/modules/core/components/article-routing/create-operation.graphql.ts';
+import { CoreOperationTools } from '../../../src/modules/core/operation-tools.graphql.ts';
 import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipment.graphql.ts';
 import { CoreRoutingOperations } from '../../../src/modules/core/routing-operations.graphql.ts';
 import { CoreRoutings } from '../../../src/modules/core/routings.graphql.ts';
@@ -68,13 +69,72 @@ describe('#68 persisted plant routings', () => {
     },
   };
   const equipment = { query: CoreRoutingEquipment, variables: { articleId } };
+  const tools = {
+    request: { query: CoreOperationTools, variables: { articleId } },
+    result: { data: { coreOperationTools: { edges: [], pageInfo } } },
+  };
   const board = coreLinks.routings.routing({ plant, articleNumber: 'BOARD' }).href;
+  it.each([true, false])(
+    'E06-S06 shows archived assignments and restricts changes to company managers: %s',
+    async (manager) => {
+      renderCoreAt(
+        board,
+        [
+          register,
+          operations,
+          {
+            request: equipment,
+            result: { data: { coreRoutingEquipment: { edges: [], pageInfo } } },
+          },
+          {
+            request: tools.request,
+            result: {
+              data: {
+                coreOperationTools: {
+                  edges: [
+                    {
+                      node: {
+                        id: 'link',
+                        version: 2,
+                        toolId: 'tool',
+                        code: 'T8',
+                        name: 'Die',
+                        operationNumber: 10,
+                        articleNumber: 'BOARD',
+                        routingOperationId: 'saw',
+                        archived: true,
+                        piecesPerCycle: '8.000000',
+                      },
+                    },
+                  ],
+                  pageInfo,
+                },
+              },
+            },
+          },
+          viewerQuery(
+            ['core.tool:read', 'core.article:read', 'core.routing:read', 'core.routing:manage'],
+            manager ? ['core.routing:manage'] : [],
+          ),
+        ],
+        { routingsSource: null },
+      );
+      await screen.findByRole('link', { name: 'T8 Die' });
+      expect(screen.getByText('Archived')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Edit T8' })).toBeNull();
+      for (const name of ['Add tool to operation 10', 'Remove T8']) {
+        if (manager) await screen.findByRole('button', { name });
+        else expect(screen.queryByRole('button', { name })).toBeNull();
+      }
+    },
+  );
   it.each([true, false])('#68 checks plant assignment permission, granted: %s', async (granted) => {
     renderCoreAt(
       board,
       [
         register,
         operations,
+        tools,
         { request: equipment, result: { data: { coreRoutingEquipment: { edges: [], pageInfo } } } },
         viewerQuery([
           'core.routing:read',
@@ -314,6 +374,9 @@ describe('#68 persisted plant routings', () => {
           result: operations.result,
         },
         {
+          ...tools,
+        },
+        {
           request: equipment,
           result: {
             data: {
@@ -372,6 +435,10 @@ describe('#68 persisted plant routings', () => {
         register,
         operations,
         {
+          request: tools.request,
+          result: { errors: [{ message: 'Forbidden', extensions: { code: 'FORBIDDEN' } }] },
+        },
+        {
           request: equipment,
           result: { errors: [{ message: 'Forbidden', extensions: { code: 'FORBIDDEN' } }] },
         },
@@ -380,6 +447,7 @@ describe('#68 persisted plant routings', () => {
     );
     await screen.findByRole('heading', { name: 'Operation 10 Saw' });
     expect(screen.getByText('You need permission to read machines at this plant.')).toBeTruthy();
+    expect(screen.getByText('You need permission to read tools at this plant.')).toBeTruthy();
     expect(screen.queryByText(/No active machines/)).toBeNull();
   });
 });
