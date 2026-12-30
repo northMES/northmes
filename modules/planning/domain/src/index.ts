@@ -120,6 +120,14 @@ export {
   reservationsOn,
   rowsOfOperation,
 } from './plan-context.ts';
+export {
+  type MaterialMovement,
+  type MaterialOrder,
+  type MaterialStep,
+  type MaterialStock,
+  type MaterialWarning,
+  projectMaterial,
+} from './project-material.ts';
 export { lastPieceMinEnd, type Release, releaseOf } from './release.ts';
 export { releaseBy } from './release-by.ts';
 export {

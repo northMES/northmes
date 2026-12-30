@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import {
+  compareCodeUnits,
+  type PlanJobOrder,
+  type PlanOperation,
+  type PlanOrder,
+} from './plan-context.ts';
+
+export interface MaterialOrder extends Pick<PlanOrder, 'id'> {
+  readonly operations: readonly Pick<PlanOperation, 'id' | 'sequence'>[];
+  readonly jobOrders: readonly Pick<PlanJobOrder, 'id' | 'operationId' | 'placement'>[];
+}
+
+interface StockBalance {
+  readonly articleId: string;
+  readonly warehouseId: string;
+  /** Signed stock units as numeric(18,6) text. */
+  readonly quantity: string;
+}
+
+export type MaterialMovement = StockBalance & {
+  readonly id: string;
+  readonly erpMs: number;
+} & (
+    | {
+        readonly kind: 'consumption';
+        readonly productionOrderId: string;
+        readonly operationIds: readonly string[];
+      }
+    | { readonly kind: 'output'; readonly productionOrderId: string }
+    | { readonly kind: 'purchase' | 'customerDemand' | 'transferIn' | 'transferOut' }
+  );
+
+export interface MaterialStock {
+  readonly warehouseIds: readonly string[];
+  readonly balances: readonly StockBalance[];
+  readonly movements: readonly MaterialMovement[];
+}
+
+export interface MaterialStep {
+  readonly movementId: string;
+  readonly articleId: string;
+  readonly atMs: number;
+  readonly balance: string;
+}
+
+export interface MaterialWarning extends MaterialStep {
+  readonly jobOrderId: string;
+}
+
+function units(quantity: string): bigint {
+  if (!/^-?\d{1,12}(?:\.\d{1,6})?$/.test(quantity)) throw new RangeError('Invalid stock quantity');
+  const [whole, fraction = ''] = quantity.split('.');
+  return BigInt(whole + fraction.padEnd(6, '0'));
+}
+
+function decimal(value: bigint): string {
+  const digits = (value < 0n ? -value : value).toString().padStart(7, '0');
+  return `${value < 0n ? '-' : ''}${digits.slice(0, -6)}.${digits.slice(-6)}`;
+}
+
+/** A partial split cannot establish the operation's full interval. */
+export function materialTiming<Row extends MaterialOrder['jobOrders'][number]>(
+  rows: readonly Row[],
+) {
+  let first: Row | undefined;
+  let endMs = -Infinity;
+  for (const row of rows) {
+    if (!row.placement) return undefined;
+    if (!first?.placement || row.placement.setupStartMs < first.placement.setupStartMs) first = row;
+    endMs = Math.max(endMs, row.placement.endMs);
+  }
+  return first?.placement && { first, setupStartMs: first.placement.setupStartMs, endMs };
+}
+
+function dateMovement(movement: MaterialMovement, order: MaterialOrder | undefined) {
+  if (!order || !('productionOrderId' in movement)) return { dueMs: movement.erpMs, rows: [] };
+  const operations = [...order.operations].sort(
+    (a, b) => a.sequence - b.sequence || compareCodeUnits(a.id, b.id),
+  );
+  const operation =
+    movement.kind === 'output'
+      ? operations.at(-1)
+      : operations.find((op) => movement.operationIds.includes(op.id));
+  const rows = order.jobOrders
+    .filter((row) => row.operationId === operation?.id)
+    .sort((a, b) => compareCodeUnits(a.id, b.id));
+  const timing = materialTiming(rows);
+  const dueMs = movement.kind === 'consumption' ? timing?.setupStartMs : timing?.endMs;
+  return { dueMs: dueMs ?? movement.erpMs, rows };
+}
+
+/** Re-date confirmed movements against the supplied plan, including any draft placements. */
+export function projectMaterial(
+  placements: readonly MaterialOrder[],
+  stock: MaterialStock,
+  nowMs: number,
+) {
+  const orders = new Map(placements.map((order) => [order.id, order]));
+  const mapped = new Set(stock.warehouseIds);
+  const balances = new Map<string, bigint>();
+  for (const row of stock.balances) {
+    if (!mapped.has(row.warehouseId)) continue;
+    balances.set(row.articleId, (balances.get(row.articleId) ?? 0n) + units(row.quantity));
+  }
+  const dated = stock.movements
+    .filter((movement) => mapped.has(movement.warehouseId))
+    .map((movement) => {
+      const order =
+        'productionOrderId' in movement ? orders.get(movement.productionOrderId) : undefined;
+      const { dueMs, rows } = dateMovement(movement, order);
+      return { movement, rows, atMs: Math.max(nowMs, dueMs), quantity: units(movement.quantity) };
+    });
+  dated.sort(
+    (a, b) =>
+      a.atMs - b.atMs ||
+      Number(b.quantity > 0n) - Number(a.quantity > 0n) ||
+      compareCodeUnits(a.movement.id, b.movement.id),
+  );
+  const warnings: MaterialWarning[] = [];
+  const steps = dated.map(({ movement, rows, atMs, quantity }) => {
+    const { articleId, id } = movement;
+    const balance = (balances.get(articleId) ?? 0n) + quantity;
+    balances.set(articleId, balance);
+    const step = { movementId: id, articleId, atMs, balance: decimal(balance) };
+    if (movement.kind === 'consumption' && balance < 0n) {
+      for (const row of rows) warnings.push({ ...step, jobOrderId: row.id });
+    }
+    return step;
+  });
+  return { steps, warnings };
+}
