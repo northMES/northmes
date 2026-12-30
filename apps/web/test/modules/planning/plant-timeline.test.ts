@@ -201,7 +201,17 @@ function savedTimeline(
     readOrder,
     refreshBoard,
   );
-  return { timeline, batches, job, limits, selections, machineReads, contexts, data, allDeviations };
+  return {
+    timeline,
+    batches,
+    job,
+    limits,
+    selections,
+    machineReads,
+    contexts,
+    data,
+    allDeviations,
+  };
 }
 
 it('replaces a full exception page before computing machine availability', async () => {

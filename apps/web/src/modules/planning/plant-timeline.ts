@@ -26,6 +26,7 @@ import { isPlanningRefusal, PlanningRefusal } from './planning-preview.ts';
 import { openWindows, workingCalendarOf } from './timeline/availability-shading.ts';
 import { TimelineAssignments } from './timeline-assignments.graphql.ts';
 import { TimelineChunk } from './timeline-chunk.graphql.ts';
+import { TimelineDeviations } from './timeline-deviations.graphql.ts';
 import type { TimelineFrameQuery } from './timeline-frame.graphql.ts';
 import { TimelineJobs, type TimelineJobsQuery } from './timeline-jobs.graphql.ts';
 import { TimelineMachines, type TimelineMachinesQuery } from './timeline-machines.graphql.ts';
@@ -391,12 +392,24 @@ export function plantTimeline(
       reservations.set(job.id, Math.max(Date.now() + 5000, Date.parse(job.softLock.expiresAt)));
     else reservations.delete(job.id);
   }
+  async function completeFrame() {
+    // TimelineFrame asks for 25. Replace a full page in one read so a concurrent
+    // edit cannot leave a mix of old and new exceptions in the same calculation.
+    if (data.coreCalendarDeviations.length < 25) return data;
+    const result = await client.query({
+      query: TimelineDeviations,
+      context: { queryDeduplication: false },
+      fetchPolicy: 'no-cache',
+    });
+    if (!result.data) throw new Error('Missing calendar deviations.');
+    return { ...data, coreCalendarDeviations: result.data.coreCalendarDeviations };
+  }
   let pending: Promise<{ frame: GanttFrame; machines: Map<string, Machine> }> | undefined;
   function context() {
     if (pending) return pending;
-    const request = machinesAt(client).then((machines) => ({
+    const request = Promise.all([machinesAt(client), completeFrame()]).then(([machines, full]) => ({
       machines,
-      frame: frameOf(plant, data, machines),
+      frame: frameOf(plant, full, machines),
     }));
     pending = request;
     void request.catch(() => {
