@@ -139,6 +139,7 @@ function savedTimeline(
   refreshBoard?: () => void,
 ) {
   const job = { ...savedJob(), equipmentId: 'm' as string | null };
+  const assignments: { routingOperationId: string; equipmentId: string; retoolTime: number }[] = [];
   const machineReads: unknown[] = [];
   const allDeviations: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
@@ -168,7 +169,10 @@ function savedTimeline(
       contexts.push(context);
       if (variables?.first || variables?.orderIds) selections.push(variables);
       else if (!variables?.from) machineReads.push(context);
-      if (overflow && variables?.showAssignments && (variables.assignmentLimit ?? 0) < 1200)
+      if (
+        variables?.showAssignments &&
+        (variables.assignmentLimit ?? 0) < (overflow ? 1200 : assignments.length)
+      )
         throw new PlanningRefusal('planning.board.range_too_large');
       if (variables?.jobLimit) {
         limits.push(variables.jobLimit);
@@ -209,6 +213,7 @@ function savedTimeline(
             pageInfo: {},
           },
           planningGanttJobs: [{ ...job, sourceOperationId: 'source' }],
+          planningGanttAssignments: assignments,
           ...(variables?.assignmentLimit === 5000 && {
             planningGanttAssignments: Array.from({ length: 1200 }, (_, i) => ({
               routingOperationId: i === 1199 ? 'source' : `other-${i}`,
@@ -256,6 +261,7 @@ function savedTimeline(
     contexts,
     data,
     allDeviations,
+    assignments,
   };
 }
 
@@ -512,6 +518,22 @@ it('does not join machine reads from before a full reset', async () => {
   timeline.invalidate(null);
   await timeline.loadRows({}, { first: 20 });
   expect(machineReads[1]).toMatchObject({ queryDeduplication: false });
+});
+
+it('budgets for sparse assignments and reads new machine rates after a change', async () => {
+  const { timeline, selections, assignments } = savedTimeline(false, [
+    'core.routing:read',
+    'core.equipment:read',
+  ]);
+  await timeline.loadRows({}, { first: 20 });
+  timeline.invalidate(['j']);
+  assignments.push(
+    { routingOperationId: 'source', equipmentId: 'other', retoolTime: 30 },
+    { routingOperationId: 'source', equipmentId: 'm', retoolTime: 42 },
+  );
+  const refreshed = await timeline.loadRows({}, { first: 20 });
+  expect(selections[3]).toMatchObject({ showAssignments: true, assignmentLimit: 1 });
+  expect(refreshed.orders[1]?.jobOrders[0]?.machineTimes?.get('M')?.plannedSetupS).toBe(42);
 });
 
 it.each([4, 5, 21])(

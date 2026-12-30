@@ -145,8 +145,13 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
 }) => {
   test.slow();
   const limited: string[] = [];
+  const assignmentLimits: number[] = [];
   page.on('response', (response) => {
     if (response.status() === 429) limited.push(response.url());
+    if (!response.url().endsWith('/graphql')) return;
+    const { operationName, variables } = response.request().postDataJSON();
+    if (operationName === 'TimelineJobs' && variables.showAssignments)
+      assignmentLimits.push(variables.assignmentLimit);
   });
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
   await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
@@ -160,6 +165,11 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const row = page.getByRole('row', { name: /^Not placed/ });
   await expect(row.getByRole('gridcell')).toHaveCount(5000, { timeout: 60000 });
+  // A rate window can roll over on slower runners. Check the last complete
+  // load independently of the clock, including all 13 assignment selections.
+  const bounds = assignmentLimits.slice(-13);
+  expect(bounds).toHaveLength(13);
+  expect(bounds.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(2500);
   console.log(`5,000 persisted jobs loaded in ${Date.now() - start} ms`);
   // Inject only the change notifications. The row, job and chunk requests
   // still run against the same plant and the same reader budget.
