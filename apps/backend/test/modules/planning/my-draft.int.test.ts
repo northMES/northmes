@@ -1866,7 +1866,7 @@ describe('E07-S03 planner drafts', () => {
     });
   });
   it('#97 reports the order only when all changed jobs are placed outside the half-open range', async () => {
-    const { client, viewer, first, second, orderId } = await plan();
+    const { client, viewer, first, second, orderId, assignTool } = await plan();
     const publish = () => query(db.appUrl, 'select * from core.publish_events(500)');
     await publish();
     const baseline = await viewer.send<{ planningBoardChanges: { cursor: string } }>(
@@ -1906,6 +1906,27 @@ describe('E07-S03 planner drafts', () => {
     await check('2030-01-07T07:09:59Z', second.setupStartAt, null);
     await check(end, '2030-01-07T08:00:01Z', null);
     await check(null, null, null);
+    // The same poll also covers a tool change that can affect jobs anywhere.
+    await assignTool(8);
+    await publish();
+    const latest = await client.send<{ planningBoardChanges: { cursor: string } }>(
+      '{planningBoardChanges{cursor}}',
+    );
+    const cursor = latest.data?.planningBoardChanges.cursor;
+    expect(cursor).toBeTruthy();
+    expect(cursor).not.toBe(after);
+    expect(
+      await client.send(
+        `query($after:ID!,$from:String!,$to:String!){
+          planningBoardChanges(after:$after,from:$from,to:$to){cursor changedJobOrderIds outsideProductionOrderIds}
+        }`,
+        { after, from: end, to: second.setupStartAt },
+      ),
+    ).toMatchObject({
+      data: {
+        planningBoardChanges: { cursor, changedJobOrderIds: null, outsideProductionOrderIds: null },
+      },
+    });
   });
 
   it('refreshes sibling jobs on renewal without another take or release', async () => {
