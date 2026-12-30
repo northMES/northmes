@@ -55,7 +55,9 @@ If the start passes after the draft syncs, **Save changes** asks you to confirm 
 
 If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves again. **Reload draft** replaces local edits with the server copy.
 
-If another planner takes your reservation, the board and Gantt announce the affected jobs. Your moves stay in **My draft**. After the other planner releases the order, choose **Extend lock** if the jobs are unchanged. For a stale job, review the move and choose **Reapply to latest job** or discard it. If your own reservation expires and nobody takes it, Save can reserve the order again.
+If another planner takes your reservation, the board and Gantt announce the affected jobs, even during conflict review. Your moves stay in **My draft**. When the other planner's reservation expires, the board and Gantt check the order even if it is off the current page. This check does not extend the reservation.
+
+After the other planner releases the order or the reservation expires, choose **Extend lock** if the jobs are unchanged. If you extend the lock during conflict review, your moves stay in the draft. Choose **Save changes** again to check for conflicts before you confirm. For a stale job, review the move and choose **Reapply to latest job** or discard it. If your own reservation expires and nobody takes it, Save can reserve the order again.
 
 ## Keep an operation in place
 

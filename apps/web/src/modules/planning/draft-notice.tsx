@@ -7,6 +7,7 @@ import { detailsOf, hasErrorCode, refusalMessage } from '../../ui/lib/graphql-er
 import { Button } from '../../ui/primitives/button.tsx';
 import type { GanttDraft } from './gantt-draft.ts';
 import type { DraftHistory } from './planning-draft.tsx';
+import { canRenewAfterRefusal } from './server-draft.ts';
 
 const reasons = new Map([
   ['FROZEN', 'Inside the frozen window'],
@@ -116,6 +117,11 @@ export function DraftNotice({
         <DraftMessage
           text={`${server.phase === 'failed' ? 'Draft not synced.' : 'Plan not saved.'} ${failure(server.error, draft)}`}
         />
+        {server.phase === 'refused' && canRenewAfterRefusal(draft, server.error) && (
+          <Button variant="outline" onClick={server.retry}>
+            Extend lock
+          </Button>
+        )}
         {server.phase === 'failed' &&
           server.retryWrite &&
           !hasErrorCode(server.error, 'planning.draft_stale') && (
