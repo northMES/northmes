@@ -19,6 +19,7 @@ import {
   type RowFloat,
   type Release as RowRelease,
   releasesForOrder,
+  runSecondsFor,
   type Windows,
   workload,
 } from '@northmes/planning-domain';
@@ -33,6 +34,7 @@ import type {
   JobOrderAnalysis,
   OrderAnalysis,
 } from './gantt-data.ts';
+import { remainingQuantity } from './split-quantity.ts';
 import { workingCalendarOf } from './timeline/availability-shading.ts';
 
 /** A snapshot before its analysis. */
@@ -270,6 +272,35 @@ export function bindingSentence(
   }
 }
 
+function orderForReview(
+  order: GanttOrder,
+  splits: ReadonlyMap<string, string>,
+  context: PlanContext,
+): GanttOrder {
+  if (!order.jobOrders.some((row) => splits.has(row.id))) return order;
+  const jobOrders = order.jobOrders.map((row) => {
+    const split = splits.get(row.id);
+    if (!split || !row.placement || !row.equipment) return row;
+    const remaining = remainingQuantity(row.quantityText ?? String(row.quantity), split);
+    if (!remaining) return row;
+    const plannedRunS = runSecondsFor(remaining, row.rates);
+    const work = addWork(
+      context.availability[row.equipment] ?? [],
+      row.placement.setupStartMs,
+      row.plannedSetupS + plannedRunS,
+    );
+    if (!work || work.startMs !== row.placement.setupStartMs) return row;
+    return {
+      ...row,
+      quantityText: remaining,
+      quantity: Number(remaining),
+      plannedRunS,
+      placement: { ...row.placement, endMs: work.endMs, segments: work.segments },
+    };
+  });
+  return { ...order, jobOrders };
+}
+
 /**
  * The analysis of a snapshot over a visible range: the float, release and constraint list of
  * every job order, the slack, late-by and chain of every order, and the workload of the production
@@ -279,8 +310,15 @@ export function analyzeGantt(
   base: GanttSnapshotBase,
   range: AnalysisRange,
   moved?: ReadonlySet<string>,
+  splitQuantities?: ReadonlyMap<string, string>,
 ): GanttAnalysis {
   const context = planContextOf(base, range);
+  // Only conflict review uses the shorter reservations. Bars, summaries and workload
+  // keep the saved split sources until Save creates the unplaced siblings.
+  const reviewOrders = splitQuantities
+    ? base.productionOrders.map((order) => orderForReview(order, splitQuantities, context))
+    : base.productionOrders;
+  const review = splitQuantities ? { ...context, orders: reviewOrders } : context;
   const text: TextContext = {
     timeZone: base.plant.timeZone,
     machineName: (code) =>
@@ -289,7 +327,7 @@ export function analyzeGantt(
   };
   const orders: Record<string, OrderAnalysis> = {};
   const jobOrders: Record<string, JobOrderAnalysis> = {};
-  for (const order of base.productionOrders) {
+  for (const [index, order] of base.productionOrders.entries()) {
     const releaseFor = releasesForOrder(order, context);
     const float = floatOf(order, context, releaseFor);
     const chain = criticalChain(order, context);
@@ -320,14 +358,17 @@ export function analyzeGantt(
         chain: { rows: chain.rows, criticalRows: chain.criticalRows, continues: chain.continues },
       }),
     };
-    for (const row of order.jobOrders) {
+    const reviewOrder = reviewOrders[index] ?? order;
+    const reviewRelease =
+      reviewOrder === order ? releaseFor : releasesForOrder(reviewOrder, review);
+    for (const row of reviewOrder.jobOrders) {
       const rowFloat = float.rows[row.id];
-      const release = releaseFor(row);
+      const release = reviewRelease(row);
       jobOrders[row.id] = {
         ...(rowFloat !== undefined && { float: rowFloat }),
         ...(release !== undefined && { release }),
-        constraints: constraintsOf(order, row, context, plannedEndMs, releaseFor).map((line) =>
-          constraintText(line, text),
+        constraints: constraintsOf(reviewOrder, row, review, plannedEndMs, reviewRelease).map(
+          (line) => constraintText(line, text),
         ),
       };
     }

@@ -12,17 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../../../ui/primitives/dialog.tsx';
-
-// Stock quantities have six decimal places. Keep the original decimal text until subtraction.
-function millionths(value: string) {
-  const [whole, fraction = ''] = value.split('.');
-  return BigInt(`${whole}${fraction.padEnd(6, '0')}`);
-}
-
-function stockQuantity(amount: bigint) {
-  const digits = amount.toString().padStart(7, '0');
-  return `${digits.slice(0, -6)}.${digits.slice(-6)}`.replace(/\.?0+$/, '');
-}
+import { remainingQuantity } from '../../split-quantity.ts';
 
 export function SplitJobDialog({
   number,
@@ -39,8 +29,8 @@ export function SplitJobDialog({
 }) {
   const [input, setInput] = useState('');
   const parsed = createProductionOrder.fields.shape.quantity.safeParse(input.trim());
-  const remaining = parsed.success ? millionths(quantity) - millionths(parsed.data) : undefined;
-  const valid = remaining !== undefined && remaining > 0n;
+  const remaining = parsed.success ? remainingQuantity(quantity, parsed.data) : undefined;
+  const valid = remaining !== undefined;
   return (
     <Dialog
       open
@@ -73,7 +63,7 @@ export function SplitJobDialog({
               !valid && { error: 'Enter a valid quantity that leaves some on the original job.' })}
           />
           <p role="status">
-            {unavailable ?? (valid ? `Remaining on ${number}: ${stockQuantity(remaining)}` : '')}
+            {unavailable ?? (valid ? `Remaining on ${number}: ${remaining}` : '')}
           </p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

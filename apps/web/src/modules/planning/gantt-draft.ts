@@ -145,7 +145,14 @@ export function applyDraft(
     }),
   }));
   const base: GanttSnapshotBase = { ...committed, productionOrders, runs: draft.runs };
-  return { ...base, pendingSplits, analysis: analyzeGantt(base, range, new Set(byRow.keys())) };
+  const splitQuantities = pendingSplits.size
+    ? new Map(draft.splits?.map((split) => [split.jobOrderId, split.quantity]))
+    : undefined;
+  return {
+    ...base,
+    pendingSplits,
+    analysis: analyzeGantt(base, range, new Set(byRow.keys()), splitQuantities),
+  };
 }
 
 /** The draft with the moves of a cascade or a run added; a row already in the draft keeps its committed origin. */

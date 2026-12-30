@@ -254,7 +254,20 @@ describe('E07-S03 planner drafts', () => {
     });
   });
   it('TC6 shortens the source at frozen rates and places the new job with current rates and a full setup', async () => {
-    const { client, first, orderId, plant } = await plan({ retoolSeconds: 120 });
+    const { client, first, orderId, plant, create } = await plan({ retoolSeconds: 120 });
+    await create('CreateCalendarVersion', {
+      effectiveFrom: '2030-01-07',
+      weeksJson: JSON.stringify([
+        [
+          {
+            isoWeekday: 1,
+            start: '06:00',
+            end: '16:00',
+            breaks: [{ start: '07:04', end: '07:14' }],
+          },
+        ],
+      ]),
+    });
     expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
     expect((await client.send(save, { input: { version: 1 } })).errors).toBeUndefined();
     await db.command(
@@ -288,6 +301,7 @@ describe('E07-S03 planner drafts', () => {
       quantity: '10.000000',
       plannedRunS: 600,
       plannedSetupS: 120,
+      endAt: '2030-01-07T07:22:00.000Z',
     });
     expect(await client.send(save, { input: { version: 3, expectedSplitCount: 1 } })).toMatchObject(
       {
@@ -301,7 +315,7 @@ describe('E07-S03 planner drafts', () => {
       version: 3,
       plannedRunS: 420,
       plannedSetupS: 120,
-      endAt: '2030-01-07T07:09:00.000Z',
+      endAt: '2030-01-07T07:19:00.000Z',
       operationStatus: 'registered',
     });
     expect(after?.find((row) => row.id === split.newJobOrderId)).toMatchObject({
@@ -339,7 +353,7 @@ describe('E07-S03 planner drafts', () => {
           input(4, {
             ...first,
             jobOrderId: split.newJobOrderId,
-            setupStartAt: '2030-01-07T07:09:00.000Z',
+            setupStartAt: '2030-01-07T07:19:00.000Z',
           }),
         )
       ).errors,

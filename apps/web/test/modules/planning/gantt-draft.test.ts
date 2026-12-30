@@ -25,6 +25,38 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
 
+  it('reviews a move against the shortened run across a break without shortening the saved bar', () => {
+    // 300 pieces at 24 seconds from 07:00 UTC, with a 07:30 to 07:45 break.
+    const split = {
+      jobOrderId: 'jo-1003-10',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.10',
+      quantity: '300',
+    };
+    function overlapsAt(minute: number) {
+      const { draft } = moveInDraft(
+        committed,
+        { ...emptyDraft, splits: [split] },
+        { jobOrderId: 'jo-1005-10', setupStartMs: wed(9, minute) },
+        { cascade: false },
+      );
+      expect(draft.changes[0]?.to.setupStartMs).toBe(wed(9, minute));
+      const applied = applyDraft(committed, draft);
+      const source = applied.productionOrders
+        .flatMap((order) => order.jobOrders)
+        .find((job) => job.id === split.jobOrderId);
+      expect(source?.placement?.endMs).toBe(wed(11, 45));
+      expect(source?.quantity).toBe(600);
+      return draftConflicts(applied, draft)
+        .filter((line) => line.code === 'OVERLAP')
+        .map((line) => line.rows);
+    }
+    expect(overlapsAt(14)).toContainEqual(['1003.10', '1005.10']);
+    expect(overlapsAt(15)).toEqual([['1004.10', '1005.10']]);
+  });
+
   it('refuses the whole cascade when its successor is waiting to split', () => {
     const split = {
       jobOrderId: 'jo-1003-20',
