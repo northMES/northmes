@@ -6,6 +6,21 @@ import type { HandlerContext } from '@northmes/sdk/commands';
 import type { Transaction } from 'kysely';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 
+/** Take the plant lock before any order lock, including the parent foreign key check. */
+export async function lockPlan(tx: Transaction<PlanningDatabase>, plantId: string) {
+  await tx
+    .insertInto('planning.plant_plan_state')
+    .values({ scope_id: plantId })
+    .onConflict((c) => c.column('scope_id').doNothing())
+    .execute();
+  await tx
+    .selectFrom('planning.plant_plan_state')
+    .select('revision')
+    .where('scope_id', '=', plantId)
+    .forUpdate()
+    .executeTakeFirstOrThrow();
+}
+
 /** Serialize planning changes at one plant until the caller commits or rolls back. */
 export async function advancePlanRevision(
   tx: Transaction<PlanningDatabase>,

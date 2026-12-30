@@ -352,6 +352,23 @@ input CoreAddOperationEquipmentInput {
   routingOperationId: ID!
 }
 
+"""The input of coreAddOperationTool."""
+input CoreAddOperationToolInput {
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Pieces per cycle as decimal text. Omit to inherit."""
+  piecesPerCycle: String
+
+  """Operation of an assigned article."""
+  routingOperationId: ID!
+
+  """Active plant or company tool."""
+  toolId: ID!
+}
+
 """The input of coreArchiveArticleGroup."""
 input CoreArchiveArticleGroupInput {
   """
@@ -817,6 +834,17 @@ input CoreDeleteRoleInput {
   id: ID!
 }
 
+"""The input of coreRemoveOperationTool."""
+input CoreRemoveOperationToolInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
 """The input of coreRemoveRoleAssignment."""
 input CoreRemoveRoleAssignmentInput {
   """The id of the role assignment."""
@@ -1120,6 +1148,20 @@ input CoreUpdateEquipmentInput {
   The translations of the name. An update that leaves them out keeps them.
   """
   translations: [TranslationInput!]
+}
+
+"""The input of coreUpdateOperationTool."""
+input CoreUpdateOperationToolInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Pieces per cycle as decimal text. Omit to inherit."""
+  piecesPerCycle: String
 }
 
 """The input of coreUpdateRole."""
@@ -2226,6 +2268,14 @@ type Mutation {
   ): OperationEquipment!
 
   """
+  Allow a tool for an operation at this plant. Needs core.routing:manage at the company and routing, article and tool read access.
+  """
+  coreAddOperationTool(
+    """The input of the command core.addOperationTool."""
+    input: CoreAddOperationToolInput!
+  ): OperationTool!
+
+  """
   Archives an article: lists hide it, it keeps its code, and it cannot be changed until it is restored. Needs core.article:archive.
   """
   coreArchiveArticle(
@@ -2382,6 +2432,14 @@ type Mutation {
   ): Role!
 
   """
+  Remove a tool assignment at this plant, including an archived tool. Needs core.routing:manage at the company and routing, article and tool read access.
+  """
+  coreRemoveOperationTool(
+    """The input of the command core.removeOperationTool."""
+    input: CoreRemoveOperationToolInput!
+  ): OperationTool!
+
+  """
   Takes a role assignment away from its user, from the user's next request on. Needs core.roleAssignment:manage at the assignment's scope, and every permission of the role held by the remover there.
   """
   coreRemoveRoleAssignment(
@@ -2518,6 +2576,14 @@ type Mutation {
   ): EquipmentGroup!
 
   """
+  Replace the pieces per cycle override or omit it to inherit. Needs core.routing:manage at the company and routing, article and tool read access.
+  """
+  coreUpdateOperationTool(
+    """The input of the command core.updateOperationTool."""
+    input: CoreUpdateOperationToolInput!
+  ): OperationTool!
+
+  """
   Changes the name and the permissions of a custom role. Needs core.role:manage at the role's company, and each added permission held by the editor wherever the role is assigned.
   """
   coreUpdateRole(
@@ -2571,6 +2637,14 @@ type Mutation {
   planningCreateProductionOrder(
     """The input of the command planning.createProductionOrder."""
     input: PlanningCreateProductionOrderInput!
+  ): ProductionOrder!
+
+  """
+  Set or clear the parent of an order. Needs planning.productionOrder:read and planning.productionOrder:update at its plant.
+  """
+  planningLinkChildProductionOrder(
+    """The input of the command planning.linkChildProductionOrder."""
+    input: PlanningLinkChildProductionOrderInput!
   ): ProductionOrder!
 
   """
@@ -2733,6 +2807,85 @@ type OperationTiming {
   waitWorkingS: Float
 }
 
+"""A tool assigned to an operation at the current plant."""
+type OperationTool {
+  """An archived tool cannot be used."""
+  archived: Boolean!
+
+  """Article code."""
+  articleNumber: String!
+
+  """Tool code."""
+  code: String!
+
+  """Assignment id."""
+  id: ID!
+
+  """Tool name."""
+  name: String!
+
+  """Operation number in this routing."""
+  operationNumber: Int!
+
+  """Pieces per cycle override. Null inherits."""
+  piecesPerCycle: String
+
+  """Shared operation id."""
+  routingOperationId: ID!
+
+  """Plant or company tool id."""
+  toolId: ID!
+
+  """Assignment version."""
+  version: Int!
+}
+
+"""
+One page of the OperationTool list, with keyset paging over opaque cursors.
+"""
+type OperationToolConnection {
+  """The items of the page in the list's order."""
+  edges: [OperationToolEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One OperationTool of a page, with its cursor."""
+type OperationToolEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The OperationTool."""
+  node: OperationTool!
+}
+
+"""One entry of the OperationTool list's orderBy."""
+input OperationToolOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: OperationToolSortField!
+}
+
+"""The fields the OperationTool list sorts by."""
+enum OperationToolSortField {
+  """Sorts by article."""
+  ARTICLE
+
+  """Sorts by code."""
+  CODE
+
+  """Sorts by operation."""
+  OPERATION
+}
+
 """One consistent snapshot of a saved order and its operation timings."""
 type OrderLateDetails {
   """
@@ -2789,6 +2942,46 @@ type OrderLateFacts {
 
   """Whether a live planner lock covers this order."""
   softLocked: Boolean!
+}
+
+"""
+One page of the OrderLink list, with keyset paging over opaque cursors.
+"""
+type OrderLinkConnection {
+  """The items of the page in the list's order."""
+  edges: [OrderLinkEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One OrderLink of a page, with its cursor."""
+type OrderLinkEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The OrderLink."""
+  node: ProductionOrder!
+}
+
+"""One entry of the OrderLink list's orderBy."""
+input OrderLinkOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: OrderLinkSortField!
+}
+
+"""The fields the OrderLink list sorts by."""
+enum OrderLinkSortField {
+  """Sorts by number."""
+  NUMBER
 }
 
 """Current reservation of the whole production order."""
@@ -2969,6 +3162,23 @@ type PlanningDeadlineRule {
   value: String!
 }
 
+"""The input of planningLinkChildProductionOrder."""
+input PlanningLinkChildProductionOrderInput {
+  """Remove the link. Omit parentOrderId when true."""
+  clear: Boolean
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Parent production order at the same plant."""
+  parentOrderId: String
+}
+
 """The input of planningReleaseProductionOrder."""
 input PlanningReleaseProductionOrderInput {
   """
@@ -3112,6 +3322,16 @@ type ProductionOrder {
 
   """The order number."""
   number: String!
+
+  """
+  The manually linked parent, even outside this page. Needs planning.productionOrder:read.
+  """
+  parentOrder: ProductionOrder
+
+  """
+  Linked parent ID at this plant, if any. Needs planning.productionOrder:read.
+  """
+  parentOrderId: ID
 
   """For equal deadlines, lower numbers come first and null comes last."""
   priority: Int
@@ -3555,6 +3775,45 @@ type Query {
   ): OperationEquipmentConnection!
 
   """
+  Tool assignments including archived tools at this plant. Supply either articleId or toolId. Needs core.routing:read, core.article:read and core.tool:read.
+  """
+  coreOperationTools(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """Read the tools of this routing."""
+    articleId: ID
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OperationToolOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+
+    """Read the operations using this tool."""
+    toolId: ID
+  ): OperationToolConnection!
+
+  """
   Every permission of the catalog, installed or not, grouped by module, core first, and by resource. Needs core.role:read.
   """
   corePermissionCatalog(
@@ -3989,6 +4248,45 @@ type Query {
     """Production order ID."""
     id: ID!
   ): OrderLateDetails
+
+  """
+  Direct children or eligible parents at the plant. Needs planning.productionOrder:read.
+  """
+  planningOrderLinks(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OrderLinkOrderBy!]
+
+    """Order whose links to inspect."""
+    orderId: ID!
+
+    """Search eligible new parents instead of listing direct children."""
+    parents: Boolean! = false
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): OrderLinkConnection!
 
   """
   One order at the request plant, or null if absent. Needs planning.productionOrder:read.

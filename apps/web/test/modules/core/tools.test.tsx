@@ -6,12 +6,20 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { GraphQLError } from 'graphql';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CoreOperationTools } from '../../../src/modules/core/operation-tools.graphql.ts';
 import { CoreUpdateTool } from '../../../src/modules/core/screens/edit-tool/update-tool.graphql.ts';
 import { CoreCreateTool } from '../../../src/modules/core/screens/new-tool/create-tool.graphql.ts';
 import { CoreTool } from '../../../src/modules/core/tool.graphql.ts';
 import { CoreTools } from '../../../src/modules/core/tools.graphql.ts';
 import { companiesQuery, viewerQuery } from './access-fixtures.ts';
-import { answeredAfter, holdRequests, lastChanged, plant, renderCoreAt } from './core-app.tsx';
+import {
+  answeredAfter,
+  holdRequests,
+  lastChanged,
+  plant,
+  renderCoreAt,
+  spoken,
+} from './core-app.tsx';
 
 afterEach(cleanup);
 
@@ -111,6 +119,60 @@ function toolQuery(found: Tool): MockLink.MockedResponse {
 }
 
 describe('Tools', () => {
+  it('E06-S06 announces a failed usage lookup and the empty result after retry', async () => {
+    const request = { query: CoreOperationTools, variables: { toolId: asm.id } };
+    renderCoreAt(coreLinks.tools.tool({ plant, toolId: asm.id }).href, [
+      companiesQuery(),
+      viewerQuery(['core.tool:read', 'core.article:read', 'core.routing:read']),
+      toolQuery(asm),
+      { request, error: new Error('offline') },
+      { request, result: { data: { coreOperationTools: connection('OperationTool', []) } } },
+    ]);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    await waitFor(() => expect(spoken()).toBe('Loading operations…'));
+    await waitFor(() => expect(spoken()).toBe('Could not load operations.'));
+    await userEvent.click(retry);
+    await waitFor(() => expect(spoken()).toBe('No operations use this tool at this plant.'));
+  });
+  it('E06-S06 links to routings from both pages of tool usages', async () => {
+    function usages(articleNumber: string, after?: string) {
+      const node = {
+        __typename: 'OperationTool',
+        id: `link-${articleNumber}`,
+        version: 1,
+        toolId: asm.id,
+        code: asm.code,
+        name: asm.name,
+        archived: false,
+        articleNumber,
+        operationNumber: 10,
+        routingOperationId: `saw-${articleNumber}`,
+        piecesPerCycle: null,
+      };
+      return {
+        request: { query: CoreOperationTools, variables: { toolId: asm.id, after } },
+        result: {
+          data: {
+            coreOperationTools: connection('OperationTool', [node], after ? undefined : 'more'),
+          },
+        },
+      };
+    }
+    renderCoreAt(coreLinks.tools.tool({ plant, toolId: asm.id }).href, [
+      companiesQuery(),
+      viewerQuery(['core.tool:read', 'core.article:read', 'core.routing:read']),
+      toolQuery(asm),
+      usages('AXLE'),
+      usages('BOARD', 'more'),
+    ]);
+    for (const articleNumber of ['AXLE', 'BOARD']) {
+      const link = await screen.findByRole('link', { name: `${articleNumber}, operation 10` });
+      expect(link.getAttribute('href')).toBe(
+        coreLinks.routings.routing({ plant, articleNumber }).href,
+      );
+    }
+    await waitFor(() => expect(spoken()).toBe('2 operations use this tool at this plant.'));
+  });
   it('#729 explains unsupported preview filters and removes only those filters on request', async () => {
     const router = renderCoreAt(
       coreLinks.tools({ plant }, { scope: 'plant', source: 'import', unused: '1' }).href,

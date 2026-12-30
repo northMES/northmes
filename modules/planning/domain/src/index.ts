@@ -10,6 +10,7 @@ export {
   type CalendarVersion,
   type ClockSpan,
   deadlineMs,
+  expandCalendar,
   resolveLocalDateTime,
   resolveWallClock,
   type Shift,
@@ -121,6 +122,17 @@ export {
   reservationsOn,
   rowsOfOperation,
 } from './plan-context.ts';
+export {
+  type MaterialMovement,
+  type MaterialOrder,
+  type MaterialStep,
+  type MaterialStock,
+  type MaterialWarning,
+  materialTiming,
+  projectMaterial,
+  stockQuantity,
+  stockUnits,
+} from './project-material.ts';
 export { lastPieceMinEnd, type Release, releaseOf, releasesForOrder } from './release.ts';
 export { releaseBy } from './release-by.ts';
 export {

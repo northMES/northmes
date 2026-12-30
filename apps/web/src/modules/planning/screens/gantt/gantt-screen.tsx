@@ -440,6 +440,11 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     onExpandedChange: setExpanded,
   });
   const flatRows = table.getRowModel().rows;
+  const references = useMemo(
+    () =>
+      flatRows.filter(({ original }) => original.kind === 'order' && original.referenceTo).length,
+    [flatRows],
+  );
   // The time area scrolls to the span of the filter's first match in the drawn order that has one,
   // only when that first match changes, not on every key (ADR 0090). A link that opens filtered
   // at a start keeps it until the filter changes; a move in progress puts the scroll off.
@@ -458,7 +463,10 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
       query === ''
         ? undefined
         : flatRows
-            .filter((row) => row.depth === 0)
+            .filter(
+              (row) =>
+                row.depth === 0 && !(row.original.kind === 'order' && row.original.referenceTo),
+            )
             // A row at depth 0 is a level 1 row: an order or a run.
             .map((row) => row.original as Level1Row)
             .find((row) => matchSpanOf(row) !== undefined),
@@ -846,18 +854,30 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
   }
 
   const pendingRow = useRef<string | undefined>(undefined);
+  const jumpTarget = useRef<string | undefined>(undefined);
+  const focusNode = (node: HTMLElement) => {
+    node.focus();
+    if (jumpTarget.current === node.dataset.rowId) {
+      node.scrollIntoView({ block: 'center', inline: 'nearest' });
+      jumpTarget.current = undefined;
+    }
+  };
   useLayoutEffect(() => {
     const id = pendingRow.current;
     pendingRow.current = undefined;
-    if (id !== undefined)
-      gridElement.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`)?.focus();
+    if (id !== undefined) {
+      const node = gridElement.current?.querySelector<HTMLElement>(
+        `[data-row-id="${CSS.escape(id)}"]`,
+      );
+      if (node) focusNode(node);
+    }
   });
   const focusRow = (rowId: string) => {
     setFocusedRowId(rowId);
     const node = gridElement.current?.querySelector<HTMLElement>(
       `[data-row-id="${CSS.escape(rowId)}"]`,
     );
-    if (node) node.focus();
+    if (node) focusNode(node);
     else pendingRow.current = rowId;
   };
   const focusRowAt = (index: number) => {
@@ -897,6 +917,11 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     setPendingBlock(undefined);
   });
   const openDetails = (row: GanttTableRow) => {
+    if (row.original.kind === 'order' && row.original.referenceTo) {
+      jumpTarget.current = row.original.referenceTo;
+      focusRow(row.original.referenceTo);
+      return;
+    }
     selectUnlessSelected(row.original.order.id);
     setDetailRowId(row.id);
   };
@@ -984,7 +1009,8 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
           handled = false;
           break;
         }
-        if (row.original.kind === 'run') {
+        if (row.original.kind === 'order' && row.original.referenceTo) openDetails(row);
+        else if (row.original.kind === 'run') {
           const [first, ...rest] = row.original.run.orderIds;
           if (first !== undefined) {
             setExtraSelected(rest);
@@ -1220,7 +1246,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
                     // Order rows count every order of the row list, loaded or not.
                     const siblings =
                       parent === undefined
-                        ? Math.max(rows.length, drawnList.totalCount ?? 0)
+                        ? Math.max(rows.length, drawnList.totalCount ?? 0) + references
                         : parent.subRows.length;
                     return (
                       <GanttRowView

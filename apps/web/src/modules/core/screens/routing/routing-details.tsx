@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { useEffect, useId, useRef } from 'react';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
+import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Table,
   TableBody,
@@ -14,6 +17,7 @@ import { ScrollTable } from '../../components/scroll-table/index.ts';
 import type { MeasuredOperation, PlantRoutings } from '../../routings-data.ts';
 import { useViewer } from '../../use-viewer.ts';
 import { AssignMachineDialog } from './assign-machine-dialog.tsx';
+import { OperationTools } from './operation-tools.tsx';
 
 const units = {
   SECOND: 's',
@@ -53,9 +57,44 @@ function values(operation: MeasuredOperation) {
 export function RoutingDetails({
   operations,
   machines,
+  tools,
   refresh,
 }: NonNullable<PlantRoutings['detail']> & { refresh: () => Promise<void> }) {
   const viewer = useViewer();
+  const firstHeading = useId();
+  function retryPermissions() {
+    // The retry button disappears while permissions load. Keep focus in the routing.
+    const heading = document.getElementById(firstHeading);
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+    void viewer.retry().catch(() => undefined);
+  }
+  const pending = useRef<string | undefined>(undefined);
+  // The retry promise settles on failure too. Only a new assignment list confirms the refresh.
+  useEffect(() => {
+    if (pending.current && tools !== 'forbidden') announce(pending.current);
+    pending.current = undefined;
+  }, [tools]);
+  function refreshTools(message: string) {
+    pending.current = message;
+    return refresh();
+  }
+  const canReadTools =
+    viewer.can('core.tool:read') &&
+    viewer.can('core.article:read') &&
+    viewer.can('core.routing:read');
+  const permissionStatus =
+    viewer.error !== undefined
+      ? 'Could not load permissions.'
+      : !viewer.loaded
+        ? 'Loading permissions…'
+        : undefined;
+  const denied = tools === 'forbidden' || (viewer.loaded && !canReadTools);
+  useEffect(() => {
+    if (operations.length && permissionStatus) announce(permissionStatus);
+  }, [permissionStatus, operations.length]);
   const canAssign =
     viewer.can('core.routing:assignEquipment') &&
     viewer.can('core.routing:read') &&
@@ -63,15 +102,25 @@ export function RoutingDetails({
   if (!operations.length) return <p>No operations are available for this routing.</p>;
   const grouped =
     machines === 'forbidden' ? undefined : Map.groupBy(machines, (m) => m.routingOperationId);
+  const byOperation =
+    tools === 'forbidden' ? undefined : Map.groupBy(tools, (t) => t.routingOperationId);
   return (
     <>
       {!grouped && <p>You need permission to read machines at this plant.</p>}
-      {operations.map((operation) => {
+      {denied && <p>You need permission to read tools at this plant.</p>}
+      {permissionStatus && <p>{permissionStatus}</p>}
+      {viewer.error !== undefined && (
+        <Button variant="outline" onClick={retryPermissions}>
+          Try again
+        </Button>
+      )}
+      {operations.map((operation, index) => {
         const rates = values(operation);
         const allowed = grouped?.get(operation.id);
         return (
           <PageSection
             key={operation.id}
+            id={index === 0 ? firstHeading : ''}
             title={`Operation ${operation.operationNumber} ${operation.name}`}
           >
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -144,6 +193,14 @@ export function RoutingDetails({
                 operation={operation}
                 assigned={allowed ?? []}
                 refresh={refresh}
+              />
+            )}
+            {byOperation && canReadTools && (
+              <OperationTools
+                operation={operation}
+                links={byOperation.get(operation.id) ?? []}
+                manage={viewer.canAtCompany('core.routing:manage')}
+                refresh={refreshTools}
               />
             )}
           </PageSection>
