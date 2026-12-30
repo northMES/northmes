@@ -84,6 +84,15 @@ export function jobOrdersSearch(raw: Record<string, unknown>): JobOrdersSearch {
   return defined(searchKeys.parse(raw));
 }
 
+const plantSortIds = [
+  'start',
+  'name',
+  'sequence',
+  'job',
+  'deadline',
+  'plannedEnd',
+  'lateBy',
+] as const;
 const plantFilters = z.object({
   q: searchText,
   late: lateOnlyKey,
@@ -96,10 +105,7 @@ const plantFilters = z.object({
     .enum(['planned', 'active', 'paused', 'finished', 'cancelled'])
     .optional()
     .catch(undefined),
-  sort: z
-    .enum(['start', '-start', 'name', '-name', 'sequence', '-sequence', 'job', '-job'])
-    .optional()
-    .catch(undefined),
+  sort: sortKeys(plantSortIds),
 });
 
 export function plantJobsSearch(raw: Record<string, unknown>) {

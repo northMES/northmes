@@ -146,7 +146,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
   const reload = useMemo(() => () => refreshFrame(() => refetch()), [refreshFrame, refetch]);
   const timeline = useMemo(() => {
     if (!data) return;
-    const source = plantTimeline(client, plant, data, async (orderId) => {
+    async function readOrder(orderId: string) {
       const jobs = [];
       let after: string | null = null;
       const seen = new Set<string>();
@@ -168,7 +168,8 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
           throw new Error('Invalid placement page.');
         seen.add(after);
       }
-    });
+    }
+    const source = plantTimeline(client, plant, data, readOrder, () => setRevision((n) => n + 1));
     const changes = boardRefresh(
       data.planningBoardChanges.cursor,
       (after) => readChanges(client, after),
