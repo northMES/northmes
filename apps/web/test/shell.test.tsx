@@ -8,11 +8,13 @@ import { defineWebModule, usePlantTime, useShell } from '@northmes/web-sdk';
 import { createRoute, useNavigate } from '@tanstack/react-router';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { useContext } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { type ShellModule, shellModules } from '../src/modules.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import type { NavIconName } from '../src/ui/lib/nav-icon-names.ts';
+import { ReconnectContext } from '../src/ui/lib/reconnect.ts';
 import { Button } from '../src/ui/primitives/button.tsx';
 import {
   companies,
@@ -150,6 +152,7 @@ const rules = defineSettings({
 });
 
 function PingScreen() {
+  const reconnect = useContext(ReconnectContext);
   const { data, error } = useQuery(pingQuery);
   const time = usePlantTime();
   const { plant } = useShell();
@@ -159,6 +162,9 @@ function PingScreen() {
       <p>{data ? `The API answered ${data.ping}` : 'Loading'}</p>
       <p>{time.formatDateTime('2026-10-25T23:05:00Z')}</p>
       <input aria-label="Draft" />
+      <button type="button" onClick={reconnect}>
+        Board reconnected
+      </button>
       <SettingsForm
         definition={rules}
         settingsKey="quality.rules"
@@ -690,71 +696,111 @@ describe('the shell', () => {
     expect(save).toHaveBeenCalledWith({ changes: '{"factor":1234}' });
   });
 
-  it('E06-S13 waits for the directory and rejects a different company’s plant with the same slug', async () => {
-    const directory = Promise.withResolvers<Response>();
-    let directoryReads = 0;
-    const read = vi.fn((id: string) =>
-      Response.json({
-        plant: {
-          id,
-          slug: 'works',
-          timeZone: null,
-          presentation: { dateFormat: 'iso', hourCycle: 'h23', numberFormat: 'commaPoint' },
-        },
-      }),
-    );
-    const graphql = fakeApi({ Ping: () => ({ ping: 'pong' }) });
-    renderShellAt('/west/works/quality', [quality], {
-      companyScoped: true,
-      fetch: async (url, init) => {
-        if (!init?.body)
-          return read([0, 2].includes(read.mock.calls.length) ? 'east-id' : 'west-id');
-        if (String(init.body).includes('CoreCompanies')) {
-          if (++directoryReads === 3) return new Response(null, { status: 503 });
-          return (await directory.promise).clone();
+  it.each(['browser', 'board'])(
+    'E06-S13 rejects a different company’s plant and recovers a failed directory refresh on %s reconnect',
+    async (source) => {
+      const reconnect = async () => {
+        if (source === 'board') {
+          await userEvent.setup().click(screen.getByRole('button', { name: 'Board reconnected' }));
+        } else {
+          window.dispatchEvent(new Event('online'));
         }
-        return graphql.fetch(url, init);
-      },
-    });
-    await waitFor(() => expect(read).toHaveBeenCalledOnce());
-    expect(screen.queryByLabelText('Draft')).toBeNull();
-    await act(async () =>
-      directory.resolve(
+      };
+      const directory = Promise.withResolvers<Response>();
+      let directoryReads = 0;
+      const read = vi.fn((id: string) =>
         Response.json({
-          data: {
-            coreCompanies: [
-              {
-                __typename: 'Company',
-                id: 'west',
-                name: 'West',
-                slug: 'west',
-                dataLanguage: null,
-                plants: [{ __typename: 'Plant', id: 'west-id', slug: 'works', name: 'Works' }],
-              },
-            ],
+          plant: {
+            id,
+            slug: 'works',
+            timeZone: null,
+            presentation: { dateFormat: 'iso', hourCycle: 'h23', numberFormat: 'commaPoint' },
           },
         }),
-      ),
-    );
-    const retry = await screen.findByRole('button', { name: 'Retry plant formats' });
-    expect(screen.queryByLabelText('Factor')).toBeNull();
-    await userEvent.setup().click(retry);
-    const draft = await screen.findByLabelText('Draft');
-    await userEvent.setup().type(draft, 'unsaved');
-    window.dispatchEvent(new Event('online'));
-    await userEvent
-      .setup()
-      .click(await screen.findByRole('button', { name: 'Retry plant formats' }));
-    await screen.findByRole('button', { name: 'Retry plant formats' });
-    expect(directoryReads).toBe(3);
-    expect(screen.getByDisplayValue('unsaved')).toBe(draft);
-    window.dispatchEvent(new Event('online'));
-    await waitFor(() => expect(directoryReads).toBe(4));
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Retry plant formats' })).toBeNull(),
-    );
-    expect(screen.getByDisplayValue('unsaved')).toBe(draft);
-  });
+      );
+      const graphql = fakeApi({ Ping: () => ({ ping: 'pong' }) });
+      renderShellAt('/west/works/quality', [quality], {
+        companyScoped: true,
+        fetch: async (url, init) => {
+          if (!init?.body)
+            return read([0, 2].includes(read.mock.calls.length) ? 'east-id' : 'west-id');
+          if (String(init.body).includes('CoreCompanies')) {
+            if (++directoryReads === 3) return new Response(null, { status: 503 });
+            return (await directory.promise).clone();
+          }
+          return graphql.fetch(url, init);
+        },
+      });
+      await waitFor(() => expect(read).toHaveBeenCalledOnce());
+      expect(screen.queryByLabelText('Draft')).toBeNull();
+      await act(async () =>
+        directory.resolve(
+          Response.json({
+            data: {
+              coreCompanies: [
+                {
+                  __typename: 'Company',
+                  id: 'west',
+                  name: 'West',
+                  slug: 'west',
+                  dataLanguage: null,
+                  plants: [{ __typename: 'Plant', id: 'west-id', slug: 'works', name: 'Works' }],
+                },
+              ],
+            },
+          }),
+        ),
+      );
+      const retry = await screen.findByRole('button', { name: 'Retry plant formats' });
+      expect(screen.queryByLabelText('Factor')).toBeNull();
+      await userEvent.setup().click(retry);
+      const draft = await screen.findByLabelText('Draft');
+      await userEvent.setup().type(draft, 'unsaved');
+      await reconnect();
+      await userEvent
+        .setup()
+        .click(await screen.findByRole('button', { name: 'Retry plant formats' }));
+      await screen.findByRole('button', { name: 'Retry plant formats' });
+      expect(directoryReads).toBe(3);
+      expect(screen.getByDisplayValue('unsaved')).toBe(draft);
+      await reconnect();
+      await waitFor(() => expect(directoryReads).toBe(4));
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Retry plant formats' })).toBeNull(),
+      );
+      expect(screen.getByDisplayValue('unsaved')).toBe(draft);
+    },
+  );
+
+  it.each(['added', 'still missing'])(
+    'E06-S13 checks a cached miss once when modules resolves a plant (%s)',
+    async (outcome) => {
+      let reads = 0;
+      const api = fakeApi({
+        CoreCompanies: () => {
+          const result = companies();
+          if (++reads === 1 || outcome === 'still missing') result.coreCompanies[0]?.plants.pop();
+          return result;
+        },
+        Ping: () => ({ ping: 'pong' }),
+      });
+      const router = renderShellAt('/plant-a/quality', [quality], { fetch: api.fetch });
+      await screen.findByLabelText('Factor');
+      await act(() => router.navigate({ href: '/plant-b/quality' }));
+      await waitFor(() => expect(reads).toBe(2));
+      if (outcome === 'added') {
+        await screen.findByLabelText('Factor');
+        expect(api.seen.filter((r) => r.operationName === 'Ping').map((r) => r.plant)).toEqual([
+          'plant-a',
+          'plant-b',
+        ]);
+      } else {
+        await screen.findByRole('heading', { name: 'Page not found' });
+        expect(screen.queryByLabelText('Factor')).toBeNull();
+      }
+      expect(reads).toBe(2);
+    },
+  );
 
   it('E06-S13 retries both reads after a stale directory ID and waits for the replacement ID', async () => {
     const updated = Promise.withResolvers<void>();
