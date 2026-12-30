@@ -351,11 +351,14 @@ export function BoardGrid({
             // never show through that line either. Focused, it rises over the next row's header,
             // which would hide its focus ring's lower edge, and stays under the pinned rows (z-30).
             className="sticky start-0 z-20 -mb-px flex items-center border-e border-b border-border bg-card px-3 text-sm focus-visible:z-25"
-            style={{
-              boxShadow:
-                group.color === undefined ? undefined : `inset 6px 0 0 var(--${group.color})`,
-            }}
           >
+            {group.color !== undefined && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0 start-0 w-1.5"
+                style={{ background: `var(--${group.color})` }}
+              />
+            )}
             {greyed && (
               // From the group colour's 6 px edge on, so the edge keeps its tint.
               <span
