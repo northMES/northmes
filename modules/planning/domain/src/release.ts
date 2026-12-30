@@ -196,8 +196,8 @@ function leadWindows(context: PlanContext, equipment: string | undefined, fromMs
   return availabilityOn(context, equipment);
 }
 
-/** A missing release point (null) cannot support a move, even with Cascade off.
- * A known point with lead beyond the horizon still supports a manual conflict. */
+/** A gap in coverage (null) cannot support a move, even with Cascade off.
+ * A lead known to extend past the loaded horizon still supports a manual conflict. */
 export function releaseForPlacement(
   order: PlanOrder,
   operationId: string,
@@ -220,7 +220,10 @@ export function releaseForPlacement(
     leadWindows(context, later, point.pointMs),
     context,
   );
-  if (atMs === null) return { fromRow: point.row.displayNumber, atMs: null };
+  if (atMs === null) {
+    if (point.pointMs < (context.coverageFromMs ?? -Infinity)) return null;
+    return { fromRow: point.row.displayNumber, atMs: null };
+  }
   return {
     fromRow: point.row.displayNumber,
     fromJobOrderId: point.row.id,

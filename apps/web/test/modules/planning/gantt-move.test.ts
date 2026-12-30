@@ -106,6 +106,58 @@ it.each([true, false])(
   },
 );
 
+it('leaves the draft intact when a split sibling cannot establish a later release', () => {
+  const base = successorPlan(7);
+  const productionOrders = base.productionOrders.map((order) => {
+    const sibling = order.jobOrders.find((row) => row.equipment === 'CNC1');
+    if (!sibling) throw new Error('Missing 1003.10');
+    return {
+      ...order,
+      operations: order.operations.map((op) =>
+        op.sequence === 10 ? { ...op, allowedEquipment: ['CNC1', 'CNC2'] } : op,
+      ),
+      jobOrders: [
+        ...order.jobOrders,
+        {
+          ...sibling,
+          id: 'split',
+          displayNumber: '1003.10b',
+          equipment: 'CNC2',
+          quantity: 1,
+          plannedRunS: 600,
+          placement: { ...sibling.placement, endMs: base.nowMs + 10 * minute },
+        },
+      ],
+    };
+  });
+  const snapshot = { ...base, productionOrders };
+  const request = move(Date.UTC(2026, 0, 1, 0, 30), 'split', 'CNC2');
+  const { draft, result } = moveInDraft(snapshot, emptyDraft, request);
+  expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+  expect(draft).toEqual(emptyDraft);
+  expect(previewOf(snapshot, request, true)?.refused).toBe('UNAVAILABLE');
+});
+
+it.each([true, false])(
+  'blocks an edit when the historical lead cannot be established (cascade %s)',
+  (cascade) => {
+    const base = successorPlan(0);
+    const snapshot = {
+      ...base,
+      calendar: {
+        ...base.calendar,
+        deviations: base.calendar.deviations.map((d) => ({
+          ...d,
+          startsLocal: '2026-01-01T01:00',
+        })),
+      },
+    };
+    const request = move(Date.UTC(2029, 0, 2, 0, 1), 'jo-1003-20', 'MILL1');
+    expect(previewOf(snapshot, request, cascade)?.refused).toBe('UNAVAILABLE');
+    expect(moveInDraft(snapshot, emptyDraft, request, { cascade }).draft).toEqual(emptyDraft);
+  },
+);
+
 it('ADR0089 previews and drafts a one-minute adjustment to a job three years ahead', () => {
   const past = Date.UTC(2023, 10, 2);
   const snapshot = { ...committed, nowMs: past, fenceMs: past };
