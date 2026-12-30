@@ -9,7 +9,7 @@ import { userAccounts } from '../access/user-accounts.ts';
 import type { UserRecord } from '../user.service.ts';
 import { requestCompany } from './company-scope.ts';
 import type { CoreContext } from './context.ts';
-import { refuseBlockingLastAdmin } from './last-admin.ts';
+import { lockAdminMemberships, refuseBlockingLastAdmin } from './last-admin.ts';
 import { refuseOtherCompanies, userById, userOfCompany } from './user-rules.ts';
 
 /**
@@ -37,6 +37,7 @@ export const blockUserHandler = {
         message: 'You cannot block yourself. Ask another admin of the company.',
       });
     }
+    await lockAdminMemberships(context.tx, id);
     await refuseOtherCompanies(context, id, 'core.user:block');
     await refuseBlockingLastAdmin(context.tx, id);
     await userAccounts().block(id, input.reason);

@@ -9,8 +9,21 @@ import type { RoleRow } from './role-target.ts';
 
 // Every company keeps at least one active Company admin: a user who is not blocked and holds core's
 // Company admin role through an assignment at the company node. Company admin assigned at a plant
-// does not count. Removing such an assignment and blocking such a user take the company's lock
-// first, so two admins who remove or block each other at once leave one.
+// does not count. Removals and blocks also lock the company so two admins who remove or block
+// each other at once leave one.
+
+/**
+ * Keep the user's Company admin assignments stable while a global block lists their companies
+ * and writes the block. Take this lock after any role lock and before any company admin locks.
+ */
+export async function lockAdminMemberships(
+  tx: Transaction<CoreDatabase>,
+  userId: string,
+): Promise<void> {
+  await sql`select pg_advisory_xact_lock(hashtextextended('core.admin-memberships:' || ${userId}::uuid::text, 0))`.execute(
+    tx,
+  );
+}
 
 function lastAdmin(message: string): DomainError {
   return new DomainError({
@@ -21,7 +34,10 @@ function lastAdmin(message: string): DomainError {
 }
 
 /** True for core's Company admin role, which northmes migrate keeps as core declares it. */
-function isCompanyAdminRole(role: { readonly key: string; readonly origin: string }): boolean {
+export function isCompanyAdminRole(role: {
+  readonly key: string;
+  readonly origin: string;
+}): boolean {
   return role.origin === 'module' && role.key === companyAdminRoleKey;
 }
 
@@ -82,6 +98,7 @@ export async function refuseRemovingLastAdmin(
     .where('id', '=', assignment.roleId)
     .executeTakeFirstOrThrow();
   if (!isCompanyAdminRole(role) || assignment.scopeId !== role.company_id) return;
+  await lockAdminMemberships(tx, assignment.userId);
   await lockCompanyAdmins(tx, role.company_id);
   const user = await userOf(tx, assignment.userId);
   if (user.banned) return;

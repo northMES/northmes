@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import type { RoleAssignmentRecord } from '../role-assignment.service.ts';
 import { requestCompany } from './company-scope.ts';
 import type { CoreContext } from './context.ts';
+import { isCompanyAdminRole, lockAdminMemberships } from './last-admin.ts';
 import { assignableScopes, assignmentRecord, refuseRoleNotHeld } from './role-assignment-rules.ts';
 
 type AssignRoleInput = z.output<typeof assignRole.input>;
@@ -52,7 +53,7 @@ export const assignRoleHandler = {
     }
     const role = await tx
       .selectFrom('core.role')
-      .select('name')
+      .select(['name', 'key', 'origin'])
       .where('id', '=', roleId)
       .where('company_id', '=', companyId)
       .executeTakeFirst();
@@ -65,6 +66,9 @@ export const assignRoleHandler = {
       .executeTakeFirst();
     if (!user) throw new NotFoundException(`User ${userId} was not found`);
     await refuseRoleNotHeld(tx, { roleId, scopeId });
+    if (scopeId === companyId && isCompanyAdminRole(role)) {
+      await lockAdminMemberships(tx, user.user_id);
+    }
     const held = await tx
       .selectFrom('core.role_assignment')
       .select('id')
