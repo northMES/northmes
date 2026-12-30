@@ -25,7 +25,7 @@ export function saveAnnouncement(
   const saved = `${count === 1 ? '1 change' : `${count} changes`} saved.`;
   const first = placements[0];
   if (!first || !zone) return saved;
-  const at = (ms: number) => formatPlantDateTime(ms, zone);
+  const at = (ms: number) => formatPlantDateTime(ms, zone, { zoneName: 'auto' });
   let setup = Date.parse(first.setupStartAt);
   let end = Date.parse(first.endAt);
   if (placements.length === 1) {

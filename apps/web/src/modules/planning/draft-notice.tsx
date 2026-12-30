@@ -172,7 +172,7 @@ export function DraftNotice({
   if (server.confirmation && server.timeZone) {
     const { revision, placements } = server.confirmation;
     const zone = server.timeZone;
-    const at = (instant: string) => formatPlantDateTime(Date.parse(instant), zone);
+    const at = (instant: string) => formatPlantDateTime(instant, zone, { zoneName: 'auto' });
     return (
       <details className="text-sm">
         <summary>
