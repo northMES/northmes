@@ -16,7 +16,7 @@ import { remainingQuantity } from './split-quantity.ts';
 
 type Saved = PlanningMyDraftQuery['planningMyDraft'];
 type Commit = PlanningCommitScheduleChangesMutation['planningCommitScheduleChanges'];
-type Confirmation = {
+export type Confirmation = {
   revision: string;
   placements: readonly (Commit['placements'][number] & { displayNumber: string })[];
 };
@@ -541,6 +541,10 @@ export function createServerDraft(api: Transport, plant = '') {
         publish('failed', error);
         return false;
       }
+    },
+    backToDraft() {
+      if (state.phase === 'refused' && hasErrorCode(state.error, 'planning.confirm_conflicts'))
+        publish('ready');
     },
     async save(reason?: string) {
       if (
