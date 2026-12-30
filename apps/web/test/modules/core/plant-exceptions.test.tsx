@@ -62,6 +62,7 @@ it('#72 retries only the list after saving a copy until the returned id appears'
     },
     { request: saved.request, error: new Error('Offline') },
     saved,
+    saved,
     fresh,
   ]);
   const user = userEvent.setup();
@@ -69,15 +70,17 @@ it('#72 retries only the list after saving a copy until the returned id appears'
   await user.click(await screen.findByRole('button', { name: /Copy/ }));
   expect(screen.getByLabelText<HTMLTextAreaElement>('Reason').value).toBe('Extra shift');
   await user.click(screen.getByRole('button', { name: 'Add exception' }));
-  const retry = async () => {
+  const retry = async (missing = false) => {
     const message = await screen.findByRole('alert');
     expect(message.textContent).toContain(`Added exception ${created}`);
+    if (missing) expect(message.textContent).toMatch(/removed.*Reload the page/);
     expect(screen.queryByRole('button', { name: 'Add exception' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Retry list refresh' }));
   };
   await retry();
-  await retry();
+  await retry(true);
+  await retry(true);
   const original = saved.result.data.coreCalendarDeviations[0]?.id;
   expect((await screen.findByText('Original')).closest('tr')?.textContent).toContain(original);
   expect(screen.getByText('Added').closest('tr')?.textContent).toContain(created);

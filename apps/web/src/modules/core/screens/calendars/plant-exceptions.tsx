@@ -65,7 +65,7 @@ type Change = { action: 'Added' | 'Removed'; id: string };
 function Exceptions({ initial }: { readonly initial: CoreCalendarDeviationsQuery }) {
   const client = useApolloClient();
   const [data, setData] = useState(initial);
-  const [pending, setPending] = useState<Change>();
+  const [pending, setPending] = useState<{ change: Change; message: string }>();
   const [addedId, setAddedId] = useState<string>();
   const writing = useRef(false);
   const { machines, settled } = usePlantMachines();
@@ -89,20 +89,25 @@ function Exceptions({ initial }: { readonly initial: CoreCalendarDeviationsQuery
   // still returns the previous list. Only a current list may enable more writes.
   async function refresh(change: Change) {
     setBusy(true);
-    setPending(change);
+    setPending({ change, message: 'Refreshing the list…' });
     try {
       const result = await client.query({ query: CoreCalendarDeviations, fetchPolicy: 'no-cache' });
       const next = result.data;
-      if (
-        !next ||
-        next.coreCalendarDeviations.some((row) => row.id === change.id) !==
-          (change.action === 'Added')
-      )
+      if (!next) throw new Error();
+      const listed = next.coreCalendarDeviations.some((row) => row.id === change.id);
+      if (listed !== (change.action === 'Added')) {
+        setPending({
+          change,
+          message: listed
+            ? 'The list is out of date. Refresh it before making another change.'
+            : 'The new exception is missing from the list. Retry the refresh. If it stays missing, someone may have removed it. Reload the page and check the saved exceptions before making another change.',
+        });
         return;
+      }
       setData(next);
       setPending(undefined);
     } catch {
-      // The retry below reads only the list.
+      setPending({ change, message: 'Could not refresh the list. Retry the list refresh.' });
     } finally {
       setBusy(false);
       writing.current = false;
@@ -293,12 +298,9 @@ function Exceptions({ initial }: { readonly initial: CoreCalendarDeviationsQuery
         {pending ? (
           <div>
             <p role={busy ? 'status' : 'alert'} className="break-words">
-              {pending.action} exception {pending.id}.{' '}
-              {busy
-                ? 'Refreshing the list…'
-                : 'The list is out of date. Refresh it before making another change.'}
+              {pending.change.action} exception {pending.change.id}. {pending.message}
             </p>
-            {!busy && <Button onClick={() => void refresh(pending)}>Retry list refresh</Button>}
+            {!busy && <Button onClick={() => void refresh(pending.change)}>Retry list refresh</Button>}
           </div>
         ) : !rows.length ? (
           <p>No calendar exceptions yet.</p>
