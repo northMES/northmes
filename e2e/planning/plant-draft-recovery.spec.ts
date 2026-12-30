@@ -33,7 +33,8 @@ async function prepareBoard(page: Page, code: string, orders: string[]) {
 }
 
 function block(page: Page, order: string) {
-  return page.getByRole('gridcell', { name: `${order}.10` });
+  // Overlapping jobs also name each other in their conflict descriptions.
+  return page.getByRole('gridcell', { name: new RegExp(`^${order}\\.10 `) });
 }
 
 async function openPlanner(context: BrowserContext, href: string) {
@@ -48,9 +49,9 @@ async function openPlanner(context: BrowserContext, href: string) {
 async function move(page: Page, order: string, start: string) {
   const job = block(page, order);
   await job.press('Shift+F10');
-  const move = page.getByRole('menuitem', { name: 'Move', exact: true });
-  await expect(move).toBeEnabled();
-  await move.press('Enter');
+  const action = page.getByRole('menuitem', { name: 'Move', exact: true });
+  await expect(action).toBeEnabled();
+  await action.press('Enter');
   const dialog = page.getByRole('dialog', { name: /Move/ });
   await dialog.getByLabel(/^Start, plant time/).fill(start);
   await dialog.getByRole('button', { name: 'Move', exact: true }).press('Enter');
@@ -110,6 +111,63 @@ test('DR2 a STALE row can be rebased and saved', async ({
     await page.reload();
     await expect(block(page, order)).toHaveAccessibleName(/08:00 to Tue .* 09:00/);
     await checkA11y('Rebased placement in the committed plan');
+  } finally {
+    await context.close();
+  }
+});
+
+test('DR2 a confirmed conflict saves with its reason', async ({
+  page,
+  browser,
+  baseURL,
+  newArticle,
+  checkA11y,
+}, testInfo) => {
+  const first = uniqueCode('FIRST');
+  const second = uniqueCode('NEXT');
+  const { href, from } = await prepareBoard(page, (await newArticle()).code, [first, second]);
+  const context = await browser.newContext({ baseURL });
+  try {
+    const planner = await openPlanner(context, href);
+    await move(planner, first, `${from} 10:00`);
+    await save(planner);
+    const interval = /Bench, Tue .* 10:00 to Tue .* 11:00/;
+    await expect(block(page, first)).toHaveAccessibleName(interval, { timeout: 10000 });
+    const drawer = await move(page, second, `${from} 10:00`);
+    const submit = drawer.getByRole('button', { name: 'Save changes' });
+    await expect(drawer).toHaveCSS('opacity', '1');
+    await checkA11y('Private move overlapping a committed job');
+    await submit.press('Enter');
+    await expect(drawer).toContainText(`${second}.10: OVERLAP`);
+    const reason = drawer.getByRole('textbox', { name: 'Reason' });
+    await expect(reason).toBeVisible();
+    await reason.fill('OK');
+    await expect(submit).toBeDisabled();
+    await checkA11y('Overlap needs a reason before Save');
+
+    await planner.reload();
+    await expect(block(planner, first)).toHaveAccessibleName(interval);
+    const waiting = planner.getByRole('row', { name: /^Not placed/ });
+    await expect(waiting.getByRole('gridcell', { name: `${second}.10` })).toBeVisible();
+    await checkPlanner(planner, testInfo, 'Unconfirmed overlap stays private');
+
+    const explanation = 'Both orders share the same press cycle';
+    await reason.fill(explanation);
+    await reason.press('Tab');
+    await expect(submit).toBeFocused();
+    await expect(submit).toBeEnabled();
+    await checkA11y('Overlap ready to confirm');
+    const confirmation = page.waitForRequest(
+      (request) =>
+        request.url().endsWith('/graphql') &&
+        request.postDataJSON().operationName === 'PlanningCommitScheduleChanges',
+    );
+    const [request] = await Promise.all([confirmation, save(page)]);
+    expect(request.postDataJSON().variables.input.reason).toBe(explanation);
+    await planner.reload();
+    await expect(block(planner, first)).toHaveAccessibleName(interval);
+    await expect(block(planner, second)).toHaveAccessibleName(interval);
+    await checkPlanner(planner, testInfo, 'Both overlapping jobs in the committed plan');
   } finally {
     await context.close();
   }
