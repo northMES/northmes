@@ -503,6 +503,7 @@ function PlantLayout({
   const {
     formats: current,
     failed: formatsFailed,
+    refused,
     mismatch,
     missingFromDirectory,
     reconnect: refreshFormats,
@@ -516,13 +517,21 @@ function PlantLayout({
   );
   // A new plant can be missing from the cached directory. Recheck once per visit,
   // and never use the modules response alone to grant access to the page.
-  const checkedMiss = useRef<string | undefined>(undefined);
+  const [checkedMiss, setCheckedMiss] = useState<string>();
+  if (checkedMiss !== undefined && checkedMiss !== plant) setCheckedMiss(undefined);
   useEffect(() => {
-    if (checkedMiss.current !== plant) checkedMiss.current = undefined;
-    if (!missingFromDirectory || loaded === undefined || checkedMiss.current === plant) return;
-    checkedMiss.current = plant;
+    if (!missingFromDirectory || loaded === undefined || checkedMiss === plant) return;
+    setCheckedMiss(plant);
     if (!refreshing && !companiesError) refreshDirectory();
-  }, [plant, missingFromDirectory, loaded, refreshing, companiesError, refreshDirectory]);
+  }, [
+    plant,
+    missingFromDirectory,
+    loaded,
+    checkedMiss,
+    refreshing,
+    companiesError,
+    refreshDirectory,
+  ]);
   // The board subscribes to this callback. Keep its identity stable across retries
   // so a directory response does not restart polling.
   const retryDirectory = useRef<(() => void) | undefined>(undefined);
@@ -644,7 +653,10 @@ function PlantLayout({
     }),
     [modules, plant, companies, pathname, inSettings, plantName, breadcrumb, actions],
   );
-  if (loaded !== undefined && found === undefined && !refreshing && !companiesError) {
+  // A cached miss is provisional until modules refuses the plant or the fresh
+  // directory also omits it. A timeout is a retryable failure.
+  const missing = loaded !== undefined && found === undefined;
+  if (missing && !refreshing && !companiesError && (refused || checkedMiss === plant)) {
     return (
       <ShellUnknownPlant
         modules={modules}
@@ -692,7 +704,7 @@ function PlantLayout({
     </>
   );
   const settingsPage =
-    formatsFailed && !current ? (
+    missing || (formatsFailed && !current) ? (
       outlet
     ) : !current && isSettingsLanding(plant, pathname) ? (
       <ShellSettingsLanding />

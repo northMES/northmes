@@ -21,6 +21,7 @@ interface Visit {
   verified?: Formats;
   candidate?: Formats;
   failed: boolean;
+  refused?: boolean;
   mismatch?: boolean;
 }
 
@@ -62,10 +63,12 @@ export function usePlantFormats(
 
   useEffect(() => {
     let active: AbortController | undefined;
-    function fail(signal: AbortSignal) {
+    function fail(signal: AbortSignal, refused = false) {
       if (signal.aborted) return;
       setVisit((previous) =>
-        previous.address === plant ? { ...previous, candidate: undefined, failed: true } : previous,
+        previous.address === plant
+          ? { ...previous, candidate: undefined, failed: true, refused }
+          : previous,
       );
     }
     async function read(signal: AbortSignal) {
@@ -81,10 +84,11 @@ export function usePlantFormats(
       if (signal.aborted) return;
       if (response.status === 401) return auth.onUnauthenticated();
       if (response.status === 403) {
-        const refusal = passwordRequired.safeParse(await response.json());
+        const refusal = passwordRequired.safeParse(await response.json().catch(() => undefined));
         if (!signal.aborted && refusal.success) return auth.onPasswordChangeRequired();
-        return fail(signal);
+        return fail(signal, true);
       }
+      if (response.status === 400 || response.status === 404) return fail(signal, true);
       if (!response.ok) return fail(signal);
       const result = z.object({ plant: plantFormats }).parse(await response.json());
       if (result.plant.slug !== localPlantSlug(plant)) return fail(signal);
@@ -97,7 +101,7 @@ export function usePlantFormats(
       active?.abort();
       setVisit((previous) =>
         previous.failed || previous.candidate
-          ? { ...previous, candidate: undefined, failed: false }
+          ? { ...previous, candidate: undefined, failed: false, refused: false }
           : previous,
       );
       const request = new AbortController();
@@ -124,6 +128,7 @@ export function usePlantFormats(
   return {
     formats,
     failed: visit.failed || changed || (!directoryReady && directoryTimedOut),
+    refused: visit.refused,
     mismatch: visit.mismatch || changed,
     missingFromDirectory: plantId === undefined && visit.candidate !== undefined,
     reconnect,
