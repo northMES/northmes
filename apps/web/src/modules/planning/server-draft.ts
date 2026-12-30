@@ -32,10 +32,18 @@ interface Transport {
   ): Promise<Pick<Saved, 'version'> & Partial<Pick<Commit, 'revision' | 'placements'>>>;
 }
 
+function reservationRows(draft: GanttDraft) {
+  return draft.changes;
+}
+
 /** Reservation ownership is independent of whether the job version is still current. */
 function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
-  const owned = new Set(previous.changes.filter((row) => row.holderIsMe).map((row) => row.orderId));
-  return draft.changes
+  const owned = new Set(
+    reservationRows(previous)
+      .filter((row) => row.holderIsMe)
+      .map((row) => row.orderId),
+  );
+  return reservationRows(draft)
     .filter((row) => row.heldByOther && owned.has(row.orderId))
     .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
 }
@@ -154,8 +162,25 @@ export function createServerDraft(api: Transport, plant = '') {
   let refreshPending = false;
   const settled = () =>
     state.phase === 'ready' || state.phase === 'refused' || state.phase === 'failed';
+  // The frame only watches loaded jobs. A transferred order can be outside every page.
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  function watchExpiry() {
+    clearTimeout(expiryTimer);
+    if (!listeners.size || !settled()) return;
+    let first = Infinity;
+    for (const row of reservationRows(state.draft)) {
+      if (!row.heldByOther || !row.expiresAt) continue;
+      const expiry = Date.parse(row.expiresAt);
+      if (expiry < first) first = expiry;
+    }
+    if (!Number.isFinite(first)) return;
+    // The server decides expiry. Allow for clock skew without spinning on a past timestamp.
+    const delay = first - Date.now();
+    expiryTimer = setTimeout(() => void load(), delay <= 0 ? 5000 : Math.min(delay, 2147483647));
+  }
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
+    watchExpiry();
     for (const listener of listeners) listener();
     if (refreshPending && settled()) void read(false, true);
   };
@@ -200,6 +225,7 @@ export function createServerDraft(api: Transport, plant = '') {
       if (request !== generation) return;
       if (!force) refreshPending = false;
       if (!preserve || state.phase === 'ready') publish('failed', error);
+      else watchExpiry();
     }
   }
   // Keep the latest full replacement while a request is in flight. A response for an
@@ -234,7 +260,11 @@ export function createServerDraft(api: Transport, plant = '') {
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      if (listeners.size === 1) watchExpiry();
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) clearTimeout(expiryTimer);
+      };
     },
     view(plan: GanttSnapshot) {
       const jobs = jobsOf(plan);
