@@ -14,6 +14,7 @@ import { ScrollTable } from '../../components/scroll-table/index.ts';
 import type { MeasuredOperation, PlantRoutings } from '../../routings-data.ts';
 import { useViewer } from '../../use-viewer.ts';
 import { AssignMachineDialog } from './assign-machine-dialog.tsx';
+import { OperationTools } from './operation-tools.tsx';
 
 const units = {
   SECOND: 's',
@@ -53,6 +54,7 @@ function values(operation: MeasuredOperation) {
 export function RoutingDetails({
   operations,
   machines,
+  tools,
   refresh,
 }: NonNullable<PlantRoutings['detail']> & { refresh: () => Promise<void> }) {
   const viewer = useViewer();
@@ -63,9 +65,12 @@ export function RoutingDetails({
   if (!operations.length) return <p>No operations are available for this routing.</p>;
   const grouped =
     machines === 'forbidden' ? undefined : Map.groupBy(machines, (m) => m.routingOperationId);
+  const byOperation =
+    tools === 'forbidden' ? undefined : Map.groupBy(tools, (t) => t.routingOperationId);
   return (
     <>
       {!grouped && <p>You need permission to read machines at this plant.</p>}
+      {!byOperation && <p>You need permission to read tools at this plant.</p>}
       {operations.map((operation) => {
         const rates = values(operation);
         const allowed = grouped?.get(operation.id);
@@ -146,6 +151,17 @@ export function RoutingDetails({
                 refresh={refresh}
               />
             )}
+            {byOperation &&
+              viewer.can('core.tool:read') &&
+              viewer.can('core.article:read') &&
+              viewer.can('core.routing:read') && (
+                <OperationTools
+                  operation={operation}
+                  links={byOperation.get(operation.id) ?? []}
+                  manage={viewer.canAtCompany('core.routing:manage')}
+                  refresh={refresh}
+                />
+              )}
           </PageSection>
         );
       })}

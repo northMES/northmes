@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { CombinedGraphQLErrors } from '@apollo/client';
+import { useMutation } from '@apollo/client/react';
+import { updateOperationTool } from '@northmes/core-contracts';
+import { useState } from 'react';
+import { SelectField } from '../../../../ui/components/select-field/index.ts';
+import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { Button } from '../../../../ui/primitives/button.tsx';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '../../../../ui/primitives/dialog.tsx';
+import { useEveryPage } from '../../master-data/use-every-page.ts';
+import type { ToolAssignment } from '../../operation-tools.graphql.ts';
+import type { MeasuredOperation } from '../../routings-data.ts';
+import { CoreTools } from '../../tools.graphql.ts';
+import { CoreAddOperationTool } from './add-operation-tool.graphql.ts';
+import { CoreRemoveOperationTool } from './remove-operation-tool.graphql.ts';
+import { CoreUpdateOperationTool } from './update-operation-tool.graphql.ts';
+
+type Props = { refresh: () => Promise<void> } & (
+  | { action: 'Add'; operation: MeasuredOperation; links: readonly ToolAssignment[] }
+  | { action: 'Edit' | 'Remove'; link: ToolAssignment }
+);
+
+function ToolPicker({
+  links,
+  choose,
+  value,
+  disabled,
+}: {
+  links: readonly ToolAssignment[];
+  choose: (id: string) => void;
+  value: string;
+  disabled: boolean;
+}) {
+  const { data, error, pageError, loading } = useEveryPage(
+    CoreTools,
+    'coreTools',
+    { includeArchived: false },
+    'cache-and-network',
+  );
+  if (error || pageError)
+    return <p role="alert">Could not load tools. Close and reopen to try again.</p>;
+  if (loading || !data || data.coreTools.pageInfo.hasNextPage)
+    return <p role="status">Loading tools…</p>;
+  const taken = new Set(links.map((link) => link.toolId));
+  const options = data.coreTools.edges
+    .filter(({ node }) => !taken.has(node.id) && node.archivedAt === null)
+    .map(({ node }) => ({ value: node.id, label: `${node.code}, ${node.name}` }));
+  if (!options.length) return <p>No more active tools are available at this plant.</p>;
+  return (
+    <SelectField
+      label="Tool"
+      required
+      placeholder="Choose a tool"
+      options={options}
+      disabled={disabled}
+      value={value}
+      onChange={(event) => choose(event.currentTarget.value)}
+    />
+  );
+}
+
+export function OperationToolDialog(props: Props) {
+  const [open, setOpen] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [toolId, choose] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [add] = useMutation(CoreAddOperationTool);
+  const [edit] = useMutation(CoreUpdateOperationTool);
+  const [remove] = useMutation(CoreRemoveOperationTool);
+  const label =
+    props.action === 'Add'
+      ? `Add tool to operation ${props.operation.operationNumber}`
+      : `${props.action} ${props.link.code}`;
+
+  function change(next: boolean) {
+    if (saving) return;
+    choose('');
+    setFailure('');
+    setOpen(next);
+  }
+  async function submit(form: FormData) {
+    if (saving) return;
+    const text = String(form.get('pieces') ?? '').trim();
+    const piecesPerCycle = text ? text.replaceAll(/[ \u00a0]/g, '').replace(',', '.') : undefined;
+    if (
+      text &&
+      (!/^(?:\d+|\d{1,3}(?:[ \u00a0]\d{3})+)(?:[,.]\d+)?$/.test(text) ||
+        !updateOperationTool.fields.safeParse({ piecesPerCycle }).success)
+    ) {
+      setFailure(
+        'Enter a positive count with up to six decimal places, for example 7,25, or leave it blank.',
+      );
+      return;
+    }
+    setSaving(true);
+    setFailure('');
+    try {
+      if (props.action === 'Add') {
+        await add({
+          variables: {
+            input: {
+              id: crypto.randomUUID(),
+              routingOperationId: props.operation.id,
+              toolId,
+              piecesPerCycle,
+            },
+          },
+        });
+      } else {
+        const input = { id: props.link.id, expectedVersion: props.link.version };
+        if (props.action === 'Remove') await remove({ variables: { input } });
+        else await edit({ variables: { input: { ...input, piecesPerCycle } } });
+      }
+      setOpen(false);
+      await props.refresh();
+    } catch (error) {
+      setFailure(
+        CombinedGraphQLErrors.is(error)
+          ? `${error.message} Close and reload the routing to see the latest assignments.`
+          : 'Could not confirm the change. Reload the routing to check the assignment.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={change}>
+      <DialogTrigger
+        render={<Button variant="outline" aria-label={label} aria-disabled={saving} />}
+      >
+        {props.action === 'Add' ? 'Add tool' : props.action}
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{label}</DialogTitle>
+          <DialogDescription>
+            {props.action === 'Remove'
+              ? `Remove this tool from operation ${props.link.operationNumber} at this plant? The tool stays in the register.`
+              : 'This assignment applies only at this plant. Leave pieces per cycle blank to inherit the machine or operation rate.'}
+          </DialogDescription>
+        </DialogHeader>
+        {open && (
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit(new FormData(event.currentTarget));
+            }}
+          >
+            {props.action === 'Add' && (
+              <ToolPicker links={props.links} choose={choose} value={toolId} disabled={saving} />
+            )}
+            {props.action !== 'Remove' && (
+              <TextField
+                label="Pieces per cycle"
+                name="pieces"
+                inputMode="decimal"
+                disabled={saving}
+                defaultValue={
+                  props.action === 'Edit' && props.link.piecesPerCycle
+                    ? props.link.piecesPerCycle.replace(/0+$/, '').replace(/\.$/, '')
+                    : ''
+                }
+              />
+            )}
+            {failure && (
+              <p role="alert" className="text-sm text-destructive">
+                {failure}
+              </p>
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => change(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" loading={saving} disabled={props.action === 'Add' && !toolId}>
+                {props.action === 'Remove' ? 'Remove assignment' : 'Save assignment'}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
