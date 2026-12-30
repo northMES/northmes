@@ -200,8 +200,7 @@ export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: nu
     .map((deviation) => ({
       fromMs: resolveLocalDateTime(timeZone, deviation.startsLocal),
       toMs: resolveLocalDateTime(timeZone, deviation.endsLocal),
-    }))
-    .filter((span) => span.toMs > fromMs && span.fromMs < toMs);
+    }));
   const local = (ms: number) =>
     Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone);
   function bucket(span: Window, suffix: string): Bucket {
@@ -214,7 +213,23 @@ export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: nu
   }
   const buckets = disjointSpans(shifts).map((span) => bucket(span, ''));
   for (const span of disjointSpans(overtime)) {
-    for (const part of subtractWindows([span], shifts)) buckets.push(bucket(part, ' overtime'));
+    if (span.toMs <= fromMs || span.fromMs >= toMs) continue;
+    // Decide before clipping or removing shifts so scrolling cannot change the split points.
+    const splitAtMidnight = span.toMs - span.fromMs > 86_400_000;
+    for (const part of subtractWindows([span], shifts)) {
+      if (part.toMs <= fromMs || part.fromMs >= toMs) continue;
+      if (!splitAtMidnight) {
+        buckets.push(bucket(part, ' overtime'));
+        continue;
+      }
+      const days = productionDayBuckets({
+        timeZone,
+        productionDayStart: '00:00',
+        fromMs: Math.max(part.fromMs, fromMs),
+        toMs: Math.min(part.toMs, toMs),
+      });
+      for (const day of days) buckets.push(bucket(day, ' overtime'));
+    }
   }
   buckets.sort((a, b) => a.fromMs - b.fromMs);
   return clipped(buckets, fromMs, toMs);
