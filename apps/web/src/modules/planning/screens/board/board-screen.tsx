@@ -616,6 +616,9 @@ export function BoardScreen() {
       linkedOrder.current = undefined;
       return;
     }
+    // The filter can request a jump in this same render. Wait for its destination before
+    // deciding whether the linked order is in view.
+    if (!buffer.isSettled()) return;
     // The order's first operation in the range: by operation sequence, then by setup start. Its
     // block draws once its time chunk has loaded, so the link waits for the chunks loading.
     const first = allRows
@@ -654,6 +657,7 @@ export function BoardScreen() {
     allRows,
     search.order,
     buffer.settled,
+    buffer.isSettled,
     query,
     matchesKnown,
     noMatch,
