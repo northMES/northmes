@@ -235,6 +235,26 @@ export function masterDataContract(
       expect([created, renamed, archived].map(refusal)).toEqual([forbidden, forbidden, forbidden]);
     });
 
+    it(`${story} a single row query reports BAD_USER_INPUT on each malformed id`, async () => {
+      const place = await given();
+      const query = `query ($id: ID!, $companyId: ID) {
+        ${field}(id: $id, companyId: $companyId) { id }
+      }`;
+
+      for (const argument of ['id', 'companyId']) {
+        const answer = await place.readerA.send(query, {
+          id: randomUUIDv7(),
+          companyId: place.company,
+          [argument]: 'invalid',
+        });
+
+        expect(answer.errors?.[0]?.extensions).toMatchObject({
+          code: 'BAD_USER_INPUT',
+          fieldErrors: [{ path: [argument] }],
+        });
+      }
+    });
+
     it(`${story} plant B cannot read, change or archive a row of plant A, which it finds as not there`, async () => {
       const place = await given();
       const { row } = await create(place.plantAdminA, 'M-1');
