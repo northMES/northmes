@@ -230,7 +230,7 @@ describe('planningReleaseProductionOrder', () => {
     const leaf = await writeOrder(plant, 'A4', false);
     await writeOrder(plant, 'A5', false);
     await writeOrder(plant, 'B1', false);
-    await writeOrder(given.plant(), 'A6', false);
+    const hidden = await writeOrder(given.plant(), 'A6', false);
     const client = await clientAt(plant);
     for (const [id, parentOrderId] of [
       [first, root],
@@ -263,6 +263,11 @@ describe('planningReleaseProductionOrder', () => {
     ).toMatchObject(expected('A3', false));
     expect(await page(root, true, undefined, 'A')).toMatchObject(expected('A5', false));
     expect(await page(first, true, undefined, 'A')).toMatchObject(expected('A3', true));
+    for (const id of [hidden, randomUUID()]) {
+      expect(await page(id, true)).toMatchObject({
+        data: { planningOrderLinks: { edges: [], pageInfo: { hasNextPage: false } } },
+      });
+    }
   });
 
   it('DR7 commits just one of two concurrent opposite links', async () => {

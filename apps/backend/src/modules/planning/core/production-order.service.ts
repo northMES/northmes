@@ -82,19 +82,20 @@ export class ProductionOrderService {
           // Exclude the whole subtree before applying search and pagination. The command
           // checks again under the plant lock, since a planner can change links meanwhile.
           return orders.where(sql<boolean>`exists (
-        select 1 from planning.production_order target where target.id=${orderId} and target.scope_id=${plant}
-      ) and id not in (
-        with recursive descendants as (
-          select id from planning.production_order where id=${orderId} and scope_id=${plant}
-          union
-          select child.id from planning.production_order child
-          join descendants d on d.id=child.parent_order_id where child.scope_id=${plant}
-        )
-        select id from descendants
-        union all
-        select parent_order_id from planning.production_order
-        where id=${orderId} and scope_id=${plant} and parent_order_id is not null
-      )`);
+            select 1 from planning.production_order target
+            where target.id=${orderId} and target.scope_id=${plant}
+          ) and id not in (
+            with recursive descendants as (
+              select id from planning.production_order where id=${orderId} and scope_id=${plant}
+              union
+              select child.id from planning.production_order child
+              join descendants d on d.id=child.parent_order_id where child.scope_id=${plant}
+            )
+            select id from descendants
+            union all
+            select parent_order_id from planning.production_order
+            where id=${orderId} and scope_id=${plant} and parent_order_id is not null
+          )`);
         },
         args,
       ),
