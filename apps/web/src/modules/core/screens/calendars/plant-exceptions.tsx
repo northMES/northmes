@@ -401,6 +401,15 @@ function Exceptions({ initial }: { readonly initial: CoreCalendarDeviationsQuery
                             aria-label="Exception details"
                             // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users scroll the reason and machine list here.
                             tabIndex={0}
+                            onKeyDown={(event) => {
+                              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+                                return;
+                              if (event.key !== 'Home' && event.key !== 'End') return;
+                              // A viewport resize can interrupt the browser's animated key scroll.
+                              event.preventDefault();
+                              const details = event.currentTarget;
+                              details.scrollTop = event.key === 'Home' ? 0 : details.scrollHeight;
+                            }}
                             className="grid max-h-[clamp(--spacing(16),calc(100dvh_-_--spacing(76)),--spacing(40))] gap-2 overflow-y-auto wrap-anywhere text-sm focus-visible:outline-2 focus-visible:outline-(--focus-outline)"
                           >
                             <p>
