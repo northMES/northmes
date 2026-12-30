@@ -2,7 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { readCalendars } from '../calendar.service.ts';
-import { refuse, setClock, type VersionInput, writeVersion } from './calendar-version.ts';
+import {
+  lockCalendarPlant,
+  refuse,
+  setClock,
+  type VersionInput,
+  writeVersion,
+} from './calendar-version.ts';
 import type { CoreContext } from './context.ts';
 
 export const createCalendarVersionHandler = {
@@ -10,12 +16,7 @@ export const createCalendarVersionHandler = {
     const { tx, plantId } = context;
     if (!plantId) throw new NotFoundException();
     // Serialize first setup and competing starts on the same local date.
-    const plant = await tx
-      .selectFrom('core.plant')
-      .select(['time_zone', 'production_day_start', 'name'])
-      .where('id', '=', plantId)
-      .forUpdate()
-      .executeTakeFirstOrThrow();
+    const plant = await lockCalendarPlant(tx, plantId);
     const existing = (await readCalendars(tx, input.id))[0]?.versions[0];
     if (existing) return existing;
     if (!plant.time_zone) await setClock(tx, plantId, input);
