@@ -35,10 +35,17 @@ test('a narrow release table keeps the middle of a wrapped order number clickabl
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.getByRole('heading', { name: 'Order DEV-1001', exact: true })).toBeVisible();
   await checkA11y('Order opened from the narrow release table');
+});
+
+test('#1362 release orders keep keyboard focus visible and scroll at 320 px', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
   await page.setViewportSize({ width: 320, height: 850 });
-  await page.goto(planningLinks.release({ plant }).href);
+  await signIn(planningLinks.release({ plant }).href);
   const orders = page.getByRole('region', { name: 'Production orders, scrolls sideways' });
-  await link.focus();
+  await page.getByRole('link', { name: 'DEV-1001', exact: true }).focus();
   await page.keyboard.press('Shift+Tab');
   await expect(orders).toBeFocused();
   // The rounded table frame clips any outline outside the scrolling region.
@@ -48,8 +55,9 @@ test('a narrow release table keeps the middle of a wrapped order number clickabl
   });
   expect(ring.width).toBeGreaterThan(0);
   expect(ring.offset + ring.width).toBeLessThanOrEqual(0);
+  const before = await orders.evaluate((el) => el.scrollLeft);
   await page.keyboard.press('ArrowRight');
-  await expect.poll(() => orders.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await expect.poll(() => orders.evaluate((el) => el.scrollLeft)).toBeGreaterThan(before);
   await checkA11y('Release orders scrolled by keyboard at 320 px');
 });
 
