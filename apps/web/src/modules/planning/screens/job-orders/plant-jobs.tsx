@@ -161,15 +161,27 @@ function jobLocation(view: ReturnType<typeof plantJobsSearch>, table: boolean) {
   };
 }
 
+function useJobSearch() {
+  const query = useSearch({ strict: false });
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const search = useMemo(() => {
+    if (!hash.startsWith(filterPrefix) || query.equipment != null || query.article != null)
+      return query;
+    const [equipment, article] = hash.slice(filterPrefix.length).split(';');
+    return { ...query, equipment: equipment || undefined, article: article || undefined };
+  }, [query, hash]);
+  return { query, search };
+}
+
 /** Capture the event cursor before reading a page, including jobs outside the board's dates. */
 export function PlantJobs() {
   const navigate = useNavigate();
-  const search = useSearch({ strict: false });
-  const view = plantJobsSearch(search);
+  const location = useJobSearch();
+  const view = useMemo(() => plantJobsSearch(location.search), [location.search]);
   const access = useJobAccess();
   const permissions: readonly string[] = access.data?.coreViewer.plantPermissions ?? [];
   const cursor = access.data?.planningBoardChanges.cursor;
-  const jobs = <JobList access={access} />;
+  const jobs = <JobList access={access} location={location} />;
   if (
     cursor === undefined ||
     !['planning.productionOrder:read', 'core.calendar:read', 'core.equipment:read'].every((key) =>
@@ -180,12 +192,7 @@ export function PlantJobs() {
   const change = (week?: string, tab = 'workload') =>
     void navigate({
       to: '.',
-      search: {
-        ...view,
-        ...(search.view === 'table' && { view: 'table' }),
-        tab: tab === 'workload' ? 'workload' : undefined,
-        week,
-      },
+      ...jobLocation(plantJobsSearch({ ...view, tab, week }), location.search.view === 'table'),
     });
   return (
     <DetailTabs
@@ -213,21 +220,19 @@ function useJobAccess() {
   });
 }
 
-function JobList({ access }: { access: ReturnType<typeof useJobAccess> }) {
+function JobList({
+  access,
+  location: { query, search },
+}: {
+  access: ReturnType<typeof useJobAccess>;
+  location: ReturnType<typeof useJobSearch>;
+}) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const permissions: readonly string[] = access.data?.coreViewer.plantPermissions ?? [];
   const cursor = access.data?.planningBoardChanges.cursor;
   const { plant } = useShell();
   const client = useApolloClient();
   const navigate = useNavigate();
-  const query = useSearch({ strict: false });
-  const hash = useRouterState({ select: (state) => state.location.hash });
-  const search = useMemo(() => {
-    if (!hash.startsWith(filterPrefix) || query.equipment != null || query.article != null)
-      return query;
-    const [equipment, article] = hash.slice(filterPrefix.length).split(';');
-    return { ...query, equipment: equipment || undefined, article: article || undefined };
-  }, [query, hash]);
   const equipment = permissions.includes('core.equipment:read');
   const article = permissions.includes('core.article:read');
   const removedFilter =

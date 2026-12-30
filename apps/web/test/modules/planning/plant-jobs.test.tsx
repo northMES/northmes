@@ -11,7 +11,12 @@ afterEach(cleanup);
 
 it('sends 2,000 machines and 2,000 articles with the page query and cursor under 100,000 bytes', async () => {
   const access = viewer(
-    ['planning.productionOrder:read', 'core.article:read', 'core.equipment:read', 'core.calendar:read'],
+    [
+      'planning.productionOrder:read',
+      'core.article:read',
+      'core.equipment:read',
+      'core.calendar:read',
+    ],
     [],
   );
   const api = fakeApi({
