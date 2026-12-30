@@ -46,6 +46,7 @@ function open(path: string, errorCode?: string, delayS: number | null = null) {
                 name: 'Saw',
                 quantity: '3',
                 operationStatus: 'registered',
+                operation: { isLocked: second },
                 status: 'planned',
                 equipmentId: null,
                 cycleTimeEntry: { value: 1, unit: 'SECOND' },
@@ -85,6 +86,7 @@ it('keeps the released jobs page when reopening a copied link', async () => {
   open(copied);
   await screen.findByText('Page 2');
   await screen.findByText('LIVE.26');
+  expect(screen.getByText('Hard lock')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Previous jobs' }));
   await screen.findByText('LIVE.1');
 });

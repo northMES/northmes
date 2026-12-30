@@ -224,7 +224,12 @@ export function PlantJobs() {
             ? ` ${unitOf(job.productionOrder.stockUnit).symbol}`
             : ''),
       },
-      { id: 'status', header: 'Status', cell: (job) => label(job.status) },
+      {
+        id: 'status',
+        header: 'Status',
+        cell: (job) =>
+          job.operation?.isLocked ? `${label(job.status)}, Hard lock` : label(job.status),
+      },
       { id: 'machine', header: 'Machine', cell: (job) => machineName(job.equipmentId) },
       { id: 'start', header: 'Start', sortable: true, cell: (job) => at(job.setupStartAt) },
       { id: 'end', header: 'End', cell: (job) => at(job.endAt) },
@@ -277,6 +282,8 @@ export function PlantJobs() {
           if (
             !connected ||
             loading ||
+            !job.operation ||
+            job.operation.isLocked ||
             job.status !== 'planned' ||
             (job.softLock && !job.softLock.mine) ||
             (move && move.status !== 'OK')

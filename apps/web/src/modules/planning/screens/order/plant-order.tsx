@@ -24,7 +24,16 @@ const units = {
 const columns = (unit: string): readonly DataTableColumn<Job>[] => [
   { id: 'number', header: 'Job', cell: (job) => job.displayNumber },
   { id: 'name', header: 'Operation', cell: (job) => job.name },
-  { id: 'operation', header: 'Operation status', cell: (job) => job.operationStatus },
+  {
+    id: 'operation',
+    header: 'Operation status',
+    cell: (job) => (
+      <>
+        {job.operationStatus}
+        {job.operation?.isLocked && <span> Hard lock</span>}
+      </>
+    ),
+  },
   { id: 'status', header: 'Job status', cell: (job) => job.status },
   {
     id: 'quantity',
