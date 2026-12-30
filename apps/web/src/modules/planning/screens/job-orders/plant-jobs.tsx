@@ -262,6 +262,7 @@ export function PlantJobs() {
               <Button
                 variant="ghost"
                 aria-label={`Late facts for ${job.displayNumber}`}
+                className="group/late"
                 aria-expanded={open}
                 aria-controls={open ? `late-${job.id}` : undefined}
                 onClick={() =>
@@ -273,7 +274,7 @@ export function PlantJobs() {
                   })
                 }
               >
-                <ChevronRight aria-hidden className={open ? 'size-4 rotate-90' : 'size-4'} />
+                <ChevronRight aria-hidden className="size-4 group-aria-expanded/late:rotate-90" />
                 Late facts
               </Button>
               {text}
