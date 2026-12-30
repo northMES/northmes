@@ -9,11 +9,30 @@ import {
 } from '../../../core/production-order.service.ts';
 import { OrderLateDetails } from '../types/order-late-details.type.ts';
 import { ProductionOrder } from '../types/production-order.type.ts';
+import { type OrderLinkArgs, orderLinkList } from './order-link.list.ts';
 
 /** planning's queries on ProductionOrder. */
 @Resolver(() => ProductionOrder)
 export class ProductionOrderQueryResolver {
   constructor(@Inject(ProductionOrderService) private readonly orders: ProductionOrderService) {}
+
+  @Query(() => orderLinkList.Connection, {
+    description:
+      'Direct children or eligible parents at the plant. Needs planning.productionOrder:read.',
+  })
+  planningOrderLinks(
+    @Args({ type: () => orderLinkList.Args }) args: OrderLinkArgs,
+    @Args('orderId', { type: () => ID, description: 'Order whose links to inspect.' })
+    orderId: string,
+    @Args('parents', {
+      type: () => Boolean,
+      defaultValue: false,
+      description: 'Search eligible new parents instead of listing direct children.',
+    })
+    parents: boolean,
+  ) {
+    return this.orders.links(orderId, parents, args);
+  }
 
   // Allow at most two calendar analyses per operation, even under aliases.
   @Extensions({ additionalCost: 8000 })

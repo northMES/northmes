@@ -14,6 +14,7 @@ describe('the validator payload of planning.releaseProductionOrder', () => {
     const payload = releasePayload({
       id: ORDER_ID,
       scope_id: PLANT_ID,
+      parent_order_id: null,
       version: 1,
       number: '6501',
       article_id: ARTICLE_ID,

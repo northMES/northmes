@@ -47,6 +47,8 @@ export interface RunRow {
 }
 
 export interface OrderRow {
+  /** The independent sort position points to the one row that draws the jobs. */
+  readonly referenceTo?: string;
   readonly kind: 'order';
   readonly id: string;
   readonly order: GanttOrder;
@@ -197,6 +199,33 @@ export function buildGanttRows(snapshot: GanttSnapshot): Level1Row[] {
     if (!inRun.has(order.id)) rows.push(orderRowOf(snapshot, order, undefined));
   }
   return rows.sort(compareLevel1);
+}
+
+/** Apply only after filtering and sorting, so each sibling list follows the active sort. */
+export function familyRows(rows: Level1Row[]): Level1Row[] {
+  if (!rows.some((row) => row.kind === 'order' && row.order.parentOrder)) return rows;
+  const visible = new Set(rows.filter((row) => row.kind === 'order').map((row) => row.id));
+  // Keep the child visible when its parent is outside the loaded pages or filter.
+  const families = Map.groupBy(rows, (row) => {
+    const parent = row.kind === 'order' ? row.order.parentOrder : undefined;
+    return parent && visible.has(parent.id) ? parent.id : null;
+  });
+  const result: Level1Row[] = [];
+  const visited = new Set<string>();
+  function append(row: Level1Row) {
+    if (visited.has(row.id)) return;
+    visited.add(row.id);
+    result.push(row);
+    for (const child of families.get(row.id) ?? []) append(child);
+  }
+  for (const row of rows) {
+    if (row.kind === 'order' && row.order.parentOrder && visible.has(row.order.parentOrder.id)) {
+      result.push({ ...row, id: `reference:${row.id}`, referenceTo: row.id, subRows: [] });
+    } else append(row);
+  }
+  // Pages loaded across two revisions can temporarily disagree on the root.
+  for (const row of rows) append(row);
+  return result;
 }
 
 /** Every job order of a snapshot without a placement, for the Not placed row. */

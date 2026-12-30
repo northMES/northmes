@@ -66,7 +66,7 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `planning.jobOrder:lock` | Edit a private draft and reserve its production orders | At the plant or the company |
 | `planning.jobOrder:schedule` | Save the draft to the plant schedule | At the plant or the company |
 | `planning.jobOrder:breakLock` | Transfer another planner's reservation with a reason. The Planner role excludes this permission. | At the plant or the company |
-| `planning.productionOrder:update` | Set or clear a production order deadline | At the plant or the company |
+| `planning.productionOrder:update` | Set or clear a deadline or parent order. Links also require `planning.productionOrder:read`. | At the plant or the company |
 | `planning.settings:manage` | Read and change planning rules and board fields | At the plant for overrides, at the company for inherited values |
 
 A change to someone's roles, or to a role they hold, applies from their next action.

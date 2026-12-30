@@ -5,6 +5,7 @@ import type { Generated } from 'kysely';
 
 /** planning.production_order, as its migration creates it. */
 export interface ProductionOrderTable {
+  parent_order_id: string | null;
   id: Generated<string>;
   scope_id: string;
   version: Generated<number>;

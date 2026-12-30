@@ -8,7 +8,7 @@ import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import { routingForRelease } from '../../../core/public-api.ts';
 import type { PlanningDatabase } from '../../infrastructure/database.ts';
-import { advancePlanRevision } from '../plan-revision.ts';
+import { advancePlanRevision, lockPlan } from '../plan-revision.ts';
 import { recordColumns } from '../production-order.service.ts';
 
 interface CreateContext {
@@ -29,17 +29,7 @@ export const createProductionOrderHandler = {
     const number = input.number ?? `PO-${input.id.slice(-12).toUpperCase()}`;
     // Older installations can have duplicate numbers. Serialize new reservations
     // at this plant without renumbering historical records or advancing on retry.
-    await tx
-      .insertInto('planning.plant_plan_state')
-      .values({ scope_id: plantId })
-      .onConflict((c) => c.column('scope_id').doNothing())
-      .execute();
-    await tx
-      .selectFrom('planning.plant_plan_state')
-      .select('revision')
-      .where('scope_id', '=', plantId)
-      .forUpdate()
-      .executeTakeFirstOrThrow();
+    await lockPlan(tx, plantId);
     const orders = tx.selectFrom('planning.production_order').where('scope_id', '=', plantId);
     const existing = await orders
       .select(recordColumns)
