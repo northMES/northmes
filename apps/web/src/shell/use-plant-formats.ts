@@ -21,11 +21,13 @@ interface Visit {
   verified?: Formats;
   candidate?: Formats;
   failed: boolean;
+  mismatch?: boolean;
 }
 
 export function usePlantFormats(
   plant: string,
   plantId: string | undefined,
+  directoryReady: boolean,
   auth: Required<NorthmesClientAuth>,
   apiUrl: string,
   fetch: typeof globalThis.fetch,
@@ -35,19 +37,19 @@ export function usePlantFormats(
   const [directoryTimedOut, setDirectoryTimedOut] = useState(false);
   useEffect(() => {
     setDirectoryTimedOut(false);
-    if (plantId !== undefined) return;
+    if (directoryReady) return;
     const timeout = setTimeout(() => setDirectoryTimedOut(true), 10000);
     return () => clearTimeout(timeout);
-  }, [plantId, plant, revision]);
+  }, [directoryReady, plant, revision]);
   // The directory and modules load in parallel. Only the directory binds the local slug
   // in the modules response to the company in the URL.
   if (visit.address !== plant) {
     setVisit({ address: plant, failed: false });
-  } else if (plantId && visit.candidate) {
+  } else if (directoryReady && plantId && visit.candidate) {
     if (visit.candidate.id === plantId) {
       setVisit({ address: plant, verified: visit.candidate, failed: false });
     } else {
-      setVisit({ address: plant, verified: visit.verified, failed: true });
+      setVisit({ address: plant, verified: visit.verified, failed: true, mismatch: true });
     }
   }
 
@@ -56,9 +58,7 @@ export function usePlantFormats(
     function fail(signal: AbortSignal) {
       if (signal.aborted) return;
       setVisit((previous) =>
-        previous.address === plant
-          ? { address: plant, verified: previous.verified, failed: true }
-          : previous,
+        previous.address === plant ? { ...previous, candidate: undefined, failed: true } : previous,
       );
     }
     async function read(signal: AbortSignal) {
@@ -90,7 +90,7 @@ export function usePlantFormats(
       active?.abort();
       setVisit((previous) =>
         previous.failed || previous.candidate
-          ? { address: plant, verified: previous.verified, failed: false }
+          ? { ...previous, candidate: undefined, failed: false }
           : previous,
       );
       const request = new AbortController();
@@ -113,7 +113,11 @@ export function usePlantFormats(
     };
   }, [plant, auth, apiUrl, fetch, revision]);
   const formats = visit.verified?.id === plantId ? visit.verified : undefined;
-  const failed =
-    visit.failed || (plantId !== undefined && visit.verified !== undefined && !formats);
-  return { formats, failed: failed || (plantId === undefined && directoryTimedOut), reconnect };
+  const changed = plantId !== undefined && visit.verified !== undefined && !formats;
+  return {
+    formats,
+    failed: visit.failed || changed || (!directoryReady && directoryTimedOut),
+    mismatch: visit.mismatch || changed,
+    reconnect,
+  };
 }

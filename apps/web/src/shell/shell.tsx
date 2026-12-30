@@ -24,7 +24,7 @@ import {
   useRouterState,
   useSearch,
 } from '@tanstack/react-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthSession } from '../auth/auth-session.ts';
 import { returnPathOf, signInPath, signInSearch } from '../auth/sign-in-link.ts';
 import { SignInScreen } from '../auth/sign-in-screen/index.ts';
@@ -37,6 +37,7 @@ import {
   type PageFrameTopBarValue,
 } from '../ui/components/page-frame/index.ts';
 import { SkipLink } from '../ui/components/skip-link/index.ts';
+import { announce } from '../ui/lib/announce.ts';
 import { DataLanguageProvider } from '../ui/lib/data-language.ts';
 import { PlantFormatsPending } from '../ui/lib/plant-formats-pending.ts';
 import { ReconnectContext } from '../ui/lib/reconnect.ts';
@@ -382,6 +383,37 @@ function useSidebarOpen(inSettings: boolean, choice: SidebarChoice) {
   return { open, onOpenChange };
 }
 
+function PlantFormatNotice({
+  failed,
+  verified,
+  retry,
+}: {
+  failed: boolean;
+  verified: boolean;
+  retry: () => void;
+}) {
+  const message = failed
+    ? verified
+      ? 'Could not refresh plant formats. Your last verified formats are still in use.'
+      : 'Could not verify the date, time and number formats for this plant.'
+    : 'Loading plant formats…';
+  useEffect(() => {
+    if (failed) return announce(message);
+    const timer = setTimeout(() => announce(message), 500);
+    return () => clearTimeout(timer);
+  }, [failed, message]);
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <p>{message}</p>
+      {failed && (
+        <Button type="button" onClick={retry}>
+          Retry plant formats
+        </Button>
+      )}
+    </div>
+  );
+}
+
 interface PlantLayoutProps {
   readonly auth: Required<NorthmesClientAuth>;
   readonly apiUrl: string;
@@ -427,6 +459,7 @@ function PlantLayout({
   useEffect(applyStoredTheme, []);
   const {
     data,
+    previousData,
     error: companiesError,
     refetch: refetchCompanies,
   } = useQuery(CoreCompanies, {
@@ -454,14 +487,39 @@ function PlantLayout({
     () => (viewer === undefined ? undefined : new Set(viewer.coreViewer.companyPermissions)),
     [viewer],
   );
-  const loaded = data?.coreCompanies;
+  // A failed refetch may still have a verified editor open. Only a fresh directory
+  // can approve a new response, but the prior directory keeps that editor mounted.
+  const loaded = data?.coreCompanies ?? previousData?.coreCompanies;
   const companies = loaded ?? [];
   const found = plantOf(companies, plant);
+  // A stalled original query can remain in flight after a retry has returned.
+  // Wait for the latest retry itself before checking a replacement plant ID.
+  const [refreshing, setRefreshing] = useState<Promise<unknown>>();
+  const refreshDirectory = useCallback(() => {
+    const request = Promise.allSettled([refetchCompanies()]);
+    setRefreshing(request);
+    void request.then(() => setRefreshing((active) => (active === request ? undefined : active)));
+  }, [refetchCompanies]);
   const {
     formats: current,
     failed: formatsFailed,
+    mismatch,
     reconnect,
-  } = usePlantFormats(plant, found?.plant.id, auth, apiUrl, fetch);
+  } = usePlantFormats(
+    plant,
+    found?.plant.id,
+    !refreshing && !companiesError && !!data,
+    auth,
+    apiUrl,
+    fetch,
+  );
+  const retryDirectory =
+    loaded === undefined || (found !== undefined && (mismatch || !!companiesError || !!refreshing));
+  useEffect(() => {
+    if (!retryDirectory) return;
+    window.addEventListener('online', refreshDirectory);
+    return () => window.removeEventListener('online', refreshDirectory);
+  }, [retryDirectory, refreshDirectory]);
   const mounted = useRef(false);
   useEffect(() => {
     if (current) mounted.current = true;
@@ -595,31 +653,23 @@ function PlantLayout({
   // Keep the outlet in the same position if a refresh fails during an edit.
   const outlet = (
     <>
-      {(formatsFailed || companiesFailed) && (
-        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3">
-          <p>
-            {current
-              ? 'Could not refresh plant formats. Your last verified formats are still in use.'
-              : 'Could not verify the date, time and number formats for this plant.'}
-          </p>
-          <Button
-            type="button"
-            onClick={() => {
-              if (!found) void Promise.allSettled([refetchCompanies()]);
-              reconnect();
-            }}
-          >
-            Retry plant formats
-          </Button>
-        </div>
+      {(!current || formatsFailed || companiesError) && (
+        <PlantFormatNotice
+          failed={formatsFailed || !!companiesError}
+          verified={!!current}
+          retry={() => {
+            // The retry button leaves the page as the new request starts.
+            main.current?.focus();
+            if (retryDirectory) refreshDirectory();
+            reconnect();
+          }}
+        />
       )}
-      {current ? (
+      {current && (
         <PageMounted.Provider value={mounted}>
           <Outlet />
         </PageMounted.Provider>
-      ) : !formatsFailed && !companiesFailed ? (
-        <p role="status">Loading plant formats…</p>
-      ) : null}
+      )}
     </>
   );
   const settingsPage =

@@ -654,7 +654,9 @@ describe('the shell', () => {
     const main = screen.getByRole('main');
     const failure = 'Could not verify the date, time and number formats for this plant.';
     await within(main).findByText(failure);
-    await waitFor(() => expect(document.getElementById('announcer-polite')?.textContent).toBe(failure));
+    await waitFor(() =>
+      expect(document.getElementById('announcer-polite')?.textContent).toBe(failure),
+    );
     expect(within(main).queryByRole('alert')).toBeNull();
     expect(screen.queryByLabelText('Factor')).toBeNull();
     const user = userEvent.setup();
@@ -690,6 +692,7 @@ describe('the shell', () => {
 
   it('E06-S13 waits for the directory and rejects a different company’s plant with the same slug', async () => {
     const directory = Promise.withResolvers<Response>();
+    let directoryReads = 0;
     const read = vi.fn((id: string) =>
       Response.json({
         plant: {
@@ -704,8 +707,12 @@ describe('the shell', () => {
     renderShellAt('/west/works/quality', [quality], {
       companyScoped: true,
       fetch: async (url, init) => {
-        if (!init?.body) return read(read.mock.calls.length === 1 ? 'west-id' : 'east-id');
-        if (String(init.body).includes('CoreCompanies')) return (await directory.promise).clone();
+        if (!init?.body)
+          return read([0, 2].includes(read.mock.calls.length) ? 'east-id' : 'west-id');
+        if (String(init.body).includes('CoreCompanies')) {
+          if (++directoryReads === 3) return new Response(null, { status: 503 });
+          return (await directory.promise).clone();
+        }
         return graphql.fetch(url, init);
       },
     });
@@ -733,9 +740,20 @@ describe('the shell', () => {
     expect(screen.queryByLabelText('Factor')).toBeNull();
     await userEvent.setup().click(retry);
     const draft = await screen.findByLabelText('Draft');
+    await userEvent.setup().type(draft, 'unsaved');
     window.dispatchEvent(new Event('online'));
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Retry plant formats' }));
     await screen.findByRole('button', { name: 'Retry plant formats' });
-    expect(screen.getByLabelText('Draft')).toBe(draft);
+    expect(directoryReads).toBe(3);
+    expect(screen.getByDisplayValue('unsaved')).toBe(draft);
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(directoryReads).toBe(4));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retry plant formats' })).toBeNull(),
+    );
+    expect(screen.getByDisplayValue('unsaved')).toBe(draft);
   });
 
   it('E06-S13 retries both reads after a stale directory ID and waits for the replacement ID', async () => {
@@ -754,11 +772,14 @@ describe('the shell', () => {
     renderShellAt('/plant-a/quality', [quality], {
       fetch: async (url, init) => {
         if (!init?.body) modules++;
-        if (String(init?.body).includes('CoreCompanies') && ++directories > 1) await updated.promise;
+        if (String(init?.body).includes('CoreCompanies') && ++directories > 1)
+          await updated.promise;
         return api.fetch(url, init);
       },
     });
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Retry plant formats' }));
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Retry plant formats' }));
     await waitFor(() => expect([directories, modules]).toEqual([2, 2]));
     expect(screen.queryByLabelText('Factor')).toBeNull();
     updated.resolve();
@@ -766,24 +787,51 @@ describe('the shell', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it.each(['failed', 'stalled'])('E06-S13 reconnect retries a %s directory without a click', async (failure) => {
-    const api = fakeApi({ CoreCompanies: companies, Ping: () => ({ ping: 'pong' }) });
-    let reads = 0;
-    renderShellAt('/plant-a/quality', [quality], {
-      fetch: async (url, init) => {
-        if (String(init?.body).includes('CoreCompanies') && ++reads === 1) {
-          if (failure === 'failed') return new Response(null, {status:503});
-          return new Promise<Response>(() => {});
-        }
-        return api.fetch(url, init);
-      },
-    });
-    if (failure === 'failed') await screen.findByRole('button', { name: 'Retry plant formats' });
-    else await waitFor(() => expect(reads).toBe(1));
-    expect(screen.queryByLabelText('Factor')).toBeNull();
-    window.dispatchEvent(new Event('online'));
-    await screen.findByLabelText('Factor');
-    expect(reads).toBe(2);
+  it.each(['failed', 'stalled'])(
+    'E06-S13 reconnect retries a %s directory without a click',
+    async (failure) => {
+      const api = fakeApi({ CoreCompanies: companies, Ping: () => ({ ping: 'pong' }) });
+      let reads = 0;
+      renderShellAt('/plant-a/quality', [quality], {
+        fetch: async (url, init) => {
+          if (String(init?.body).includes('CoreCompanies') && ++reads === 1) {
+            if (failure === 'failed') return new Response(null, { status: 503 });
+            return new Promise<Response>(() => {});
+          }
+          return api.fetch(url, init);
+        },
+      });
+      if (failure === 'failed') await screen.findByRole('button', { name: 'Retry plant formats' });
+      else await waitFor(() => expect(reads).toBe(1));
+      expect(screen.queryByLabelText('Factor')).toBeNull();
+      window.dispatchEvent(new Event('online'));
+      await screen.findByLabelText('Factor');
+      expect(reads).toBe(2);
+    },
+  );
+
+  it('E06-S13 a quick bootstrap leaves the shared announcement queue quiet', async () => {
+    const region = document.getElementById('announcer-polite');
+    const before = region?.textContent;
+    vi.useFakeTimers();
+    try {
+      renderShellAt('/plant-a/quality', [quality], {
+        fetch: fakeApi({ CoreCompanies: companies, Ping: () => ({ ping: 'pong' }) }).fetch,
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(screen.getByLabelText('Factor')).toBeDefined();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(document.getElementById('announcer-polite')?.textContent).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each(['modules', 'directory'])(
@@ -814,7 +862,9 @@ describe('the shell', () => {
         const main = screen.getByRole('main');
         expect(within(main).getByText('Loading plant formats…')).toBeDefined();
         expect(within(main).queryByRole('status')).toBeNull();
-        expect(document.getElementById('announcer-polite')?.textContent).toBe('Loading plant formats…');
+        expect(document.getElementById('announcer-polite')?.textContent).toBe(
+          'Loading plant formats…',
+        );
         await act(async () => {
           await vi.advanceTimersByTimeAsync(13000);
         });
