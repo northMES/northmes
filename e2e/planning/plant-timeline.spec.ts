@@ -121,7 +121,10 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
       response.request().postDataJSON().operationName === 'PlantJobPage' &&
       !!response.request().postDataJSON().variables.equipmentIds,
   );
-  await page.getByRole('button', { name: 'Machine', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Machine', exact: true })
+    .and(page.locator('[aria-haspopup]'))
+    .click();
   await page
     .getByRole('menuitemcheckbox')
     .filter({ hasText: `Bench (${machine})` })
@@ -385,7 +388,10 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await checkA11y('Article filter open with the selected article');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Machine', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Machine', exact: true })
+    .and(page.locator('[aria-haspopup]'))
+    .click();
   await page
     .getByRole('menuitemcheckbox')
     .filter({ hasText: `Bench (${machine})` })
