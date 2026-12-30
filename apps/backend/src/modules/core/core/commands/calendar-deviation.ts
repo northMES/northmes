@@ -22,15 +22,11 @@ export function publishDeviation(
   context: CoreContext,
   plantId: string,
   calendarId: string,
-  {
-    startsLocal,
-    endsLocal,
-    equipmentIds,
-  }: { startsLocal: string; endsLocal: string; equipmentIds: string[] },
+  { equipmentIds }: { equipmentIds: string[] },
 ) {
+  // Version 1 has no minute bounds. Invalidate all dates at the affected scope.
   return publishChange(context, plantId, calendarId, {
-    fromLocal: startsLocal,
-    toLocal: endsLocal,
+    fromLocal: null,
     ...(equipmentIds.length ? { all: false, equipmentIds } : { all: true }),
   });
 }

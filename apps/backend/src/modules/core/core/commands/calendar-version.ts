@@ -167,10 +167,9 @@ export async function publishChange(
   { tx, publish }: Write,
   plantId: string,
   calendarId: string,
-  range: ({ all: true } | { all: false; equipmentIds: string[] }) & {
-    fromLocal: string | null;
-    toLocal?: string;
-  },
+  range:
+    | { all: true; fromLocal: string | null }
+    | { all: false; equipmentIds: string[]; fromLocal: null },
 ) {
   const { calendar_revision } = await tx
     .updateTable('core.plant')
@@ -183,8 +182,8 @@ export async function publishChange(
     { id: calendarId, version: calendar_revision, scopeId: plantId },
     {
       plantId,
-      toLocal: null,
       ...range,
+      toLocal: null,
     },
   );
 }

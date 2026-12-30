@@ -143,7 +143,7 @@ export const calendarChanged = defineEventContract({
     plantId: z.uuid(),
     all: z.boolean(),
     equipmentIds: z.array(z.uuid()).optional(),
-    fromLocal: z.union([z.iso.date(), localMinute]).nullable(),
-    toLocal: localMinute.nullable(),
+    fromLocal: z.iso.date().nullable(),
+    toLocal: z.null(),
   }),
 });
