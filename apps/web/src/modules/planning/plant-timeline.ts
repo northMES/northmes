@@ -369,15 +369,47 @@ export function plantTimeline(
       if (revision === generation) reading--;
     }
   }
-  function watchBoardRange(fromMs: number, toMs: number) {
+  const watchBoardRange: NonNullable<GanttDataSource['watchBoardRange']> = (
+    fromMs,
+    toMs,
+    screenJobs,
+    screenOrders,
+  ) => {
     // Both the screen and this source retain chunks for later scrolling.
     // A gap between them can cause an extra refresh, never a missed arrival.
     const retained = [...chunks.values()];
-    const orders = new Set(orderOf.values());
-    for (const page of matches.values()) for (const order of page.orders) orders.add(order.id);
+    // orderOf also knows evicted jobs so an incoming move can patch the right order.
+    // Only the records still held by a reader can become stale on an outside move.
+    const orders = new Set<string>();
+    const jobs = new Set<string>();
+    function retain(rows: readonly GanttJobOrder[]) {
+      for (const job of rows) {
+        jobs.add(job.id);
+        orders.add(job.orderId);
+      }
+    }
+    function retainOrder(order: GanttOrder) {
+      orders.add(order.id);
+      retain(order.jobOrders);
+    }
+    retain(screenJobs);
+    for (const chunk of retained) retain(chunk.jobs);
+    for (const order of screenOrders) retainOrder(order);
+    for (const order of boardOrders.values()) retainOrder(order);
+    for (const [id, detail] of details) {
+      orders.add(id);
+      retain(detail.jobOrders);
+    }
+    for (const cache of [matches, pages])
+      for (const page of cache.values()) for (const order of page.orders) retainOrder(order);
+    for (const [id, waiting] of unplaced ?? []) {
+      orders.add(id);
+      for (const job of waiting) jobs.add(job);
+    }
     const range = {
       from: new Date(Math.min(fromMs, ...retained.map((chunk) => chunk.from))).toISOString(),
       to: new Date(Math.max(toMs, ...retained.map((chunk) => chunk.to))).toISOString(),
+      hasJob: (id: string) => jobs.has(id),
       hasOrder: (id: string) => orders.has(id),
     };
     if (!reading && unplaced && chunks.size && !dirtyOrders.size && !changedBoardOrders.size)
@@ -385,7 +417,7 @@ export function plantTimeline(
     return () => {
       if (active === range) active = undefined;
     };
-  }
+  };
   let jobsPerOrder = 4;
   let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {

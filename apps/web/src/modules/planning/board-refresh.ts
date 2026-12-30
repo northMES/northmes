@@ -9,6 +9,7 @@ export interface Change {
 export interface BoardRange {
   readonly from: string;
   readonly to: string;
+  readonly hasJob: (id: string) => boolean;
   readonly hasOrder: (id: string) => boolean;
 }
 
@@ -139,7 +140,7 @@ export function watchBoard(
                 active === range &&
                 !expired.length &&
                 outside?.length &&
-                !ids.some((id) => loaded.has(id)) &&
+                !ids.some(range.hasJob) &&
                 !outside.some(range.hasOrder)
               ) {
                 reconcileDraft?.();

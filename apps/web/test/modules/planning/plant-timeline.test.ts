@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { watchBoard } from '../../../src/modules/planning/board-refresh.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import {
   applyDraft,
@@ -457,6 +458,61 @@ it.each(['initial', 'realtime', 'already patched'])(
   },
 );
 
+it('#97 skips an outside change only after both caches evict its chunk', async () => {
+  const { timeline, job } = savedTimeline();
+  job.equipmentId = null;
+  await timeline.loadBoard([]);
+  Object.assign(job, { id: 'old', productionOrderId: 'old-order', equipmentId: 'm' });
+  const day = (offset: number) => Date.UTC(2030, 0, 1 + offset);
+  const load = (offset: number) =>
+    timeline.loadChunk(
+      new Date(day(offset)).toISOString(),
+      new Date(day(offset + 1)).toISOString(),
+      {},
+    );
+  const old = await load(0);
+  for (let i = 1; i < 32; i++) await load(i);
+  const stop = timeline.watchBoardRange(day(31), day(32), [], []);
+  expect(timeline.boardRange()?.hasJob('old')).toBe(true);
+  expect(timeline.boardRange()?.hasOrder('old-order')).toBe(true);
+  stop();
+  await load(32);
+  const release = timeline.watchBoardRange(day(0), day(33), old.jobOrders, []);
+  expect(timeline.boardRange()?.hasJob('old')).toBe(true);
+  expect(timeline.boardRange()?.hasOrder('old-order')).toBe(true);
+  release();
+  const detach = timeline.watchBoardRange(day(32), day(33), [], []);
+  vi.useFakeTimers();
+  const read = vi.fn(async () => ({
+    cursor: 'next',
+    changedJobOrderIds: ['old'],
+    outsideProductionOrderIds: ['old-order'],
+  }));
+  const refresh = vi.fn();
+  const unsubscribe = watchBoard(
+    read,
+    () => ({
+      loaded: timeline.loadedJobIds,
+      range: timeline.boardRange(),
+      partial: true,
+      refresh,
+    }),
+    'frame',
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(read).toHaveBeenLastCalledWith(
+      'next',
+      expect.objectContaining({ from: new Date(day(1)).toISOString() }),
+    );
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+    vi.useRealTimers();
+    detach();
+  }
+});
+
 it('#97 includes retained chunks and sibling orders only while the board is settled', async () => {
   const { timeline, job } = savedTimeline(false, []);
   job.equipmentId = null;
@@ -467,7 +523,7 @@ it('#97 includes retained chunks and sibling orders only while the board is sett
   await timeline.loadChunk(middle, to, {});
   await timeline.loadBoard(['o']);
   expect(timeline.boardRange()).toBeUndefined();
-  const detach = timeline.watchBoardRange(Date.parse(middle), Date.parse(to));
+  const detach = timeline.watchBoardRange(Date.parse(middle), Date.parse(to), [], []);
   expect(timeline.boardRange()).toMatchObject({ from, to });
   expect(timeline.boardRange()?.hasOrder('o')).toBe(true);
   expect(timeline.boardRange()?.hasOrder('unknown')).toBe(false);

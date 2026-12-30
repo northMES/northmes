@@ -428,8 +428,9 @@ export function BoardScreen() {
       return;
     const first = chunks.chunks[0];
     const last = chunks.chunks.at(-1);
-    if (first && last) return source.watchBoardRange(first.fromMs, last.toMs);
-  }, [source, settled, chunks.chunks]);
+    if (first && last)
+      return source.watchBoardRange(first.fromMs, last.toMs, chunks.jobOrders, rowList.orders);
+  }, [source, settled, chunks.chunks, chunks.jobOrders, rowList.orders]);
   // Everything the board draws reads the plan with the draft applied, analysed over the buffer.
   const snapshot = useMemo(
     () =>

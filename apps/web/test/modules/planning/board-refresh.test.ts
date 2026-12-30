@@ -223,7 +223,12 @@ it('#97 polls past outside orders and still refreshes a job entering the same ra
   vi.useFakeTimers();
   const refresh = vi.fn();
   const reconcileDraft = vi.fn();
-  const range = { from: '2030-01-01T00:00:00Z', to: '2030-01-02T00:00:00Z', hasOrder: () => false };
+  const range = {
+    from: '2030-01-01T00:00:00Z',
+    to: '2030-01-02T00:00:00Z',
+    hasJob: () => false,
+    hasOrder: () => false,
+  };
   const read = vi
     .fn()
     .mockResolvedValueOnce({
@@ -256,6 +261,7 @@ it.each(['job', 'order', 'loading', 'scroll'])(
     const initial = {
       from: '2030-01-01T00:00:00Z',
       to: '2030-01-02T00:00:00Z',
+      hasJob: () => scenario === 'job',
       hasOrder: () => scenario === 'order',
     };
     let range: typeof initial | undefined = initial;
