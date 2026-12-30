@@ -11,12 +11,12 @@ if (false) {
   gql`
     query TimelineJobs($orderIds:[ID!]!,$showAssignments:Boolean!,$jobLimit:Int! = 100,$assignmentLimit:Int! = 200) {
       planningGanttAssignments(orderIds:$orderIds,first:$assignmentLimit) @include(if:$showAssignments) {
-        routingOperationId equipmentId cycleTime cycleTimeEntry { value unit } retoolTime piecesPerCycle cyclesPerPiece
+        routingOperationId equipmentId cycleTime cycleTimeEntryValue cycleTimeEntryUnit retoolTime piecesPerCycle cyclesPerPiece
       }
       planningGanttJobs(orderIds:$orderIds,first:$jobLimit) {
         id version productionOrderId displayNumber name sequence quantity status equipmentId cycleTime
         plannedRunS plannedSetupS
-        softLock { mine holderId reservationId expiresAt }
+        softLock { mine holderId holderName takenAt reservationId expiresAt }
         frozenRates { cycleTimeEntryValue cycleTimeEntryUnit cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }
         sourceOperationId
         cycleTimeEntryValue cycleTimeEntryUnit

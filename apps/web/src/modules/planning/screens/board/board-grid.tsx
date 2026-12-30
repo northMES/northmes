@@ -13,6 +13,7 @@ import {
 } from '../../components/column-resizer/index.ts';
 import { zoomOverlayReserve } from '../../components/range-controls/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
+import { reservationText } from '../../reservation-text.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 import { GanttMarkerLayer, overlayMarkers } from '../gantt/gantt-marker-layer.tsx';
 import { type MovePreview, type NotAllowed, tooltipText } from '../gantt/gantt-move.ts';
@@ -588,6 +589,11 @@ export function BoardGrid({
                 <span className="font-mono font-medium">{row.jobOrder.displayNumber}</span>
                 {row.order.article}
                 <span className="sr-only">, {quantityText(row.jobOrder.quantity)}, not placed</span>
+                {row.jobOrder.takenAt && (
+                  <span className="truncate">
+                    Soft lock: {reservationText(row.jobOrder, snapshot.plant.timeZone)}
+                  </span>
+                )}
               </div>
             ))}
           </div>

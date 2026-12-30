@@ -13,7 +13,7 @@ if (false) {
       planningBoard(from:$from,to:$to,first:$jobLimit) {
         id version productionOrderId productionOrderOperationId displayNumber quantity status equipmentId
         plannedRunS plannedSetupS
-        softLock { mine holderId reservationId expiresAt }
+        softLock { mine holderId holderName takenAt reservationId expiresAt }
         frozenRates { cycleTimeEntryValue cycleTimeEntryUnit cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }
         setupStartAt runStartAt endAt
       }

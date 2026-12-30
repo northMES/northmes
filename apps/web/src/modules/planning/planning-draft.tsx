@@ -97,6 +97,7 @@ export interface ReservationTarget {
   readonly productionOrderId: string;
   readonly number: string;
   readonly expectedHolderId: string;
+  readonly reservation: string;
   readonly expectedReservationId: string;
   readonly anchor: HTMLElement;
 }
