@@ -11,7 +11,7 @@ import {
   requestScope,
 } from '../../../core/public-api.ts';
 import type { PlanningDatabase } from '../../infrastructure/database.ts';
-import { materialLimit, materialScope } from '../production-order.service.ts';
+import { materialScope } from '../production-order.service.ts';
 
 type Tx = Transaction<PlanningDatabase>;
 interface Context {
@@ -112,18 +112,6 @@ export const changeOrderMaterialHandler = {
       await lockArticleForPlanning(tx, plantId, articleId);
       if (!(await lockWarehouseForPlanning(tx, plantId, sourceWarehouseId)))
         throw new BadRequestException('Choose an active warehouse at this plant.');
-      if (
-        !materialId &&
-        (await tx
-          .selectFrom('planning.production_order_material')
-          .select('id')
-          .where('production_order_operation_id', '=', target.id)
-          .where('retired_at', 'is', null)
-          .offset(99)
-          .limit(1)
-          .executeTakeFirst())
-      )
-        throw materialLimit();
       const fields = {
         article_id: articleId,
         source_warehouse_id: sourceWarehouseId,

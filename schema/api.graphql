@@ -3380,6 +3380,46 @@ type OrderMaterial {
   warehouseCode: String
 }
 
+"""
+One page of the OrderMaterial list, with keyset paging over opaque cursors.
+"""
+type OrderMaterialConnection {
+  """The items of the page in the list's order."""
+  edges: [OrderMaterialEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One OrderMaterial of a page, with its cursor."""
+type OrderMaterialEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The OrderMaterial."""
+  node: OrderMaterial!
+}
+
+"""One entry of the OrderMaterial list's orderBy."""
+input OrderMaterialOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: OrderMaterialSortField!
+}
+
+"""The fields the OrderMaterial list sorts by."""
+enum OrderMaterialSortField {
+  """Sorts by quantity."""
+  QUANTITY
+}
+
 """Current reservation of the whole production order."""
 type OrderReservation {
   """When another planner can take the order."""
@@ -4957,6 +4997,42 @@ type Query {
     """
     search: String
   ): OrderLinkConnection!
+
+  """
+  Active material lines on a released operation. Needs planning.productionOrder:read, core.article:read and core.warehouse:read.
+  """
+  planningOrderMaterialLines(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """Released operation ID."""
+    operationId: ID!
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OrderMaterialOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): OrderMaterialConnection!
 
   """
   Materials by released operation. Needs planning.productionOrder:read, core.article:read and core.warehouse:read.

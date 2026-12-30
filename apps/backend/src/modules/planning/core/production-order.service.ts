@@ -10,7 +10,9 @@ import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
 import { materialCodes, readIn, requestScope } from '../../core/public-api.ts';
 import {
   type OperationMaterialsArgs,
+  type OrderMaterialArgs,
   operationMaterialsList,
+  orderMaterialList,
 } from '../api/production-order/queries/operation-materials.list.ts';
 import {
   type OrderLinkArgs,
@@ -25,12 +27,12 @@ import type { DraftTx } from './draft.service.ts';
 import { lateFactsForOrders } from './late-facts.ts';
 import { operationWaits } from './operation-waits.ts';
 
-export function materialLimit() {
+function materialLimit() {
   return new DomainError({
     code: 'planning.material_limit',
     status: HttpStatus.BAD_REQUEST,
     message:
-      'Choose a limit of 1 to 100 lines that includes all active materials on each operation.',
+      'Choose a limit of 1 to 100 that fits all active lines or page them with planningOrderMaterialLines.',
   });
 }
 
@@ -168,6 +170,61 @@ export class ProductionOrderService {
         args,
       ),
     );
+  }
+
+  materialLinePage(operationId: string, args: OrderMaterialArgs) {
+    const scope = materialScope();
+    const { plantId } = scope;
+    if (!plantId || !z.uuid().safeParse(operationId).success)
+      throw new BadRequestException('Choose a plant and a valid operation.');
+    return readIn(scope, async () => {
+      const page = await orderMaterialList.page(
+        this.db,
+        (tx) =>
+          tx
+            .selectFrom('planning.production_order_material')
+            .select([
+              'id',
+              'article_id as articleId',
+              'source_warehouse_id as sourceWarehouseId',
+              'quantity',
+              'note',
+            ])
+            .where('scope_id', '=', plantId)
+            .where('retired_at', 'is', null)
+            .where(
+              'production_order_operation_id',
+              '=',
+              tx
+                .selectFrom('planning.production_order_operation as op')
+                .innerJoin('planning.production_order as po', 'po.id', 'op.production_order_id')
+                .select('op.id')
+                .where('op.id', '=', operationId)
+                .where('op.scope_id', '=', plantId)
+                .where('po.scope_id', '=', plantId)
+                .where('po.status', '=', 'released'),
+            ),
+        args,
+      );
+      const { articles, warehouses } = await this.db.transaction((tx) =>
+        materialCodes(
+          tx,
+          plantId,
+          page.edges.map(({ node }) => node),
+        ),
+      );
+      return {
+        ...page,
+        edges: page.edges.map(({ cursor, node }) => ({
+          cursor,
+          node: {
+            ...node,
+            articleCode: articles.get(node.articleId) ?? null,
+            warehouseCode: warehouses.get(node.sourceWarehouseId) ?? null,
+          },
+        })),
+      };
+    });
   }
 
   async materialLines(operations: readonly { id: string; version: number }[], first: number) {
