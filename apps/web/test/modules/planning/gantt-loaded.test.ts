@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { noEnteredOrders } from '../../../src/modules/planning/entered-orders.ts';
 import { g1DataSource, ganttPageSize } from '../../../src/modules/planning/gantt-data.ts';
+import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { applyDraft } from '../../../src/modules/planning/gantt-draft.ts';
 import { loadedSnapshot } from '../../../src/modules/planning/gantt-loaded.ts';
 import { boardHoverFields } from '../../../src/modules/planning/screens/board/board-hover-card.tsx';
@@ -48,6 +49,32 @@ async function rowsWithEntered() {
 }
 
 describe('ADR0089 the plan of the loaded rows and chunks', () => {
+  it('lists unplaced siblings by split number through .10 even when IDs sort backwards', () => {
+    const snapshot = g1Snapshot();
+    const order = snapshot.productionOrders.find((row) => row.number === '1003');
+    const source = order?.jobOrders.find((row) => row.displayNumber === '1003.10');
+    if (!order || !source) throw new Error('Missing source job');
+    const { placement, equipment, ...unplaced } = source;
+    const jobOrders = Array.from({ length: 10 }, (_, index) => ({
+      ...unplaced,
+      id: `job-${index}`,
+      displayNumber: index === 9 ? '1003.10' : `1003.10.${10 - index}`,
+    }));
+    const rows = buildGanttRows({ ...snapshot, productionOrders: [{ ...order, jobOrders }] });
+    expect(notPlacedRows(rows).map((row) => row.jobOrder.displayNumber)).toEqual([
+      '1003.10',
+      '1003.10.2',
+      '1003.10.3',
+      '1003.10.4',
+      '1003.10.5',
+      '1003.10.6',
+      '1003.10.7',
+      '1003.10.8',
+      '1003.10.9',
+      '1003.10.10',
+    ]);
+  });
+
   it('only uses machine times and allows moves when the row and placement versions agree', async () => {
     const rows = await rowsWithEntered();
     const chunk = await g1DataSource.loadChunk(iso(w45.fromMs), iso(w45.toMs), {});

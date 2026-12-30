@@ -104,8 +104,15 @@ export function compareOrders(a: GanttOrder, b: GanttOrder): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** Job orders by planned start, unplaced last, then id. */
-function compareJobOrders(a: GanttJobOrder, b: GanttJobOrder): number {
+/** The original job keeps the operation number. Splits append .2, .3 and so on. */
+function splitOrdinal(job: GanttJobOrder, operationNumber: string): number {
+  return job.displayNumber.startsWith(`${operationNumber}.`)
+    ? Number(job.displayNumber.slice(operationNumber.length + 1))
+    : 1;
+}
+
+/** Job orders by planned start, unplaced last, then split number and id. */
+function compareJobOrders(a: GanttJobOrder, b: GanttJobOrder, operationNumber: string): number {
   const aStart = a.placement?.setupStartMs;
   const bStart = b.placement?.setupStartMs;
   if (aStart !== bStart) {
@@ -113,6 +120,8 @@ function compareJobOrders(a: GanttJobOrder, b: GanttJobOrder): number {
     if (bStart === undefined) return -1;
     return aStart - bStart;
   }
+  const ordinal = splitOrdinal(a, operationNumber) - splitOrdinal(b, operationNumber);
+  if (ordinal) return ordinal;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
@@ -130,7 +139,7 @@ function orderRowOf(snapshot: GanttSnapshot, order: GanttOrder, run: Run | undef
       .flatMap((operation) => {
         const jobOrders = order.jobOrders
           .filter((jobOrder) => jobOrder.operationId === operation.id)
-          .sort(compareJobOrders);
+          .sort((a, b) => compareJobOrders(a, b, operation.displayNumber));
         return jobOrders.map(
           (jobOrder, index): JobOrderRow => ({
             kind: 'jobOrder',
