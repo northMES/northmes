@@ -95,6 +95,8 @@ test('E06-S13 a forbidden reload after a conflict ends editing and offers Settin
   await page.getByRole('button', { name: 'Reload format set' }).click();
   await expect(page.getByRole('group', { name: 'Access to formats changed' })).toBeFocused();
   await expect(page.getByRole('combobox')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Go to Settings' })).toBeVisible();
+  const settings = page.getByRole('link', { name: 'Go to Settings' });
+  await expect(settings).toBeVisible();
+  await expect(settings).toHaveAttribute('href', `/${plant}/settings`);
   await checkA11y('Plant formats permission revoked');
 });
