@@ -16,7 +16,7 @@ interface Change {
 
 export type SettingsDatabase = { 'core.settings_change': Change };
 
-// shared-candidate #70: the SDK reader will expose this scoped lookup.
+// The SDK resolves effective fields. Editors also need the version and original overrides.
 export function readSettings(
   tx: Transaction<SettingsDatabase>,
   moduleId: string,
