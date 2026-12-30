@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Inject } from '@nestjs/common';
+import { BadRequestException, Inject } from '@nestjs/common';
 import {
   Args,
   ArgsType,
@@ -38,8 +38,51 @@ class JobSelections {
   equipmentIds?: string[] | null;
   @Field(() => [ID], { nullable: true, description: 'Article IDs. Needs core.article:read.' })
   articleIds?: string[] | null;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Base64 of machine UUID bytes, optionally prefixed with none:. Replaces equipmentIds.',
+  })
+  equipmentPacked?: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Base64 of article UUID bytes. Replaces articleIds.',
+  })
+  articlePacked?: string | null;
   @Field(() => [String], { nullable: true, description: 'Match any of these job statuses.' })
   statuses?: string[] | null;
+}
+
+// Decode before batching so the list, counts and zero-count labels use the same
+// IDs. The job filter contract checks UUIDs, selection limits and singular conflicts.
+function unpack(
+  ids: string[] | null | undefined,
+  packed: string | null | undefined,
+  machine: boolean,
+) {
+  if (packed == null) return ids;
+  const none = machine && packed.startsWith('none:');
+  const encoded = none ? packed.slice(5) : packed;
+  const invalid = () => new BadRequestException('Choose a valid job order filter.');
+  if (ids != null || !encoded || encoded.length > 4 * Math.ceil((2000 * 16) / 3)) throw invalid();
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.length % 16 || bytes.toString('base64') !== encoded) throw invalid();
+  const result = none ? ['none'] : [];
+  for (let i = 0; i < bytes.length; i += 16) {
+    const hex = bytes.toString('hex', i, i + 16);
+    result.push(
+      `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`,
+    );
+  }
+  return result;
+}
+
+function jobSelections(args: JobSelections) {
+  return {
+    equipmentIds: unpack(args.equipmentIds, args.equipmentPacked, true),
+    articleIds: unpack(args.articleIds, args.articlePacked, false),
+    statuses: args.statuses,
+  };
 }
 
 @Resolver(() => JobOrder)
@@ -79,15 +122,16 @@ export class JobOrderQueryResolver {
     })
     withMyDraft: boolean,
   ) {
+    const filter = { ...jobSelections(selections), late, withMyDraft };
     const counts = await loaderFor(
       context,
       'planning.jobOrderFacets',
       (requests: readonly JobFacetRequest[]) => this.jobs.facets(requests),
-    ).load({ filter: { ...selections, late, withMyDraft }, field, search });
+    ).load({ filter, field, search });
     if (counts === null || field !== 'article') return counts;
     // Keep a selected article's chip readable when the other filters rule it out.
     const byId = new Map(counts.map((c) => [c.value, c.count]));
-    for (const id of selections.articleIds ?? []) {
+    for (const id of filter.articleIds ?? []) {
       const key = id.toLowerCase();
       if (!byId.has(key)) byId.set(key, 0);
     }
@@ -168,7 +212,15 @@ export class JobOrderQueryResolver {
     @Args({ type: () => jobOrderList.Args }) args: JobOrderArgs,
   ) {
     return this.jobs.list(
-      { ...selections, productionOrderId, equipmentId, articleId, status, late, withMyDraft },
+      {
+        ...jobSelections(selections),
+        productionOrderId,
+        equipmentId,
+        articleId,
+        status,
+        late,
+        withMyDraft,
+      },
       args,
     );
   }

@@ -3889,8 +3889,16 @@ type Query {
     """Article IDs. Needs core.article:read."""
     articleIds: [ID!]
 
+    """Base64 of article UUID bytes. Replaces articleIds."""
+    articlePacked: String
+
     """Machine IDs or none for unplaced. Needs core.equipment:read."""
     equipmentIds: [ID!]
+
+    """
+    Base64 of machine UUID bytes, optionally prefixed with none:. Replaces equipmentIds.
+    """
+    equipmentPacked: String
 
     """equipment, status or article."""
     field: String!
@@ -3923,6 +3931,9 @@ type Query {
     """Article IDs. Needs core.article:read."""
     articleIds: [ID!]
 
+    """Base64 of article UUID bytes. Replaces articleIds."""
+    articlePacked: String
+
     """
     Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
     """
@@ -3933,6 +3944,11 @@ type Query {
 
     """Machine IDs or none for unplaced. Needs core.equipment:read."""
     equipmentIds: [ID!]
+
+    """
+    Base64 of machine UUID bytes, optionally prefixed with none:. Replaces equipmentIds.
+    """
+    equipmentPacked: String
 
     """
     How many items to read forward, from 1 to 100. Ignored when last or before is given.

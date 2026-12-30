@@ -120,6 +120,10 @@ Use `status` to select `planned`, `active`, `paused`, `finished` or `cancelled`.
 
 For several choices, pass `statuses`, `equipmentIds` or `articleIds`. Each list matches any of its values. A job must match every supplied filter. Omit empty lists and use only one form of each argument. The limits are five statuses, 2,000 machines and 2,000 articles.
 
+To send both full lists within the 100,000-byte request limit, use `equipmentPacked` and `articlePacked` on `planningJobOrders` and `planningJobOrderFacets`. For each list, remove the hyphens from each UUID, decode the hex pairs in order, concatenate the 16-byte values and encode the result once as standard padded Base64. For machines, prefix the encoded string with `none:` to include unplaced jobs. For unplaced jobs alone, use `equipmentIds: ["none"]`. Each packed list needs at least one UUID. The same permissions and independent limits apply, including `none` as one machine. Choose just one of the singular, array or packed arguments per field.
+
+For a rolling client upgrade, update every API instance before serving the new web app. Older clients can still send singular or array arguments. Older APIs reject queries that name the new arguments even when their values are null. Roll back the web client first and let clients refresh before reverting the API.
+
 `planningJobOrderFacets(field: "equipment", statuses: ["planned", "active"]) { value count }` counts planned and active jobs per machine across all pages. `field` also accepts `status` and `article`. Request `code` for article codes. Each count ignores its own field's selections and accepts the same plural filters, permissions, `search`, `late` and `withMyDraft` as the list. Status counts include finished and cancelled jobs.
 
 With `late` set, a facet returns `null` if ignoring its own selections would require comparing more than 5,000 orders with deadlines. The page and the other facets keep their own limits. An empty array means the count ran and found no choices.

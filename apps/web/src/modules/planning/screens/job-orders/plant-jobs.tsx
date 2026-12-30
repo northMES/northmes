@@ -118,6 +118,32 @@ function filterFields(
   return fields;
 }
 
+// Two full ID arrays exceed the 100,000-byte POST limit. Above 2,000 combined
+// choices, pack each large list so even 2,000 packed plus 1,000 plain IDs fit.
+function selectionVariables({ equipment, article }: ReturnType<typeof plantJobsSearch>) {
+  const compact = (equipment?.length ?? 0) + (article?.length ?? 0) > 2000;
+  function pack(ids?: string[]) {
+    if (!compact || !ids || ids.length <= 1000) return null;
+    let bytes = '';
+    for (const id of ids) {
+      if (id === 'none') continue;
+      const hex = id.replaceAll('-', '');
+      for (let i = 0; i < hex.length; i += 2) {
+        bytes += String.fromCharCode(Number.parseInt(hex.slice(i, i + 2), 16));
+      }
+    }
+    return (ids.includes('none') ? 'none:' : '') + btoa(bytes);
+  }
+  const equipmentPacked = pack(equipment);
+  const articlePacked = pack(article);
+  return {
+    equipmentIds: equipmentPacked ? null : (equipment ?? null),
+    articleIds: articlePacked ? null : (article ?? null),
+    equipmentPacked,
+    articlePacked,
+  };
+}
+
 /** Capture the event cursor before reading a page, including jobs outside the board's dates. */
 export function PlantJobs() {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -143,6 +169,7 @@ export function PlantJobs() {
     [search, equipment, article],
   );
   const { page = 1, after, before } = view;
+  const selections = useMemo(() => selectionVariables(view), [view]);
   const show = useCallback(
     (changes: Record<string, unknown>, replace = true) =>
       void navigate({
@@ -195,8 +222,7 @@ export function PlantJobs() {
       search: view.q ?? null,
       late: view.late ? true : null,
       statuses: view.status ?? null,
-      equipmentIds: view.equipment ?? null,
-      articleIds: view.article ?? null,
+      ...selections,
       after: after ?? null,
       before: before ?? null,
       article,
