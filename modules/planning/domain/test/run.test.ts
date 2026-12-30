@@ -124,7 +124,7 @@ describe('combineIntoRun (ADR 0083, plan 18 Runs)', () => {
     expect(release?.atMs).toBe(ms(gt10.release_1005_20.instant));
   });
 
-  it('counts working lead on each split job’s machine when the run saves no retool there', () => {
+  function splitPlan(): PlanContext {
     const second = orderOf('1005');
     const [first, next] = second.jobOrders;
     if (!first || !next) throw new Error('Missing 1005 jobs');
@@ -136,7 +136,7 @@ describe('combineIntoRun (ADR 0083, plan 18 Runs)', () => {
       ),
       jobOrders: [first, ...['A', 'B'].map((equipment) => ({ ...half, id: equipment, equipment }))],
     };
-    const plan: PlanContext = {
+    return {
       ...context,
       orders: [orderOf('1001'), split],
       settings: { ...context.settings, leadTimeBasis: 'working' },
@@ -146,6 +146,10 @@ describe('combineIntoRun (ADR 0083, plan 18 Runs)', () => {
         B: [{ fromMs: wedUtc(15), toMs: wedUtc(23) }],
       },
     };
+  }
+
+  it('GT10 (#92) counts working lead on each split job’s machine when the run saves no retool there', () => {
+    const plan = splitPlan();
     const result = combineIntoRun(plan.orders, plan);
     const later = result.orders[1];
     if (!later) throw new Error('Missing second order');
@@ -161,6 +165,24 @@ describe('combineIntoRun (ADR 0083, plan 18 Runs)', () => {
         expect.objectContaining({ kind: 'release', holds: true, atMs: start }),
       );
     }
+  });
+
+  it('GT10 (#92) reports each split job once when its working lead exceeds the horizon', () => {
+    const plan = splitPlan();
+    // The cascade from 1005.10 stops at A. B also has only half an hour for an hour of lead.
+    const result = combineIntoRun(plan.orders, {
+      ...plan,
+      availability: {
+        ...plan.availability,
+        A: [{ fromMs: wedUtc(13), toMs: wedUtc(13, 30) }],
+        B: [{ fromMs: wedUtc(15), toMs: wedUtc(15, 30) }],
+      },
+    });
+    expect(result.stops).toEqual([
+      { row: '1005.20', jobOrderId: 'A', reason: 'horizon' },
+      { row: '1005.20', jobOrderId: 'B', reason: 'horizon' },
+    ]);
+    expect(result.orders[1]?.jobOrders.slice(1)).toEqual(plan.orders[1]?.jobOrders.slice(1));
   });
 
   it('GT10 keeps the rows of 1001 where they are', () => {

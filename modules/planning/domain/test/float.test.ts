@@ -42,7 +42,7 @@ function expectedFloat(displayNumber: string) {
 }
 
 describe('floatOf (plan 18, Float and the critical chain)', () => {
-  it('shares send-ahead work across jobs on one machine and recalculates for a new plan', () => {
+  it('GT4 shares send-ahead work across jobs on one machine and recalculates for a new plan', () => {
     const order = orderOf('1004');
     const [first, next] = order.jobOrders;
     if (!first || !next) throw new Error('Missing 1004 jobs');
