@@ -19,6 +19,12 @@ afterEach(cleanup);
 const permission = 'core.settings:manage';
 const path = '/plant-a/settings/general';
 
+async function expectConfirmation(message: string) {
+  const visible = await screen.findByText(message, { selector: 'form p' });
+  expect(await screen.findByText(message, { selector: '#announcer-polite' })).toBeDefined();
+  expect(visible.closest('[role="status"], [aria-live]')).toBeNull();
+}
+
 describe('#89 General company settings', () => {
   it('locks editing and Cancel until a pending save returns, keeping the draft if access was revoked', async () => {
     const user = userEvent.setup();
@@ -145,7 +151,7 @@ describe('#89 General company settings', () => {
     await user.type(screen.getByLabelText('Language tag'), 'FR-ca');
     await user.type(screen.getByLabelText('Reason'), 'New labels');
     await user.click(save);
-    expect(await screen.findByText('Data language saved.')).toBeDefined();
+    expect(await screen.findByText('Data language saved.', { selector: 'form p' })).toBeDefined();
     expect(
       seen.filter((r) => r.operationName === 'CoreSaveDataLanguage').at(-1)?.variables,
     ).toEqual({ input: { companyId, dataLanguage: 'fr-CA', version: 1, reason: 'New labels' } });
@@ -180,12 +186,12 @@ describe('#89 General company settings', () => {
     ).toBeDefined();
     await user.type(reason, 'Labels');
     await user.click(save);
-    expect(await screen.findByText('Data language saved.')).toBeDefined();
+    await expectConfirmation('Data language saved.');
     await user.selectOptions(language, '');
     expect(screen.getByDisplayValue('Not set')).toBe(language);
     await user.type(reason, 'Mixed');
     await user.click(save);
-    expect(await screen.findByText('Data language cleared.')).toBeDefined();
+    await expectConfirmation('Data language cleared.');
     expect((language as HTMLSelectElement).value).toBe('');
     expect(screen.queryByText('Changes not saved')).toBeNull();
     expect(seen.filter((r) => r.operationName === 'CoreSaveDataLanguage')).toMatchObject([

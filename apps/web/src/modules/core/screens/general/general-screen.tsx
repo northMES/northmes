@@ -13,6 +13,7 @@ import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldErrorsOf, hasErrorCode, isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { dataLanguages } from '../../../../ui/lib/languages.ts';
 import {
@@ -108,7 +109,10 @@ function LanguageForm({
       if (!data) return;
       const saved = data.coreSaveDataLanguage;
       reset(saved);
-      setMessage(saved.dataLanguage === null ? 'Data language cleared.' : 'Data language saved.');
+      const confirmation =
+        saved.dataLanguage === null ? 'Data language cleared.' : 'Data language saved.';
+      setMessage(confirmation);
+      announce(confirmation);
     } catch (error) {
       if (hasErrorCode(error, 'core.version_conflict')) {
         setConflict(true);
@@ -179,7 +183,7 @@ function LanguageForm({
             {...fieldProps(form, 'reason')}
           />
         </FormSection>
-        <p role="status">{!isDirty && message}</p>
+        <p>{!isDirty && message}</p>
         <FormActions
           saveLabel="Save company"
           saving={isSubmitting}
