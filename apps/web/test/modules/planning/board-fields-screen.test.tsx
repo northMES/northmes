@@ -212,16 +212,19 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
       input: { version: 3, changes: '{"boardHoverFields":null}' },
     });
   });
-  it('E08-S02 adds a CustomData key before the first matching order arrives', async () => {
+  it('E08-S02 adds a 128-character CustomData key before the first matching order arrives', async () => {
     renderBoardFields();
     const block = await findList('Block fields');
     await userEvent.click(within(block).getByRole('radio', { name: 'Set for Plant A' }));
     await userEvent.click(within(block).getByRole('button', { name: 'Add block field' }));
     const picker = within(await screen.findByRole('dialog'));
-    await userEvent.type(picker.getByRole('searchbox'), 'LOT_CODE');
-    await userEvent.click(await picker.findByRole('checkbox', { name: /LOT_CODE/ }));
+    const key = 'LOT_CODE'.padEnd(128, 'X');
+    const user = userEvent.setup();
+    await user.click(picker.getByRole('searchbox'));
+    await user.paste(key);
+    await user.click(await picker.findByRole('checkbox', { name: /LOT_CODE/ }));
     await userEvent.click(picker.getByRole('button', { name: 'Add 1 field' }));
-    expect(fieldNames(block)).toEqual(['Article', 'Quantity', 'End', 'LOT_CODE']);
+    expect(fieldNames(block)).toEqual(['Article', 'Quantity', 'End', key]);
   });
   it('E08-S02 keeps plant edits and the reason on a refused save and sends only the changed list', async () => {
     const { fetch, seen } = fakeApi({

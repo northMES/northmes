@@ -100,7 +100,7 @@ export function BoardFieldsPicker({
             {room !== undefined && ` The list takes ${room} more.`}
           </DialogDescription>
         </DialogHeader>
-        <SearchField label="Search fields" value={query} onSearch={setQuery} />
+        <SearchField label="Search fields" value={query} onSearch={setQuery} maxLength={128} />
         <div className="grid min-h-0 content-start gap-4 overflow-y-auto pe-1">
           {groups.map((group) => {
             const shown = group.options.filter(matches);
@@ -141,7 +141,9 @@ export function BoardFieldsPicker({
                       />
                       <span className="grid leading-[1.125rem]">
                         <span
-                          className={cn(option.source === 'erp' && 'font-mono text-[0.8125rem]')}
+                          className={cn(
+                            option.source === 'erp' && 'wrap-anywhere font-mono text-[0.8125rem]',
+                          )}
                         >
                           {option.label}
                         </span>
