@@ -119,6 +119,7 @@ describe('Tools', () => {
     ]);
     await screen.findByText(/a change to a company tool needs the permission at the company/);
     expect(field('Name').readOnly).toBe(true);
+    expect(field('Code').readOnly).toBe(true);
     expect(screen.queryByRole('button', { name: 'Save tool' })).toBeNull();
   });
 
@@ -144,9 +145,9 @@ describe('Tools', () => {
       {
         request: {
           query: CoreUpdateTool,
-          variables: { input: { ...input, name: 'Small mould B', expectedVersion: 2 } },
+          variables: { input: { ...input, code: 'DIE', name: 'Small mould B', expectedVersion: 2 } },
         },
-        result: { data: { coreUpdateTool: { ...newer, name: 'Small mould B', version: 3 } } },
+        result: { data: { coreUpdateTool: { ...newer, code:'DIE', name: 'Small mould B', version: 3 } } },
       },
     ]);
     await user.type(await screen.findByRole('textbox', { name: 'Name' }), ' A');
@@ -156,8 +157,10 @@ describe('Tools', () => {
     await user.click(reload);
     await waitFor(() => expect(field('Name').value).toBe('Small mould'));
     await user.type(field('Name'), ' B');
+    await user.clear(field('Code'));
+    await user.type(field('Code'), 'DIE');
     await user.click(screen.getByRole('button', { name: 'Save tool' }));
-    await screen.findByRole('heading', { level: 1, name: 'Tool MACH' });
+    await screen.findByRole('heading', { level: 1, name: 'Tool DIE' });
     expect(screen.getByText('Small mould B', { selector: 'dd' })).toBeTruthy();
   });
 
