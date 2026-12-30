@@ -12,7 +12,17 @@ test.use({ plugins: [], actionTimeout: 10000 });
 async function save(page: Page) {
   await expect(page.locator('main').getByText('Saving draft…', { exact: true })).toBeHidden();
   await page.getByRole('button', { name: 'My draft, 1 change' }).press('Enter');
-  await page.getByRole('button', { name: 'Save changes' }).click();
+  const submit = page.getByRole('button', { name: 'Save changes' });
+  await expect(submit).toBeEnabled();
+  for (
+    let step = 0;
+    step < 15 && !(await submit.evaluate((button) => button === document.activeElement));
+    step++
+  ) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(submit).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByText(/Saved times for revision/)).toBeVisible();
 }
@@ -191,7 +201,7 @@ test('#91 keyboard Move skips the mill, cancels and then saves the new machine a
   await expect(moved).toBeFocused();
   await expect(moved).toHaveAttribute('data-states', /draft/);
   await checkA11y('Keyboard move on the plant board');
-  await page.getByRole('button', { name: 'My draft, 1 change' }).click();
+  await page.getByRole('button', { name: 'My draft, 1 change' }).press('Enter');
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled();
   await page.reload();
   await expect(moved).toHaveAttribute('data-states', /draft/);
