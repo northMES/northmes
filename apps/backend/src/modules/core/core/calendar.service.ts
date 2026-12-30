@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { CalendarShift } from '@northmes/core-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { sql, type Transaction } from 'kysely';
+import { z } from 'zod';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { forbidden, requestScope } from './access/request-scope.ts';
 import { deviationLimit, deviationsAt, machineDeviations } from './calendar-deviations.ts';
@@ -189,14 +190,33 @@ export async function calendarForPlanning<DB>(
 export class CalendarService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
 
-  deviations() {
+  deviations(first?: number | null) {
     const { plantId } = requestScope('core.calendar:read');
     if (!plantId) throw forbidden('Choose a plant to read deviations.');
+    const size = z
+      .number()
+      .int()
+      .min(1)
+      .max(deviationLimit)
+      .safeParse(first ?? deviationLimit);
+    if (!size.success) throw new BadRequestException('Invalid deviation count.');
     return this.db.transaction(async (tx) => {
       const rows = await deviationsAt(tx, plantId)
+        // A hidden machine link must not make a full page look like the end of the list.
+        .where(({ eb, or, exists, selectFrom }) =>
+          or([
+            eb('d.applies_to_all', '=', true),
+            exists(
+              selectFrom('core.calendar_deviation_equipment as link')
+                .select('link.id')
+                .whereRef('link.scope_id', '=', 'd.scope_id')
+                .whereRef('link.deviation_id', '=', 'd.id'),
+            ),
+          ]),
+        )
         .orderBy('d.starts_local')
         .orderBy('d.id')
-        .limit(deviationLimit)
+        .limit(size.data)
         .execute();
       return rows.filter((row) => row.all || row.equipmentIds.length > 0);
     });

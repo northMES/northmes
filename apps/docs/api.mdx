@@ -248,6 +248,8 @@ If `errorCode` is `core.calendar_confirmation_required`, confirm the non-Monday 
 
 With `core.calendar:read`, query `coreCalendarDeviations { id kind startsLocal endsLocal reason equipmentIds }` at the selected plant. The list holds up to 500 deviations, ordered by local start and then id.
 
+Use `coreCalendarDeviations(first: 25)` to read a shorter list. `first` accepts 1 through 500. If the result fills the requested size, read the complete list without `first` before calculating availability.
+
 After calendar setup, `core.calendar:manage` lets you add and remove deviations. For example, to close the plant for Easter Sunday:
 
 ```graphql

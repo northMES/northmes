@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Query, Resolver } from '@nestjs/graphql';
+import { Args, Int, Query, Resolver } from '@nestjs/graphql';
 import { CalendarService } from '../../../core/calendar.service.ts';
 import { Calendar } from '../types/calendar.type.ts';
 import { CalendarDeviation } from '../types/calendar-deviation.type.ts';
@@ -14,8 +14,15 @@ export class CalendarQueryResolver {
     description:
       'Up to 500 deviations of the current plant in local start order. Needs core.calendar:read.',
   })
-  coreCalendarDeviations() {
-    return this.calendars.deviations();
+  coreCalendarDeviations(
+    @Args('first', {
+      type: () => Int,
+      nullable: true,
+      description: 'Read the first 1 to 500 deviations.',
+    })
+    first?: number | null,
+  ) {
+    return this.calendars.deviations(first);
   }
 
   @Query(() => [Calendar], {

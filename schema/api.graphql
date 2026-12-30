@@ -3123,7 +3123,10 @@ type Query {
   """
   Up to 500 deviations of the current plant in local start order. Needs core.calendar:read.
   """
-  coreCalendarDeviations: [CalendarDeviation!]!
+  coreCalendarDeviations(
+    """Read the first 1 to 500 deviations."""
+    first: Int
+  ): [CalendarDeviation!]!
 
   """
   Calendars of the current plant, default first, then by name. Needs core.calendar:read.
