@@ -78,7 +78,7 @@ describe('E07-S09 board changes', () => {
     });
     expect(page).toMatchObject({ data: { planningBoardChanges: { changedJobOrderIds: null } } });
     const after = page.data?.planningBoardChanges.cursor;
-    expect(after).not.toBe('start');
+    if (!after || after === 'start') throw new Error('Missing company tool cursor');
     expect(
       await writer.send(create, {
         input: { id: randomUUID(), code: 'B', name: 'Die', scope: 'plant' },
@@ -103,6 +103,11 @@ describe('E07-S09 board changes', () => {
     await query(db.appUrl, 'select * from core.publish_events(500)');
     expect(await second.send(changes, { after })).toMatchObject({
       data: { planningBoardChanges: { changedJobOrderIds: null } },
+    });
+    // A client that lost tool access can resume at the company cursor. Neither
+    // the plant create nor the later company archive may advance its position.
+    expect(await limited.send(changes, { after })).toMatchObject({
+      data: { planningBoardChanges: { cursor: after, changedJobOrderIds: [] } },
     });
   });
 
