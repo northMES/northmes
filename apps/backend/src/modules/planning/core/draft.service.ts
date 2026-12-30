@@ -53,6 +53,7 @@ export async function readDraft(tx: DraftTx, { plantId, owner }: DraftScope) {
     l.draft_id is not null and l.draft_id<>d.id and l.expires_at>statement_timestamp() as "heldByOther",
     case when j.id is null or j.status='cancelled' then 'ROW_GONE'
          when j.status<>'planned' then 'STARTED'
+         when op.is_locked then 'STALE'
          when coalesce(j.planning_version,j.version)>c.base_version or j.version<c.base_version then 'STALE'
          when l.draft_id is distinct from d.id or l.expires_at<=statement_timestamp() then 'LOCK_LOST'
          else 'OK' end as status
@@ -78,18 +79,22 @@ export async function readDraft(tx: DraftTx, { plantId, owner }: DraftScope) {
   };
 }
 
-export async function lockDraft(tx: DraftTx, scope: DraftScope, version: number) {
+export async function lockPlan(tx: DraftTx, plantId: string) {
   await tx
     .insertInto('planning.plant_plan_state')
-    .values({ scope_id: scope.plantId })
+    .values({ scope_id: plantId })
     .onConflict((c) => c.column('scope_id').doNothing())
     .execute();
   await tx
     .selectFrom('planning.plant_plan_state')
     .select('revision')
-    .where('scope_id', '=', scope.plantId)
+    .where('scope_id', '=', plantId)
     .forUpdate()
     .executeTakeFirstOrThrow();
+}
+
+export async function lockDraft(tx: DraftTx, scope: DraftScope, version: number) {
+  await lockPlan(tx, scope.plantId);
   const current = await readDraft(tx, scope);
   if (version !== current.version) throw conflict('draft_stale');
   return current;

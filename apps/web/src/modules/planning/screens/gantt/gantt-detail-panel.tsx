@@ -6,7 +6,9 @@ import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
 import { ChevronRight, CircleCheck, Ellipsis, Layers } from 'lucide-react';
-import { type ReactNode, useContext, useId } from 'react';
+import { type ReactNode, useContext, useId, useState } from 'react';
+import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import {
@@ -44,6 +46,7 @@ import { useGanttView } from './gantt-context.ts';
 import {
   brokenFirst,
   type DetailsException,
+  draftBlocksLockChange,
   exceptionOf,
   linkedJobOrdersOf,
   openSectionsOf,
@@ -497,8 +500,16 @@ function JobOrderDetails({
   readonly onToggleChain: () => void;
   readonly onMoveApplied: (jobOrderId: string) => void;
 }) {
-  const { snapshot, timeZone, machineName, boardFields, materialShortages, inventory, move } =
-    useGanttView();
+  const {
+    snapshot,
+    timeZone,
+    machineName,
+    boardFields,
+    materialShortages,
+    inventory,
+    move,
+    draftRowIds,
+  } = useGanttView();
   const { jobOrder, operation, order, analysis } = row;
   const shortages =
     inventory === undefined ? [] : (materialShortages?.get(operation.displayNumber) ?? []);
@@ -535,6 +546,27 @@ function JobOrderDetails({
     order.operations.find((each) => each.displayNumber === analysis?.release?.fromRow)
       ?.sendAheadQuantity ?? 0;
   const holding = analysis?.constraints.filter((line) => line.holds).length ?? 0;
+  const live = useContext(PlantDraftContext);
+  const [pending, setPending] = useState<{
+    operationId: string;
+    expectedVersion: number;
+    locked: boolean;
+    number: string;
+  }>();
+  const lockLabel = operation.isLocked ? 'Unlock' : 'Lock';
+  const lockReason = !live
+    ? phase1Reason
+    : !live.connected
+      ? 'Wait for live updates to resume.'
+      : !live.setOperationLocked
+        ? 'You need permission to lock operations.'
+        : jobOrder.held
+          ? 'Another planner holds this order.'
+          : moving || draftBlocksLockChange(row, draftRowIds)
+            ? 'Finish or discard your move before changing the lock.'
+            : operation.version === undefined
+              ? 'Reload the operation to change its lock.'
+              : undefined;
   const actions: DetailsAction[] = [
     ...(move === undefined
       ? []
@@ -551,7 +583,19 @@ function JobOrderDetails({
         chain !== undefined && chain.order.id === order.id ? 'Hide chain' : 'Show critical chain',
       onSelect: onToggleChain,
     },
-    { label: 'Lock', reason: phase1Reason },
+    {
+      label: live ? lockLabel : 'Lock',
+      ...(lockReason && { reason: lockReason }),
+      onSelect: () => {
+        if (operation.version !== undefined)
+          setPending({
+            operationId: operation.id,
+            expectedVersion: operation.version,
+            locked: !operation.isLocked,
+            number: operation.displayNumber,
+          });
+      },
+    },
     { label: 'Split', reason: phase1Reason },
   ];
   return (
@@ -566,6 +610,35 @@ function JobOrderDetails({
         menu={<ActionsMenu name={`Actions for ${jobOrder.displayNumber}`} actions={actions} />}
       />
       <MoveControls row={row} onApplied={onMoveApplied} />
+      {pending && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPending(undefined);
+          }}
+          title={`${pending.locked ? 'Lock' : 'Unlock'} operation ${pending.number}?`}
+          description={
+            pending.locked
+              ? 'All jobs on this operation will stay in place until someone unlocks it. This takes effect immediately.'
+              : 'Planners can move the jobs on this operation again. This takes effect immediately.'
+          }
+          confirmLabel={pending.locked ? 'Lock operation' : 'Unlock operation'}
+          onConfirm={async () => {
+            if (
+              !live?.setOperationLocked ||
+              lockReason ||
+              pending.operationId !== operation.id ||
+              pending.expectedVersion !== operation.version
+            )
+              throw new Error(
+                'The operation or its availability changed. Close this dialog and review the current plan.',
+              );
+            const { number, ...input } = pending;
+            await live.setOperationLocked(input);
+            announce(`Operation ${number} ${input.locked ? 'locked' : 'unlocked'}.`);
+          }}
+        />
+      )}
       <section aria-label="At a glance">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
           {jobOrder.takenAt && (

@@ -27,6 +27,8 @@ function savedJob() {
     cycleTimeEntry: { value: 60, unit: 'SECOND' },
     operation: {
       id: 'op',
+      isLocked: false,
+      version: 7,
       retoolTimeS: 60,
       fixedTimeS: 0,
       leadTimeS: 120,
@@ -658,6 +660,13 @@ it('retains the exact reservation seen on the timeline for transfer', async () =
     takenAt: '2029-12-31T23:45:00Z',
     reservationId: 'reservation',
   });
+});
+
+it('#1158 keeps the hard lock and operation version separate from the job version', async () => {
+  const { timeline, job } = savedTimeline();
+  job.operation.isLocked = true;
+  const page = await timeline.loadRows({}, { first: 2 });
+  expect(page.orders[1]?.operations[0]).toMatchObject({ id: 'op', isLocked: true, version: 7 });
 });
 
 it('keeps the saved machine duration and rates after a plant factor change', () => {

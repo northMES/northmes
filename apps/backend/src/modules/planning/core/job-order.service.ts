@@ -85,6 +85,20 @@ function jobsAt(tx: Transaction<PlanningDatabase>, plantId: string) {
     ]);
 }
 
+export const operationColumns = [
+  'id',
+  'version',
+  'is_locked as isLocked',
+  'quantity',
+  'pieces_per_cycle as piecesPerCycle',
+  'cycles_per_piece as cyclesPerPiece',
+  'send_ahead_quantity as sendAheadQuantity',
+  'retool_time_s as retoolTimeS',
+  'fixed_time_s as fixedTimeS',
+  'lead_time_s as leadTimeS',
+  'oee_target_ratio as oeeTargetRatio',
+] as const;
+
 @Injectable()
 export class JobOrderService {
   constructor(@Inject(DATABASE) private readonly db: SnapshotDatabase<PlanningDatabase>) {}
@@ -137,17 +151,7 @@ export class JobOrderService {
       this.db.transaction((tx) =>
         tx
           .selectFrom('planning.production_order_operation')
-          .select([
-            'id',
-            'quantity',
-            'pieces_per_cycle as piecesPerCycle',
-            'cycles_per_piece as cyclesPerPiece',
-            'send_ahead_quantity as sendAheadQuantity',
-            'retool_time_s as retoolTimeS',
-            'fixed_time_s as fixedTimeS',
-            'lead_time_s as leadTimeS',
-            'oee_target_ratio as oeeTargetRatio',
-          ])
+          .select(operationColumns)
           .where('scope_id', '=', plant)
           .where('id', 'in', ids)
           .execute(),
