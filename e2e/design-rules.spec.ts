@@ -135,6 +135,32 @@ function setTheme(locator: Locator, theme: 'light' | 'dark') {
 }
 
 test.describe('the design rules from computed style', () => {
+  test('D2 PL5 sidebar labels render at full contrast before the first toggle', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    // Record fades from the first paint, even if they finish before axe reads the page.
+    await page.addInitScript(() => {
+      document.addEventListener('transitionrun', (event) => {
+        const target = event.target;
+        if (
+          event.propertyName === 'opacity' &&
+          target instanceof HTMLElement &&
+          target.closest('nav[aria-label="Main"]')
+        ) {
+          target.dataset.faded = 'true';
+        }
+      });
+    });
+    await signIn(allPagesHref(plant));
+    const nav = page.getByRole('navigation', { name: 'Main', exact: true });
+    await expect(nav.getByRole('button', { name: /, switch plant$/ })).toBeVisible();
+    await expect(nav.getByRole('button', { name: /, account$/ })).toBeVisible();
+    await checkA11y('All pages before the first sidebar toggle');
+    expect(await nav.locator('[data-faded]').allTextContents()).toEqual([]);
+  });
+
   test('D2 PL6 the rail keeps the sidebar icons in place and the links keyboard accessible', async ({
     page,
     signIn,
