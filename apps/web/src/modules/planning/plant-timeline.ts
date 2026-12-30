@@ -553,6 +553,7 @@ export function plantTimeline(
           span: { fromMs: Date.parse(span.setupStartAt), toMs: Date.parse(span.endAt) },
         }),
         number: order.number,
+        ...(order.parentOrder && { parentOrder: order.parentOrder }),
         article: order.article?.code ?? 'Article unavailable',
         quantity: Number(order.quantity),
         status: order.status,

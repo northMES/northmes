@@ -432,6 +432,10 @@ Each plant has `production_day_start`, a `core.plant` column next to the zone. `
 | CAL10 non-Monday prompt | TC13 | as TC13 |
 | CAL11 cost | seeded pilot-scale fixture (40 machines, 3 calendars, 20 weeks) | at most about 3 400 `resolveWallClock` calls |
 
+For several machines, call `expandCalendar` once per snapshot and instant range. Pass the same versions array for machines on the same calendar. The reader expands that pattern and plant deviations once, then applies each machine's own deviations. Its date cache belongs to one plant zone. On dates with a missing midnight or an offset change within the next 24 hours it uses the clamp resolver. `availabilityOf` remains the single-machine entry point.
+
+An eight-week expansion on local Node 26.11.0 took 1.8 ms median, down from 155.7 ms at `9e990620` (15 runs after one warm-up). The sample assigned 40 machines round-robin to three Stockholm calendars from 2027-03-01 00:00 UTC. Weekday shifts started at 06:00, 07:00 or 08:00 and ended at 16:00, with breaks at 09:00 to 09:15 and 11:00 to 11:30. On March 29 the plant closed and ten machines had overtime from 10:00 to 12:00. Both runs produced 4,690 windows. The 300 ms pilot budget applies to the CI runner.
+
 ## Time and DST rules
 
 [ADR 0024](../adr/0024-time-utc-instants-plant-wall-clock-temporal-and-the-clamp-resolver.md). Proposed.

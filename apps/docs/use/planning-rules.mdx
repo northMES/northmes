@@ -11,6 +11,16 @@ Open **Settings** at the plant and choose **Planning rules**. You need `planning
 
 If another administrator saved first, the form keeps your entries. Copy any edits you want to keep before choosing **Reload planning rule set**. Reload replaces the form with the saved rules. Review them and make your change again.
 
+## Link a child order
+
+Open **Release orders** and choose the number of the order that supplies another order. Under **Order links**, select the **Parent order** and choose **Link parent**. You need permission to read and update production orders at the plant.
+
+An order can have one parent and several children. Follow an order number to move up or down the chain. You can choose **Change parent** or **Unlink parent** on the child. Its own children stay linked to it. You cannot choose an order at another plant, the child itself or one of its descendants.
+
+Use **Search parent orders** to narrow the choices by order number. If two orders share a number, compare the order IDs in parentheses. The page shows up to 20 choices and 20 children at a time. Use **Next parents** or **Next children** to see more.
+
+The plant Gantt marks the child with its parent's number. When both orders are visible, the child appears below the parent. At the child's usual sort position, choose **Go to order** or focus the reference row and press **Enter** to jump to the child. If a filter hides the parent, the child stays in its own position. Changing a link leaves deadlines and scheduled jobs in place.
+
 ## Choose board fields
 
 Open **Settings** at the plant and choose **Board fields**. You need `planning.settings:manage`. The plant board and order Gantt share these lists. Saving a list changes what planners see, without moving any jobs.

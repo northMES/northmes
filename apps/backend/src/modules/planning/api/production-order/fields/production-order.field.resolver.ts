@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Context, Parent, ResolveField, Resolver } from '@nestjs/graphql';
+import { Context, ID, Info, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
-import { Article, type ArticleRecord, ArticleService } from '../../../../core/public-api.ts';
+import type { GraphQLResolveInfo } from 'graphql';
+import {
+  Article,
+  type ArticleRecord,
+  ArticleService,
+  requestScope,
+} from '../../../../core/public-api.ts';
 import {
   type ProductionOrderRecord,
   ProductionOrderService,
@@ -18,6 +24,37 @@ export class ProductionOrderFieldResolver {
     @Inject(ArticleService) private readonly articles: ArticleService,
     @Inject(ProductionOrderService) private readonly orders: ProductionOrderService,
   ) {}
+
+  @ResolveField(() => ID, {
+    nullable: true,
+    description: 'Linked parent ID at this plant, if any. Needs planning.productionOrder:read.',
+  })
+  parentOrderId(@Parent() order: ProductionOrderRecord) {
+    requestScope('planning.productionOrder:read');
+    return order.parentOrderId;
+  }
+
+  @ResolveField(() => ProductionOrder, {
+    nullable: true,
+    description:
+      'The manually linked parent, even outside this page. Needs planning.productionOrder:read.',
+  })
+  parentOrder(
+    @Parent() order: ProductionOrderRecord,
+    @Context() context: RequestContext,
+    @Info() info: GraphQLResolveInfo,
+  ) {
+    const id = this.parentOrderId(order);
+    if (!id) return null;
+    // Each top-level mutation can change a parent read by a previous mutation.
+    let name = 'planning.parentOrder';
+    if (info.operation.operation === 'mutation') {
+      let root = info.path;
+      while (root.prev) root = root.prev;
+      name += `:${root.key}`;
+    }
+    return loaderFor(context, name, (ids: readonly string[]) => this.orders.byIds(ids)).load(id);
+  }
 
   @ResolveField(() => OrderLateFacts, {
     nullable: true,
