@@ -191,7 +191,7 @@ function LanguageForm({
           onCancel={() => reset(baseline)}
         />
       </fieldset>
-      <UnsavedChangesGuard when={isDirty && !isSubmitting} />
+      <UnsavedChangesGuard when={isDirty} />
     </form>
   );
 }

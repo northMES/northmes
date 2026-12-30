@@ -26,7 +26,7 @@ async function expectConfirmation(message: string) {
 }
 
 describe('#89 General company settings', () => {
-  it('locks editing and Cancel until a pending save returns, keeping the draft if access was revoked', async () => {
+  it('guards navigation and locks editing during a save, keeping the draft if access was revoked', async () => {
     const user = userEvent.setup();
     const pending = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
@@ -45,7 +45,7 @@ describe('#89 General company settings', () => {
       }
       return api.fetch(url, init);
     };
-    renderShellAt(path, shellModules, { fetch });
+    const router = renderShellAt(path, shellModules, { fetch });
     const language = await screen.findByRole('combobox', { name: 'Data language' });
     await user.selectOptions(language, 'other');
     const tag = screen.getByLabelText('Language tag');
@@ -59,6 +59,9 @@ describe('#89 General company settings', () => {
     await user.type(tag, '-x-late');
     await user.selectOptions(language, 'de');
     await user.click(cancel);
+    router.history.push('/plant-a/all-pages');
+    await user.click(await screen.findByRole('button', { name: 'Stay on page' }));
+    expect(router.state.location.pathname).toBe(path);
     expect(screen.getByDisplayValue('fr-CA')).toBe(tag);
     expect(screen.getByDisplayValue('Printed labels')).toBe(reason);
     pending.resolve();
@@ -169,7 +172,7 @@ describe('#89 General company settings', () => {
         return { coreSaveDataLanguage: { dataLanguage, version: version + 1 } };
       },
     });
-    renderShellAt('/plant-a/settings', shellModules, { fetch });
+    const router = renderShellAt('/plant-a/settings', shellModules, { fetch });
     expect(await screen.findByDisplayValue('zh-Hant-TW')).toBeDefined();
     expect(screen.getByRole('link', { name: 'General' }).getAttribute('href')).toBe(path);
     expect(seen.find((r) => r.operationName === 'CoreDataLanguageSettings')).toMatchObject({
@@ -204,6 +207,8 @@ describe('#89 General company settings', () => {
         variables: { input: { companyId, dataLanguage: null, reason: 'Mixed', version: 4 } },
       },
     ]);
+    router.history.push('/plant-a/all-pages');
+    expect(await screen.findByRole('heading', { name: 'All pages', level: 1 })).toBeDefined();
   });
   it('hides General and refuses a direct visit for a plant manager', async () => {
     const { fetch, seen } = fakeApi({
