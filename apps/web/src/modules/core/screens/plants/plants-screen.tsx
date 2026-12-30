@@ -10,6 +10,7 @@ import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { fieldErrorsOf, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
+import { landingPath } from '../../../../ui/lib/landing-link.ts';
 import {
   fieldProps,
   setServerErrors,
@@ -50,7 +51,7 @@ function CompanyPlants({ companyId, standalone }: { companyId: string; standalon
     <PageFrame title={title} {...(standalone && company && { titleSection: company.name })}>
       <div className="grid max-w-xl gap-5">
         {standalone && (
-          <Link to="/" className="text-link underline">
+          <Link to={landingPath} className="text-link underline">
             Your plants
           </Link>
         )}

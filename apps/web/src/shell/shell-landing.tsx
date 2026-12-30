@@ -7,6 +7,7 @@ import { Factory } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
 import type { ShellModule } from '../modules.ts';
 import { isForbidden } from '../ui/lib/graphql-errors.ts';
+import { landingPath } from '../ui/lib/landing-link.ts';
 import { applyStoredTheme } from '../ui/lib/theme.ts';
 import { Card } from '../ui/primitives/card.tsx';
 import { CoreCompanies, type ShellCompany } from './companies.graphql.ts';
@@ -120,7 +121,7 @@ export function createLandingRoute(
 ) {
   const route = createRoute({
     getParentRoute: () => rootRoute,
-    path: '/',
+    path: landingPath,
     beforeLoad,
     loader: async () => {
       const landing = await landingOf(modules, client);

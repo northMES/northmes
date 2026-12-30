@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
 import { coreLinks } from '@northmes/core-contracts';
+import { landingPath } from '../apps/web/src/ui/lib/landing-link.ts';
 import { expect, test } from './fixtures.ts';
 
 // Both passwords are single-run values. Keep them out of browser traces.
@@ -14,7 +15,7 @@ test('E05-S15 Company admin creates the first plant and returns through Settings
 }) => {
   const admin = stack.firstAdmin;
   if (!admin) throw new Error('Expected the new company admin');
-  await page.goto('/');
+  await page.goto(landingPath);
   await expect(page.getByLabel('Email')).toBeVisible();
   await checkA11y('First admin sign in');
   await page.getByLabel('Email').fill(admin.email);
