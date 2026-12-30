@@ -135,6 +135,58 @@ function setTheme(locator: Locator, theme: 'light' | 'dark') {
 }
 
 test.describe('the design rules from computed style', () => {
+  test('D2 PL6 the rail keeps the sidebar icons in place and the links keyboard accessible', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn(allPagesHref(plant));
+    const nav = page.getByRole('navigation', { name: 'Main', exact: true });
+    const switcher = nav.getByRole('button', { name: /, switch plant$/ });
+    const dashboard = nav.getByRole('link', { name: 'Dashboard' });
+    const group = nav.getByRole('button', { name: 'Master data' });
+    const board = nav.getByRole('link', { name: 'Planning board' });
+    const account = nav.getByRole('button', { name: /, account$/ });
+    const rows = [switcher, dashboard, group, board, account];
+    const positions = () =>
+      Promise.all(
+        rows.map((row) =>
+          row.evaluate((element) => {
+            const icon = element.firstElementChild?.getBoundingClientRect();
+            if (!icon) throw new Error('Missing sidebar icon');
+            return [icon.x + icon.width / 2, icon.y + icon.height / 2];
+          }),
+        ),
+      );
+    await expect(board).toBeVisible();
+    const expanded = await positions();
+    for (const row of rows) {
+      const label = row.locator(':scope > span:last-of-type');
+      expect((await label.boundingBox())?.x).toBe(56);
+    }
+    for (const row of [switcher, group, account]) {
+      const chevron = row.locator('svg:last-child');
+      expect(
+        await chevron.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return box.x + box.width / 2;
+        }),
+      ).toBe(223);
+    }
+    await page.getByRole('button', { name: 'Collapse sidebar' }).press('Enter');
+    await expect(nav).toHaveCSS('width', '63px'); // 64 px including the outer border.
+    expect(await positions()).toEqual(expanded);
+    await expect(dashboard.getByText('Dashboard')).toHaveCSS('opacity', '0');
+    for (const [x] of expanded) expect(x).toBe(32);
+    await switcher.focus();
+    await page.keyboard.press('Tab');
+    await expectTwoToneRing(dashboard);
+    await checkA11y('All pages with keyboard focus on the rail');
+    await page.getByRole('button', { name: 'Expand sidebar' }).press('Enter');
+    await expect(dashboard.getByText('Dashboard')).toHaveCSS('opacity', '1');
+    expect(await positions()).toEqual(expanded);
+  });
+
   test('WCAG 2.5.8 every link of the plant list and of All pages is a target at least 24 px wide and high', async ({
     page,
     signIn,
