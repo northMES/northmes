@@ -113,7 +113,7 @@ function StockOrderForm({
   }
   return (
     <form
-      className="grid gap-4"
+      className="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         void submit(new FormData(event.currentTarget));
@@ -187,7 +187,7 @@ function StockOrderForm({
           label="Priority"
           inputMode="numeric"
           optional
-          hint="For equal deadlines, lower numbers come first. Blank comes last."
+          hint="Same deadline: lower numbers first, blanks last."
           disabled={saving}
           onChange={() => {
             if (failure === priorityError) setFailure('');
@@ -297,7 +297,7 @@ export function StockOrderDialog({
         <DialogTrigger render={<Button ref={trigger} />}>
           {pending && !id ? 'Retry stock order' : 'New stock order'}
         </DialogTrigger>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>New stock order</DialogTitle>
             <DialogDescription>
