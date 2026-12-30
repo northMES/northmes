@@ -71,6 +71,27 @@ it('MW1 rejects reversed and zero quantities for each movement kind', () => {
   }
 });
 
+it('MW1 keeps identically numbered operations on different orders separate across repeated lines', () => {
+  const other = { ...parent, id: 'other', jobOrders: [job('q', '20', 10, 20)] };
+  const movements = [
+    { ...consumption, id: 'B', productionOrderId: 'other', quantity: '-4' },
+    { ...consumption, id: 'A', productionOrderId: 'other', quantity: '-1' },
+    consumption,
+  ];
+  for (const orders of [
+    [parent, other],
+    [other, parent],
+  ]) {
+    const result = projectMaterial(orders, { ...stock, movements }, 0);
+    expect(result.steps.map((step) => [step.atMs, step.movementId, step.balance])).toEqual([
+      [10, 'A', '4.000000'],
+      [10, 'B', '0.000000'],
+      [30, 'T', '-8.000000'],
+    ]);
+    expect(result.warnings.map((w) => w.jobOrderId)).toEqual(['p']);
+  }
+});
+
 it('MW1 moving setup ahead of child output warns the parent without changing the saved plan', () => {
   const draft = { ...parent, jobOrders: [job('p', '20', 24, 34)] };
   expect(projectMaterial([draft, child], stock, 0).warnings).toEqual([

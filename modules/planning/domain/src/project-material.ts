@@ -75,21 +75,46 @@ export function materialTiming<Row extends MaterialOrder['jobOrders'][number]>(
   return first?.placement && { first, setupStartMs: first.placement.setupStartMs, endMs };
 }
 
-function dateMovement(movement: MaterialMovement, order: MaterialOrder | undefined) {
-  if (!order || !('productionOrderId' in movement)) return { dueMs: movement.erpMs, rows: [] };
+interface IndexedOperation {
+  readonly rank: number;
+  readonly rows: MaterialOrder['jobOrders'];
+  readonly timing: ReturnType<typeof materialTiming>;
+}
+
+function indexOrder(order: MaterialOrder) {
+  const jobs = new Map<string, MaterialOrder['jobOrders'][number][]>();
+  for (const row of order.jobOrders) {
+    const group = jobs.get(row.operationId);
+    if (group) group.push(row);
+    else jobs.set(row.operationId, [row]);
+  }
   const operations = [...order.operations].sort(
     (a, b) => a.sequence - b.sequence || compareCodeUnits(a.id, b.id),
   );
-  const operation =
-    movement.kind === 'output'
-      ? operations.at(-1)
-      : operations.find((op) => movement.operationIds.includes(op.id));
-  const rows = order.jobOrders
-    .filter((row) => row.operationId === operation?.id)
-    .sort((a, b) => compareCodeUnits(a.id, b.id));
-  const timing = materialTiming(rows);
-  const dueMs = movement.kind === 'consumption' ? timing?.setupStartMs : timing?.endMs;
-  return { dueMs: dueMs ?? movement.erpMs, rows };
+  const byId = new Map<string, IndexedOperation>();
+  for (const [rank, { id }] of operations.entries()) {
+    const rows = jobs.get(id) ?? [];
+    rows.sort((a, b) => compareCodeUnits(a.id, b.id));
+    byId.set(id, { rank, rows, timing: materialTiming(rows) });
+  }
+  const last = operations.at(-1);
+  return { byId, endMs: last && byId.get(last.id)?.timing?.endMs };
+}
+
+function dateMovement(
+  movement: MaterialMovement,
+  orders: ReadonlyMap<string, ReturnType<typeof indexOrder>>,
+) {
+  const order =
+    'productionOrderId' in movement ? orders.get(movement.productionOrderId) : undefined;
+  if (movement.kind === 'output') return { dueMs: order?.endMs ?? movement.erpMs, rows: [] };
+  if (!order || movement.kind !== 'consumption') return { dueMs: movement.erpMs, rows: [] };
+  let first: IndexedOperation | undefined;
+  for (const id of movement.operationIds) {
+    const candidate = order.byId.get(id);
+    if (candidate && (!first || candidate.rank < first.rank)) first = candidate;
+  }
+  return { dueMs: first?.timing?.setupStartMs ?? movement.erpMs, rows: first?.rows ?? [] };
 }
 
 /** Re-date confirmed movements against the supplied plan, including any draft placements. */
@@ -98,7 +123,7 @@ export function projectMaterial(
   stock: MaterialStock,
   nowMs: number,
 ) {
-  const orders = new Map(placements.map((order) => [order.id, order]));
+  const orders = new Map(placements.map((order) => [order.id, indexOrder(order)]));
   const mapped = new Set(stock.warehouseIds);
   const balances = new Map<string, bigint>();
   for (const row of stock.balances) {
@@ -115,9 +140,7 @@ export function projectMaterial(
       movement.kind === 'purchase' || movement.kind === 'output' || movement.kind === 'transferIn';
     if (incoming ? quantity <= 0n : quantity >= 0n) throw new RangeError('Invalid movement sign');
     if (!mapped.has(movement.warehouseId)) continue;
-    const order =
-      'productionOrderId' in movement ? orders.get(movement.productionOrderId) : undefined;
-    const { dueMs, rows } = dateMovement(movement, order);
+    const { dueMs, rows } = dateMovement(movement, orders);
     dated.push({ movement, rows, atMs: Math.max(nowMs, dueMs), quantity, incoming });
   }
   dated.sort(
