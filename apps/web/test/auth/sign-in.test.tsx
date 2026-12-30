@@ -150,21 +150,36 @@ describe('sign-in', () => {
     expect(session.forget).not.toHaveBeenCalled();
   });
 
+  it('keeps the session on a plant refusal and handles a coded password refusal on retry', async () => {
+    const session = fakeSession();
+    let errorCode = 'core.plant_forbidden';
+    renderAt('/plant-a/quality', session, undefined, () => Response.json({errorCode}, {status:403}));
+    await screen.findByRole('button', { name: 'Retry plant formats' });
+    expect(session.signOut).not.toHaveBeenCalled();
+    errorCode = 'core.password_change_required';
+    window.dispatchEvent(new Event('online'));
+    await screen.findByRole('heading', { name: 'Sign in to NorthMES' });
+    expect(session.signOut).toHaveBeenCalledOnce();
+  });
+
   it.each(['boot', 'reconnect'])(
     'handles a required password change on modules %s',
     async (when) => {
       const session = fakeSession();
-      let errorCode = when === 'boot' ? 'core.password_change_required' : 'core.plant_forbidden';
+      let required = when === 'boot';
       renderAt(
         '/plant-a/quality',
         session,
         undefined,
-        () => new Response(JSON.stringify({ errorCode }), { status: 403 }),
+        () => required ? Response.json({
+          statusCode: 403,
+          message: 'You signed in with a temporary password. Choose a new password to continue.',
+        }, {status:403}) : plantModules(),
       );
       if (when === 'reconnect') {
-        await screen.findByRole('button', { name: 'Retry plant formats' });
+        await screen.findByRole('heading', { name: 'The API answered pong' });
         expect(session.signOut).not.toHaveBeenCalled();
-        errorCode = 'core.password_change_required';
+        required = true;
         window.dispatchEvent(new Event('online'));
       }
       await screen.findByRole('heading', { name: 'Sign in to NorthMES' });

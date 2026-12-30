@@ -203,9 +203,9 @@ describe("the company's settings pages under a plant", () => {
       await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
       if (state === 'failed') await screen.findByRole('button', { name: 'Try again' });
       else
-        expect(
-          document.getElementById('settings-content')?.querySelector('[aria-busy="true"]'),
-        ).not.toBeNull();
+        await waitFor(() =>
+          expect(document.querySelector('#settings-content [aria-busy="true"]')).toBeTruthy(),
+        );
     },
   );
 
