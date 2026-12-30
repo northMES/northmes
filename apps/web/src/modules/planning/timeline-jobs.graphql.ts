@@ -19,7 +19,7 @@ if (false) {
         softLock { mine holderId reservationId expiresAt }
         frozenRates { cycleTimeEntry { value unit } cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }
         sourceOperationId
-        cycleTimeEntry { value unit }
+        cycleTimeEntryValue cycleTimeEntryUnit
         operation { id version isLocked quantity piecesPerCycle cyclesPerPiece oeeTargetRatio sendAheadQuantity retoolTimeS fixedTimeS leadTimeS }
       }
     }

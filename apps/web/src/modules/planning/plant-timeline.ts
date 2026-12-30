@@ -165,7 +165,7 @@ export function releasedJob(
   if (!factor) throw new Error('Missing planning factor.');
   const rates = {
     cycleSeconds: job.cycleTime,
-    cycleTimeEntry: job.cycleTimeEntry,
+    cycleTimeEntry: { value: job.cycleTimeEntryValue, unit: job.cycleTimeEntryUnit },
     piecesPerCycle: Number(operation.piecesPerCycle),
     cyclesPerPiece: Number(operation.cyclesPerPiece),
     planningFactor: factor,

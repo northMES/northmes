@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Context, ID, Parent, ResolveField, Resolver } from '@nestjs/graphql';
-import type { RequestContext } from '@northmes/sdk/graphql';
+import { Context, Float, ID, Parent, ResolveField, Resolver } from '@nestjs/graphql';
+import { CycleTimeUnit, type RequestContext } from '@northmes/sdk/graphql';
 import { GanttJob } from '../types/gantt-job.type.ts';
 import { OrderReservation } from '../types/order-reservation.type.ts';
 import { ProductionOrderOperation } from '../types/production-order-operation.type.ts';
@@ -11,6 +11,16 @@ import { JobOrderQueryResolver } from './job-order.query.resolver.ts';
 @Resolver(() => GanttJob)
 export class GanttJobQueryResolver {
   constructor(@Inject(JobOrderQueryResolver) private readonly jobs: JobOrderQueryResolver) {}
+
+  @ResolveField(() => Float, { description: 'Cycle value as entered at release.' })
+  cycleTimeEntryValue(@Parent() job: GanttJob) {
+    return job.cycleTimeEntry.value;
+  }
+
+  @ResolveField(() => CycleTimeUnit, { description: 'Cycle unit as entered at release.' })
+  cycleTimeEntryUnit(@Parent() job: GanttJob) {
+    return job.cycleTimeEntry.unit;
+  }
 
   @ResolveField(() => OrderReservation, {
     nullable: true,

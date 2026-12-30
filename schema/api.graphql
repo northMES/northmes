@@ -1705,6 +1705,12 @@ type GanttJob {
   """Cycle rate as entered at release."""
   cycleTimeEntry: CycleTimeEntry!
 
+  """Cycle unit as entered at release."""
+  cycleTimeEntryUnit: CycleTimeUnit!
+
+  """Cycle value as entered at release."""
+  cycleTimeEntryValue: Float!
+
   """Order and operation number."""
   displayNumber: String!
 

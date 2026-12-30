@@ -22,7 +22,8 @@ function savedJob() {
     equipmentId: 'm',
     quantity: '10',
     cycleTime: 60,
-    cycleTimeEntry: { value: 60, unit: 'SECOND' },
+    cycleTimeEntryValue: 60,
+    cycleTimeEntryUnit: 'SECOND',
     operation: {
       id: 'op',
       isLocked: false,
