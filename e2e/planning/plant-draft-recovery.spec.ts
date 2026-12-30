@@ -10,9 +10,10 @@ import { addPressOperation, assignPress, createPressOrder } from './plant-order.
 // Keep this calendar separate from the specs that expect an unconfigured plant.
 test.use({ plugins: [], actionTimeout: 10000 });
 
-async function prepareBoard(page: Page, code: string, orders: string[]) {
+async function prepareBoard(page: Page, code: string, orders: string[], secondMachine = false) {
   await addPressOperation(page);
   await assignPress(page, code);
+  if (secondMachine) await assignPress(page, code);
   for (const number of orders) {
     const { row } = await createPressOrder(page, code, number);
     await row.getByRole('button', { name: `Release order ${number}` }).press('Enter');
@@ -184,6 +185,57 @@ test('Move keeps focus and ignores Enter while the board refreshes', async ({
   await page.keyboard.press('Enter');
   await expect(block(page, order)).toBeFocused();
   await checkA11y('Move after refresh');
+  await openDraft(page);
+  await save(page);
+});
+
+test('Move asks for another machine when the selected machine is no longer allowed', async ({
+  page,
+  newArticle,
+  checkA11y,
+}) => {
+  const order = uniqueCode('MACHINE');
+  const { from } = await prepareBoard(page, (await newArticle()).code, [order], true);
+  const start = `${from} 10:00`;
+  const dialog = await openMove(page, order, start);
+  const machines = dialog.getByRole('radiogroup', { name: 'Machine' });
+  const choices = machines.getByRole('radio');
+  await expect(choices).toHaveCount(2);
+  await expect(choices.first()).toBeChecked();
+  await page.route('**/graphql', async (route) => {
+    if (route.request().postDataJSON().operationName !== 'TimelineJobs') return route.fallback();
+    const response = await route.fetch();
+    const json = await response.json();
+    const job = json.data.planningGanttJobs.find(
+      (row: { displayNumber: string }) => row.displayNumber === `${order}.10`,
+    );
+    if (job) {
+      const assignments = json.data.planningGanttAssignments;
+      const index = assignments.findIndex(
+        (row: { routingOperationId: string }) => row.routingOperationId === job.sourceOperationId,
+      );
+      if (index >= 0) assignments.splice(index, 1);
+    }
+    return route.fulfill({ json });
+  });
+  await refreshBoard(page, () => checkA11y('Refreshing machine choices', { busy: true }));
+  await expect(choices).toHaveCount(1);
+  const submit = dialog.getByRole('button', { name: 'Move', exact: true });
+  await expect(submit).toBeEnabled();
+  await expect(choices).toBeFocused();
+  await submit.press('Enter');
+  await expect(machines).toHaveAccessibleDescription(/no longer allowed/i);
+  await expect(choices).toBeFocused();
+  await expect(choices).not.toBeChecked();
+  await expect(dialog.getByLabel(/^Start, plant time/)).toHaveValue(start);
+  await expect(dialog.getByLabel(/^Start, plant time/)).not.toHaveAttribute('aria-invalid', 'true');
+  await checkA11y('Choose a replacement machine');
+  await page.keyboard.press('Space');
+  await expect(choices).toBeChecked();
+  await expect(machines).not.toHaveAccessibleDescription(/no longer allowed/i);
+  await submit.press('Enter');
+  await expect(block(page, order)).toBeFocused();
+  await checkA11y('Move to the replacement machine');
   await openDraft(page);
   await save(page);
 });
