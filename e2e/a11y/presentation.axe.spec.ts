@@ -24,7 +24,27 @@ test('E06-S13 a plant inherits the company date, overrides it and clears the ove
   await save.click();
   await expect(page.getByRole('group', { name: 'Formats not saved' })).toBeFocused();
   await checkA11y('Company formats missing reason');
-  await setDate('dmyDot', 'Company date saved');
+  const pending = Promise.withResolvers<void>();
+  const cancel = page.getByRole('button', { name: 'Cancel' });
+  await page.route('**/graphql', async (route) => {
+    if (route.request().postDataJSON().operationName === 'CoreSavePresentationSettings') {
+      await pending.promise;
+    }
+    return route.continue();
+  });
+  await page.getByRole('textbox', { name: 'Reason' }).fill('Match work instructions');
+  await expect(cancel).toBeEnabled();
+  await save.click();
+  try {
+    await expect(save).toHaveAttribute('aria-busy', 'true');
+    await expect(cancel).toBeDisabled();
+    await checkA11y('Company formats saving', { busy: true });
+  } finally {
+    pending.resolve();
+  }
+  await expect(page.getByText('Formats saved.', { exact: true })).toBeVisible();
+  await expect(cancel).toBeEnabled();
+  await checkA11y('Company date saved');
   await page.getByRole('link', { name: 'Plant formats', exact: true }).click();
   await expect(dates).toHaveAccessibleDescription(/Source: company/);
   await expect(dates.locator('option:checked')).toHaveAccessibleName(
