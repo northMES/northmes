@@ -181,7 +181,7 @@ Each item waits for its trigger. Where no trigger is named, the item waits for a
 | graphology for graph algorithms in planning ([07](07-production-planning.md#graph-algorithms-with-graphology-later)) | Non-linear or branching routings, multi-level BOM explosion, in-memory where-used analysis or a critical-path view | none yet |
 | React Flow (`@xyflow/react`) for node-and-edge screens ([06](06-web-and-ux.md#node-and-edge-screens-with-react-flow-later)) | A designed node-and-edge screen, such as a branching routing editor or a genealogy graph | none yet |
 | Shared core import service | A second connector | [0031](../adr/0031-erp-integration-connector-modules-field-ownership-and-pending-changes.md) |
-| Long-term support line | After 1.0, one minor per year gets 12 months of fixes | [0038](../adr/0038-versions-and-releases-lockstep-0-x-release-please-api-reports.md) |
+| Long-term support line | One minor per year gets 12 months of fixes after 1.0, pending M-112 on wider coverage | [0038](../adr/0038-versions-and-releases-lockstep-0-x-release-please-api-reports.md#cadence-and-support), [0098](../adr/0098-backport-fixes-to-supported-release-lines.md) |
 
 ### 0.x follow-ups during the pilot
 
