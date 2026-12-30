@@ -98,6 +98,7 @@ test('#72 keep machine overtime separate from a plant holiday after reload', asy
     await extra.getByRole('button', { name: /Remove/ }).click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toContainText('Extra turning shift');
+    await expect(dialog).toContainText(`${machine}, Lathe`);
     await expect(dialog).toHaveCSS('opacity', '1');
     await checkA11y('Confirm removal of machine overtime');
     await dialog.getByRole('button', { name: 'Remove exception' }).click();

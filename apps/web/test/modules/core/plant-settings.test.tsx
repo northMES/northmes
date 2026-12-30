@@ -9,7 +9,9 @@ import type {
   PlantSettingsSource,
 } from '../../../src/modules/core/plant-settings-data.ts';
 import { g1PlantSettingsSnapshot } from '../../../src/modules/core/plant-settings-data-g1.ts';
+import { CoreCalendarDeviations } from '../../../src/modules/core/screens/calendars/calendar-deviations.graphql.ts';
 import { plant, renderCoreAt } from './core-app.tsx';
+import { machinesQuery } from './equipment-fixtures.ts';
 
 afterEach(cleanup);
 
@@ -54,6 +56,37 @@ function heightsOf(labels: readonly HTMLElement[]): number[] {
 }
 
 describe('the calendar pages in plant settings (ADR 0025; design #688, CA1 and CA2)', () => {
+  it('#72 identifies missing machines in the exception row and removal dialog', async () => {
+    const equipmentIds = [crypto.randomUUID(), crypto.randomUUID()];
+    renderCoreAt(coreLinks.settings.calendars({ plant }, { source: 'plant' }).href, [
+      machinesQuery([]),
+      {
+        request: { query: CoreCalendarDeviations },
+        result: {
+          data: {
+            coreViewer: { plantPermissions: ['core.calendar:manage'] },
+            coreCalendars: [{ isDefault: true, timeZone: 'Europe/Stockholm' }],
+            coreCalendarDeviations: [
+              {
+                id: crypto.randomUUID(),
+                kind: 'nonWorking',
+                startsLocal: '2030-01-07T06:00',
+                endsLocal: '2030-01-07T08:00',
+                reason: 'Repair',
+                equipmentIds,
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    const row = await screen.findByRole('row', { name: /Repair/ });
+    for (const id of equipmentIds) expect(row.textContent).toContain(id);
+    await userEvent.setup().click(within(row).getByRole('button', { name: /Remove/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    for (const id of equipmentIds) expect(dialog.textContent).toContain(id);
+  });
+
   it("the calendars list's loading state draws the table's columns while the snapshot loads", async () => {
     renderCoreAt(
       withSearch(coreLinks.settings.calendars({ plant }).href, { preview: 'loading' }),
