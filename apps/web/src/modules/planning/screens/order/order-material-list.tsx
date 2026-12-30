@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -66,6 +67,11 @@ function useChoiceSearch() {
   };
 }
 
+function MaterialStatus({ children, className }: { children: string; className?: string }) {
+  useEffect(() => announce(children), [children]);
+  return <p className={className}>{children}</p>;
+}
+
 function ChoicePages({
   noun,
   choices,
@@ -77,6 +83,12 @@ function ChoicePages({
   nextCursor: string | null | undefined;
   disabled: boolean;
 }) {
+  const previous = useRef(choices.page);
+  useEffect(() => {
+    if (previous.current === choices.page) return;
+    previous.current = choices.page;
+    announce(`${noun === 'articles' ? 'Articles' : 'Warehouses'}, page ${choices.page}`);
+  }, [choices.page, noun]);
   if (!nextCursor && choices.page === 1) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
@@ -88,7 +100,7 @@ function ChoicePages({
       >
         Previous {noun}
       </Button>
-      <span aria-live="polite">Page {choices.page}</span>
+      <span>Page {choices.page}</span>
       <Button
         type="button"
         variant="outline"
@@ -249,9 +261,7 @@ function MaterialForm({
               disabled={busy || loading}
             />
             {data && !data.coreArticles.edges.length && (
-              <p className="sm:col-span-2" role="status">
-                No matching articles.
-              </p>
+              <MaterialStatus className="sm:col-span-2">No matching articles.</MaterialStatus>
             )}
             <TextField
               label="Find a warehouse"
@@ -284,16 +294,16 @@ function MaterialForm({
               disabled={busy || loading}
             />
           </div>
-          {loading && <p role="status">Loading articles and warehouses…</p>}
+          {loading && <MaterialStatus>Loading articles and warehouses…</MaterialStatus>}
           {error && (
             <p role="alert">Could not load articles and warehouses. Reopen this form to retry.</p>
           )}
           {data && !data.coreWarehouses.edges.length && (
-            <p role="status">
+            <MaterialStatus>
               {warehouse.search || warehouse.after
                 ? 'No matching warehouses.'
                 : 'Ask an administrator to map a warehouse to this plant.'}
-            </p>
+            </MaterialStatus>
           )}
           <TextField
             label="Total quantity"
@@ -389,7 +399,7 @@ function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean })
           </Button>
         </p>
       ) : loading || !lines ? (
-        <p role="status">Loading materials for {label}…</p>
+        <MaterialStatus>{`Loading materials for ${label}…`}</MaterialStatus>
       ) : !lines.length ? (
         <p>No materials on this page.</p>
       ) : (
@@ -503,6 +513,7 @@ export function OrderMaterialList({ orderId, writable }: { orderId: string; writ
   useEffect(() => {
     if (previousPage.current !== page) {
       previousPage.current = page;
+      announce(`Material operations, page ${page}`);
       setSaved(false);
       focus.current = 'first';
     }
@@ -565,7 +576,7 @@ export function OrderMaterialList({ orderId, writable }: { orderId: string; writ
               ? 'First material operations'
               : 'Previous material operations'}
           </Button>
-          <span aria-live="polite">Material operations, page {page}</span>
+          <span>Material operations, page {page}</span>
           <Button
             variant="outline"
             disabled={loading || saved || !!error || !info?.hasNextPage || !info.endCursor}
@@ -588,9 +599,9 @@ export function OrderMaterialList({ orderId, writable }: { orderId: string; writ
           </Button>
         </p>
       ) : saved ? (
-        <p role="status">Material saved. Refreshing the list…</p>
+        <MaterialStatus>Material saved. Refreshing the list…</MaterialStatus>
       ) : !operations || loading ? (
-        <p role="status">Loading materials…</p>
+        <MaterialStatus>Loading materials…</MaterialStatus>
       ) : (
         operations.edges.map(({ node: operation }) => {
           const edit = writable && operation.editable;

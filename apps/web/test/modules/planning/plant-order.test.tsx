@@ -5,6 +5,7 @@ import { cleanup, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
+import { resetAnnouncements } from '../../../src/ui/lib/announce.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
@@ -363,14 +364,27 @@ it.each([
   ['CONFLICT', 'core.version_conflict', /operation changed.*Reload the order/],
   ['FORBIDDEN', 'core.forbidden', /permission to change materials/],
   ['INTERNAL_SERVER_ERROR', 'core.internal', /Could not confirm the change/],
-] as const)('#1196 gives safe material save advice for %s (%s)', async (code, errorCode, advice) => {
-  const { user, save } = await editMaterial(async () =>
-    Response.json({ errors: [{ message: 'Private detail', extensions: { code, errorCode } }] }),
-  );
-  await user.click(save);
-  const alert = await screen.findByRole('alert');
-  expect(alert.textContent).toMatch(advice);
-  expect(document.body.textContent).not.toContain('Private detail');
+] as const)(
+  '#1196 gives safe material save advice for %s (%s)',
+  async (code, errorCode, advice) => {
+    const { user, save } = await editMaterial(async () =>
+      Response.json({ errors: [{ message: 'Private detail', extensions: { code, errorCode } }] }),
+    );
+    await user.click(save);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(advice);
+    expect(document.body.textContent).not.toContain('Private detail');
+  },
+);
+
+it('#1196 announces each material picker page through the shared queue', async () => {
+  const { user } = await editMaterial();
+  resetAnnouncements();
+  await user.click(screen.getByRole('button', { name: 'Next articles' }));
+  await screen.findByText('Articles, page 2', { selector: '#announcer-polite' });
+  await user.click(screen.getByRole('button', { name: 'Next warehouses' }));
+  await screen.findByText('Warehouses, page 2', { selector: '#announcer-polite' });
+  expect(screen.getByRole('dialog').querySelector('[aria-live], [role="status"]')).toBeNull();
 });
 
 it('#1196 pages the lines of one operation without changing operations', async () => {
@@ -415,9 +429,11 @@ it('pages material operations independently and keeps the edited page and focus 
   );
   await user.click(await screen.findByRole('button', { name: 'Next children' }));
   await screen.findByRole('link', { name: 'NEXT (NEXT)' });
+  resetAnnouncements();
   await user.click(await screen.findByRole('button', { name: 'Next material operations' }));
   const heading = await screen.findByRole('heading', { name: 'Operation LIVE.1010' });
   expect(document.activeElement).toBe(heading);
+  await screen.findByText('Material operations, page 2', { selector: '#announcer-polite' });
   screen.getByText('LIVE.1');
   await user.click(screen.getByRole('button', { name: 'Next jobs' }));
   await screen.findByText('LIVE.26');
@@ -429,13 +445,13 @@ it('pages material operations independently and keeps the edited page and focus 
   await user.selectOptions(screen.getByLabelText('Source warehouse'), replacement);
   await user.type(screen.getByLabelText('Total quantity'), '5');
   await user.click(screen.getByRole('button', { name: 'Save material' }));
-  await screen.findByText('Material operations, page 2');
+  await screen.findByText('Material operations, page 2', { selector: 'span' });
   expect(writes).toMatchObject([{ id: 'later', expectedVersion: 4, quantity: '5' }]);
   expect(document.activeElement).toBe(
     await screen.findByRole('heading', { name: 'Operation LIVE.1010' }),
   );
   await user.click(screen.getByRole('button', { name: 'Previous material operations' }));
-  await screen.findByText('Material operations, page 1');
+  await screen.findByText('Material operations, page 1', { selector: 'span' });
   screen.getByText('LIVE.26');
   screen.getByRole('link', { name: 'NEXT (NEXT)' });
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operation LIVE.10' }));
@@ -462,7 +478,7 @@ it('#1196 pages material choices independently and keeps both selections when se
   await screen.findByRole('option', { name: 'STORES, Later' });
   await user.selectOptions(screen.getByLabelText('Material article'), paper);
   await user.type(screen.getByLabelText(/^Find an article/), 'x');
-  await screen.findByText('No matching articles.');
+  await screen.findByText('No matching articles.', { selector: 'p' });
   await user.selectOptions(screen.getByLabelText('Source warehouse'), stores);
   await user.click(screen.getByRole('button', { name: 'Previous warehouses' }));
   await screen.findByRole('option', { name: 'BOX, Box' });
@@ -496,11 +512,15 @@ it('keeps off-page references and multiline notes, and reports a saved edit when
   await user.selectOptions(article, replacement);
   await user.type(screen.getByLabelText(/^Find an article/), 'x');
   await user.type(screen.getByLabelText(/^Find a warehouse/), 'x');
-  await screen.findByText('No matching warehouses.');
+  await screen.findByText('No matching warehouses.', { selector: 'p' });
   expect(article.value).toBe(replacement);
   expect(warehouse.value).toBe(stores);
+  resetAnnouncements();
   await user.click(screen.getByRole('button', { name: 'Save material' }));
   await screen.findByText(/Material saved.*could not refresh/i);
+  await screen.findByText('Material saved. Refreshing the list…', {
+    selector: '#announcer-polite',
+  });
   await user.click(screen.getByRole('button', { name: 'Next jobs' }));
   await screen.findByText('LIVE.26');
   screen.getByText(/Material saved.*could not refresh/i);
