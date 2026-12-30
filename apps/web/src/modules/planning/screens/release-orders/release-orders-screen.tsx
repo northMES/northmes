@@ -7,16 +7,16 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { EyeOff } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
-import { StatusBadge, type StatusTone } from '../../../../ui/components/status-badge/index.ts';
+import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { Label } from '../../../../ui/primitives/label.tsx';
+import { OrderArticle } from '../../components/order-article/index.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
 import { OrderDeadline } from './order-deadline.tsx';
@@ -43,45 +43,15 @@ function TimelineLinks() {
   );
 }
 
-/**
- * The words and tone of each status the API returns: Planned as the job table of planning-221
- * draws it, and Released in the tone of a started order. A status without an entry shows as the
- * API sent it.
- */
-const statuses: Readonly<Record<string, { readonly label: string; readonly tone: StatusTone }>> = {
-  planned: { label: 'Planned', tone: 'info' },
-  released: { label: 'Released', tone: 'success' },
-};
-
 function OrderStatus({ status }: { readonly status: string }) {
-  const { label, tone } = statuses[status] ?? { label: status, tone: 'neutral' };
-  return <StatusBadge tone={tone}>{label}</StatusBadge>;
-}
-
-/**
- * The article's code and name on one line, as the production orders list of ui-222 LI35 draws
- * them, and LI35's cell state for an article the reader cannot see.
- */
-function OrderArticle({ article }: { readonly article: BoardOrder['article'] }) {
-  if (article === null) {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-        <EyeOff aria-hidden="true" className="size-4 shrink-0" />
-        <span className="italic">Article not available to you</span>
-      </span>
-    );
-  }
-  return (
-    <span>
-      <span className="font-mono text-muted-foreground">{article.code}</span> {article.name}
-    </span>
-  );
+  const label = status === 'planned' ? 'Planned' : status === 'released' ? 'Released' : status;
+  return <StatusBadge tone="neutral">{label}</StatusBadge>;
 }
 
 function OrderQuantity({ order }: { readonly order: BoardOrder }) {
   const presentation = usePresentation();
   return (
-    <span className="font-mono">
+    <span className="font-semibold tabular-nums">
       {order.stockUnit
         ? formatQuantity(order.quantity, order.stockUnit, presentation)
         : formatNumber(order.quantity, presentation)}
