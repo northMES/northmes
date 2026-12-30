@@ -20,6 +20,16 @@ describe('entryLines', () => {
 });
 
 describe('pathMatcher', () => {
+  it('ADR0086 treats line terminators as filename characters across folders', () => {
+    const folder = pathMatcher('/.github/', '.github/risk-paths');
+    const nested = pathMatcher('**/migrations/**', '.github/risk-paths');
+    for (const separator of ['\n', '\r', '\u2028', '\u2029']) {
+      expect(folder.test(`.github/a${separator}b.yml`)).toBe(true);
+      expect(nested.test(`a${separator}b/migrations/c${separator}d.ts`)).toBe(true);
+      expect(folder.test(`other${separator}.github/file`)).toBe(false);
+    }
+  });
+
   it('ADR0086 a leading slash anchors the pattern at the root and a folder covers everything below it', () => {
     const matcher = pathMatcher('/.github/', '.github/risk-paths');
     expect(matcher.test('.github/workflows/ci.yml')).toBe(true);

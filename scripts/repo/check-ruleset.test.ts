@@ -66,6 +66,15 @@ const mergeQueue = {
   },
 };
 
+const review = {
+  type: 'pull_request',
+  parameters: {
+    required_approving_review_count: 1,
+    require_code_owner_review: true,
+    dismiss_stale_reviews_on_push: true,
+  },
+};
+
 function ruleset(checks: Check[], queue: object | null = mergeQueue, strict = false) {
   return {
     id: 24515911,
@@ -74,6 +83,7 @@ function ruleset(checks: Check[], queue: object | null = mergeQueue, strict = fa
     conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
     rules: [
       { type: 'deletion' },
+      review,
       ...(queue === null ? [] : [queue]),
       {
         type: 'required_status_checks',
@@ -89,6 +99,22 @@ function ruleset(checks: Check[], queue: object | null = mergeQueue, strict = fa
 const matching: Check[] = requiredNames.map((context) => ({ context, integration_id: actions }));
 
 describe('check-ruleset', () => {
+  it('requires current code owner approval independently of the workflow jobs', () => {
+    const base = ruleset(matching);
+    const otherRules = base.rules.filter((rule) => rule.type !== 'pull_request');
+    for (const parameters of [
+      { ...review.parameters, required_approving_review_count: 0 },
+      { ...review.parameters, require_code_owner_review: false },
+      { ...review.parameters, dismiss_stale_reviews_on_push: false },
+      undefined,
+    ]) {
+      const rules = parameters ? [...otherRules, { ...review, parameters }] : otherRules;
+      expect(checkRuleset({ ...base, rules }, workflows)).toEqual([
+        expect.stringContaining('code owner'),
+      ]);
+    }
+  });
+
   it('a ruleset that requires every job of the workflows from its app passes', () => {
     expect(checkRuleset(ruleset(matching), workflows)).toEqual([]);
   });
@@ -254,7 +280,7 @@ describe('check-ruleset', () => {
   });
 
   it('a ruleset without a required_status_checks rule fails', () => {
-    const problems = checkRuleset({ ...ruleset(matching), rules: [mergeQueue] }, workflows);
+    const problems = checkRuleset({ ...ruleset(matching), rules: [mergeQueue, review] }, workflows);
 
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('required_status_checks');

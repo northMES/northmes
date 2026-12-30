@@ -20,13 +20,24 @@ describe('the code-reviewer agent Bash guard', () => {
     for (const command of [
       'git diff origin/main...HEAD',
       'git diff HEAD -- scripts/cla/check.mjs',
+      'git diff HEAD -- "docs/review notes.md"',
+      "git ls-files -- 'docs/*.md'",
+      'git show HEAD~1:docs/README.md',
+      'git diff HEAD^ HEAD',
       'git status --short',
       'git log --oneline -5',
       'git show HEAD:CLAUDE.md',
       'gh issue view 747 --repo northMES/northmes',
+      'gh pr view 748 --json title,body',
       'gh pr diff 748 --repo northMES/northmes',
     ]) {
       expect(reviewCommandAllowed(command), command).toEqual({ ok: true, reason: '' });
+    }
+  });
+
+  it('refuses unquoted shell expansions in read arguments', () => {
+    for (const path of ['*.md', 'doc?.md', '[ab].md', 'docs/{a,b}.md', '~/notes', '$HOME']) {
+      expect(reviewCommandAllowed(`git ls-files -- ${path}`).ok, path).toBe(false);
     }
   });
 
@@ -38,6 +49,10 @@ describe('the code-reviewer agent Bash guard', () => {
       'git -c core.pager=sh diff',
       'git diff --output=/tmp/x',
       'git diff --ext-diff',
+      'git diff "--output=review notes.patch"',
+      "git show '--ext-diff'",
+      'git diff --out"put"=notes.patch',
+      'git diff --out\\put=notes.patch',
       "sed -i '' s/a/b/ CLAUDE.md",
       'rm -rf node_modules',
       'git diff && rm CLAUDE.md',

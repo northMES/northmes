@@ -15,6 +15,7 @@ import {
   osiApproved,
   review,
   scanPackage,
+  summarize,
 } from './license-gate.mjs';
 
 // The fixture SBOMs have the shape that `pnpm sbom --sbom-format cyclonedx --split` writes, one
@@ -57,6 +58,19 @@ function components(findings: Finding[]): string[] {
 }
 
 describe('license gate', () => {
+  it('ADR0040 keeps a multiline finding in one Markdown cell and preserves inline spacing', () => {
+    const finding = {
+      package: 'sample',
+      component: 'example',
+      class: 'core',
+      license: 'unknown',
+      rule: 'license',
+      message: `first  part${' '.repeat(512)}\r\n\tsecond\rthird | last`,
+    };
+    const summary = summarize({ violations: [finding], notes: [], unused: [] }, []);
+    expect(summary).toContain('| first  part second third \\| last | sample |');
+  });
+
   it('ADR0040 a GPL-3.0 package fails naming the package', () => {
     const violations = evaluate(fixture('gpl.cdx.json'), policy()) as Finding[];
 

@@ -50,8 +50,8 @@ NorthMES runs its own Postgres in the `db` service by default. To use a Postgres
     for name in postgres_password db_owner_password db_app_password db_auth_password auth_secret; do
       openssl rand -hex 32 > "secrets/$name"
     done
-    sudo chown 1000:1000 secrets/*
     chmod 600 secrets/*
+    sudo chown 1000:1000 secrets/*
     mkdir backups
     ```
 

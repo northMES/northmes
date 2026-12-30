@@ -31,12 +31,13 @@ You need Docker Engine with Compose, and ports 80 and 443 free on the host.
 3. Create the secret files. With a Postgres server of your own, read [Use your own Postgres](#use-your-own-postgres) first. Each holds one random value, readable only by the user the NorthMES image runs as (uid 1000):
 
    ```sh
+   umask 077
    mkdir -p secrets
    for name in postgres_password db_owner_password db_app_password db_auth_password auth_secret; do
      openssl rand -hex 32 > "secrets/$name"
    done
-   sudo chown 1000:1000 secrets/*
    chmod 600 secrets/*
+   sudo chown 1000:1000 secrets/*
    mkdir backups
    ```
 
