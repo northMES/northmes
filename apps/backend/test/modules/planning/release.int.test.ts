@@ -594,13 +594,13 @@ describe('planningReleaseProductionOrder', () => {
     });
     const operationId = input.id;
     const summary = await client.send(
-      'query($orderId:ID!){planningOrderMaterials(orderId:$orderId){edges{node{id hasMaterials}}}}',
+      'query($orderId:ID!){planningOrderMaterials(orderId:$orderId){edges{node{id hasMaterials lines(first:25,preview:true){id}}}}}',
       { orderId },
     );
     expect(summary.data?.planningOrderMaterials).toMatchObject({
       edges: [
-        { node: { id: operationId, hasMaterials: true } },
-        { node: { id: second.id, hasMaterials: false } },
+        { node: { id: operationId, hasMaterials: true, lines: null } },
+        { node: { id: second.id, hasMaterials: false, lines: [] } },
       ],
     });
     const page = async (args: object) => {
