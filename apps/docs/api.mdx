@@ -457,6 +457,10 @@ The runner receives this ID in `call.correlationId`. The same ID appears in the 
 
 If you omit the callback or it returns `undefined`, the SDK generates a UUIDv7. In this case, if the runner returns a problem with its own ID, the SDK keeps that ID in both the problem and the header.
 
+### Request IDs in command events
+
+For a write through GraphQL over HTTP or the public REST API, keep the `x-northmes-correlation-id` response header. The command bus records that ID in `core.event.context` as `correlation_id` on each event it publishes. A retry gets a new request ID. If it returns an existing record without publishing an event, the original event keeps its original ID.
+
 ## Limits
 
 Every request must stay within these limits. Each refusal names the limit, so the client knows what to change.
