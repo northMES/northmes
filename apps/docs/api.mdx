@@ -183,7 +183,9 @@ Each call reads up to 100 published plan revisions and reservation changes. An e
 
 ## Planning rules
 
-`planningTimelineSettings` gives readers with `planning.productionOrder:read` the effective deadline, frozen window, lead time and duration rules at their plant. Reading the underlying company and plant overrides requires `planning.settings:manage`.
+`planningTimelineSettings` gives readers with `planning.productionOrder:read` the effective deadline, frozen window, lead time and duration rules at their plant. It returns `boardBlockFields` and `boardHoverFields` as ordered lists of field IDs. Reading the underlying company and plant overrides requires `planning.settings:manage`.
+
+For board fields, `planningSettings` and `planningSaveSettings` encode each list as JSON in `value` and `companyValue`. In the `changes` object use arrays, for example `{"boardBlockFields":["article","quantity","erp:DRAWING_REV"],"boardHoverFields":["machine","status","slot:connector.erpChange"]}`. IDs must be unique within each list. Blocks allow up to four IDs. Use `[]` for no optional fields and `null` to inherit that list again. Missing ERP and module values are skipped.
 
 Send the plant header even when editing company rules. `planningSettings` needs `planning.settings:manage` at the plant. Each rule has a `key`, an effective `value` as text, its `source` (`plant`, `company` or `default`) and the `companyValue` before plant overrides. Both value and source are null when no scope sets a rule without a default, such as `frozenHours`.
 
