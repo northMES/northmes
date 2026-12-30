@@ -7,6 +7,7 @@ The plan lives in `docs/plan/`, the architecture decisions in `docs/adr/` (index
 ## Working rules
 
 - Test-driven, one behaviour at a time: write its failing test, make it pass, then refactor.
+- For every bug or security fix, [assess backports under ADR 0038](docs/adr/0038-versions-and-releases-lockstep-0-x-release-please-api-reports.md#assess-backports). Record which supported release lines need the fix and why, even when none do. Keep undisclosed vulnerabilities in the private [security report](SECURITY.md#reporting-a-vulnerability).
 - Read `docs/agents/testing.md` when writing or reviewing tests. For a test audit, a failure check or a proposed removal, follow `.claude/skills/test-quality/SKILL.md`.
 - Each integration and end-to-end test run starts its own Postgres with `@testcontainers/postgresql`.
 - Each page state that the end-to-end specs reach, loading and empty states included, runs `checkA11y` from `e2e/fixtures.ts` in at least one spec, so a WCAG 2.2 AA violation fails it (ADR 0021). An axe exclusion needs a linked issue and an expiry date.
