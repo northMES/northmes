@@ -770,7 +770,7 @@ it.each([
       // 21 groups of three pages, including the final ten-order page.
       return [5, 3, 4][page % 3] ?? 4;
     }
-    const operationsAt = (id: string) => distinct ? jobsAt(id) : Math.min(count, jobsAt(id));
+    const operationsAt = (id: string) => (distinct ? jobsAt(id) : Math.min(count, jobsAt(id)));
     function toolsAt(start: number) {
       if (density === 'gantt' || uneven) return 5;
       if (density === 'bursts') {

@@ -500,7 +500,10 @@ export function plantTimeline(
       // Several jobs may share one source operation. Only full Gantt pages
       // should inherit a peak, and only for the list that actually grew.
       const fullGantt = gantt && orderIds.length === pageSize;
-      const baseline = orderIds.length * 4;
+      // One more operation costs less than retrying a whole page when a peak recurs
+      // after the recent pages have expired. Include its machines and tools too.
+      const spare = fullGantt ? 1 : 0;
+      const baseline = orderIds.length * 4 + spare;
       let initial = gantt ? baseline : Math.max(100, orderIds.length * jobsPerOrder);
       let recentJobs = 0;
       if (fullGantt) {
@@ -520,7 +523,7 @@ export function plantTimeline(
         const showAssignments = !split && allowed;
         const estimate =
           mode === 'estimate' && assignmentsPerOrder !== undefined
-            ? assignmentsPerOrder * ids.length
+            ? assignmentsPerOrder * ids.length + spare * 3
             : initial * 3;
         const assignmentLimit = showAssignments ? Math.min(initial * 3, estimate) : 1;
         const toolLimit = split ? maxTools : Math.min(maxTools, initial * toolBound);
