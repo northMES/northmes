@@ -374,7 +374,7 @@ it('ADR0091 drops a shared machine grouping and its cursor without machine acces
       },
     }),
   });
-  renderShellAt(
+  const router = renderShellAt(
     planningLinks.jobOrders(
       { plant: 'plant-a' },
       { source: 'plant', group: 'equipment', page: '2', after: 'abc' },
@@ -383,6 +383,7 @@ it('ADR0091 drops a shared machine grouping and its cursor without machine acces
     api,
   );
   await screen.findByText('My draft (STALE)');
+  await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
   expect(screen.queryByRole('button', { name: /^Group by/ })).toBeNull();
   expect(screen.queryByRole('button', { name: /^(Machine|Article)$/ })).toBeNull();
   expect(api.seen.find((r) => r.operationName === 'PlantJobPage')?.variables).toMatchObject({
