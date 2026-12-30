@@ -111,7 +111,7 @@ type PreparedSplit = Awaited<ReturnType<typeof prepareSplit>>;
 /** Stage both rows in the command transaction so precedence sees the unplaced sibling. */
 export async function persistSplit(tx: DraftTx, plant: string, s: PreparedSplit) {
   const changed = await sql`update planning.job_order set quantity=${s.remainingQuantity},
-      planned_run_s=${s.placement?.rates.plannedRunS ?? null},end_at=${s.placement?.endAt ?? null}
+      planned_run_s=${s.placement?.rates.plannedRunS ?? null},end_at=${s.placement?.endAt.toISOString() ?? null}
     where id=${s.jobOrderId} and scope_id=${plant} and version=${s.baseVersion} and status='planned'
       and exists(select 1 from planning.production_order_operation op
         where op.id=job_order.production_order_operation_id and op.scope_id=job_order.scope_id
