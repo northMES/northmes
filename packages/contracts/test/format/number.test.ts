@@ -37,6 +37,12 @@ it('E04-S07 rounds decimal strings without losing digits before rounding', () =>
   );
 });
 
+it('E04-S07 rejects decimal strings that would display as infinity', () => {
+  const overflow = '9'.repeat(310);
+  expect(() => formatNumber(overflow, DEFAULT_PRESENTATION)).toThrow(RangeError);
+  expect(() => formatNumber(`-${overflow}`, DEFAULT_PRESENTATION)).toThrow(RangeError);
+});
+
 it('E04-S07 uses catalog precision and names for measures', () => {
   const kg = unitOf('KILOGRAM');
   expect(formatMeasure(12.4999, kg, DEFAULT_PRESENTATION)).toBe('12,5 kg');
