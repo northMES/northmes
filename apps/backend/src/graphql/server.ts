@@ -5,6 +5,7 @@ import { inspect } from 'node:util';
 import { Logger } from '@nestjs/common';
 import { GraphQLError, type GraphQLSchema } from 'graphql';
 import { createYoga, maskError, type YogaLogger, type YogaServerInstance } from 'graphql-yoga';
+import { currentCorrelationId, endRequestCorrelation } from '../correlation.ts';
 import { type GraphqlLimits, graphqlLimits, limitPlugins, rateLimitPlugin } from './limits.ts';
 import { plantFreePlugin } from './plant-free.ts';
 import {
@@ -69,9 +70,14 @@ function logMasked(error: unknown, correlationId: string): void {
  */
 function maskWithCorrelationId(error: unknown, message: string): Error {
   const masked = maskError(error, message, false);
-  // A GraphQLError thrown as such, like the exception filter's, passes through unchanged.
-  if (masked === error || !(masked instanceof GraphQLError)) return masked;
-  const correlationId = randomUUID();
+  if (!(masked instanceof GraphQLError)) return masked;
+  const requestId = currentCorrelationId();
+  if (masked === error) {
+    // Keep the filter's error identity so Yoga does not log a domain refusal as a crash.
+    if (requestId && masked.extensions.errorCode) masked.extensions.correlationId = requestId;
+    return masked;
+  }
+  const correlationId = requestId ?? randomUUID();
   if (typeof error === 'object' && error !== null) correlationIds.set(error, correlationId);
   else logMasked(error, correlationId);
   return new GraphQLError(masked.message, {
@@ -128,6 +134,7 @@ export function createGraphqlServer(
       // After the principal, whose spending it counts.
       rateLimitPlugin(limits, now),
       plantFreePlugin,
+      { onSubscribe: endRequestCorrelation },
       runAsPrincipalPlugin,
     ],
     multipart: false,

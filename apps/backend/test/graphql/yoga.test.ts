@@ -5,6 +5,7 @@ import type { RequestContext } from '@northmes/sdk/graphql';
 import { given } from '@northmes/testing';
 import { GraphQLInt, GraphQLObjectType, GraphQLSchema, GraphQLString } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
+import { withCorrelationId } from '../../src/correlation.ts';
 import { createGraphqlServer, GRAPHQL_PATH } from '../../src/graphql/server.ts';
 import { currentPrincipal, PLANT_HEADER, type Principal } from '../../src/principal.ts';
 
@@ -200,9 +201,10 @@ describe('the GraphQL server', () => {
   it('E02-S03 an event of a subscription that fails reaches the client over SSE masked with a correlation id of its own, which the server log names, and without its text', async () => {
     const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
     try {
-      const response = await send('subscription { probeBrokenEvents }', { sse: true });
-
-      const text = await response.text();
+      const text = await withCorrelationId(given.plant(), async () => {
+        const response = await send('subscription { probeBrokenEvents }', { sse: true });
+        return response.text();
+      });
       const events = [...text.matchAll(/^event: next\ndata: (.*)$/gm)].map(
         ([, data]) => JSON.parse(data ?? '{}') as ErrorAnswer,
       );
