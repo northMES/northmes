@@ -53,6 +53,15 @@ describe('the web operations under the request limits (B4)', () => {
       machines { __typename equipmentId windows { __typename from to } }
     }`;
     expect(cost(`__typename ${board}`)).toBe(19_101);
+    expect(cost(`${field} { machines { windows { start:from end:to } } }`)).toBe(19_101);
+    for (const endpoint of ['from', '__typename']) {
+      expect(
+        cost(
+          `${field} { machines { windows { ...Keys } } }`,
+          `fragment Keys on AvailabilityWindow { ${'k'.repeat(64)}:${endpoint} }`,
+        ),
+      ).toBeGreaterThan(20_000);
+    }
     expect(cost(`${field} { machines { windows { from to copy:__typename } } }`)).toBe(20_601);
     expect(
       cost(
