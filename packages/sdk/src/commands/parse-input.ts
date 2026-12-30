@@ -43,8 +43,18 @@ export function parseCommandInput<Contract extends CommandContract>(
   contract: Contract,
   input: unknown,
 ): z.output<Contract['input']> {
-  const parsed = contract.input.safeParse(withoutNulls(contract, input));
-  if (parsed.success) return parsed.data as z.output<Contract['input']>;
+  const parsed = parseGraphQLInput(contract.name, contract.input, withoutNulls(contract, input));
+  return parsed as z.output<Contract['input']>;
+}
+
+/** Report contract violations on the GraphQL fields that failed validation. */
+export function parseGraphQLInput<Schema extends z.ZodType>(
+  name: string,
+  schema: Schema,
+  input: unknown,
+): z.output<Schema> {
+  const parsed = schema.safeParse(input);
+  if (parsed.success) return parsed.data;
   const { issues } = parsed.error;
   const problems = issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`);
   const fieldErrors: FieldError[] = issues.map(({ path, message, code }) => ({
@@ -52,7 +62,7 @@ export function parseCommandInput<Contract extends CommandContract>(
     message,
     code,
   }));
-  throw new GraphQLError(`Invalid input for ${contract.name}: ${problems.join('; ')}`, {
+  throw new GraphQLError(`Invalid input for ${name}: ${problems.join('; ')}`, {
     extensions: { code: 'BAD_USER_INPUT', fieldErrors },
   });
 }
