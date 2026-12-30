@@ -139,6 +139,14 @@ describe('toRestRoutes', () => {
     const second = await fetch(`${url}/api/v1/tools/gauges`, { headers });
     expect(second.headers.get('x-northmes-correlation-id')).toBe(id);
     expect(runner.calls[1]?.correlationId).toBe(id);
+    runner.answer = {
+      ok: false,
+      error: { status: 403, code: 'core.forbidden', message: 'Denied', correlationId: 'stale' },
+    };
+    id = '01900000-0000-7000-8000-000000000005';
+    const refused = await fetch(`${url}/api/v1/tools/gauges`, { headers });
+    expect(refused.headers.get('x-northmes-correlation-id')).toBe(id);
+    expect(await refused.json()).toMatchObject({ code: 'core.forbidden', correlationId: id });
   });
 
   it('ADR0073-W4 a list query is served at GET /api/v1/<module>/<path> and hands the runner its query parameters as input, typed by the contract', async () => {
