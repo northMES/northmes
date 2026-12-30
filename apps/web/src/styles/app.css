@@ -74,6 +74,14 @@
   }
 }
 
+/* The disclosure and flyout replace each other. Inherit the fade from the persistent
+   sidebar so newly mounted labels have full contrast on an expanded page. */
+@property --nm-sidebar-label-opacity {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
 @layer components {
   [data-sidebar="content"] {
     --sidebar-entry-height: max(calc(8 * var(--spacing)), var(--nm-target-min));
@@ -99,24 +107,17 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .sidebar-row > :not(:first-child) {
-      transition: opacity 150ms ease-out;
+    [data-slot="sidebar-inner"] {
+      transition: --nm-sidebar-label-opacity 150ms ease-out;
     }
   }
 
-  [data-collapsible="icon"] .sidebar-row > :not(:first-child) {
-    opacity: 0;
+  [data-collapsible="icon"] [data-slot="sidebar-inner"] {
+    --nm-sidebar-label-opacity: 0;
   }
 
-  /* A group's disclosure and flyout use different triggers, so the label mounts again. */
-  @starting-style {
-    [data-state="expanded"] .sidebar-row[aria-expanded] > span:nth-child(2) {
-      opacity: 0;
-    }
-
-    [data-collapsible="icon"] .sidebar-row[aria-expanded] > span:nth-child(2) {
-      opacity: 1;
-    }
+  .sidebar-row > :not(:first-child) {
+    opacity: var(--nm-sidebar-label-opacity, 1);
   }
 
   [data-mobile="true"] .sidebar-row,

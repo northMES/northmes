@@ -232,6 +232,10 @@ test.describe('the design rules from computed style', () => {
       'menu',
     );
     expect((await board.boundingBox())?.y).toBe(top);
+    await expect(page.locator('[data-slot="sidebar-inner"]')).toHaveCSS(
+      'transition-duration',
+      '0s',
+    );
     await expect(board.getByText('Planning board')).toHaveCSS('transition-duration', '0s');
     const last = nav.getByRole('link', { name: 'Release orders' });
     await expect(last).not.toBeInViewport();
