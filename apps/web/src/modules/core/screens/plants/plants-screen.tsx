@@ -17,6 +17,7 @@ import {
   refusalMessage,
 } from '../../../../ui/lib/graphql-errors.ts';
 import { landingPath } from '../../../../ui/lib/landing-link.ts';
+import { plantAddress } from '../../../../ui/lib/plant-address.ts';
 import {
   fieldProps,
   setServerErrors,
@@ -101,11 +102,13 @@ function CompanyPlants({ companyId, standalone }: { companyId: string; standalon
                   <li key={plant.id}>
                     <Link
                       className="text-link underline"
-                      to={coreLinks.dashboard({ plant: plant.slug }).href}
+                      to={
+                        coreLinks.dashboard({ plant: plantAddress(company.slug, plant.slug) }).href
+                      }
                     >
                       {plant.name}
                     </Link>{' '}
-                    /{plant.slug}
+                    /{plantAddress(company.slug, plant.slug)}
                   </li>
                 ))}
               </ul>
@@ -114,6 +117,7 @@ function CompanyPlants({ companyId, standalone }: { companyId: string; standalon
             )}
             <CreatePlantForm
               companyId={company.id}
+              companySlug={company.slug}
               zones={zones.data.corePlantTimeZones}
               clearSaved={() => setSaved('')}
               created={created}
@@ -129,11 +133,13 @@ const unconfirmed = 'Creation is unconfirmed. Retry with the same details before
 
 function CreatePlantForm({
   companyId,
+  companySlug,
   zones,
   clearSaved,
   created,
 }: {
   companyId: string;
+  companySlug: string;
   zones: readonly string[];
   clearSaved: () => void;
   created: (name: string) => Promise<void>;
@@ -194,7 +200,7 @@ function CreatePlantForm({
         <TextField label="Plant name" required maxLength={80} {...fieldProps(form, 'name')} />
         <TextField
           label="Slug"
-          hint="This appears in every plant URL. Use lowercase letters, digits and single hyphens."
+          hint={`The plant address starts with /${companySlug}/. Choose a slug unique in this company. Use lowercase letters, digits and single hyphens.`}
           required
           maxLength={40}
           {...fieldProps(form, 'slug')}

@@ -1,9 +1,5 @@
 # Security risk register
 
-## Pending maintainer review
-
-**Plant slug disclosure ([#1235](https://github.com/northMES/northmes/pull/1235), ADR 0066).** A user with `core.plant:create` at one company can learn that a proposed slug is in use elsewhere on the installation. The installation-wide unique constraint checks rows outside the user's read scope. `core.plant_slug_taken` reveals that the slug exists without naming the company or returning plant details. The maintainer needs to decide whether to accept this residual risk before merging #1235.
-
 ## Accepted security risks
 
 The security risks NorthMES has accepted for now, each with its reason, an owner, a date by which the owner reviews it, and the ADR or issue that carries it. The residual risks of the [threat model](threat-model.md) end up here, and the internal audit before each release (ADR 0076) reviews every row. A risk leaves the table when its fix is built; a review that keeps it moves its date.

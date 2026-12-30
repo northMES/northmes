@@ -84,7 +84,7 @@ export const createPlantHandler = {
         .execute();
     } catch (error) {
       const { code, constraint } = error as { code?: unknown; constraint?: unknown };
-      if (code !== '23505' || constraint !== 'plant_slug_key') throw error;
+      if (code !== '23505' || constraint !== 'plant_company_id_slug_key') throw error;
       const message = 'This slug is already in use. Choose another slug.';
       throw new DomainError({
         code: 'core.plant_slug_taken',

@@ -19,6 +19,7 @@ export const seedCompany = {
   id: '019a0000-0000-7000-8000-00000000c001',
   organizationId: '019a0000-0000-7000-8000-00000000c002',
   name: 'Demo Works',
+  slug: 'demo-works',
 };
 
 /** The seed's plants, plant number 1 first: each one's scope id, URL slug and name. */

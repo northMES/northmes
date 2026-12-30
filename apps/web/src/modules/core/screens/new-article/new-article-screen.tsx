@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { v7 as uuidv7 } from 'uuid';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
 import { useZodForm } from '../../../../ui/lib/use-zod-form.ts';
 import { CoreArticle } from '../../article.graphql.ts';
 import {
@@ -32,6 +33,10 @@ import { CoreCreateArticle } from './create-article.graphql.ts';
  */
 export function NewArticleScreen() {
   const { plant } = useShell();
+  return <NewArticleForm key={plant} plant={plant} />;
+}
+
+function NewArticleForm({ plant }: { plant: string }) {
   const navigate = useNavigate();
   const [id] = useState(() => uuidv7());
   const viewer = useViewer();
@@ -47,7 +52,7 @@ export function NewArticleScreen() {
       note: '',
       translations: [],
       articleGroupId: '',
-      plants: { allPlants: false, plants: [plant] },
+      plants: { allPlants: false, plants: [localPlantSlug(plant)] },
     },
   });
   const [create] = useMutation(CoreCreateArticle, {

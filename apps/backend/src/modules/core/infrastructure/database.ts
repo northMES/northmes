@@ -123,6 +123,7 @@ export interface CompanyTable {
   /** The id of the company's node in core.scope. */
   id: string;
   organization_id: string;
+  slug: Generated<string>;
   name: string;
   kind: Generated<'company'>;
 }

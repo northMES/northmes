@@ -350,6 +350,9 @@ type Company {
   The plants of the company that the signed-in user may open, sorted by name.
   """
   plants: [Plant!]!
+
+  """The company's stable first URL segment."""
+  slug: String!
 }
 
 """The input of coreAddOperationEquipment."""
@@ -3449,7 +3452,7 @@ type Plant {
   name: String!
 
   """
-  The plant's segment of the web's URLs, unique per installation. The x-northmes-plant header names a plant by it.
+  The plant's URL segment, unique within its company. Use companySlug/plantSlug in x-northmes-plant.
   """
   slug: String!
 }

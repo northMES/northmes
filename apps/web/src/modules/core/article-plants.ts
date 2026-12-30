@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { localPlantSlug } from '../../ui/lib/plant-address.ts';
 
 /** Where an article is used, as the API answers it (ADR 0073). */
 export interface ArticlePlants {
@@ -31,5 +32,10 @@ export function editedAtPlant(
   }: { readonly allPlants: boolean; readonly plants: readonly { readonly slug: string }[] },
   slug: string | undefined,
 ): boolean {
-  return !allPlants && plants.length === 1 && plants[0]?.slug === slug;
+  return (
+    slug !== undefined &&
+    !allPlants &&
+    plants.length === 1 &&
+    plants[0]?.slug === localPlantSlug(slug)
+  );
 }

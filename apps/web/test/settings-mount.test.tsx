@@ -42,6 +42,68 @@ function companyAdmin(
 }
 
 describe("the company's settings pages under a plant", () => {
+  it('keeps Dashboard inactive below a company and plant root', async () => {
+    const { fetch } = fakeApi({
+      CoreCompanies: () => ({
+        coreCompanies: companies().coreCompanies.map((company) => ({ ...company, slug: 'acme' })),
+      }),
+      CoreViewer: () => viewer(['core.article:read'], []),
+    });
+    renderShellAt('/acme/plant-a/articles', shellModules, { fetch, companyScoped: true });
+    const dashboard = await screen.findByRole('link', { name: 'Dashboard' });
+    expect(dashboard.getAttribute('href')).toBe('/acme/plant-a');
+    expect(dashboard.getAttribute('aria-current')).toBeNull();
+  });
+
+  it('E05-S15 the company in the URL selects Users when two companies share a plant slug', async () => {
+    const [acme] = companies().coreCompanies;
+    const { fetch, seen } = fakeApi({
+      CoreCompanies: () => ({
+        coreCompanies: [
+          { ...acme, id: 'other', slug: 'other', name: 'Other' },
+          { ...acme, slug: 'acme' },
+        ],
+      }),
+      CoreViewer: () => viewer([], ['core.user:read']),
+    });
+    renderShellAt('/acme/plant-a/settings', shellModules, { fetch, companyScoped: true });
+    const group = await screen.findByRole('list', { name: 'Acme AB settings' });
+    expect(linksIn(group)).toEqual([['Users', '/acme/plant-a/settings/users']]);
+    await waitFor(() =>
+      expect(seen.find((request) => request.operationName === 'CoreUsers')).toMatchObject({
+        plant: null,
+        variables: { companyId },
+      }),
+    );
+  });
+
+  it('E05-S15 a wrong company cannot select Users by local plant slug', async () => {
+    const { fetch, seen } = fakeApi({
+      CoreCompanies: () => ({
+        coreCompanies: companies().coreCompanies.map((company) => ({ ...company, slug: 'acme' })),
+      }),
+      CoreViewer: () => viewer([], ['core.user:read']),
+    });
+    renderShellAt('/other/plant-a/settings/users', shellModules, { fetch, companyScoped: true });
+    await screen.findByRole('heading', { name: 'Your plants' });
+    expect(seen.some((request) => request.operationName === 'CoreUsers')).toBe(false);
+    expect(screen.getByRole('link', { name: 'Plant A' }).getAttribute('href')).toBe(
+      '/acme/plant-a',
+    );
+  });
+
+  it.each([
+    '/acme%2Fplant-a/settings/users',
+    '/acme/plant%2Fa/settings/users',
+    '/plant-a',
+    '/plant-a/settings/users',
+  ])('E05-S15 %s cannot issue a plant request', async (path) => {
+    const { fetch, seen } = fakeApi({});
+    renderShellAt(path, shellModules, { fetch, companyScoped: true });
+    await screen.findByRole('heading', { name: 'Page not found' });
+    expect(seen).toEqual([]);
+  });
+
   it('E05-S15 Plants opens inside settings and reads the company without a plant header', async () => {
     const { fetch, seen } = fakeApi({
       CoreCompanies: companies,

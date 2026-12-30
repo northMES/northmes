@@ -3,6 +3,7 @@
 import { useQuery } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { useParams } from '@tanstack/react-router';
+import { plantAddress } from '../../ui/lib/plant-address.ts';
 import { CoreCompanies } from './companies.graphql.ts';
 
 /** A place where a role is given: the company or a plant, by its scope id and name (ADR 0007). */
@@ -11,9 +12,10 @@ export interface Place {
   readonly name: string;
 }
 
-/** A plant of the company, with the slug that names it in URLs and in an article's plants. */
+/** Links use the full address. Article assignments and place filters use the local slug. */
 export interface PlantPlace extends Place {
   readonly slug: string;
+  readonly address: string;
 }
 
 /** Where the access pages run, once the user's companies loaded. */
@@ -41,19 +43,26 @@ export interface Places {
  * page that names no place.
  */
 export function usePlaces({ skip = false }: { readonly skip?: boolean } = {}): Places {
-  const { plant: slug } = useParams({ strict: false });
-  const inCompany = useCompanyId() !== undefined;
+  const { plant: address } = useParams({ strict: false });
+  const companyId = useCompanyId();
   const { data, error, refetch } = useQuery(CoreCompanies, { skip });
   const retry = () => refetch();
-  for (const company of data?.coreCompanies ?? []) {
-    const plant = company.plants.find((each) => each.slug === slug);
+  const companies = data?.coreCompanies ?? [];
+  // A single-segment host can only identify a plant in one company.
+  const qualified = address?.includes('/');
+  for (const company of companies) {
+    if (companyId !== undefined && companyId !== company.id) continue;
+    if (!qualified && companies.length !== 1) continue;
+    const owner = qualified ? company.slug : undefined;
+    const plant = company.plants.find((each) => plantAddress(owner, each.slug) === address);
     if (plant !== undefined) {
       return {
         company: { id: company.id, name: company.name },
-        plant: inCompany ? undefined : { id: plant.id, name: plant.name },
+        plant: companyId !== undefined ? undefined : { id: plant.id, name: plant.name },
         plants: company.plants.map(({ id, slug: plantSlug, name }) => ({
           id,
           slug: plantSlug,
+          address: plantAddress(owner, plantSlug),
           name,
         })),
         retry,

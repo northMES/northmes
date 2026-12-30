@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { saveSettings } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
@@ -14,6 +15,7 @@ import { TextareaField } from '../../../../ui/components/textarea-field/index.ts
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode, isForbidden } from '../../../../ui/lib/graphql-errors.ts';
+import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
 import {
   type BoardFieldLists,
@@ -95,7 +97,7 @@ function BoardFieldsForm({
   const optionOf = (id: string) => boardFieldOption(id, catalog);
   const plantName = api
     ? plant
-    : (snapshot.plants?.find((each) => each.slug === plant)?.name ?? plant);
+    : (snapshot.plants?.find((each) => each.slug === localPlantSlug(plant))?.name ?? plant);
   const changes = boardChanges(saved.own, own);
   const dirty = changes !== undefined;
   function reset(next: BoardSettings) {

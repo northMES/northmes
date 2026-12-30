@@ -73,10 +73,12 @@ describe('the seed', () => {
 
     const answer = await gqlClient(url, {
       headers: { authorization: `Bearer ${token}` },
-    }).send('{ coreCompanies { id name plants { id slug name } } }');
+    }).send('{ coreCompanies { id name slug plants { id slug name } } }');
 
     expect(answer.data).toEqual({
-      coreCompanies: [{ id: seedCompany.id, name: seedCompany.name, plants: seedPlants }],
+      coreCompanies: [
+        { id: seedCompany.id, name: seedCompany.name, slug: 'demo-works', plants: seedPlants },
+      ],
     });
     expect(seedPlants.map(({ slug, name }) => ({ slug, name }))).toEqual([
       { slug: 'plant-a', name: 'Plant A' },

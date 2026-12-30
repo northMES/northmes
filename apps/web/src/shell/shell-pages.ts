@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { coreModuleId, settingsHref, settingsPath } from '@northmes/web-sdk';
+import { coreModuleId, plantHref, settingsHref, settingsPath } from '@northmes/web-sdk';
 import { useRouterState } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import type { MenuGroup, MenuItem, MenuLink, SettingsLink, ShellModule } from '../modules.ts';
@@ -38,21 +38,20 @@ export function useFocusPageHeading() {
   return main;
 }
 
-/** Whether an href is a plant's root, one segment: the dashboard's page (ADR 0078). */
-function isPlantRoot(href: string): boolean {
-  return /^\/[^/]+$/.test(href);
-}
-
 /**
  * How an entry relates to the page on screen: its own page ("page"), a page under it ("true", as
  * an article under Articles or a user's page under Users), or neither. Every page of a plant lies
  * under its root, so the entry there, the dashboard, is current on its own page alone (#873).
  */
-export function currentOf(href: string, pathname: string): 'page' | 'true' | undefined {
+export function currentOf(
+  href: string,
+  pathname: string,
+  plant?: string,
+): 'page' | 'true' | undefined {
   // The router keeps a trailing slash the user typed, as in /plant-a/, which names the same page.
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   if (href === path) return 'page';
-  if (isPlantRoot(href)) return undefined;
+  if (plant !== undefined && href === plantHref(plant)) return undefined;
   return path.startsWith(`${href}/`) ? 'true' : undefined;
 }
 
@@ -105,7 +104,7 @@ export function groupAt(
   return sidebarItems(module)
     .filter(isMenuGroup)
     .find(({ links }) =>
-      links.some(({ link }) => currentOf(link({ plant }).href, pathname) !== undefined),
+      links.some(({ link }) => currentOf(link({ plant }).href, pathname, plant) !== undefined),
     );
 }
 
@@ -128,7 +127,7 @@ export function plantHome(modules: readonly ShellModule[], plant: string): strin
  * root when no module has a sidebar entry.
  */
 export function plantLinkHref(modules: readonly ShellModule[], plant: string): string {
-  return plantHome(modules, plant) ?? `/${encodeURIComponent(plant)}`;
+  return plantHome(modules, plant) ?? plantHref(plant);
 }
 
 /**
@@ -138,10 +137,11 @@ export function plantLinkHref(modules: readonly ShellModule[], plant: string): s
  */
 export function moduleOfPath(
   modules: readonly ShellModule[],
+  plant: string,
   pathname: string,
 ): ShellModule | undefined {
-  const segments = pathname.split('/');
-  const segment = segments[2] === settingsPath ? segments[3] : segments[2];
+  const [first, second] = pathname.slice(plantHref(plant).length + 1).split('/');
+  const segment = first === settingsPath ? second : first;
   return (
     modules.find(({ module }) => module.id !== coreModuleId && module.id === segment) ??
     modules.find(({ module }) => module.id === coreModuleId)
@@ -153,10 +153,15 @@ export function isCore(module: ShellModule | undefined): boolean {
   return module?.module.id === coreModuleId;
 }
 
-/** The company and the plant of the user's companies that a slug names. */
+/** Older company lists have installation-wide plant slugs. Never strip a known company. */
+export function plantKey(company: ShellCompany, plant: ShellCompany['plants'][number]) {
+  return company.slug === undefined ? plant.slug : `${company.slug}/${plant.slug}`;
+}
+
+/** Resolve the entire key, including the company when present. */
 export function plantOf(companies: readonly ShellCompany[], slug: string) {
   for (const company of companies) {
-    const plant = company.plants.find((each) => each.slug === slug);
+    const plant = company.plants.find((each) => plantKey(company, each) === slug);
     if (plant !== undefined) return { company, plant };
   }
   return undefined;
@@ -287,7 +292,7 @@ export function entryAt(
   pathname: string,
 ): PageEntry | undefined {
   return entriesAt(modules, place)
-    .filter(({ href }) => currentOf(href, pathname) !== undefined)
+    .filter(({ href }) => currentOf(href, pathname, place.plant) !== undefined)
     .sort((a, b) => b.href.length - a.href.length)[0];
 }
 
@@ -318,7 +323,7 @@ export function wayOutOf(
 ): WayOut | undefined {
   if (plant === undefined) return undefined;
   if (isSettingsPage(plant, pathname)) return settingsWayOut(plant, pathname);
-  const module = moduleOfPath(modules, pathname);
+  const module = moduleOfPath(modules, plant, pathname);
   if (module === undefined) return goTo(modules.flatMap(sidebarLinks)[0], plant, pathname);
   return (
     goTo(sidebarLinks(module)[0], plant, pathname) ?? {
@@ -333,7 +338,7 @@ export const allPagesPath = 'all-pages';
 
 /** The href of a plant's All pages index (ADR 0021, WCAG 2.4.5). */
 export function allPagesHref(plant: string): string {
-  return `/${plant}/${allPagesPath}`;
+  return `${plantHref(plant)}/${allPagesPath}`;
 }
 
 /**

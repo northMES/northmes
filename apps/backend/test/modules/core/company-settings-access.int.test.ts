@@ -356,7 +356,7 @@ describe('access in company settings, without x-northmes-plant', () => {
     );
   });
 
-  it('E05-S15 rejects reserved slugs, invalid clocks and slug clashes without naming the owner', async () => {
+  it('E05-S15 #1235 permits a slug used elsewhere and rejects a local clash without naming the owner', async () => {
     const owner = await givenCompany(db.ownerUrl, { name: 'Hidden owner', plants: 1 });
     const { company } = await givenCompany(db.ownerUrl, { plants: 0 });
     const { client } = await signedIn([{ scopeId: company, permissions: ['core.plant:create'] }]);
@@ -373,12 +373,23 @@ describe('access in company settings, without x-northmes-plant', () => {
           ?.extensions,
       ).toMatchObject({ code: 'BAD_USER_INPUT' });
     }
+    const shared = plantInput(company, owner.slugs[0]);
+    const created = await client.send(createPlant, { input: shared });
+    expect(created.data).toEqual({
+      coreCreatePlant: { id: shared.id, name: shared.name, slug: owner.slugs[0] },
+    });
+    expect((await client.send(createPlant, { input: shared })).data).toEqual(created.data);
+    expect(
+      errorCodes(
+        await client.send(createPlant, { input: { ...shared, companyId: owner.company } }),
+      ),
+    ).toEqual(['core.forbidden']);
     const clash = await client.send(createPlant, { input: { ...input, slug: owner.slugs[0] } });
     expect(clash.errors?.[0]?.extensions).toMatchObject({
       errorCode: 'core.plant_slug_taken',
       fieldErrors: [{ path: ['slug'] }],
     });
-    for (const hidden of ['Hidden owner', owner.company, ...owner.plants])
+    for (const hidden of ['Hidden owner', owner.company, ...owner.plants, shared.id])
       expect(JSON.stringify(clash)).not.toContain(hidden);
     expect((await client.send(createPlant, { input })).data).toEqual({
       coreCreatePlant: { id: input.id, slug: 'north', name: 'North' },

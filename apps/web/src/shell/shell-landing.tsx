@@ -13,7 +13,12 @@ import { Card } from '../ui/primitives/card.tsx';
 import { CoreCompanies, type ShellCompany } from './companies.graphql.ts';
 import { plantsHref } from './plants-link.ts';
 import { ShellHelpMenu } from './shell-help-menu.tsx';
-import { companySettingsEntries, plantLinkHref, useFocusPageHeading } from './shell-pages.ts';
+import {
+  companySettingsEntries,
+  plantKey,
+  plantLinkHref,
+  useFocusPageHeading,
+} from './shell-pages.ts';
 import { type PlantListCompany, ShellPlantFreePage } from './shell-plant-free-page.tsx';
 import { ShellRouteError } from './shell-route-error.tsx';
 import type { ShellUser } from './shell-user-menu.tsx';
@@ -51,7 +56,7 @@ async function settingsOf(
       const [first] = companySettingsEntries(
         modules,
         { company: permissions, plant: atPlant },
-        plant.slug,
+        plantKey(company, plant),
       ).flatMap(({ entries }) => entries);
       if (first !== undefined) return first.href;
     }
@@ -74,10 +79,10 @@ export async function landingOf(
 ): Promise<Landing> {
   const { data } = await client.query({ query: CoreCompanies });
   const all = data?.coreCompanies ?? [];
-  const plants = all.flatMap((company) => company.plants);
+  const plants = all.flatMap((company) => company.plants.map((plant) => plantKey(company, plant)));
   const [one] = plants;
   if (plants.length === 1 && one !== undefined && all.length === 1) {
-    return { href: plantLinkHref(modules, one.slug) };
+    return { href: plantLinkHref(modules, one) };
   }
   const companies = await Promise.all(
     all.map(async (company) => ({
@@ -90,7 +95,7 @@ export async function landingOf(
     plants.length === 1 &&
     !companies.some(({ company, settings }) => !company.plants.length && settings)
   ) {
-    return { href: plantLinkHref(modules, one.slug) };
+    return { href: plantLinkHref(modules, one) };
   }
   return {
     companies: companies
@@ -222,13 +227,13 @@ function ShellPlantPicker({
               </span>
               <span className="flex min-w-0 flex-col">
                 <Link
-                  to={plantLinkHref(modules, each.slug)}
+                  to={plantLinkHref(modules, plantKey(company, each))}
                   className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center font-semibold after:absolute after:inset-0 after:rounded-xl"
                 >
                   {each.name}
                 </Link>
                 <span className="font-mono text-xs break-all text-muted-foreground">
-                  /{each.slug}
+                  /{plantKey(company, each)}
                 </span>
               </span>
             </li>

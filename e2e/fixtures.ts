@@ -13,7 +13,7 @@ import pg from 'pg';
 import { main as buildPlugin } from '../scripts/plugin-build.mjs';
 import { readSecret } from '../scripts/stack/config.mjs';
 import { freePort } from '../scripts/stack/ports.mjs';
-import { devAdmin, seedPlants } from '../scripts/stack/seed.mjs';
+import { devAdmin, seedCompany, seedPlants } from '../scripts/stack/seed.mjs';
 import { checkA11y } from './a11y.ts';
 import { routeArgosCsp, snapshot } from './snapshot.ts';
 import { stackEnv } from './stack-env.ts';
@@ -22,8 +22,9 @@ export { expect };
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-/** The seed's plant A, where the specs work. */
-export const plant = seedPlants[0]?.slug ?? '';
+/** The two plant addresses in the seeded Demo Works company. */
+export const plant = `${seedCompany.slug}/${seedPlants[0]?.slug}`;
+export const plantB = `${seedCompany.slug}/${seedPlants[1]?.slug}`;
 
 /** How many times this worker's signIn has signed in. */
 let signIns = 0;

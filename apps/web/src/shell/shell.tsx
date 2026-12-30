@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { ApolloClient } from '@apollo/client';
 import { ApolloProvider, useQuery } from '@apollo/client/react';
+import { reservedPlantSlugs } from '@northmes/core-contracts';
 import {
   ContributionsProvider,
   createNorthmesClient,
@@ -88,6 +89,8 @@ import type { ShellUser } from './shell-user-menu.tsx';
 import { CoreViewer } from './viewer.graphql.ts';
 
 export interface ShellRouterOptions {
+  /** Single-segment routes are only for hosts with installation-wide plant slugs. */
+  readonly companyScoped?: boolean;
   /** The viewer's session: the plant routes need one, and every API request carries its JWT. */
   readonly session: AuthSession;
   /** The URL of the API, from config.json. Without one, the API is on the page's origin. */
@@ -108,8 +111,8 @@ export interface ShellRouterOptions {
 const nobody: ShellUser = { name: 'Not signed in', username: '' };
 
 /**
- * Creates the web's router, once at boot: each module's routes under /$plant, each module's
- * settingsRoutes under /$plant/settings with the settings landing (ADR 0066, #876), the landing at
+ * Creates the web's router, once at boot: each module's routes under /$company/$plant, each module's
+ * settingsRoutes under /$company/$plant/settings with the settings landing, the landing at
  * /, which sends the user on or lists their plants (ADR 0066), and the sign-in page at /sign-in.
  * The $plant route renders the D2 shell, and ShellProvider and the Apollo client of the plant in
  * the URL around the screen; the company's settings pages render in it with the client that names
@@ -119,7 +122,7 @@ const nobody: ShellUser = { name: 'Not signed in', username: '' };
  */
 export function createShellRouter(
   modules: readonly ShellModule[],
-  { session, apiUrl, history, fetch, onSignedIn }: ShellRouterOptions,
+  { session, apiUrl, history, fetch, onSignedIn, companyScoped = true }: ShellRouterOptions,
 ) {
   // One client per plant for the router's life (ADR 0018). Switching plants and disposing the
   // client of the plant left behind come with the plant switcher.
@@ -185,6 +188,8 @@ export function createShellRouter(
     }
   };
   const routeTree = createShellRoutes({
+    companyScoped,
+    reservedSlugs: reservedPlantSlugs,
     modules: modules.map(({ module }) => module),
     plantComponent: () => (
       <PlantLayout
@@ -330,7 +335,7 @@ function shellTrail(
       ? head
       : [...head, crumb('Settings', settingsHref(plant))];
   }
-  const current = moduleOfPath(modules, pathname);
+  const current = moduleOfPath(modules, plant, pathname);
   const group = groupAt(current, plant, pathname);
   return [
     ...head,

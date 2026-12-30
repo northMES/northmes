@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
-import { seedPlants } from '../scripts/stack/seed.mjs';
 import { confirm, newGroup } from './equipment.ts';
-import { expect, test, uniqueCode } from './fixtures.ts';
-
-/** The seed's plant B, where this spec makes its machines, so plant A's list stays as the axe spec leaves it. */
-const plantB = seedPlants[1]?.slug ?? '';
+import { expect, plantB, test, uniqueCode } from './fixtures.ts';
 
 test.describe('machines', () => {
   test('#991 a machine is created in a group, changed, archived and restored, and its group lists it', async ({

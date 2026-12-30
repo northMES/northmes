@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { formatDuration, formatPlantDateTime, formatPlantDay } from '@northmes/contracts/format';
 import { useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
@@ -12,6 +13,7 @@ import { ReadOnlyField } from '../../../../ui/components/read-only-field/index.t
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
+import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/primitives/alert.tsx';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
@@ -304,7 +306,7 @@ export function PlantScreen() {
     };
   } else if (snapshot === undefined && error !== undefined) {
     state = { status: 'error', title: 'Could not load the plant', error, onRetry: retry };
-  } else if (snapshot !== undefined && snapshot.plant.slug !== plant) {
+  } else if (snapshot !== undefined && snapshot.plant.slug !== localPlantSlug(plant)) {
     state = {
       status: 'empty',
       icon: Info,

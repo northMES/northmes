@@ -49,16 +49,21 @@ test('E05-S15 Company admin creates the first plant and returns through Settings
   await page.getByLabel('Time zone', { exact: true }).selectOption('Europe/Stockholm');
   await page.getByLabel('Production day start').fill('06:00');
   await page.getByRole('button', { name: 'Create plant' }).click();
-  await expect(page.getByLabel('Slug', { exact: true })).toHaveAttribute('aria-invalid', 'true');
-  await checkA11y('First plant slug taken');
-  await page.getByLabel('Slug', { exact: true }).fill('west-works');
-  await page.getByRole('button', { name: 'Create plant' }).click();
+  // Demo Works already uses plant-a. First Works can use it independently.
   const link = page
     .getByRole('listitem')
-    .filter({ hasText: '/west-works' })
+    .filter({ hasText: '/first-works/plant-a' })
     .getByRole('link', { name: 'West Works', exact: true });
-  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', '/first-works/plant-a');
   await checkA11y('Created first plant');
+  await page.getByLabel('Plant name').fill('East Works');
+  await page.getByLabel('Slug', { exact: true }).fill('plant-a');
+  await page.getByLabel('Time zone', { exact: true }).selectOption('Europe/Stockholm');
+  await page.getByLabel('Production day start').fill('06:00');
+  await page.getByRole('button', { name: 'Create plant' }).click();
+  await expect(page.getByLabel('Slug', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  await checkA11y('Duplicate slug within First Works');
+  await page.reload();
   await link.click();
   const settings = page.getByRole('link', { name: 'Settings', exact: true });
   await expect(settings).toBeVisible();
@@ -68,7 +73,7 @@ test('E05-S15 Company admin creates the first plant and returns through Settings
   await expect(plants).toBeVisible();
   await expect(plants).toHaveAttribute(
     'href',
-    coreLinks.settings.plants({ plant: 'west-works' }).href,
+    coreLinks.settings.plants({ plant: 'first-works/plant-a' }).href,
   );
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
   await checkA11y('First plant settings');

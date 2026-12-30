@@ -101,6 +101,19 @@ async function submitFirstPlant(failure: 'create' | 'refresh' | 'masked') {
 }
 
 describe('the landing at /', () => {
+  it('E05-S15 the only plant opens under its company and sends both slugs to the API', async () => {
+    const { fetch, seen } = api(() => ({
+      coreCompanies: [{ ...nordic, slug: 'nordic', dataLanguage: null }],
+    }));
+    const router = renderShellAt('/', shellModules, { fetch, companyScoped: true });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/nordic/plant-n'));
+    await waitFor(() =>
+      expect(seen).toContainEqual(
+        expect.objectContaining({ operationName: 'CoreViewer', plant: 'nordic/plant-n' }),
+      ),
+    );
+  });
+
   it('E05-S15 failed refresh keeps the confirmation and offers reload without another create', async () => {
     const { inputs } = await submitFirstPlant('refresh');
     const main = within(screen.getByRole('main'));

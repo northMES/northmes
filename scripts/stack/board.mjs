@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 // The URL that pnpm dev and pnpm demo print: the seeded plant's planning board (ADR 0062).
 
-import { seedPlants } from './seed.mjs';
+import { seedCompany, seedPlants } from './seed.mjs';
 
 /**
  * The URL of the first seed plant's planning board at origin, built with planningLinks.board. Under plain
@@ -14,5 +14,6 @@ import { seedPlants } from './seed.mjs';
  */
 export async function boardUrl(origin) {
   const { planningLinks } = await import('@northmes/planning-contracts');
-  return new URL(planningLinks.board({ plant: seedPlants[0]?.slug ?? '' }).href, origin).href;
+  const plant = `${seedCompany.slug}/${seedPlants[0].slug}`;
+  return new URL(planningLinks.board({ plant }).href, origin).href;
 }
