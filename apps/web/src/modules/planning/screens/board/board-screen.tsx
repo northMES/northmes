@@ -59,6 +59,7 @@ import { useMoveOf, useNotAllowed } from '../../move-store.ts';
 import { plantTime } from '../../order-facts.ts';
 import { usePlanningDraft } from '../../planning-draft.tsx';
 import { isPlanningRefusal, PlanningForbidden } from '../../planning-preview.ts';
+import type { Confirmation } from '../../server-draft.ts';
 import { closedWindows, visibleShading } from '../../timeline/availability-shading.ts';
 import {
   plantDateOf,
@@ -228,6 +229,8 @@ export function BoardScreen() {
   const [draftOpen, setDraftOpen] = useState(false);
   /** The element that opened the My draft drawer, which takes focus back when it closes. */
   const draftOpener = useRef<HTMLElement | undefined>(undefined);
+  const closedAfterSave = useRef(false);
+  const [saveFocus, setSaveFocus] = useState<Confirmation['placements'][number]>();
   // The order filter's field, where focus goes when My draft leaves the bar or the filter clears.
   const filterInput = useRef<HTMLInputElement | null>(null);
   // The block menu at its block, and the job order the Move dialog moves (design D3, IN7 and IN8).
@@ -606,23 +609,18 @@ export function BoardScreen() {
   };
   const detailRow =
     detailFor === undefined ? undefined : allRows.find((row) => row.jobOrder.id === detailFor);
-  // The target that takes focus when Details closes: the block, else the cluster that holds it.
-  const detailTarget = (jobOrderId: string): HTMLElement | null => {
-    const byKey = (key: string) =>
-      document.querySelector<HTMLElement>(`[data-board-focus="${CSS.escape(key)}"]`);
-    const cluster = [...cells.values()]
-      .flat()
-      .find(
-        (cell) =>
-          cell.kind === 'cluster' && cell.rows.some((row) => row.jobOrder.id === jobOrderId),
-      );
-    return (
-      byKey(focusKeys.block(jobOrderId)) ??
-      (cluster === undefined
-        ? null
-        : byKey(cluster.kind === 'cluster' ? cluster.key : focusKeys.block(jobOrderId)))
-    );
+  // A cluster's key names only its first job. Match the requested job against every member.
+  const jobFocusKey = (jobOrderId: string) => {
+    for (const machine of cells.values()) {
+      for (const cell of machine) {
+        if (cell.kind === 'cluster' && cell.rows.some((row) => row.jobOrder.id === jobOrderId))
+          return cell.key;
+      }
+    }
+    return focusKeys.block(jobOrderId);
   };
+  const targetByKey = (key: string) =>
+    document.querySelector<HTMLElement>(`[data-board-focus="${CSS.escape(key)}"]`);
   // Details closes when its job order leaves the board, and when Back or Forward changes the
   // selected order away from its order.
   useEffect(() => {
@@ -847,7 +845,7 @@ export function BoardScreen() {
    * the view where it goes, so its target takes focus without scrolling.
    */
   function focusTarget(key: string, scroll = true): boolean {
-    const element = document.querySelector<HTMLElement>(`[data-board-focus="${CSS.escape(key)}"]`);
+    const element = targetByKey(key);
     if (element === null) return false;
     setFocused(key);
     element.focus({ preventScroll: true });
@@ -860,6 +858,49 @@ export function BoardScreen() {
     if (element.closest('[data-pinned-row]') !== null) grid.scrollTop = kept.top;
     return true;
   }
+  // A later render can see the same focused field and the debounced query again.
+  const cancelSaveFocus = (event: { target: EventTarget }) => {
+    if (saveFocus && event.target === filterInput.current) setSaveFocus(undefined);
+  };
+  // The drawer can close before the committed rows replace the old plan. Give only
+  // this refresh a chance to move focus, and only while the filter still owns it.
+  useEffect(() => {
+    if (!saveFocus) return;
+    if (
+      document.activeElement !== filterInput.current ||
+      filterInput.current?.value !== query ||
+      draftOpen ||
+      showDraft ||
+      !history.server?.confirmation?.placements.includes(saveFocus) ||
+      initial.next === 'failed' ||
+      rowList.next === 'failed' ||
+      unloaded.some((chunk) => chunk.status !== 'loading')
+    ) {
+      setSaveFocus(undefined);
+      return;
+    }
+    if (
+      !history.server.refreshedSave ||
+      chunksLoading ||
+      chunks.refreshing ||
+      initial.next === 'loading'
+    )
+      return;
+    setSaveFocus(undefined);
+    if (!ready) return;
+    const job = allRows.find((row) => row.jobOrder.id === saveFocus.jobOrderId)?.jobOrder;
+    const span = job?.placement;
+    if (
+      span &&
+      span.setupStartMs === Date.parse(saveFocus.setupStartAt) &&
+      span.runStartMs === Date.parse(saveFocus.runStartAt) &&
+      span.endMs === Date.parse(saveFocus.endAt) &&
+      committed?.equipment.some(
+        (machine) => machine.id === saveFocus.equipmentId && machine.code === job.equipment,
+      )
+    )
+      focusTarget(jobFocusKey(saveFocus.jobOrderId));
+  });
   useEffect(() => {
     if (pendingPage === undefined) return;
     const next = boardFocusInView(lines, pendingPage.from, pendingPage.view);
@@ -868,18 +909,7 @@ export function BoardScreen() {
   });
   useEffect(() => {
     if (pendingFocus === undefined || snapshot === undefined) return;
-    if (focusTarget(focusKeys.block(pendingFocus))) {
-      setPendingFocus(undefined);
-      return;
-    }
-    const cluster = [...cells.values()]
-      .flat()
-      .find(
-        (cell) =>
-          cell.kind === 'cluster' && cell.rows.some((row) => row.jobOrder.id === pendingFocus),
-      );
-    if (cluster !== undefined) {
-      focusTarget(cluster.kind === 'cluster' ? cluster.key : focusKeys.block(pendingFocus));
+    if (focusTarget(jobFocusKey(pendingFocus))) {
       setPendingFocus(undefined);
       return;
     }
@@ -1113,7 +1143,13 @@ export function BoardScreen() {
       toolbarBesideTitle
       toolbar={
         forbidden || noMachines ? undefined : (
-          <div role="toolbar" aria-label="Board" className="flex flex-wrap items-center gap-2">
+          <div
+            role="toolbar"
+            aria-label="Board"
+            className="flex flex-wrap items-center gap-2"
+            onInput={cancelSaveFocus}
+            onBlur={cancelSaveFocus}
+          >
             <Button
               variant="outline"
               className="h-8 px-3"
@@ -1324,12 +1360,15 @@ export function BoardScreen() {
               finalFocus={() =>
                 detailReturn.current === undefined
                   ? filterInput.current
-                  : detailTarget(detailReturn.current)
+                  : targetByKey(jobFocusKey(detailReturn.current))
               }
             />
             <GanttDraftDrawer
               open={draftOpen}
-              onClose={() => setDraftOpen(false)}
+              onClose={(reason) => {
+                closedAfterSave.current = reason === 'saved';
+                setDraftOpen(false);
+              }}
               draft={draft}
               conflicts={conflicts}
               timeZone={timeZone}
@@ -1355,8 +1394,17 @@ export function BoardScreen() {
                 }
               }}
               history={history}
-              // After Discard draft, My draft leaves the bar and focus goes to the filter.
-              finalFocus={() => (showDraft ? (draftOpener.current ?? null) : filterInput.current)}
+              finalFocus={() => {
+                const saved = closedAfterSave.current;
+                closedAfterSave.current = false;
+                if (showDraft) return draftOpener.current ?? null;
+                const placements = history.server?.confirmation?.placements;
+                const target =
+                  placements?.find((row) => row.jobOrderId === focused) ??
+                  (placements?.length === 1 ? placements[0] : undefined);
+                if (saved && target) setSaveFocus(target);
+                return filterInput.current;
+              }}
             />
           </GanttViewProvider>
         )}

@@ -12,7 +12,7 @@ import { addPressOperation, assignPress, createPressOrder } from './plant-order.
 // full GraphQL budget of the admin who creates the orders and tests the transfer.
 test.use({ volumeOrders: false });
 
-test('DR1 place a released stock order, restore the plant draft and save it to the plan', async ({
+test('DR1 place a released stock order, restore the plant draft and focus the committed block after Save', async ({
   page,
   browser,
   baseURL,
@@ -164,9 +164,13 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(drawer).toHaveCSS('opacity', '1');
   await checkA11y('Restored server draft');
   let disconnected = true;
+  let holdChunks = false;
+  const refresh = Promise.withResolvers<void>();
   const details = Promise.withResolvers<void>();
   let detailReads = 0;
   await page.route('**/graphql', async (route) => {
+    if (holdChunks && route.request().postDataJSON().operationName === 'TimelineChunk')
+      await refresh.promise;
     if (route.request().postDataJSON().operationName === 'PlantOperationFacts') {
       detailReads++;
       await details.promise;
@@ -248,6 +252,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
       minute: '2-digit',
     });
     const at = (instant: string) => stockholm.format(Date.parse(instant)).replaceAll(',', '');
+    // Let the drawer close before the board can draw the committed placement.
+    holdChunks = true;
     await save.click();
     const [placement] = (await (await commit).json()).data.planningCommitScheduleChanges.placements;
     savedEnd = Date.parse(placement.endAt);
@@ -263,6 +269,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
       );
     await announcements.evaluate(({ observer }) => observer.disconnect());
     await announcements.dispose();
+    refresh.resolve();
+    await expect(scheduled).toBeFocused();
     await page.getByText(/Saved times for revision/).click();
     await expect(page.getByText(/LIVE-42\.10: setup .*run .*end /)).toBeVisible();
     await checkA11y('Server-confirmed placement times');
@@ -270,6 +278,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     await expect(committed).toBeVisible({ timeout: 10000 });
     await expect(committed).not.toHaveAccessibleName(/Dev admin since/);
     await expect(waiting).toHaveCount(0);
+    await expect(page.getByText(/Saved times for revision/)).toBeFocused();
     await checkObserver(
       other,
       testInfo,

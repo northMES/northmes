@@ -180,13 +180,12 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
         if (!ids) {
           // A reconnect can cross a calendar, permission or planning rule change.
           // Even an identical frame needs fresh order and machine reads.
-          void reload().then(
+          return reload().then(
             () => setRevision((n) => n + 1),
             () => {
               /* useQuery renders the retry state. */
             },
           );
-          return;
         }
         setRevision((n) => n + 1);
       },

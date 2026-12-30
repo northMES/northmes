@@ -101,6 +101,26 @@ it('aborts a stalled read and resumes polling from the last successful cursor', 
   stop();
 });
 
+it('#95 waits for a fresh frame when an older poll supersedes the Save read', async () => {
+  const delta = Promise.withResolvers<{ cursor: string; changedJobOrderIds: string[] }>();
+  const frame = Promise.withResolvers<void>();
+  const apply = vi.fn((ids: readonly string[] | null) =>
+    ids === null ? frame.promise : undefined,
+  );
+  const board = boardRefresh('initial', () => delta.promise, apply);
+  const finished = vi.fn();
+  const saving = board.refresh().then(finished);
+  board.publish(['other'], 'poll');
+  await board.refresh();
+  delta.resolve({ cursor: 'saved', changedJobOrderIds: ['saved-job'] });
+  await vi.waitFor(() => expect(apply).toHaveBeenLastCalledWith(null));
+  expect(finished).not.toHaveBeenCalled();
+  expect(board.hasApplied('poll')).toBe(true);
+  frame.resolve();
+  await saving;
+  expect(finished).toHaveBeenCalledOnce();
+});
+
 it('uses the last published cursor for local saves and refreshes everything on explicit reload', async () => {
   const apply = vi.fn();
   const read = vi

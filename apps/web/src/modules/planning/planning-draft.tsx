@@ -134,7 +134,7 @@ export const PlantDraftContext = createContext<
         locked: boolean;
       }) => Promise<void>;
       requestTransfer?: (target: ReservationTarget) => void;
-      refresh: () => void;
+      refresh: () => Promise<void>;
     }
   | undefined
 >(undefined);
@@ -162,6 +162,7 @@ export interface DraftHistory {
     retry: () => void;
     retryWrite?: boolean;
     confirmation?: ReturnType<ServerDraft['get']>['confirmation'];
+    refreshedSave?: boolean;
     timeZone?: string;
     rebase?: (id: string, reviewed?: DraftSplit) => void;
     reload: () => void;
@@ -183,6 +184,7 @@ export function usePlanningDraft(
   const [local] = useState(createDraftStore);
   const live = useContext(PlantDraftContext);
   const session = live?.session;
+  const [refreshedRevision, setRefreshedRevision] = useState<string>();
   const shared = useContext(DraftStoreContext);
   const store = live ? local : (shared ?? local);
   const { plant } = useShell();
@@ -229,6 +231,9 @@ export function usePlanningDraft(
         server: {
           paused: !live.connected,
           confirmation: session?.get().confirmation,
+          refreshedSave:
+            refreshedRevision !== undefined &&
+            refreshedRevision === session?.get().confirmation?.revision,
           ...(plan && { timeZone: plan.plant.timeZone }),
           phase,
           error: session?.get().error,
@@ -237,11 +242,17 @@ export function usePlanningDraft(
           save: async (reason?: string) => {
             if (!canEdit || !live.canSave || !session || !(await session.save(reason)))
               return false;
-            const placements = session.get().confirmation?.placements;
+            const confirmation = session.get().confirmation;
+            const placements = confirmation?.placements;
             const count = draft.splits?.length
               ? draftChangeCount(draft)
               : (placements?.length ?? draft.changes.length);
-            live.refresh();
+            // Polling can refresh other jobs during the mutation. Only this read
+            // marks the saved revision as applied, without delaying the announcement.
+            void live.refresh().then(() => {
+              if (confirmation && session.get().confirmation === confirmation)
+                setRefreshedRevision(confirmation.revision);
+            });
             announce(saveAnnouncement(count, placements ?? [], plan?.plant.timeZone));
             return true;
           },

@@ -50,7 +50,7 @@ export function frameRefresh() {
 export function boardRefresh(
   initial: string,
   read: (after: string) => Promise<Change>,
-  apply: (ids: Change['changedJobOrderIds']) => void,
+  apply: (ids: Change['changedJobOrderIds']) => void | Promise<void>,
   range?: () => BoardRange | undefined,
 ) {
   let cursor = initial;
@@ -94,19 +94,19 @@ export function boardRefresh(
         cursor = change.cursor;
         localAnchor = undefined;
         needsFrame = false;
-        apply(change.changedJobOrderIds);
-        return;
+        return apply(change.changedJobOrderIds);
       }
       if (needsReload()) {
-        apply(null);
-        return;
+        return apply(null);
       }
       const after = cursor;
       let change: Change | undefined;
       reading++;
       try {
         change = await read(after).catch(() => undefined);
-        if (cursor !== after) return;
+        // A delayed poll can advance the cursor without including this Save.
+        // Wait for a fresh frame instead of applying an out-of-order delta.
+        if (cursor !== after) return apply(null);
         if (change) {
           localAnchor = after;
           cursor = change.cursor;
@@ -120,7 +120,7 @@ export function boardRefresh(
       }
       // A skip during this read can reveal that its page ends before the local change.
       const ids = change?.changedJobOrderIds;
-      apply(!needsReload() && ids?.length ? ids : null);
+      return apply(!needsReload() && ids?.length ? ids : null);
     },
   };
 }
