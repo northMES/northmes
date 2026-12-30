@@ -86,7 +86,7 @@ function CompanyMark({ company }: { readonly company: string }) {
 function CompanyAndPlant({ company, plant }: { readonly company: string; readonly plant: string }) {
   // In the rail the text is visually hidden, so the mark alone shows and the words stay (PL38).
   return (
-    <span className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:sr-only">
+    <span className="grid min-w-0 text-left leading-tight">
       <span className="truncate font-medium">{company}</span>
       <span className="truncate text-xs text-muted-foreground">{plant}</span>
     </span>
@@ -119,7 +119,7 @@ export function ShellPlantSwitcher({ companies, plant }: ShellPlantSwitcherProps
   const plants = companies.flatMap((owner) => owner.plants.map((each) => plantKey(owner, each)));
   if (plants.length < 2) {
     return (
-      <div className="flex min-w-0 flex-1 items-center gap-2 px-2 text-sm group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+      <div className="sidebar-row min-w-0 flex-1 text-sm">
         <CompanyMark company={company.name} />
         <CompanyAndPlant company={company.name} plant={current.name} />
       </div>
@@ -150,7 +150,7 @@ export function ShellPlantSwitcher({ companies, plant }: ShellPlantSwitcherProps
     );
   };
   return (
-    <SidebarMenu className="min-w-0 flex-1 group-data-[collapsible=icon]:items-center">
+    <SidebarMenu className="min-w-0 flex-1">
       <SidebarMenuItem>
         <DropdownMenu
           onOpenChangeComplete={(open) => {
@@ -168,7 +168,7 @@ export function ShellPlantSwitcher({ companies, plant }: ShellPlantSwitcherProps
           >
             <CompanyMark company={company.name} />
             <CompanyAndPlant company={company.name} plant={current.name} />
-            <ChevronsUpDown aria-hidden className="ml-auto" />
+            <ChevronsUpDown aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             side={isMobile ? 'bottom' : 'right'}

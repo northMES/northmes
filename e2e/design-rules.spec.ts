@@ -135,6 +135,116 @@ function setTheme(locator: Locator, theme: 'light' | 'dark') {
 }
 
 test.describe('the design rules from computed style', () => {
+  test('D2 PL5 sidebar labels render at full contrast before the first toggle', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    // Record fades from the first paint, even if they finish before axe reads the page.
+    await page.addInitScript(() => {
+      document.addEventListener('transitionrun', (event) => {
+        const target = event.target;
+        if (
+          event.propertyName === 'opacity' &&
+          target instanceof HTMLElement &&
+          target.closest('nav[aria-label="Main"]')
+        ) {
+          target.dataset.faded = 'true';
+        }
+      });
+    });
+    await signIn(allPagesHref(plant));
+    const nav = page.getByRole('navigation', { name: 'Main', exact: true });
+    await expect(nav.getByRole('button', { name: /, switch plant$/ })).toBeVisible();
+    await expect(nav.getByRole('button', { name: /, account$/ })).toBeVisible();
+    await checkA11y('All pages before the first sidebar toggle');
+    expect(await nav.locator('[data-faded]').allTextContents()).toEqual([]);
+  });
+
+  test('D2 PL6 the rail keeps the sidebar icons in place and the links keyboard accessible', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn(allPagesHref(plant));
+    const nav = page.getByRole('navigation', { name: 'Main', exact: true });
+    const switcher = nav.getByRole('button', { name: /, switch plant$/ });
+    const dashboard = nav.getByRole('link', { name: 'Dashboard' });
+    const group = nav.getByRole('button', { name: 'Master data' });
+    const board = nav.getByRole('link', { name: 'Planning board' });
+    const account = nav.getByRole('button', { name: /, account$/ });
+    const rows = [switcher, dashboard, group, board, account];
+    const positions = () =>
+      Promise.all(
+        rows.map((row) =>
+          row.evaluate((element) => {
+            const icon = element.firstElementChild?.getBoundingClientRect();
+            if (!icon) throw new Error('Missing sidebar icon');
+            return [icon.x + icon.width / 2, icon.y + icon.height / 2];
+          }),
+        ),
+      );
+    await expect(board).toBeVisible();
+    const expanded = await positions();
+    for (const row of rows) {
+      const label = row.locator(':scope > span:last-of-type');
+      expect((await label.boundingBox())?.x).toBe(56);
+    }
+    for (const row of [switcher, group, account]) {
+      const chevron = row.locator('svg:last-child');
+      expect(
+        await chevron.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return box.x + box.width / 2;
+        }),
+      ).toBe(223);
+    }
+    await page.getByRole('button', { name: 'Collapse sidebar' }).press('Enter');
+    await expect(nav).toHaveCSS('width', '63px'); // 64 px including the outer border.
+    expect(await positions()).toEqual(expanded);
+    await expect(dashboard.getByText('Dashboard')).toHaveCSS('opacity', '0');
+    for (const [x] of expanded) expect(x).toBe(32);
+    await switcher.focus();
+    await page.keyboard.press('Tab');
+    await expectTwoToneRing(dashboard);
+    await checkA11y('All pages with keyboard focus on the rail');
+    await page.getByRole('button', { name: 'Expand sidebar' }).press('Enter');
+    await expect(dashboard.getByText('Dashboard')).toHaveCSS('opacity', '1');
+    expect(await positions()).toEqual(expanded);
+  });
+
+  test('D2 PL6 an open group keeps the next module in place and the short rail scrolls without motion', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await signIn(coreLinks.articles({ plant }).href);
+    const nav = page.getByRole('navigation', { name: 'Main', exact: true });
+    // Tools joins the open group once the plant permissions arrive.
+    await expect(nav.getByRole('link', { name: 'Tools' })).toBeVisible();
+    const board = nav.getByRole('link', { name: 'Planning board' });
+    const top = (await board.boundingBox())?.y;
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expect(nav.getByRole('button', { name: 'Master data' })).toHaveAttribute(
+      'aria-haspopup',
+      'menu',
+    );
+    expect((await board.boundingBox())?.y).toBe(top);
+    await expect(page.locator('[data-slot="sidebar-inner"]')).toHaveCSS(
+      'transition-duration',
+      '0s',
+    );
+    await expect(board.getByText('Planning board')).toHaveCSS('transition-duration', '0s');
+    const last = nav.getByRole('link', { name: 'Release orders' });
+    await expect(last).not.toBeInViewport();
+    await board.hover();
+    await page.mouse.wheel(0, 500);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await checkA11y('The scrolled rail with Master data in a flyout');
+  });
+
   test('WCAG 2.5.8 every link of the plant list and of All pages is a target at least 24 px wide and high', async ({
     page,
     signIn,
@@ -208,6 +318,9 @@ test.describe('the design rules from computed style', () => {
     // The sheet fades in; axe reads its text against the scrim until it has (#867).
     await expect(sheet).toHaveCSS('opacity', '1');
     await expectNoRules(sheet.getByRole('navigation', { name: 'Main' }));
+    const mobileDashboard = sheet.getByRole('link', { name: 'Dashboard' });
+    expect((await mobileDashboard.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await expect(mobileDashboard.getByText('Dashboard')).toHaveCSS('opacity', '1');
     await checkA11y('the navigation sheet at 320 px');
   });
 

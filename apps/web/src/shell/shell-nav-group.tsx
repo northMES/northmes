@@ -139,6 +139,14 @@ export function ShellNavGroup({
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+        {/* The flyout replaces the open list. Keep its height so the next module and the
+            scroll position stay put, without leaving any hidden links in the tab order. */}
+        {open && (
+          <div
+            aria-hidden
+            style={{ height: `calc(${links.length} * var(--sidebar-entry-height))` }}
+          />
+        )}
       </SidebarMenuItem>
     );
   }
@@ -153,16 +161,16 @@ export function ShellNavGroup({
         <span className="min-w-0 flex-1 truncate">{group.label}</span>
         <ChevronRight
           aria-hidden
-          className={cn('ml-auto transition-transform', open && 'rotate-90')}
+          className={cn('motion-safe:transition-transform', open && 'rotate-90')}
         />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <SidebarMenuSub>
+        <SidebarMenuSub className="gap-0 py-0">
           {links.map(({ label, icon, href, current }) => (
             <SidebarMenuSubItem key={href}>
               <SidebarMenuSubButton
                 isActive={current !== undefined}
-                className="h-8"
+                className="h-(--sidebar-entry-height)"
                 render={
                   <Link
                     to={href}

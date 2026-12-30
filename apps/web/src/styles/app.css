@@ -74,8 +74,58 @@
   }
 }
 
-/* Closed time sits above the grey veil for the past (ADR 0089). */
+/* The disclosure and flyout replace each other. Inherit the fade from the persistent
+   sidebar so newly mounted labels have full contrast on an expanded page. */
+@property --nm-sidebar-label-opacity {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
 @layer components {
+  [data-sidebar="content"] {
+    --sidebar-entry-height: max(calc(8 * var(--spacing)), var(--nm-target-min));
+  }
+
+  /* The 32 px avatar sets the column for the smaller nav icons and trailing chevrons.
+     The rail clips the text but keeps it in the accessible name. */
+  .sidebar-row {
+    display: grid;
+    grid-template-columns: calc(8 * var(--spacing)) minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: calc(8 * var(--spacing));
+    align-items: center;
+    gap: calc(2 * var(--spacing));
+    padding-inline: calc(2 * var(--spacing));
+    min-height: var(--nm-target-min);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .sidebar-row > svg {
+    justify-self: center;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot="sidebar-inner"] {
+      transition: --nm-sidebar-label-opacity 150ms ease-out;
+    }
+  }
+
+  [data-collapsible="icon"] [data-slot="sidebar-inner"] {
+    --nm-sidebar-label-opacity: 0;
+  }
+
+  .sidebar-row > :not(:first-child) {
+    opacity: var(--nm-sidebar-label-opacity, 1);
+  }
+
+  [data-mobile="true"] .sidebar-row,
+  [data-mobile="true"] [data-sidebar="menu-sub-button"] {
+    min-height: var(--nm-target-min-station);
+  }
+
+  /* Closed time sits above the grey veil for the past (ADR 0089). */
   .gantt-past {
     background: color-mix(in oklab, var(--muted-foreground) 10%, transparent);
   }
