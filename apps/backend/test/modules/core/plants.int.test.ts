@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { givenArticle, givenCompany, hostFactory, signIn } from '@northmes/backend/testing';
+import {
+  givenArticle,
+  givenCompany,
+  hostFactory,
+  queryAsCore,
+  signIn,
+} from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -51,6 +57,37 @@ describe('companies, plants and the request plant', () => {
   function articleAt(plant: string, code: string): Promise<string> {
     return givenArticle(db.ownerUrl, { code, name: code, plants: [plant] });
   }
+
+  it('E05-S03 company links avoid reserved paths and suffix collisions, including concurrent creates', async () => {
+    const first = await givenCompany(db.ownerUrl, { name: 'Åre & Sons' });
+    const second = await givenCompany(db.ownerUrl, { name: 'Are Sons 2' });
+    const [third, fourth] = await Promise.all([
+      givenCompany(db.ownerUrl, { name: 'Are Sons' }),
+      givenCompany(db.ownerUrl, { name: 'Are Sons' }),
+    ]);
+    const reserved = await givenCompany(db.ownerUrl, { name: 'Settings' });
+    const user = await signIn(
+      app(),
+      db.ownerUrl,
+      [first, second, third, fourth, reserved].map(({ company }) => ({
+        scopeId: company,
+        permissions: planner,
+      })),
+    );
+    const answer = await send<{ coreCompanies: { slug: string }[] }>(
+      user.authorization,
+      undefined,
+      '{ coreCompanies { slug } }',
+    );
+    expect(answer.errors).toBeUndefined();
+    expect(answer.data?.coreCompanies.map(({ slug }) => slug).sort()).toEqual([
+      'are-sons',
+      'are-sons-2',
+      'are-sons-3',
+      'are-sons-4',
+      'settings-2',
+    ]);
+  });
 
   it('E05-S03 coreCompanies lists the plants a user can open from its role assignments, grouped by company and sorted by name', async () => {
     const zeta = await givenCompany(db.ownerUrl, {
@@ -133,6 +170,63 @@ describe('companies, plants and the request plant', () => {
     expect(answers[1]?.errors?.[0]?.message).toBe(
       answers[2]?.errors?.[0]?.message.replace('no-such-plant', other.slugs[0] ?? ''),
     );
+  });
+
+  it('E05-S03 the header must pair the plant with its own company, even with access to both companies', async () => {
+    const east = await givenCompany(db.ownerUrl, { name: 'East Works', plants: 1 });
+    const west = await givenCompany(db.ownerUrl, { name: 'West Works', plants: 1 });
+    const { authorization } = await signIn(app(), db.ownerUrl, [
+      { scopeId: east.company, permissions: planner },
+      { scopeId: west.company, permissions: planner },
+    ]);
+    await articleAt(east.plants[0] ?? '', 'EAST');
+    const slug = east.slugs[0];
+    for (const header of [`west-works/${slug}`, `east-works//${slug}`, `east-works/${slug}/`]) {
+      const answer = await send(authorization, header, articleCodes);
+      expect(answer.data).toBeUndefined();
+      expect(answer.errors?.[0]?.extensions?.errorCode).toBe('core.plant_forbidden');
+    }
+    expect((await send(authorization, `east-works/${slug}`, articleCodes)).data).toEqual({
+      coreArticles: { edges: [{ node: { code: 'EAST' } }] },
+    });
+  });
+
+  it('E05-S03 a bare slug needs exactly one accessible match and a qualified slug never falls back', async () => {
+    const a = await givenCompany(db.ownerUrl, { name: 'Red Mill', plants: 2 });
+    const b = await givenCompany(db.ownerUrl, { name: 'Blue Mill', plants: 1 });
+    const [red = '', sibling = ''] = a.plants;
+    const [blue = ''] = b.plants;
+    await queryAsCore(db.ownerUrl, 'update core.plant set slug = $1 where id in ($2, $3)', [
+      'north',
+      red,
+      blue,
+    ]);
+    await articleAt(red, 'RED');
+    await articleAt(blue, 'BLUE');
+    const both = await signIn(app(), db.ownerUrl, [
+      { scopeId: a.company, permissions: planner },
+      { scopeId: b.company, permissions: planner },
+    ]);
+    const one = await signIn(app(), db.ownerUrl, [
+      { scopeId: sibling, permissions: planner },
+      { scopeId: blue, permissions: planner },
+    ]);
+    for (const answer of [
+      await send(both.authorization, 'north', articleCodes),
+      await send(one.authorization, 'red-mill/north', articleCodes),
+    ]) {
+      expect(answer.data).toBeUndefined();
+      expect(answer.errors?.[0]?.extensions?.errorCode).toBe('core.plant_forbidden');
+    }
+    for (const [user, header, code] of [
+      [both, 'red-mill/north', 'RED'],
+      [both, 'blue-mill/north', 'BLUE'],
+      [one, 'north', 'BLUE'],
+    ] as const) {
+      expect((await send(user.authorization, header, articleCodes)).data).toEqual({
+        coreArticles: { edges: [{ node: { code } }] },
+      });
+    }
   });
 
   it('E05-S04 a request reads the articles of the company assigned to its own plant or to All plants, never those of another plant where the user holds a role', async () => {

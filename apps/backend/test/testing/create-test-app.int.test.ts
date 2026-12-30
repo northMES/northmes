@@ -55,7 +55,9 @@ describe('createTestApp', () => {
       'coreOperationEquipment',
       'coreOperationTools',
       'corePermissionCatalog',
+      'corePlantClock',
       'corePlantRoleAssignments',
+      'corePlantTimeZones',
       'corePresentationSettings',
       'coreRole',
       'coreRoles',
@@ -67,6 +69,8 @@ describe('createTestApp', () => {
       'coreUser',
       'coreUsers',
       'coreViewer',
+      'coreWarehouse',
+      'coreWarehouses',
     ]);
   });
 });

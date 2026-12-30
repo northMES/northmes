@@ -215,12 +215,14 @@ describe('the roles of a company and the permission catalog', () => {
       'core.equipment',
       'core.equipmentGroup',
       'core.integration',
+      'core.plant',
       'core.role',
       'core.roleAssignment',
       'core.routing',
       'core.settings',
       'core.tool',
       'core.user',
+      'core.warehouse',
     ]);
   });
 

@@ -1,16 +1,16 @@
 # CodeRabbit
 
-CodeRabbit (`coderabbitai[bot]`) reviews pull requests to `main`. Its approval can satisfy the required risk gate, so the maintainer must verify the [effective configuration](#steps-for-krister) before enabling it.
+CodeRabbit (`coderabbitai[bot]`) reviews pull requests to `main`. GitHub counts its approval toward the required review. Only the designated owner can satisfy code owner review. Verify the [effective configuration](#steps-for-krister) before relying on automatic approvals.
 
 ## What it checks
 
-Automatic review covers both tiers and incremental pushes. The session's `pnpm agent:auto-merge` also requests a review on either tier so a repository that needs a manual trigger gets one. After each push to an open pull request run `pnpm agent:auto-merge <number> --review-only`. It requests a review once per head without changing auto-merge. A review is not an approval.
+Check the GitHub review decision after each push. If CodeRabbit says the repository needs a manual trigger, post `@coderabbitai review` once for that head. Check for an existing request first.
 
-Under [ADR 0095](../adr/0095-current-head-approval-for-every-agent-pull-request.md), every agent head needs a submitted CodeRabbit review. `risk:low` accepts a current CodeRabbit approval at Minimal or Low merge risk or the maintainer's approval. On `risk:high` only the maintainer can approve. Clear all requests for changes and resolve every thread.
+CodeRabbit can approve at Minimal or Low merge risk. If it does not approve, report that human review is needed. GitHub counts eligible approvals independently of CodeRabbit's score. It does not restrict approvals outside protected files to a named account. A maintainer can approve without waiting for a bot review.
 
 If CodeRabbit skips a head, check the reason, correct the trigger and request a full review. For a fully filtered diff, identify the excluded files and ask the maintainer to review the filter before proceeding. A walkthrough or progress check alone does not count.
 
-Only a confirmed review limit permits maintainer approval without a CodeRabbit review. The gate checks for a new quota reply from the bot after the agent's SHA-marked request. If the reply comes after approval, rerun Risk once on that head after the active runs finish. A timeout alone does not qualify.
+Address requests for changes and resolve conversations before merging. Leave a person's thread for that person to resolve. A resolved thread and an approving review are separate decisions.
 
 It does not review the lockfiles (`pnpm-lock.yaml`, `skills-lock.json`), the committed GraphQL snapshot (`schema/*.graphql`), `pnpm gen` output (`*.gen.ts`), Vitest snapshots, generated reference docs under `apps/docs/reference`, `CHANGELOG.md`, the vendored skills in `.claude/skills` (except the security-audit validators and their tests, which run on the maintainer's machine), or the internal research material, which is gitignored and filtered only in case a file is committed. CodeRabbit's own defaults also skip images (including `*.svg`), `*.csv`, `*.map` and directories named `generated`, `__generated__` or `gen`.
 
@@ -54,6 +54,6 @@ Post these as top-level comments on the pull request.
 ## Steps for Krister
 
 1. Check that the organization installation covers this repository, can submit GitHub reviews and has automatic approvals with a merge risk threshold on the active plan, beyond any trial. Do not buy a plan. Without support, keep automatic approval off and use maintainer review.
-2. Enforce the approval policy from a trusted source outside the pull request. Check organization overrides and the effective settings with `@coderabbitai configuration`. Require automatic reviews on both tiers, `auto_approvals` with `max_merge_risk: low`, and `allow_author_approval: false`. Verify a branch cannot relax these settings, including through an alternate configuration file or an author command. Protect `.coderabbit.yaml` itself. If a branch can override the policy, keep bot approvals disabled. The gate sees the approving identity and commit, not the policy behind the review.
-3. Pause the shepherd and auto-merge on other pull requests and drain the queue. Merge the protected change with maintainer approval. Keep the ruleset and required checks. Re-run Risk on open heads. With auto-merge off on a test pull request, verify a real bot approval satisfies the gate only on an eligible head. Push again and check that the old approval no longer counts. Confirm a protected change still waits for you and a missing approval appears in the shepherd report. Then verify the queue run checks the same head and resume the schedule and auto-merge.
-4. To roll back, pause auto-merge and remove affected entries from the queue. Disable automatic approvals at the trusted source, dismiss outstanding bot approvals and re-run Risk. Require maintainer approval on every head while reverting the policy through a protected pull request. Check the gate on open heads before resuming the queue. Keep required checks in place throughout.
+2. Verify organization overrides and the effective settings with `@coderabbitai configuration`. Require automatic review, `max_merge_risk: low`, `approve_on_skipped_review: false` and `allow_author_approval: false`. Protect `.coderabbit.*` through `CODEOWNERS`. Disable automatic approvals if a branch or author command can relax these settings.
+3. Check GitHub's [native rules](agent-isolation.md#1-code-owner-review-on-main). With auto-merge off, verify a CodeRabbit approval alone satisfies an ordinary change, a new reviewable push dismisses it, and a protected file still requires you. Check who has write access because an eligible human reviewer can also satisfy the rule.
+4. If approvals behave unexpectedly, pause auto-merge, remove affected queue entries, disable automatic approvals and dismiss suspect approvals. Keep the one-approval rule, owner review, conversation resolution and CI in place. Review open requests before resuming.

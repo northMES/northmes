@@ -123,6 +123,7 @@ export interface CompanyTable {
   /** The id of the company's node in core.scope. */
   id: string;
   organization_id: string;
+  slug: Generated<string>;
   name: string;
   kind: Generated<'company'>;
 }
@@ -371,6 +372,7 @@ export interface CoreDatabase {
   'core.scope': ScopeTable;
   'core.company': CompanyTable;
   'core.plant': PlantTable;
+  'core.warehouse': MasterDataTable<{ plant_id: string }>;
   'core.permission': PermissionTable;
   'core.role': RoleTable;
   'core.role_assignment': RoleAssignmentTable;

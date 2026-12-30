@@ -77,6 +77,9 @@ NorthMES runs its own Postgres in the `db` service by default. To use a Postgres
 
     ![The NorthMES sign-in page](/images/install/sign-in.png)
   </Step>
+  <Step title="Add your first plant">
+    On **Your plants**, choose **Create first plant** for your company. [Enter the plant name, slug, time zone and production day start](/use/companies-and-plants#add-a-plant).
+  </Step>
 </Steps>
 
 ## Verify a release
@@ -256,6 +259,8 @@ With your own Postgres, restore the server with your provider's tools instead, f
 
 ## Upgrade
 
+When upgrading from single-segment plant addresses, stop all old application instances before migrating. NorthMES assigns existing companies stable slugs and allows different companies to use the same plant slug. Open **Your plants** to copy the new links. Update integrations that send a plant header to use `companySlug/plantSlug`.
+
 <Steps>
   <Step title="Read the release notes">
     They give the new `NORTHMES_VERSION` line, and say whether the release adds database migrations.
@@ -286,6 +291,8 @@ With your own Postgres, restore the server with your provider's tools instead, f
 If you installed plugins, read [Before you upgrade NorthMES](/plugins#before-you-upgrade-northmes) first.
 
 ## Go back to the previous version
+
+If the previous version used single-segment plant addresses, [restore the pre-upgrade backup](#restore) before starting it. Older servers can select the wrong plant when two companies use the same slug. Restoring discards writes since the backup.
 
 Put the previous `NORTHMES_VERSION` line back in `.env`, then run:
 

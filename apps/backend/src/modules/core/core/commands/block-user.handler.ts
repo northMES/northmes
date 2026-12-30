@@ -9,7 +9,7 @@ import { userAccounts } from '../access/user-accounts.ts';
 import type { UserRecord } from '../user.service.ts';
 import { requestCompany } from './company-scope.ts';
 import type { CoreContext } from './context.ts';
-import { refuseBlockingLastAdmin } from './last-admin.ts';
+import { lockAdminMemberships, refuseBlockingLastAdmin } from './last-admin.ts';
 import { refuseOtherCompanies, userById, userOfCompany } from './user-rules.ts';
 
 /**
@@ -28,8 +28,8 @@ import { refuseOtherCompanies, userById, userOfCompany } from './user-rules.ts';
 export const blockUserHandler = {
   scope: requestCompany,
   async handle(input: z.output<typeof blockUser.input>, context: CoreContext): Promise<UserRecord> {
-    const { id, reason } = input;
     const user = await userOfCompany(context, input);
+    const { id } = user;
     if (currentPrincipal()?.userId === id) {
       throw new DomainError({
         code: 'core.cannot_block_self',
@@ -37,9 +37,10 @@ export const blockUserHandler = {
         message: 'You cannot block yourself. Ask another admin of the company.',
       });
     }
+    await lockAdminMemberships(context.tx, id);
     await refuseOtherCompanies(context, id, 'core.user:block');
     await refuseBlockingLastAdmin(context.tx, id);
-    await userAccounts().block(id, reason);
+    await userAccounts().block(id, input.reason);
     return userById(context.tx, id, user.companyId ?? '');
   },
 };

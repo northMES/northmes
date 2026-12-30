@@ -10,7 +10,6 @@ import { checkPullRequest, report } from './pr-check.mjs';
 
 const script = fileURLToPath(new URL('./pr-check.mjs', import.meta.url));
 
-const riskPaths = ['/.github/', '/CLAUDE.md'].join('\n');
 const docsPaths = '/apps/backend/src/graphql/ apps/docs/api.mdx';
 
 const body = [
@@ -24,8 +23,6 @@ const body = [
   'none',
   '## Blast radius',
   'A wrong page size shows fewer rows; a revert undoes it.',
-  '',
-  'Tier: low',
   '## Checks',
   'pnpm check',
   '',
@@ -43,103 +40,53 @@ function without(heading: string): string {
   return body.replace(new RegExp(`## ${heading}\\n(?:(?!## ).*\\n?)*`), '');
 }
 
-describe('#976 the pre-open check runs the pull request checks and the risk gate on the local branch', () => {
-  it('#976 a complete body on an ordinary change passes every check and would be low', () => {
-    expect(checkPullRequest({ title, body, changes, riskPaths, docsPaths })).toEqual({
+describe('#976 the pre-open check runs the pull request checks on the local branch', () => {
+  it('#976 a complete body on an ordinary change passes every check', () => {
+    expect(checkPullRequest({ title, body, changes, docsPaths })).toEqual({
       problems: [],
-      tier: 'low',
-      reasons: [],
     });
   });
 
-  it('ADR0095 a missing Validation impact section fails body validation without raising the tier', () => {
+  it('ADR0051 a missing Validation impact section fails body validation', () => {
     const result = checkPullRequest({
       title,
       body: without('Validation impact'),
       changes,
-      riskPaths,
       docsPaths,
     });
 
-    expect(result.tier).toBe('low');
-    expect(result.reasons).toEqual([]);
     expect(result.problems.map(({ check }) => check)).toEqual(['pr body']);
     expect(result.problems[0]?.message).toContain('has no Validation impact section');
   });
 
-  it('ADR0095 checks impact names but ignores valid declarations and breaking titles for tier', () => {
+  it('ADR0051 checks impact names and accepts records with a breaking title', () => {
     const prose = body.replace(
       '\nnone\n',
       '\nThe web move model refuses one more case. No server-side validation changes.\n',
     );
     const records = body.replace('\nnone\n', '\nrecords: the order list keeps one more column.\n');
 
-    const unreadable = checkPullRequest({ title, body: prose, changes, riskPaths, docsPaths });
+    const unreadable = checkPullRequest({ title, body: prose, changes, docsPaths });
     const earned = checkPullRequest({
       title: title.replace('):', ')!:'),
-      body: records.replace('Tier: low', 'Tier: high'),
+      body: records,
       changes,
-      riskPaths,
       docsPaths,
     });
 
-    expect(unreadable.reasons).toEqual([]);
     expect(unreadable.problems.map(({ check }) => check)).toEqual(['pr body']);
-    expect(earned.tier).toBe('low');
-    expect(earned.reasons).toEqual([]);
     expect(earned.problems).toEqual([]);
   });
 
-  it('#976 a Validation impact of UI only with a reason after a colon is low, as the gate reads it', () => {
+  it('#976 a Validation impact of UI only with a reason after a colon passes', () => {
     const result = checkPullRequest({
       title,
       body: body.replace('\nnone\n', '\nUI only: the column order changes.\n'),
       changes,
-      riskPaths,
       docsPaths,
     });
 
-    expect(result).toEqual({ problems: [], tier: 'low', reasons: [] });
-  });
-
-  it('ADR0095 a missing Tier line fails body validation without raising the tier', () => {
-    const result = checkPullRequest({
-      title,
-      body: body.replace('\nTier: low\n', '\n'),
-      changes,
-      riskPaths,
-      docsPaths,
-    });
-
-    expect(result.reasons).toEqual([]);
-    expect(result.problems.map(({ check }) => check)).toEqual(['pr body']);
-    expect(result.problems[0]?.message).toContain('Tier');
-  });
-
-  it('#976 a change to a risk path is high for that file, which is no problem to fix', () => {
-    const result = checkPullRequest({
-      title,
-      body,
-      changes: [...changes, { status: 'M', path: 'CLAUDE.md' }],
-      riskPaths,
-      docsPaths,
-    });
-
-    expect(result.tier).toBe('high');
-    expect(result.reasons).toEqual(['changes the high-risk path CLAUDE.md']);
-    expect(result.problems).toEqual([]);
-  });
-
-  it('#976 a file renamed out of a risk path counts under its old path too, and once in the count of changed files', () => {
-    const result = checkPullRequest({
-      title,
-      body,
-      changes: [{ status: 'R100', path: 'docs/agents.md', from: 'CLAUDE.md' }],
-      riskPaths,
-      docsPaths,
-    });
-
-    expect(result.reasons).toEqual(['changes the high-risk path CLAUDE.md']);
+    expect(result).toEqual({ problems: [] });
   });
 
   it('#976 a missing Security section and a title that is no Conventional Commit are problems that name their check', () => {
@@ -147,7 +94,6 @@ describe('#976 the pre-open check runs the pull request checks and the risk gate
       title: 'Board rows by page',
       body: without('Security'),
       changes,
-      riskPaths,
       docsPaths,
     });
 
@@ -160,7 +106,6 @@ describe('#976 the pre-open check runs the pull request checks and the risk gate
       title,
       body,
       changes: [...changes, { status: 'M', path: 'apps/backend/src/graphql/schema.ts' }],
-      riskPaths,
       docsPaths,
     });
 
@@ -173,32 +118,17 @@ describe('#976 the pre-open check runs the pull request checks and the risk gate
       title,
       body,
       changes: [changes[0] as never],
-      riskPaths,
       docsPaths,
     });
 
     expect(result.problems.map(({ check }) => check)).toEqual(['pr tests']);
   });
 
-  it('#976 the report lists each problem with its check, then the tier with its reasons', () => {
-    expect(
-      report({
-        problems: [
-          { check: 'pr security', message: 'The pull request body has no ## Security section.' },
-        ],
-        tier: 'high',
-        reasons: ['has no Validation impact section'],
-      }),
-    ).toBe(
-      [
-        'pr security: The pull request body has no ## Security section.',
-        'Risk / risk gate would make this pull request, opened by northmes-agent, high, because it:',
-        '- has no Validation impact section',
-      ].join('\n'),
+  it('ADR0099 reports only the checks that need attention', () => {
+    expect(report({ problems: [{ check: 'pr security', message: 'Missing section.' }] })).toBe(
+      'pr security: Missing section.',
     );
-    expect(report({ problems: [], tier: 'low', reasons: [] })).toBe(
-      'Risk / risk gate would make this pull request, opened by northmes-agent, low.',
-    );
+    expect(report({ problems: [] })).toBe('Pull request checks passed.');
   });
 });
 
@@ -232,7 +162,6 @@ function repositoryWith(
   const repository = mkdtempSync(join(tmpdir(), 'pr-check-'));
   repositories.push(repository);
   git(repository, 'init', '--quiet', '--initial-branch=base');
-  write(repository, '.github/risk-paths', riskPaths);
   write(repository, '.github/docs-paths', docsPaths);
   write(repository, 'apps/web/src/modules/planning/board.tsx', 'export const a = 1;\n');
   commit(repository, 'base');
@@ -257,8 +186,8 @@ function run(repository: string, ...args: string[]) {
   });
 }
 
-describe('#976 pnpm agent:pr-check reads the branch as the checks and the gate would', () => {
-  it('#976 a complete body on a branch that changes source and a test exits 0 and reports low', () => {
+describe('#976 pnpm agent:pr-check reads the branch as the checks would', () => {
+  it('#976 a complete body on a branch that changes source and a test exits 0', () => {
     const repository = repositoryWith((repo) => {
       write(repo, 'apps/web/src/modules/planning/board.tsx', 'export const a = 2;\n');
       write(repo, 'apps/web/test/modules/planning/board.test.tsx', 'test\n');
@@ -268,9 +197,7 @@ describe('#976 pnpm agent:pr-check reads the branch as the checks and the gate w
 
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
-    expect(result.stdout.trim()).toBe(
-      'Risk / risk gate would make this pull request, opened by northmes-agent, low.',
-    );
+    expect(result.stdout.trim()).toBe('Pull request checks passed.');
   });
 
   it('#976 a problem exits 1 with the check named, and the diff is the branch from the merge base, not from the moved base', () => {
@@ -286,25 +213,6 @@ describe('#976 pnpm agent:pr-check reads the branch as the checks and the gate w
       'pr tests: The feat pull request changes source and no test: apps/web/src/modules/planning/board.tsx.',
     );
     expect(result.stdout).not.toContain('other.ts');
-  });
-
-  it('#976 the risk paths are read from the base, so a path main added after the branch point counts and a path the branch adds does not', () => {
-    const mainAdded = repositoryWith(
-      (repo) => write(repo, 'deploy/x.sh', 'echo\n'),
-      (repo) => write(repo, '.github/risk-paths', `${riskPaths}\n/deploy/\n`),
-    );
-    const branchAdded = repositoryWith((repo) => {
-      write(repo, 'deploy/x.sh', 'echo\n');
-      write(repo, '.github/risk-paths', `${riskPaths}\n/deploy/\n`);
-    });
-
-    const fromMain = run(mainAdded, 'chore: x', 'body.md', 'base');
-    const fromBranch = run(branchAdded, 'chore: x', 'body.md', 'base');
-
-    expect(fromMain.status).toBe(0);
-    expect(fromMain.stdout).toContain('- changes the high-risk path deploy/x.sh');
-    expect(fromBranch.stdout).toContain('- changes the high-risk path .github/risk-paths');
-    expect(fromBranch.stdout).not.toContain('deploy/x.sh');
   });
 
   it("#976 the docs paths are the branch's copy when the branch changes them, as the merge commit carries it", () => {

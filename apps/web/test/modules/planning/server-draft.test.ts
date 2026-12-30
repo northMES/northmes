@@ -526,6 +526,53 @@ it('keeps the acknowledged holder and the queued start when the next write fails
   expect(session.takeTransfers()).toEqual(['1003.10']);
 });
 
+it('DR2 Back to draft keeps both moves and history but drops the review on the next Save', async () => {
+  const second = {
+    ...row,
+    jobOrderId: 'jo-1001-10',
+    displayNumber: '1001.10',
+    productionOrderId: 'po-1001',
+  };
+  const replace = vi.fn(async () => ({ ...restored, version: 4, changes: [row, second] }));
+  const commit = vi.fn().mockRejectedValue(
+    new CombinedGraphQLErrors({
+      errors: [
+        {
+          message: 'Conflict',
+          extensions: { errorCode: 'planning.confirm_conflicts', details: { review: 'old' } },
+        },
+      ],
+    }),
+  );
+  const session = createServerDraft({ read: async () => restored, replace, commit });
+  await session.load();
+  await session.set(
+    moveInDraft(
+      plan,
+      session.view(plan),
+      {
+        jobOrderId: second.jobOrderId,
+        setupStartMs: Date.UTC(2026, 10, 4, 8),
+      },
+      { cascade: false },
+    ).draft,
+    plan,
+  );
+  expect(await session.save()).toBe(false);
+  expect(session.get().phase).toBe('refused');
+  session.backToDraft();
+  expect(session.get()).toMatchObject({
+    phase: 'ready',
+    error: undefined,
+    canUndo: true,
+    draft: { changes: [{ jobOrderId: 'jo-1003-10' }, { jobOrderId: 'jo-1001-10' }] },
+  });
+  expect(replace).toHaveBeenCalledTimes(1);
+  expect(commit).toHaveBeenCalledTimes(1);
+  await session.save();
+  expect(commit).toHaveBeenNthCalledWith(2, { version: 4 });
+});
+
 it('explicitly renews a released reservation during review and drops the old review token', async () => {
   let latest = mine;
   const replace = vi.fn(async () => ({ ...restored, version: 4, changes: [mine] }));

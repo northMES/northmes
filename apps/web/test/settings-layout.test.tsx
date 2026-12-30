@@ -338,8 +338,8 @@ describe('the Settings button', () => {
     expect(linksIn(managed).map(([label]) => label)).not.toContain('Machines');
   });
 
-  it("#729 a company admin, who manages the integrations, finds Warehouses among the company's settings, and one who only reads roles does not", async () => {
-    const admin = api([], ['core.role:read', 'core.integration:manage']);
+  it('E06-S07 Warehouses needs company warehouse read access, even for an integration manager', async () => {
+    const admin = api([], ['core.role:read', 'core.warehouse:read']);
     renderShellAt('/plant-a/settings/roles', shellModules, { fetch: admin.fetch });
     const settings = await screen.findByRole('navigation', { name: 'Plant A settings' });
     await waitFor(() =>
@@ -347,7 +347,7 @@ describe('the Settings button', () => {
     );
 
     cleanup();
-    const reader = api([], ['core.role:read']);
+    const reader = api(['core.warehouse:read'], ['core.role:read', 'core.integration:manage']);
     renderShellAt('/plant-a/settings/roles', shellModules, { fetch: reader.fetch });
     const readerSettings = await screen.findByRole('navigation', { name: 'Plant A settings' });
     await waitFor(() => expect(linksIn(readerSettings).length).toBeGreaterThan(0));

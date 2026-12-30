@@ -23,7 +23,7 @@ import type { RenderProp } from '#ui/lib/use-render.ts';
 import { Button } from '#ui/primitives/button.tsx';
 
 /** Why the dialog opens or closes, such as trigger-press, close-press, escape-key or outside-press. */
-type OpenChangeDetails = { reason: string };
+type OpenChangeDetails = { reason: string; cancel: () => void };
 
 type DialogProps = {
   open?: boolean;
@@ -51,7 +51,7 @@ function Dialog({ onOpenChange, ...props }: DialogProps) {
           details.cancel();
           return;
         }
-        onOpenChange?.(open, { reason: details.reason });
+        onOpenChange?.(open, { reason: details.reason, cancel: () => details.cancel() });
       }}
       {...props}
     />

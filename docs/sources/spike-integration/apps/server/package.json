@@ -20,11 +20,11 @@
     "graphql": "catalog:",
     "graphql-subscriptions": "3.0.0",
     "graphql-ws": "catalog:",
-    "ws": "8.22.0",
+    "ws": "8.23.0",
     "pg": "8.23.1",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "zod": "catalog:"
   },
   "devDependencies": {

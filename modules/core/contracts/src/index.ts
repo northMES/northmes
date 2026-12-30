@@ -76,7 +76,7 @@ export {
 export { coreLinks } from './links.ts';
 export { articleOperations } from './operations/article.ts';
 export { articleGroupOperations } from './operations/article-group.ts';
-export { plantSlug, reservedPlantSlugs } from './plant.ts';
+export { createPlant, plantSlug, reservedPlantSlugs } from './plant.ts';
 export {
   presentationSettings,
   resolvePresentationSettings,
@@ -103,3 +103,4 @@ export {
 } from './routing-operation.ts';
 export { toolChanged, tools } from './tool.ts';
 export { blockUser, createUser, resetPassword, unblockUser, username } from './user.ts';
+export { warehouses } from './warehouse.ts';

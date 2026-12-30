@@ -28,6 +28,8 @@ export interface GrantRow {
   readonly permissions: string[];
   /** The plant's slug, for a plant node. */
   readonly slug: string | null;
+  /** Only web grants name a plant by its company/plant path. */
+  readonly plant_path?: string | null;
 }
 
 /**
@@ -59,8 +61,13 @@ export function accessAt(rows: readonly GrantRow[], plant: string | undefined): 
   }));
   const access = accessOf(nodes);
   if (plant === undefined) return { plantId: undefined, ...atPlant(access, undefined) };
-  const plantId = rows.find(({ slug }) => slug === plant)?.id;
-  if (plantId === undefined || !canOpen(access, plantId)) throw plantForbidden(plant);
+  // Count only plants the principal may open. A hidden sibling in another company
+  // must neither select the wrong plant nor make a legacy header ambiguous.
+  const matches = rows.filter(
+    (row) => (row.slug === plant || row.plant_path === plant) && canOpen(access, row.id),
+  );
+  const plantId = matches[0]?.id;
+  if (matches.length !== 1 || plantId === undefined) throw plantForbidden(plant);
   return { plantId, ...atPlant(access, plantId) };
 }
 
@@ -93,7 +100,7 @@ export class PrincipalService extends PrincipalResolver {
   /**
    * The principal of a request with these headers, or null when it carries no bearer token, one
    * that is not a valid JWT of this API, or the JWT of a blocked user. x-northmes-plant names the
-   * request's plant by its slug. A user who must set a new password is refused with
+   * request's plant by company/plant or an unambiguous bare slug. A user who must set a new password is refused with
    * core.password_change_required.
    */
   async resolve(headers: Headers): Promise<Principal | null> {
@@ -137,9 +144,9 @@ export class PrincipalService extends PrincipalResolver {
           .where('id', '=', userId)
           .executeTakeFirst();
         const { rows } = await sql<GrantRow>`
-          select id, parent_id, slug, permissions from core.principal_grants(${userId})`.execute(
-          tx,
-        );
+          select g.id, g.parent_id, g.slug, g.permissions, c.slug || '/' || g.slug as plant_path
+            from core.principal_grants(${userId}) g
+            left join core.company c on c.id = g.parent_id`.execute(tx);
         return {
           rows,
           blocked: user?.banned === true,

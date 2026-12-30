@@ -266,6 +266,7 @@ export function GanttDraftDrawer({
   finalFocus,
 }: GanttDraftDrawerProps) {
   const reasonId = useId();
+  const saveButton = useRef<HTMLButtonElement>(null);
   const { server } = history;
   const [reason, setReason] = useState('');
   const confirm = hasErrorCode(server?.error, 'planning.confirm_conflicts');
@@ -455,6 +456,7 @@ export function GanttDraftDrawer({
             )}
             <div className="flex flex-wrap items-center gap-1.5">
               <Button
+                ref={saveButton}
                 aria-disabled={disabled}
                 aria-describedby={disabled ? reasonId : undefined}
                 className="h-8 px-3"
@@ -465,6 +467,18 @@ export function GanttDraftDrawer({
               >
                 Save changes
               </Button>
+              {confirm && server && (
+                <Button
+                  variant="outline"
+                  className="h-8 px-3"
+                  onClick={() => {
+                    server.backToDraft();
+                    saveButton.current?.focus();
+                  }}
+                >
+                  Back to draft
+                </Button>
+              )}
               <ConfirmDialog
                 trigger={
                   <Button disabled={!history.canEdit} variant="outline" className="h-8 px-3">

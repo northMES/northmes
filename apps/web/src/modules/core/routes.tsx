@@ -22,10 +22,7 @@ import { roleListSearch } from './role-list-search.ts';
 import { routingPageSearch } from './routing-search.ts';
 import { toolListSearch, urlSearchOf as urlSearchOfToolList } from './tool-list-search.ts';
 import { userListSearch } from './user-list-search.ts';
-import {
-  urlSearchOf as urlSearchOfWarehouseList,
-  warehouseListSearch,
-} from './warehouse-list-search.ts';
+import { warehouseListSearch } from './warehouse-list-search.ts';
 
 /** A screen of screens.ts as a route component, which loads the screens' chunk on first use. */
 function lazyScreen(name: keyof typeof import('./screens.ts')) {
@@ -333,6 +330,11 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
     path: linkEntry(coreLinks.settings.users.user.addRole).path,
     component: lazyScreen('AddRoleScreen'),
   });
+  const plantsRoute = createRoute({
+    getParentRoute: () => coreRoute,
+    path: linkEntry(coreLinks.settings.plants).path,
+    component: lazyScreen('CompanyPlantsScreen'),
+  });
   const rolesRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.settings.roles).path,
@@ -365,16 +367,15 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
     path: linkEntry(coreLinks.settings.roles.role.edit).path,
     component: lazyScreen('EditRoleScreen'),
   });
-  // The company's warehouses (design #729), on the inventory fixture until core's warehouse API.
   const warehousesRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.settings.warehouses).path,
-    validateSearch: (raw: Record<string, unknown>) =>
-      urlSearchOfWarehouseList(warehouseListSearch(raw)),
+    validateSearch: warehouseListSearch,
     component: lazyScreen('WarehousesScreen'),
   });
   return coreRoute.addChildren([
     plantPageRoute,
+    plantsRoute,
     generalRoute,
     machinesRoute.addChildren([
       machineListRoute,

@@ -8,6 +8,7 @@ import { type Principal, runAs } from '../../../principal.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { companyAdminRoleKey } from '../permissions.ts';
 import { type AccountRecord, AuthService, EmailTaken } from './access/auth.service.ts';
+import { lockAdminMemberships } from './commands/last-admin.ts';
 import { temporaryPassword } from './commands/user-rules.ts';
 
 /** A refusal of a CLI command that changes nothing: a blocked user, or input that clashes. */
@@ -172,14 +173,16 @@ export class AdministrationService {
       email: input.adminEmail,
       ...(input.adminName ? { name: input.adminName } : {}),
     });
-    const organizationId =
-      firstRunOrganization ??
-      (await this.auth.createOrganization({ name, slug: companyId, ownerId: admin.id }));
     await this.#inCompanies([companyId], async (tx) => {
       // Two runs with one id wait for each other, so only one of them writes the company.
       await sql`select pg_advisory_xact_lock(hashtextextended(${`core.create-company:${companyId}`}, 0))`.execute(
         tx,
       );
+      // Refuse a newly blocked admin before Better Auth commits the organization on its own pool.
+      await lockActiveAdmin(tx, admin.id);
+      const organizationId =
+        firstRunOrganization ??
+        (await this.auth.createOrganization({ name, slug: companyId, ownerId: admin.id }));
       await tx
         .insertInto('core.scope')
         .values({
@@ -236,16 +239,18 @@ export class AdministrationService {
       email: input.email ?? found?.email ?? '',
       ...(input.name ? { name: input.name } : {}),
     });
-    const member = await this.auth.isMember(admin.id, company.organization_id);
-    if (!member) await this.auth.addToOrganization(admin.id, company.organization_id);
-    const assigned = await this.#inCompanies([companyId], (tx) =>
-      assignCompanyAdmin(tx, admin.id, companyId),
-    );
+    const alreadyAdmin = await this.#inCompanies([companyId], async (tx) => {
+      await lockActiveAdmin(tx, admin.id);
+      const member = await this.auth.isMember(admin.id, company.organization_id);
+      if (!member) await this.auth.addToOrganization(admin.id, company.organization_id);
+      const assigned = await assignCompanyAdmin(tx, admin.id, companyId);
+      return member && !assigned;
+    });
     return {
       companyId,
       userId: admin.id,
       username,
-      alreadyAdmin: member && !assigned,
+      alreadyAdmin,
       ...(password ? { temporaryPassword: password } : {}),
     };
   }
@@ -346,6 +351,19 @@ export class AdministrationService {
       if (error instanceof EmailTaken) throw new AdministrationRefused(EMAIL_TAKEN);
       throw error;
     }
+  }
+}
+
+/** A global block may have committed since the CLI first looked up the account. */
+async function lockActiveAdmin(tx: Transaction<CoreDatabase>, userId: string): Promise<void> {
+  await lockAdminMemberships(tx, userId);
+  const user = await tx
+    .selectFrom('core.user_directory')
+    .select(['username', 'banned'])
+    .where('id', '=', userId)
+    .executeTakeFirstOrThrow();
+  if (user.banned) {
+    throw new AdministrationRefused(`${user.username} is blocked. Unblock the user first.`);
   }
 }
 

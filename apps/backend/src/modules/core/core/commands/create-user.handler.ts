@@ -14,6 +14,7 @@ import { userAccounts } from '../access/user-accounts.ts';
 import type { UserRecord } from '../user.service.ts';
 import { requestCompany } from './company-scope.ts';
 import type { CoreContext } from './context.ts';
+import { lockAdminMemberships } from './last-admin.ts';
 import { assignableScopes, refuseRoleNotHeld } from './role-assignment-rules.ts';
 import { temporaryPassword, userById } from './user-rules.ts';
 
@@ -200,6 +201,7 @@ export const createUserHandler = {
       .where('id', '=', companyId)
       .executeTakeFirstOrThrow();
     const firstRole = await firstRoleOf(input, context, companyId);
+    if (firstRole?.scopeId === companyId) await lockAdminMemberships(tx, id);
     const accounts = userAccounts();
     const password = temporaryPassword();
     const first = await firstRunUser(tx, id);

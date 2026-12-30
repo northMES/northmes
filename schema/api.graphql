@@ -350,6 +350,9 @@ type Company {
   The plants of the company that the signed-in user may open, sorted by name.
   """
   plants: [Plant!]!
+
+  """The company's stable first URL segment."""
+  slug: String!
 }
 
 """The input of coreAddOperationEquipment."""
@@ -444,6 +447,17 @@ input CoreArchiveEquipmentInput {
 
 """The input of coreArchiveTool."""
 input CoreArchiveToolInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
+"""The input of coreArchiveWarehouse."""
+input CoreArchiveWarehouseInput {
   """
   The version of the entity that the change was made on; the command is refused when the entity has changed since.
   """
@@ -719,6 +733,29 @@ input CoreCreateIntegrationTokenInput {
   scopeId: ID!
 }
 
+"""The input of coreCreatePlant."""
+input CoreCreatePlantInput {
+  """Company that owns the new plant."""
+  companyId: ID!
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Plant name."""
+  name: String!
+
+  """Local production day start, HH:mm."""
+  productionDayStart: String!
+
+  """Plant URL segment, unique within the company."""
+  slug: String!
+
+  """IANA zone from corePlantTimeZones."""
+  timeZone: String!
+}
+
 """The input of coreCreateRole."""
 input CoreCreateRoleInput {
   """
@@ -846,6 +883,35 @@ input CoreCreateUserInput {
   username: String!
 }
 
+"""The input of coreCreateWarehouse."""
+input CoreCreateWarehouseInput {
+  """The code, unique among the rows the scope sees, at most 32 characters."""
+  code: String!
+
+  """
+  The company of a command sent from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+  """
+  companyId: String
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """The name, at most 200 characters."""
+  name: String!
+
+  """
+  A plant of the same company. A plant request can name only its own plant.
+  """
+  plantId: ID!
+
+  """
+  The translations of the name. An update that leaves them out keeps them.
+  """
+  translations: [TranslationInput!]
+}
+
 """The input of coreDeleteCalendarDeviation."""
 input CoreDeleteCalendarDeviationInput {
   """Deviation id."""
@@ -943,6 +1009,17 @@ input CoreRestoreEquipmentInput {
 
 """The input of coreRestoreTool."""
 input CoreRestoreToolInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
+"""The input of coreRestoreWarehouse."""
+input CoreRestoreWarehouseInput {
   """
   The version of the entity that the change was made on; the command is refused when the entity has changed since.
   """
@@ -1306,6 +1383,33 @@ input CoreUpdateToolInput {
 
   """The name, at most 200 characters."""
   name: String!
+
+  """
+  The translations of the name. An update that leaves them out keeps them.
+  """
+  translations: [TranslationInput!]
+}
+
+"""The input of coreUpdateWarehouse."""
+input CoreUpdateWarehouseInput {
+  """The code, unique among the rows the scope sees, at most 32 characters."""
+  code: String!
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """The name, at most 200 characters."""
+  name: String!
+
+  """
+  A plant of the same company. A plant request can name only its own plant.
+  """
+  plantId: ID!
 
   """
   The translations of the name. An update that leaves them out keeps them.
@@ -2474,6 +2578,14 @@ type Mutation {
   ): Tool!
 
   """
+  Archives a warehouse: lists hide it, and it keeps its code. Needs core.warehouse:archive where it sits; an archived warehouse is refused with core.archived.
+  """
+  coreArchiveWarehouse(
+    """The input of the command core.archiveWarehouse."""
+    input: CoreArchiveWarehouseInput!
+  ): Warehouse!
+
+  """
   Gives a user a role at the company or one of its plants. Every call needs core.roleAssignment:manage and every permission of the role at that scope. A retry returns the stored assignment only if the company, scope, user and role match. It also needs core.user:read and core.role:read at the request's plant or, without a plant, at the company.
   """
   coreAssignRole(
@@ -2544,6 +2656,14 @@ type Mutation {
   ): CreatedIntegrationToken!
 
   """
+  Create a plant without a plant header. Needs core.plant:create at the company.
+  """
+  coreCreatePlant(
+    """The input of the command core.createPlant."""
+    input: CoreCreatePlantInput!
+  ): Plant!
+
+  """
   Creates a custom role of the company. Needs core.role:manage at the company. A retry returns the stored role only for the same company and also needs core.role:read at the request's plant or, without a plant, at the company. A name that another role of the company has is refused with core.role_name_taken.
   """
   coreCreateRole(
@@ -2574,6 +2694,14 @@ type Mutation {
     """The input of the command core.createUser."""
     input: CoreCreateUserInput!
   ): CreatedUser!
+
+  """
+  Creates a warehouse at the company. Needs core.warehouse:create there; a code that another warehouse the scope sees uses is refused with core.code_taken.
+  """
+  coreCreateWarehouse(
+    """The input of the command core.createWarehouse."""
+    input: CoreCreateWarehouseInput!
+  ): Warehouse!
 
   """Remove a deviation. Needs core.calendar:manage at the plant."""
   coreDeleteCalendarDeviation(
@@ -2652,6 +2780,14 @@ type Mutation {
     """The input of the command core.restoreTool."""
     input: CoreRestoreToolInput!
   ): Tool!
+
+  """
+  Restores an archived warehouse. Needs core.warehouse:archive where it sits; one that is not archived is refused with core.not_archived.
+  """
+  coreRestoreWarehouse(
+    """The input of the command core.restoreWarehouse."""
+    input: CoreRestoreWarehouseInput!
+  ): Warehouse!
 
   """
   Revokes an integration token at once and keeps its record. Needs core.integration:manage at the token's company.
@@ -2780,6 +2916,14 @@ type Mutation {
     """The input of the command core.updateTool."""
     input: CoreUpdateToolInput!
   ): Tool!
+
+  """
+  Changes a warehouse: its code, its name and the other fields the input sends. Needs core.warehouse:update where it sits; an archived warehouse is refused with core.archived.
+  """
+  coreUpdateWarehouse(
+    """The input of the command core.updateWarehouse."""
+    input: CoreUpdateWarehouseInput!
+  ): Warehouse!
 
   """
   Creates or changes the article with this article number in the company, for an ERP that pushes its articles. Needs core.article:create, and core.article:update or core.article:assign for the changes it makes to an existing article.
@@ -3476,9 +3620,18 @@ type Plant {
   name: String!
 
   """
-  The plant's segment of the web's URLs, unique per installation. The x-northmes-plant header names a plant by it.
+  The plant's URL segment, unique within its company. Use companySlug/plantSlug in x-northmes-plant.
   """
   slug: String!
+}
+
+"""The clock shared by the plant calendars."""
+type PlantClock {
+  """Local production day start, HH:mm."""
+  productionDayStart: String!
+
+  """The plant IANA time zone."""
+  timeZone: String!
 }
 
 """A presentation setting and where its value comes from."""
@@ -4100,9 +4253,20 @@ type Query {
   ): [PermissionModule!]!
 
   """
+  The plant clock, if set before the first calendar. Needs core.calendar:read.
+  """
+  corePlantClock: PlantClock
+
+  """
   Every role assignment at the request's plant, by the holder's name. Roles at the company are left out. Needs core.user:read at the plant.
   """
   corePlantRoleAssignments: [RoleAssignment!]!
+
+  """Zones for a new plant. Needs core.plant:create at the company."""
+  corePlantTimeZones(
+    """The company that will own the plant."""
+    companyId: ID!
+  ): [String!]!
 
   """Formats at the request plant or company. Needs core.settings:manage."""
   corePresentationSettings(
@@ -4371,6 +4535,63 @@ type Query {
     """
     companyId: ID
   ): Viewer!
+
+  """
+  The warehouse with this id among those the request reads, or null. Needs core.warehouse:read.
+  """
+  coreWarehouse(
+    """
+    The company of a request from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+    """
+    companyId: ID
+
+    """The warehouse's id."""
+    id: ID!
+  ): Warehouse
+
+  """
+  One page of the warehouses the request reads: company rows visible to the request. Needs core.warehouse:read.
+  """
+  coreWarehouses(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    The company of a request from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+    """
+    companyId: ID
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """Lists archived items too. Archived items are hidden by default."""
+    includeArchived: Boolean = false
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [WarehouseOrderBy!]
+
+    """Only warehouses mapped to this plant."""
+    plantId: ID
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): WarehouseConnection!
 
   """
   Placed jobs overlapping one time chunk at the request plant. Needs planning.productionOrder:read.
@@ -5314,6 +5535,85 @@ type ViewerPlant {
 
   """The plant's scope id."""
   plantId: ID!
+}
+
+"""
+A company warehouse mapped to one plant. A plant request sees only warehouses mapped to that plant.
+"""
+type Warehouse {
+  """
+  When the warehouse was archived, or null while it is active. An archived warehouse is hidden from coreWarehouses unless includeArchived is true, and keeps its code.
+  """
+  archivedAt: DateTime
+
+  """The code, unique in the company."""
+  code: String!
+
+  """The warehouse's id."""
+  id: ID!
+
+  """The warehouse's name."""
+  name: String!
+
+  """The plant this warehouse serves."""
+  plantId: ID!
+
+  """The translations of the name, in the order they were saved."""
+  translations: [Translation!]!
+
+  """When the warehouse last changed, its creation included."""
+  updatedAt: DateTime!
+
+  """
+  Grows by one with every change to the warehouse; an update sends it as expectedVersion.
+  """
+  version: Int!
+}
+
+"""
+One page of the Warehouse list, with keyset paging over opaque cursors.
+"""
+type WarehouseConnection {
+  """The items of the page in the list's order."""
+  edges: [WarehouseEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One Warehouse of a page, with its cursor."""
+type WarehouseEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The Warehouse."""
+  node: Warehouse!
+}
+
+"""One entry of the Warehouse list's orderBy."""
+input WarehouseOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: WarehouseSortField!
+}
+
+"""The fields the Warehouse list sorts by."""
+enum WarehouseSortField {
+  """Sorts by code."""
+  CODE
+
+  """Sorts by name."""
+  NAME
+
+  """Sorts by updatedAt."""
+  UPDATED_AT
 }
 
 """Saved workload of one machine in a half-open interval."""

@@ -41,7 +41,7 @@ Deliver what the task or issue asks, at the scope it intends. Make routine judgm
 
 When an issue names a seam (the module boundary or interface to build at), build at that seam.
 
-Before the pull request opens, review the diff in a fresh context against the issue and its ADRs and handle the findings (`CLAUDE.md` gives the Claude Code steps). Every pull request needs approval on its current head. Only the maintainer can approve `risk:high`; on `risk:low` the gate also accepts CodeRabbit's approval ([ADR 0095](docs/adr/0095-current-head-approval-for-every-agent-pull-request.md)). Hand the work over once `pnpm check` passes and the findings are handled.
+Before the pull request opens, review the diff in a fresh context against the issue and its ADRs and handle the findings (`CLAUDE.md` gives the Claude Code steps). GitHub requires one approval, code owner review for protected files and resolved conversations. New reviewable commits dismiss stale approvals. CodeRabbit can approve at Minimal or Low merge risk. Report missing approvals to the maintainer. Never approve a pull request as the machine user. See [review instructions](docs/agents/coderabbit.md). Hand the work over once `pnpm check` passes and the findings are handled.
 
 ## Subagents
 

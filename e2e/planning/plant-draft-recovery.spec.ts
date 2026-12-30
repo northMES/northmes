@@ -205,7 +205,7 @@ test('IN8 Move keeps focus and Start as refreshes remove successive machines', a
   await save(page);
 });
 
-test('DR2 a confirmed conflict saves with its reason', async ({
+test('DR2 Back to draft leaves an overlap private until a fresh review confirms it with a reason', async ({
   page,
   browser,
   baseURL,
@@ -237,12 +237,31 @@ test('DR2 a confirmed conflict saves with its reason', async ({
     await expect(submit).toBeDisabled();
     await checkA11y('Overlap needs a reason before Save');
 
+    await reason.fill('Check the next shift first');
+    await reason.press('Tab');
+    await expect(submit).toBeFocused();
+    await page.keyboard.press('Tab');
+    const back = drawer.getByRole('button', { name: 'Back to draft' });
+    await expect(back).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(submit).toBeFocused();
+    await expect(reason).toBeHidden();
+    await expect(drawer).not.toContainText('To save with these conflicts');
+    await expect(drawer.getByRole('list', { name: 'Changes' })).toContainText(`${second}.10`);
+    await expect(drawer.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await checkA11y('Back in the draft after declining the overlap');
+
     await planner.reload();
     await expect(block(planner, first)).toHaveAccessibleName(interval);
     const waiting = planner.getByRole('row', { name: /^Not placed/ });
     await expect(waiting.getByRole('gridcell', { name: `${second}.10` })).toBeVisible();
     await checkPlanner(planner, testInfo, 'Unconfirmed overlap stays private');
 
+    await page.keyboard.press('Enter');
+    await expect(drawer).toContainText(`${second}.10: Machine overlap with ${first}.10`);
+    await expect(reason).toHaveValue('');
+    await expect(submit).toBeDisabled();
+    await checkA11y('Fresh overlap review with an empty reason');
     const explanation = 'Both orders share the same press cycle';
     await reason.fill(explanation);
     await reason.press('Tab');

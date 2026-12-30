@@ -22,8 +22,13 @@ export class WebModulesController {
   @Header('Cache-Control', 'no-store')
   modules(@Req() request: RequestWithPrincipal, @Query('plant') plant: unknown) {
     if (!request.principal) throw new UnauthorizedException();
-    const slug = plantSlug.safeParse(plant);
-    if (!slug.success) throw new BadRequestException('Choose a plant by slug.');
-    return this.presentation.boot(request.principal, slug.data);
+    const parts = typeof plant === 'string' ? plant.split('/') : [];
+    if (
+      !parts.length ||
+      parts.length > 2 ||
+      !parts.every((part) => plantSlug.safeParse(part).success)
+    )
+      throw new BadRequestException('Choose a plant by slug.');
+    return this.presentation.boot(request.principal, parts.join('/'));
   }
 }

@@ -1,8 +1,22 @@
-# Code owner review on main (ADR 0084) applies to these paths only: they are the patterns of
-# .github/risk-paths, one for one, and test/meta/agent-sandbox.test.ts keeps the two lists equal.
-# CodeRabbit approval cannot replace the maintainer on these paths (ADR 0095).
+# GitHub requires the maintainer's review on these paths even when CodeRabbit approves (ADR 0099).
 
 /.github/ @Krister-Johansson
+/package.json @Krister-Johansson
+/pnpm-workspace.yaml @Krister-Johansson
+/license-clarifications.json @Krister-Johansson
+/license-exceptions.json @Krister-Johansson
+/scripts/license-gate.mjs @Krister-Johansson
+/scripts/license-gate.test.ts @Krister-Johansson
+/scripts/gen.mjs @Krister-Johansson
+/scripts/lint/ @Krister-Johansson
+/scripts/repo/check-ruleset.mjs @Krister-Johansson
+/scripts/repo/check-ruleset.test.ts @Krister-Johansson
+/turbo.json @Krister-Johansson
+/biome.json @Krister-Johansson
+/playwright.config.ts @Krister-Johansson
+/vitest.config.ts @Krister-Johansson
+/tsconfig.base.json @Krister-Johansson
+/tsconfig.types.json @Krister-Johansson
 /scripts/ci/ @Krister-Johansson
 /scripts/agents/ @Krister-Johansson
 /test/meta/agent-sandbox.test.ts @Krister-Johansson

@@ -53,7 +53,7 @@ Focus a job on the board or Gantt, or open **Details**, to see who reserved the 
 
 To transfer a reservation, open the job menu with **Shift+F10** on the board or choose **Actions** on the order row in the Gantt. If you have transfer permission, choose **Break soft lock**, check the holder and time, and enter a reason. The previous holder keeps their private moves.
 
-If Save reports a machine overlap or an operation sequence conflict, check both job numbers. The other job can belong to the saved plan outside your draft. To fix the conflict, close **My draft** and adjust the move. To accept it, explain why in **Reason** and choose **Save changes** again.
+If Save reports a machine overlap or an operation sequence conflict, check both job numbers. The other job can belong to the saved plan outside your draft. To accept the conflict, explain why in **Reason** and choose **Save changes** again. To keep editing, choose **Back to draft**. This clears the reason and keeps your changes and undo history. The next **Save changes** checks for conflicts again.
 
 In **Move**, choose a **Tool** assigned to the operation or select **No tool** to clear the choice. You need permission to read tools, articles and routings. Changing only the tool keeps the requested start. Check the preview: with send-ahead enabled, a faster tool can move the start later so the last piece arrives in time. Later moves keep the choice. If the tool becomes unavailable, choose another tool or clear it. If you cannot read a tool rate, the board blocks moves that would shift that job, including moves of earlier operations that would shift it automatically.
 
@@ -139,7 +139,7 @@ Shared board links with `view=table` open **Job orders**. Keep `source=plant` in
 
 ## Maintain working hours
 
-Open **Settings**, **Calendars**, **Plant working hours**. Choose **New calendar**. The first calendar sets the plant time zone and production day start. Check both before saving because you cannot change them later.
+Open **Settings**, **Calendars**, **Plant working hours**. Choose **New calendar**. The calendar uses the time zone and production day start saved when the plant was created. For an older plant without a clock, enter both values before saving the first calendar. Check them carefully because you cannot change them later.
 
 Enter the date the pattern starts. Add a shift for each working day, with breaks inside the shift. A shift from 22:00 to 06:00 ends the next day. For rotating shifts, add weeks in sequence. The first week starts on the Monday containing the effective date. If you choose **Odd and even ISO weeks**, enter the odd week first. Confirm a start on any day other than Monday.
 

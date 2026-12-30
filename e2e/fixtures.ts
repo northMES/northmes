@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ import pg from 'pg';
 import { main as buildPlugin } from '../scripts/plugin-build.mjs';
 import { readSecret } from '../scripts/stack/config.mjs';
 import { freePort } from '../scripts/stack/ports.mjs';
-import { devAdmin, seedPlants } from '../scripts/stack/seed.mjs';
+import { devAdmin, seedCompany, seedPlants } from '../scripts/stack/seed.mjs';
 import { checkA11y } from './a11y.ts';
 import { routeArgosCsp, snapshot } from './snapshot.ts';
 import { stackEnv } from './stack-env.ts';
@@ -22,8 +22,9 @@ export { expect };
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-/** The seed's plant A, where the specs work. */
-export const plant = seedPlants[0]?.slug ?? '';
+/** The two plant addresses in the seeded Demo Works company. */
+export const plant = `${seedCompany.slug}/${seedPlants[0]?.slug}`;
+export const plantB = `${seedCompany.slug}/${seedPlants[1]?.slug}`;
 
 /** How many times this worker's signIn has signed in. */
 let signIns = 0;
@@ -50,9 +51,43 @@ export function uniqueCode(prefix: string): string {
 interface Stack {
   readonly origin: string;
   readonly firstCalendarPublished: () => Promise<boolean>;
+  readonly firstAdmin?: { email: string; companyId: string; temporaryPassword: string };
+}
+
+function firstCompanyAdmin(env: NodeJS.ProcessEnv) {
+  const email = 'first.admin@example.test';
+  const run = spawnSync(
+    process.execPath,
+    [
+      'apps/backend/dist/main.js',
+      'company',
+      'create',
+      '--name',
+      'First Works',
+      '--admin-username',
+      'first.admin',
+      '--admin-email',
+      email,
+      '--reason',
+      'First plant test',
+      '--json',
+    ],
+    { cwd: root, env, encoding: 'utf8' },
+  );
+  // Never include the CLI output in a failure: it holds the temporary password.
+  if (run.status !== 0) throw new Error(`company create exited with ${run.status}`);
+  try {
+    const { companyId, temporaryPassword } = JSON.parse(run.stdout);
+    if (typeof companyId === 'string' && typeof temporaryPassword === 'string')
+      return { companyId, temporaryPassword, email };
+  } catch {
+    throw new Error('company create returned invalid JSON');
+  }
+  throw new Error('company create did not create a fresh admin');
 }
 
 interface WorkerOptions {
+  readonly firstPlant: boolean;
   readonly volumeOrders: boolean | 'quiet-week' | 'workload';
   /**
    * The example plugins under examples/ that the worker's server loads, by id, such as
@@ -157,9 +192,10 @@ function listening(server: ChildProcess): Promise<void> {
 
 export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
   volumeOrders: [false, { option: true, scope: 'worker' }],
+  firstPlant: [false, { option: true, scope: 'worker' }],
   plugins: [[], { option: true, scope: 'worker' }],
   stack: [
-    async ({ plugins, volumeOrders }, use, workerInfo) => {
+    async ({ plugins, volumeOrders, firstPlant }, use, workerInfo) => {
       const env = stackEnv();
       const database = `e2e_${workerInfo.parallelIndex}`;
       // A worker that replaces a failed one gets the same parallelIndex, so an earlier clone goes
@@ -187,24 +223,23 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
       const port = await freePort();
       const origin = `http://127.0.0.1:${port}`;
       const config = await configWithPlugins(plugins);
-      const server = spawn('node', ['apps/backend/dist/main.js'], {
-        cwd: root,
-        env: {
-          ...process.env,
-          ...env,
-          DATABASE_URL: databaseUrl.href,
-          NORTHMES_ROLE: 'all',
-          PORT: String(port),
-          NORTHMES_PUBLIC_ORIGIN: origin,
-          ...(config.file ? { NORTHMES_CONFIG: config.file } : {}),
-          // The specs sit behind a pretend proxy, so signIn can name a client of its own (#476).
-          NORTHMES_TRUSTED_PROXY_HOPS: '1',
-        },
-      });
+      const workerEnv = {
+        ...process.env,
+        ...env,
+        DATABASE_URL: databaseUrl.href,
+        NORTHMES_ROLE: 'all',
+        PORT: String(port),
+        NORTHMES_PUBLIC_ORIGIN: origin,
+        ...(config.file ? { NORTHMES_CONFIG: config.file } : {}),
+        // The specs sit behind a pretend proxy, so signIn can name a client of its own (#476).
+        NORTHMES_TRUSTED_PROXY_HOPS: '1',
+      };
+      const server = spawn('node', ['apps/backend/dist/main.js'], { cwd: root, env: workerEnv });
       try {
         await listening(server);
         await use({
           origin,
+          ...(firstPlant && { firstAdmin: firstCompanyAdmin(workerEnv) }),
           // Only the worker clone exposes which event advanced the board cursor.
           // A full refresh can also come from creating or releasing an order.
           firstCalendarPublished: async () =>
