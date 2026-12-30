@@ -9,8 +9,10 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
+import { OrderArticle } from '../../components/order-article/index.ts';
 import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
@@ -126,40 +128,54 @@ export function PlantOrder({ id }: { readonly id: string }) {
     >
       {state.status === 'ready' && order && jobs && (
         <div className="grid gap-6">
-          <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <dt className="text-muted-foreground">Article</dt>
-              <dd>
-                {order.article
-                  ? `${order.article.code}, ${order.article.name}`
-                  : 'Article not available to you'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Quantity</dt>
-              <dd>{quantity(order.quantity)}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Deadline</dt>
-              <dd>
-                {order.deadlineDate
-                  ? `${time.formatDate(order.deadlineDate)} ${order.deadlineTime ? time.formatTime(order.deadlineTime) : inherited}`
-                  : 'No deadline'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Priority</dt>
-              <dd>{order.priority ?? 'No priority'}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Status</dt>
-              <dd>{order.status === 'released' ? 'Released' : 'Planned'}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Saved plan</dt>
-              <dd>{savedPlanLabel(delay)}</dd>
-            </div>
-          </dl>
+          <div className="@container min-w-0 overflow-hidden rounded-xl border border-t-4 border-t-link bg-card text-sm">
+            <dl className="grid gap-5 p-5 @lg:grid-cols-2 @3xl:grid-cols-3">
+              <div className="min-w-0 @lg:col-span-2 @3xl:col-span-1">
+                <dt className="text-muted-foreground">Article</dt>
+                <dd className="mt-1">
+                  <OrderArticle article={order.article} detail />
+                </dd>
+              </div>
+              <div className="min-w-0 @3xl:border-l @3xl:pl-5">
+                <dt className="text-muted-foreground">Quantity</dt>
+                <dd className="mt-1 wrap-anywhere text-xl font-semibold tabular-nums">
+                  {quantity(order.quantity)}
+                </dd>
+              </div>
+              <div className="min-w-0 @lg:border-l @lg:pl-5">
+                <dt className="text-muted-foreground">Deadline</dt>
+                <dd className="mt-1 wrap-anywhere text-xl font-semibold tabular-nums">
+                  {order.deadlineDate
+                    ? `${time.formatDate(order.deadlineDate)} ${order.deadlineTime ? time.formatTime(order.deadlineTime) : inherited}`
+                    : 'No deadline'}
+                </dd>
+              </div>
+            </dl>
+            <dl className="flex flex-wrap items-center gap-x-8 gap-y-3 border-t bg-muted/50 px-5 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <dt className="text-muted-foreground">Priority</dt>
+                <dd className="font-medium">{order.priority ?? 'No priority'}</dd>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <dt className="text-muted-foreground">Status</dt>
+                <dd>
+                  <StatusBadge tone="neutral">
+                    {order.status === 'released' ? 'Released' : 'Planned'}
+                  </StatusBadge>
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <dt className="text-muted-foreground">Saved plan</dt>
+                <dd
+                  className={
+                    delay != null && delay > 0 ? 'font-semibold text-destructive' : 'font-medium'
+                  }
+                >
+                  {savedPlanLabel(delay)}
+                </dd>
+              </div>
+            </dl>
+          </div>
           {data && (
             <OrderLinks
               key={order.version}
