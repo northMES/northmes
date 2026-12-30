@@ -756,22 +756,23 @@ function PlantLayout({
   // until the permissions say where it reads, it shows its loading state under its entry's name, or
   // the failed read with Try again.
   const waiting = companiesFailed ?? (readsAt === undefined ? viewerFailed : undefined);
+  const notice = (!current || locked || formatsFailed || companiesError) && (
+    <PlantFormatNotice
+      failed={formatsFailed || !!companiesError}
+      verified={!!current}
+      locked={!!current && locked}
+      retry={() => {
+        // The retry button leaves the page as the new request starts.
+        main.current?.focus();
+        reconnect();
+      }}
+    />
+  );
   // Gate the outlet itself: plugins need not know about the host's pending context.
   // Keep the outlet in the same position if a refresh fails during an edit.
   const outlet = (
     <>
-      {(!current || locked || formatsFailed || companiesError) && (
-        <PlantFormatNotice
-          failed={formatsFailed || !!companiesError}
-          verified={!!current}
-          locked={!!current && locked}
-          retry={() => {
-            // The retry button leaves the page as the new request starts.
-            main.current?.focus();
-            reconnect();
-          }}
-        />
-      )}
+      {notice}
       {current && (
         <PageMounted.Provider key={current.id} value={mounted}>
           <div
@@ -794,6 +795,8 @@ function PlantLayout({
       <ShellSettingsLanding />
     ) : !companyPage || readsAt === 'plant' ? (
       outlet
+    ) : locked && (readsAt === undefined || companyShell === undefined) ? (
+      notice
     ) : readsAt === undefined || companyShell === undefined ? (
       <PageFrame
         title={entryAt(modules, { plant }, pathname)?.label ?? 'Settings'}
