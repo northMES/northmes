@@ -1,49 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import './boot/zod-config.ts';
-import { RouterProvider } from '@tanstack/react-router';
-import { StrictMode } from 'react';
-import { createAuthSession } from './auth/auth-session.ts';
-import { bootWeb } from './boot/index.ts';
-import { shellModules } from './modules.ts';
-import { registerSharedModules } from './plugins/host-shared.ts';
-import { loadPlugins } from './plugins/load-plugins.tsx';
-import { createShellRouter } from './shell/index.ts';
+import type {} from 'temporal-polyfill/types/global';
 
-const root = document.getElementById('root');
-if (root === null) throw new Error('index.html has no element with the id root');
+// Load the app only after the plant clock is available to shared modules (ADR 0024).
+async function start() {
+  if (typeof globalThis.Temporal?.ZonedDateTime?.prototype?.getTimeZoneTransition !== 'function') {
+    await import('temporal-polyfill/global');
+  }
+  await import('./app.tsx');
+}
 
-// The files under /shared/ read these, so plugins share the web build's React (ADR 0075).
-registerSharedModules();
-
-/**
- * Boots the web: reads config.json, opens the tab's auth session, loads the screens of the plugins
- * the API lists, and renders the router built from the modules' and the plugins' routes in place
- * of index.html's Loading NorthMES, or NorthMES could not start.
- */
-void bootWeb(root, {
-  fetch: (url) => fetch(url),
-  origin: location.origin,
-  reload: () => location.reload(),
-  app: async ({ apiUrl }) => {
-    // The session token lives in the tab's sessionStorage: it survives a reload and ends with the tab.
-    const session = createAuthSession({ apiUrl, storage: sessionStorage });
-    const plugins = await loadPlugins({
-      apiUrl,
-      token: () => session.token(),
-      fetch: (url, init) => fetch(url, init),
-      importModule: (url) => import(/* @vite-ignore */ url),
-    });
-    // The router is built once, so after sign-in a full page load runs this again with the session.
-    const router = createShellRouter([...shellModules, ...plugins], {
-      session,
-      apiUrl,
-      onSignedIn: (href) => location.assign(href),
-    });
-    return (
-      <StrictMode>
-        <RouterProvider router={router} />
-      </StrictMode>
-    );
-  },
+void start().catch(() => {
+  document.title = 'Could not start · NorthMES';
+  document.getElementById('main')?.removeAttribute('aria-busy');
+  const heading = document.querySelector('#root h1');
+  const message = document.querySelector('#root main p');
+  if (heading) heading.textContent = 'Could not start NorthMES';
+  if (message) message.textContent = 'Check your connection and reload this page.';
+  const alert = document.getElementById('announcer-assertive');
+  if (alert)
+    alert.textContent = 'Could not start NorthMES. Check your connection and reload this page.';
 });
