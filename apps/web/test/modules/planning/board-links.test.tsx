@@ -49,6 +49,29 @@ it('E08-S05 keeps the selected predecessor link when another order shares its cl
     g.getAttribute('data-link'),
   );
   expect(links).toEqual(['jo-1001-10-jo-1001-20']);
+  expect(board.querySelector('[data-lead]')?.getAttribute('d')).toBe('M24 20 L70 20');
+});
+
+it('E08-S05 starts an end-of-job release at the widened edge of a narrow predecessor', () => {
+  const snapshot = g1Snapshot();
+  const board = draw('2026-11-04T06:00Z', '2026-11-04T10:00Z', 240, {
+    ...snapshot,
+    productionOrders: snapshot.productionOrders
+      .filter((order) => order.number === '1001')
+      .map((order) => ({
+        ...order,
+        jobOrders: order.jobOrders.map((job) => {
+          if (job.id !== 'jo-1001-10' || !job.placement) return job;
+          const start = Date.parse('2026-11-04T06:50Z');
+          return {
+            ...job,
+            placement: { ...job.placement, setupStartMs: start, runStartMs: start },
+          };
+        }),
+      })),
+  });
+  // The ten-minute job starts at x=50. Its 24 px target ends at 74, and lead ends at 08:00.
+  expect(board.querySelector('[data-lead]')?.getAttribute('d')).toBe('M74 20 L120 20');
 });
 
 it('E08-S05 keeps the lead across the buffer with both blocks culled and drops it outside', () => {
