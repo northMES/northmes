@@ -552,13 +552,19 @@ describe('planningProductionOrders', () => {
       }>(`{planningGanttRows(${args}){edges{cursor node{order{number}}}}}`);
       expect(result.errors).toBeUndefined();
       const edges = result.data?.planningGanttRows.edges ?? [];
-      return { numbers: edges.map(e => e.node.order.number), start: edges[0]?.cursor, end: edges.at(-1)?.cursor };
+      return {
+        numbers: edges.map((e) => e.node.order.number),
+        start: edges[0]?.cursor,
+        end: edges.at(-1)?.cursor,
+      };
     };
     expect((await page('first:1')).numbers).toEqual(['P101']);
     const first = await page(`${sort},first:20`);
     const second = await page(`${sort},first:20,after:"${first.end}"`);
     expect([...first.numbers, ...second.numbers]).toEqual([
-      'P140', 'P139', ...Array.from({ length: 38 }, (_, i) => `P${101 + i}`),
+      'P140',
+      'P139',
+      ...Array.from({ length: 38 }, (_, i) => `P${101 + i}`),
     ]);
     expect((await page(`${sort},last:20,before:"${second.start}"`)).numbers).toEqual(first.numbers);
     expect((await page(`${sort},first:2,search:"p13"`)).numbers).toEqual(['P139', 'P130']);
@@ -622,15 +628,20 @@ describe('planningProductionOrders', () => {
     ).toMatchObject({
       data: { planningGanttRows: { totalCount: 1, edges: [{ node: { id: other } }] } },
     });
-    const query = `query($search:String) {
-      planningGanttRows(first:1,search:$search){pageInfo{hasNextPage}}
+    const query = `query($search:String,$sort:[GanttRowOrderBy!]) {
+      planningGanttRows(first:1,search:$search,orderBy:$sort){pageInfo{hasNextPage}}
     }`;
-    expect(await client.send(query, { search: 'MATCH-' })).toMatchObject({
-      data: { planningGanttRows: { pageInfo: { hasNextPage: true } } },
-    });
-    expect(await client.send(query)).toMatchObject({
-      errors: [{ extensions: { errorCode: 'planning.gantt.too_many_orders' } }],
-    });
+    for (const sort of [
+      undefined,
+      [{ field: 'DEADLINE' }, { field: 'PRIORITY' }, { field: 'NUMBER' }],
+    ]) {
+      expect(await client.send(query, { search: 'MATCH-', sort })).toMatchObject({
+        data: { planningGanttRows: { pageInfo: { hasNextPage: true } } },
+      });
+      expect(await client.send(query, { sort })).toMatchObject({
+        errors: [{ extensions: { errorCode: 'planning.gantt.too_many_orders' } }],
+      });
+    }
     expect(await client.send(`{planningGanttRows(withJobsOnly:true){totalCount}}`)).toMatchObject({
       data: { planningGanttRows: { totalCount: 0 } },
     });

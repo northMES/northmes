@@ -13,7 +13,7 @@ import { loadSettings } from './settings.service.ts';
 type Clock = Awaited<ReturnType<typeof deadlineClock>>;
 type DeadlineRule = 'startOfDay' | 'endOfShift';
 
-function resolveDeadline(
+export function resolveDeadline(
   clock: Clock,
   rule: DeadlineRule,
   date: string | null,
@@ -34,7 +34,7 @@ function resolveDeadline(
 
 type Scope = { plantId: string; companyId: string };
 
-async function deadlines(tx: Transaction<PlanningDatabase>, scope: Scope) {
+export async function deadlines(tx: Transaction<PlanningDatabase>, scope: Scope) {
   const { company, plant } = await loadSettings(
     tx as unknown as Transaction<SettingsDatabase>,
     scope,

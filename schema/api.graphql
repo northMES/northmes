@@ -1813,8 +1813,14 @@ input GanttRowOrderBy {
 
 """The fields the GanttRow list sorts by."""
 enum GanttRowSortField {
+  """Sorts by deadline."""
+  DEADLINE
+
   """Sorts by number."""
   NUMBER
+
+  """Sorts by priority."""
+  PRIORITY
 }
 
 """The span of the placed jobs for one production order."""
