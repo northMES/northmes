@@ -53,7 +53,10 @@ test('E05-S15 Company admin creates the first plant and returns through Settings
   await checkA11y('First plant slug taken');
   await page.getByLabel('Slug', { exact: true }).fill('west-works');
   await page.getByRole('button', { name: 'Create plant' }).click();
-  const link = page.getByRole('link', { name: 'West Works' });
+  const link = page
+    .getByRole('listitem')
+    .filter({ hasText: '/west-works' })
+    .getByRole('link', { name: 'West Works', exact: true });
   await expect(link).toBeVisible();
   await checkA11y('Created first plant');
   await link.click();
