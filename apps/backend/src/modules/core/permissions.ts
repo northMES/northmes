@@ -13,6 +13,7 @@ export const corePermissions = {
   'core.dashboardTab': ['manage'],
   'core.equipment': ['read', 'create', 'update', 'archive'],
   'core.equipmentGroup': ['read', 'create', 'update', 'archive'],
+  'core.tool': ['read', 'create', 'update', 'archive'],
   'core.integration': ['manage'],
   'core.role': ['read', 'manage'],
   'core.roleAssignment': ['manage'],

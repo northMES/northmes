@@ -2,7 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { hostFactory } from '@northmes/backend/testing';
 import { tools } from '@northmes/core-contracts';
-import { createTestApp, masterDataContract, type TestApp, useTestDatabase } from '@northmes/testing';
+import {
+  createTestApp,
+  masterDataContract,
+  type TestApp,
+  useTestDatabase,
+} from '@northmes/testing';
 import { afterAll, beforeAll, describe } from 'vitest';
 import { givenMasterDataPlace } from '../../fixtures/master-data-place.ts';
 

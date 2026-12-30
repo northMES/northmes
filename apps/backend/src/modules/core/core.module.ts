@@ -14,6 +14,7 @@ import { IntegrationTokenModule } from './api/integration-token/integration-toke
 import { RoleModule } from './api/role/role.module.ts';
 import { RoleAssignmentModule } from './api/role-assignment/role-assignment.module.ts';
 import { RoutingModule } from './api/routing/routing.module.ts';
+import { ToolModule } from './api/tool/tool.module.ts';
 import { UserModule } from './api/user/user.module.ts';
 import { ViewerModule } from './api/viewer/viewer.module.ts';
 import { AdministrationServiceModule } from './core/administration-service.module.ts';
@@ -35,6 +36,7 @@ import { AdministrationServiceModule } from './core/administration-service.modul
     DashboardModule,
     EquipmentModule,
     EquipmentGroupModule,
+    ToolModule,
     IntegrationTokenModule,
     RoleModule,
     RoleAssignmentModule,

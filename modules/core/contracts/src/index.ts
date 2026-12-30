@@ -64,7 +64,6 @@ export {
 } from './dashboard.ts';
 export { equipment } from './equipment.ts';
 export { colorFrom, equipmentGroups } from './equipment-group.ts';
-export { tools } from './tool.ts';
 export {
   createIntegrationToken,
   integrationTokenDefaultDays,
@@ -90,4 +89,5 @@ export {
   createRoutingOperation,
   updateRoutingOperation,
 } from './routing-operation.ts';
+export { tools } from './tool.ts';
 export { blockUser, createUser, resetPassword, unblockUser, username } from './user.ts';
