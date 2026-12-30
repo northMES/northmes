@@ -182,7 +182,7 @@ export function blockName(
   return [
     jobOrderTitle(row),
     order.article,
-    quantityText(jobOrder.quantity),
+    quantityText(jobOrder),
     machineName,
     span,
     `${setupText(row, snapshot)}, run ${formatDuration(jobOrder.plannedRunS)}`,
