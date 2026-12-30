@@ -19,6 +19,10 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json"
   },
+  "dependencies": {
+    "@northmes/contracts": "workspace:*",
+    "@northmes/ui": "workspace:*"
+  },
   "peerDependencies": {
     "@apollo/client": "catalog:",
     "@tanstack/react-router": "catalog:",
