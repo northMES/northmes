@@ -55,6 +55,24 @@ async function pagedRows(
 }
 
 describe('ADR0089 useGanttRows (the row list by page)', () => {
+  it('#1116 settles a failed retry after a refused reload and lets the planner retry again', async () => {
+    const first = await pagedRows(2, () => undefined);
+    const offline = new Error('Offline');
+    const errors = [new PlanningRefusal('planning.gantt.too_many_orders'), offline];
+    const second = await pagedRows(1, () => errors.shift(), 'replacement');
+    const view = renderHook((load: LoadRows) => useGanttRows({ load, all: true }), {
+      initialProps: first.load,
+    });
+    await waitFor(() => expect(view.result.current.next).toBe('done'));
+    view.rerender(second.load);
+    await waitFor(() => expect(view.result.current.status).toBe('refused'));
+    act(() => view.result.current.retry());
+    await waitFor(() => expect(view.result.current.status).toBe('failed'));
+    expect(view.result.current.error).toBe(offline);
+    act(() => view.result.current.retry());
+    await waitFor(() => expect(view.result.current.next).toBe('done'));
+    expect(view.result.current.orders.map((o) => o.id)).toEqual(['replacement-0']);
+  });
   it('shows the first board page then publishes the remaining rows together, including after retry', async () => {
     let offline = true;
     const source = await pagedRows(350, (after) =>

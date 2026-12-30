@@ -1996,11 +1996,20 @@ input JobOrderOrderBy {
 
 """The fields the JobOrder list sorts by."""
 enum JobOrderSortField {
+  """Sorts by deadline."""
+  DEADLINE
+
+  """Sorts by delay."""
+  DELAY
+
   """Sorts by name."""
   NAME
 
   """Sorts by number."""
   NUMBER
+
+  """Sorts by plannedEnd."""
+  PLANNED_END
 
   """Sorts by sequence."""
   SEQUENCE
@@ -2839,11 +2848,17 @@ type ProductionOrderOperation {
   """Cycles per piece as decimal text."""
   cyclesPerPiece: String!
 
+  """Fixed time in seconds at release."""
+  fixedTimeS: Float!
+
   """Operation ID on the released order."""
   id: ID!
 
   """A hard lock prevents moves of all jobs of this operation."""
   isLocked: Boolean!
+
+  """Lead time in seconds at release."""
+  leadTimeS: Float!
 
   """OEE target at release, or null when unset."""
   oeeTargetRatio: Float
@@ -2853,6 +2868,9 @@ type ProductionOrderOperation {
 
   """Total operation quantity before splitting into jobs."""
   quantity: String!
+
+  """Base retool time in seconds at release."""
+  retoolTimeS: Float!
 
   """Quantity before the next operation may start, as decimal text."""
   sendAheadQuantity: String!
@@ -3532,6 +3550,9 @@ type Query {
 
     """The order of the list, at most 3 entries; the id breaks ties."""
     orderBy: [GanttRowOrderBy!]
+
+    """Limit rows to one to 100 production order IDs."""
+    orderIds: [ID!]
 
     """
     Only the items whose text contains this, ignoring case; at most 100 characters.

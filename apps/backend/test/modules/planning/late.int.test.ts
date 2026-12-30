@@ -23,7 +23,7 @@ describe('E07-S09 committed order facts', () => {
     await app?.app.close();
   });
 
-  async function fixture() {
+  async function fixture(extraOrders = 0) {
     const {
       company,
       plants: [plant],
@@ -60,6 +60,14 @@ describe('E07-S09 committed order facts', () => {
           (uuidv7(),$1,$2,'D','released',3,'2030-01-07')`,
         [plant, article, order],
       );
+      if (extraOrders) {
+        await tx.query(
+          `insert into planning.production_order(scope_id,article_id,number,status,quantity,deadline_date)
+           select $1,$2,'Extra-' || i,'released',3,'2030-01-08'
+           from generate_series(1,$3::int) i`,
+          [plant, article, extraOrders],
+        );
+      }
       await tx.query(
         `with ops as (
         insert into planning.production_order_operation(scope_id,production_order_id,sequence,display_number,
@@ -79,7 +87,7 @@ describe('E07-S09 committed order facts', () => {
         cycle_time_entry_value=60,cycle_time_entry_unit='PIECES_PER_HOUR',
         cycles_per_piece=1,retool_time_s=180,fixed_time_s=60,planning_factor=0.5,planned_run_s=240
         where production_order_operation_id in
-        (select id from planning.production_order_operation where scope_id=$2 and display_number in ('A','B'))`,
+        (select id from planning.production_order_operation where scope_id=$2 and display_number in ('A','B','Extra-1'))`,
         [machine, plant],
       );
     });
@@ -151,6 +159,144 @@ describe('E07-S09 committed order facts', () => {
     expect((await page(`productionOrderId:"${order}"`)).numbers).toEqual(['A', 'A']);
   });
 
+  it('#94 requires production order read access for timing sorts', async () => {
+    const { plant, slug } = await fixture();
+    const { authorization } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['core.article:read'] },
+    ]);
+    const reader = gqlClient(await app.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': String(slug) },
+    });
+    const result = await reader.send('{planningJobOrders(orderBy:[{field:DELAY}]){totalCount}}');
+    expect(result.errors?.[0]?.extensions).toMatchObject({
+      code: 'FORBIDDEN',
+      errorCode: 'core.forbidden',
+    });
+  });
+
+  it('#94 pages tied plant deadlines and missing values in both directions', async () => {
+    const { client } = await fixture();
+    for (const direction of ['ASC', 'DESC']) {
+      const sort = `orderBy:[{field:DEADLINE,direction:${direction}}]`;
+      const page = async (args: string) => {
+        const result = await client.send<{
+          planningJobOrders: { edges: { cursor: string; node: { displayNumber: string } }[] };
+        }>(`{planningJobOrders(${sort},${args}){edges{cursor node{displayNumber}}}}`);
+        expect(result.errors).toBeUndefined();
+        return result.data?.planningJobOrders.edges ?? [];
+      };
+      const first = await page('first:1');
+      expect(first.map((e) => e.node.displayNumber)).toEqual(['A']);
+      const rest = await page(`after:"${first[0]?.cursor}"`);
+      expect(rest.map((e) => e.node.displayNumber)).toEqual(['C', 'B']);
+      const previous = await page(`last:1,before:"${rest[1]?.cursor}"`);
+      expect(previous.map((e) => e.node.displayNumber)).toEqual(['C']);
+    }
+  });
+
+  it('#94 walks tied and unknown delays forward and backward in both sort directions', async () => {
+    const { client, context } = await fixture(2);
+    await db.command(context, (tx) =>
+      tx.query(`update planning.production_order set deadline_date='2030-01-07' where number='B'`),
+    );
+    // Extra-1 is on time, A and B have equal positive delays, C and Extra-2 are unplaced.
+    for (const direction of ['ASC', 'DESC']) {
+      const expected =
+        direction === 'ASC'
+          ? ['Extra-1', 'A', 'B', 'C', 'Extra-2']
+          : ['A', 'B', 'Extra-1', 'C', 'Extra-2'];
+      for (const backward of [false, true]) {
+        const slice = backward ? 'last:1,before:$cursor' : 'first:1,after:$cursor';
+        const query = `query($cursor:String){
+          planningJobOrders(${slice},orderBy:[{field:DELAY,direction:${direction}}]){
+            edges{cursor node{displayNumber}}
+          }
+        }`;
+        const page = (cursor: string | null) =>
+          client.send<{
+            planningJobOrders: { edges: { cursor: string; node: { displayNumber: string } }[] };
+          }>(query, { cursor });
+        let cursor: string | null = null;
+        for (const number of backward ? expected.toReversed() : expected) {
+          const result = await page(cursor);
+          expect(result.errors).toBeUndefined();
+          const edges = result.data?.planningJobOrders.edges;
+          expect(edges?.map((e) => e.node.displayNumber)).toEqual([number]);
+          cursor = edges?.[0]?.cursor ?? null;
+        }
+        expect(await page(cursor)).toMatchObject({
+          data: { planningJobOrders: { edges: [] } },
+        });
+      }
+    }
+  });
+
+  it('#94 returns a masked limit error above 5,000 matching orders and accepts exactly 5,000', async () => {
+    const { client, context } = await fixture(4998);
+    const query = `query($late:Boolean){
+      planningJobOrders(first:1,late:$late,orderBy:[{field:DELAY}]){totalCount}
+    }`;
+    // B has no deadline date, so the late filter considers exactly 5,000 orders.
+    expect(await client.send(query, { late: true })).toMatchObject({
+      data: { planningJobOrders: { totalCount: 1 } },
+    });
+    await db.command(context, (tx) =>
+      tx.query(`update planning.production_order set deadline_date='2030-01-07' where number='B'`),
+    );
+    for (const late of [null, true]) {
+      const result = await client.send(query, { late });
+      expect(result.errors?.[0]?.extensions).toEqual({
+        code: 'BAD_USER_INPUT',
+        errorCode: 'planning.job_order_limit',
+      });
+      expect(JSON.stringify(result)).not.toMatch(
+        /planning\.production_order|orderTimings|stacktrace/i,
+      );
+    }
+  });
+
+  it('#94 sorts complete orders before paging and includes deadline-free orders unless filtering by late', async () => {
+    const { client, context, order } = await fixture();
+    const numbers = async (field: string, direction: string, filter = '') => {
+      const result = await client.send<{
+        planningJobOrders: { edges: { node: { displayNumber: string } }[] };
+      }>(`{planningJobOrders(orderBy:[{field:${field},direction:${direction}}] ${filter}){
+        edges{node{displayNumber}}
+      }}`);
+      expect(result.errors).toBeUndefined();
+      return result.data?.planningJobOrders.edges.map((e) => e.node.displayNumber);
+    };
+    await db.command(context, (tx) =>
+      tx.query(
+        `update planning.job_order set end_at='2030-01-07T08:10Z'
+       where production_order_operation_id in
+       (select id from planning.production_order_operation where production_order_id=$1)`,
+        [order],
+      ),
+    );
+    expect(await numbers('PLANNED_END', 'ASC')).toEqual(['B', 'A', 'C']);
+    expect(await numbers('PLANNED_END', 'DESC')).toEqual(['A', 'B', 'C']);
+    expect(await numbers('DELAY', 'ASC')).toEqual(['A', 'B', 'C']);
+    await db.command(context, (tx) =>
+      tx.query(
+        `update planning.production_order set deadline_date='2030-01-07',
+       deadline_time=case when number='B' then time '08:45' else time '09:00' end`,
+      ),
+    );
+    expect(await numbers('DELAY', 'DESC', 'first:1 late:true')).toEqual(['B']);
+    expect(await numbers('DELAY', 'ASC')).toEqual(['A', 'B', 'C']);
+    await db.command(context, (tx) =>
+      tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity,status)
+       select scope_id,id,1,'finished' from planning.production_order_operation where production_order_id=$1`,
+        [order],
+      ),
+    );
+    expect(await numbers('PLANNED_END', 'DESC')).toEqual(['B', 'A', 'C']);
+    expect(await numbers('DELAY', 'ASC')).toEqual(['B', 'A', 'C']);
+    expect(await numbers('DELAY', 'DESC', 'late:true')).toEqual(['B']);
+  });
+
   it('#86 tests lateness on the complete saved order in the page snapshot', async () => {
     const { client, context, machine, order } = await fixture();
     const query = `query($late:Boolean!,$machine:ID!){
@@ -220,6 +366,14 @@ describe('E07-S09 committed order facts', () => {
       await tx.query(
         `update planning.production_order set deadline_date='2030-01-08' where number='C'`,
       );
+    });
+    const sorted = await client.send(`{planningJobOrders(orderBy:[{field:DEADLINE}]){
+      edges{node{displayNumber}}
+    }}`);
+    expect(sorted.data).toEqual({
+      planningJobOrders: {
+        edges: ['B', 'A', 'C'].map((displayNumber) => ({ node: { displayNumber } })),
+      },
     });
     expect(await client.send(facts)).toMatchObject({
       data: {
