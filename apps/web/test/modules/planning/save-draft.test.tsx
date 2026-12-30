@@ -5,6 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
+import type { DraftConflict } from '../../../src/modules/planning/gantt-draft.ts';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
 
 afterEach(cleanup);
@@ -15,6 +16,7 @@ function drawer(
   splitStatus?: string,
   needsReservation = false,
   retry = vi.fn(),
+  conflicts: DraftConflict[] = [],
 ) {
   const save = vi.fn(async () => true);
   render(
@@ -106,7 +108,7 @@ function drawer(
               }),
         },
       }}
-      conflicts={[]}
+      conflicts={conflicts}
       onCascadeFromHere={vi.fn()}
       onMoveBack={vi.fn()}
       onDiscardChange={vi.fn()}
@@ -116,7 +118,24 @@ function drawer(
   return save;
 }
 
-it('requires a released split reservation to be taken again before Save', async () => {
+it('E07-S05 offers discard instead of move actions for a split last-piece conflict', async () => {
+  drawer('', true, false, 'OK', false, vi.fn(), [
+    {
+      code: 'LAST_PIECE',
+      orderId: 'o',
+      rows: ['42.10', '42.20'],
+      draftRow: 's',
+      laterRow: 's',
+      text: '42.20 ends before the last piece of 42.10',
+    },
+  ]);
+  expect(await screen.findByText(/42.20 ends before/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Discard split of 42.20' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Move back' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Cascade from here' })).toBeNull();
+});
+
+it('E07-S04 requires a released split reservation to be taken again before Save', async () => {
   drawer('', true, false, 'LOCK_LOST');
   const button = await screen.findByRole('button', { name: 'Save changes' });
   expect(button.getAttribute('aria-disabled')).toBe('true');
@@ -125,7 +144,7 @@ it('requires a released split reservation to be taken again before Save', async 
   ).toContain('Extend lock');
 });
 
-it('shows how much will split into an unplaced job and prevents saving stale splits', async () => {
+it('E08-S08 shows how much will split into an unplaced job and prevents saving stale splits', async () => {
   const save = drawer('', true, false, 'STALE');
   const line = await screen.findByRole('list', { name: 'Job splits' });
   expect(line.textContent).toContain('Split 12.5 from 42.20 into a new unplaced job');

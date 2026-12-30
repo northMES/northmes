@@ -25,7 +25,7 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
 
-  it('reports the unplaced split sibling before both saved and rescheduled successors', () => {
+  it('E07-S05 reports the unplaced split sibling before both saved and rescheduled successors', () => {
     const split = {
       jobOrderId: 'jo-1003-10',
       newJobOrderId: crypto.randomUUID(),
@@ -56,9 +56,38 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
         applied.productionOrders.flatMap((order) => order.jobOrders).map((job) => job.id),
       ).not.toContain(split.newJobOrderId);
     }
+    const evicted = {
+      ...committed,
+      productionOrders: committed.productionOrders.map((order) => ({
+        ...order,
+        jobOrders: order.jobOrders.map((job) => {
+          if (job.id !== split.jobOrderId) return job;
+          const { placement, ...source } = job;
+          return { ...source, awaitingPlacement: true as const };
+        }),
+      })),
+    };
+    expect(draftConflicts(applyDraft(evicted, splitOnly), splitOnly)).toMatchObject([
+      { code: 'PRECEDENCE', rows: ['1003.10', '1003.20'] },
+    ]);
   });
 
-  it('reviews a move against the shortened run across a break without shortening the saved bar', () => {
+  it('E07-S05 reports LAST_PIECE when a split makes the successor finish too soon', () => {
+    const split = {
+      jobOrderId: 'jo-1004-20',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1004',
+      displayNumber: '1004.20',
+      quantity: '1199',
+    };
+    const draft = { ...emptyDraft, splits: [split] };
+    expect(draftConflicts(applyDraft(committed, draft), draft)).toMatchObject([
+      { code: 'LAST_PIECE', rows: ['1004.10', '1004.20'], draftRow: split.jobOrderId },
+    ]);
+  });
+
+  it('TC6 reviews a move against the shortened run across a break without shortening the saved bar', () => {
     // 300 pieces at 24 seconds from 07:00 UTC, with a 07:30 to 07:45 break.
     const split = {
       jobOrderId: 'jo-1003-10',
@@ -90,7 +119,7 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     expect(overlapsAt(15)).toEqual([['1004.10', '1005.10']]);
   });
 
-  it('refuses the whole cascade when its successor is waiting to split', () => {
+  it('E07-S03 refuses the whole cascade when its successor is waiting to split', () => {
     const split = {
       jobOrderId: 'jo-1003-20',
       newJobOrderId: crypto.randomUUID(),
@@ -108,7 +137,7 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     expect(draft).toEqual(before);
   });
 
-  it('keeps a pending split through an unrelated cascade and lets the planner discard it alone', () => {
+  it('E07-S03 keeps a pending split through an unrelated cascade and lets the planner discard it alone', () => {
     const split = {
       jobOrderId: 'jo-1001-20',
       newJobOrderId: crypto.randomUUID(),
@@ -344,7 +373,7 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     expect(draftConflicts(applyDraft(committed, cascaded), cascaded)).toEqual([]);
   });
 
-  it('Move back keeps a pending split on the successor of a moved job', () => {
+  it('E08-S08 Move back keeps a pending split on the successor of a moved job', () => {
     const split = {
       jobOrderId: 'jo-1003-20',
       newJobOrderId: crypto.randomUUID(),

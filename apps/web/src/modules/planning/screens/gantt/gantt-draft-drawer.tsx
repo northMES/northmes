@@ -53,6 +53,7 @@ export function changesText(count: number): string {
 
 /** One conflict line (plan 18, Resolving a break in the draft) with the actions that fit its kind. */
 function ConflictLine({
+  isSplit,
   canEdit,
   conflict,
   onCascadeFromHere,
@@ -62,6 +63,7 @@ function ConflictLine({
   readonly canEdit: boolean;
   readonly onCascadeFromHere: () => void;
   readonly onMoveBack: () => void;
+  readonly isSplit: boolean;
 }) {
   const precedence = ['LEAD_TIME', 'SEND_AHEAD', 'LAST_PIECE'].includes(conflict.code);
   return (
@@ -72,7 +74,7 @@ function ConflictLine({
       <p className="text-[0.8125rem] leading-[1.125rem]">
         {conflict.text} ({conflict.code})
       </p>
-      {conflict.code !== 'PRECEDENCE' && (
+      {!isSplit && (
         <div className="flex flex-wrap gap-1.5">
           {precedence && (
             <Button
@@ -315,6 +317,7 @@ export function GanttDraftDrawer({
               >
                 {conflicts.map((conflict) => (
                   <ConflictLine
+                    isSplit={splits.some((split) => split.jobOrderId === conflict.draftRow)}
                     canEdit={history.canEdit}
                     key={`${conflict.code}-${conflict.rows.join('-')}`}
                     conflict={conflict}

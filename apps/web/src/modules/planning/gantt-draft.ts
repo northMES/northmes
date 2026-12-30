@@ -277,8 +277,8 @@ export function conflictText(
  * (ADR 0089, Time before now).
  */
 export function draftConflicts(applied: GanttSnapshot, draft: GanttDraft): DraftConflict[] {
-  // Splits leave the source placement unchanged until Save. Only moves can be moved back.
-  const draftIds = new Set(draft.changes.map((change) => change.jobOrderId));
+  const moveIds = new Set(draft.changes.map((change) => change.jobOrderId));
+  const splitIds = new Set(draft.splits?.map((split) => split.jobOrderId));
   const conflicts: DraftConflict[] = draft.changes
     .filter((change) => change.to.setupStartMs < applied.nowMs)
     .map((change) => ({
@@ -320,7 +320,11 @@ export function draftConflicts(applied: GanttSnapshot, draft: GanttDraft): Draft
                 .flatMap((each) => each.jobOrders)
                 .find((each) => each.displayNumber === other);
         const involved = [row.id, otherRow?.id].filter((id): id is string => id !== undefined);
-        const draftRow = involved.find((id) => draftIds.has(id));
+        // A shorter successor can finish before its predecessor's last piece.
+        // Prefer a move when one of the two jobs can still be moved back.
+        const draftRow =
+          involved.find((id) => moveIds.has(id)) ??
+          (line.code === 'LAST_PIECE' && splitIds.has(row.id) ? row.id : undefined);
         if (draftRow === undefined) continue;
         const pair: [string, string] =
           line.code === 'OVERLAP'

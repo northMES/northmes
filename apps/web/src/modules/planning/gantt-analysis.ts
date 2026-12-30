@@ -385,7 +385,11 @@ export function analyzeGantt(
         (line) => constraintText(line, text),
       );
       const source = blocked?.get(row.operationId);
-      if (source && row.placement && (source.placement || moved?.has(row.id))) {
+      if (
+        source &&
+        row.placement &&
+        (source.placement || source.awaitingPlacement || moved?.has(row.id))
+      ) {
         constraints.push({
           kind: 'release',
           holds: false,
