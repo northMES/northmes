@@ -107,8 +107,14 @@ describe('the exception filter', () => {
     const booted = await bootFixtures(dispatch, dispatcher);
     const both = Promise.withResolvers<void>();
     let started = 0;
+    let timeout: ReturnType<typeof setTimeout>;
     vi.spyOn(ReleaseJob.command, 'handle').mockImplementation(async ({ id }) => {
-      if (++started === 2) both.resolve();
+      if (++started === 1) {
+        timeout = setTimeout(() => both.reject(new Error('Commands did not overlap')), 2000);
+      } else {
+        clearTimeout(timeout);
+        both.resolve();
+      }
       await both.promise;
       return { id, status: currentCorrelationId() ?? 'missing' };
     });
