@@ -61,9 +61,12 @@ export function masterDataApi<const Definition extends MasterDataDefinition>(
     );
   }
   const listArgs = options.args ?? (() => list.Args);
-  const reads = atCompany
-    ? "at a plant the plant's and the company's, in company settings every one of the company"
-    : "at a plant the plant's, in company settings those of every plant of the company";
+  const reads =
+    atCompany && definition.scopes.length === 1
+      ? 'company rows visible to the request'
+      : atCompany
+        ? "at a plant the plant's and the company's, in company settings every one of the company"
+        : "at a plant the plant's, in company settings those of every plant of the company";
 
   @Resolver(type)
   class QueryResolver {

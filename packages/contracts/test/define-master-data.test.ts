@@ -36,6 +36,37 @@ const fixtures = defineMasterData({
 });
 
 describe('defineMasterData', () => {
+  it('#69 a company-only create accepts company settings and rejects a plant scope', () => {
+    const register = defineMasterData({
+      module: 'tools',
+      entity: 'Brand',
+      resource: 'brands',
+      label: 'brand',
+      permission: 'tools.brand',
+      scopes: ['company'],
+      fields: z.object({}),
+      output: {},
+    });
+    const input = { id: ID, code: 'B', name: 'Brand' };
+    const { create, node, operations } = register;
+    expect(create.input.safeParse({ ...input, scope: 'plant' }).success).toBe(false);
+    expect(create.input.parse(input)).toEqual(input);
+    expect(create.input.parse({ ...input, companyId: ID }).companyId).toBe(ID);
+    expect(create.input.shape).not.toHaveProperty('scope');
+    expect(node.shape).not.toHaveProperty('scope');
+    expect(create.description).toContain('Creates a brand at the company.');
+    expect(operations.scope).toBe('companyOrPlant');
+    expect(operations.operations.create.rest).toMatchObject({ method: 'POST' });
+    const schema = z.toJSONSchema(operations.operations.create.contract.input, { io: 'input' });
+    expect(schema.properties).toHaveProperty('companyId');
+    expect(schema.properties).not.toHaveProperty('scope');
+    expect(schema.additionalProperties).toBe(false);
+    const target = { id: ID, expectedVersion: 1, scope: 'plant' };
+    expect(register.update.input.safeParse({ ...input, ...target }).success).toBe(false);
+    expect(register.archive.input.safeParse(target).success).toBe(false);
+    expect(register.restore.input.safeParse(target).success).toBe(false);
+  });
+
   it("#66 names a register's commands and queries after its module and entity, each with the permission of its action", () => {
     const { create, update, archive, restore, find, get } = gauge;
 
