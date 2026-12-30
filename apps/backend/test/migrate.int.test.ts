@@ -416,6 +416,16 @@ describe('migrate confines a plugin to its own schema', () => {
     expect(await schemaAndRoleOf('deferred_exclusion')).toEqual({ schemas: [], roles: [] });
   });
 
+  it('E02-S02 requires matching column types for a deferred plugin foreign key', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('deferred-cast', ['core']),
+    });
+    await expect(run).rejects.toThrow(/matching column types/i);
+    expect(await recordsOf('deferred-cast')).toEqual([]);
+    expect(await schemaAndRoleOf('deferred_cast')).toEqual({ schemas: [], roles: [] });
+  });
+
   it('E02-S02 a deferred foreign key failure rolls back only the failing plugin file', async () => {
     const run = migrate({
       ownerUrl: db.ownerUrl,

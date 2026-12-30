@@ -61,6 +61,17 @@ test("plugin files cannot defer exclusion checks on temporary tables", async (t)
   await assert.rejects(migrate(owner.href, [plugin]), /deferrable exclusion constraints/i);
 });
 
+test("deferred plugin foreign keys require matching types in every position", async (t) => {
+  const { owner, dir } = await setup(t);
+  const file = join(dir, "keys.sql");
+  writeFileSync(file, `
+    create temp table parent (a integer, b bigint, primary key (a, b));
+    create temp table child (a integer, b integer,
+      foreign key (a, b) references parent (a, b) deferrable initially immediate);`);
+  const plugin = { kind: "plugin", manifest: { id: "sample" }, names: { sql: "sample" }, migrationFiles: [file] };
+  await assert.rejects(migrate(owner.href, [plugin]), /matching column types/i);
+});
+
 test("plugin files cannot install a deferrable constraint trigger", async (t) => {
   const { owner, dir } = await setup(t);
   const file = join(dir, "check.sql");
