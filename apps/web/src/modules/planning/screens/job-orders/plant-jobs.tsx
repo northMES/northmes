@@ -171,6 +171,7 @@ export function PlantJobs() {
   const canPlan = zone && canReadMachines;
   const columns = useMemo(() => {
     const changes = new Map(result?.planningMyDraft?.changes.map((m) => [m.jobOrderId, m]));
+    const splits = new Map(result?.planningMyDraft?.splits.map((s) => [s.jobOrderId, s]));
     const at = (instant: string | null | undefined) =>
       instant ? formatPlantDateTime(Date.parse(instant), zone ?? 'UTC') : '—';
     const machineName = (key: string | null) => {
@@ -299,6 +300,9 @@ export function PlantJobs() {
         header: 'Proposed placement',
         cell: (job) => {
           const proposed = changes.get(job.id);
+          const split = splits.get(job.id);
+          if (split)
+            return `My draft: split ${split.quantity} into a new job${split.status === 'OK' ? '' : ` (${split.status})`}`;
           return proposed
             ? `My draft${proposed.status === 'OK' ? '' : ` (${proposed.status})`}: ${machineName(proposed.equipmentId)}, ${at(proposed.setupStartAt)} to ${at(proposed.endAt)}`
             : '—';
@@ -314,6 +318,7 @@ export function PlantJobs() {
             !connected ||
             loading ||
             !job.operation ||
+            splits.has(job.id) ||
             job.operation.isLocked ||
             job.status !== 'planned' ||
             (job.softLock && !job.softLock.mine) ||

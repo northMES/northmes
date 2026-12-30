@@ -109,6 +109,7 @@ export interface PlanningDatabase {
     status: Generated<string>;
   };
   'planning.job_order': {
+    split_number: number | null;
     planning_version: number | null;
     id: Generated<string>;
     scope_id: string;

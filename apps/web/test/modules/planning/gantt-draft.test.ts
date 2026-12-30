@@ -6,8 +6,10 @@ import {
   applyDraft,
   cascadeFromHere,
   combineInDraft,
+  discardChange,
   draftChangeCount,
   draftConflicts,
+  draftRowIds,
   emptyDraft,
   moveBack,
   moveInDraft,
@@ -22,6 +24,49 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
+
+  it('refuses the whole cascade when its successor is waiting to split', () => {
+    const split = {
+      jobOrderId: 'jo-1003-20',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.20',
+      quantity: '10',
+    };
+    const before = { ...emptyDraft, splits: [split] };
+    const { draft, result } = moveInDraft(committed, before, {
+      jobOrderId: 'jo-1003-10',
+      setupStartMs: wed(9),
+    });
+    expect(result.refused).toBe('SPLIT_PENDING');
+    expect(draft).toEqual(before);
+  });
+
+  it('keeps a pending split through an unrelated cascade and lets the planner discard it alone', () => {
+    const split = {
+      jobOrderId: 'jo-1001-20',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 4,
+      orderId: 'po-1001',
+      displayNumber: '1001.20',
+      quantity: '12.5',
+    };
+    const { draft } = moveInDraft(
+      committed,
+      { ...emptyDraft, splits: [split] },
+      {
+        jobOrderId: 'jo-1003-10',
+        setupStartMs: wed(8),
+      },
+    );
+    expect(draftChangeCount(draft)).toBe(3);
+    expect(draftRowIds(draft).has(split.jobOrderId)).toBe(true);
+    expect(discardChange(draft, 'jo-1003-10').splits).toEqual([split]);
+    const without = discardChange(draft, split.jobOrderId);
+    expect(draftChangeCount(without)).toBe(2);
+    expect(draftRowIds(without).has(split.jobOrderId)).toBe(false);
+  });
 
   it.each([true, false])(
     '#1108 uses current machine rates before cascading, same machine: %s',
@@ -232,6 +277,30 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     expect(cascaded.changes.map((change) => change.displayNumber)).toEqual(['1003.10', '1003.20']);
     expect(cascaded.changes[1]?.from).toMatchObject({ setupStartMs: wed(11, 45) });
     expect(draftConflicts(applyDraft(committed, cascaded), cascaded)).toEqual([]);
+  });
+
+  it('Move back keeps a pending split on the successor of a moved job', () => {
+    const split = {
+      jobOrderId: 'jo-1003-20',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.20',
+      quantity: '10',
+    };
+    const { draft } = moveInDraft(
+      committed,
+      emptyDraft,
+      { jobOrderId: 'jo-1003-10', setupStartMs: wed(8) },
+      { cascade: false },
+    );
+    const both = { ...draft, splits: [split] };
+    const applied = applyDraft(committed, both);
+    const [conflict] = draftConflicts(applied, both);
+    if (!conflict) throw new Error('Missing lead time conflict');
+    const splitOnly = { ...emptyDraft, splits: [split] };
+    expect(moveBack(both, conflict)).toEqual(splitOnly);
+    expect(draftConflicts(applied, splitOnly)).toEqual([]);
   });
 
   it('Move back discards the draft change of the row that caused the conflict', () => {

@@ -1446,7 +1446,7 @@ scalar DateTime
 
 """A move visible only to the planner who drafted it."""
 type DraftChange {
-  """Job version at the start of the move."""
+  """Job version when drafted."""
   baseVersion: Int!
 
   """Order and operation number when the job still exists."""
@@ -1479,7 +1479,7 @@ type DraftChange {
   """Setup work on the proposed machine, in seconds."""
   plannedSetupS: Float!
 
-  """Order reserved by this move."""
+  """Order reserved by this change."""
   productionOrderId: ID!
 
   """Run start."""
@@ -1487,6 +1487,45 @@ type DraftChange {
 
   """Setup start."""
   setupStartAt: DateTime!
+
+  """OK, LOCK_LOST, STALE, STARTED or ROW_GONE."""
+  status: String!
+
+  """When the order was reserved."""
+  takenAt: DateTime
+}
+
+"""A private proposal to split a planned job."""
+type DraftSplit {
+  """Job version when drafted."""
+  baseVersion: Int!
+
+  """Order and operation number when the job still exists."""
+  displayNumber: String
+
+  """Lock expiry."""
+  expiresAt: DateTime
+
+  """Another planner currently reserves this order."""
+  heldByOther: Boolean!
+
+  """Lock holder."""
+  holderId: ID
+
+  """The recorded holder is the current planner, even after expiry."""
+  holderIsMe: Boolean!
+
+  """Source job."""
+  jobOrderId: ID!
+
+  """Client-generated ID of the new unplaced job."""
+  newJobOrderId: ID!
+
+  """Order reserved by this change."""
+  productionOrderId: ID!
+
+  """Quantity for the new job in decimal stock units."""
+  quantity: String!
 
   """OK, LOCK_LOST, STALE, STARTED or ROW_GONE."""
   status: String!
@@ -2446,7 +2485,7 @@ type Mutation {
   ): ScheduleDraft!
 
   """
-  Commit all moves in the current draft together. Needs planning.jobOrder:schedule and planning.jobOrder:lock.
+  Commit all moves and splits together. Needs planning.jobOrder:schedule, planning.jobOrder:lock and planning.productionOrder:read.
   """
   planningCommitScheduleChanges(
     """The input of the command planning.commitScheduleChanges."""
@@ -2805,6 +2844,11 @@ input PlanningBreakSoftLockInput {
 
 """The input of planningCommitScheduleChanges."""
 input PlanningCommitScheduleChangesInput {
+  """
+  Number of splits reviewed at this draft version. Omit only for zero splits.
+  """
+  expectedSplitCount: Int
+
   """Reason for accepting schedule conflicts."""
   reason: String
 
@@ -2874,6 +2918,11 @@ input PlanningReplaceDraftInput {
   JSON array of jobOrderId, equipmentId, baseVersion and setupStartAt. An empty array discards all moves.
   """
   moves: String!
+
+  """
+  JSON array of jobOrderId, baseVersion, newJobOrderId and decimal quantity. Omit to keep splits or send [] to clear them.
+  """
+  splits: String
 
   """Last draft version seen by this tab, zero initially."""
   version: Int!
@@ -4154,6 +4203,9 @@ type ScheduleDraft {
   """Uncommitted moves."""
   changes: [DraftChange!]!
 
+  """Uncommitted splits."""
+  splits: [DraftSplit!]!
+
   """Version for the next edit, zero before the first change."""
   version: Int!
 }
@@ -4168,6 +4220,9 @@ type ScheduleSaveResult {
 
   """Plant revision committed by this save, or null for an empty draft."""
   revision: ID
+
+  """Uncommitted splits."""
+  splits: [DraftSplit!]!
 
   """Version for the next edit, zero before the first change."""
   version: Int!

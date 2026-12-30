@@ -146,6 +146,8 @@ export interface GanttPlacement {
 export type JobOrderStatus = 'planned' | 'started' | 'finished';
 
 export interface GanttJobOrder {
+  /** Exact stock quantity for a split, before conversion for timeline calculations. */
+  readonly quantityText?: string;
   readonly machineTimes?: ReadonlyMap<
     string,
     Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
@@ -389,6 +391,7 @@ export interface GanttSettings {
 
 /** What the order Gantt draws: the plant week in epoch milliseconds, with its analysis. */
 export interface GanttSnapshot {
+  readonly pendingSplits?: ReadonlySet<string>;
   /** The id of the fixture a mock source answers with, such as G1; a server source sets none. */
   readonly fixture?: string;
   readonly plant: {

@@ -6,6 +6,8 @@ export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' |
 import type { TypedDocumentNode as DocumentNode } from '@apollo/client';
 /** The input of planningCommitScheduleChanges. */
 export type PlanningCommitScheduleChangesInput = {
+  /** Number of splits reviewed at this draft version. Omit only for zero splits. */
+  readonly expectedSplitCount?: number | null | undefined;
   /** Reason for accepting schedule conflicts. */
   readonly reason?: string | null | undefined;
   /** Review identifier returned with the conflicts being accepted. */

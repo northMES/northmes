@@ -325,8 +325,9 @@ export function BoardScreen() {
         ids.add(job.orderId);
     }
     for (const change of savedDraft.changes) ids.add(change.orderId);
+    for (const split of savedDraft.splits ?? []) ids.add(split.orderId);
     return [...ids].sort().join(',');
-  }, [chunks.jobOrders, savedDraft.changes, keep, range, search.order]);
+  }, [chunks.jobOrders, savedDraft.changes, savedDraft.splits, keep, range, search.order]);
   const loadSelected = useCallback(() => {
     if (!source.loadBoard) throw new Error('Missing plant board source.');
     return source.loadBoard(selection ? selection.split(',') : []);
@@ -398,7 +399,7 @@ export function BoardScreen() {
       committed?.versionsMatch === true);
   const [draft, setDraft, history] = usePlanningDraft(committed, ready);
   const showDraft =
-    draft.changes.length > 0 ||
+    draftChangeCount(draft) > 0 ||
     history.server?.phase === 'failed' ||
     history.undo !== undefined ||
     history.redo !== undefined;

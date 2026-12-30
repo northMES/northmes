@@ -185,33 +185,47 @@ A request without the header runs only the fields that company settings use: `co
 
 ## Private drafts and reservations
 
-Select a plant and query `planningMyDraft { version changes { jobOrderId equipmentId baseVersion setupStartAt status } }`. You need `planning.productionOrder:read` and `planning.jobOrder:lock`. An empty draft starts at version 0.
+Select a plant and query `planningMyDraft { version changes { jobOrderId equipmentId baseVersion setupStartAt status } splits { jobOrderId baseVersion newJobOrderId quantity status } }`. You need `planning.productionOrder:read` and `planning.jobOrder:lock`. Moves and splits share one version. An empty draft starts at version 0.
 
-Send `planningReplaceDraft` the current `version` and `moves`, a JSON string containing the complete array of moves, including those outside the visible range. Each move specifies a unique `jobOrderId`, its `baseVersion`, the target `equipmentId` and a UTC `setupStartAt`. Send `[]` to discard the draft. Reload after a stale version error.
+Send `planningReplaceDraft` the current `version` and `moves`, a JSON string containing the complete array of moves, including those outside the visible range. Each move specifies a unique `jobOrderId`, its `baseVersion`, the target `equipmentId` and a UTC `setupStartAt`. Reload after a stale version error.
+
+To split a planned job, include `splits`, a JSON string containing the complete array of splits. Each entry specifies the source `jobOrderId`, its `baseVersion`, a fresh client-generated UUID as `newJobOrderId` and `quantity` as decimal text. Move more than zero and less than the source quantity, with up to six decimal places. A draft can contain up to 5,000 changes. Each job can appear only once. Save a split before moving either job.
+
+Omitting `splits` keeps pending splits, even when `moves` is `"[]"`. To discard the entire draft, send `"[]"` for both fields. Review both lists before Save.
 
 For a new move or a change of machine or setup start, the server checks the setup start after adjusting it to working time. If it falls before the database clock, `planningReplaceDraft` returns `planning.job_order.past` and leaves the draft unchanged. If a start passes while the move waits in your draft, you can resend the original request with the current draft version. The machine and adjusted start must still match the draft. A calendar change that shifts the start counts as a new placement. To reapply a stale move, send the latest job `baseVersion` with the same machine and start. The server validates the version and recalculates the duration. Save lists the elapsed start as a `PAST` conflict for confirmation with a reason.
 
-The first move reserves the whole production order. On a job, `softLock.takenAt` gives the acquisition time and `expiresAt` gives the expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your moves. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
+The first move or split reserves the whole production order. On a job, `softLock.takenAt` gives the acquisition time and `expiresAt` gives the expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your changes. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
 
 `softLock.holderName` gives the holder's display name to readers with `planning.jobOrder:lock` at the plant. It returns `null` without that permission, when the holder is blocked or no longer has a role at the plant or its company, or when the name is blank or contains `@`. Use "Another planner" when the name is unavailable and `mine` is false.
 
-Request `heldByOther` and `holderIsMe` on each draft change. When `heldByOther` is true, another planner currently reserves the order. `holderIsMe` identifies your own reservation even after expiry. If both are false on a `LOCK_LOST` row, replace the draft to request the reservation again before saving.
+Request `heldByOther` and `holderIsMe` on both `changes` and `splits`. When `heldByOther` is true, another planner currently reserves the order. `holderIsMe` identifies your own reservation even after expiry. If both are false on a `LOCK_LOST` row, replace the draft to request the reservation again before saving.
 
 With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
+
+### Rollout and rollback for draft splits
+
+Apply the planning migrations and upgrade every backend replica before allowing clients to submit splits. A split row in `planning.draft_change` has null machine, time and duration fields. Older backend binaries read every row as a move and can fail to load or save these drafts. Older clients can still save move-only drafts against the upgraded backend.
+
+Before rolling back to a backend that only understands moves, stop new split submissions. Have planners save or discard their pending splits on the upgraded backend. Pause draft writes and verify across all plants and owners that no `planning.draft_change` row has `kind = 'split'`. An empty personal draft only confirms that planner's state. If any splits remain, keep the upgraded backend in service.
 
 ## Lock or unlock a released operation
 
 Read `operation { id version isLocked }` on a job in the board, order list or Gantt. Send `planningSetOperationLocked` the operation's `id` as `operationId`, its `version` as `expectedVersion` and `locked: true` or `false`. The mutation returns the updated operation. It requires `planning.jobOrder:lock` and `planning.productionOrder:read` at the selected plant.
 
-The change takes effect immediately for every job of that operation. Another planner's active reservation on the order blocks both actions (`planning.order_locked`). Reload after `core.version_conflict`. A hard lock refuses new moves with `planning.job_order.pinned`. Existing moves of planned jobs show `STALE` and block Save until you discard them or unlock the operation. Jobs that have started show `STARTED`. Missing or cancelled jobs show `ROW_GONE`. Unlocking leaves other reasons for a stale draft in effect.
+The change takes effect immediately for every job of that operation. Another planner's active reservation on the order blocks both actions (`planning.order_locked`). Reload after `core.version_conflict`. A hard lock refuses new moves and splits with `planning.job_order.pinned`. Existing changes to planned jobs show `STALE` and block Save until you discard them or unlock the operation. Jobs that have started show `STARTED`. Missing or cancelled jobs show `ROW_GONE`. Unlocking leaves other reasons for a stale draft in effect.
 
 ## Save a plant schedule
 
-Call `planningCommitScheduleChanges` with the latest draft `version`. Save requires `planning.jobOrder:schedule` in addition to the draft permissions. Validators receive the final setup start, run start and end for each move. Save releases reservations for the orders it commits. Transfers without moves stay reserved. A refusal leaves the draft and the saved schedule unchanged.
+Call `planningCommitScheduleChanges` with the reviewed draft `version` and `expectedSplitCount`, the number of entries in `planningMyDraft.splits` at that version. Omitting the count means zero. If the count differs, Save returns `planning.split_count_mismatch`. Reload the draft in a client that shows splits and review both lists before retrying.
+
+Save requires `planning.jobOrder:schedule` in addition to the draft permissions. Validators receive the splits and the final setup start, run start and end for each move and placed split source. Save releases reservations for the orders it commits. Transfers without changes stay reserved. A refusal leaves the draft and the saved schedule unchanged.
+
+Save subtracts the split quantity from the source and creates an unplaced job on the same operation. The original job keeps its number. New jobs append `.2`, `.3` and so on to the operation number. A placed source keeps its machine, setup and frozen rates. Save recalculates its run and end against the working calendar. The new job gets a full setup when placed. An unplaced predecessor can trigger a `PRECEDENCE` conflict with a scheduled successor.
 
 Request `revision` and `placements { jobOrderId equipmentId setupStartAt runStartAt endAt }` to see the intervals at the revision this command saved. An empty draft returns a null revision and no placements. If `planning.review_changed` reports that the conflicts disappeared, reload the plan and check the new times before saving without the old review and reason.
 
-If Save returns `planning.confirm_conflicts`, review `details.conflicts`. To accept them, repeat the command with the same version, `details.review` as `review` and a `reason` of 3 to 500 characters. A changed plan can require another review. The server records the reason with the schedule revision.
+If Save returns `planning.confirm_conflicts`, review `details.conflicts`. To accept them, repeat the command with the same `version` and `expectedSplitCount`, `details.review` as `review` and a `reason` of 3 to 500 characters. A changed plan can require another review. The server records the reason with the schedule revision.
 
 Review includes starts in the past, frozen times, new machine overlaps and operation sequence conflicts. For conflicts between jobs, `otherId` identifies the second job and `otherDisplayNumber` gives its job number when available, even if it is outside the draft. If more than 200 conflicts need review, `planning.too_many_conflicts` stops the save. Resolve conflicts or save fewer moves together.
 

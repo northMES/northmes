@@ -66,7 +66,7 @@ describe('E07-S03 planner drafts', () => {
     const viewer = gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } });
     return { plant, sibling, slug, company, planner, client, viewer };
   }
-  async function plan(plants = 1) {
+  async function plan({ retoolSeconds = 0, plants = 1 } = {}) {
     const place = await setup(plants);
     const { client, company, plant } = place;
     const article = await givenArticle(db.ownerUrl, {
@@ -80,9 +80,9 @@ describe('E07-S03 planner drafts', () => {
       db.ownerUrl,
       `with route as (
     insert into core.routing(scope_id,article_id,article_edit_scope_id) values($1,$2,$3) returning id)
-    insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
-    select $1,route.id,step,'Cut',60,'SECOND' from route cross join generate_series(1,2) step returning id`,
-      [company, article, plant],
+    insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit,retool_time_entry_value,retool_time_entry_unit)
+    select $1,route.id,step,'Cut',60,'SECOND', $4,'SECOND' from route cross join generate_series(1,2) step returning id`,
+      [company, article, plant, retoolSeconds],
     );
     async function create(name: string, fields: Record<string, unknown>) {
       const answer = await client.send(
@@ -157,6 +157,335 @@ describe('E07-S03 planner drafts', () => {
     }
     return { ...place, ...(await release()), release, create };
   }
+  const splitFields =
+    'version splits { jobOrderId newJobOrderId baseVersion quantity status productionOrderId holderIsMe heldByOther }';
+  const edit = `mutation($input:PlanningReplaceDraftInput!){planningReplaceDraft(input:$input){${splitFields}}}`;
+  const splitInput = (version: number, splits: unknown[], ...moves: unknown[]) => ({
+    input: { ...input(version, ...moves).input, splits: JSON.stringify(splits) },
+  });
+  it('DR1 keeps splits private and reserved through older clients until explicit discard', async () => {
+    const { client, viewer, first, second, planner, orderId } = await plan();
+    const other = await planner();
+    const split = {
+      jobOrderId: first.jobOrderId,
+      newJobOrderId: randomUUID(),
+      baseVersion: 1,
+      quantity: '2.125',
+    };
+    const request = splitInput(0, [split]);
+    expect((await viewer.send(edit, request)).errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'core.forbidden',
+    });
+    expect((await client.send(edit, request)).errors).toBeUndefined();
+    expect((await client.send(replace, input(1))).errors).toBeUndefined();
+    const mine = `{planningMyDraft{${splitFields}}}`;
+    expect(await client.send(mine)).toMatchObject({
+      data: {
+        planningMyDraft: {
+          version: 2,
+          splits: [
+            {
+              ...split,
+              quantity: '2.125000',
+              status: 'OK',
+              productionOrderId: orderId,
+              holderIsMe: true,
+              heldByOther: false,
+            },
+          ],
+        },
+      },
+    });
+    expect(await other.send(mine)).toMatchObject({
+      data: { planningMyDraft: { version: 0, splits: [] } },
+    });
+    expect((await other.send(replace, input(0, second))).errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'planning.order_locked',
+    });
+    expect((await client.send(edit, splitInput(2, []))).errors).toBeUndefined();
+    expect((await other.send(replace, input(0, second))).errors).toBeUndefined();
+  });
+  const jobsQuery = `query($id:ID!){planningJobOrders(productionOrderId:$id,first:10){
+    edges{node{id version displayNumber quantity equipmentId plannedRunS plannedSetupS endAt operationStatus}}}}`;
+  it('DR2 requires the split count on Save even after a move-only client replaces moves', async () => {
+    const { client, first, second, orderId } = await plan();
+    const split = {
+      jobOrderId: second.jobOrderId,
+      newJobOrderId: randomUUID(),
+      baseVersion: 1,
+      quantity: '1.25',
+    };
+    expect((await client.send(edit, splitInput(0, [split]))).errors).toBeUndefined();
+    expect((await client.send(replace, input(1, first))).errors).toBeUndefined();
+    for (const fields of [{}, { expectedSplitCount: 0 }, { expectedSplitCount: 2 }]) {
+      const result = await client.send(save, { input: { version: 2, ...fields } });
+      expect(result.errors?.[0]?.extensions).toMatchObject({
+        errorCode: 'planning.split_count_mismatch',
+      });
+    }
+    expect(await client.send(jobsQuery, { id: orderId })).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [{ node: { equipmentId: null } }, { node: { quantity: '10.000000' } }],
+        },
+      },
+    });
+    expect(await client.send(save, { input: { version: 2, expectedSplitCount: 1 } })).toMatchObject(
+      {
+        data: { planningCommitScheduleChanges: { version: 3, changes: [] } },
+      },
+    );
+    expect(await client.send(jobsQuery, { id: orderId })).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: expect.arrayContaining([
+            expect.objectContaining({
+              node: expect.objectContaining({
+                id: first.jobOrderId,
+                equipmentId: first.equipmentId,
+              }),
+            }),
+            expect.objectContaining({
+              node: expect.objectContaining({ id: split.newJobOrderId, quantity: '1.250000' }),
+            }),
+          ]),
+        },
+      },
+    });
+  });
+  it('TC6 shortens the source at frozen rates and places the new job with current rates and a full setup', async () => {
+    const { client, first, orderId, plant } = await plan({ retoolSeconds: 120 });
+    expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
+    expect((await client.send(save, { input: { version: 1 } })).errors).toBeUndefined();
+    await db.command(
+      {
+        principal: { type: 'system', id: 'fixture' },
+        scopes: [plant],
+        reason: 'Change machine rate after placement',
+      },
+      (tx) =>
+        tx.query(
+          `update core.operation_equipment set cycle_time_entry_value=30,cycle_time_entry_unit='SECOND' where equipment_id=$1`,
+          [first.equipmentId],
+        ),
+    );
+    const split = {
+      jobOrderId: first.jobOrderId,
+      baseVersion: 2,
+      newJobOrderId: randomUUID(),
+      quantity: '3.125001',
+    };
+    expect((await client.send(edit, splitInput(2, [split]))).errors).toBeUndefined();
+    const jobs = async () =>
+      (
+        await client.send<{
+          planningJobOrders: { edges: { node: { id: string; displayNumber: string } }[] };
+        }>(jobsQuery, { id: orderId })
+      ).data?.planningJobOrders.edges.map((edge) => edge.node);
+    const before = await jobs();
+    expect(before).toHaveLength(2);
+    expect(before?.[0]).toMatchObject({
+      quantity: '10.000000',
+      plannedRunS: 600,
+      plannedSetupS: 120,
+    });
+    expect(await client.send(save, { input: { version: 3, expectedSplitCount: 1 } })).toMatchObject(
+      {
+        data: { planningCommitScheduleChanges: { version: 4 } },
+      },
+    );
+    const after = await jobs();
+    expect(after).toHaveLength(3);
+    expect(after?.find((row) => row.id === first.jobOrderId)).toMatchObject({
+      quantity: '6.874999',
+      version: 3,
+      plannedRunS: 420,
+      plannedSetupS: 120,
+      endAt: '2030-01-07T07:09:00.000Z',
+      operationStatus: 'registered',
+    });
+    expect(after?.find((row) => row.id === split.newJobOrderId)).toMatchObject({
+      quantity: '3.125001',
+      displayNumber: `${before?.[0]?.displayNumber}.2`,
+      version: 1,
+      equipmentId: null,
+      plannedSetupS: null,
+    });
+    const events = await db.command(
+      {
+        principal: { type: 'system', id: 'fixture' },
+        scopes: [plant],
+        reason: 'Read committed split',
+      },
+      (tx) =>
+        tx.query(
+          `select data from core.event where scope_id=$1 and event='planning.job_order.split'`,
+          [plant],
+        ),
+    );
+    expect(events.rows).toMatchObject([
+      {
+        data: {
+          newJobOrderId: split.newJobOrderId,
+          quantity: '3.125001',
+          remainingQuantity: '6.874999',
+        },
+      },
+    ]);
+    expect(
+      (
+        await client.send(
+          replace,
+          input(4, {
+            ...first,
+            jobOrderId: split.newJobOrderId,
+            setupStartAt: '2030-01-07T07:09:00.000Z',
+          }),
+        )
+      ).errors,
+    ).toBeUndefined();
+    expect((await client.send(save, { input: { version: 5 } })).errors).toBeUndefined();
+    expect((await jobs())?.find((row) => row.id === split.newJobOrderId)).toMatchObject({
+      plannedSetupS: 120,
+      plannedRunS: 120,
+      operationStatus: 'planned',
+    });
+  });
+  it('DR2 checks the unplaced sibling against a placed successor before committing the split', async () => {
+    const { client, first, second, orderId } = await plan();
+    expect((await client.send(replace, input(0, first, second))).errors).toBeUndefined();
+    expect((await client.send(save, { input: { version: 1 } })).errors).toBeUndefined();
+    const split = {
+      jobOrderId: first.jobOrderId,
+      baseVersion: 2,
+      newJobOrderId: randomUUID(),
+      quantity: '1',
+    };
+    expect((await client.send(edit, splitInput(2, [split]))).errors).toBeUndefined();
+    const refusal = (await client.send(save, { input: { version: 3, expectedSplitCount: 1 } }))
+      .errors?.[0]?.extensions;
+    expect(refusal).toMatchObject({
+      errorCode: 'planning.confirm_conflicts',
+      details: {
+        conflicts: [
+          { kind: 'PRECEDENCE', jobOrderId: first.jobOrderId, otherId: second.jobOrderId },
+        ],
+      },
+    });
+    expect(await client.send(jobsQuery, { id: orderId })).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [{ node: { quantity: '10.000000', version: 2 } }, { node: { version: 2 } }],
+        },
+      },
+    });
+    if (!refusal) throw new Error('Expected precedence conflict');
+    const { review } = refusal.details as { review: string };
+    expect(
+      (
+        await client.send(save, {
+          input: { version: 3, expectedSplitCount: 1, review, reason: 'Plan the new job next' },
+        })
+      ).errors,
+    ).toBeUndefined();
+    expect(await client.send(`{planningMyDraft{${splitFields}}}`)).toMatchObject({
+      data: { planningMyDraft: { version: 4, splits: [] } },
+    });
+  });
+  it('DR2 refuses duplicate IDs, a simultaneous move and invalid split quantities without editing the draft', async () => {
+    const { client, first, second } = await plan();
+    const split = {
+      jobOrderId: first.jobOrderId,
+      baseVersion: 1,
+      newJobOrderId: randomUUID(),
+      quantity: '1',
+    };
+    for (const request of [
+      splitInput(0, [split], first),
+      splitInput(0, [
+        split,
+        {
+          ...split,
+          jobOrderId: second.jobOrderId,
+          newJobOrderId: split.newJobOrderId.toUpperCase(),
+        },
+      ]),
+      splitInput(0, [{ ...split, newJobOrderId: first.jobOrderId }]),
+      ...['0', '-1', '1.0000001', '1e-1', 1].map((quantity) =>
+        splitInput(0, [{ ...split, quantity }]),
+      ),
+    ])
+      expect((await client.send(edit, request)).errors?.[0]?.extensions).toMatchObject({
+        code: 'BAD_USER_INPUT',
+      });
+    for (const quantity of ['10', '10.000001']) {
+      expect(
+        (await client.send(edit, splitInput(0, [{ ...split, quantity }]))).errors?.[0]?.extensions,
+      ).toMatchObject({ errorCode: 'planning.job_order.invalid_quantity' });
+    }
+    expect(
+      (await client.send(edit, splitInput(0, [{ ...split, newJobOrderId: second.jobOrderId }])))
+        .errors?.[0]?.extensions,
+    ).toMatchObject({ errorCode: 'planning.job_order.id_taken' });
+    expect((await client.send(edit, splitInput(0, [split]))).errors).toBeUndefined();
+    expect(
+      (await client.send(save, { input: { version: 1, expectedSplitCount: 1 } })).errors,
+    ).toBeUndefined();
+    expect(await client.send(`{planningMyDraft{${splitFields}}}`)).toMatchObject({
+      data: { planningMyDraft: { version: 2, splits: [] } },
+    });
+  });
+  it('DR2 rejects a locked split and refuses Save if the operation locks after drafting', async () => {
+    const { client, first, operationId } = await plan();
+    const request = splitInput(0, [
+      { jobOrderId: first.jobOrderId, baseVersion: 1, newJobOrderId: randomUUID(), quantity: '1' },
+    ]);
+    expect((await client.send(setLock, lockInput(operationId))).errors).toBeUndefined();
+    expect((await client.send(edit, request)).errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'planning.job_order.pinned',
+    });
+    expect((await client.send(setLock, lockInput(operationId, false, 2))).errors).toBeUndefined();
+    expect((await client.send(edit, request)).errors).toBeUndefined();
+    expect((await client.send(setLock, lockInput(operationId, true, 3))).errors).toBeUndefined();
+    expect(
+      (await client.send(save, { input: { version: 1, expectedSplitCount: 1 } })).errors?.[0]
+        ?.extensions,
+    ).toMatchObject({
+      errorCode: 'planning.schedule_conflict',
+      details: { conflicts: [{ jobOrderId: first.jobOrderId, reason: 'STALE' }] },
+    });
+  });
+  it('DR6 refuses a split after the job starts and keeps the other move uncommitted', async () => {
+    const { client, first, second, orderId } = await plan();
+    const split = {
+      jobOrderId: first.jobOrderId,
+      baseVersion: 1,
+      newJobOrderId: randomUUID(),
+      quantity: '1',
+    };
+    expect((await client.send(edit, splitInput(0, [split], second))).errors).toBeUndefined();
+    await withClient({ connectionString: db.ownerUrl }, async (tx) => {
+      await tx.query('set role nm_mod_planning');
+      await tx.query("update planning.job_order set status='active' where id=$1", [
+        first.jobOrderId,
+      ]);
+    });
+    expect(
+      (await client.send(save, { input: { version: 1, expectedSplitCount: 1 } })).errors?.[0]
+        ?.extensions,
+    ).toMatchObject({
+      errorCode: 'planning.schedule_conflict',
+      details: { conflicts: [{ jobOrderId: first.jobOrderId, reason: 'STARTED' }] },
+    });
+    expect(await client.send(jobsQuery, { id: orderId })).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [{ node: { quantity: '10.000000' } }, { node: { version: 1, equipmentId: null } }],
+        },
+      },
+    });
+  });
+
   // Override the database clock only in this suite's disposable database.
   const clock = (time?: '07:00' | '07:01') =>
     queryAsCore(
@@ -291,7 +620,7 @@ describe('E07-S03 planner drafts', () => {
   });
 
   it('#93 only shows a current plant holder to planners with lock access', async () => {
-    const { client, viewer, first, orderId, plant, sibling, slug } = await plan(2);
+    const { client, viewer, first, orderId, plant, sibling, slug } = await plan({ plants: 2 });
     if (!sibling) throw new Error('Missing sibling plant');
     const user = await signIn(app.app, db.ownerUrl, [
       { scopeId: plant, permissions: ['planning.productionOrder:read', 'planning.jobOrder:lock'] },
@@ -705,6 +1034,56 @@ describe('E07-S03 planner drafts', () => {
       },
     );
     expect(reply.errors?.[0]?.extensions).toMatchObject({ errorCode: 'planning.lock_changed' });
+  });
+  it('DR4 keeps a transferred split at the same decimal quantity while autosaving another order', async () => {
+    const { client, planner, first, orderId, release } = await plan();
+    const other = await planner();
+    const next = await release();
+    const split = {
+      jobOrderId: first.jobOrderId,
+      newJobOrderId: randomUUID(),
+      baseVersion: 1,
+      quantity: '1.25',
+    };
+    expect((await client.send(edit, splitInput(0, [split]))).errors).toBeUndefined();
+    const seen = await reservation(other, orderId);
+    const transfer = await other.send(
+      `mutation($input:PlanningBreakSoftLockInput!){planningBreakSoftLock(input:$input){version}}`,
+      {
+        input: {
+          version: 0,
+          productionOrderId: orderId,
+          expectedHolderId: seen.holderId,
+          expectedReservationId: seen.reservationId,
+          reason: 'Urgent repair',
+        },
+      },
+    );
+    expect(transfer.errors).toBeUndefined();
+    const changed = splitInput(1, [{ ...split, quantity: '1.250001' }], next.first);
+    expect((await client.send(edit, changed)).errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'planning.order_locked',
+    });
+    expect((await client.send(edit, splitInput(1, [split], next.first))).errors).toBeUndefined();
+    expect(
+      await client.send(`{planningMyDraft{${splitFields} changes{jobOrderId status}}}`),
+    ).toMatchObject({
+      data: {
+        planningMyDraft: {
+          version: 2,
+          splits: [
+            {
+              ...split,
+              quantity: '1.250000',
+              status: 'LOCK_LOST',
+              holderIsMe: false,
+              heldByOther: true,
+            },
+          ],
+          changes: [{ jobOrderId: next.first.jobOrderId, status: 'OK' }],
+        },
+      },
+    });
   });
   it('keeps a transferred move blocked while autosaving another order', async () => {
     const { client, planner, first, orderId, release } = await plan();
@@ -1125,17 +1504,27 @@ describe('E07-S03 planner drafts', () => {
     expect((await client.send(save, { input: { version: 2 } })).errors).toBeUndefined();
   });
   it('refuses schedule save without scheduling permission', async () => {
-    const { plant, slug, first } = await plan();
+    const { plant, slug, first, second } = await plan();
     const { authorization } = await signIn(app.app, db.ownerUrl, [
       { scopeId: plant, permissions: ['planning.productionOrder:read', 'planning.jobOrder:lock'] },
     ]);
     const viewer = gqlClient(await app.app.getUrl(), {
       headers: { authorization, 'x-northmes-plant': slug },
     });
-    expect((await viewer.send(replace, input(0, first))).errors).toBeUndefined();
+    const split = {
+      jobOrderId: second.jobOrderId,
+      baseVersion: 1,
+      newJobOrderId: randomUUID(),
+      quantity: '1',
+    };
+    expect((await viewer.send(edit, splitInput(0, [split], first))).errors).toBeUndefined();
     expect(
-      (await viewer.send(save, { input: { version: 1 } })).errors?.[0]?.extensions,
-    ).toMatchObject({ code: 'FORBIDDEN' });
+      (await viewer.send(save, { input: { version: 1, expectedSplitCount: 1 } })).errors?.[0]
+        ?.extensions,
+    ).toMatchObject({ code: 'FORBIDDEN', errorCode: 'core.forbidden' });
+    expect(await viewer.send(`{planningMyDraft{${splitFields}}}`)).toMatchObject({
+      data: { planningMyDraft: { version: 1, splits: [{ newJobOrderId: split.newJobOrderId }] } },
+    });
     expect(await viewer.send(read)).toMatchObject({
       data: { planningMyDraft: { version: 1, changes: [first] } },
     });

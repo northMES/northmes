@@ -95,6 +95,20 @@ function savedJob() {
   };
 }
 
+it('keeps the operation number separate from the job suffix regardless of sibling order', () => {
+  for (const displayNumber of ['JOB-42.10.2', 'JOB-42.10', 'JOB-42.10.3']) {
+    const { row, step } = releasedJob(
+      { ...savedJob(), equipmentId: null, displayNumber, assignments: [] } as unknown as Parameters<
+        typeof releasedJob
+      >[0],
+      { planningFactorSource: 'factor', planningFactor: 1 } as Parameters<typeof releasedJob>[1],
+      new Map(),
+    );
+    expect(row.displayNumber).toBe(displayNumber);
+    expect(step.displayNumber).toBe('JOB-42.10');
+  }
+});
+
 it('resolves cycle and zero setup overrides for the destination without changing saved times', () => {
   const job = {
     ...savedJob(),

@@ -12,6 +12,7 @@ function drawer(
   errorCode: string,
   canSave = true,
   writing = false,
+  splitStatus?: string,
   needsReservation = false,
   retry = vi.fn(),
 ) {
@@ -25,6 +26,19 @@ function drawer(
       machineName={() => 'Press'}
       draft={{
         runs: [],
+        splits: splitStatus
+          ? [
+              {
+                jobOrderId: 's',
+                orderId: 'o',
+                displayNumber: '42.20',
+                newJobOrderId: 'new',
+                baseVersion: 1,
+                quantity: '12.5',
+                status: splitStatus,
+              },
+            ]
+          : [],
         changes: [
           {
             jobOrderId: 'j',
@@ -102,9 +116,29 @@ function drawer(
   return save;
 }
 
+it('requires a released split reservation to be taken again before Save', async () => {
+  drawer('', true, false, 'LOCK_LOST');
+  const button = await screen.findByRole('button', { name: 'Save changes' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(
+    document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent,
+  ).toContain('Extend lock');
+});
+
+it('shows how much will split into an unplaced job and prevents saving stale splits', async () => {
+  const save = drawer('', true, false, 'STALE');
+  const line = await screen.findByRole('list', { name: 'Job splits' });
+  expect(line.textContent).toContain('Split 12.5 from 42.20 into a new unplaced job');
+  expect(line.textContent).toContain('STALE');
+  const button = screen.getByRole('button', { name: 'Save changes' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  await userEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+});
+
 it('offers Extend lock alongside the conflict review after a transfer expires', async () => {
   const retry = vi.fn();
-  drawer('planning.confirm_conflicts', true, false, true, retry);
+  drawer('planning.confirm_conflicts', true, false, undefined, true, retry);
   expect(screen.getByRole('dialog').textContent).toContain('Inside the frozen window');
   await userEvent.click(screen.getByRole('button', { name: 'Extend lock' }));
   expect(retry).toHaveBeenCalledOnce();
@@ -130,7 +164,7 @@ it('ADR0089 names the elapsed move and explains how to correct it before Save', 
 });
 
 it('explains how to reserve a released order again before Save', async () => {
-  const save = drawer('', true, false, true);
+  const save = drawer('', true, false, undefined, true);
   const button = screen.getByRole('button', { name: 'Save changes' });
   expect(button.getAttribute('aria-disabled')).toBe('true');
   expect(

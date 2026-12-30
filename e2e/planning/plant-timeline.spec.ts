@@ -512,7 +512,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     await expect(
       previous.getByRole('alert').filter({ hasText: 'Another planner took' }),
     ).toHaveText(
-      'Another planner took the reservation for LIVE-42.10. Your move is still in My draft.',
+      'Another planner took the reservation for LIVE-42.10. Your change is still in My draft.',
       { timeout: 10000 },
     );
     await expect(review).toContainText('LIVE-42.10');

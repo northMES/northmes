@@ -23,7 +23,7 @@ import type { TimeScale } from '../../timeline/time-scale.ts';
  * now (ADR 0089, Time before now). `PAST` refuses the move itself and does not join judgeMove, so
  * Save lists a start that passed in the draft as a conflict instead.
  */
-export type GanttMoveRefusal = MoveRefusal | 'PAST' | 'UNAVAILABLE';
+export type GanttMoveRefusal = MoveRefusal | 'PAST' | 'UNAVAILABLE' | 'SPLIT_PENDING';
 
 export interface MoveState {
   readonly jobOrderId: string;
@@ -65,7 +65,8 @@ function rowAndOperationOf(snapshot: GanttSnapshot, jobOrderId: string) {
 export function moveRefusalOf(
   snapshot: GanttSnapshot,
   jobOrderId: string,
-): MoveRefusal | undefined {
+): MoveRefusal | 'SPLIT_PENDING' | undefined {
+  if (snapshot.pendingSplits?.has(jobOrderId)) return 'SPLIT_PENDING';
   const { row, operation } = rowAndOperationOf(snapshot, jobOrderId);
   if (row === undefined) return undefined;
   if (operation?.isLocked) return 'PINNED';
@@ -104,6 +105,7 @@ export function notAllowedOf(
 /** "Cannot move 1002.10: locked." */
 export function refusalMessage(displayNumber: string, refused: GanttMoveRefusal): string {
   const why = {
+    SPLIT_PENDING: 'save or discard the pending split first',
     PINNED: 'locked',
     STARTED: 'started',
     LOCKED: 'held by another planner',
@@ -261,6 +263,9 @@ export function previewOf(
     displayNumber: moved.displayNumber,
     equipment: moved.equipment,
     span: moved.to,
+    ...(result.moves.some((m) => applied.pendingSplits?.has(m.jobOrderId)) && {
+      refused: 'SPLIT_PENDING' as const,
+    }),
     ghosts: new Map(rest.map((each) => [each.jobOrderId, each.to])),
     count: rest.length,
     ...(moved.snappedTo !== undefined && { snappedTo: moved.snappedTo }),

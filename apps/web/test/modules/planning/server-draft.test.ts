@@ -34,9 +34,120 @@ const row = {
   holderIsMe: false,
   takenAt: null,
 };
-const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
+const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row], splits: [] };
+
+it('restores a split outside the loaded page, renews it and saves without a move', async () => {
+  const input = {
+    jobOrderId: row.jobOrderId,
+    baseVersion: 12,
+    newJobOrderId: crypto.randomUUID(),
+    quantity: '1.25',
+  };
+  const split = { ...row, ...input, __typename: 'DraftSplit' as const };
+  const saved = { ...restored, changes: [], splits: [split] };
+  const writes: unknown[] = [];
+  const session = createServerDraft({
+    read: async () => saved,
+    replace: async (request) => {
+      writes.push(request);
+      return { ...saved, version: 4 };
+    },
+    commit: async (request) => {
+      writes.push(request);
+      return {
+        version: 5,
+        revision: '82',
+        placements: [{ ...row, __typename: 'SavedPlacement' as const }],
+      };
+    },
+  });
+  await session.load();
+  expect(session.view({ ...plan, productionOrders: [] }).splits).toMatchObject([
+    { ...input, displayNumber: '1003.10', orderId: 'po-1003' },
+  ]);
+  await session.retry();
+  expect(await session.save()).toBe(true);
+  expect(writes).toEqual([
+    { version: 3, moves: '[]', splits: JSON.stringify([input]) },
+    { version: 4, expectedSplitCount: 1 },
+  ]);
+  expect(session.get().draft.splits ?? []).toEqual([]);
+  expect(session.get().confirmation?.placements[0]?.displayNumber).toBe('1003.10');
+});
+
+it('keeps a queued split when autosave refuses a changed past move', async () => {
+  const pending = Promise.withResolvers<typeof restored>();
+  const input = {
+    jobOrderId: 'jo-1001-10',
+    baseVersion: 17,
+    newJobOrderId: crypto.randomUUID(),
+    quantity: '1.25',
+  };
+  const split = { ...input, orderId: 'po-1001', displayNumber: '1001.10' };
+  const writes: unknown[] = [];
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async (request) => {
+      writes.push(request);
+      if (writes.length === 1) return pending.promise;
+      return {
+        ...restored,
+        version: 4,
+        changes: [],
+        splits: [{ ...row, ...split, __typename: 'DraftSplit', productionOrderId: split.orderId }],
+      };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  const next = moveInDraft(
+    plan,
+    session.view(plan),
+    { jobOrderId: row.jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, 9) },
+    { cascade: false },
+  ).draft;
+  const writing = session.set(next, plan);
+  await session.set({ ...next, splits: [split] }, plan);
+  pending.reject(past);
+  await writing;
+  await session.load();
+  expect(session.get()).toMatchObject({ phase: 'refused', draft: { splits: [split] } });
+  expect(await session.save()).toBe(false);
+  expect(writes).toHaveLength(1);
+  await session.set({ ...session.view(plan), changes: [] }, plan);
+  expect(writes[1]).toEqual({ version: 3, moves: '[]', splits: JSON.stringify([input]) });
+  expect(session.get()).toMatchObject({ phase: 'ready', draft: { splits: [split] } });
+});
+
+it('announces a reservation transfer for a draft containing only a split', async () => {
+  const split = {
+    ...row,
+    __typename: 'DraftSplit' as const,
+    newJobOrderId: crypto.randomUUID(),
+    quantity: '1.25',
+    holderIsMe: true,
+  };
+  let latest = split;
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [], splits: [latest] }),
+    replace: async () => restored,
+    commit: async () => {
+      throw new Error('Review changes');
+    },
+  });
+  await session.load();
+  expect(session.takeTransfers()).toEqual([]);
+  expect(await session.save()).toBe(false);
+  latest = { ...split, status: 'LOCK_LOST', holderIsMe: false, heldByOther: true };
+  await session.load();
+  expect(session.get().draft.splits).toMatchObject([{ heldByOther: true, quantity: '1.25' }]);
+  expect(session.takeTransfers()).toEqual(['1003.10']);
+  expect(session.takeTransfers()).toEqual([]);
+});
+
 const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
+
 
 it('observes the first autosave reservation even when the next edit fails before the alert is read', async () => {
   const saved = { ...restored, version: 4, changes: [{ ...mine, baseVersion: 17 }] };
@@ -152,6 +263,7 @@ it('explicitly renews a released reservation during review and drops the old rev
   await session.retry();
   expect(replace).toHaveBeenCalledWith({
     version: 3,
+    splits: '[]',
     moves: JSON.stringify([
       {
         jobOrderId: row.jobOrderId,
@@ -656,7 +768,7 @@ it('ADR0089 sends a queued correction at the unchanged version after a past refu
   await session.clear();
   pending.reject(past);
   await writing;
-  expect(writes[1]).toEqual({ version: 3, moves: '[]' });
+  expect(writes[1]).toEqual({ version: 3, moves: '[]', splits: '[]' });
   expect(session.get()).toMatchObject({ phase: 'ready', draft: { changes: [] } });
 });
 

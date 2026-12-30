@@ -12,6 +12,7 @@ if (false) {
     mutation PlanningBreakSoftLock($input: PlanningBreakSoftLockInput!) {
       planningBreakSoftLock(input: $input) {
         version
+        splits { jobOrderId newJobOrderId displayNumber productionOrderId baseVersion quantity status holderId heldByOther holderIsMe expiresAt }
         changes { jobOrderId displayNumber productionOrderId equipmentId baseVersion status heldByOther holderIsMe setupStartAt runStartAt endAt plannedSetupS plannedRunS holderId takenAt expiresAt }
       }
     }

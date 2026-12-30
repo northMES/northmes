@@ -28,21 +28,23 @@ export async function scheduleConflicts(
   tx: DraftTx,
   plant: string,
   placements: PreparedPlacement[],
+  previousEnds = new Map<string, Date>(),
 ) {
   const moves = placements.map((p) => ({
     id: p.jobOrderId,
     machine: p.equipmentId,
     start_at: p.setupStartAt,
     end_at: p.endAt,
+    old_end: previousEnds.get(p.jobOrderId),
   }));
   const { rows } = await sql<ScheduleConflict>`with moves as (
   select * from jsonb_to_recordset(${JSON.stringify(moves)}::jsonb)
-   as m(id uuid,machine uuid,start_at timestamptz,end_at timestamptz)
+   as m(id uuid,machine uuid,start_at timestamptz,end_at timestamptz,old_end timestamptz)
  ), positions as (
   select j.id,
     coalesce(m.machine,j.equipment_id) machine,coalesce(m.start_at,j.setup_start_at) start_at,
     coalesce(m.end_at,j.end_at) end_at,
-    m.id is not null as moved,j.equipment_id old_machine,j.setup_start_at old_start,j.end_at old_end
+    m.id is not null as moved,j.equipment_id old_machine,j.setup_start_at old_start,coalesce(m.old_end,j.end_at) old_end
   from planning.job_order j
   left join moves m on m.id=j.id
   where j.scope_id=${plant} and j.status<>'cancelled' and

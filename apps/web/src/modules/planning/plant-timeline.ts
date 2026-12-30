@@ -200,7 +200,8 @@ export function releasedJob(
   }
   const step: GanttOperation = {
     id: operation.id,
-    displayNumber: job.displayNumber,
+    // A job adds a split suffix to the shared order.operation number.
+    displayNumber: job.displayNumber.replace(/^([^.]+\.\d+)\.\d+$/, '$1'),
     sequence: job.sequence,
     name: job.name,
     quantity: Number(operation.quantity),
@@ -272,6 +273,7 @@ function timelineRow(
     operationId,
     orderId: job.productionOrderId,
     quantity: Number(job.quantity),
+    quantityText: job.quantity,
     rates: effectiveRates,
     displayNumber: job.displayNumber,
     status:

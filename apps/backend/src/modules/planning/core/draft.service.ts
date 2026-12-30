@@ -23,34 +23,47 @@ export function conflict(code: string, jobOrderIds: string[] = []) {
     details: { jobOrderIds },
   });
 }
-interface Row {
+interface DraftRow {
   id: string;
   version: number;
-  jobOrderId: string | null;
+  jobOrderId: string;
   displayNumber: string | null;
   productionOrderId: string;
-  equipmentId: string;
-  setupStartAt: Date;
-  runStartAt: Date;
-  endAt: Date;
   baseVersion: number;
-  plannedSetupS: number;
-  plannedRunS: number;
   status: string;
   holderId: string | null;
   heldByOther: boolean;
+  holderIsMe: boolean;
   takenAt: Date | null;
   expiresAt: Date | null;
 }
+type Row = DraftRow &
+  (
+    | {
+        kind: 'move';
+        equipmentId: string;
+        setupStartAt: Date;
+        runStartAt: Date;
+        endAt: Date;
+        plannedSetupS: number;
+        plannedRunS: number;
+      }
+    | { kind: 'split'; newJobOrderId: string; quantity: string }
+  );
 
 // Read the version and changes together so a second tab cannot pair old moves with a new version.
 export async function readDraft(tx: DraftTx, { plantId, owner }: DraftScope) {
-  const { rows } = await sql<Row>`select d.id,d.version,c.job_order_id as "jobOrderId",
-    op.display_number as "displayNumber",c.production_order_id as "productionOrderId",c.equipment_id as "equipmentId",
+  const { rows } = await sql<
+    Row | { id: string; version: number; kind: null }
+  >`select d.id,d.version,c.job_order_id as "jobOrderId",
+    c.kind,c.new_job_order_id as "newJobOrderId",c.quantity,
+    op.display_number || coalesce('.' || j.split_number,'') as "displayNumber",
+    c.production_order_id as "productionOrderId",c.equipment_id as "equipmentId",
     c.planned_setup_s as "plannedSetupS",c.planned_run_s as "plannedRunS",
     c.setup_start_at as "setupStartAt",c.run_start_at as "runStartAt",c.end_at as "endAt",
     c.base_version as "baseVersion",l.holder_user_id as "holderId",l.taken_at as "takenAt",l.expires_at as "expiresAt",
     l.draft_id is not null and l.draft_id<>d.id and l.expires_at>statement_timestamp() as "heldByOther",
+    l.holder_user_id is not distinct from d.owner_user_id as "holderIsMe",
     case when j.id is null or j.status='cancelled' then 'ROW_GONE'
          when j.status<>'planned' then 'STARTED'
          when op.is_locked then 'STALE'
@@ -65,17 +78,8 @@ export async function readDraft(tx: DraftTx, { plantId, owner }: DraftScope) {
   return {
     id: rows[0]?.id,
     version: rows[0]?.version ?? 0,
-    changes: rows.flatMap((row) =>
-      row.jobOrderId
-        ? [
-            {
-              ...row,
-              jobOrderId: row.jobOrderId,
-              holderIsMe: row.holderId === owner,
-            },
-          ]
-        : [],
-    ),
+    changes: rows.filter((row) => row.kind === 'move'),
+    splits: rows.filter((row) => row.kind === 'split'),
   };
 }
 

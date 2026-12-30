@@ -12,6 +12,7 @@ if (false) {
     query PlantJobPage($after:String,$before:String,$search:String,$late:Boolean,$status:String,$machine:ID,$articleId:ID,$sort:[JobOrderOrderBy!],$article:Boolean!,$calendar:Boolean!,$draft:Boolean!) {
       coreCalendars @include(if:$calendar) { isDefault timeZone }
       planningMyDraft @include(if:$draft) {
+        splits { jobOrderId quantity status }
         changes { jobOrderId equipmentId setupStartAt endAt status }
       }
       planningJobOrders(after:$after,before:$before,search:$search,late:$late,status:$status,equipmentId:$machine,articleId:$articleId,orderBy:$sort){
