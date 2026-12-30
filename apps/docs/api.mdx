@@ -253,7 +253,9 @@ For `planning.schedule_conflict`, check each `jobOrderId` and `reason` in `detai
 
 Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the board. It requires `planning.productionOrder:read` at the selected plant. The first call returns the current cursor and an empty list. Pass the cursor as `after` on the next call, including after a reconnect. Keep a separate cursor for each plant.
 
-Each call reads up to 100 published plan revisions, reservation changes and, for readers with `core.calendar:read`, calendar changes. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order, changing its deadline or changing calendar availability requests this full refresh. Keep the previous cursor until the refresh succeeds. If the server rejects an unknown cursor, capture a new one and reload the board.
+Each call reads up to 100 published plan revisions, reservation changes and, for readers with `core.calendar:read`, calendar changes. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order, changing its deadline or changing calendar availability requests this full refresh. Keep the previous cursor until the refresh succeeds.
+
+On `planning.board.unknown_cursor`, call `planningBoardChanges` without `after` to capture a new cursor, then reload the whole board. Changes between the two cursors may be missing. For a network failure, retry with the previous cursor.
 
 ## Planning rules
 
