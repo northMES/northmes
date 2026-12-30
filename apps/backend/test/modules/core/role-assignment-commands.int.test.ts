@@ -127,7 +127,7 @@ describe('coreAssignRole and coreRemoveRoleAssignment', () => {
       input,
     });
     const retry = await admin.client.send<{ coreAssignRole: Assignment }>(assignMutation, {
-      input,
+      input: { ...input, userId: sara.userId.toUpperCase(), roleId: roleId.toUpperCase() },
     });
     const again = await admin.client.send(assignMutation, {
       input: { ...input, id: randomUUIDv7() },
