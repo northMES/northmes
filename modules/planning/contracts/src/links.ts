@@ -3,17 +3,20 @@
 import { defineModuleLinks } from '@northmes/contracts';
 import { z } from 'zod';
 
-const releaseKeys = z.object({
-  q: z
-    .union([z.string(), z.number()])
-    .transform(String)
-    .pipe(z.string().trim().min(1).max(100))
-    .optional()
-    .catch(undefined),
-  page: z.coerce.number().int().min(2).optional().catch(undefined),
-  after: z.string().min(1).optional().catch(undefined),
-  before: z.string().min(1).optional().catch(undefined),
-});
+// The shared links bundle can load before the web shell disables JIT under its CSP.
+const releaseKeys = z.lazy(() =>
+  z.object({
+    q: z
+      .union([z.string(), z.number()])
+      .transform(String)
+      .pipe(z.string().trim().min(1).max(100))
+      .optional()
+      .catch(undefined),
+    page: z.coerce.number().int().min(2).optional().catch(undefined),
+    after: z.string().min(1).optional().catch(undefined),
+    before: z.string().min(1).optional().catch(undefined),
+  }),
+);
 
 /** The page counter travels with exactly one cursor. A bad pair keeps the order search. */
 function releaseSearch(raw: Record<string, unknown>): z.infer<typeof releaseKeys> {
