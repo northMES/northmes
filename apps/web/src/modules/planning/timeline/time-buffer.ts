@@ -22,13 +22,14 @@ export const bufferViewports = 3;
 const edgeMargin = 1 / 4;
 
 const hour = 3_600_000;
+type BufferRange = TimeRange & { readonly showClosed?: boolean };
 
 /**
  * The time scale of a range at the zoom's width per hour, with closed time hidden when the plant
  * says so.
  */
-export function bufferScale(range: TimeRange, zoom: ZoomLike, plant: ZoomPlant): TimeScale {
-  const closed = plant.closedOf?.(range);
+export function bufferScale(range: BufferRange, zoom: ZoomLike, plant: ZoomPlant): TimeScale {
+  const closed = range.showClosed ? undefined : plant.closedOf?.(range);
   const hideClosed = closed === undefined ? undefined : { closed };
   const { band, pxPerHour } = zoomOf(zoom);
   return createTimeScale({
@@ -53,12 +54,36 @@ export function instantAtDistance(
   zoom: ZoomLike,
   plant: ZoomPlant,
 ): number {
+  return (
+    findInstant(fromMs, distancePx, direction, zoom, plant) ??
+    elapsedInstant(fromMs, distancePx, direction, zoom)
+  );
+}
+
+function elapsedInstant(
+  fromMs: number,
+  distancePx: number,
+  direction: 'before' | 'after',
+  zoom: ZoomLike,
+): number {
+  const span = Math.round((distancePx / zoomOf(zoom).pxPerHour) * hour);
+  return direction === 'after' ? fromMs + span : fromMs - span;
+}
+
+function findInstant(
+  fromMs: number,
+  distancePx: number,
+  direction: 'before' | 'after',
+  zoom: ZoomLike,
+  plant: ZoomPlant,
+): number | undefined {
   if (distancePx <= 0) return fromMs;
+  if (!plant.closedOf) return elapsedInstant(fromMs, distancePx, direction, zoom);
   // Whole milliseconds, as the plant clock reads only those (ADR 0024).
   let spanMs = Math.ceil((distancePx / zoomOf(zoom).pxPerHour) * hour);
-  // Hidden closed time is at most a few times the open time, so a few doublings suffice; the
-  // bound only guards a calendar with no open time at all.
-  for (let step = 0; step < 16; step += 1) {
+  // Allow four weeks for a shutdown and up to a year of extra time at coarse zoom.
+  const limit = Math.max(28 * 24 * hour, spanMs + Math.min(371 * 24 * hour, 7 * spanMs));
+  while (spanMs <= limit) {
     const range =
       direction === 'after'
         ? { fromMs, toMs: fromMs + spanMs }
@@ -71,9 +96,10 @@ export function instantAtDistance(
           : scale.instant(scale.widthPx - distancePx),
       );
     }
-    spanMs *= 2;
+    if (spanMs === limit) break;
+    spanMs = Math.min(limit, spanMs * 2);
   }
-  return direction === 'after' ? fromMs + spanMs : fromMs - spanMs;
+  return undefined;
 }
 
 /** The buffer of a zoom that holds an instant at an x: three viewport widths of drawn axis. */
@@ -90,14 +116,19 @@ export function bufferAround({
   readonly viewportPx: number;
   readonly zoom: ZoomLike;
   readonly plant: ZoomPlant;
-}): TimeRange {
+}): BufferRange {
   const widthPx = bufferViewports * viewportPx;
   const x = Math.max(0, Math.min(widthPx, anchorX));
   // An anchor read at a fractional x is a fractional instant; the plant clock takes whole ones.
   const atMs = Math.round(anchorMs);
+  const fromMs = findInstant(atMs, x, 'before', zoom, plant);
+  const toMs = findInstant(atMs, widthPx - x, 'after', zoom, plant);
+  if (fromMs !== undefined && toMs !== undefined) return { fromMs, toMs };
+  // Keep the anchor and all three widths on one linear scale when either side runs out.
   return {
-    fromMs: instantAtDistance(atMs, x, 'before', zoom, plant),
-    toMs: instantAtDistance(atMs, widthPx - x, 'after', zoom, plant),
+    fromMs: elapsedInstant(atMs, x, 'before', zoom),
+    toMs: elapsedInstant(atMs, widthPx - x, 'after', zoom),
+    showClosed: true,
   };
 }
 

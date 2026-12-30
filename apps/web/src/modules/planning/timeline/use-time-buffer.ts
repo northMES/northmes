@@ -147,7 +147,7 @@ interface BufferState {
   readonly zoom: Zoom;
   /** Whether the buffer is a frame of a zoom gesture or animation. */
   readonly zooming: boolean;
-  readonly range: TimeRange;
+  readonly range: ReturnType<typeof bufferAround>;
   /** The URL and plant clock the buffer agrees with: zoom, start, zone and production day start. */
   readonly seen: string;
   /**
@@ -433,15 +433,28 @@ export function useTimeBuffer(input: TimeBufferInput): TimeBuffer {
     // A pointer drag reads its moves in this buffer's pixels, so the view stays until it ends.
     if (scale === undefined || current === undefined || frozen?.get() === true) return undefined;
     const startMs = Math.round(scale.instant(viewStartX()));
-    const ms = instantAtDistance(
-      startMs,
-      viewportPx,
-      direction === 'earlier' ? 'before' : 'after',
+    const ms = current.range.showClosed
+      ? Math.round(
+          scale.instant(viewStartX() + (direction === 'earlier' ? -viewportPx : viewportPx)),
+        )
+      : instantAtDistance(
+          startMs,
+          viewportPx,
+          direction === 'earlier' ? 'before' : 'after',
+          current.zoom,
+          plant,
+        );
+    const anchor = { ms, viewportX: stickyWidth };
+    const next = build(
       current.zoom,
-      plant,
+      anchor,
+      { seen: current.seen, written: current.written },
+      true,
     );
-    goTo(current.zoom, { ms, viewportX: stickyWidth });
-    return { fromMs: ms, toMs: instantAtDistance(ms, viewportPx, 'after', current.zoom, plant) };
+    visible.await(anchor);
+    setState(next);
+    const target = bufferScale(next.range, next.zoom, plant);
+    return visibleSpan(target, target.x(ms), viewportPx);
   };
 
   return {

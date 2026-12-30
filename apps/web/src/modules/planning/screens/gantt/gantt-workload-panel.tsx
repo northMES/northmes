@@ -37,12 +37,14 @@ interface PlacedBucket {
   readonly pending?: PendingState;
 }
 
-/** Why a bucket shows no sum: a chunk still loading, one that failed, or one refused as too large. */
-type PendingState = 'loading' | 'failed' | 'refused';
+/** A missing time chunk or incomplete work history prevents an exact sum. */
+type PendingState = 'loading' | 'failed' | 'refused' | 'history';
 
-/** The worst of the states a bucket or the visible range waits on: a refusal, a failure, a load. */
+/** A refusal or failure takes precedence over missing history and loading chunks. */
 function worstOf(states: readonly PendingState[]): PendingState | undefined {
-  return (['refused', 'failed', 'loading'] as const).find((state) => states.includes(state));
+  return (['refused', 'failed', 'history', 'loading'] as const).find((state) =>
+    states.includes(state),
+  );
 }
 
 /** A span of time whose job orders are not loaded, and why. */
@@ -58,11 +60,12 @@ function withPending(
   spans: readonly PendingSpan[],
 ): PlacedBucket[] {
   return placed.map((each) => {
-    const touched = spans.flatMap((span) =>
+    const touched: PendingState[] = spans.flatMap((span) =>
       span.status !== 'loaded' && span.fromMs < each.toMs && span.toMs > each.fromMs
         ? [span.status]
         : [],
     );
+    if (each.bucket.historyUnavailable) touched.push('history');
     const pending = worstOf(touched);
     return pending === undefined ? each : { ...each, pending };
   });
@@ -74,6 +77,7 @@ function pendingRow(label: string, pending: PendingState): readonly string[] {
 }
 
 const pendingText = {
+  history: 'workload history unavailable',
   loading: 'loading',
   failed: 'not loaded',
   refused: 'too many job orders',
@@ -81,6 +85,7 @@ const pendingText = {
 
 /** The pattern of a bucket without its sum, which tells it from closed time besides its tone. */
 const pendingClass = {
+  history: 'bg-warning-subtle border border-dashed border-foreground',
   loading: 'overflow-hidden border-y border-dashed border-current bg-off-time text-center text-xs',
   failed: 'bg-destructive-subtle border border-dashed border-destructive',
   refused: 'bg-warning-subtle border border-dashed border-foreground',
