@@ -108,9 +108,10 @@ it('keeps the edited start without restoring a tool another planner cleared', as
   expect(onMove).toHaveBeenCalledWith('CNC1', Date.parse('2026-11-03T14:00Z'), null);
 });
 
-it('#1240 clears a local tool after a choice overflow without losing the edited start', async () => {
+it('#1241 clears a local tool after a choice overflow without losing the edited start or machine', async () => {
   const { user, onMove, refresh } = openMove(Date.parse('2026-11-03T10:30Z'));
   await user.selectOptions(await screen.findByRole('combobox', { name: 'Tool' }), 'die');
+  await user.click(screen.getByRole('radio', { name: 'CNC2' }));
   const start = screen.getByRole('textbox', { name: /Start, plant time/ });
   await user.clear(start);
   await user.type(start, '2026-11-03 09:00');
@@ -121,7 +122,16 @@ it('#1240 clears a local tool after a choice overflow without losing the edited 
   expect(onMove).not.toHaveBeenCalled();
   await user.selectOptions(tool, '');
   await user.click(screen.getByRole('button', { name: 'Move' }));
-  expect(onMove).toHaveBeenCalledWith('CNC1', Date.parse('2026-11-03T14:00Z'), null);
+  expect(onMove).toHaveBeenCalledWith('CNC2', Date.parse('2026-11-03T14:00Z'), null);
+});
+
+it('#1241 keeps a saved tool protected when a refresh omits choices', async () => {
+  const { refresh } = openMove(Date.parse('2026-11-03T10:30Z'), 'die');
+  await screen.findByRole('combobox', { name: 'Tool' });
+  refresh(null);
+  expect(screen.queryByRole('combobox', { name: 'Tool' })).toBeNull();
+  refresh();
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Tool' }).value).toBe('die');
 });
 
 it('#1240 announces a lost tool without moving focus and keeps the choice recoverable', async () => {
