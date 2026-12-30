@@ -95,6 +95,7 @@ it('#97 skips a polled revision already applied by Save but still reloads on exp
   vi.useFakeTimers();
   const apply = vi.fn();
   const saved = { cursor: 'saved', changedJobOrderIds: ['a'] };
+  const reconcileDraft = vi.fn();
   const board = boardRefresh('frame', async () => saved, apply);
   const expires = new Map([['a', Date.now() + 1500]]);
   const read = vi
@@ -103,6 +104,8 @@ it('#97 skips a polled revision already applied by Save but still reloads on exp
     .mockResolvedValueOnce(saved)
     .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: [] })
     .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: [] })
+    .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: null })
     .mockResolvedValue({ cursor: 'saved', changedJobOrderIds: [] });
   const stop = watchBoard(
     read,
@@ -110,6 +113,7 @@ it('#97 skips a polled revision already applied by Save but still reloads on exp
       loaded: new Set(['a']),
       expires,
       hasApplied: board.hasApplied,
+      reconcileDraft,
       refresh(ids, cursor) {
         board.publish(ids, cursor);
         void board.refresh();
@@ -119,12 +123,15 @@ it('#97 skips a polled revision already applied by Save but still reloads on exp
   );
   await board.refresh();
   await vi.advanceTimersByTimeAsync(1300);
+  // The local read can include another planner's transfer, which only the draft reports.
+  expect(reconcileDraft).toHaveBeenCalledTimes(1);
   expect(apply.mock.calls).toEqual([[['a']]]);
   await vi.advanceTimersByTimeAsync(1000);
   expect(apply.mock.calls).toEqual([[['a']], [['a']]]);
-  await vi.advanceTimersByTimeAsync(2000);
+  await vi.advanceTimersByTimeAsync(3000);
   stop();
-  expect(apply.mock.calls).toEqual([[['a']], [['a']], [null]]);
+  expect(apply.mock.calls).toEqual([[['a']], [['a']], [null], [null]]);
+  expect(reconcileDraft).toHaveBeenCalledTimes(4);
 });
 
 it('pauses edits on a failed cursor read and refreshes once on recovery even without new events', async () => {
