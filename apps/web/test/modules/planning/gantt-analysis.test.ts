@@ -166,6 +166,18 @@ it('GT5 counts the last day of a long run without charging unloaded years as clo
   });
 });
 
+it('GT1 keeps elapsed slack but omits working float when the fence predates coverage', () => {
+  const base = continuousPlan(Date.UTC(2029, 0, 2), Date.UTC(2029, 0, 2, 1));
+  const { orders, jobOrders } = analyzeGantt(base, januaryWeek);
+  expect(orders['po-1006']?.slackElapsedS).toBe(82_800);
+  expect(jobOrders['jo-1006-10']?.float).toBeUndefined();
+  const covered = analyzeGantt({ ...base, fenceMs: januaryWeek.fromMs }, januaryWeek);
+  expect(covered.jobOrders['jo-1006-10']?.float).toMatchObject({
+    earliestStartMs: januaryWeek.fromMs,
+    waitWorkingS: 86_400,
+  });
+});
+
 it('ADR0089 keeps the viewed week without expanding back to old placements', () => {
   const range = { fromMs: Date.UTC(2029, 0, 1), toMs: Date.UTC(2029, 0, 8) };
   const windows = planContextOf(g1Snapshot(), range).availability.CNC1;
