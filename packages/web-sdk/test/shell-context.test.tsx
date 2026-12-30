@@ -16,6 +16,19 @@ const stockholm = {
   presentation: { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'commaPoint' },
 } as const;
 
+it('keeps unsaved input and focus when formats arrive for the same plant', () => {
+  const field = <input aria-label="Order number" />;
+  const { getByRole, rerender } = render(
+    <ShellProvider value={{ plant: stockholm.plant }}>{field}</ShellProvider>,
+  );
+  const input = getByRole<HTMLInputElement>('textbox');
+  input.focus();
+  input.value = 'P-37';
+  rerender(<ShellProvider value={stockholm}>{field}</ShellProvider>);
+  expect(getByRole<HTMLInputElement>('textbox').value).toBe('P-37');
+  expect(document.activeElement).toBe(input);
+});
+
 it('binds date, day and clock to the current plant, preserving local dates and zone options', () => {
   const { result } = renderHook(usePlantTime, {
     wrapper: ({ children }) => <ShellProvider value={stockholm}>{children}</ShellProvider>,
