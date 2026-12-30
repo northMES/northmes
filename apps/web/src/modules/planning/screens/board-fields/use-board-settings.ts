@@ -34,20 +34,24 @@ export function boardSettings(data: PlanningSettingsQuery['planningSettings']): 
   };
 }
 
+export function boardChanges(saved: OwnLists, own: OwnLists) {
+  const block = JSON.stringify(saved.block) !== JSON.stringify(own.block);
+  const hover = JSON.stringify(saved.hover) !== JSON.stringify(own.hover);
+  if (!block && !hover) return undefined;
+  return JSON.stringify({
+    boardBlockFields: block ? own.block : undefined,
+    boardHoverFields: hover ? own.hover : undefined,
+  });
+}
+
 export function useBoardSettings() {
   const client = useApolloClient();
   const query = useQuery(PlanningSettings, { fetchPolicy: 'network-only' });
   const [mutate] = useMutation(PlanningSaveSettings);
 
-  async function save(saved: BoardSettings, own: OwnLists, reason: string) {
-    const changes = JSON.stringify({
-      boardBlockFields:
-        JSON.stringify(saved.own.block) === JSON.stringify(own.block) ? undefined : own.block,
-      boardHoverFields:
-        JSON.stringify(saved.own.hover) === JSON.stringify(own.hover) ? undefined : own.hover,
-    });
+  async function save(version: number, changes: string, reason: string) {
     const { data } = await mutate({
-      variables: { input: { company: false, version: saved.version, changes, reason } },
+      variables: { input: { company: false, version, changes, reason } },
     });
     if (!data) throw new Error('Missing saved board fields');
     return boardSettings(data.planningSaveSettings);

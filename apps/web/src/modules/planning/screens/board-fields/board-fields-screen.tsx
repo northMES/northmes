@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { saveSettings } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
 import { Lock } from 'lucide-react';
@@ -31,6 +32,7 @@ import { BoardFieldsListCard, type BoardFieldsListText } from './board-fields-li
 import { BoardFieldsPreview } from './board-fields-preview.tsx';
 import {
   type BoardSettings,
+  boardChanges,
   boardSettings,
   type OwnLists,
   useBoardSettings,
@@ -63,10 +65,6 @@ const hoverText: BoardFieldsListText = {
   emptyText: 'The board keeps the title and state badges. The Gantt keeps its analysis.',
 };
 
-function sameLists(a: OwnLists, b: OwnLists): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
 /** The form of a loaded page: both list cards, the preview, the reason and the Save bar. */
 function BoardFieldsForm({
   snapshot,
@@ -95,7 +93,8 @@ function BoardFieldsForm({
   const plantName = api
     ? plant
     : (snapshot.plants?.find((each) => each.slug === plant)?.name ?? plant);
-  const dirty = !sameLists(own, saved.own);
+  const changes = boardChanges(saved.own, own);
+  const dirty = changes !== undefined;
   function reset(next: BoardSettings) {
     setSaved(next);
     setOwn(next.own);
@@ -130,9 +129,13 @@ function BoardFieldsForm({
       store.save(plant, own);
       setSaved({ ...saved, own });
     } else {
+      if (!saveSettings.fields.shape.changes.safeParse(changes).success) {
+        setFailure('The changes exceed 4096 characters. Remove fields or save one list at a time.');
+        return;
+      }
       setPending('save');
       try {
-        reset(await api.save(saved, own, reason.trim()));
+        reset(await api.save(saved.version, changes, reason.trim()));
       } catch (error) {
         if (hasErrorCode(error, 'core.version_conflict')) setConflict(true);
         else

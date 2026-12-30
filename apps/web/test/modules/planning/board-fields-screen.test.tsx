@@ -46,6 +46,50 @@ function fieldNames(list: HTMLElement): string[] {
 }
 
 describe('the board fields page in plant settings (plan 07, Board settings; #762)', () => {
+  it('E08-S02 blocks a combined patch over 4096 characters and lets the planner save one list', async () => {
+    const hoverIds = Array.from({ length: 30 }, (_, i) => `erp:${String(i).padStart(128, 'X')}`);
+    const value = JSON.stringify(hoverIds);
+    const settings = {
+      __typename: 'PlanningSettings',
+      plantVersion: 1,
+      rules: [
+        {
+          __typename: 'PlanningRule',
+          key: 'boardHoverFields',
+          value,
+          companyValue: value,
+          source: 'company',
+        },
+      ],
+    };
+    const { fetch, seen } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(['planning.settings:manage'], []),
+      PlanningSettings: () => ({ planningSettings: settings }),
+      PlanningSaveSettings: forbidden,
+    });
+    renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
+    const block = await findList('Block fields');
+    for (const list of [block, await findList('Hover fields')]) {
+      await userEvent.click(within(list).getByRole('radio', { name: `Set for ${plant}` }));
+    }
+    await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Keep fields');
+    const save = screen.getByRole('button', { name: 'Save board fields' });
+    await userEvent.click(save);
+    expect(
+      await screen.findByText(/4096 characters.*Remove fields or save one list at a time/),
+    ).toBeTruthy();
+    expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
+    await userEvent.click(within(block).getByRole('radio', { name: 'Use the company value' }));
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject(
+        {
+          input: { changes: JSON.stringify({ boardHoverFields: hoverIds }), reason: 'Keep fields' },
+        },
+      ),
+    );
+  });
   it('E08-S02 hides the editor and navigation entry from an order reader', async () => {
     const { fetch } = fakeApi({
       CoreCompanies: companies,
