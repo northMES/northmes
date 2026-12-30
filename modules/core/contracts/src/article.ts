@@ -120,8 +120,10 @@ const articlePlants = z
   });
 
 /**
- * Creates an article of the company under the client-generated id in the input, so a retry
- * returns the first article (ADR 0012). It is assigned to the plants or to All plants that the
+ * Creates an article of the company under the client-generated id. Returning the stored article
+ * on retry also needs core.article:create at its current edit scope and core.article:read at
+ * the request's plant or, without a plant, at the company (ADR 0012).
+ * The article is assigned to the plants or to All plants that the
  * input names, or else to the request's plant, or to no plant from company settings, where the
  * input names the company in companyId (ADR 0073). A code that another article of the company
  * uses is refused with core.code_taken, and a slug that names no plant of the company on plants.
@@ -129,7 +131,7 @@ const articlePlants = z
 export const createArticle = defineCommandContract({
   name: 'core.createArticle',
   description:
-    "Creates an article of the company, assigned to the plants or to All plants that the input names, else to the request's plant. Needs core.article:create; a code that another article of the company uses is refused with core.code_taken.",
+    "Creates an article of the company, assigned to the plants or to All plants that the input names, else to the request's plant. Needs core.article:create at the proposed edit scope. Returning the stored article on retry also needs core.article:create at its current edit scope and core.article:read at the request's plant or, without a plant, at the company. A code that another article of the company uses is refused with core.code_taken.",
   target: 'new',
   fields: articleFields
     .extend(articleDetails.shape)

@@ -105,14 +105,15 @@ export async function refuseBlockingLastAdmin(
   tx: Transaction<CoreDatabase>,
   userId: string,
 ): Promise<void> {
-  const user = await userOf(tx, userId);
-  if (user.banned) return;
   // The user's other companies are outside the request's scopes, so the policy of core.role hides
   // their roles; core.company_admin_companies reads them.
   const { rows: companies } = await sql<{ company_id: string }>`
     select company_id from core.company_admin_companies(${userId}) as company_id
      order by company_id`.execute(tx);
   for (const { company_id } of companies) await lockCompanyAdmins(tx, company_id);
+  // A retry writes the block again. The user may have become active while it waited.
+  const user = await userOf(tx, userId);
+  if (user.banned) return;
   for (const { company_id } of companies) {
     if ((await otherActiveAdmins(tx, { companyId: company_id, userId })) > 0) continue;
     const company = await companyName(tx, company_id);

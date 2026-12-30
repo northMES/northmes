@@ -18,6 +18,12 @@ The full schema is in [`schema/api.graphql`](https://github.com/northMES/northme
 - A mutation takes one argument, `input`. Its fields are described in the schema, and an `expectedVersion` field takes the `version` of the entity you read.
 - Each description names the permission that a query or mutation needs, such as `core.article:read`.
 
+### Retrying a create
+
+If a request times out, retry with the same ID and scope. For articles and roles, returning an existing record also requires read permission. An article retry checks create permission at the article's current edit scope. A role assignment retry must identify the same user, role and scope, and the caller must still be allowed to read the user and role and grant that role.
+
+If an article changes while an upsert waits to write, the server can return `core.version_conflict`. Read the current article and check its status and assignments before submitting the change again.
+
 ## Production order deadlines
 
 On **Release orders**, select **Edit** beside a deadline. Use the plant's local date and time. Leave the time blank to follow the effective rule. The plant override takes precedence over the company rule. The default is start of day (00:00). End of shift depends on the plant calendar. Enter `00:00` to keep midnight even if the rule changes. **Clear deadline** removes both values.

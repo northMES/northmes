@@ -80,6 +80,18 @@ describe('coreCreateArticle and coreUpdateArticle', () => {
     expect(await readArticle(client, id)).toEqual(article);
   });
 
+  it('E06-S06 returning an existing article on retry needs read permission', async () => {
+    const { plants, slugs } = await givenCompany(db.ownerUrl);
+    const client = await clientWith(slugs[0] ?? '', [
+      { scopeId: plants[0] ?? '', permissions: ['core.article:create'] },
+    ]);
+    const input = { id: randomUUIDv7(), code: 'CW-220', name: 'Caster wheel' };
+    const first = await client.send(createMutation, { input });
+    expect(first.data?.coreCreateArticle).toMatchObject({ id: input.id });
+    const retry = await client.send(createMutation, { input });
+    expect(retry.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.forbidden' });
+  });
+
   it('E06-S06 a retried coreCreateArticle with the same id returns the first article and creates no second one', async () => {
     const client = await clientAt(given.plant());
     const id = randomUUIDv7();
@@ -371,6 +383,19 @@ describe('coreCreateArticle and coreUpdateArticle', () => {
   function writeCompanyArticle(company: string, code: string, name: string): Promise<string> {
     return givenArticle(db.ownerUrl, { code, name, company, allPlants: true });
   }
+
+  it('E05-S06 a create retry needs create permission at the stored article edit scope', async () => {
+    const { company, plants, slugs } = await givenCompany(db.ownerUrl);
+    const id = await writeCompanyArticle(company, 'FR-500', 'Frame rail');
+    const client = await clientWith(slugs[0] ?? '', [
+      { scopeId: plants[0] ?? '', permissions: ['core.article:create', 'core.article:read'] },
+    ]);
+    expect(await readArticle(client, id)).toMatchObject({ code: 'FR-500' });
+    const retry = await client.send(createMutation, {
+      input: { id, code: 'FR-500', name: 'Frame rail' },
+    });
+    expect(retry.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.forbidden' });
+  });
 
   it('E05-S06 a plant planner who updates articles at the plant gets FORBIDDEN core.forbidden on an article of All plants, whose edit scope is the company, which the planner reads', async () => {
     const { company, plants, slugs } = await givenCompany(db.ownerUrl);

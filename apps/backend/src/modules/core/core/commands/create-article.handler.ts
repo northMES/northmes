@@ -100,20 +100,25 @@ export const createArticleHandler = {
       .returning('id')
       .executeTakeFirst();
     if (created) await writePlants(tx, input.id, plan);
-    // A retry after a timeout or a restart finds the article the first run created (ADR 0012).
-    const article = await selectArticles(tx).where('id', '=', input.id).executeTakeFirst();
-    if (!article) {
-      // The id is taken in a company the principal cannot read.
-      throw new NotFoundException(`Article ${input.id} was not found`);
+    // Read the current edit scope and the article in the same statement.
+    const row = await selectArticles(tx)
+      .select('edit_scope_id')
+      .where('id', '=', input.id)
+      .where('company_id', '=', plan.companyId)
+      .executeTakeFirst();
+    if (!row) throw new NotFoundException(`Article ${input.id} was not found`);
+    const { edit_scope_id: editScopeId, ...article } = row;
+    if (!created) {
+      context.require('core.article:read', plantId ?? plan.companyId);
+      context.require('core.article:create', editScopeId);
+      return article;
     }
-    if (created) {
-      noteCreated();
-      await context.publish(
-        articleCreated,
-        { id: article.id, version: article.version, scopeId: plan.editScopeId },
-        { code: article.code, name: article.name },
-      );
-    }
+    noteCreated();
+    await context.publish(
+      articleCreated,
+      { id: article.id, version: article.version, scopeId: plan.editScopeId },
+      { code: article.code, name: article.name },
+    );
     return article;
   },
 };

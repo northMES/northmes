@@ -31,14 +31,24 @@ export const assignRoleHandler = {
     // A retry after a timeout or a restart finds the assignment the first run wrote (ADR 0012).
     const first = await tx
       .selectFrom('core.role_assignment')
-      .select('company_id')
+      .select('id')
       .where('id', '=', id)
       .executeTakeFirst();
     if (first) {
-      if (first.company_id !== companyId) {
+      const readScope = context.plantId ?? companyId;
+      context.require('core.user:read', readScope);
+      context.require('core.role:read', readScope);
+      const assignment = await assignmentRecord(tx, id);
+      if (
+        assignment.companyId !== companyId ||
+        assignment.scope.id !== scopeId ||
+        assignment.user.id !== userId ||
+        assignment.roleId !== roleId
+      ) {
         throw new NotFoundException(`Role assignment ${id} was not found`);
       }
-      return assignmentRecord(tx, id);
+      await refuseRoleNotHeld(tx, { roleId, scopeId });
+      return assignment;
     }
     const role = await tx
       .selectFrom('core.role')

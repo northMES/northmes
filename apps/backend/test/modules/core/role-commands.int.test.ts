@@ -130,6 +130,19 @@ describe('coreCreateRole, coreUpdateRole and coreDeleteRole', () => {
     expect(roles.data?.coreRoles.filter(({ name }) => name === 'Night planner')).toHaveLength(1);
   });
 
+  it('E05-S06 returning an existing role on retry needs role read permission', async () => {
+    const { company, slugs } = await givenCompany(db.ownerUrl);
+    const client = await clientWith(
+      [{ scopeId: company, permissions: ['core.role:manage'] }],
+      slugs[0] ?? '',
+    );
+    const input = { id: randomUUIDv7(), name: 'Shift lead', permissions: ['core.article:read'] };
+    const first = await client.send(createMutation, { input });
+    expect(first.data?.coreCreateRole).toMatchObject({ id: input.id });
+    const retry = await client.send(createMutation, { input });
+    expect(refusals(retry)).toEqual([{ code: 'FORBIDDEN', errorCode: 'core.forbidden' }]);
+  });
+
   it('E05-S06 coreCreateRole refuses a name a role of the company has, ignoring case, and a permission the catalog does not hold', async () => {
     const { client } = await companyAdmin();
     await createRole(client, 'Shift lead', ['core.article:read']);

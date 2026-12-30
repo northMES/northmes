@@ -53,15 +53,17 @@ const roleFields = z.object({
 
 /**
  * Creates a custom role of the company of the request's plant, or of companyId from company
- * settings, under the client-generated id, so a retry returns the first role (ADR 0012). It needs core.role:manage at the company (ADR 0010). A
- * name that a role of the company has is refused with core.role_name_taken, and a permission the
+ * settings, under the client-generated id. It needs core.role:manage at the company (ADR 0010).
+ * A retry returns the stored role only for that company and also needs core.role:read at the
+ * request's plant or, without a plant, at the company (ADR 0012).
+ * A name that a role of the company has is refused with core.role_name_taken, and a permission the
  * catalog does not hold with core.unknown_permission. The reason is recorded once the audit trail
  * arrives (#443).
  */
 export const createRole = defineCommandContract({
   name: 'core.createRole',
   description:
-    'Creates a custom role of the company. Needs core.role:manage at the company; a name that another role of the company has is refused with core.role_name_taken.',
+    "Creates a custom role of the company. Needs core.role:manage at the company. A retry returns the stored role only for the same company and also needs core.role:read at the request's plant or, without a plant, at the company. A name that another role of the company has is refused with core.role_name_taken.",
   target: 'new',
   fields: roleFields.extend({ companyId: settingsCompanyId, reason: accessReason }),
   permission: 'core.role:manage',
@@ -102,7 +104,9 @@ export const deleteRole = defineCommandContract({
 /**
  * Gives a user a role of the company at the company or at the request's plant, or from company
  * settings at the company companyId names or one of its plants, under the
- * client-generated id of the assignment, so a retry returns the first one (ADR 0012). It needs
+ * client-generated id of the assignment. A retry returns the stored assignment only if the
+ * company, scope, user and role match. It also needs core.user:read and core.role:read at the
+ * request's plant or, without a plant, at the company (ADR 0012). Every call needs
  * core.roleAssignment:manage at that scope, and every permission of the role held by the assigner
  * there (ADR 0010), else core.role_not_held. A user who holds the role there already is refused
  * with core.role_already_assigned. The reason is recorded once the audit trail arrives (#443).
@@ -110,7 +114,7 @@ export const deleteRole = defineCommandContract({
 export const assignRole = defineCommandContract({
   name: 'core.assignRole',
   description:
-    'Gives a user a role of the company at the company or at one of its plants. Needs core.roleAssignment:manage at that scope, and every permission of the role held by the assigner there.',
+    "Gives a user a role at the company or one of its plants. Every call needs core.roleAssignment:manage and every permission of the role at that scope. A retry returns the stored assignment only if the company, scope, user and role match. It also needs core.user:read and core.role:read at the request's plant or, without a plant, at the company.",
   target: 'new',
   fields: z.object({
     userId: z.uuid().describe('The id of the user who gets the role.'),

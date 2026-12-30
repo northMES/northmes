@@ -158,6 +158,56 @@ describe('coreAssignRole and coreRemoveRoleAssignment', () => {
     });
   });
 
+  it('E05-S06 an assignment retry must match the stored scope, holder and role', async () => {
+    const { admin, roleId, sara, plantA, company: companyId } = await company();
+    const input = { id: randomUUIDv7(), userId: sara.userId, roleId, scopeId: companyId };
+    const first = await admin.client.send(assignMutation, { input });
+    expect(first.data?.coreAssignRole).toMatchObject({ id: input.id });
+
+    const changes = [{ scopeId: plantA }, { userId: admin.userId }, { roleId: randomUUIDv7() }];
+    for (const change of changes) {
+      const retry = await admin.client.send(assignMutation, { input: { ...input, ...change } });
+      expect(retry.errors?.[0]?.extensions).toMatchObject({ code: 'NOT_FOUND' });
+    }
+  });
+
+  it('E05-S06 an assignment retry needs permission to read the holder and role', async () => {
+    const { admin, roleId, sara, plantA, slugA } = await company();
+    const input = { id: randomUUIDv7(), userId: sara.userId, roleId, scopeId: plantA };
+    const first = await admin.client.send(assignMutation, { input });
+    expect(first.data?.coreAssignRole).toMatchObject({ id: input.id });
+
+    for (const missing of ['core.user:read', 'core.role:read']) {
+      const permissions = [...assigner, 'core.article:read', 'core.article:update'].filter(
+        (key) => key !== missing,
+      );
+      const { client } = await signedIn([{ scopeId: plantA, permissions }], slugA);
+      const retry = await client.send(
+        `mutation ($input: CoreAssignRoleInput!) {
+          coreAssignRole(input: $input) { id user { id } }
+        }`,
+        { input },
+      );
+      expect(refusals(retry)).toEqual([{ code: 'FORBIDDEN', errorCode: 'core.forbidden' }]);
+    }
+  });
+
+  it('E05-S06 an assignment retry checks the permissions of the stored role', async () => {
+    const { admin, roleId, sara, plantA, slugA } = await company();
+    const input = { id: randomUUIDv7(), userId: sara.userId, roleId, scopeId: plantA };
+    const first = await admin.client.send(assignMutation, { input });
+    expect(first.data?.coreAssignRole).toMatchObject({ id: input.id });
+    const { client } = await signedIn(
+      [{ scopeId: plantA, permissions: [...assigner, 'core.article:read'] }],
+      slugA,
+    );
+    const retry = await client.send(assignMutation, { input });
+    expect(retry.errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'core.role_not_held',
+      details: { scopeId: plantA, missingPermissions: ['core.article:update'] },
+    });
+  });
+
   it('E05-S06 coreAssignRole takes an optional reason and refuses one over 500 characters on reason', async () => {
     const { admin, roleId, sara, plantA } = await company();
 
@@ -373,7 +423,12 @@ describe('coreAssignRole and coreRemoveRoleAssignment', () => {
       );
 
       const pending = plantAdmin.client.send(assignMutation, {
-        input: { id: randomUUIDv7(), userId: sara.userId, roleId, scopeId: plantA },
+        input: {
+          id: randomUUIDv7(),
+          userId: sara.userId,
+          roleId: roleId.toUpperCase(),
+          scopeId: plantA,
+        },
       });
       await vi.waitFor(
         async () => {
