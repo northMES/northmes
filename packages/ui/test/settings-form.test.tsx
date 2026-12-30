@@ -8,6 +8,35 @@ import { PresentationProvider, SettingsForm } from '../src/index.ts';
 
 afterEach(cleanup);
 
+it('E06-S08 custom controls share override editing, validation and the scoped command', async () => {
+  const save = vi.fn().mockResolvedValue(4);
+  render(
+    <SettingsForm {...props} save={save}>
+      {(editor) => (
+        <>
+          <button type="button" onClick={() => editor.change('clock', '24h')}>
+            Use 24 hours ({editor.sources.clock})
+          </button>
+          <input aria-label="Why" value={editor.reason} onChange={(e) => editor.setReason(e.target.value)} />
+          <button type="button" onClick={() => void editor.submit()}>Apply</button>
+          {editor.error?.message}
+        </>
+      )}
+    </SettingsForm>,
+  );
+  fireEvent.click(screen.getByText('Use 24 hours (company)'));
+  fireEvent.click(screen.getByText('Apply'));
+  await screen.findByText('Enter a reason.');
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByText('Use 24 hours (plant)')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Why'), { target: { value: '  Night shift  ' } });
+  fireEvent.click(screen.getByText('Apply'));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith({
+    company: false, version: 3, changes: '{"clock":"24h"}', reason: 'Night shift',
+  }));
+  expect(screen.getByLabelText('Why')).toHaveProperty('value', '');
+});
+
 // The CommonJS and ESM builds have separate constructors, like two remote bundles.
 import remote = require('zod');
 const definition = defineSettings({
@@ -230,6 +259,29 @@ it('E06-S08 clearing a plant override previews the company value and sends a nul
     changes: '{"clock":null}',
     reason: 'Follow company',
   });
+});
+
+it('E06-S08 serializes a patch in definition order even when a clear comes first', async () => {
+  const save = vi.fn().mockResolvedValue(4);
+  const rules = defineSettings({
+    source: z.string().meta({ label: 'Source', description: 'Rate source.' }),
+    factor: z.number().optional().meta({ label: 'Factor', description: 'Rate factor.' }),
+  });
+  render(
+    <SettingsForm
+      {...props}
+      definition={rules}
+      company={{}}
+      defaults={{ source: 'factor' }}
+      plant={{ factor: 1 }}
+      save={save}
+    />,
+  );
+  fireEvent.click(screen.getByText('Clear plant value for Factor'));
+  fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'none' } });
+  submit('Disable rate');
+  await screen.findByText('Settings saved.');
+  expect(save.mock.calls[0][0].changes).toBe('{"source":"none","factor":null}');
 });
 
 it('E06-S08 a rejected command preserves the draft for retry without showing internal errors', async () => {
