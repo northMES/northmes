@@ -59,7 +59,7 @@ test('#89 company language follows stored article names through the shell', asyn
   await language.selectOption('sv');
   await reason.fill('Match article labels');
   await save.click();
-  await expect(page.getByText('Data language saved.')).toBeVisible();
+  await expect(page.locator('form').getByText('Data language saved.')).toBeVisible();
   await checkA11y('General with Swedish saved');
   await page.getByRole('button', { name: 'Expand sidebar' }).click();
   const nav = page.getByRole('navigation', { name: 'Main' });
@@ -86,6 +86,6 @@ test('#89 company language follows stored article names through the shell', asyn
   await language.selectOption('');
   await reason.fill('Mixed languages');
   await save.click();
-  await expect(page.getByText('Data language cleared.')).toBeVisible();
+  await expect(page.locator('form').getByText('Data language cleared.')).toBeVisible();
   await checkA11y('General after clearing the data language');
 });
