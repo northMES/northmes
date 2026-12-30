@@ -58,6 +58,9 @@ describe('E07-S09 board changes', () => {
         ),
     );
     await query(db.appUrl, 'select * from core.publish_events(500)');
+    expect(await client.send(changes)).toMatchObject({
+      data: { planningBoardChanges: { cursor: 'start', changedJobOrderIds: [] } },
+    });
     expect(await client.send(changes, { after: 'start' })).toMatchObject({
       data: { planningBoardChanges: { cursor: 'start', changedJobOrderIds: [] } },
     });
@@ -82,7 +85,11 @@ describe('E07-S09 board changes', () => {
     const job = randomUUID();
     const revision = randomUUID();
     await db.command(
-      { principal: { type: 'system', id: 'fixture' }, scopes: [plantId], reason: 'holiday and job' },
+      {
+        principal: { type: 'system', id: 'fixture' },
+        scopes: [plantId],
+        reason: 'holiday and job',
+      },
       (tx) =>
         tx.query(
           `insert into core.event (id,event,entity_type,entity_id,entity_version,scope_id,data,context)
@@ -177,10 +184,12 @@ describe('E07-S09 board changes', () => {
       async (tx) => {
         // Keep the committed tail unpublished while the two HTTP requests run.
         await tx.query("select pg_advisory_xact_lock(hashtextextended('core.publish_events', 0))");
-        await revise(plantId, randomUUID());
-        expect(await client.send(changes, { after: foreign })).toMatchObject({
-          errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
-        });
+        const unpublished = await revise(plantId, randomUUID());
+        for (const cursor of [foreign, unpublished]) {
+          expect(await client.send(changes, { after: cursor })).toMatchObject({
+            errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+          });
+        }
         expect(await client.send(changes, { after })).toMatchObject({
           data: { planningBoardChanges: { changedJobOrderIds: [job] } },
         });
