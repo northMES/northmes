@@ -8,7 +8,7 @@ import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
 
 afterEach(cleanup);
-function drawer(errorCode: string, canSave = true, writing = false) {
+function drawer(errorCode: string, canSave = true, writing = false, needsReservation = false) {
   const save = vi.fn(async () => true);
   render(
     <GanttDraftDrawer
@@ -28,6 +28,7 @@ function drawer(errorCode: string, canSave = true, writing = false) {
             to: { setupStartMs: 1, runStartMs: 2, endMs: 3 },
             reason: 'moved',
             ...(writing && { status: 'STALE' as const }),
+            ...(needsReservation && { status: 'LOCK_LOST', holderIsMe: false }),
           },
         ],
       }}
@@ -54,7 +55,19 @@ function drawer(errorCode: string, canSave = true, writing = false) {
                       errorCode,
                       details:
                         errorCode === 'planning.confirm_conflicts'
-                          ? { conflicts: [{ jobOrderId: 'j', kind: 'FROZEN', otherId: null }] }
+                          ? {
+                              conflicts: [
+                                { jobOrderId: 'j', kind: 'FROZEN', otherId: null },
+                                { jobOrderId: 'j', kind: 'PAST', otherId: null },
+                                { jobOrderId: 'j', kind: 'PRECEDENCE', otherId: 'missing-id' },
+                                {
+                                  jobOrderId: 'j',
+                                  kind: 'OVERLAP',
+                                  otherId: 'outside-draft',
+                                  otherDisplayNumber: 'PRESS-42.1',
+                                },
+                              ],
+                            }
                           : {
                               jobOrderIds: ['j'],
                               conflicts: [
@@ -80,6 +93,17 @@ function drawer(errorCode: string, canSave = true, writing = false) {
   return save;
 }
 
+it('explains how to reserve a released order again before Save', async () => {
+  const save = drawer('', true, false, true);
+  const button = screen.getByRole('button', { name: 'Save changes' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(
+    document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent,
+  ).toContain('Extend lock');
+  await userEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+});
+
 it('disables Reapply while autosave writes the draft', async () => {
   drawer('', true, true);
   const button = await screen.findByRole('button', { name: 'Reapply to latest job' });
@@ -89,7 +113,13 @@ it('disables Reapply while autosave writes the draft', async () => {
 it('DR2 permits a confirmed conflict only with a reason', async () => {
   const save = drawer('planning.confirm_conflicts');
   const button = await screen.findByRole('button', { name: 'Save changes' });
-  expect(screen.getByRole('dialog').textContent).toContain('42.10: FROZEN');
+  const review = screen.getByRole('dialog').textContent;
+  expect(review).toContain('42.10: Inside the frozen window');
+  expect(review).toContain('42.10: Machine overlap with PRESS-42.1');
+  expect(review).toContain('42.10: Starts in the past');
+  expect(review).toContain('42.10: Operation sequence conflict with another job');
+  expect(review).not.toContain('missing-id');
+  expect(review).not.toContain('outside-draft');
   await userEvent.click(button);
   expect(save).not.toHaveBeenCalled();
   await userEvent.type(screen.getByLabelText('Reason'), 'Rush order');
@@ -114,6 +144,16 @@ it('DR4 warns before expiry and only extends the lock on request', async () => {
             status: 'OK',
             expiresAt: new Date(Date.now() + 30000).toISOString(),
           },
+          {
+            jobOrderId: 'other',
+            orderId: 'other-order',
+            displayNumber: '43.10',
+            equipment: 'press',
+            to: { setupStartMs: 4, runStartMs: 5, endMs: 6 },
+            reason: 'moved',
+            status: 'LOCK_LOST',
+            heldByOther: true,
+          },
         ],
       }}
       history={{
@@ -133,6 +173,7 @@ it('DR4 warns before expiry and only extends the lock on request', async () => {
       }}
     />,
   );
+  expect(screen.getByText(/Another planner holds/)).toBeTruthy();
   expect(screen.getByText(/expires in less than a minute/)).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(

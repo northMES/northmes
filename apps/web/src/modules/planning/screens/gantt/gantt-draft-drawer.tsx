@@ -149,7 +149,13 @@ function ChangeLine({
       <div className="flex items-center gap-2">
         <span className="font-mono text-xs font-semibold">{change.displayNumber}</span>
         <Badge variant="outline">
-          {change.status && change.status !== 'OK' ? change.status : 'Ready to save'}
+          {change.status === 'LOCK_LOST'
+            ? change.heldByOther
+              ? 'Reserved by another planner'
+              : 'Reservation expired'
+            : change.status && change.status !== 'OK'
+              ? change.status
+              : 'Ready to save'}
         </Badge>
         <span className="grow" />
         {change.status === 'STALE' && (
@@ -207,9 +213,16 @@ export function GanttDraftDrawer({
   useEffect(() => {
     if (!confirm) setReason('');
   }, [confirm]);
-  const blocked = draft.changes.some(
-    (change) => change.status && change.status !== 'OK' && change.status !== 'LOCK_LOST',
-  );
+  const reservationReason = draft.changes.some((change) => change.heldByOther)
+    ? 'Wait for the other planner to release the order or discard the affected moves.'
+    : draft.changes.some((change) => change.status === 'LOCK_LOST' && !change.holderIsMe)
+      ? 'Choose Extend lock to reserve the order again before saving.'
+      : undefined;
+  const blocked =
+    !!reservationReason ||
+    draft.changes.some(
+      (change) => change.status && change.status !== 'OK' && change.status !== 'LOCK_LOST',
+    );
   const disabled =
     !server?.canSave ||
     blocked ||
@@ -368,7 +381,7 @@ export function GanttDraftDrawer({
                   : !server.canSave
                     ? 'You need permission to schedule job orders.'
                     : blocked
-                      ? 'Discard the unavailable jobs before saving.'
+                      ? (reservationReason ?? 'Discard the unavailable jobs before saving.')
                       : confirm
                         ? 'Enter a reason of 3 to 500 characters.'
                         : 'Wait for the draft to sync or resolve the conflict.'}
