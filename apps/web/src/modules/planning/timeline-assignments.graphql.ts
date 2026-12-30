@@ -8,7 +8,7 @@ if (false) {
   gql`
     query TimelineAssignments($orderIds:[ID!]!,$assignmentLimit:Int!) {
       planningGanttAssignments(orderIds:$orderIds,first:$assignmentLimit) {
-        routingOperationId equipmentId cycleTime cycleTimeEntry { value unit } retoolTime piecesPerCycle cyclesPerPiece
+        routingOperationId equipmentId cycleTime cycleTimeEntryValue cycleTimeEntryUnit retoolTime piecesPerCycle cyclesPerPiece
       }
     }
   `;

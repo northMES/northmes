@@ -98,6 +98,7 @@ export {
 export {
   type BindingConstraint,
   type BindingConstraintKind,
+  earliestStartOf,
   type FloatResult,
   floatOf,
   lastRowOf,

@@ -71,7 +71,13 @@ Shared board links with `view=table` open **Job orders**. Keep `source=plant` in
 
 Open **Plant job orders** and select **Late only**. In the **Saved plan** column, expand **Late facts** for a job. Compare the order deadline with the latest planned end among jobs that have not been cancelled. The delay includes time outside working shifts.
 
-The details show which deadline rule applied, when the server read the plan and whether scheduling fell back to planning forward. A move in **My draft** changes the proposed placement. It affects the saved delay only after you save the draft.
+Opening **Late facts** reads a snapshot of the saved order. **As of** shows when the server read it. Live updates change the table while open snapshots keep their original values. Select **Refresh** in one snapshot or close and reopen it to read that order again. A save since the table loaded may have changed the delay or made the order on time. The deadline rule, forward scheduling fallback, operation times and confirmed conflicts all come from the same read. A move in **My draft** affects the saved delay only after you save the draft.
+
+**Working time by operation** compares the wait before setup with the saved run time. Wait counts working time on the assigned machine between the earliest allowed setup and the saved setup. It takes account of the frozen window, the previous operation's send-ahead quantity, lead time and whether setup can overlap that lead time. Breaks and closed shifts add no wait. Run time excludes setup. For a split operation, each value totals the jobs in that operation.
+
+**Unknown** means the server could not calculate a complete value. For example, a started job needs an actual start to calculate wait. Wait is also unavailable for orders with more than 12 machines or a calculation spanning more than 366 days. A zero wait means the job had no working time to spare before setup. You can open details for up to 100 jobs per order. An operation without jobs counts once.
+
+Fixed jobs have started, paused or finished. A planner reservation applies to the order. **Confirmed at save** lists conflicts a planner accepted at the last save of each placed job. Those conflicts may have changed since then.
 
 ## Try the example
 
