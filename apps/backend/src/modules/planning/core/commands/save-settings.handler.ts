@@ -15,7 +15,7 @@ import {
 type Input = z.output<typeof saveSettings.input>;
 const patch = z.partialRecord(
   planningSettings.keyof(),
-  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]),
 );
 
 function applyChanges(current: z.output<typeof planningSettings>, changes: string) {

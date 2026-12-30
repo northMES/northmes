@@ -37,6 +37,11 @@ export async function loadSettings(
   return { company: at(companyId), plant: at(plantId) };
 }
 
+function ruleText(value: unknown) {
+  if (value === undefined) return null;
+  return Array.isArray(value) ? JSON.stringify(value) : String(value);
+}
+
 export function settingsRecord({ company, plant }: Awaited<ReturnType<typeof loadSettings>>) {
   const { values, sources } = resolvePlanningSettings(company.overrides, plant.overrides);
   return {
@@ -44,9 +49,9 @@ export function settingsRecord({ company, plant }: Awaited<ReturnType<typeof loa
     plantVersion: plant.version,
     rules: planningSettings.keyof().options.map((key) => ({
       key,
-      value: values[key] === undefined ? null : String(values[key]),
+      value: ruleText(values[key]),
       source: sources[key] ?? null,
-      companyValue: company.overrides[key] === undefined ? null : String(company.overrides[key]),
+      companyValue: ruleText(company.overrides[key]),
     })),
   };
 }
@@ -61,6 +66,8 @@ export class SettingsService {
       const { company, plant } = await loadSettings(tx, scope);
       const { values } = resolvePlanningSettings(company.overrides, plant.overrides);
       return {
+        boardBlockFields: values.boardBlockFields,
+        boardHoverFields: values.boardHoverFields,
         deadlineRule: values.deadlineRule,
         frozenHours: values.frozenHours ?? null,
         leadTimeBasis: values.leadTimeBasis,

@@ -23,6 +23,8 @@ export interface SearchFieldProps {
   readonly className?: string;
   /** The pause in typing after which the field searches, 300 ms unless a screen says otherwise. */
   readonly delayMs?: number;
+  /** Local searches can accept longer values than the server's search parameter. */
+  readonly maxLength?: number;
   /** The name of the button that empties the field. */
   readonly clearLabel?: string;
   /** The input, so a page can move focus to it. */
@@ -41,6 +43,7 @@ export function SearchField({
   onSearch,
   className,
   delayMs = searchDelay,
+  maxLength = maxSearchLength,
   clearLabel = 'Clear search',
   inputRef,
 }: SearchFieldProps) {
@@ -107,7 +110,7 @@ export function SearchField({
         type="search"
         aria-label={label}
         placeholder={label}
-        maxLength={maxSearchLength}
+        maxLength={maxLength}
         value={text}
         onChange={(event) => {
           const next = event.target.value;

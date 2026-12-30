@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import { shownFields } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { reservationText } from '../../reservation-text.ts';
 import type { HoverField } from '../gantt/gantt-hover-card.tsx';
@@ -35,9 +36,20 @@ export function boardHoverFields(
   row: JobOrderRow,
   snapshot: GanttSnapshot,
   machine: string,
+  hoverIds?: readonly string[],
 ): HoverField[] {
-  const timeZone = snapshot.plant.timeZone;
   const { jobOrder, operation, order } = row;
+  const timeZone = snapshot.plant.timeZone;
+  const reservation = {
+    id: 'board:softLock',
+    label: 'Soft lock',
+    value: jobOrder.held || jobOrder.reservedByMe ? reservationText(jobOrder, timeZone) : 'Nobody',
+  };
+  if (hoverIds !== undefined) {
+    const fields: HoverField[] = shownFields(hoverIds, row, snapshot, () => machine);
+    if (jobOrder.held || jobOrder.reservedByMe) fields.push(reservation);
+    return fields;
+  }
   const at = (ms: number) => formatPlantDateTime(ms, timeZone);
   const analysis = snapshot.analysis.orders[order.id];
   const fields: HoverField[] = [
@@ -75,12 +87,7 @@ export function boardHoverFields(
             : 'Not late',
     },
     { id: 'status', label: 'Status', value: statusLabel(jobOrder.status) },
-    {
-      id: 'board:softLock',
-      label: 'Soft lock',
-      value:
-        jobOrder.held || jobOrder.reservedByMe ? reservationText(jobOrder, timeZone) : 'Nobody',
-    },
+    reservation,
   );
   return fields;
 }
@@ -95,12 +102,15 @@ export function BoardHoverCard({
   snapshot,
   machine,
   states,
+  hoverIds,
 }: {
+  readonly hoverIds: readonly string[] | undefined;
   readonly row: JobOrderRow;
   readonly snapshot: GanttSnapshot;
   readonly machine: string;
   readonly states: readonly BoardBlockState[];
 }) {
+  const fields = boardHoverFields(row, snapshot, machine, hoverIds);
   return (
     <div className="grid w-72 gap-1.5 text-data">
       <p className="font-mono text-sm font-semibold">
@@ -119,7 +129,7 @@ export function BoardHoverCard({
         </ul>
       )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-        {boardHoverFields(row, snapshot, machine).map((field) => (
+        {fields.map((field) => (
           <div key={field.id} className="contents">
             <dt className="opacity-80">{field.label}</dt>
             <dd className="font-mono text-xs">{field.value}</dd>

@@ -140,7 +140,7 @@ test("ADR0094 opening each overlay records no securitypolicyviolation under the 
     await test.step("dialog: the field picker of the board fields' hover list", async () => {
       await open(page, planningLinks.settings.boardFields({ plant }).href);
       const hover = page.getByRole('region', { name: 'Hover fields' });
-      await hover.getByText('Set for Plant A').click();
+      await hover.getByRole('radio', { name: `Set for ${plant}` }).click();
       await hover.getByRole('button', { name: 'Add hover fields' }).click();
       const dialog = page.getByRole('dialog', { name: 'Add hover fields' });
       await expect(dialog).toHaveCSS('opacity', '1');
