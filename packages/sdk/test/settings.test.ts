@@ -19,10 +19,15 @@ describe('E06-S08 SDK settings reader', () => {
       toString: z.string().default('schema'),
       valueOf: z.unknown().optional(),
     });
-    const result = await readSettings(names, { constructor: 'fallback', toString: undefined }, scope, async () => [
-      { scope_id: 'company', overrides: { constructor: 'company value' } },
-      { scope_id: 'plant', overrides: {} },
-    ]);
+    const result = await readSettings(
+      names,
+      { constructor: 'fallback', toString: undefined },
+      scope,
+      async () => [
+        { scope_id: 'company', overrides: { constructor: 'company value' } },
+        { scope_id: 'plant', overrides: {} },
+      ],
+    );
     expect(result.values).toStrictEqual({ constructor: 'company value', toString: 'schema' });
     expect(result.sources).toStrictEqual({ constructor: 'company', toString: 'default' });
   });
