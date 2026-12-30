@@ -444,6 +444,33 @@ describe('E07-S03 planner drafts', () => {
        as $$ select ${time ? `timestamptz '2030-01-07T${time}Z'` : 'now()'} $$`,
     );
 
+  it('refuses changing or clearing the tool after the draft start passes', async () => {
+    const { client, first, assignTool } = await plan();
+    const { toolId } = await assignTool(8);
+    const other = await assignTool(4);
+    expect((await client.send(replace, input(0, { ...first, toolId }))).errors).toBeUndefined();
+    try {
+      await clock('07:01');
+      for (const choice of [other.toolId, null]) {
+        expect(await client.send(replace, input(1, { ...first, toolId: choice }))).toMatchObject({
+          errors: [
+            {
+              extensions: {
+                errorCode: 'planning.job_order.past',
+                details: { jobOrderId: first.jobOrderId },
+              },
+            },
+          ],
+        });
+      }
+      expect((await client.send(replace, input(1, first))).errors).toBeUndefined();
+      expect((await client.send('{planningMyDraft{version changes{toolId}}}')).data).toEqual({
+        planningMyDraft: { version: 2, changes: [{ toolId }] },
+      });
+    } finally {
+      await clock();
+    }
+  });
   it('#1205 accepts the original pre-shift request after the adjusted start passes', async () => {
     const { client, first, operationId } = await plan();
     const request = { ...first, setupStartAt: '2030-01-07T05:30:00.000Z' };

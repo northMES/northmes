@@ -672,6 +672,33 @@ it('ADR0089 keeps an expired autosave editable and blocks Save until undo syncs'
   ]);
 });
 
+it('resends a queued tool undo when a tool-only edit is refused as past', async () => {
+  const pending = Promise.withResolvers<typeof restored>();
+  const writes: { version: number; moves: string }[] = [];
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async (input) => {
+      writes.push(input);
+      return writes.length === 1 ? pending.promise : { ...restored, version: 4 };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  const draft = session.view(plan);
+  const writing = session.set(
+    { ...draft, changes: draft.changes.map((change) => ({ ...change, toolId: null })) },
+    plan,
+  );
+  expect(session.step('undo')).toBe(true);
+  pending.reject(past);
+  await writing;
+  expect(writes.map(({ version, moves }) => [version, JSON.parse(moves)[0].toolId])).toEqual([
+    [3, null],
+    [3, 'tool-8'],
+  ]);
+  expect(session.get().phase).toBe('ready');
+});
+
 it('ADR0089 sends a queued correction at the unchanged version after a past refusal', async () => {
   const pending = Promise.withResolvers<typeof restored>();
   const writes: { version: number; moves: string }[] = [];
