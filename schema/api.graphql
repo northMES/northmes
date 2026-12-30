@@ -3290,6 +3290,11 @@ type Query {
   ): [CalendarDeviation!]!
 
   """
+  Plant clock zones supported by PostgreSQL and Temporal. Needs core.calendar:read.
+  """
+  coreCalendarTimeZones: [String!]!
+
+  """
   Calendars of the current plant, default first, then by name. Needs core.calendar:read.
   """
   coreCalendars: [Calendar!]!
