@@ -92,4 +92,5 @@ export async function takeReservation(page: Page, order: string) {
   await transfer.getByLabel('Reason').fill('Shift handover');
   await transfer.getByRole('button', { name: 'Transfer reservation' }).press('Enter');
   await expect(transfer).toBeHidden();
+  await expect(block(page, order)).toHaveAccessibleName(/Soft lock: You since/);
 }
