@@ -489,12 +489,14 @@ function MaterialSection({
 }
 
 function JobOrderDetails({
+  showAllLinks,
   row,
   chain,
   onToggleChain,
   onMoveApplied,
 }: {
   readonly row: JobOrderRow;
+  readonly showAllLinks: boolean;
   readonly chain: ChainView | undefined;
   readonly onToggleChain: () => void;
   readonly onMoveApplied: (jobOrderId: string) => void;
@@ -522,7 +524,7 @@ function JobOrderDetails({
   // Every hover field shows in Details too (plan 07, Board accessibility; #762): those with no
   // place above join At a glance, in the plant's order.
   const others = otherHoverFields(boardFields.hover, row, snapshot, machineName);
-  const linked = linkedJobOrdersOf(row, machineName, timeZone);
+  const linked = linkedJobOrdersOf(row, machineName, timeZone, showAllLinks);
   const otherAllowed = otherAllowedMachinesText(operation, jobOrder, machineName);
   const saved = savedSetupOf(snapshot, jobOrder.id);
   const setupAndRun = shownFields(['setupAndRun'], row, snapshot, machineName)[0]?.value ?? '';
@@ -698,7 +700,7 @@ function JobOrderDetails({
             </Field>
           ))}
           {linked.map((each) => (
-            <Field key={each.label} label={each.label}>
+            <Field key={each.id} label={each.label}>
               {each.text}
             </Field>
           ))}
@@ -1013,6 +1015,8 @@ function RunDetails({ row }: { readonly row: RunRow }) {
 }
 
 export interface GanttDetailDrawerProps {
+  /** The board shows each split row and its lead time. The Gantt summarises each operation. */
+  readonly showAllLinks?: boolean;
   readonly missingOrder?: boolean;
   /** The row the drawer shows; none keeps it closed. */
   readonly row: GanttRow | undefined;
@@ -1038,6 +1042,7 @@ export interface GanttDetailDrawerProps {
  * described by the reason.
  */
 export function GanttDetailDrawer({
+  showAllLinks = false,
   row,
   missingOrder = false,
   chain,
@@ -1071,6 +1076,7 @@ export function GanttDetailDrawer({
           )}
           {row?.kind === 'jobOrder' && (
             <JobOrderDetails
+              showAllLinks={showAllLinks}
               key={row.id}
               row={row}
               chain={chain}
