@@ -46,7 +46,7 @@ async function openPlanner(context: BrowserContext, href: string) {
   return planner;
 }
 
-async function move(page: Page, order: string, start: string) {
+async function move(page: Page, order: string, start: string, beforeSubmit?: () => Promise<void>) {
   const job = block(page, order);
   await job.press('Shift+F10');
   const action = page.getByRole('menuitem', { name: 'Move', exact: true });
@@ -54,7 +54,10 @@ async function move(page: Page, order: string, start: string) {
   await action.press('Enter');
   const dialog = page.getByRole('dialog', { name: /Move/ });
   await dialog.getByLabel(/^Start, plant time/).fill(start);
-  await dialog.getByRole('button', { name: 'Move', exact: true }).press('Enter');
+  await beforeSubmit?.();
+  const submit = dialog.getByRole('button', { name: 'Move', exact: true });
+  await expect(submit).toBeEnabled();
+  await submit.press('Enter');
   await expect(job).toBeFocused();
 }
 
@@ -67,7 +70,10 @@ async function openDraft(page: Page) {
 }
 
 async function save(page: Page) {
-  await page.getByRole('button', { name: 'Save changes' }).press('Enter');
+  const submit = page.getByRole('button', { name: 'Save changes' });
+  await submit.focus();
+  await expect(submit).toBeEnabled();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog', { name: /My draft/ })).toBeHidden();
   await expect(page.getByText(/Saved times for revision/)).toBeVisible();
 }
@@ -93,7 +99,32 @@ test('DR2 a STALE row can be rebased and saved', async ({
     await transfer.getByLabel('Reason').fill('Shift handover');
     await transfer.getByRole('button', { name: 'Transfer reservation' }).press('Enter');
     await expect(transfer).toBeHidden();
-    await move(page, order, `${from} 10:00`);
+    await move(page, order, `${from} 10:00`, async () => {
+      // Force a full board refresh between typing the start and submitting Move.
+      const gate = Promise.withResolvers<void>();
+      let refresh = true;
+      await page.route('**/graphql', async (route) => {
+        const { operationName, variables } = route.request().postDataJSON();
+        if (refresh && operationName === 'PlanningBoardChanges') {
+          refresh = false;
+          return route.fulfill({
+            json: {
+              data: { planningBoardChanges: { cursor: variables.after, changedJobOrderIds: null } },
+            },
+          });
+        }
+        if (!refresh && operationName === 'TimelineJobs') await gate.promise;
+        return route.fallback();
+      });
+      try {
+        const dialog = page.getByRole('dialog', { name: /Move/ });
+        await expect(dialog.getByRole('button', { name: 'Move', exact: true })).toBeDisabled();
+        await expect(dialog.getByLabel(/^Start, plant time/)).toBeFocused();
+        await checkA11y('Move while the board refreshes', { busy: true });
+      } finally {
+        gate.resolve();
+      }
+    });
     await openDraft(page);
     await save(page);
     await expect(block(page, order)).toHaveAccessibleName(/10:00 to Tue .* 11:00/);
