@@ -3,7 +3,7 @@
 import { Logger } from '@nestjs/common';
 import type { RequestContext } from '@northmes/sdk/graphql';
 import { given } from '@northmes/testing';
-import { GraphQLInt, GraphQLObjectType, GraphQLSchema, GraphQLString } from 'graphql';
+import { GraphQLError, GraphQLInt, GraphQLObjectType, GraphQLSchema, GraphQLString } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
 import { withCorrelationId } from '../../src/correlation.ts';
 import { createGraphqlServer, GRAPHQL_PATH } from '../../src/graphql/server.ts';
@@ -52,6 +52,10 @@ function broken(): never {
   throw new Error(BROKEN_TEXT);
 }
 
+const sharedRefusal = new GraphQLError('Refused', {
+  extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' },
+});
+
 const schema = new GraphQLSchema({
   query: new GraphQLObjectType({
     name: 'Query',
@@ -59,6 +63,13 @@ const schema = new GraphQLSchema({
       probePlant: { type: GraphQLString, resolve: plantOfPrincipal },
       probeLoaders: { type: GraphQLInt, resolve: loadersSeen },
       probeBroken: { type: GraphQLString, resolve: broken },
+      probeRefusal: {
+        type: GraphQLString,
+        async resolve() {
+          await Promise.resolve();
+          throw sharedRefusal;
+        },
+      },
     },
   }),
   subscription: new GraphQLObjectType({
@@ -114,6 +125,35 @@ async function eventData(response: Response): Promise<unknown[]> {
 }
 
 describe('the GraphQL server', () => {
+  it('E02-S04 overlapping requests keep separate ids when a resolver reuses one refusal', async () => {
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    try {
+      const ids = [given.plant(), given.plant()];
+      const answers = await Promise.all(
+        ids.map((id) => withCorrelationId(id, async () => (await send('{ probeRefusal }')).json())),
+      );
+      for (const [index, answer] of answers.entries()) {
+        expect(answer).toMatchObject({
+          errors: [
+            {
+              message: 'Refused',
+              path: ['probeRefusal'],
+              extensions: {
+                code: 'FORBIDDEN',
+                errorCode: 'core.forbidden',
+                correlationId: ids[index],
+              },
+            },
+          ],
+        });
+      }
+      expect(sharedRefusal.extensions).toEqual({ code: 'FORBIDDEN', errorCode: 'core.forbidden' });
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it('E02-S04 a query runs as the principal that the resolver resolves for its request', async () => {
     const plantId = given.plant();
 

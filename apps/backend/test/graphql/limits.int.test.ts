@@ -68,6 +68,21 @@ describe('the request limits on the HTTP server (B4)', () => {
     } as RequestInit);
   }
 
+  it('E02-S04 a configured web origin can read the GraphQL correlation id', async () => {
+    const origin = 'https://web.example.com';
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: json,
+    });
+    expect(await response.json()).toEqual({ data: { alphaThing: { id: 't-1' } } });
+    expect(response.headers.get('access-control-allow-origin')).toBe(origin);
+    expect(response.headers.get('x-northmes-correlation-id')).toBeTruthy();
+    expect(response.headers.get('access-control-expose-headers')?.split(/,\s*/)).toContain(
+      'x-northmes-correlation-id',
+    );
+  });
+
   it('B4 refuses malformed JSON without Content-Length before parsing', async () => {
     expect((await malformed(withoutLength())).status).toBe(411);
   });
