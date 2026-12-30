@@ -6,7 +6,15 @@ import { defineSettings } from '@northmes/contracts';
 import { SettingsForm } from '@northmes/ui';
 import { defineWebModule, usePlantTime, useShell } from '@northmes/web-sdk';
 import { createRoute, useNavigate } from '@tanstack/react-router';
-import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useContext, useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -730,24 +738,37 @@ describe('the shell', () => {
     expect(save).toHaveBeenCalledWith({ changes: '{"factor":1234}' });
   });
 
-  it.each(['wrong slug', 'changed ID'])('E06-S13 locks on %s while directory verification is stalled and through retries', async (kind) => {
-    const auth = { token: async () => 'session', onUnauthenticated: vi.fn(), onPasswordChangeRequired: vi.fn() };
-    const original = {id:'original', slug:'plant-a'};
-    let response = original;
-    const fetch = async () => modulesFor(response);
-    const {result, rerender} = renderHook((ready:boolean) => usePlantFormats('plant-a', original.id, ready, auth, '', fetch), {initialProps:true});
-    await waitFor(() => expect(result.current.formats?.id).toBe(original.id));
-    rerender(false);
-    response = kind === 'wrong slug' ? {...original,slug:'plant-b'} : {...original,id:'replacement'};
-    await act(async () => result.current.reconnect());
-    expect(result.current.mismatch).toBe(true);
-    response = original;
-    await act(async () => result.current.reconnect());
-    expect(result.current.mismatch).toBe(true);
-    expect(result.current.formats?.id).toBe(original.id);
-    rerender(true);
-    expect(result.current.mismatch).toBe(false);
-  });
+  it.each(['wrong slug', 'changed ID'])(
+    'E06-S13 locks on %s while directory verification is stalled and through retries',
+    async (kind) => {
+      const auth = {
+        token: async () => 'session',
+        onUnauthenticated: vi.fn(),
+        onPasswordChangeRequired: vi.fn(),
+      };
+      const original = { id: 'original', slug: 'plant-a' };
+      let response = original;
+      const fetch = async () => modulesFor(response);
+      const { result, rerender } = renderHook(
+        (ready: boolean) => usePlantFormats('plant-a', original.id, ready, auth, '', fetch),
+        { initialProps: true },
+      );
+      await waitFor(() => expect(result.current.formats?.id).toBe(original.id));
+      rerender(false);
+      response =
+        kind === 'wrong slug'
+          ? { ...original, slug: 'plant-b' }
+          : { ...original, id: 'replacement' };
+      await act(async () => result.current.reconnect());
+      expect(result.current.mismatch).toBe(true);
+      response = original;
+      await act(async () => result.current.reconnect());
+      expect(result.current.mismatch).toBe(true);
+      expect(result.current.formats?.id).toBe(original.id);
+      rerender(true);
+      expect(result.current.mismatch).toBe(false);
+    },
+  );
 
   it.each(['replacement', 'original'])(
     'E06-S13 a draft and cached permissions belong to the verified plant at a reused address (%s)',

@@ -97,11 +97,17 @@ export function usePlantFormats(
       if (response.status === 400 || response.status === 404) return fail(signal, true);
       if (!response.ok) return fail(signal);
       const result = z.object({ plant: plantFormats }).parse(await response.json());
-      if (result.plant.slug !== localPlantSlug(plant)) return fail(signal);
-      if (!signal.aborted)
-        setVisit((previous) =>
-          previous.address === plant ? { ...previous, candidate: result.plant } : previous,
-        );
+      if (signal.aborted) return;
+      const candidate = result.plant;
+      setVisit((previous) => {
+        if (previous.address !== plant) return previous;
+        if (candidate.slug !== localPlantSlug(plant))
+          return { ...previous, candidate: undefined, mismatch: true, failed: true };
+        // A contradictory response pauses edits even before the directory
+        // returns. Only matching both reads above can clear this lock.
+        const changed = !!previous.verified && previous.verified.id !== candidate.id;
+        return { ...previous, candidate, mismatch: !!previous.mismatch || changed };
+      });
     }
     function refresh() {
       active?.abort();
