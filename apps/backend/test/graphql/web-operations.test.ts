@@ -118,6 +118,7 @@ describe('the web operations under the request limits (B4)', () => {
         defaultListSize: graphqlLimits.defaultListSize,
       });
     expect(cost('{ coreCalendarDeviations { id } }')).toBe(500);
+    expect(cost('{ coreCalendarDeviations(first:25) { equipmentIds } }')).toBe(275);
     expect(cost('{ coreCalendarDeviations { a:equipmentIds b:equipmentIds } }')).toBe(10500);
     expect(
       cost(

@@ -319,6 +319,14 @@ describe('E06-S09 calendar versions', () => {
       });
       const answer = await client.send<{ coreCalendarDeviations: unknown[] }>(list);
       expect(answer.data?.coreCalendarDeviations).toHaveLength(500);
+      const prefix = await client.send<{ coreCalendarDeviations: unknown[] }>(
+        list.replace('coreCalendarDeviations', 'coreCalendarDeviations(first:25)'),
+      );
+      expect(prefix.data?.coreCalendarDeviations).toEqual(answer.data?.coreCalendarDeviations.slice(0, 25));
+      for (const first of [0, -1, 501]) {
+        const rejected = await client.send(`{coreCalendarDeviations(first:${first}) {id}}`);
+        expect(rejected.errors?.[0]?.extensions).toMatchObject({ code: 'BAD_USER_INPUT' });
+      }
     });
 
     it('rejects invalid local minutes, reversed intervals, unknown kinds, invalid machines and blank reasons', async () => {
