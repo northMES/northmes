@@ -223,11 +223,11 @@ export function createShellRouter(
     history,
     parseSearch(raw) {
       const search = defaultParseSearch(raw);
-      // Shared links carry unquoted search text. Restore an order number if JSON
-      // parsing rounded it or expanded exponent notation before route validation.
-      if ('q' in search && typeof search.q === 'number') {
-        const q = new URLSearchParams(raw).get('q');
-        if (q !== null && q !== String(search.q)) return { ...search, q };
+      // Shared links carry plain search text. JSON parsing can turn an order
+      // number into a rounded number, boolean, null, array or object.
+      if ('q' in search && typeof search.q !== 'string') {
+        const values = new URLSearchParams(raw).getAll('q');
+        if (values.length === 1) return { ...search, q: values[0] };
       }
       return search;
     },
