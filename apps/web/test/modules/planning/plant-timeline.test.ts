@@ -748,6 +748,8 @@ it.each([
   [4, 5],
   [4, 'board'],
   [4, 'gantt'],
+  [4, 'single extra job'],
+  [4, 'recurring extra job'],
   [4, 'bursts'],
   [4, 'alternating'],
   [4, 'outlier'],
@@ -756,9 +758,18 @@ it.each([
 ] as const)(
   'loads and refreshes orders with %i jobs per order and tool density %s',
   async (count, density) => {
-    const gantt = density === 'gantt' || density === 'bursts';
+    const uneven = density === 'single extra job' || density === 'recurring extra job';
+    const gantt = density === 'gantt' || density === 'bursts' || uneven;
+    function jobsAt(id: string) {
+      if (!uneven || Number(id) % 20 !== 0) return count;
+      const page = Number(id) / 20;
+      if (density === 'single extra job') return page === 0 ? 5 : page === 3 ? 3 : 4;
+      // 21 groups of three pages, including the final ten-order page.
+      return [5, 3, 4][page % 3] ?? 4;
+    }
+    const operationsAt = (id: string) => Math.min(count, jobsAt(id));
     function toolsAt(start: number) {
-      if (density === 'gantt') return 5;
+      if (density === 'gantt' || uneven) return 5;
       if (density === 'bursts') {
         const page = Math.floor(start / 20);
         return page % 3 === 2 ? Math.min(5, 2 + Math.floor(page / 3)) : 1;
@@ -794,8 +805,10 @@ it.each([
           const { orderIds, ...bounds } = variables;
           const tools = toolsAt(Number(orderIds[0]));
           limits.push(bounds);
-          // Four distinct operations per order with three eligible machines each.
-          if (variables.jobLimit && variables.jobLimit < variables.orderIds.length * count)
+          // The extra job shares a source operation, so only the job list overflows.
+          const jobs = orderIds.reduce((sum, id) => sum + jobsAt(id), 0);
+          const operations = orderIds.reduce((sum, id) => sum + operationsAt(id), 0);
+          if (variables.jobLimit && variables.jobLimit < jobs)
             throw new CombinedGraphQLErrors({
               errors: [
                 {
@@ -808,35 +821,35 @@ it.each([
           if (
             count === 4 &&
             variables.showAssignments !== false &&
-            (variables.assignmentLimit ?? 0) < orderIds.length * 12
+            (variables.assignmentLimit ?? 0) < operations * 3
           )
             throw new PlanningRefusal('planning.board.range_too_large');
-          if (variables.showTools && (variables.toolLimit ?? 0) < orderIds.length * count * tools)
+          if (variables.showTools && (variables.toolLimit ?? 0) < operations * tools)
             throw new PlanningRefusal('planning.board.range_too_large');
           return {
             data: {
               ...(count === 4 && {
                 planningGanttAssignments: orderIds.flatMap((id) =>
-                  Array.from({ length: count * 3 }, (_, n) => ({
-                    routingOperationId: `op-${id}.${n % count}`,
-                    equipmentId: `machine-${Math.floor(n / count)}`,
+                  Array.from({ length: operationsAt(id) * 3 }, (_, n) => ({
+                    routingOperationId: `op-${id}.${n % operationsAt(id)}`,
+                    equipmentId: `machine-${Math.floor(n / operationsAt(id))}`,
                   })),
                 ),
               }),
               ...(variables.showTools && {
                 planningGanttTools: variables.orderIds.flatMap((id) =>
-                  Array.from({ length: count * tools }, (_, n) => ({
-                    routingOperationId: `op-${id}.${n % count}`,
+                  Array.from({ length: operationsAt(id) * tools }, (_, n) => ({
+                    routingOperationId: `op-${id}.${n % operationsAt(id)}`,
                     toolId: `t-${id}.${n}`,
                     piecesPerCycle: '2',
                   })),
                 ),
               }),
               planningGanttJobs: variables.orderIds.flatMap((id) =>
-                Array.from({ length: count }, (_, n) => ({
+                Array.from({ length: jobsAt(id) }, (_, n) => ({
                   ...savedJob(),
                   id: `${id}.${n}`,
-                  sourceOperationId: `op-${id}.${n}`,
+                  sourceOperationId: `op-${id}.${n % operationsAt(id)}`,
                   productionOrderId: id,
                   equipmentId: null,
                   version,
@@ -916,6 +929,24 @@ it.each([
         const full = request(80, 400);
         const light = request(80, 80);
         const last = request(40, 200);
+        if (uneven) {
+          expect(rows[0]?.jobOrders[4]?.tools).toHaveLength(5);
+          const extra = { ...full, jobLimit: 81 };
+          const recurring = density === 'recurring extra job';
+          const cold = [
+            full,
+            request(100, 500),
+            ...Array(recurring ? 61 : 3).fill(extra),
+            ...Array(recurring ? 0 : 58).fill(full),
+            last,
+          ];
+          expect(limits).toEqual(cold);
+          timeline.invalidate(null);
+          limits.length = 0;
+          expect((await board()).flatMap((order) => order.jobOrders)).toHaveLength(5000);
+          expect(limits).toEqual(recurring ? [...Array(62).fill(extra), last] : cold);
+          return;
+        }
         // A dense page every third request must not keep restarting TimelineJobs.
         expect(pages).toHaveLength(63);
         expect(limits).toEqual([

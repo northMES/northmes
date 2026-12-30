@@ -61,11 +61,11 @@ describe('the web operations under the request limits (B4)', () => {
         showTools: false,
         toolLimit: 1,
       });
-    const jobs = (jobLimit: number, toolLimit: number) =>
+    const jobs = (jobLimit: number, toolLimit: number, assignmentLimit = jobLimit * 3) =>
       charge('jobs', {
         jobLimit,
         toolLimit,
-        assignmentLimit: jobLimit * 3,
+        assignmentLimit,
         showAssignments: true,
         showTools: true,
       });
@@ -100,6 +100,16 @@ describe('the web operations under the request limits (B4)', () => {
     expect(ganttShared + 2 * five).toBeLessThan(graphqlLimits.rateBudget);
     expect(ganttShared + 2 * bursts).toBeLessThan(graphqlLimits.rateBudget);
     expect(ganttShared + bursts + five).toBeLessThan(graphqlLimits.rateBudget);
+    // The 81st job shares a routing operation. Include the failed first request,
+    // its wide retry, and the next three pages before an isolated peak expires.
+    const extra = jobs(81, 400, 240);
+    const retry = jobs(80, 400) + jobs(100, 500);
+    const isolated = retry + 3 * extra + 58 * jobs(80, 400) + jobs(40, 200);
+    const recurring = retry + 61 * extra + jobs(40, 200);
+    const recurringWarm = 62 * extra + jobs(40, 200);
+    expect(ganttShared + 2 * isolated).toBeLessThan(graphqlLimits.rateBudget);
+    expect(ganttShared + 2 * recurring).toBeLessThan(graphqlLimits.rateBudget);
+    expect(ganttShared + recurring + recurringWarm).toBeLessThan(graphqlLimits.rateBudget);
     expect(
       2 * boardOpen + 14 * chunk + dense + 60 * charge('board-changes', {}) + initial,
     ).toBeLessThan(graphqlLimits.rateBudget);
