@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { dateFormat, hourCycle, numberFormat } from '@northmes/contracts/format';
 import type { NorthmesClientAuth } from '@northmes/web-sdk';
-import { useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { z } from 'zod';
 import { localPlantSlug } from '../ui/lib/plant-address.ts';
 
@@ -33,7 +33,14 @@ export function usePlantFormats(
   fetch: typeof globalThis.fetch,
 ) {
   const [visit, setVisit] = useState<Visit>({ address: plant, failed: false });
-  const [revision, reconnect] = useReducer((n: number) => n + 1, 0);
+  const [revision, resetDirectoryTimeout] = useReducer((n: number) => n + 1, 0);
+  const retry = useRef<(() => void) | undefined>(undefined);
+  const reconnect = useCallback(() => {
+    // Two reconnects can arrive before the next render. Supersede the interrupted
+    // request immediately, including when it is still renewing the token.
+    retry.current?.();
+    resetDirectoryTimeout();
+  }, []);
   const [directoryTimedOut, setDirectoryTimedOut] = useState(false);
   useEffect(() => {
     setDirectoryTimedOut(false);
@@ -105,19 +112,20 @@ export function usePlantFormats(
         .catch(() => fail(signal))
         .finally(() => clearTimeout(timeout));
     }
+    retry.current = refresh;
     refresh();
-    window.addEventListener('online', refresh);
     return () => {
+      retry.current = undefined;
       active?.abort();
-      window.removeEventListener('online', refresh);
     };
-  }, [plant, auth, apiUrl, fetch, revision]);
+  }, [plant, auth, apiUrl, fetch]);
   const formats = visit.verified?.id === plantId ? visit.verified : undefined;
   const changed = plantId !== undefined && visit.verified !== undefined && !formats;
   return {
     formats,
     failed: visit.failed || changed || (!directoryReady && directoryTimedOut),
     mismatch: visit.mismatch || changed,
+    missingFromDirectory: plantId === undefined && visit.candidate !== undefined,
     reconnect,
   };
 }

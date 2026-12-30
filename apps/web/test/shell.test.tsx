@@ -708,13 +708,13 @@ describe('the shell', () => {
       };
       const directory = Promise.withResolvers<Response>();
       let directoryReads = 0;
-      const read = vi.fn((id: string) =>
+      const read = vi.fn((id: string, dateFormat: string) =>
         Response.json({
           plant: {
             id,
             slug: 'works',
             timeZone: null,
-            presentation: { dateFormat: 'iso', hourCycle: 'h23', numberFormat: 'commaPoint' },
+            presentation: { dateFormat, hourCycle: 'h23', numberFormat: 'commaPoint' },
           },
         }),
       );
@@ -722,8 +722,13 @@ describe('the shell', () => {
       renderShellAt('/west/works/quality', [quality], {
         companyScoped: true,
         fetch: async (url, init) => {
-          if (!init?.body)
-            return read([0, 2].includes(read.mock.calls.length) ? 'east-id' : 'west-id');
+          if (!init?.body) {
+            const attempt = read.mock.calls.length;
+            return read(
+              [0, 2].includes(attempt) ? 'east-id' : 'west-id',
+              attempt === 4 ? 'dmyDot' : 'iso',
+            );
+          }
           if (String(init.body).includes('CoreCompanies')) {
             if (++directoryReads === 3) return new Response(null, { status: 503 });
             return (await directory.promise).clone();
@@ -764,10 +769,9 @@ describe('the shell', () => {
       expect(directoryReads).toBe(3);
       expect(screen.getByDisplayValue('unsaved')).toBe(draft);
       await reconnect();
-      await waitFor(() => expect(directoryReads).toBe(4));
-      await waitFor(() =>
-        expect(screen.queryByRole('button', { name: 'Retry plant formats' })).toBeNull(),
-      );
+      await screen.findByText('25.10.2026 23:05');
+      expect(directoryReads).toBe(4);
+      expect(screen.queryByRole('button', { name: 'Retry plant formats' })).toBeNull();
       expect(screen.getByDisplayValue('unsaved')).toBe(draft);
     },
   );

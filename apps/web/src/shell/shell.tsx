@@ -504,7 +504,8 @@ function PlantLayout({
     formats: current,
     failed: formatsFailed,
     mismatch,
-    reconnect,
+    missingFromDirectory,
+    reconnect: refreshFormats,
   } = usePlantFormats(
     plant,
     found?.plant.id,
@@ -513,13 +514,32 @@ function PlantLayout({
     apiUrl,
     fetch,
   );
-  const retryDirectory =
-    loaded === undefined || (found !== undefined && (mismatch || !!companiesError || !!refreshing));
+  // A new plant can be missing from the cached directory. Recheck once per visit,
+  // and never use the modules response alone to grant access to the page.
+  const checkedMiss = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!retryDirectory) return;
-    window.addEventListener('online', refreshDirectory);
-    return () => window.removeEventListener('online', refreshDirectory);
-  }, [retryDirectory, refreshDirectory]);
+    if (checkedMiss.current !== plant) checkedMiss.current = undefined;
+    if (!missingFromDirectory || loaded === undefined || checkedMiss.current === plant) return;
+    checkedMiss.current = plant;
+    if (!refreshing && !companiesError) refreshDirectory();
+  }, [plant, missingFromDirectory, loaded, refreshing, companiesError, refreshDirectory]);
+  // The board subscribes to this callback. Keep its identity stable across retries
+  // so a directory response does not restart polling.
+  const retryDirectory = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    retryDirectory.current =
+      loaded === undefined || mismatch || companiesError || refreshing
+        ? refreshDirectory
+        : undefined;
+  }, [loaded, mismatch, companiesError, refreshing, refreshDirectory]);
+  const reconnect = useCallback(() => {
+    retryDirectory.current?.();
+    refreshFormats();
+  }, [refreshFormats]);
+  useEffect(() => {
+    window.addEventListener('online', reconnect);
+    return () => window.removeEventListener('online', reconnect);
+  }, [reconnect]);
   const mounted = useRef(false);
   useEffect(() => {
     if (current) mounted.current = true;
@@ -624,7 +644,7 @@ function PlantLayout({
     }),
     [modules, plant, companies, pathname, inSettings, plantName, breadcrumb, actions],
   );
-  if (loaded !== undefined && found === undefined) {
+  if (loaded !== undefined && found === undefined && !refreshing && !companiesError) {
     return (
       <ShellUnknownPlant
         modules={modules}
@@ -660,7 +680,6 @@ function PlantLayout({
           retry={() => {
             // The retry button leaves the page as the new request starts.
             main.current?.focus();
-            if (retryDirectory) refreshDirectory();
             reconnect();
           }}
         />
