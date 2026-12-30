@@ -25,6 +25,46 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
 
+  it('TC6 flags a split when a closure shifts only the run start and keeps successor precedence', () => {
+    const split = {
+      jobOrderId: 'jo-1004-10',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1004',
+      displayNumber: '1004.10',
+      quantity: '600',
+    };
+    const draft = { ...emptyDraft, splits: [split] };
+    // CNC1 starts setup at 06:00 local and starts the run at 06:30.
+    const review = (minute: string) => {
+      const snapshot = {
+        ...committed,
+        calendar: {
+          ...committed.calendar,
+          deviations: [
+            {
+              kind: 'nonWorking' as const,
+              equipment: ['CNC1'],
+              startsLocal: `2026-11-05T06:${minute}`,
+              endsLocal: '2026-11-05T06:50',
+            },
+          ],
+        },
+      };
+      return draftConflicts(applyDraft(snapshot, draft), draft);
+    };
+    const precedence = { code: 'PRECEDENCE', rows: ['1004.10', '1004.20'] };
+    expect(review('30')).toMatchObject([precedence]);
+    expect(review('10')).toMatchObject([
+      {
+        code: 'CLOSED_TIME',
+        draftRow: split.jobOrderId,
+        text: expect.stringContaining('Reschedule'),
+      },
+      precedence,
+    ]);
+  });
+
   it('E07-S05 reports the unplaced split sibling before both saved and rescheduled successors', () => {
     const split = {
       jobOrderId: 'jo-1003-10',

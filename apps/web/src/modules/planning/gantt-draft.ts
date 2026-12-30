@@ -295,7 +295,7 @@ export function draftConflicts(applied: GanttSnapshot, draft: GanttDraft): Draft
       const lines = applied.analysis.jobOrders[row.id]?.constraints ?? [];
       for (const line of lines) {
         if (line.holds || line.code === undefined) continue;
-        if (line.code === 'PRECEDENCE') {
+        if (line.splitSourceId !== undefined) {
           const split = draft.splits?.find((item) => item.jobOrderId === line.splitSourceId);
           if (split)
             conflicts.push({

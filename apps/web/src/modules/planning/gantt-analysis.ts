@@ -277,6 +277,7 @@ function orderForReview(
   order: GanttOrder,
   splits: ReadonlyMap<string, string>,
   context: PlanContext,
+  invalidSetups: Set<string>,
 ): GanttOrder {
   if (!order.jobOrders.some((row) => splits.has(row.id))) return order;
   const jobOrders = order.jobOrders.map((row) => {
@@ -285,12 +286,18 @@ function orderForReview(
     const remaining = remainingQuantity(row.quantityText ?? String(row.quantity), split);
     if (!remaining) return row;
     const plannedRunS = runSecondsFor(remaining, { ...row.rates, ...row.frozenCounts });
-    const work = addWork(
-      context.availability[row.equipment] ?? [],
-      row.placement.setupStartMs,
-      row.plannedSetupS + plannedRunS,
-    );
-    if (!work || work.startMs !== row.placement.setupStartMs) return row;
+    const windows = context.availability[row.equipment] ?? [];
+    const { setupStartMs, runStartMs } = row.placement;
+    const work = addWork(windows, setupStartMs, row.plannedSetupS + plannedRunS);
+    // Save keeps both starts. A closure during setup can shift only the run.
+    if (
+      !work ||
+      work.startMs !== setupStartMs ||
+      addWork(windows, setupStartMs, row.plannedSetupS)?.endMs !== runStartMs
+    ) {
+      invalidSetups.add(row.id);
+      return row;
+    }
     return {
       ...row,
       quantityText: remaining,
@@ -331,8 +338,11 @@ export function analyzeGantt(
   const context = planContextOf(base, range);
   // Only conflict review uses the shorter reservations. Bars, summaries and workload
   // keep the saved split sources until Save creates the unplaced siblings.
+  const invalidSetups = new Set<string>();
   const reviewOrders = splitQuantities
-    ? base.productionOrders.map((order) => orderForReview(order, splitQuantities, context))
+    ? base.productionOrders.map((order) =>
+        orderForReview(order, splitQuantities, context, invalidSetups),
+      )
     : base.productionOrders;
   const review = splitQuantities ? { ...context, orders: reviewOrders } : context;
   const text: TextContext = {
@@ -382,7 +392,17 @@ export function analyzeGantt(
       const rowFloat = float.rows[row.id];
       const release = reviewRelease(row);
       const constraints = constraintsOf(reviewOrder, row, review, plannedEndMs, reviewRelease).map(
-        (line) => constraintText(line, text),
+        (line): ConstraintLine => {
+          if (line.kind === 'calendar' && invalidSetups.has(row.id))
+            return {
+              kind: 'calendar',
+              holds: false,
+              code: 'CLOSED_TIME',
+              splitSourceId: row.id,
+              text: `The calendar no longer supports the saved setup for ${row.displayNumber}. Reschedule before splitting.`,
+            };
+          return constraintText(line, text);
+        },
       );
       const source = blocked?.get(row.operationId);
       if (
