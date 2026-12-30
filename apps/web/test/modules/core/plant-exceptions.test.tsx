@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { CoreCalendarDeviations } from '../../../src/modules/core/screens/calendars/calendar-deviations.graphql.ts';
 import { CoreCreateCalendarDeviation } from '../../../src/modules/core/screens/calendars/create-calendar-deviation.graphql.ts';
 import { CoreDeleteCalendarDeviation } from '../../../src/modules/core/screens/calendars/delete-calendar-deviation.graphql.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { plant, renderCoreAt } from './core-app.tsx';
 import { cnc1, cnc2, forbidden, mach, machine, machinesQuery } from './equipment-fixtures.ts';
 
 afterEach(cleanup);
 
 const href = coreLinks.settings.calendars({ plant }, { source: 'plant' }).href;
+
+async function announced(text: string) {
+  await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toContain(text));
+}
+
 function exceptions(equipmentIds?: string[], id: string = crypto.randomUUID()) {
   return {
     request: { query: CoreCalendarDeviations },
@@ -71,12 +77,16 @@ it('#72 retries only the list after saving a copy until the returned id appears'
   expect(screen.getByLabelText<HTMLTextAreaElement>('Reason').value).toBe('Extra shift');
   await user.click(screen.getByRole('button', { name: 'Add exception' }));
   const retry = async (missing = false) => {
-    const message = await screen.findByRole('alert');
+    const main = within(screen.getByRole('main'));
+    const button = await main.findByRole('button', { name: 'Retry list refresh' });
+    const message = main.getByText(/^Added exception/);
     expect(message.textContent).toContain(`Added exception ${created}`);
     if (missing) expect(message.textContent).toMatch(/removed.*Reload the page/);
+    else await announced('Could not refresh the list');
+    expect(main.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add exception' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Retry list refresh' }));
+    await user.click(button);
   };
   await retry();
   await retry(true);
@@ -114,10 +124,15 @@ it('#72 distinguishes identical rows and blocks a second removal while the delet
   const dialog = await screen.findByRole('alertdialog');
   expect(dialog.textContent).toContain(id);
   await user.click(within(dialog).getByRole('button', { name: 'Remove exception' }));
-  expect((await screen.findByRole('alert')).textContent).toContain(`Removed exception ${id}`);
+  const main = within(screen.getByRole('main'));
+  await announced('Refreshing the list');
+  await announced('The list is out of date');
+  expect(main.getByText(/^Removed exception/).textContent).toContain(`Removed exception ${id}`);
+  expect(main.queryByRole('alert')).toBeNull();
   expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Retry list refresh' }));
   await screen.findByRole('button', { name: label(other) });
+  await announced('Calendar exceptions refreshed.');
   expect(screen.queryByRole('button', { name: label(id) })).toBeNull();
 });
 

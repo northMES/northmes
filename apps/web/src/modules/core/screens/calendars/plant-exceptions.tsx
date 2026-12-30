@@ -88,26 +88,30 @@ function Exceptions({ initial }: { readonly initial: CoreCalendarDeviationsQuery
   // Keep the confirmed write separate from the read, including when a replica
   // still returns the previous list. Only a current list may enable more writes.
   async function refresh(change: Change) {
+    function showPending(message: string) {
+      setPending({ change, message });
+      announce(message);
+    }
     setBusy(true);
-    setPending({ change, message: 'Refreshing the list…' });
+    showPending('Refreshing the list…');
     try {
       const result = await client.query({ query: CoreCalendarDeviations, fetchPolicy: 'no-cache' });
       const next = result.data;
       if (!next) throw new Error();
       const listed = next.coreCalendarDeviations.some((row) => row.id === change.id);
       if (listed !== (change.action === 'Added')) {
-        setPending({
-          change,
-          message: listed
+        showPending(
+          listed
             ? 'The list is out of date. Refresh it before making another change.'
-            : 'The new exception is missing from the list. Retry the refresh. If it stays missing, someone may have removed it. Reload the page and check the saved exceptions before making another change.',
-        });
+            : 'Retry the refresh. If the new exception is still missing, someone may have removed it. Reload the page and check the saved exceptions before making another change.',
+        );
         return;
       }
       setData(next);
       setPending(undefined);
+      announce('Calendar exceptions refreshed.');
     } catch {
-      setPending({ change, message: 'Could not refresh the list. Retry the list refresh.' });
+      showPending('Could not refresh the list. Retry the list refresh.');
     } finally {
       setBusy(false);
       writing.current = false;
@@ -193,7 +197,7 @@ function Exceptions({ initial }: { readonly initial: CoreCalendarDeviationsQuery
     resetDraft();
     announce(
       copy
-        ? 'Calendar exception added. Remove the original separately.'
+        ? 'Calendar exception added. Check the copy before removing the original.'
         : 'Calendar exception added.',
     );
     await refresh({ action: 'Added', id });
@@ -297,10 +301,12 @@ function Exceptions({ initial }: { readonly initial: CoreCalendarDeviationsQuery
         </h2>
         {pending ? (
           <div>
-            <p role={busy ? 'status' : 'alert'} className="break-words">
+            <p className="break-words">
               {pending.change.action} exception {pending.change.id}. {pending.message}
             </p>
-            {!busy && <Button onClick={() => void refresh(pending.change)}>Retry list refresh</Button>}
+            {!busy && (
+              <Button onClick={() => void refresh(pending.change)}>Retry list refresh</Button>
+            )}
           </div>
         ) : !rows.length ? (
           <p>No calendar exceptions yet.</p>
@@ -395,7 +401,7 @@ function Exceptions({ initial }: { readonly initial: CoreCalendarDeviationsQuery
                             aria-label="Exception details"
                             // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users scroll the reason and machine list here.
                             tabIndex={0}
-                            className="grid max-h-[clamp(4rem,100dvh-19rem,45dvh)] gap-2 overflow-y-auto wrap-anywhere text-sm focus-visible:outline-2 focus-visible:outline-(--focus-outline)"
+                            className="grid max-h-40 gap-2 overflow-y-auto wrap-anywhere text-sm focus-visible:outline-2 focus-visible:outline-(--focus-outline)"
                           >
                             <p>
                               {row.startsLocal.replace('T', ' ')} to{' '}

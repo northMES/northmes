@@ -166,7 +166,9 @@ test('#72 keep machine overtime separate from a plant holiday and correct a shar
   list('fail');
   await page.getByRole('button', { name: 'Add exception' }).press('Enter');
   const retry = page.getByRole('button', { name: 'Retry list refresh' });
-  const notice = page.getByRole('main').getByRole('alert');
+  const main = page.getByRole('main');
+  const notice = main.getByText(/^(Added|Removed) exception /);
+  await expect(retry).toBeVisible();
   await expect(notice).toContainText('Added exception');
   await expect(page.getByRole('button', { name: 'Add exception' })).toHaveCount(0);
   await expect(original).toHaveCount(0);
@@ -174,7 +176,8 @@ test('#72 keep machine overtime separate from a plant holiday and correct a shar
   list('hold');
   await retry.press('Enter');
   try {
-    await expect(page.getByText(/Refreshing the list/)).toBeVisible();
+    await expect(notice).toContainText('Refreshing the list');
+    await expect(main.getByRole('status')).toHaveCount(0);
     await checkA11y('Refreshing the confirmed addition');
   } finally {
     list('pass');
@@ -197,6 +200,7 @@ test('#72 keep machine overtime separate from a plant holiday and correct a shar
   await checkA11y('Remove a closure for both machines');
   list('fail');
   await confirm.getByRole('button', { name: 'Remove exception' }).press('Enter');
+  await expect(retry).toBeVisible();
   await expect(notice).toContainText('Removed exception');
   await expect(confirm).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Remove/ })).toHaveCount(0);
