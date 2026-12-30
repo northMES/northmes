@@ -814,7 +814,7 @@ describe('the shell', () => {
         .then(
           async () => {
             announceSuccess('Settings saved.');
-            await router.navigate({ href: '/plant-a/quality?saved=true' });
+            await router.navigate({ href: `${inspections({ plant: 'plant-a' }).href}?saved=true` });
             return 'saved';
           },
           () => 'cancelled',
@@ -828,7 +828,7 @@ describe('the shell', () => {
         await userEvent.setup().click(screen.getByRole('button', { name: 'Retry plant formats' }));
         await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
       } else {
-        await act(() => router.navigate({ href: '/plant-b/quality' }));
+        await act(() => router.navigate(inspections({ plant: 'plant-b' })));
         await screen.findByText('The API answered original');
       }
       const href = router.state.location.href;
