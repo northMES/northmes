@@ -166,6 +166,40 @@ it('GT5 counts the last day of a long run without charging unloaded years as clo
   });
 });
 
+it.each([
+  { plannedRunS: 169_200, runS: 86_400 },
+  { plannedRunS: 86_400, runS: 3600 },
+  { plannedRunS: 82_800, runS: 0 },
+])('GT5 deducts setup and run before the shutdown from a $plannedRunS s run', ({ plannedRunS, runS }) => {
+  const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2029, 0, 2));
+  const calendar = {
+    ...base.calendar,
+    deviations: [
+      {
+        kind: 'nonWorking' as const,
+        startsLocal: '2026-01-02T00:00',
+        endsLocal: '2029-01-01T00:00',
+      },
+    ],
+  };
+  const productionOrders = base.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((row) => ({
+      ...row,
+      plannedSetupS: 3600,
+      plannedRunS,
+      placement: { ...row.placement, runStartMs: Date.UTC(2026, 0, 1, 1) },
+    })),
+  }));
+  const { workload } = analyzeGantt({ ...base, calendar, productionOrders }, januaryWeek);
+  expect(workload.find((cell) => cell.equipment === 'MILL1')).toMatchObject({
+    label: '2029-01-01',
+    setupS: 0,
+    runS,
+    overloadS: 0,
+  });
+});
+
 it('GT1 keeps elapsed slack but omits working float when the fence predates coverage', () => {
   const base = continuousPlan(Date.UTC(2029, 0, 2), Date.UTC(2029, 0, 2, 1));
   const { orders, jobOrders } = analyzeGantt(base, januaryWeek);

@@ -96,6 +96,8 @@ export interface PlanContext {
   readonly coverageToMs?: number;
   /** Separate bounded shifts for a lead that starts before the loaded horizon. */
   readonly leadHistory?: (equipment: string, fromMs: number) => Windows;
+  /** Working seconds already laid before coverageFromMs, capped at the job's budget. */
+  readonly workloadHistory?: (equipment: string, fromMs: number, plannedS: number) => number;
   /** Availability per machine code, over the loaded horizon. */
   readonly availability: Readonly<Record<string, Windows>>;
   /** Every loaded order; the rows of every order on a machine are its reservations. */

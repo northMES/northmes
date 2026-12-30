@@ -25,7 +25,10 @@ type WorkloadJob = Pick<
   PlanJobOrder,
   'id' | 'displayNumber' | 'equipment' | 'placement' | 'plannedSetupS' | 'plannedRunS'
 >;
-type WorkloadPlan = Pick<PlanContext, 'availability' | 'coverageFromMs' | 'coverageToMs'> & {
+type WorkloadPlan = Pick<
+  PlanContext,
+  'availability' | 'coverageFromMs' | 'coverageToMs' | 'workloadHistory'
+> & {
   readonly orders: readonly { readonly jobOrders: readonly WorkloadJob[] }[];
 };
 
@@ -364,19 +367,24 @@ function closedGaps(
 function partsOf(
   row: WorkloadJob,
   windows: Windows,
-  { coverageFromMs = -Infinity, coverageToMs = Infinity }: WorkloadPlan,
+  { coverageFromMs = -Infinity, coverageToMs = Infinity, workloadHistory }: WorkloadPlan,
 ): { setup: Windows; run: Windows; closedS: number; anchorMs: number; laid: boolean } | undefined {
   const span = row.placement;
-  if (span === undefined) return undefined;
+  if (span === undefined || row.equipment === undefined) return undefined;
   const planned = row.plannedSetupS + row.plannedRunS;
   // Only a complete calendar can establish a shortfall against the full planned duration.
   const covered = span.setupStartMs >= coverageFromMs && span.endMs <= coverageToMs;
   const laidWorkingS = workBetween(windows, span.setupStartMs, span.endMs);
-  const setup = addWork(windows, span.setupStartMs, Math.min(row.plannedSetupS, laidWorkingS));
+  const consumedS =
+    laidWorkingS > 0 && span.setupStartMs < coverageFromMs
+      ? (workloadHistory?.(row.equipment, span.setupStartMs, planned) ?? 0)
+      : 0;
+  const setupS = Math.min(Math.max(0, row.plannedSetupS - consumedS), laidWorkingS);
+  const setup = addWork(windows, span.setupStartMs, setupS);
   const run = addWork(
     windows,
     setup?.endMs ?? span.setupStartMs,
-    Math.min(row.plannedRunS, Math.max(0, laidWorkingS - row.plannedSetupS)),
+    Math.max(0, Math.min(planned - consumedS, laidWorkingS) - setupS),
   );
   const segments = [...(setup?.segments ?? []), ...(run?.segments ?? [])];
   const last = segments[segments.length - 1];

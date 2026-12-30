@@ -22,6 +22,7 @@ import {
   resolveLocalDateTime,
   runSecondsFor,
   type Windows,
+  workBetween,
   workload,
 } from '@northmes/planning-domain';
 import type {
@@ -130,6 +131,7 @@ export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): Pl
 
 function contextForHorizon(base: GanttSnapshotBase, horizon: AnalysisRange): PlanContext {
   const windowsOf = windowsForRange(base.calendar, base.plant.timeZone, horizon);
+  const history = new Map<number, ReturnType<typeof windowsForRange>>();
   const availability: Record<string, Windows> = {};
   const equipment: Record<string, PlanEquipment> = {};
   for (const machine of base.equipment) {
@@ -142,6 +144,26 @@ function contextForHorizon(base: GanttSnapshotBase, horizon: AnalysisRange): Pla
     settings: base.settings,
     coverageFromMs: horizon.fromMs,
     coverageToMs: horizon.toMs,
+    workloadHistory(equipment, fromMs, plannedS) {
+      // Share calendar blocks across overlapping jobs. Stop as soon as the job
+      // is spent, and cap history independently of the distance to the view.
+      const block = 28 * day;
+      const limit = boundedRange({ fromMs, toMs: horizon.fromMs }).toMs;
+      let consumedS = 0;
+      for (let start = Math.floor(fromMs / block) * block; start < limit; start += block) {
+        let windows = history.get(start);
+        if (!windows) {
+          windows = windowsForRange(base.calendar, base.plant.timeZone, {
+            fromMs: start,
+            toMs: start + block,
+          });
+          history.set(start, windows);
+        }
+        consumedS += workBetween(windows(equipment), fromMs, limit);
+        if (consumedS >= plannedS) return plannedS;
+      }
+      return consumedS;
+    },
     availability,
     orders: base.productionOrders,
     equipment,
