@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import type { ApolloClient } from '@apollo/client';
+import { type ApolloClient, ApolloLink } from '@apollo/client';
 import { ApolloProvider, useQuery } from '@apollo/client/react';
 import { reservedPlantSlugs } from '@northmes/core-contracts';
 import {
@@ -33,6 +33,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Subject, takeUntil, throwError } from 'rxjs';
 import type { AuthSession } from '../auth/auth-session.ts';
 import { returnPathOf, signInPath, signInSearch } from '../auth/sign-in-link.ts';
 import { SignInScreen } from '../auth/sign-in-screen/index.ts';
@@ -422,20 +423,6 @@ function blockEdit(event: SyntheticEvent) {
   event.stopPropagation();
 }
 
-// The board's uncached poll must still be able to signal recovery. A fetch
-// option alone must never let a mutation through the paused client.
-function isConnectionQuery(init?: RequestInit) {
-  if (
-    !init ||
-    !('northmesConnectionProbe' in init) ||
-    init.northmesConnectionProbe !== true ||
-    typeof init.body !== 'string'
-  )
-    return false;
-  const { query } = JSON.parse(init.body) as { query?: unknown };
-  return typeof query === 'string' && query.startsWith('query ');
-}
-
 function usePlantClient(
   plant: string,
   id: string | undefined,
@@ -448,22 +435,34 @@ function usePlantClient(
   // if the address changes owner.
   function open() {
     let status: 'active' | 'paused' | 'retired' = 'active';
+    let writes = new Subject<never>();
     const client = createNorthmesClient({
       plant,
       auth,
       apiUrl: apiUrl || undefined,
-      fetch: async (url, init) => {
-        if (status === 'retired' || (status === 'paused' && !isConnectionQuery(init)))
-          throw new Error('Plant identity is no longer verified.');
-        return fetch(url, init);
-      },
+      fetch,
     });
+    const guard = new ApolloLink((operation, forward) => {
+      const probe =
+        operation.operationType === 'query' &&
+        operation.getContext().fetchOptions?.northmesConnectionProbe === true;
+      if (status === 'retired' || (status === 'paused' && !probe))
+        return throwError(() => new Error('Plant identity is no longer verified.'));
+      const response = forward(operation);
+      // Unsubscribe before Apollo processes a late result, even if the
+      // transport ignores cancellation. A resumed client gets a new notifier.
+      return operation.operationType === 'mutation' ? response.pipe(takeUntil(writes)) : response;
+    });
+    client.setLink(guard.concat(client.link));
     return {
       plant,
       id,
       client,
       setStatus: (next: typeof status) => {
+        if (next === status) return;
         status = next;
+        if (next === 'active') writes = new Subject<never>();
+        else writes.error(new DOMException('Plant identity changed.', 'AbortError'));
       },
     };
   }
