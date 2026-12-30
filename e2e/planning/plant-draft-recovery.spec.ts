@@ -146,7 +146,7 @@ test('DR2 a confirmed conflict saves with its reason', async ({
     await expect(drawer).toHaveCSS('opacity', '1');
     await checkA11y('Private move overlapping a committed job');
     await submit.press('Enter');
-    await expect(drawer).toContainText(`${second}.10: OVERLAP`);
+    await expect(drawer).toContainText(`${second}.10: Machine overlap with ${first}.10`);
     const reason = drawer.getByRole('textbox', { name: 'Reason' });
     await expect(reason).toBeVisible();
     await reason.fill('OK');
