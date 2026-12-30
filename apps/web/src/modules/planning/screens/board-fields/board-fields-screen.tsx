@@ -12,6 +12,7 @@ import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode, isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
 import {
@@ -111,8 +112,12 @@ function BoardFieldsForm({
     setPending('reload');
     try {
       reset(await api.reload());
+      announce('Board fields reloaded.');
+      document.querySelector<HTMLElement>('main h1')?.focus();
     } catch {
-      setFailure('Could not reload board fields. Your changes are kept. Try again.');
+      const message = 'Could not reload board fields. Your changes are kept. Try again.';
+      setFailure(message);
+      announce(message);
     } finally {
       setPending(undefined);
     }

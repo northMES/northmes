@@ -9,6 +9,7 @@ import {
   createG1BoardFieldsStore,
 } from '../../../src/modules/planning/board-fields-store.ts';
 import { shellModules } from '../../../src/modules.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import {
   companies,
   fakeApi,
@@ -140,7 +141,36 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     expect(screen.queryByRole('button', { name: 'Save board fields' })).toBeNull();
   });
 
-  it('E08-S02 reloads after a conflict and clears only the plant hover override at the new version', async () => {
+  it('E08-S02 announces a failed conflict reload and keeps the edits for retry', async () => {
+    let reads = 0;
+    const { fetch } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(['planning.settings:manage'], []),
+      PlanningSettings: () =>
+        ++reads === 1
+          ? { planningSettings: { __typename: 'PlanningSettings', plantVersion: 1, rules: [] } }
+          : forbidden(),
+      PlanningSaveSettings: () =>
+        new Refusal({
+          message: 'Changed',
+          extensions: { code: 'CONFLICT', errorCode: 'core.version_conflict' },
+        }),
+    });
+    renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
+    const block = await findList('Block fields');
+    await userEvent.click(within(block).getByRole('radio', { name: `Set for ${plant}` }));
+    const reason = screen.getByRole('textbox', { name: /Reason/ }) as HTMLTextAreaElement;
+    await userEvent.type(reason, 'Keep these fields');
+    await userEvent.click(screen.getByRole('button', { name: 'Save board fields' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reload board field list' }));
+    const message = 'Could not reload board fields. Your changes are kept. Try again.';
+    expect(await within(screen.getByRole('main')).findByText(message)).toBeTruthy();
+    expect(fieldNames(block)).toEqual(['Article', 'Quantity', 'End']);
+    expect(reason.value).toBe('Keep these fields');
+    await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
+  });
+
+  it('E08-S02 focuses the heading, announces reload and clears only the plant hover override at the new version', async () => {
     const settings = (plantVersion: number, value: string | null) => ({
       __typename: 'PlanningSettings',
       plantVersion,
@@ -197,6 +227,12 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     expect(within(hover).queryByRole('list')).toBeNull();
     reload.resolve();
     await waitFor(() => expect(fieldNames(hover)).toEqual(['Machine']));
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { level: 1, name: 'Board fields' }),
+    );
+    await waitFor(() =>
+      expect(document.getElementById(politeRegionId)?.textContent).toBe('Board fields reloaded.'),
+    );
     await clear();
     await waitFor(() =>
       expect(seen.filter((r) => r.operationName === 'PlanningSaveSettings')).toHaveLength(2),
