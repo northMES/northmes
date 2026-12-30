@@ -79,6 +79,7 @@ it('#86 keeps two open snapshots through an unrelated plant change and refreshes
             deadlineRule: 'explicit',
             forwardFallback: false,
             fixedJobOrderIds: [],
+            hardLockedJobOrderIds: id === 'A' ? ['job-A', 'off-page'] : [],
             softLocked: false,
             confirmedConflictKinds: [],
           },
@@ -100,6 +101,8 @@ it('#86 keeps two open snapshots through an unrelated plant change and refreshes
   }
   changed = true;
   await screen.findByText('Updated saw');
+  expect(screen.getByText('Hard-locked jobs: 2 (including this job)')).toBeDefined();
+  expect(screen.getByText('Hard-locked jobs: 0')).toBeDefined();
   expect(screen.getAllByText(stamp)).toHaveLength(2);
   expect(screen.getAllByText('Saved snapshot. Refresh to see later changes.')).toHaveLength(2);
   expect(reads).toEqual(['A', 'B']);
@@ -147,6 +150,7 @@ it('#86 distinguishes missing times from zero wait and names saved conflicts and
     delayS: 3600,
     forwardFallback: false,
     fixedJobOrderIds: ['job'],
+    hardLockedJobOrderIds: ['other-operation'],
     softLocked: true,
     confirmedConflictKinds: ['OVERLAP'],
   };
@@ -191,6 +195,7 @@ it('#86 distinguishes missing times from zero wait and names saved conflicts and
   expect(screen.getByText('Operation 30: wait Unknown, run time Unknown')).toBeDefined();
   expect(screen.getByText('Confirmed at save: Overlap')).toBeDefined();
   expect(screen.getByText('Fixed jobs: 1 (including this job)')).toBeDefined();
+  expect(screen.getByText('Hard-locked jobs: 1 (excluding this job)')).toBeDefined();
   expect(screen.getByText('Planner reservation: Yes')).toBeDefined();
   // A planner changed the deadline between opening this row and reopening it.
   rerender(

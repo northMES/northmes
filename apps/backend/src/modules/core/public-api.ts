@@ -30,12 +30,14 @@ export {
   type CalendarVersionRecord,
   calendarForPlanning,
   deadlineClock,
+  planningTimeZone,
   productionDayOf,
   workloadCalendars,
   workloadClock,
   workloadDeviations,
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
+export { planningMachineCodes } from './core/equipment.service.ts';
 export {
   assignmentsForPlanning,
   routingForRelease,

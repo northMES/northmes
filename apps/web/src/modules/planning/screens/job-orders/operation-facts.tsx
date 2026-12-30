@@ -23,7 +23,7 @@ export function OperationFacts({
   readonly jobId: string;
 }) {
   const { facts, operations: operationTimes } = details;
-  const { fixedJobOrderIds, softLocked, confirmedConflictKinds } = facts;
+  const { fixedJobOrderIds, hardLockedJobOrderIds, softLocked, confirmedConflictKinds } = facts;
   return (
     <>
       <p className="font-semibold">Working time by operation</p>
@@ -41,6 +41,13 @@ export function OperationFacts({
       <p>
         Fixed jobs: {fixedJobOrderIds.length}
         {fixedJobOrderIds.includes(jobId) && ' (including this job)'}
+      </p>
+      <p>
+        Hard-locked jobs: {hardLockedJobOrderIds.length}
+        {hardLockedJobOrderIds.length > 0 &&
+          (hardLockedJobOrderIds.includes(jobId)
+            ? ' (including this job)'
+            : ' (excluding this job)')}
       </p>
       <p>Planner reservation: {softLocked ? 'Yes' : 'No'}</p>
       <p>

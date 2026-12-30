@@ -2,13 +2,18 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient, useQuery } from '@apollo/client/react';
 import { unitOf } from '@northmes/contracts';
-import { formatPlantDateTime } from '@northmes/contracts/format';
+import { formatPlantDate, formatPlantDateTime } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
+import { ChoiceMenu } from '../../../../ui/components/choice-menu/index.ts';
+import {
+  DataTable,
+  type DataTableColumn,
+  type DataTableGroup,
+} from '../../../../ui/components/data-table/index.ts';
 import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -27,12 +32,17 @@ import { savedPlanLabel } from '../../saved-plan-label.ts';
 import { plantDateOf } from '../../timeline/time-scale.ts';
 import { useBoardRefresh } from '../../use-board-refresh.ts';
 import { SavedLateFacts } from './job-orders-late-facts.tsx';
+import { jobOrderCountText } from './job-orders-rows.ts';
 import { PlantJobAccess } from './plant-job-access.graphql.ts';
 import { PlantJobPage, type PlantJobPageQuery } from './plant-jobs.graphql.ts';
 import { PlantWorkload } from './plant-workload.tsx';
 
 type Job = PlantJobPageQuery['planningJobOrders']['edges'][number]['node'];
 type Machines = Awaited<ReturnType<typeof machinesAt>>;
+const groupSort = {
+  equipment: { field: 'EQUIPMENT', direction: 'ASC' },
+  startDay: { field: 'START_DAY', direction: 'ASC' },
+} as const;
 const sortFields = {
   start: 'START',
   job: 'NUMBER',
@@ -43,6 +53,12 @@ const sortFields = {
   lateBy: 'DELAY',
 } as const;
 const label = (status: string) => status.charAt(0).toUpperCase() + status.slice(1);
+
+function machineName(machines: Machines | undefined, key: string | null) {
+  if (!key) return 'Not placed';
+  const m = machines?.get(key);
+  return m ? `${m.name} (${m.code})${m.archivedAt ? ' (archived)' : ''}` : 'Assigned';
+}
 
 function filterFields(
   view: ReturnType<typeof plantJobsSearch>,
@@ -228,24 +244,31 @@ function JobList({
   location: ReturnType<typeof useJobSearch>;
 }) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const permissions: readonly string[] = access.data?.coreViewer.plantPermissions ?? [];
   const cursor = access.data?.planningBoardChanges.cursor;
   const { plant } = useShell();
   const client = useApolloClient();
   const navigate = useNavigate();
   const equipment = permissions.includes('core.equipment:read');
+  const calendar = permissions.includes('core.calendar:read');
   const article = permissions.includes('core.article:read');
+  const removedGroup =
+    (!equipment && search.group === 'equipment') || (!calendar && search.group === 'startDay');
   const removedFilter =
-    (!equipment && search.equipment != null) || (!article && search.article != null);
+    removedGroup ||
+    (!equipment && search.equipment != null) ||
+    (!article && search.article != null);
   const view = useMemo(
     () =>
       plantJobsSearch({
         ...search,
+        ...(removedGroup && { group: undefined }),
         ...(!equipment && { equipment: undefined }),
         ...(!article && { article: undefined }),
         ...(removedFilter && { page: undefined, after: undefined, before: undefined }),
       }),
-    [search, equipment, article, removedFilter],
+    [search, equipment, article, removedGroup, removedFilter],
   );
   const { page = 1, after, before } = view;
   const selections = useMemo(() => selectionVariables(view), [view]);
@@ -275,7 +298,6 @@ function JobList({
     else if ((query.equipment != null || query.article != null) && jobLocation(view, false).hash)
       show({ page, after, before });
   }, [cursor, removedFilter, show, query, view, page, after, before]);
-  const calendar = permissions.includes('core.calendar:read');
   const draft = permissions.includes('planning.jobOrder:lock');
   const [machines, setMachines] = useState<Machines>();
   const [machineError, setMachineError] = useState(false);
@@ -315,6 +337,7 @@ function JobList({
       calendar,
       draft,
       sort: [
+        ...(view.group ? [groupSort[view.group]] : []),
         {
           field: sortFields[id],
           direction: desc ? 'DESC' : 'ASC',
@@ -376,16 +399,47 @@ function JobList({
     }
     if (messages.length) announce(messages.join(' '));
   }, [connected, jobs, loading, error, overLimit, view, page, unavailable]);
-  const zone = result?.coreCalendars?.find((c) => c.isDefault)?.timeZone;
-  const canPlan = zone && equipment && permissions.includes('core.equipmentGroup:read');
+  const defaultCalendar = result?.coreCalendars?.find((c) => c.isDefault);
+  const zone = rows[0]?.startDayTimeZone ?? defaultCalendar?.timeZone;
+  const groups = useMemo((): DataTableGroup<Job>[] | undefined => {
+    const field = view.group;
+    if (!field || !data) return;
+    const buckets = Map.groupBy(rows, (job) =>
+      !job.equipmentId || !job.setupStartAt
+        ? 'none'
+        : field === 'equipment'
+          ? job.equipmentId
+          : plantDateOf(Date.parse(job.setupStartAt), zone ?? 'UTC'),
+    );
+    return Array.from(buckets, ([id, items]) => {
+      const key = `${plant}:${field}:${id}`;
+      const first = items[0];
+      return {
+        id: key,
+        label:
+          id === 'none' || !first?.setupStartAt
+            ? 'Not placed'
+            : field === 'equipment'
+              ? machineName(machines, id)
+              : `${formatPlantDate(Date.parse(first.setupStartAt), zone ?? 'UTC')} ${id.slice(0, 4)}`,
+        rows: items,
+        count: jobOrderCountText(first?.groupCount ?? items.length),
+        expanded: !closed.has(key),
+        onExpandedChange: (open: boolean) =>
+          setClosed((current) => {
+            const next = new Set(current);
+            if (open) next.delete(key);
+            else next.add(key);
+            return next;
+          }),
+      };
+    });
+  }, [view.group, data, rows, zone, plant, machines, closed]);
+  const canPlan =
+    defaultCalendar && zone && equipment && permissions.includes('core.equipmentGroup:read');
   const columns = useMemo(() => {
     const at = (instant: string | null | undefined) =>
       instant ? formatPlantDateTime(Date.parse(instant), zone ?? 'UTC') : '—';
-    const machineName = (key: string | null) => {
-      if (!key) return 'Not placed';
-      const m = machines?.get(key);
-      return m ? `${m.name} (${m.code})${m.archivedAt ? ' (archived)' : ''}` : 'Assigned';
-    };
     const cols: DataTableColumn<Job>[] = [
       {
         id: 'job',
@@ -455,7 +509,7 @@ function JobList({
           </>
         ),
       },
-      { id: 'machine', header: 'Machine', cell: (job) => machineName(job.equipmentId) },
+      { id: 'machine', header: 'Machine', cell: (job) => machineName(machines, job.equipmentId) },
       { id: 'start', header: 'Start', sortable: true, cell: (job) => at(job.setupStartAt) },
       { id: 'end', header: 'End', cell: (job) => at(job.endAt) },
       {
@@ -679,6 +733,22 @@ function JobList({
     >
       <DataTable
         label="Job orders"
+        groups={groups}
+        headerMenu={
+          equipment || calendar ? (
+            <ChoiceMenu
+              compact
+              label="Group by"
+              choices={[
+                { value: undefined, label: 'No grouping' },
+                ...(equipment ? [{ value: 'equipment', label: 'Machine' }] : []),
+                ...(calendar ? [{ value: 'startDay', label: 'Start day' }] : []),
+              ]}
+              value={view.group}
+              onChange={(group) => show({ group })}
+            />
+          ) : undefined
+        }
         rows={rows}
         columns={columns}
         getRowId={(job) => job.id}
@@ -695,7 +765,7 @@ function JobList({
             />
           ) : null
         }
-        loading={!jobs}
+        loading={!jobs || (!!view.group && !data)}
         stale={loading && !!jobs}
         sort={{ id, desc }}
         onSortChange={(s) => show({ sort: `${s.desc ? '-' : ''}${s.id}` })}

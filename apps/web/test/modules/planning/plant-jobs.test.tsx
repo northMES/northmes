@@ -263,6 +263,190 @@ it('ADR0091 shows the matching article name beside its number after a plant sear
   expect(row.getByText('Bracket')).toBeTruthy();
 });
 
+it('ADR0091 splits setup starts at Stockholm midnight before a default calendar exists', async () => {
+  const access = viewer(['planning.productionOrder:read', 'core.calendar:read'], []);
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    PlantJobPage: () => ({
+      coreCalendars: [],
+      planningJobOrders: {
+        totalCount: 3,
+        pageInfo: { hasNextPage: false, hasPreviousPage: false },
+        edges: ['2030-01-06T22:15', '2030-01-06T23:15', '2036-01-06T22:15'].map((time, i) => ({
+          node: {
+            id: `job${i}`,
+            displayNumber: `SAW.${i}`,
+            name: 'Saw',
+            sequence: i,
+            quantity: '3',
+            productionOrderId: 'order',
+            status: 'planned',
+            equipmentId: 'machine',
+            groupCount: 1,
+            startDayTimeZone: 'Europe/Stockholm',
+            setupStartAt: `${time}:00Z`,
+            endAt: null,
+            softLock: null,
+            productionOrder: null,
+          },
+        })),
+      },
+    }),
+  });
+  renderShellAt(
+    planningLinks.jobOrders({ plant: 'plant-a' }, { source: 'plant', group: 'startDay' }).href,
+    shellModules,
+    api,
+  );
+  await screen.findByText('SAW.1', {}, { timeout: 15000 });
+  expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+    'Sun 6 Jan 2030 1 job order',
+    'Mon 7 Jan 2030 1 job order',
+    'Sun 6 Jan 2036 1 job order',
+  ]);
+  expect(screen.getByRole('row', { name: /SAW\.1/ }).textContent).toContain('Mon 7 Jan 00:15');
+});
+
+it('ADR0091 keeps group totals and separate collapsed groups on a shared plant table', async () => {
+  const access = viewer(
+    [
+      'planning.productionOrder:read',
+      'core.calendar:read',
+      'core.equipment:read',
+      'planning.jobOrder:lock',
+    ],
+    [],
+  );
+  const machine = crypto.randomUUID();
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    TimelineMachines: () => ({
+      coreEquipmentList: {
+        pageInfo: { hasNextPage: false },
+        edges: [{ node: { id: machine, name: 'Bench', code: 'M1' } }],
+      },
+    }),
+    PlantJobPage: () => ({
+      coreCalendars: [{ isDefault: true, timeZone: 'Europe/Stockholm' }],
+      planningJobOrders: {
+        totalCount: 27,
+        pageInfo: { hasNextPage: false, hasPreviousPage: true },
+        edges: [machine, null].map((equipmentId, i) => ({
+          node: {
+            id: `job${i}`,
+            displayNumber: `LIVE.${i}`,
+            name: 'Saw',
+            sequence: i,
+            quantity: '3',
+            productionOrderId: 'order',
+            status: 'planned',
+            equipmentId,
+            groupCount: i ? 1 : 26,
+            setupStartAt: i ? null : '2030-01-06T23:15:00Z',
+            endAt: null,
+            softLock: null,
+            productionOrder: null,
+          },
+        })),
+      },
+    }),
+  });
+  const base = { source: 'plant', view: 'table', q: 'Saw', sort: '-job', status: 'planned' };
+  const router = renderShellAt(
+    planningLinks.board(
+      { plant: 'plant-a' },
+      { ...base, group: 'equipment', page: '2', after: 'abc' },
+    ).href,
+    shellModules,
+    api,
+  );
+  await screen.findByRole('button', { name: 'Bench (M1) 26 job orders' });
+  const none = () => screen.getByRole('button', { name: 'Not placed 1 job order' });
+  await userEvent.click(none());
+  expect(screen.queryByText('LIVE.1')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Group by: Machine' }));
+  await userEvent.click(screen.getByRole('menuitemradio', { name: 'Start day' }));
+  await userEvent.keyboard('{Escape}');
+  await screen.findByRole('button', { name: 'Mon 7 Jan 2030 26 job orders' });
+  expect(none().getAttribute('aria-expanded')).toBe('true');
+  expect(router.state.location.search).toEqual({ ...base, group: 'startDay' });
+  expect(
+    api.seen.filter((r) => r.operationName === 'PlantJobPage').at(-1)?.variables,
+  ).toMatchObject({
+    after: null,
+    draft: true,
+    sort: [
+      { field: 'START_DAY', direction: 'ASC' },
+      { field: 'NUMBER', direction: 'DESC' },
+    ],
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Group by: Start day' }));
+  await userEvent.click(screen.getByRole('menuitemradio', { name: 'Machine' }));
+  await userEvent.keyboard('{Escape}');
+  await screen.findByRole('button', { name: 'Bench (M1) 26 job orders' });
+  expect(none().getAttribute('aria-expanded')).toBe('false');
+  await userEvent.click(screen.getByRole('button', { name: 'Group by: Machine' }));
+  await userEvent.click(screen.getByRole('menuitemradio', { name: 'No grouping' }));
+  await userEvent.keyboard('{Escape}');
+  await screen.findByText('LIVE.1');
+  expect(screen.queryByRole('rowheader')).toBeNull();
+  expect(router.state.location.search).toEqual(base);
+});
+
+it('ADR0091 drops a shared machine grouping and its cursor without machine access', async () => {
+  const access = viewer(['planning.productionOrder:read', 'planning.jobOrder:lock'], []);
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    PlantJobPage: () => ({
+      planningJobOrders: {
+        totalCount: 1,
+        pageInfo: { hasNextPage: false, hasPreviousPage: false },
+        edges: [
+          {
+            node: {
+              id: 'job',
+              displayNumber: 'LIVE.1',
+              name: 'Saw',
+              sequence: 1,
+              quantity: '3',
+              productionOrderId: 'order',
+              status: 'planned',
+              equipmentId: 'saw',
+              setupStartAt: '2030-01-07T08:00:00Z',
+              endAt: '2030-01-07T08:10:00Z',
+              draftStatus: 'STALE',
+              softLock: null,
+              productionOrder: null,
+            },
+          },
+        ],
+      },
+    }),
+  });
+  const router = renderShellAt(
+    planningLinks.jobOrders(
+      { plant: 'plant-a' },
+      { source: 'plant', group: 'equipment', page: '2', after: 'abc' },
+    ).href,
+    shellModules,
+    api,
+  );
+  await screen.findByText('My draft (STALE)');
+  await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
+  expect(screen.queryByRole('button', { name: /^Group by/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Machine|Article)$/ })).toBeNull();
+  expect(api.seen.find((r) => r.operationName === 'PlantJobPage')?.variables).toMatchObject({
+    after: null,
+    sort: [{ field: 'START', direction: 'ASC' }],
+  });
+});
+
 it('ADR0091 identifies unavailable machine counts without reporting zero or losing the chip', async () => {
   const access = viewer(['planning.productionOrder:read', 'core.equipment:read'], []);
   const machine = crypto.randomUUID();
@@ -366,7 +550,7 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
     }),
   });
   renderShellAt(
-    planningLinks.jobOrders({ plant: 'plant-a' }, { source: 'plant' }).href,
+    planningLinks.jobOrders({ plant: 'plant-a' }, { source: 'plant', group: 'equipment' }).href,
     shellModules,
     api,
   );
@@ -375,6 +559,7 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
   expect(split.getByText('My draft: split 2.125000 into a new job')).toBeTruthy();
   expect(split.queryByRole('link', { name: /^Move/ })).toBeNull();
   expect(split.getByText('Mon 7 Jan 08:10')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Group by: Machine' })).toBeTruthy();
   const locked = within(screen.getByRole('row', { name: /LIVE\.3/ }));
   expect(locked.getByText(/Hard lock/)).toBeTruthy();
   expect(locked.getByText('My draft')).toBeTruthy();

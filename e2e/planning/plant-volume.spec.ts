@@ -7,6 +7,52 @@ import { includeFirstCalendarChange } from './calendar-frame.ts';
 
 test.use({ volumeOrders: true });
 
+test('ADR0091 group plant jobs and collapse a group spanning pages', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(planningLinks.jobOrders({ plant }, { source: 'plant' }).href);
+  const table = page.getByRole('table', { name: 'Job orders' });
+  await table.getByRole('button', { name: 'Group by' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Machine' })).toBeVisible();
+  await checkA11y('Plant job grouping menu');
+  await page.getByRole('menuitemradio', { name: 'Machine' }).click();
+  await page.keyboard.press('Escape');
+  const group = table.getByRole('button', { name: 'Not placed 5000 job orders' });
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(page).toHaveURL(/group=equipment/);
+  await checkA11y('Plant jobs grouped by machine');
+  await group.click();
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await checkA11y('Collapsed machine group');
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/graphql', async (route) => {
+    const request = route.request().postDataJSON();
+    if (request.operationName === 'PlantJobPage' && request.variables.after) await gate.promise;
+    return route.fallback();
+  });
+  try {
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(table).toHaveAttribute('aria-busy', 'true');
+    await expect(table.getByRole('link')).toHaveCount(0);
+    await checkA11y('Loading another page of a collapsed machine group', { busy: true });
+  } finally {
+    gate.resolve();
+  }
+  await expect(table).not.toHaveAttribute('aria-busy', 'true');
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await checkA11y('Collapsed machine group on the next page');
+  await table.getByRole('button', { name: 'Group by: Machine' }).click();
+  await page.getByRole('menuitemradio', { name: 'Start day' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/group=startDay/);
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(table.locator('tbody tr')).toHaveCount(26);
+  await checkA11y('Plant jobs grouped by start day');
+});
+
 test('#77 page through release orders and find an order beyond the first page', async ({
   page,
   signIn,
