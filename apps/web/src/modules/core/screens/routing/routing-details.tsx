@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
@@ -61,6 +61,16 @@ export function RoutingDetails({
   refresh,
 }: NonNullable<PlantRoutings['detail']> & { refresh: () => Promise<void> }) {
   const viewer = useViewer();
+  const firstHeading = useId();
+  function retryPermissions() {
+    // The retry button disappears while permissions load. Keep focus in the routing.
+    const heading = document.getElementById(firstHeading);
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+    void viewer.retry().catch(() => undefined);
+  }
   const pending = useRef<string | undefined>(undefined);
   // The retry promise settles on failure too. Only a new assignment list confirms the refresh.
   useEffect(() => {
@@ -100,16 +110,17 @@ export function RoutingDetails({
       {denied && <p>You need permission to read tools at this plant.</p>}
       {permissionStatus && <p>{permissionStatus}</p>}
       {viewer.error !== undefined && (
-        <Button variant="outline" onClick={() => void viewer.retry().catch(() => undefined)}>
+        <Button variant="outline" onClick={retryPermissions}>
           Try again
         </Button>
       )}
-      {operations.map((operation) => {
+      {operations.map((operation, index) => {
         const rates = values(operation);
         const allowed = grouped?.get(operation.id);
         return (
           <PageSection
             key={operation.id}
+            id={index === 0 ? firstHeading : ''}
             title={`Operation ${operation.operationNumber} ${operation.name}`}
           >
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
