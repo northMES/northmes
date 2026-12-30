@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { v7 as uuidv7 } from 'uuid';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { fieldProps, summaryErrors, useZodForm } from '../../../../ui/lib/use-zod-form.ts';
@@ -52,9 +53,25 @@ export function WarehouseForm({
   useBlocker({ disabled: !isSubmitting, shouldBlockFn: () => true });
   const save = form.handleSubmit(async (values) => {
     try {
-      if (row)
+      if (row) {
         await update({ variables: { input: { id, ...values, expectedVersion: row.version } } });
-      else await create({ variables: { input: { id, ...values, companyId } } });
+      } else {
+        const { data } = await create({ variables: { input: { id, ...values, companyId } } });
+        const saved = data?.coreCreateWarehouse;
+        if (!saved) throw new Error('Missing warehouse');
+        // A retry with the same id can return the first save after a lost response.
+        if (
+          saved.code !== values.code ||
+          saved.name !== values.name ||
+          saved.plantId !== values.plantId
+        ) {
+          form.setError('root.server', {
+            message: `An earlier save created ${saved.code} (${saved.name}). Your changes were not saved. Cancel and edit ${saved.code} to apply them.`,
+          });
+          refresh();
+          return;
+        }
+      }
     } catch (error) {
       if (hasErrorCode(error, 'core.version_conflict')) {
         form.setError('root.server', {
@@ -68,6 +85,7 @@ export function WarehouseForm({
       return;
     }
     close();
+    announce(`Warehouse ${values.code} ${row ? 'updated' : 'created'}`);
     refresh();
   });
   return (
@@ -116,7 +134,7 @@ export function WarehouseForm({
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" loading={isSubmitting}>
               Save warehouse
             </Button>
           </DialogFooter>

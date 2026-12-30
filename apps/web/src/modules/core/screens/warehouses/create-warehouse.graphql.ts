@@ -11,7 +11,7 @@ export {
 if (false) {
   gql`
     mutation CoreCreateWarehouse($input: CoreCreateWarehouseInput!) {
-      coreCreateWarehouse(input: $input) { id version }
+      coreCreateWarehouse(input: $input) { id version code name plantId }
     }
   `;
 }

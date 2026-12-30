@@ -5,15 +5,21 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { GraphQLError } from 'graphql';
 import { afterEach, expect, it } from 'vitest';
+import { CoreArchiveWarehouse } from '../../../src/modules/core/screens/warehouses/archive-warehouse.graphql.ts';
 import { CoreCreateWarehouse } from '../../../src/modules/core/screens/warehouses/create-warehouse.graphql.ts';
+import { CoreRestoreWarehouse } from '../../../src/modules/core/screens/warehouses/restore-warehouse.graphql.ts';
 import { CoreUpdateWarehouse } from '../../../src/modules/core/screens/warehouses/update-warehouse.graphql.ts';
 import { CoreWarehouses } from '../../../src/modules/core/screens/warehouses/warehouses.graphql.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { companiesQuery, companyId, idOf, plantA, settingsViewerQuery } from './access-fixtures.ts';
 import { holdRequests, renderCoreAt } from './core-app.tsx';
 // Load the lazy route bundle before the first assertion starts its timeout.
 import '../../../src/modules/core/screens.ts';
 
 afterEach(cleanup);
+async function announced(message: string) {
+  await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
+}
 const href = coreLinks.settings.warehouses({ plant: 'plant-a' }).href;
 const row = {
   __typename: 'Warehouse',
@@ -22,7 +28,7 @@ const row = {
   name: 'Receiving',
   version: 7,
   plantId: plantA.id,
-  archivedAt: null,
+  archivedAt: null as string | null,
 };
 function list(name = row.name, filters = {}, version = row.version) {
   return {
@@ -54,9 +60,65 @@ it('E06-S07 a company reader sees the filtered mapping without inventory or mana
     list(row.name, { plantId: plantA.id, search: 'Rec' }),
   ]);
   const record = await screen.findByRole('row', { name: /WH-8.*Receiving.*Plant A/ });
+  const filter = screen.getByRole('combobox', { name: 'Filter by plant' });
+  expect(screen.getByText('Filter by plant').getAttribute('for')).toBe(filter.id);
   expect(within(record).queryByRole('button')).toBeNull();
   expect(screen.queryByRole('button', { name: 'New warehouse' })).toBeNull();
   expect(screen.queryByText('Stock rows')).toBeNull();
+});
+
+it('E06-S07 archiving the last row returns focus to the heading and announces the archive', async () => {
+  const empty = list();
+  empty.result.data.coreWarehouses.edges = [];
+  empty.result.data.coreWarehouses.totalCount = 0;
+  renderCoreAt(href, [
+    companiesQuery(),
+    settingsViewerQuery(['core.warehouse:read', 'core.warehouse:archive']),
+    list(),
+    {
+      request: {
+        query: CoreArchiveWarehouse,
+        variables: { input: { id: row.id, expectedVersion: 7 } },
+      },
+      result: { data: { coreArchiveWarehouse: { id: row.id, version: 8 } } },
+    },
+    empty,
+  ]);
+  const user = userEvent.setup();
+  const archive = await screen.findByRole('button', { name: 'Archive, WH-8' });
+  archive.focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('button', { name: 'Archive warehouse' }));
+  await screen.findByText('No warehouses yet');
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Warehouses' })),
+  );
+  await announced('Warehouse WH-8 archived');
+});
+
+it('E06-S07 restoring a warehouse announces the active record', async () => {
+  const filters = { includeArchived: true };
+  const archived = list(row.name, filters);
+  archived.result.data.coreWarehouses.edges = [
+    { node: { ...row, archivedAt: '2026-12-01T00:00:00Z' } },
+  ];
+  renderCoreAt(`${href}?archived=1`, [
+    companiesQuery(),
+    settingsViewerQuery(['core.warehouse:read', 'core.warehouse:archive']),
+    archived,
+    {
+      request: {
+        query: CoreRestoreWarehouse,
+        variables: { input: { id: row.id, expectedVersion: 7 } },
+      },
+      result: { data: { coreRestoreWarehouse: { id: row.id, version: 8 } } },
+    },
+    list(row.name, filters, 8),
+  ]);
+  await userEvent.click(await screen.findByRole('button', { name: 'Restore, WH-8' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Restore warehouse' }));
+  await screen.findByRole('button', { name: 'Archive, WH-8' });
+  await announced('Warehouse WH-8 restored');
 });
 
 it('E06-S07 a direct visit without company read permission shows a way back', async () => {
@@ -77,7 +139,7 @@ it('E06-S07 company settings send companyId and the mapped plant without a scope
       request: { query: CoreCreateWarehouse, variables: () => true },
       result: (variables) => {
         sent.push(variables);
-        return { data: { coreCreateWarehouse: { id: variables.input.id, version: 1 } } };
+        return { data: { coreCreateWarehouse: { ...variables.input, version: 1 } } };
       },
     },
     list(),
@@ -101,6 +163,52 @@ it('E06-S07 company settings send companyId and the mapped plant without a scope
       },
     ]),
   );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await announced('Warehouse WH-9 created');
+});
+
+it('E06-S07 a changed retry after a lost create response keeps the unsaved draft', async () => {
+  const user = userEvent.setup();
+  let firstId: string | undefined;
+  renderCoreAt(href, [
+    companiesQuery(),
+    settingsViewerQuery(['core.warehouse:read', 'core.warehouse:create']),
+    list(),
+    {
+      request: {
+        query: CoreCreateWarehouse,
+        variables: ({ input }) => {
+          firstId = input.id;
+          return input.name === 'Receiving';
+        },
+      },
+      error: new Error('Response lost'),
+    },
+    {
+      request: {
+        query: CoreCreateWarehouse,
+        variables: ({ input }) => !!firstId && input.id === firstId && input.name === 'Packing',
+      },
+      result: () => ({
+        data: { coreCreateWarehouse: { ...row, id: firstId, code: 'WH-9', version: 1 } },
+      }),
+    },
+    list(),
+  ]);
+  await user.click(await screen.findByRole('button', { name: 'New warehouse' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  const name = dialog.getByRole('textbox', { name: 'Name' });
+  const save = dialog.getByRole('button', { name: 'Save warehouse' });
+  await user.type(dialog.getByRole('textbox', { name: 'Code' }), 'WH-9');
+  await user.type(name, 'Receiving');
+  await user.selectOptions(dialog.getByRole('combobox', { name: 'Plant' }), plantA.id);
+  await user.click(save);
+  await dialog.findByRole('group', { name: 'Could not save the warehouse' });
+  await user.clear(name);
+  await user.type(name, 'Packing');
+  await user.click(save);
+  await screen.findByText(/earlier save.*Receiving/);
+  expect(dialog.getByDisplayValue('Packing')).toBe(name);
 });
 
 it('E06-S07 an editor locks the mapping while saving the displayed version and reads back the new name', async () => {
@@ -137,6 +245,9 @@ it('E06-S07 an editor locks the mapping while saving the displayed version and r
   await userEvent.click(screen.getByRole('button', { name: 'Save warehouse' }));
   try {
     const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('button', { name: 'Save warehouse' }).getAttribute('aria-busy')).toBe(
+      'true',
+    );
     expect(name.matches(':disabled')).toBe(true);
     expect(dialog.getByRole('textbox', { name: 'Code' }).matches(':disabled')).toBe(true);
     expect(dialog.getByRole('combobox', { name: 'Plant' }).matches(':disabled')).toBe(true);
@@ -151,6 +262,7 @@ it('E06-S07 an editor locks the mapping while saving the displayed version and r
     held.release();
   }
   await screen.findByRole('cell', { name: 'Packing' });
+  await announced('Warehouse WH-8 updated');
 });
 
 it('E06-S07 a duplicate code focuses the summary and keeps the edit for correction', async () => {

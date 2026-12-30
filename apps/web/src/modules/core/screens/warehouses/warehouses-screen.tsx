@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode, isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { Checkbox } from '../../../../ui/primitives/checkbox.tsx';
@@ -183,18 +184,21 @@ function CompanyWarehouses({ companyId }: { companyId: string }) {
                 value={q ?? ''}
                 onSearch={(value) => show({ ...filters, q: value.trim() || undefined })}
               />
-              <NativeSelect
-                aria-label="Filter by plant"
-                value={selected?.slug ?? ''}
-                onChange={(event) => show({ ...filters, plant: event.target.value || undefined })}
-              >
-                <NativeSelectOption value="">All plants</NativeSelectOption>
-                {places.plants.map((p) => (
-                  <NativeSelectOption key={p.id} value={p.slug}>
-                    {p.name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+              <Field orientation="horizontal" className="w-auto">
+                <FieldLabel htmlFor="warehouse-plant-filter">Filter by plant</FieldLabel>
+                <NativeSelect
+                  id="warehouse-plant-filter"
+                  value={selected?.slug ?? ''}
+                  onChange={(event) => show({ ...filters, plant: event.target.value || undefined })}
+                >
+                  <NativeSelectOption value="">All plants</NativeSelectOption>
+                  {places.plants.map((p) => (
+                    <NativeSelectOption key={p.id} value={p.slug}>
+                      {p.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
               <Field orientation="horizontal" className="w-auto">
                 <Checkbox
                   id="show-archived"
@@ -254,6 +258,7 @@ function CompanyWarehouses({ companyId }: { companyId: string }) {
           }
           confirmLabel={target.archivedAt ? 'Restore warehouse' : 'Archive warehouse'}
           destructive={!target.archivedAt}
+          focusAfterConfirm={() => document.querySelector<HTMLElement>('h1')}
           onConfirm={async () => {
             const change = target.archivedAt ? restore : archive;
             try {
@@ -267,6 +272,7 @@ function CompanyWarehouses({ companyId }: { companyId: string }) {
               }
               throw error;
             }
+            announce(`Warehouse ${target.code} ${target.archivedAt ? 'restored' : 'archived'}`);
             refresh();
           }}
         />
