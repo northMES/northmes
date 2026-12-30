@@ -335,7 +335,7 @@ it('#1196 shows a busy Save material until the request settles', async () => {
   await user.click(save);
   expect(save.getAttribute('aria-busy')).toBe('true');
   request.resolve(new Response('Unavailable', { status: 500 }));
-  await screen.findByText(/Could not confirm the change/);
+  await screen.findByText(/Could not confirm the change/, { selector: 'p' });
   expect(save.hasAttribute('aria-busy')).toBe(false);
 });
 
@@ -346,15 +346,16 @@ it('#1196 clears validation on correction and keeps an uncertain save warning th
   await user.clear(quantity);
   await user.type(quantity, '0');
   await user.click(save);
-  screen.getByText(/Enter a positive total/);
+  screen.getByText(/Enter a positive total/, { selector: 'p' });
+  await screen.findByText(/Enter a positive total/, { selector: '#announcer-assertive' });
   await user.clear(quantity);
   await user.type(quantity, '5');
-  expect(screen.queryByText(/Enter a positive total/)).toBeNull();
+  expect(screen.queryByText(/Enter a positive total/, { selector: 'p' })).toBeNull();
   await user.click(save);
-  await screen.findByText(/Could not confirm the change/);
+  await screen.findByText(/Could not confirm the change/, { selector: 'p' });
   await user.clear(quantity);
   await user.type(quantity, '6');
-  screen.getByText(/Could not confirm the change/);
+  screen.getByText(/Could not confirm the change/, { selector: 'p' });
 });
 
 it.each([
@@ -371,8 +372,9 @@ it.each([
       Response.json({ errors: [{ message: 'Private detail', extensions: { code, errorCode } }] }),
     );
     await user.click(save);
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(advice);
+    await screen.findByText(advice, { selector: 'p' });
+    await screen.findByText(advice, { selector: '#announcer-assertive' });
+    expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeNull();
     expect(document.body.textContent).not.toContain('Private detail');
   },
 );
@@ -484,7 +486,7 @@ it('#1196 pages material choices independently and keeps both selections when se
   await screen.findByRole('option', { name: 'BOX, Box' });
   await user.type(screen.getByLabelText('Total quantity'), '5');
   await user.click(screen.getByRole('button', { name: 'Save material' }));
-  await screen.findByText(/Material saved.*could not refresh/i);
+  await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
   expect(writes).toMatchObject([{ articleId: paper, sourceWarehouseId: stores }]);
 });
 it('keeps off-page references and multiline notes, and reports a saved edit when refresh fails', async () => {
@@ -517,13 +519,14 @@ it('keeps off-page references and multiline notes, and reports a saved edit when
   expect(warehouse.value).toBe(stores);
   resetAnnouncements();
   await user.click(screen.getByRole('button', { name: 'Save material' }));
-  await screen.findByText(/Material saved.*could not refresh/i);
+  await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
+  await screen.findByText(/Material saved.*could not refresh/i, { selector: '#announcer-assertive' });
   await screen.findByText('Material saved. Refreshing the list…', {
     selector: '#announcer-polite',
   });
   await user.click(screen.getByRole('button', { name: 'Next jobs' }));
   await screen.findByText('LIVE.26');
-  screen.getByText(/Material saved.*could not refresh/i);
+  screen.getByText(/Material saved.*could not refresh/i, { selector: 'p' });
   expect(screen.queryByRole('button', { name: 'Save material' })).toBeNull();
   expect(writes).toMatchObject([
     {
