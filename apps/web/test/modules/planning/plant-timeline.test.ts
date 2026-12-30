@@ -222,7 +222,7 @@ function savedTimeline(
 ) {
   const job = { ...savedJob(), equipmentId: 'm' as string | null };
   const assignments: { routingOperationId: string; equipmentId: string; retoolTime: number }[] = [];
-  const gate: { beforeJobs?: () => Promise<void> } = {};
+  const gate: { beforeJobs?: () => Promise<void>; beforeSearch?: () => Promise<void> } = {};
   const machineReads: unknown[] = [];
   const allDeviations: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
@@ -241,6 +241,7 @@ function savedTimeline(
       context?: unknown;
       variables?: {
         orderIds?: string[];
+        search?: string;
         from?: string;
         jobLimit?: number;
         assignmentLimit?: number;
@@ -250,6 +251,7 @@ function savedTimeline(
       };
     }) => {
       contexts.push(context);
+      if (variables?.search) await gate.beforeSearch?.();
       if (variables?.first || variables?.orderIds) selections.push(variables);
       else if (!variables?.from) machineReads.push(context);
       if (
@@ -511,6 +513,37 @@ it('#97 skips an outside change only after both caches evict its chunk', async (
     vi.useRealTimers();
     detach();
   }
+});
+
+it('#97 restores a cleared search after its last read and protects the late cached match', async () => {
+  const { timeline, job, gate } = savedTimeline();
+  job.equipmentId = null;
+  const from = '2030-01-02T00:00:00Z';
+  const to = '2030-01-03T00:00:00Z';
+  await timeline.loadChunk(from, to, {});
+  await timeline.loadBoard([]);
+  const watch = () => timeline.watchBoardRange(Date.parse(from), Date.parse(to), [], []);
+  const stop = watch();
+  const original = timeline.boardRange();
+  expect(original?.hasOrder('planned')).toBe(false);
+  stop();
+  const reply = Promise.withResolvers<void>();
+  gate.beforeSearch = () => reply.promise;
+  const search = () => timeline.loadRows({ search: '1' }, { first: 100 }, { summariesOnly: true });
+  const pending = search();
+  const detach = watch();
+  expect(timeline.boardRange()).toBeUndefined();
+  reply.resolve();
+  await pending;
+  const restored = timeline.boardRange();
+  expect(restored?.hasOrder('planned')).toBe(true);
+  expect(restored).not.toBe(original);
+  expect(timeline.boardRange()).toBe(restored);
+  await search();
+  expect(timeline.boardRange()?.hasOrder('planned')).toBe(true);
+  expect(timeline.boardRange()).not.toBe(restored);
+  detach();
+  expect(timeline.boardRange()).toBeUndefined();
 });
 
 it('#97 includes retained chunks and sibling orders only while the board is settled', async () => {

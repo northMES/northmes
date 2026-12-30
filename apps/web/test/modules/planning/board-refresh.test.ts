@@ -253,7 +253,7 @@ it('#97 polls past outside orders and still refreshes a job entering the same ra
   expect(reconcileDraft).toHaveBeenCalledTimes(2);
 });
 
-it.each(['job', 'order', 'loading', 'scroll'])(
+it.each(['job', 'order', 'loading', 'scroll', 'completed read'])(
   '#97 keeps the refresh for a known or uncertain %s',
   async (scenario) => {
     vi.useFakeTimers();
@@ -273,6 +273,7 @@ it.each(['job', 'order', 'loading', 'scroll'])(
     await vi.advanceTimersByTimeAsync(100);
     if (scenario === 'loading') range = undefined;
     if (scenario === 'scroll') range = { ...initial, to: '2030-01-03T00:00:00Z' };
+    if (scenario === 'completed read') range = { ...initial };
     await vi.advanceTimersByTimeAsync(151);
     stop();
     expect(refresh.mock.calls).toEqual([[['j'], 'next']]);
