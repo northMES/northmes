@@ -2,7 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
-import { applyDraft, emptyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
+import {
+  applyDraft,
+  cascadeFromHere,
+  draftConflicts,
+  emptyDraft,
+  moveInDraft,
+} from '../../../src/modules/planning/gantt-draft.ts';
 import {
   notAllowedOf,
   pointerStart,
@@ -83,6 +89,20 @@ function successorPlan(sendAheadQuantity: number) {
     ],
   };
 }
+
+it('Cascade from here reports when its calendar cannot reach the seventh piece', () => {
+  const snapshot = successorPlan(7);
+  const fromMs = Date.UTC(2027, 0, 1);
+  const { draft } = moveInDraft(snapshot, emptyDraft, move(fromMs, 'jo-1003-20', 'MILL1'), {
+    cascade: false,
+  });
+  const applied = applyDraft(snapshot, draft, { fromMs, toMs: Date.UTC(2027, 0, 8) });
+  const conflict = draftConflicts(applied, draft).find((line) => line.code === 'SEND_AHEAD');
+  if (!conflict) throw new Error('Missing send-ahead conflict');
+  const result = cascadeFromHere(snapshot, draft, conflict);
+  expect(result.refused).toBe('UNAVAILABLE');
+  expect(result.draft).toBe(draft);
+});
 
 it('counts two working days from the predecessor in 2026 before the long shutdown', () => {
   const snapshot = successorPlan(0);

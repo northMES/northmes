@@ -378,7 +378,7 @@ export function cascadeFromHere(
   committed: GanttSnapshot,
   draft: GanttDraft,
   conflict: DraftConflict,
-): { readonly draft: GanttDraft; readonly refused?: MoveRefusal | 'SPLIT_PENDING' } {
+): { readonly draft: GanttDraft; readonly refused?: MoveRefusal | 'SPLIT_PENDING' | 'UNAVAILABLE' } {
   const applied = applyDraft(committed, draft);
   const order = applied.productionOrders.find((each) => each.id === conflict.orderId);
   const earlier = order?.jobOrders.find((row) => row.displayNumber === conflict.rows[0]);
@@ -398,6 +398,7 @@ export function cascadeFromHere(
     { cascade: true },
   );
   if (result.refused !== undefined) return { draft, refused: result.refused };
+  if (result.stop?.reason === 'horizon') return { draft, refused: 'UNAVAILABLE' };
   const inDraft = draftRowIds(draft);
   const moved = result.moves.filter((move) => {
     if (inDraft.has(move.jobOrderId)) return true;
