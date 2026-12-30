@@ -30,6 +30,7 @@ const lockTimeout = '1min';
  * file it applied.
  */
 interface ModuleFiles {
+  readonly kind: CatalogEntry['kind'];
   readonly names: ModuleNames;
   /** The further schemas its owner role owns, which CatalogEntry.schemas names. */
   readonly schemas: readonly string[];
@@ -65,10 +66,22 @@ export async function migrate({ ownerUrl, catalog }: MigrateOptions): Promise<Mi
     if (problems.length > 0) throw new MigrationError(problems);
     await createExtensions(client);
     const applied: string[] = [];
-    for (const { names, schemas, files, recorded } of modules) {
+    for (const { kind, names, schemas, files, recorded } of modules) {
       const pending = files.filter((file) => !recorded.has(file.name));
       for (const [index, file] of pending.entries()) {
-        await applyFile(client, names, file, { createOwner: index === 0, schemas });
+        const options = { createOwner: index === 0, schemas, kind };
+        if (kind === 'plugin') {
+          // Keep the lock on the original connection. Discard plugin session state after each file.
+          const isolated = new Client({ connectionString: ownerUrl });
+          await isolated.connect();
+          try {
+            await applyFile(isolated, names, file, options);
+          } finally {
+            await isolated.end();
+          }
+        } else {
+          await applyFile(client, names, file, options);
+        }
         applied.push(`${names.id}/${file.name}`);
       }
     }
@@ -88,12 +101,12 @@ async function readModuleFiles(
   const { rows } = await client.query<{ module: string; name: string; sha256: string }>(
     'select module, name, sha256 from northmes_meta.migration',
   );
-  return catalog.map(({ manifest, migrationsDir, schemas = [] }) => {
+  return catalog.map(({ kind, manifest, migrationsDir, schemas = [] }) => {
     const names = moduleNames(manifest.id);
     const recorded = new Map(
       rows.filter((row) => row.module === names.id).map((row) => [row.name, row.sha256]),
     );
-    return { names, schemas, files: readMigrationFiles(migrationsDir), recorded };
+    return { kind, names, schemas, files: readMigrationFiles(migrationsDir), recorded };
   });
 }
 
@@ -202,7 +215,7 @@ async function applyFile(
   client: Client,
   names: ModuleNames,
   file: MigrationFile,
-  { createOwner, schemas }: { readonly createOwner: boolean; readonly schemas: readonly string[] },
+  { createOwner, schemas, kind }: Pick<ModuleFiles, 'schemas' | 'kind'> & { createOwner: boolean },
 ): Promise<void> {
   try {
     await client.query('begin');
@@ -212,7 +225,21 @@ async function applyFile(
     );
     if (createOwner) await createOwnerRoleAndSchema(client, names, schemas);
     await client.query(`set local role ${client.escapeIdentifier(names.ownerRole)}`);
-    await client.query(file.sql);
+    if (kind === 'plugin') {
+      // SET LOCAL ROLE alone still permits role changes. PostgreSQL forbids them inside
+      // SECURITY DEFINER. The plugin owner creates the function and runs deferred checks here.
+      await client.query(`
+        create function pg_temp.apply_migration(text) returns void
+        language plpgsql security definer as $body$
+        begin
+          execute $1;
+          set constraints all immediate;
+        end
+        $body$`);
+      await client.query('select pg_temp.apply_migration($1)', [file.sql]);
+    } else {
+      await client.query(file.sql);
+    }
     await client.query('commit');
   } catch (error) {
     throw new MigrationError([

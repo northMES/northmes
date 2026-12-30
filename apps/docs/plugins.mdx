@@ -100,3 +100,15 @@ If a plugin has no compatible version yet, remove it or wait with the NorthMES u
 ## Back up the plugins volume
 
 The `plugins` volume is part of your installation, like the `db-data` volume. Include both in your backups, so a restore brings back the plugins that match the database.
+
+## Write plugin migrations
+
+Put each SQL file in the plugin's `migrations/` folder. Use a unique UTC timestamp in the file name, for example `20260116080000_item.sql`. Start the file with `-- migration: expand` or `-- migration: contract`. Once a file has been applied, put any changes in a new file.
+
+`migrate` runs each file in a fresh PostgreSQL session and transaction, inside a `SECURITY DEFINER` function owned by the plugin's schema owner.
+
+- Use schema-qualified names for permanent objects. Change only your plugin's schema. You cannot switch to another module's owner role or reset the role.
+- Let `migrate` control the transaction. Omit `BEGIN`, `COMMIT` and `ROLLBACK`. Use statements that PostgreSQL permits inside a function. For example, use `CREATE INDEX` without `CONCURRENTLY`.
+- Keep temporary tables and the statements that use them in the same file. Session settings and temporary tables do not carry over to the next file.
+
+Satisfy deferred constraints by the end of the file. If a check fails, `migrate` rolls back that file and its migration record, then stops. Earlier files stay committed. Correct the pending file and run `migrate` again.
