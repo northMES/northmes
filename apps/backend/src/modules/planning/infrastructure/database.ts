@@ -18,6 +18,7 @@ export interface ProductionOrderTable {
   stock_unit_verified_at: Date | null;
   deadline_date: Date | null;
   deadline_time: string | null;
+  priority: number | null;
   creation_deadline_date: Date | null;
   creation_deadline_time: string | null;
   status: Generated<'planned' | 'released'>;

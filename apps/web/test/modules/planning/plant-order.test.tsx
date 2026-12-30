@@ -69,6 +69,7 @@ function open(path: string, errorCode?: string, delayS: number | null = null, ed
           status: 'released',
           deadlineDate: null,
           deadlineTime: null,
+          priority: null,
           routingSnapshotStatus: 'recorded',
         },
         planningDeadlineRule: { value: 'startOfDay', source: 'default' },
@@ -168,6 +169,7 @@ it('keeps the released jobs page when reopening a copied link', async () => {
 it('keeps the jobs visible when article permission is missing', async () => {
   open(href, 'core.forbidden');
   await screen.findByText('Article not available to you');
+  screen.getByText('No priority');
   await screen.findByText('LIVE.1');
   expect(screen.getAllByText('3 m')).toHaveLength(2);
   screen.getByText('Unknown');

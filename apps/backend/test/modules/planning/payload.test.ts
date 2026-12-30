@@ -21,6 +21,7 @@ describe('the validator payload of planning.releaseProductionOrder', () => {
       quantity: '1250.500000',
       deadline_date: null,
       deadline_time: null,
+      priority: null,
       creation_deadline_date: null,
       stock_unit: null,
       stock_unit_verified_by: null,
