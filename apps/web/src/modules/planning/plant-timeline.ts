@@ -363,6 +363,7 @@ export function plantTimeline(
   let search: string | undefined;
   let generation = 0;
   let jobsPerOrder = 4;
+  const recentGanttPages: { jobs: number; operations: number }[] = [];
   let previousToolsPerJob = 1;
   let latestToolsPerJob = 1;
   let ganttToolsPerJob: number | undefined;
@@ -496,9 +497,18 @@ export function plantTimeline(
       const boardBound = withJobsOnly && assignmentsPerOrder === undefined ? 5 : 1;
       const toolEstimate = gantt ? (ganttToolsPerJob ?? wider) : boardBound;
       let toolBound = Math.max(previousToolsPerJob, latestToolsPerJob, toolEstimate);
-      // Scale the Gantt's job, machine and tool bounds together, including the last page.
-      const minimum = gantt ? 0 : 100;
-      let initial = Math.max(minimum, orderIds.length * jobsPerOrder);
+      // Several jobs may share one source operation. Only full Gantt pages
+      // should inherit a peak, and only for the list that actually grew.
+      const fullGantt = gantt && orderIds.length === pageSize;
+      const baseline = orderIds.length * 4;
+      let initial = gantt ? baseline : Math.max(100, orderIds.length * jobsPerOrder);
+      let recentJobs = 0;
+      if (fullGantt) {
+        for (const page of recentGanttPages) {
+          recentJobs = Math.max(recentJobs, page.jobs);
+          initial = Math.max(initial, page.operations);
+        }
+      }
       async function readBatch(
         ids: string[],
         mode: 'estimate' | 'wide' | 'split' = 'estimate',
@@ -533,7 +543,7 @@ export function plantTimeline(
             context: { queryDeduplication: false },
             variables: {
               orderIds: ids,
-              jobLimit: split ? 2000 : initial,
+              jobLimit: split ? 2000 : Math.max(initial, recentJobs),
               assignmentLimit,
               showAssignments,
               showTools,
@@ -550,15 +560,23 @@ export function plantTimeline(
             rates ?? [],
             (assignment) => assignment.routingOperationId,
           );
-          if (!split && batch.data.planningGanttJobs.length > Math.max(minimum, ids.length * 4))
-            jobsPerOrder = 5;
+          const jobRows = batch.data.planningGanttJobs;
+          if (!gantt && !split && jobRows.length > Math.max(100, ids.length * 4)) jobsPerOrder = 5;
+          let operationBound = initial;
+          if (fullGantt && !split) {
+            // Cover a peak every third page, then retire it after three lighter pages.
+            const operations = new Set(jobRows.map((job) => job.sourceOperationId)).size;
+            operationBound = Math.max(baseline, operations);
+            recentGanttPages.push({ jobs: jobRows.length, operations });
+            if (recentGanttPages.length > 3) recentGanttPages.shift();
+          }
           // A short final page and a one-order refresh do not represent a
           // full page. Keep the last full pages for the next board load.
           if (batch.data.planningGanttTools && !split && ids.length === pageSize) {
             previousToolsPerJob = latestToolsPerJob;
             latestToolsPerJob = Math.max(
               1,
-              Math.ceil(batch.data.planningGanttTools.length / initial),
+              Math.ceil(batch.data.planningGanttTools.length / operationBound),
             );
             if (gantt) {
               // After a retry, keep its successful bound even if the next
@@ -570,7 +588,7 @@ export function plantTimeline(
           const tools =
             batch.data.planningGanttTools &&
             Map.groupBy(batch.data.planningGanttTools, (choice) => choice.routingOperationId);
-          for (const job of batch.data.planningGanttJobs) {
+          for (const job of jobRows) {
             const jobs = byOrder.get(job.productionOrderId) ?? [];
             jobs.push({
               ...job,
@@ -588,6 +606,11 @@ export function plantTimeline(
             ? error.errors.find((e) => e.extensions?.errorCode === 'planning.board.range_too_large')
                 ?.path?.[0]
             : undefined;
+          if (gantt && !split && toolBound >= wider && initial < ids.length * 5) {
+            // A fifth operation can overflow all three lists at once.
+            initial = ids.length * 5;
+            return readBatch(ids, 'wide');
+          }
           if (
             !split &&
             showTools &&
