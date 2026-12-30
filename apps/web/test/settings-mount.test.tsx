@@ -11,6 +11,7 @@ import {
   fakeApi,
   focusedName,
   linksIn,
+  modulesFor,
   renderShellAt,
   settingsModule,
   setViewport,
@@ -172,6 +173,32 @@ describe("the company's settings pages under a plant", () => {
     renderShellAt('/plant-a/settings/people', shellModules, { fetch });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeDefined();
+  });
+
+  it.each(['loading', 'failed'])('E06-S13 Users keeps plant retry available with a %s viewer', async (state) => {
+    const api = fakeApi({
+      CoreCompanies: companies,
+      ...(state === 'failed' ? {CoreViewer: () => unreachable} : {}),
+    });
+    let mismatch = false;
+    renderShellAt('/plant-a/settings/users', shellModules, {
+      fetch: async (url, init) => {
+        if (mismatch && !init?.body) return modulesFor({id:'other',slug:'plant-a'});
+        return api.fetch(url, init);
+      },
+    });
+    await waitFor(() => expect(api.seen.some(r => r.operationName === 'CoreViewer')).toBe(true));
+    if (state === 'failed') await screen.findByRole('alert');
+    mismatch = true;
+    window.dispatchEvent(new Event('online'));
+    const retry = await screen.findByRole('button', {name:'Retry plant formats'});
+    expect(screen.queryByRole('button', {name:'Try again'})).toBeNull();
+    expect(api.seen.some(r => r.operationName === 'CoreUsers')).toBe(false);
+    mismatch = false;
+    await userEvent.setup().click(retry);
+    await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
+    if (state === 'failed') await screen.findByRole('button', {name:'Try again'});
+    else expect(document.getElementById('settings-content')?.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 
   it('ADR0092 when the permissions could not be read, Users shows the error with Try again, which reads them again', async () => {
