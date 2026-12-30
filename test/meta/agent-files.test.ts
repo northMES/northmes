@@ -4,7 +4,6 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { checkPullRequest } from '../../scripts/agents/pr-check.mjs';
 import { root } from './docs.ts';
 
 /** The part of skills-lock.json that the skills check reads: the pinned skills by name. */
@@ -239,9 +238,7 @@ function agentBody(path: string): string {
   return readFileSync(join(root, path), 'utf8').split(/^---$/m).slice(2).join('---');
 }
 
-// The blast-radius review before the pull request (ADR 0086) runs as a project subagent in a fresh
-// context, like the code review. It judges how much harm a wrong merge would do and ends with the
-// Tier line that the local PR check reads, and it edits nothing.
+// The blast-radius agent reports the harm a wrong merge could cause (ADR 0099).
 describe('blast-radius agent', () => {
   const path = '.claude/agents/blast-radius.md';
 
@@ -265,30 +262,11 @@ describe('blast-radius agent', () => {
     });
   });
 
-  it('ADR0095 both Blast radius examples satisfy the PR body check without selecting the reviewer', () => {
-    const text = readFileSync(join(root, path), 'utf8');
-    const tierLines = [...text.matchAll(/`(Tier: (low|high))`/g)].map(([, line, tier]) => ({
-      line,
-      tier,
-    }));
-    const pullWith = (line: string) => ({
-      riskPaths: '/.github/',
-      docsPaths: '',
-      changes: [{ status: 'M', path: 'docs/guide/start.md' }],
-      body: ['## Validation impact', 'None.', '## Blast radius', 'A reader sees it.', line].join(
-        '\n',
-      ),
-      title: 'docs: a guide',
-    });
-
-    expect([...new Set(tierLines.map(({ tier }) => tier))].sort()).toEqual(['high', 'low']);
-    for (const { line } of tierLines) {
-      const { problems, tier } = checkPullRequest(pullWith(line ?? ''));
-      expect(
-        problems.filter(({ check }) => check === 'pr body'),
-        line,
-      ).toEqual([]);
-      expect(tier, line).toBe('low');
+  it('ADR0099 the agent and PR template ask for Blast radius without a Tier line', () => {
+    const template = readFileSync(join(root, '.github/PULL_REQUEST_TEMPLATE.md'), 'utf8');
+    for (const body of [agentBody(path), template]) {
+      expect(body).toContain('## Blast radius');
+      expect(body).not.toMatch(/\btier\s*:|\btier line\b/i);
     }
   });
 });

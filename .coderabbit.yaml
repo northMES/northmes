@@ -17,8 +17,7 @@ reviews:
   # coder, so a nitpicky profile would mean more fix rounds per task.
   profile: chill
 
-  # Risk accepts the app's review of the current commit only outside the
-  # protected paths. Missing risk assessments need human approval (ADR 0095).
+  # GitHub also requires the code owner's approval on protected paths.
   auto_approvals:
     enabled: true
     max_merge_risk: low
@@ -37,7 +36,7 @@ reviews:
   # box, and handoff's PR node counts a check named after a reviewer that is
   # in progress as a started review. A review error does not fail the check,
   # so a CodeRabbit error does not fail the head commit. The check is not a
-  # required status check: Risk reads approving reviews, not check status.
+  # required status check: GitHub counts the submitted approval separately.
   # handoff's PR node counts this check as CodeRabbit's review progress, not
   # as CI, and bounds it by reviewTimeoutMinutes. commit_status mirrors
   # progress only while review_progress is off.

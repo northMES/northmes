@@ -30,16 +30,15 @@ const githubActions = 15368;
 // does not.
 
 /** The workflow files whose jobs the main ruleset requires; test/meta/workflows.test.ts reads it. */
-export const workflowFiles = ['ci.yml', 'pr.yml', 'risk.yml', 'supply-chain.yml', 'codeql.yml'];
+export const workflowFiles = ['ci.yml', 'pr.yml', 'supply-chain.yml', 'codeql.yml'];
 
 /**
  * Jobs the ruleset may require but does not have to. cla joins before the first outside pull
  * request (ADR 0039) and runs on pull requests only, so it needs a merge_group run before it does;
  * e2e joins when #281 lands; openapi diff fails a pull request through pr gate and e2e through gate;
- * risk label only labels the pull request (ADR 0086); pull request only reads the pull request for
- * the other PR jobs, which fail without it (ADR 0093). test/meta/workflows.test.ts reads it.
+ * pull request reads the pull request for the other PR jobs, which fail without it (ADR 0093).
  */
-export const optionalJobs = new Set(['cla', 'e2e', 'openapi diff', 'risk label', 'pull request']);
+export const optionalJobs = new Set(['cla', 'e2e', 'openapi diff', 'pull request']);
 const optional = optionalJobs;
 
 // The ref patterns that name main in a ruleset's condition; main is the default branch.
@@ -48,7 +47,12 @@ const mainRefs = new Set(['~DEFAULT_BRANCH', '~ALL', 'refs/heads/main']);
 /**
  * The problems of the main ruleset's enforcement, target and required status checks against the
  * workflows' jobs.
- * @param {{ enforcement?: string, conditions?: { ref_name?: { include?: string[], exclude?: string[] } }, rules?:{ type: string, parameters?: { merge_method?: string, strict_required_status_checks_policy?: boolean, required_status_checks?: { context: string, integration_id?: number }[] } }[] }} ruleset
+ * @param {{ enforcement?: string, conditions?: { ref_name?: { include?: string[], exclude?: string[] } }, rules?:{ type: string, parameters?: {
+ *   merge_method?: string, grouping_strategy?: string, required_approving_review_count?: number,
+ *   require_code_owner_review?: boolean, dismiss_stale_reviews_on_push?: boolean,
+ *   required_review_thread_resolution?: boolean, strict_required_status_checks_policy?: boolean,
+ *   required_status_checks?: { context: string, integration_id?: number }[]
+ * } }[] }} ruleset
  * @param {{ file: string, jobs: Record<string, { name?: string }> }[]} workflows
  * @returns {string[]} one line per problem, none when the ruleset matches
  */
@@ -93,13 +97,14 @@ export function checkRuleset(ruleset, workflows) {
   const protectedReview = (ruleset.rules ?? []).some(
     ({ type, parameters }) =>
       type === 'pull_request' &&
-      parameters?.required_approving_review_count >= 1 &&
+      parameters?.required_approving_review_count === 1 &&
       parameters.require_code_owner_review === true &&
-      parameters.dismiss_stale_reviews_on_push === true,
+      parameters.dismiss_stale_reviews_on_push === true &&
+      parameters.required_review_thread_resolution === true,
   );
   if (!protectedReview) {
     problems.push(
-      'Require at least one approval, code owner review and dismissal of stale approvals on push. A workflow check alone cannot protect its own definition.',
+      'Require one approval, code owner review, dismissal of stale approvals on push and resolution of review conversations.',
     );
   }
 
@@ -193,7 +198,7 @@ if (import.meta.main) {
   }
   const problems = checkRuleset(ruleset, workflows);
   if (problems.length > 0) {
-    console.error(`The main ruleset (${mainRuleset}) does not match the workflow jobs:`);
+    console.error(`The main ruleset (${mainRuleset}) has these problems:`);
     for (const problem of problems) {
       console.error(`- ${problem}`);
     }

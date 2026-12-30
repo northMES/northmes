@@ -179,14 +179,11 @@ export const shellModules: readonly ShellModule[] = [
         link: coreLinks.settings.roles,
         permission: 'core.role:read',
       },
-      // Warehouses map to plants, so they are company settings (design #729). They read the
-      // inventory fixture until core's warehouse API; until then they show to a user who manages
-      // the company's integrations, the company admin, as no installed permission names them.
       {
         label: 'Warehouses',
         icon: 'Warehouse',
         link: coreLinks.settings.warehouses,
-        permission: 'core.integration:manage',
+        permission: 'core.warehouse:read',
       },
     ],
   },

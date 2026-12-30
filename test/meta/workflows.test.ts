@@ -160,25 +160,12 @@ const pullRequestCheckSteps = {
   },
 };
 
-// A script and the local modules it imports, transitively, as repository paths: the files a job
-// that runs the script without a checkout must download.
-function localImportsOf(script: string, seen = new Set<string>()): string[] {
-  if (seen.has(script)) return [];
-  seen.add(script);
-  const source = readFileSync(`${root}${script}`, 'utf8');
-  const folder = script.slice(0, script.lastIndexOf('/') + 1);
-  for (const [, specifier = ''] of source.matchAll(/^import\s[^;]*?from\s+'(\.\.?\/[^']+)';/gm)) {
-    localImportsOf(`${folder}${specifier.replace(/^\.\//, '')}`, seen);
-  }
-  return [...seen];
-}
-
 // The jobs of the CI workflow that CI / gate does not need yet, and that the main ruleset does not
 // require. CI / cla joins CI / gate before the first outside pull request
 // (docs/adr/0039-license-agpl-3-0-or-later-core-and-a-contributor-license-agreement.md).
 const ungatedCiJobs = ['cla'];
 
-// The main ruleset requires each job of the CI, PR, Risk and supply-chain workflows as a status
+// The main ruleset requires each job of the CI, PR, CodeQL and supply-chain workflows as a status
 // check by its job name (docs/adr/0069-require-each-ci-job-as-a-status-check-on-main.md). The
 // ruleset is the source of truth, and `pnpm repo:check-ruleset` compares it with the jobs of the
 // workflow files that scripts/repo/check-ruleset.mjs names; nothing runs that check in CI, so this
@@ -539,15 +526,7 @@ describe('workflows', () => {
   // CodeQL / codeql uploads its analysis to code scanning (ADR 0093).
   const codeqlPermissions = { contents: 'read', 'security-events': 'write' };
 
-  // Risk / risk gate reads the pull request, its files and reviews; Risk / risk label labels it with
-  // its tier (ADR 0086). Only the label job holds the write token.
-  const riskGatePermissions = { contents: 'read', 'pull-requests': 'read' };
-  const riskLabelPermissions = { contents: 'read', 'pull-requests': 'write' };
-  // Risk refresh re-runs the other failed Risk runs once a review made the gate pass, and reads
-  // which pull requests the commit heads; it reads no files.
-  const riskRefreshPermissions = { actions: 'write', 'pull-requests': 'read' };
-
-  it('every job sets its own permissions: contents: read, none for CI / gate and PR / pr gate, which read no files, what CI / cla and PR / pull request read, what Risk / risk gate reads, what Risk / risk label writes, what Scorecard and CodeQL publish with for their analyses, and what the three release jobs write', () => {
+  it('every job grants only the permissions it needs', () => {
     const jobs = allJobs();
 
     expect(jobs, 'jobs').not.toHaveLength(0);
@@ -561,15 +540,9 @@ describe('workflows', () => {
               ? pullRequestPermissions
               : job.name === 'codeql'
                 ? codeqlPermissions
-                : job.name === 'risk gate'
-                  ? riskGatePermissions
-                  : job.name === 'risk label'
-                    ? riskLabelPermissions
-                    : job.name === 'risk refresh'
-                      ? riskRefreshPermissions
-                      : job.name === 'Scorecard analysis'
-                        ? scorecardPermissions
-                        : (releasePermissions[job.name ?? ''] ?? { contents: 'read' });
+                : job.name === 'Scorecard analysis'
+                  ? scorecardPermissions
+                  : (releasePermissions[job.name ?? ''] ?? { contents: 'read' });
       expect(job.permissions, where).toEqual(expected);
     }
   });
@@ -938,8 +911,8 @@ describe('workflows', () => {
   });
 
   // A required job that runs on some events only reports nothing on the others, and a queue entry
-  // waits until the queue gives up on it. The gates run on every event with always(); cla and risk
-  // label, which skip merge groups, are optional.
+  // waits until the queue gives up on it. The gates run on every event with always(); cla skips
+  // merge groups and is optional.
   it('ADR0093 no job the ruleset requires runs on some events only', () => {
     const required = workflows().filter(({ path }) => requiredWorkflowPaths.includes(path));
 
@@ -1130,99 +1103,14 @@ describe('workflows', () => {
     });
   });
 
-  // A pull request runs its own copy of a workflow, so the gate's integrity rests on the check and
-  // the path list coming from the default branch, and on .github/ being a high-risk path.
-  it('ADR0086 ADR0093 Risk / risk gate runs on pull requests, reviews and merge groups, checks out nothing and runs the check from the default branch', () => {
-    const { workflow, job } = jobNamed('risk gate');
-    const steps = job.steps ?? [];
-    const download = steps.find(({ run }) => run?.includes('gh api'));
-    const check = steps.find(({ id }) => id === 'risk');
-
-    expect(workflow.path).toBe('.github/workflows/risk.yml');
-    expect(triggersOf(workflow.on)).toEqual(['pull_request', 'pull_request_review', 'merge_group']);
-    expect(steps.some(({ uses }) => uses?.startsWith('actions/checkout@'))).toBe(false);
-    expect(download?.env).toEqual({
-      GH_TOKEN: expression('github.token'),
-      DEFAULT_BRANCH: expression('github.event.repository.default_branch'),
-    });
-    // The job runs the gate without a checkout, so it downloads the gate and every local module the
-    // gate imports, transitively; a module moved out of risk-gate.mjs without its download would
-    // fail every pull request's risk gate once it merged.
-    for (const file of localImportsOf('scripts/ci/risk-gate.mjs')) {
-      expect(download?.run, file).toContain(`contents/${file}?ref=$DEFAULT_BRANCH`);
-    }
-    expect(check).toEqual({
-      name: expect.any(String),
-      id: 'risk',
-      run: 'node "$RUNNER_TEMP/risk/scripts/ci/risk-gate.mjs"',
-      env: {
-        GITHUB_TOKEN: expression('github.token'),
-        PR_NUMBER: expression('github.event.pull_request.number'),
-        MERGE_GROUP_HEAD_REF: expression('github.event.merge_group.head_ref'),
-      },
-    });
-  });
-
-  // GitHub keeps the failed or cancelled risk gate checks of the runs from before the approval next
-  // to the passing one from the review, and the required check stays failed. Risk refresh re-runs
-  // those earlier runs, which now find the approval. A workflow_run workflow runs from the default
-  // branch, so a pull request cannot change it. Its re-runs join the Risk workflow's concurrency
-  // group, so they go one at a time and only while the commit is still the pull request's head.
-  it('ADR0086 Risk refresh re-runs the failed pull request runs of Risk at the head commit once a review run passed', () => {
-    const { workflow, job } = jobNamed('risk refresh');
-    const steps = job.steps ?? [];
-    const rerun = steps.find(({ run }) => run?.includes('rerun-failed-jobs'));
-
-    expect(workflow.path).toBe('.github/workflows/risk-refresh.yml');
-    expect(workflow.on).toEqual({ workflow_run: { workflows: ['Risk'], types: ['completed'] } });
-    expect(job.if).toBe(
-      "github.event.workflow_run.event == 'pull_request_review' && github.event.workflow_run.conclusion == 'success'",
-    );
-    expect(steps.some(({ uses }) => uses?.startsWith('actions/checkout@'))).toBe(false);
-    expect(rerun?.env).toEqual({
-      GH_TOKEN: expression('github.token'),
-      HEAD_SHA: expression('github.event.workflow_run.head_sha'),
-      STARTED_BY: expression('github.event.workflow_run.id'),
-    });
-    expect(rerun?.run).toContain('actions/workflows/risk.yml/runs?head_sha=$HEAD_SHA');
-    expect(rerun?.run).toContain('select(.conclusion == "failure" or .conclusion == "cancelled")');
-    expect(rerun?.run).toContain('[ "$id" = "$STARTED_BY" ] && continue');
-    expect(rerun?.run).toContain('gh run watch');
-    expect(rerun?.run).toContain('select(.state == "open")');
-    expect(workflow.concurrency).toEqual({
-      group: `risk-refresh-${expression('github.event.workflow_run.head_sha')}`,
-      'cancel-in-progress': false,
-    });
-    expect(rerun?.run).toContain('still_head ||');
-  });
-
   // Without a checkout the job cannot read .node-version, so it names the same version.
-  it('ADR0039 ADR0086 CI / cla and Risk / risk gate set up the Node version in .node-version', () => {
-    for (const name of ['cla', 'risk gate']) {
-      const { job } = jobNamed(name);
-      const setup = (job.steps ?? []).find(({ uses }) => uses?.startsWith('actions/setup-node@'));
+  it('ADR0039 CI / cla sets up the Node version in .node-version', () => {
+    const { job } = jobNamed('cla');
+    const setup = (job.steps ?? []).find(({ uses }) => uses?.startsWith('actions/setup-node@'));
 
-      expect(String(setup?.with?.['node-version']), name).toBe(
-        readFileSync(`${root}.node-version`, 'utf8').trim(),
-      );
-    }
-  });
-
-  // A review run and an edited run can overlap; the later one wins, so a stale label does not stay.
-  // A merge group run is in a group of its own, and labels nothing: its event has no pull request
-  // number, and the pull request's own runs labelled it (ADR 0093).
-  it('ADR0086 ADR0093 the Risk workflow runs one at a time per pull request, in a group of its own per merge group, and labels in a job of its own after the gate on pull request runs', () => {
-    const { workflow, job } = jobNamed('risk label');
-
-    expect(workflow.concurrency).toEqual({
-      group: `risk-${expression('github.event.pull_request.number || github.run_id')}`,
-      'cancel-in-progress': expression("github.event_name != 'merge_group'"),
-    });
-    expect(needsOf(job)).toEqual(['risk-gate']);
-    expect(job.if).toBe(
-      "always() && needs.risk-gate.outputs.tier != '' && github.event_name != 'merge_group'",
+    expect(String(setup?.with?.['node-version'])).toBe(
+      readFileSync(`${root}.node-version`, 'utf8').trim(),
     );
-    expect(job.steps?.some(({ uses }) => uses?.startsWith('actions/checkout@'))).toBe(false);
   });
 
   // A required status check matches a check by its name and the app that reports it, not by the

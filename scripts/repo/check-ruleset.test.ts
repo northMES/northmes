@@ -27,7 +27,6 @@ const workflows = [
       'pr gate',
     ),
   },
-  { file: 'risk.yml', jobs: jobs('risk gate', 'risk label') },
   { file: 'supply-chain.yml', jobs: jobs('license gate', 'dependency audit') },
   { file: 'codeql.yml', jobs: jobs('codeql') },
 ];
@@ -45,7 +44,6 @@ const requiredNames = [
   'pr docs',
   'pr tests',
   'pr gate',
-  'risk gate',
   'license gate',
   'dependency audit',
   'codeql',
@@ -72,6 +70,7 @@ const review = {
     required_approving_review_count: 1,
     require_code_owner_review: true,
     dismiss_stale_reviews_on_push: true,
+    required_review_thread_resolution: true,
   },
 };
 
@@ -99,11 +98,27 @@ function ruleset(checks: Check[], queue: object | null = mergeQueue, strict = fa
 const matching: Check[] = requiredNames.map((context) => ({ context, integration_id: actions }));
 
 describe('check-ruleset', () => {
+  it('ADR0099 rejects a ruleset that allows unresolved conversations', () => {
+    const base = ruleset(matching);
+    const rules = base.rules.map((rule) =>
+      rule.type === 'pull_request'
+        ? {
+            ...review,
+            parameters: { ...review.parameters, required_review_thread_resolution: false },
+          }
+        : rule,
+    );
+    expect(checkRuleset({ ...base, rules }, workflows)).toEqual([
+      expect.stringContaining('conversation'),
+    ]);
+  });
+
   it('requires current code owner approval independently of the workflow jobs', () => {
     const base = ruleset(matching);
     const otherRules = base.rules.filter((rule) => rule.type !== 'pull_request');
     for (const parameters of [
       { ...review.parameters, required_approving_review_count: 0 },
+      { ...review.parameters, required_approving_review_count: 2 },
       { ...review.parameters, require_code_owner_review: false },
       { ...review.parameters, dismiss_stale_reviews_on_push: false },
       undefined,
@@ -180,10 +195,11 @@ describe('check-ruleset', () => {
     expect(problems[1]).toContain('"CodeQL"');
   });
 
-  it('cla, e2e, openapi diff, risk label and pull request may be required or not', () => {
-    const optional = ['cla', 'e2e', 'openapi diff', 'risk label', 'pull request'].map(
-      (context) => ({ context, integration_id: actions }),
-    );
+  it('cla, e2e, openapi diff and pull request may be required or not', () => {
+    const optional = ['cla', 'e2e', 'openapi diff', 'pull request'].map((context) => ({
+      context,
+      integration_id: actions,
+    }));
 
     expect(checkRuleset(ruleset([...matching, ...optional]), workflows)).toEqual([]);
   });

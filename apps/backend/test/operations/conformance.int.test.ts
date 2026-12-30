@@ -13,6 +13,7 @@ import {
   articleOperations,
   equipmentGroups,
   tools,
+  warehouses,
 } from '@northmes/core-contracts';
 import {
   type ConformanceCall,
@@ -178,6 +179,71 @@ describe('core article group operations', () => {
         operation: operation.contract.name,
         input: await inputFor(key, company),
         headers,
+      });
+    },
+  });
+});
+
+describe('core warehouse operations', () => {
+  const db = useTestDatabase();
+  let testApp: TestApp | undefined;
+
+  beforeAll(async () => {
+    testApp = await createTestApp({ modules: ['core'], hostFactory, database: db });
+    await testApp.app.listen(0, '127.0.0.1');
+  });
+
+  afterAll(async () => {
+    await testApp?.app.close();
+  });
+
+  operationsConformance(warehouses.operations, {
+    story: 'E06-S07',
+    url: () => {
+      if (!testApp) throw new Error('the test app did not start');
+      return testApp.app.getUrl();
+    },
+    async run({ key, surface, permitted }: ConformanceCall) {
+      if (!testApp) throw new Error('the test app did not start');
+      const { company, plants, slugs } = await givenCompany(db.ownerUrl);
+      const plantId = plants[0] ?? '';
+      const permissions = permitted
+        ? ['read', 'create', 'update', 'archive'].map((action) => `core.warehouse:${action}`)
+        : ['core.user:read'];
+      const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+        { scopeId: company, permissions },
+      ]);
+      const id = randomUUIDv7();
+      const fields = { code: 'WH', name: 'Stores', plantId };
+      if (key !== 'create') {
+        await db.command(
+          {
+            principal: { type: 'user', id: 'warehouse-fixture' },
+            scopes: [company, plantId],
+            reason: 'E06-S07 fixture',
+          },
+          (tx) =>
+            tx.query(
+              `insert into core.warehouse (id, company_id, scope_id, scope_span, plant_id, code, name, archived_at)
+           values ($1,$2,$2,(select span from core.scope where id=$2),$3,'WH','Receiving',$4)`,
+              [id, company, plantId, key === 'restore' ? new Date() : null],
+            ),
+        );
+      }
+      const inputs = {
+        find: {},
+        get: { id },
+        create: { id, ...fields },
+        update: { id, ...fields, expectedVersion: 1 },
+        archive: { id, expectedVersion: 1 },
+        restore: { id, expectedVersion: 1 },
+      };
+      const action = key as keyof typeof inputs;
+      return testApp.app.get(OperationRunner).run({
+        surface,
+        operation: warehouses.operations.operations[action].contract.name,
+        input: inputs[action],
+        headers: new Headers({ authorization, 'x-northmes-plant': slugs[0] ?? '' }),
       });
     },
   });

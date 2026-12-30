@@ -32,9 +32,6 @@ import type { RoutingsSource } from '../../../src/modules/core/routings-data.ts'
 import { g1RoutingsSource } from '../../../src/modules/core/routings-data-g1.ts';
 import { RoutingsSourceProvider } from '../../../src/modules/core/routings-source-context.ts';
 import { CoreArticles } from '../../../src/modules/core/screens/articles/articles.graphql.ts';
-import type { WarehousesSource } from '../../../src/modules/core/warehouses-data.ts';
-import { g1WarehousesSource } from '../../../src/modules/core/warehouses-data-g1.ts';
-import { WarehousesSourceProvider } from '../../../src/modules/core/warehouses-source-context.ts';
 import { shellModules } from '../../../src/modules.ts';
 import { isCompanySettingsPage } from '../../../src/shell/shell-pages.ts';
 import { DataLanguageProvider } from '../../../src/ui/lib/data-language.ts';
@@ -74,7 +71,7 @@ function PlantStub({ readsAtPlant }: { readonly readsAtPlant: boolean }) {
  * MockedProvider that answers each of mocks once and the contributions the shell would give the
  * slots, and returns the router, whose state.location shows the URL. A hold from holdRequests
  * keeps its requests from the mocks until the test releases them. The plant settings pages read
- * plantSettingsSource, the customers pages customersSource, the warehouses warehousesSource and
+ * plantSettingsSource, the customers pages customersSource, and
  * the routings routingsSource, the fixture G1 when the test gives none.
  * With readsAtPlant, the company's pages read at the plant, as the shell renders Users for a reader
  * who reads users only at the plant (ADR 0092).
@@ -88,7 +85,6 @@ export function renderCoreAt(
     hold,
     plantSettingsSource = g1PlantSettingsSource,
     customersSource = g1CustomersSource,
-    warehousesSource = g1WarehousesSource,
     routingsSource = g1RoutingsSource,
     readsAtPlant = false,
     companyScoped = false,
@@ -98,7 +94,6 @@ export function renderCoreAt(
     readonly hold?: ApolloLink;
     readonly plantSettingsSource?: PlantSettingsSource;
     readonly customersSource?: CustomersSource | null;
-    readonly warehousesSource?: WarehousesSource;
     readonly routingsSource?: RoutingsSource | null;
     readonly readsAtPlant?: boolean;
     readonly companyScoped?: boolean;
@@ -117,13 +112,11 @@ export function renderCoreAt(
       <ContributionsProvider value={contributions}>
         <PlantSettingsSourceProvider value={plantSettingsSource}>
           <CustomersSourceProvider value={customersSource}>
-            <WarehousesSourceProvider value={warehousesSource}>
-              <RoutingsSourceProvider value={routingsSource}>
-                <DataLanguageProvider value={dataLanguage}>
-                  <RouterProvider router={router} />
-                </DataLanguageProvider>
-              </RoutingsSourceProvider>
-            </WarehousesSourceProvider>
+            <RoutingsSourceProvider value={routingsSource}>
+              <DataLanguageProvider value={dataLanguage}>
+                <RouterProvider router={router} />
+              </DataLanguageProvider>
+            </RoutingsSourceProvider>
           </CustomersSourceProvider>
         </PlantSettingsSourceProvider>
       </ContributionsProvider>

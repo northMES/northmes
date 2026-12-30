@@ -2,7 +2,7 @@
 
 This page describes the maintainer's workflow. Contributors do not need handoff: they open issues with the GitHub issue forms and send pull requests, as [the issue tracker page](../issue-tracker.md) describes.
 
-handoff is not in use. The rest of this page records the old workflow. Before restarting it, adapt the graphs and switch criteria to the [session sandbox](../agent-isolation.md), machine user, [current approval policy](../../adr/0095-current-head-approval-for-every-agent-pull-request.md) and GitHub merge queue.
+handoff is not in use. The rest of this page records the old workflow. Before restarting it, adapt the graphs and switch criteria to the [session sandbox](../agent-isolation.md), machine user, [current approval policy](../../adr/0099-use-github-approvals-and-code-owners-for-merge-decisions.md) and GitHub merge queue.
 
 The maintainer builds planned NorthMES tasks with handoff: each run takes one task issue through a graph of agents and checks, from a plan to a squash-merged pull request. NorthMES has three graphs in `graphs/`. An operating Claude Code session starts every run and picks its graph, and the routine graph moves from the first to the last as the foundation settles:
 
