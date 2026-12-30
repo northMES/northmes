@@ -21,7 +21,7 @@ import {
   lockDraft,
   readDraft,
 } from '../draft.service.ts';
-import { preparePlacement } from '../placement.ts';
+import { matchesDraftStart, preparePlacement } from '../placement.ts';
 import { advancePlanRevision } from '../plan-revision.ts';
 import { loadSettings } from '../settings.service.ts';
 
@@ -68,33 +68,24 @@ export async function writeDraft(
   const { plantId, owner } = scope;
   const { draft, idle } = await beginEdit(tx, scope);
   const reserved = new Set<string>();
-  const blocked = new Map(
-    previous
-      // An unchanged move can stay in the draft during a transfer. Only try to
-      // retake a lost reservation when no other planner still holds it.
-      .filter((row) => row.status !== 'OK' && (row.status !== 'LOCK_LOST' || row.heldByOther))
-      .map((row) => [row.jobOrderId, row]),
-  );
-  const retained = new Set(
-    moves
-      .filter((move) => {
-        const row = blocked.get(move.jobOrderId);
-        return (
-          row &&
-          row.baseVersion === move.baseVersion &&
-          row.equipmentId === move.equipmentId &&
-          row.setupStartAt.getTime() === Date.parse(move.setupStartAt)
-        );
-      })
-      .map((move) => move.jobOrderId),
-  );
+  const prior = new Map(previous.map((row) => [row.jobOrderId, row]));
+  const retained = new Set<string>();
+  for (const move of moves) {
+    const row = prior.get(move.jobOrderId);
+    // Reapply validates the new version and recalculates the duration.
+    if (!row || row.equipmentId !== move.equipmentId || row.baseVersion !== move.baseVersion)
+      continue;
+    // Only try to retake a lost reservation when no other planner still holds it.
+    if (row.status === 'OK' || (row.status === 'LOCK_LOST' && !row.heldByOther)) continue;
+    if (await matchesDraftStart(tx, plantId, move, row.setupStartAt)) retained.add(move.jobOrderId);
+  }
   await sql`delete from planning.draft_change where draft_id=${draft.id} and not(job_order_id=any(${[...retained]}::uuid[]))`.execute(
     tx,
   );
   let acquiredLock = false;
   for (const move of moves) {
     if (retained.has(move.jobOrderId)) continue;
-    const p = await preparePlacement(tx, plantId, move);
+    const p = await preparePlacement(tx, plantId, move, { previous: prior.get(move.jobOrderId) });
     if (!reserved.has(p.productionOrderId)) {
       const acquired = await sql<{
         taken: boolean;
