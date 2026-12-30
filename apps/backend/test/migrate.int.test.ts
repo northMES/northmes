@@ -386,6 +386,16 @@ describe('migrate confines a plugin to its own schema', () => {
     expect(await recordsOf('switch-owner')).toEqual([]);
   });
 
+  it('E02-S02 refuses a plugin cursor that would remain open after commit', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('held-cursor', ['core']),
+    });
+    await expect(run).rejects.toThrow(/holdable cursors/i);
+    expect(await recordsOf('held-cursor')).toEqual([]);
+    expect(await schemaAndRoleOf('held_cursor')).toEqual({ schemas: [], roles: [] });
+  });
+
   it('E02-S02 refuses a plugin-defined deferred trigger even on a temporary table', async () => {
     const run = migrate({
       ownerUrl: db.ownerUrl,

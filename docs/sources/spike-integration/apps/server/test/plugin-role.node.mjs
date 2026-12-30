@@ -45,6 +45,14 @@ test("a plugin cannot assume an installed sibling's owner role", async (t) => {
   await assert.rejects(migrate(owner.href, [sibling, plugin]), /role.sql failed: cannot set parameter "role"/i);
 });
 
+test("plugin files cannot leave a holdable cursor open", async (t) => {
+  const { owner, dir } = await setup(t);
+  const file = join(dir, "cursor.sql");
+  writeFileSync(file, "declare numbers cursor with hold for select 1;");
+  const plugin = { kind: "plugin", manifest: { id: "sample" }, names: { sql: "sample" }, migrationFiles: [file] };
+  await assert.rejects(migrate(owner.href, [plugin]), /holdable cursors/i);
+});
+
 test("plugin files cannot install a deferrable constraint trigger", async (t) => {
   const { owner, dir } = await setup(t);
   const file = join(dir, "check.sql");
