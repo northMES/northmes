@@ -419,6 +419,15 @@ function PlantFormatNotice({
 // A portal can render a page action outside the inert subtree. Capture its
 // events in the React tree too, including a form's implicit submit.
 function blockEdit(event: SyntheticEvent) {
+  const target = event.target;
+  if (
+    event.type !== 'submit' &&
+    target instanceof Element &&
+    target.closest('[role="dialog"], [role="alertdialog"]')
+  ) {
+    if ('key' in event && (event.key === 'Escape' || event.key === 'Tab')) return;
+    if (target.closest('[data-dialog-dismiss]')) return;
+  }
   event.preventDefault();
   event.stopPropagation();
 }

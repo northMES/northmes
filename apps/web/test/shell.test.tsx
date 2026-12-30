@@ -810,32 +810,57 @@ describe('the shell', () => {
     expect(api.seen.filter((r) => r.operationName === 'CoreCompanies')).toHaveLength(3);
   });
 
-  it.each(['Cancel', 'Close', 'Escape alert', 'Escape dialog'])('E06-S13 allows %s but blocks confirmation in a paused portal', async (dismiss) => {
-    const user = userEvent.setup();
-    const confirm = vi.fn(async () => {});
-    const alert = dismiss === 'Cancel' || dismiss === 'Escape alert';
-    function DialogPage() {
-      const trigger = <Button>Open review</Button>;
-      return alert ? <ConfirmDialog trigger={trigger} title="Review" description="Review settings" confirmLabel="Apply" onConfirm={confirm}/> :
-        <Dialog><DialogTrigger render={trigger}/><DialogContent><DialogTitle>Review</DialogTitle><Button onClick={confirm}>Apply</Button></DialogContent></Dialog>;
-    }
-    const api = fakeApi({ CoreCompanies: companies, CoreViewer: () => viewer([], []) });
-    let changed = false;
-    renderShellAt('/plant-a/settings/checks/rules', [settingsModule('checks','Checks',20,DialogPage)], {
-      fetch: async (url, init) => changed && !init?.body ? modulesFor({id:'other',slug:'plant-a'}) : api.fetch(url,init),
-    });
-    await user.click(await screen.findByRole('button',{name:'Open review'}));
-    const apply = await screen.findByRole('button',{name:'Apply'});
-    changed = true;
-    window.dispatchEvent(new Event('online'));
-    await screen.findByText(/Editing is paused/);
-    await user.click(apply);
-    expect(confirm).not.toHaveBeenCalled();
-    if (dismiss.startsWith('Escape')) await user.keyboard('{Escape}');
-    else await user.click(screen.getByRole('button',{name:dismiss}));
-    await waitFor(() => expect(screen.queryByRole(alert ? 'alertdialog' : 'dialog')).toBeNull());
-    expect(screen.getByRole('button',{name:'Retry plant formats'})).toBeDefined();
-  });
+  it.each(['Cancel', 'Close', 'Escape alert', 'Escape dialog'])(
+    'E06-S13 allows %s but blocks confirmation in a paused portal',
+    async (dismiss) => {
+      const user = userEvent.setup();
+      const confirm = vi.fn(async () => {});
+      const alert = dismiss === 'Cancel' || dismiss === 'Escape alert';
+      function DialogPage() {
+        const trigger = <Button>Open review</Button>;
+        return alert ? (
+          <ConfirmDialog
+            trigger={trigger}
+            title="Review"
+            description="Review settings"
+            confirmLabel="Apply"
+            onConfirm={confirm}
+          />
+        ) : (
+          <Dialog>
+            <DialogTrigger render={trigger} />
+            <DialogContent>
+              <DialogTitle>Review</DialogTitle>
+              <Button onClick={confirm}>Apply</Button>
+            </DialogContent>
+          </Dialog>
+        );
+      }
+      const api = fakeApi({ CoreCompanies: companies, CoreViewer: () => viewer([], []) });
+      let changed = false;
+      renderShellAt(
+        '/plant-a/settings/checks/rules',
+        [settingsModule('checks', 'Checks', 20, DialogPage)],
+        {
+          fetch: async (url, init) =>
+            changed && !init?.body
+              ? modulesFor({ id: 'other', slug: 'plant-a' })
+              : api.fetch(url, init),
+        },
+      );
+      await user.click(await screen.findByRole('button', { name: 'Open review' }));
+      const apply = await screen.findByRole('button', { name: 'Apply' });
+      changed = true;
+      window.dispatchEvent(new Event('online'));
+      await screen.findByText(/Editing is paused/);
+      await user.click(apply);
+      expect(confirm).not.toHaveBeenCalled();
+      if (dismiss.startsWith('Escape')) await user.keyboard('{Escape}');
+      else await user.click(screen.getByRole('button', { name: dismiss }));
+      await waitFor(() => expect(screen.queryByRole(alert ? 'alertdialog' : 'dialog')).toBeNull());
+      expect(screen.getByRole('button', { name: 'Retry plant formats' })).toBeDefined();
+    },
+  );
 
   it.each(['mismatch', 'retirement', 'company settings mismatch'])(
     'E06-S13 cancels dispatched saves on %s even if fetch returns success later',

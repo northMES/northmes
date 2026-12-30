@@ -72,6 +72,10 @@ function customButton(slot: string, props: Record<string, unknown>) {
 export function buttonPart(slot: string, render: RenderProp | undefined, nativeButton: boolean) {
   return (partProps: Record<string, unknown>, state?: object) => {
     const { type, 'data-slot': _slot, ...own } = partProps;
+    // A custom Button keeps its own slot. Mark dismissal independently so
+    // the shell can allow it through a paused page's portal.
+    if (slot === 'alert-dialog-cancel' || slot === 'dialog-close' || slot === 'sheet-close')
+      own['data-dialog-dismiss'] = '';
     const props = render === undefined ? { ...own, 'data-slot': slot } : own;
     return (
       <PartElement
