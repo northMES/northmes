@@ -170,7 +170,7 @@ it.each([
   { plannedRunS: 169_200, runS: 86_400 },
   { plannedRunS: 86_400, runS: 3600 },
   { plannedRunS: 82_800, runS: 0 },
-])('GT5 deducts setup and run before the shutdown from a $plannedRunS s run', ({ plannedRunS, runS }) => {
+])('GT5 deducts earlier work from a $plannedRunS s run', ({ plannedRunS, runS }) => {
   const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2029, 0, 2));
   const calendar = {
     ...base.calendar,
@@ -197,6 +197,37 @@ it.each([
     setupS: 0,
     runS,
     overloadS: 0,
+  });
+});
+
+it('GT5 counts work after a long shutdown even when the job predates the history limit', () => {
+  const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2049, 0, 2));
+  const calendar = {
+    ...base.calendar,
+    deviations: [
+      {
+        kind: 'nonWorking' as const,
+        startsLocal: '2026-01-02T00:00',
+        endsLocal: '2046-01-01T00:00',
+      },
+      {
+        kind: 'nonWorking' as const,
+        startsLocal: '2046-01-02T00:00',
+        endsLocal: '2049-01-01T00:00',
+      },
+    ],
+  };
+  const productionOrders = base.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((row) => ({ ...row, plannedRunS: 172_800 })),
+  }));
+  const { workload } = analyzeGantt(
+    { ...base, calendar, productionOrders },
+    { fromMs: Date.UTC(2049, 0, 1), toMs: Date.UTC(2049, 0, 2) },
+  );
+  expect(workload.find((cell) => cell.equipment === 'MILL1')).toMatchObject({
+    runS: 0,
+    freeS: 86_400,
   });
 });
 

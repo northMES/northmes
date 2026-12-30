@@ -21,6 +21,7 @@ import {
   releasesForOrder,
   resolveLocalDateTime,
   runSecondsFor,
+  subtractWindows,
   type Windows,
   workBetween,
   workload,
@@ -49,11 +50,12 @@ export interface AnalysisRange {
 
 const day = 86_400_000;
 const planningMargin = 53 * 7 * day;
+const maxRange = 12 * 366 * day;
 
 // At 0.15 px/hour three 4K viewports span nearly nine years. Bound both the
 // calendar and daily buckets even when a draft extends the requested range.
 function boundedRange(range: AnalysisRange): AnalysisRange {
-  return { fromMs: range.fromMs, toMs: Math.min(range.toMs, range.fromMs + 12 * 366 * day) };
+  return { fromMs: range.fromMs, toMs: Math.min(range.toMs, range.fromMs + maxRange) };
 }
 
 /** Reuse a week's calendar during a drag. For an edit near a distant placement,
@@ -129,9 +131,54 @@ export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): Pl
   };
 }
 
+/** Skip shutdowns without expanding their shifts. Machine overtime can reopen
+ * a plant closure, so leave those intervals to the regular calendar reader. */
+function workloadHistoryOf(base: GanttSnapshotBase, untilMs: number) {
+  const { timeZone } = base.plant;
+  const block = 28 * day;
+  const history = new Map<number, ReturnType<typeof windowsForRange>>();
+  const closures = new Map<string, Windows>();
+  return (equipment: string, fromMs: number, plannedS: number) => {
+    let closed = closures.get(equipment);
+    if (!closed) {
+      const shutdowns: AnalysisRange[] = [];
+      const overtime: AnalysisRange[] = [];
+      for (const deviation of base.calendar.deviations ?? []) {
+        const scoped = deviation.equipment?.length;
+        if (scoped && !deviation.equipment?.includes(equipment)) continue;
+        if (!scoped && deviation.kind === 'overtime') continue;
+        const spans = deviation.kind === 'nonWorking' ? shutdowns : overtime;
+        spans.push({
+          fromMs: resolveLocalDateTime(timeZone, deviation.startsLocal),
+          toMs: resolveLocalDateTime(timeZone, deviation.endsLocal),
+        });
+      }
+      closed = subtractWindows(shutdowns, overtime);
+      closures.set(equipment, closed);
+    }
+    let consumedS = 0;
+    let blocks = 0;
+    let previous: number | undefined;
+    for (const span of subtractWindows([{ fromMs, toMs: untilMs }], closed)) {
+      for (let start = Math.floor(span.fromMs / block) * block; start < span.toMs; start += block) {
+        if (start !== previous) blocks += 1;
+        previous = start;
+        if (blocks > Math.ceil(maxRange / block)) return consumedS;
+        let windows = history.get(start);
+        if (!windows) {
+          windows = windowsForRange(base.calendar, timeZone, { fromMs: start, toMs: start + block });
+          history.set(start, windows);
+        }
+        consumedS += workBetween(windows(equipment), span.fromMs, span.toMs);
+        if (consumedS >= plannedS) return plannedS;
+      }
+    }
+    return consumedS;
+  };
+}
+
 function contextForHorizon(base: GanttSnapshotBase, horizon: AnalysisRange): PlanContext {
   const windowsOf = windowsForRange(base.calendar, base.plant.timeZone, horizon);
-  const history = new Map<number, ReturnType<typeof windowsForRange>>();
   const availability: Record<string, Windows> = {};
   const equipment: Record<string, PlanEquipment> = {};
   for (const machine of base.equipment) {
@@ -144,26 +191,7 @@ function contextForHorizon(base: GanttSnapshotBase, horizon: AnalysisRange): Pla
     settings: base.settings,
     coverageFromMs: horizon.fromMs,
     coverageToMs: horizon.toMs,
-    workloadHistory(equipment, fromMs, plannedS) {
-      // Share calendar blocks across overlapping jobs. Stop as soon as the job
-      // is spent, and cap history independently of the distance to the view.
-      const block = 28 * day;
-      const limit = boundedRange({ fromMs, toMs: horizon.fromMs }).toMs;
-      let consumedS = 0;
-      for (let start = Math.floor(fromMs / block) * block; start < limit; start += block) {
-        let windows = history.get(start);
-        if (!windows) {
-          windows = windowsForRange(base.calendar, base.plant.timeZone, {
-            fromMs: start,
-            toMs: start + block,
-          });
-          history.set(start, windows);
-        }
-        consumedS += workBetween(windows(equipment), fromMs, limit);
-        if (consumedS >= plannedS) return plannedS;
-      }
-      return consumedS;
-    },
+    workloadHistory: workloadHistoryOf(base, horizon.fromMs),
     availability,
     orders: base.productionOrders,
     equipment,
