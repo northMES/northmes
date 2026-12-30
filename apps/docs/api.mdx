@@ -34,6 +34,8 @@ Page each connection separately. Request `pageInfo { hasNextPage endCursor hasPr
 
 The optional nested field `lines(first: 100)` on an operation returns all active lines or raises `planning.material_limit` if they exceed the requested size. Its default and maximum are 100. For larger operations, omit `lines` and use `planningOrderMaterialLines`. A page of 100 operations with `pageInfo` and the default nested line limit costs 10,202. Each alias counts separately.
 
+To load a mixed page of operations, select `hasMaterials` and `lines(first: 25, preview: true)`. An empty operation returns `[]`. An operation with more than 25 lines returns `null` for `lines` so you can page it separately without losing the other results.
+
 `planningChangeOrderMaterial` also requires `planning.productionOrder:update`. Send the operation's `id` and `expectedVersion` on every change. To add a line, send `articleId`, `sourceWarehouseId`, a positive `quantity` with up to 12 whole digits and six decimal places, and an optional `note`. To replace a line, include its `materialId`. Omit the note to clear it. To retire a line, send `materialId` and `retire: true` without the material fields. Read the operation again after saving to get current line IDs and the next version.
 
 ## Production order deadlines

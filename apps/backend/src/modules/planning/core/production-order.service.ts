@@ -234,7 +234,11 @@ export class ProductionOrderService {
     });
   }
 
-  async materialLines(operations: readonly { id: string; version: number }[], first: number) {
+  async materialLines(
+    operations: readonly { id: string; version: number }[],
+    first: number,
+    preview = false,
+  ) {
     const scope = materialScope();
     const { plantId } = scope;
     if (!plantId || !z.int().min(1).max(100).safeParse(first).success) throw materialLimit();
@@ -260,12 +264,12 @@ export class ProductionOrderService {
       where op.scope_id=${plantId} and op.id=any(${operations.map((op) => op.id)}::uuid[])`.execute(
           tx,
         );
-        if (rows.some((row) => row.lines.length > first)) throw materialLimit();
+        if (!preview && rows.some((row) => row.lines.length > first)) throw materialLimit();
         const byId = new Map(rows.map((row) => [row.id, row]));
         const { articles, warehouses } = await materialCodes(
           tx,
           plantId,
-          rows.flatMap((row) => row.lines),
+          rows.flatMap((row) => (row.lines.length > first ? [] : row.lines)),
         );
         return operations.map((operation) => {
           const row = byId.get(operation.id);
@@ -275,6 +279,7 @@ export class ProductionOrderService {
               status: HttpStatus.CONFLICT,
               message: 'Reload the changed operation.',
             });
+          if (row.lines.length > first) return null;
           return row.lines.map((line) => ({
             ...line,
             articleCode: articles.get(line.articleId) ?? null,

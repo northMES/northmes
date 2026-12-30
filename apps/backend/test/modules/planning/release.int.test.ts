@@ -441,8 +441,13 @@ describe('planningReleaseProductionOrder', () => {
     expect((await read(2, 'lines{id}')).errors?.[0]?.extensions?.errorCode).toBe(
       'planning.material_limit',
     );
-    expect((await read(2, 'lines(first:101){id}')).errors?.length).toBe(1);
-    expect((await read(2, 'lines(first:0){id}')).errors?.length).toBe(1);
+    for (const size of [101, 0]) {
+      const result = await read(2, `lines(first:${size}){id}`);
+      expect(result.errors?.map((error) => error.extensions?.errorCode)).toEqual([
+        'planning.material_limit',
+        'planning.material_limit',
+      ]);
+    }
   });
 
   async function materialFixture(longRouting = false) {

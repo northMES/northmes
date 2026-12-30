@@ -295,8 +295,10 @@ function MaterialForm({
 }
 
 function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean }) {
+  const [expanded, setExpanded] = useState(false);
   const [cursor, setCursor] = useState<{ after?: string; before?: string }>({});
   const { data, loading, error, refetch } = useQuery(OrderMaterialLines, {
+    skip: !expanded,
     variables: {
       operationId: operation.id,
       after: cursor.after ?? null,
@@ -305,6 +307,7 @@ function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean })
     fetchPolicy: 'no-cache',
   });
   const list = data?.planningOrderMaterialLines;
+  const lines = operation.lines ?? list?.edges.map(({ node }) => node);
   const info = list?.pageInfo;
   const label = operation.displayNumber;
   const target = useRef<HTMLElement>(null);
@@ -318,6 +321,19 @@ function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean })
   function move(next: typeof cursor) {
     moved.current = true;
     setCursor(next);
+  }
+  if (!expanded && !operation.lines) {
+    return (
+      <Button
+        variant="outline"
+        onClick={() => {
+          moved.current = true;
+          setExpanded(true);
+        }}
+      >
+        Show materials for {label}
+      </Button>
+    );
   }
   return (
     <section tabIndex={-1} ref={target} aria-label={`Materials for ${label}`}>
@@ -333,13 +349,13 @@ function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean })
             Retry
           </Button>
         </p>
-      ) : loading || !list ? (
+      ) : loading || !lines ? (
         <p role="status">Loading materials for {label}…</p>
-      ) : !list.edges.length ? (
+      ) : !lines.length ? (
         <p>No materials on this page.</p>
       ) : (
         <ul>
-          {list.edges.map(({ node: line }) => (
+          {lines.map((line) => (
             <li key={line.id} className="flex flex-wrap items-center gap-2 py-1">
               <span>
                 {line.articleCode ?? 'Article unavailable'}, {line.quantity} total from{' '}

@@ -14,6 +14,7 @@ if (false) {
         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
         edges { node {
           id version displayNumber editable hasMaterials
+          lines(first:25,preview:true){id articleId articleCode sourceWarehouseId warehouseCode quantity note}
         } }
       }
     }

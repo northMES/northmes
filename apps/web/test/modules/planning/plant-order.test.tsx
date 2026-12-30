@@ -103,7 +103,7 @@ function open(
         return Response.json({ data: { planningChangeOrderMaterial: { id: 'step', version: 3 } } });
       }
       if (operationName === 'OrderMaterialLines') {
-        if (!paged) return new Response('Unexpected standalone request', {status:500});
+        if (!paged) return new Response('Unexpected standalone request', { status: 500 });
         const later = variables.after === 'line-end';
         const node = {
           id: later ? 'later-line' : lineId,
@@ -159,7 +159,19 @@ function open(
                         displayNumber: 'LIVE.10',
                         editable: true,
                         hasMaterials: true,
-                        lines: paged ? null : [{id:lineId,articleId:paper,articleCode:'PAPER',sourceWarehouseId:stores,warehouseCode:'STORES',quantity:'2.000001',note:'Keep dry\nStack flat'}],
+                        lines: paged
+                          ? null
+                          : [
+                              {
+                                id: lineId,
+                                articleId: paper,
+                                articleCode: 'PAPER',
+                                sourceWarehouseId: stores,
+                                warehouseCode: 'STORES',
+                                quantity: '2.000001',
+                                note: 'Keep dry\nStack flat',
+                              },
+                            ],
                       },
                       {
                         id: 'started',
@@ -291,13 +303,20 @@ it('shows total material to readers and only allows changes before work starts',
 });
 it('#1196 pages the lines of one operation without changing operations', async () => {
   const user = userEvent.setup();
-  open(href, undefined, null, [
-    'planning.productionOrder:read',
-    'core.article:read',
-    'core.warehouse:read',
-    'planning.productionOrder:update',
-  ], [], true);
-  await user.click(await screen.findByRole('button',{name:'Show materials for LIVE.10'}));
+  open(
+    href,
+    undefined,
+    null,
+    [
+      'planning.productionOrder:read',
+      'core.article:read',
+      'core.warehouse:read',
+      'planning.productionOrder:update',
+    ],
+    [],
+    true,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Show materials for LIVE.10' }));
   await screen.findByText(/PAPER.*2\.000001.*STORES/);
   await user.click(screen.getByRole('button', { name: 'Next materials for LIVE.10' }));
   await screen.findByRole('button', { name: 'Edit ROLL on LIVE.10' });

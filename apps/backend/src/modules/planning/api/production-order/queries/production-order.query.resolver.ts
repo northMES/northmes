@@ -132,7 +132,10 @@ export class ProductionOrderQueryResolver {
 export class MaterialLinesResolver {
   constructor(@Inject(ProductionOrderService) private readonly orders: ProductionOrderService) {}
 
-  @ResolveField(() => [OrderMaterial], { description: 'Active lines in creation order.' })
+  @ResolveField(() => [OrderMaterial], {
+    nullable: true,
+    description: 'Active lines in creation order.',
+  })
   lines(
     @Parent() operation: OperationMaterials & { orderId: string },
     @Context() context: RequestContext,
@@ -142,11 +145,19 @@ export class MaterialLinesResolver {
       description: 'Maximum lines per operation, 1 to 100. Refuses larger results.',
     })
     first: number,
+    @Args('preview', {
+      type: () => Boolean,
+      defaultValue: false,
+      description:
+        'Return null instead of an error when the active lines exceed first. Page those operations with planningOrderMaterialLines.',
+    })
+    preview: boolean,
   ) {
     return loaderFor(
       context,
-      `planning.materials:${operation.orderId}:${first}`,
-      (operations: readonly OperationMaterials[]) => this.orders.materialLines(operations, first),
+      `planning.materials:${operation.orderId}:${first}:${preview}`,
+      (operations: readonly OperationMaterials[]) =>
+        this.orders.materialLines(operations, first, preview),
     ).load(operation);
   }
 }

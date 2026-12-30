@@ -37,7 +37,7 @@ test('edit and retire an operation material on the live order', async ({
   const materials = await routeOperation(page, 'OrderMaterials', 'planningOrderMaterials');
   materials('hold');
   await row.getByRole('link', { name: 'MAT-42' }).click();
-  const list = page.getByRole('region', { name: 'Materials' });
+  const list = page.getByRole('region', { name: 'Materials', exact: true });
   await expect(list).toContainText('Loading materials');
   await checkA11y('Loading materials', { busy: true });
   materials('pass');
@@ -80,13 +80,31 @@ test('edit and retire an operation material on the live order', async ({
   await expect(list).toContainText('2.000001 total from MAT-A');
   await expect(operation(1010)).toBeFocused();
   const lines = await routeOperation(page, 'OrderMaterialLines', 'planningOrderMaterialLines');
+  // Simulate an oversized preview. Read the actual saved line through the paged query.
+  let overflow = true;
+  await page.route('**/graphql', async (route) => {
+    if (!overflow || route.request().postDataJSON().operationName !== 'OrderMaterials')
+      return route.fallback();
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const { node } of json.data.planningOrderMaterials.edges) {
+      if (node.hasMaterials) node.lines = null;
+    }
+    await route.fulfill({ response, json });
+  });
   lines('hold');
   await page.reload();
   await expect(list).toContainText('Material operations, page 5');
+  const show = list.getByRole('button', { name: /Show materials for/ });
+  await expect(show).toBeVisible();
+  await checkA11y('Large operation material list');
+  await show.click();
   await expect(list).toContainText('Loading materials for');
   await checkA11y('Loading material lines', { busy: true });
   lines('fail');
   await page.reload();
+  await show.click();
+  overflow = false;
   await expect(list).toContainText('Could not load materials for');
   await checkA11y('Unavailable material lines');
   lines('pass');

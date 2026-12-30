@@ -3110,7 +3110,12 @@ type OperationMaterials {
   lines(
     """Maximum lines per operation, 1 to 100. Refuses larger results."""
     first: Int! = 100
-  ): [OrderMaterial!]!
+
+    """
+    Return null instead of an error when the active lines exceed first. Page those operations with planningOrderMaterialLines.
+    """
+    preview: Boolean! = false
+  ): [OrderMaterial!]
 
   """Operation version required for the next change."""
   version: Int!
