@@ -3,7 +3,9 @@
 import { Inject } from '@nestjs/common';
 import {
   Args,
+  ArgsType,
   Context,
+  Field,
   Float,
   GraphQLISODateTime,
   ID,
@@ -14,24 +16,86 @@ import {
   Resolver,
 } from '@nestjs/graphql';
 import { CycleTimeUnit, loaderFor, type RequestContext } from '@northmes/sdk/graphql';
-import { OperationEquipment } from '../../../../core/public-api.ts';
-import { JobOrderService } from '../../../core/job-order.service.ts';
+import { ArticleService, OperationEquipment } from '../../../../core/public-api.ts';
+import { type JobFacetRequest, JobOrderService } from '../../../core/job-order.service.ts';
 import {
   type ProductionOrderRecord,
   ProductionOrderService,
 } from '../../../core/production-order.service.ts';
 import { ProductionOrder } from '../../production-order/types/production-order.type.ts';
 import { JobOrder } from '../types/job-order.type.ts';
+import { JobOrderFacet } from '../types/job-order-facet.type.ts';
 import { OrderReservation } from '../types/order-reservation.type.ts';
 import { ProductionOrderOperation } from '../types/production-order-operation.type.ts';
 import { type JobOrderArgs, jobOrderList } from './job-order.list.ts';
+
+@ArgsType()
+class JobSelections {
+  @Field(() => [ID], {
+    nullable: true,
+    description: 'Machine IDs or none for unplaced. Needs core.equipment:read.',
+  })
+  equipmentIds?: string[] | null;
+  @Field(() => [ID], { nullable: true, description: 'Article IDs. Needs core.article:read.' })
+  articleIds?: string[] | null;
+  @Field(() => [String], { nullable: true, description: 'Match any of these job statuses.' })
+  statuses?: string[] | null;
+}
 
 @Resolver(() => JobOrder)
 export class JobOrderQueryResolver {
   constructor(
     @Inject(JobOrderService) private readonly jobs: JobOrderService,
     @Inject(ProductionOrderService) private readonly orders: ProductionOrderService,
+    @Inject(ArticleService) private readonly articles: ArticleService,
   ) {}
+
+  @Query(() => [JobOrderFacet], {
+    nullable: true,
+    description:
+      'Job counts under search and the other filters. Null when comparing more than 5,000 orders for lateness. Needs planning.productionOrder:read and read access to each requested filter.',
+  })
+  async planningJobOrderFacets(
+    @Context() context: RequestContext,
+    @Args('field', { type: () => String, description: 'equipment, status or article.' })
+    field: string,
+    @Args({ type: () => JobSelections }) selections: JobSelections,
+    @Args('search', {
+      type: () => String,
+      nullable: true,
+      description: 'Search text from planningJobOrders.',
+    })
+    search: string | null,
+    @Args('late', {
+      type: () => Boolean,
+      nullable: true,
+      description: 'Filter by saved order lateness.',
+    })
+    late: boolean | null,
+    @Args('withMyDraft', {
+      type: () => Boolean,
+      defaultValue: false,
+      description: 'Apply private placements. Needs planning.jobOrder:lock.',
+    })
+    withMyDraft: boolean,
+  ) {
+    const counts = await loaderFor(
+      context,
+      'planning.jobOrderFacets',
+      (requests: readonly JobFacetRequest[]) => this.jobs.facets(requests),
+    ).load({ filter: { ...selections, late, withMyDraft }, field, search });
+    if (counts === null || field !== 'article') return counts;
+    // Keep a selected article's chip readable when the other filters rule it out.
+    const byId = new Map(counts.map((c) => [c.value, c.count]));
+    for (const id of selections.articleIds ?? []) {
+      const key = id.toLowerCase();
+      if (!byId.has(key)) byId.set(key, 0);
+    }
+    const articles = await this.articles.byIds([...byId.keys()]);
+    return articles.flatMap((a) =>
+      a ? [{ value: a.id, code: a.code, count: byId.get(a.id) ?? 0 }] : [],
+    );
+  }
 
   @Query(() => [JobOrder], {
     description:
@@ -100,10 +164,11 @@ export class JobOrderQueryResolver {
         'Apply your private placements before filtering and paging. Needs planning.jobOrder:lock. Order timing stays saved.',
     })
     withMyDraft: boolean,
+    @Args({ type: () => JobSelections }) selections: JobSelections,
     @Args({ type: () => jobOrderList.Args }) args: JobOrderArgs,
   ) {
     return this.jobs.list(
-      { productionOrderId, equipmentId, articleId, status, late, withMyDraft },
+      { ...selections, productionOrderId, equipmentId, articleId, status, late, withMyDraft },
       args,
     );
   }

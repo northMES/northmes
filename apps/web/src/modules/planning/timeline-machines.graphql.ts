@@ -9,10 +9,10 @@ export {
 
 if (false) {
   gql`
-    query TimelineMachines($after:String) {
+    query TimelineMachines($after:String,$groups:Boolean! = true) {
       coreEquipmentList(first:100,after:$after,includeArchived:true){
         pageInfo { hasNextPage endCursor }
-        edges { node { id code name archivedAt isPlannable calendarId group { id code name color } } }
+        edges { node { id code name archivedAt isPlannable calendarId group @include(if:$groups) { id code name color } } }
       }
     }
   `;

@@ -2138,6 +2138,18 @@ type JobOrderEdge {
   node: JobOrder!
 }
 
+"""One job filter choice counted across all pages."""
+type JobOrderFacet {
+  """Article code when visible."""
+  code: String
+
+  """Jobs matching the other filters."""
+  count: Int!
+
+  """Machine ID, none for unplaced, status or article ID."""
+  value: String!
+}
+
 """One entry of the JobOrder list's orderBy."""
 input JobOrderOrderBy {
   """The direction to sort in, ascending by default."""
@@ -3871,6 +3883,32 @@ type Query {
   ): GanttRowConnection!
 
   """
+  Job counts under search and the other filters. Null when comparing more than 5,000 orders for lateness. Needs planning.productionOrder:read and read access to each requested filter.
+  """
+  planningJobOrderFacets(
+    """Article IDs. Needs core.article:read."""
+    articleIds: [ID!]
+
+    """Machine IDs or none for unplaced. Needs core.equipment:read."""
+    equipmentIds: [ID!]
+
+    """equipment, status or article."""
+    field: String!
+
+    """Filter by saved order lateness."""
+    late: Boolean
+
+    """Search text from planningJobOrders."""
+    search: String
+
+    """Match any of these job statuses."""
+    statuses: [String!]
+
+    """Apply private placements. Needs planning.jobOrder:lock."""
+    withMyDraft: Boolean! = false
+  ): [JobOrderFacet!]
+
+  """
   Open jobs at the request plant by start, or all jobs of one order by sequence. Needs planning.productionOrder:read.
   """
   planningJobOrders(
@@ -3882,6 +3920,9 @@ type Query {
     """Article ID. Needs core.article:read."""
     articleId: ID
 
+    """Article IDs. Needs core.article:read."""
+    articleIds: [ID!]
+
     """
     Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
     """
@@ -3889,6 +3930,9 @@ type Query {
 
     """Machine ID or none for unplaced. Needs core.equipment:read."""
     equipmentId: ID
+
+    """Machine IDs or none for unplaced. Needs core.equipment:read."""
+    equipmentIds: [ID!]
 
     """
     How many items to read forward, from 1 to 100. Ignored when last or before is given.
@@ -3918,6 +3962,9 @@ type Query {
 
     """Only jobs with this status, including finished or cancelled."""
     status: String
+
+    """Match any of these job statuses."""
+    statuses: [String!]
 
     """
     Apply your private placements before filtering and paging. Needs planning.jobOrder:lock. Order timing stays saved.

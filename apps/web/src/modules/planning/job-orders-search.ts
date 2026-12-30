@@ -93,24 +93,34 @@ const plantSortIds = [
   'plannedEnd',
   'lateBy',
 ] as const;
+export const plantJobStatuses = ['planned', 'active', 'paused', 'finished', 'cancelled'] as const;
+export const plantJobFilterLimit = 2000;
 const plantFilters = z.object({
   q: searchText,
   late: lateOnlyKey,
-  equipment: z
-    .union([z.uuid(), z.literal('none')])
-    .optional()
-    .catch(undefined),
-  article: z.uuid().optional().catch(undefined),
-  status: z
-    .enum(['planned', 'active', 'paused', 'finished', 'cancelled'])
-    .optional()
-    .catch(undefined),
+  equipment: commaList(z.union([z.uuid(), z.literal('none')])),
+  article: commaList(z.uuid()),
+  status: commaList(z.enum(plantJobStatuses)),
   sort: sortKeys(plantSortIds),
 });
 
 export function plantJobsSearch(raw: Record<string, unknown>) {
   const { page, after, before } = orderPageSearch(raw);
-  return defined({ source: 'plant' as const, page, after, before, ...plantFilters.parse(raw) });
+  const { equipment, article, sort, ...rest } = plantFilters.parse(raw);
+  const ids = (values?: string[]) => {
+    const unique = new Set(values?.map((id) => id.toLowerCase()));
+    return unique.size > 0 && unique.size <= plantJobFilterLimit ? [...unique] : undefined;
+  };
+  return defined({
+    source: 'plant' as const,
+    page,
+    after,
+    before,
+    ...rest,
+    equipment: ids(equipment),
+    article: ids(article),
+    sort: sort === 'start' ? undefined : sort,
+  });
 }
 
 /** The column and direction of a view's sort; the default, Start ascending, without a key. */

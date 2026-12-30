@@ -10,15 +10,17 @@ import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
-import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { frameRefresh } from '../../board-refresh.ts';
-import { OrderListToolbar } from '../../components/order-list-toolbar/index.ts';
-import { plantJobsSearch } from '../../job-orders-search.ts';
-import { sortOf } from '../../order-list-search.ts';
+import {
+  type ListFilterField,
+  OrderListToolbar,
+} from '../../components/order-list-toolbar/index.ts';
+import { plantJobFilterLimit, plantJobStatuses, plantJobsSearch } from '../../job-orders-search.ts';
+import { sortOf, urlSearchOf } from '../../order-list-search.ts';
 import { machinesAt } from '../../plant-timeline.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
 import { plantDateOf } from '../../timeline/time-scale.ts';
@@ -29,7 +31,6 @@ import { PlantJobPage, type PlantJobPageQuery } from './plant-jobs.graphql.ts';
 
 type Job = PlantJobPageQuery['planningJobOrders']['edges'][number]['node'];
 type Machines = Awaited<ReturnType<typeof machinesAt>>;
-const statuses = ['planned', 'active', 'paused', 'finished', 'cancelled'];
 const sortFields = {
   start: 'START',
   job: 'NUMBER',
@@ -40,6 +41,82 @@ const sortFields = {
   lateBy: 'DELAY',
 } as const;
 const label = (status: string) => status.charAt(0).toUpperCase() + status.slice(1);
+
+function filterFields(
+  view: ReturnType<typeof plantJobsSearch>,
+  result: PlantJobPageQuery | undefined,
+  machines: Machines | undefined,
+  equipment: boolean,
+  article: boolean,
+) {
+  const fields: ListFilterField[] = [];
+  if (equipment) {
+    const counts = new Map(result?.machineCounts?.map((c) => [c.value, c.count]));
+    const choices = new Set([...counts.keys(), ...(view.equipment ?? [])]);
+    choices.delete('none');
+    const values = [...choices]
+      .map((value) => {
+        const m = machines?.get(value);
+        return {
+          value,
+          label: m ? `${m.name} (${m.code})${m.archivedAt ? ' (archived)' : ''}` : value,
+          count: counts.get(value) ?? 0,
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
+    values.push({ value: 'none', label: 'Not placed', count: counts.get('none') ?? 0 });
+    fields.push({
+      key: 'equipment',
+      maxSelected: plantJobFilterLimit,
+      countsUnavailable: result?.machineCounts === null,
+      label: 'Machine',
+      heading: 'Show job orders on these machines',
+      remove: 'Remove the machine filter',
+      values,
+      picked: view.equipment ?? [],
+    });
+  }
+  fields.push({
+    key: 'status',
+    countsUnavailable: result?.statusCounts === null,
+    label: 'Status',
+    heading: 'Show job orders with these statuses',
+    remove: 'Remove the status filter',
+    picked: view.status ?? [],
+    values: plantJobStatuses.map((value) => ({
+      value,
+      label: label(value),
+      count: result?.statusCounts?.find((c) => c.value === value)?.count ?? 0,
+    })),
+  });
+  if (article) {
+    const counts = new Map(result?.articleCounts?.map((c) => [c.value, c]));
+    const visible = new Map(
+      result?.planningJobOrders.edges.map(({ node }) => [
+        node.productionOrder?.article?.id,
+        node.productionOrder?.article?.code,
+      ]),
+    );
+    const values = [...new Set([...counts.keys(), ...(view.article ?? [])])]
+      .map((value) => ({
+        value,
+        label: counts.get(value)?.code ?? visible.get(value) ?? value,
+        count: counts.get(value)?.count ?? 0,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    fields.push({
+      key: 'article',
+      maxSelected: plantJobFilterLimit,
+      countsUnavailable: result?.articleCounts === null,
+      label: 'Article',
+      heading: 'Show job orders of these articles',
+      remove: 'Remove the article filter',
+      values,
+      picked: view.article ?? [],
+    });
+  }
+  return fields;
+}
 
 /** Capture the event cursor before reading a page, including jobs outside the board's dates. */
 export function PlantJobs() {
@@ -54,28 +131,37 @@ export function PlantJobs() {
   const client = useApolloClient();
   const navigate = useNavigate();
   const search = useSearch({ strict: false });
-  const view = useMemo(() => plantJobsSearch(search), [search]);
+  const equipment = permissions.includes('core.equipment:read');
+  const article = permissions.includes('core.article:read');
+  const view = useMemo(
+    () =>
+      plantJobsSearch({
+        ...search,
+        ...(!equipment && { equipment: undefined }),
+        ...(!article && { article: undefined }),
+      }),
+    [search, equipment, article],
+  );
   const { page = 1, after, before } = view;
   const show = useCallback(
     (changes: Record<string, unknown>, replace = true) =>
       void navigate({
         to: '.',
         search: {
-          ...plantJobsSearch({
-            ...view,
-            page: undefined,
-            after: undefined,
-            before: undefined,
-            ...changes,
-          }),
+          ...urlSearchOf(
+            plantJobsSearch({
+              ...view,
+              page: undefined,
+              after: undefined,
+              before: undefined,
+              ...changes,
+            }),
+          ),
           ...(search.view === 'table' && { view: 'table' }),
         },
         replace,
       }),
     [view, navigate, search.view],
-  );
-  const canReadMachines = ['core.equipment:read', 'core.equipmentGroup:read'].every((key) =>
-    permissions.includes(key),
   );
   const calendar = permissions.includes('core.calendar:read');
   const draft = permissions.includes('planning.jobOrder:lock');
@@ -83,9 +169,9 @@ export function PlantJobs() {
   const [machineError, setMachineError] = useState(false);
   const [reloadMachines, setReloadMachines] = useState(0);
   useEffect(() => {
-    if (!canReadMachines) return;
+    if (!equipment) return;
     let active = true;
-    void machinesAt(client).then(
+    void machinesAt(client, false).then(
       (value) => {
         if (active) {
           setMachines(value);
@@ -99,7 +185,7 @@ export function PlantJobs() {
     return () => {
       active = false;
     };
-  }, [canReadMachines, client, reloadMachines]);
+  }, [equipment, client, reloadMachines]);
   const { id, desc } = sortOf<keyof typeof sortFields>(view, 'start');
   const { data, previousData, error, refetch, loading } = useQuery(PlantJobPage, {
     skip: cursor === undefined,
@@ -108,12 +194,13 @@ export function PlantJobs() {
     variables: {
       search: view.q ?? null,
       late: view.late ? true : null,
-      status: view.status ?? null,
-      machine: view.equipment ?? null,
-      articleId: view.article ?? null,
+      statuses: view.status ?? null,
+      equipmentIds: view.equipment ?? null,
+      articleIds: view.article ?? null,
       after: after ?? null,
       before: before ?? null,
-      article: permissions.includes('core.article:read'),
+      article,
+      equipment,
       calendar,
       draft,
       sort: [
@@ -168,7 +255,7 @@ export function PlantJobs() {
     if (messages.length) announce(messages.join(' '));
   }, [connected, jobs, loading, error, view, page]);
   const zone = result?.coreCalendars?.find((c) => c.isDefault)?.timeZone;
-  const canPlan = zone && canReadMachines;
+  const canPlan = zone && equipment && permissions.includes('core.equipmentGroup:read');
   const columns = useMemo(() => {
     const at = (instant: string | null | undefined) =>
       instant ? formatPlantDateTime(Date.parse(instant), zone ?? 'UTC') : '—';
@@ -397,6 +484,8 @@ export function PlantJobs() {
       ),
     };
   const info = jobs?.pageInfo;
+  const fields = filterFields(view, result, machines, equipment, article);
+  const unavailable = fields.filter((field) => field.countsUnavailable);
   return (
     <PageFrame
       title="Job orders"
@@ -432,43 +521,22 @@ export function PlantJobs() {
                 onSearch={(q) => show({ q })}
                 lateOnly={!!view.late}
                 onLateOnlyChange={(on) => show({ late: on ? 1 : undefined })}
-                fields={[]}
-                onFilterChange={() => {}}
-                onClearFilters={reset}
+                fields={fields}
+                onFilterChange={(key, values) => show({ [key]: values })}
+                onClearFilters={() =>
+                  show({ equipment: undefined, status: undefined, article: undefined })
+                }
               />
-              <SelectField
-                label="Status"
-                value={view.status ?? ''}
-                options={[
-                  { value: '', label: 'Open jobs' },
-                  ...statuses.map((value) => ({ value, label: label(value) })),
-                ]}
-                onChange={(e) => show({ status: e.target.value })}
-              />
-              {machines && (
-                <SelectField
-                  label="Machine"
-                  value={view.equipment ?? ''}
-                  options={[
-                    { value: '', label: 'All machines' },
-                    { value: 'none', label: 'Not placed' },
-                    ...[...machines.values()].map((m) => ({
-                      value: m.id,
-                      label: `${m.name} (${m.code})`,
-                    })),
-                  ]}
-                  onChange={(e) => show({ equipment: e.target.value })}
-                />
-              )}
-              {view.article && (
-                <Button variant="outline" onClick={() => show({ article: undefined })}>
-                  Remove article filter
-                </Button>
-              )}
               <Button variant="outline" onClick={reset}>
                 Reset
               </Button>
             </div>
+            {unavailable.length > 0 && (
+              <p role="status" className="text-sm">
+                {unavailable.map((field) => `${field.label} counts unavailable. `)}
+                Narrow the search or another filter to compare at most 5,000 orders.
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
               {jobs ? `${jobs.totalCount} matching jobs. ` : ''}Times in {zone ?? 'UTC'}.
               {draft &&

@@ -7,7 +7,7 @@ export interface FilterChipProps {
   /** The filter's name, such as "Article group". */
   readonly label: string;
   /** The picked values with how many rows have each. */
-  readonly values: readonly { readonly label: string; readonly count: number }[];
+  readonly values: readonly { readonly label: string; readonly count: number | null }[];
   /** The remove button's name, such as "Remove the article group filter". */
   readonly removeLabel: string;
   readonly onRemove: () => void;
