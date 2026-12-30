@@ -38,7 +38,7 @@ describe('#89 company data language', () => {
       read: (companyId: string) => client.send(query, { companyId }),
       save: (
         companyId: string,
-        dataLanguage: string | null,
+        dataLanguage: string | null | undefined,
         version = 0,
         reason = 'Match labels',
       ) => client.send(mutation, { input: { companyId, dataLanguage, version, reason } }),
@@ -104,6 +104,7 @@ describe('#89 company data language', () => {
     } = await givenCompany(db.ownerUrl);
     const admin = await at(company, slug);
     for (const result of [
+      await admin.read('invalid'),
       await admin.save(company, 'en_US'),
       await admin.save(company, 'sv', 0, '  '),
     ]) {
@@ -121,7 +122,7 @@ describe('#89 company data language', () => {
     expect((await admin.read(company)).data).toEqual({
       coreDataLanguageSettings: { dataLanguage: 'en-GB', version: 1 },
     });
-    expect((await admin.save(company, null, 1, 'Mixed languages')).data).toEqual({
+    expect((await admin.save(company, undefined, 1, 'Mixed languages')).data).toEqual({
       coreSaveDataLanguage: { dataLanguage: null, version: 2 },
     });
     const history = await db.command(
