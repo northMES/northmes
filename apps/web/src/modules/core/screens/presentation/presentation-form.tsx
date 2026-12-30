@@ -212,6 +212,7 @@ export function PresentationForm({ companyId, place, initial, save, reload }: Pr
               <FormActions
                 saveLabel="Save formats"
                 saving={busy}
+                cancelDisabled={busy}
                 dirty={dirty}
                 onCancel={() => {
                   if (!busy) {
