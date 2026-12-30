@@ -37,6 +37,40 @@ const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [r
 const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
 
+it.each(['refused', 'failed'])('retries failed ownership reads while %s without another event', async (phase) => {
+  vi.useFakeTimers();
+  const error = new Error('Pending work');
+  const read = vi.fn().mockResolvedValueOnce({ ...restored, changes: [mine] })
+    .mockRejectedValueOnce(new Error('Offline')).mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValue({ ...restored, changes: [taken] });
+  const replace = vi.fn(async () => { throw error; });
+  const session = createServerDraft({ read, replace, commit: async () => { throw error; } });
+  const detach = session.subscribe(() => {});
+  try {
+    await session.load();
+    session.takeTransfers();
+    if (phase === 'refused') await session.save();
+    else await session.set(session.view(plan), plan);
+    await session.load();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(read).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(session.takeTransfers()).toEqual(['1003.10']);
+    expect(session.get()).toMatchObject({ phase, error, retryWrite: phase === 'failed' });
+    expect(replace).toHaveBeenCalledTimes(phase === 'failed' ? 1 : 0);
+    read.mockRejectedValue(new Error('Offline'));
+    await session.load();
+    await vi.advanceTimersByTimeAsync(61000);
+    expect(read).toHaveBeenCalledTimes(11);
+    detach();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(read).toHaveBeenCalledTimes(11);
+  } finally {
+    detach();
+    vi.useRealTimers();
+  }
+});
+
 it.each(['LOCK_LOST', 'STALE'])(
   'refreshes an off-page %s transfer at expiry without extending it',
   async (status) => {
