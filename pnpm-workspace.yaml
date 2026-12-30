@@ -30,8 +30,6 @@ minimumReleaseAge: 20160
 # Security fixes younger than the release age, one exact version each, removed once it is 14 days
 # old. Renovate's vulnerabilityAlerts skip the age for the same reason.
 minimumReleaseAgeExclude:
-  # GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (WebSocket denial of service).
-  - ws@8.23.2
   # GHSA-mrhx-c7xc-m3w5 (memory exhaustion on oversized constrained collections), fixed in 4.6.6.
   - zod@4.6.6
   # GHSA-27r3-jxmh-p828 (denial of service via trailing bytes after a compressed body), fixed in 2.4.0.
