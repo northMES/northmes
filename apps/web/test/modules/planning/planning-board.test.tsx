@@ -57,6 +57,7 @@ function withJobOrder(
     readonly holderId?: string;
     readonly holderName?: string;
     readonly reservedByMe?: boolean;
+    readonly quantityText?: string;
   },
 ): ReturnType<typeof g1Snapshot> {
   return {
@@ -74,6 +75,10 @@ function withJobOrder(
           ...(change.holderId && { holderId: change.holderId }),
           ...(change.holderName && { holderName: change.holderName }),
           ...(change.reservedByMe && { reservedByMe: true }),
+          ...(change.quantityText && {
+            quantityText: change.quantityText,
+            quantity: Number(change.quantityText),
+          }),
           placement: {
             setupStartMs,
             runStartMs: setupStartMs,
@@ -465,6 +470,20 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     ]);
     await userEvent.dblClick(block);
     expect(within(await findDetails()).getByText('DRAWING_REV')).toBeTruthy();
+  });
+
+  it('#89 keeps the exact job quantity in the block name, hover card and Details', async () => {
+    const snapshot = withJobOrder(g1Snapshot(), '1001.10', {
+      quantityText: '999999999999.999999',
+    });
+    renderGanttRoute({ zoom: 'day', from: '2026-11-03' }, sourceOf(snapshot), 'board');
+    const block = within(await findBoard()).getByRole('gridcell', {
+      name: /^1001\.10 Bracket L, 999999999999\.999999 pcs,/,
+    });
+    block.focus();
+    expect(within(await screen.findByRole('tooltip')).getByText('999999999999.999999 pcs')).toBeTruthy();
+    await userEvent.keyboard('{Enter}');
+    expect((await findDetails()).textContent).toContain('999999999999.999999 pcs');
   });
 
   it('IN1 opens the hover card on hover and on focus with the job order, its states and its fields', async () => {
