@@ -233,6 +233,18 @@ async function applyFile(
         language plpgsql security definer as $body$
         begin
           execute $1;
+          -- Only PostgreSQL's own deferred checks may run at commit. Check temporary
+          -- relations too, and do not resolve catalog objects on the plugin's path.
+          set local search_path = pg_catalog;
+          if exists (
+            select 1 from pg_catalog.pg_trigger t
+            join pg_catalog.pg_class c on c.oid = t.tgrelid
+            join pg_catalog.pg_proc p on p.oid = t.tgfoid
+            where t.tgdeferrable and not t.tgisinternal
+              and (c.relowner = current_user::regrole or p.proowner = current_user::regrole)
+          ) then
+            raise exception 'Plugin migrations cannot use deferrable constraint triggers';
+          end if;
           set constraints all immediate;
         end
         $body$`);

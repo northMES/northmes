@@ -72,6 +72,16 @@ export async function migrate(ownerUrl: string, modules: readonly InstalledModul
               language plpgsql security definer as $body$
               begin
                 execute $1;
+                set local search_path = pg_catalog;
+                if exists (
+                  select 1 from pg_catalog.pg_trigger t
+                  join pg_catalog.pg_class c on c.oid = t.tgrelid
+                  join pg_catalog.pg_proc p on p.oid = t.tgfoid
+                  where t.tgdeferrable and not t.tgisinternal
+                    and (c.relowner = current_user::regrole or p.proowner = current_user::regrole)
+                ) then
+                  raise exception 'Plugin migrations cannot use deferrable constraint triggers';
+                end if;
                 set constraints all immediate;
               end
               $body$`);
