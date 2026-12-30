@@ -13,6 +13,19 @@ describe('E06-S08 SDK settings reader', () => {
   });
   const defaults = { hour: 9 };
   const scope = { companyId: 'company', plantId: 'plant' };
+  it('only considers own settings when field names also exist on Object.prototype', async () => {
+    const names = z.object({
+      constructor: z.string(),
+      toString: z.string().default('schema'),
+      valueOf: z.unknown().optional(),
+    });
+    const result = await readSettings(names, { constructor: 'fallback', toString: undefined }, scope, async () => [
+      { scope_id: 'company', overrides: { constructor: 'company value' } },
+      { scope_id: 'plant', overrides: {} },
+    ]);
+    expect(result.values).toStrictEqual({ constructor: 'company value', toString: 'schema' });
+    expect(result.sources).toStrictEqual({ constructor: 'company', toString: 'default' });
+  });
   it('accepts schema inputs as defaults and exposes the parsed output type', async () => {
     const converted = z.object({
       count: z.string().transform(Number),
