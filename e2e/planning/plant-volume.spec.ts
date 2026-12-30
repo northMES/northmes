@@ -235,6 +235,7 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   expect(combinedReads.every(Boolean)).toBe(true);
   expect(jobLimits.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(5300);
   expect(assignmentLimits).toHaveLength(16);
+  expect(assignmentLimits.slice(-3)).toEqual([1, 1, 1]);
   expect(assignmentLimits.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(2503);
   expect(limited).toEqual([]);
   await checkA11y('Full plant board with 5,000 unplaced jobs');
