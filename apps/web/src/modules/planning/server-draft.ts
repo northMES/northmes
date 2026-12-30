@@ -32,6 +32,14 @@ interface Transport {
   ): Promise<Pick<Saved, 'version'> & Partial<Pick<Commit, 'revision' | 'placements'>>>;
 }
 
+/** Reservation ownership is independent of whether the job version is still current. */
+function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
+  const owned = new Set(previous.changes.filter((row) => row.holderIsMe).map((row) => row.orderId));
+  return draft.changes
+    .filter((row) => row.heldByOther && owned.has(row.orderId))
+    .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
+}
+
 function restored(saved: Saved, previous: GanttDraft): GanttDraft {
   const before = new Map(previous.changes.map((change) => [change.jobOrderId, change]));
   return {
@@ -52,6 +60,8 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
         status: row.status,
         expiresAt: row.expiresAt ?? null,
         holderId: row.holderId ?? null,
+        heldByOther: row.heldByOther,
+        holderIsMe: row.holderIsMe,
         to: {
           setupStartMs: Date.parse(row.setupStartAt),
           runStartMs: Date.parse(row.runStartAt),
@@ -113,6 +123,8 @@ export function createServerDraft(api: Transport, plant = '') {
     confirmation,
   });
   let state = snapshot('loading');
+  // A read can finish after the board unmounts and before Gantt subscribes.
+  let compared = state.draft;
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
     for (const listener of listeners) listener();
@@ -158,6 +170,12 @@ export function createServerDraft(api: Transport, plant = '') {
   }
   return {
     get: () => state,
+    takeTransfers() {
+      if (state.phase !== 'ready') return [];
+      const jobs = transferredJobs(compared, state.draft);
+      compared = state.draft;
+      return jobs;
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);

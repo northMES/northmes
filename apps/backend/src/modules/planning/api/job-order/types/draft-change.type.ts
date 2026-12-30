@@ -18,6 +18,12 @@ export class DraftChange {
   @Field(() => Int, { description: 'Job version at the start of the move.' }) baseVersion!: number;
   @Field(() => String, { description: 'OK, LOCK_LOST, STALE, STARTED or ROW_GONE.' })
   status!: string;
+  @Field(() => Boolean, { description: 'Another planner currently reserves this order.' })
+  heldByOther!: boolean;
+  @Field(() => Boolean, {
+    description: 'The recorded holder is the current planner, even after expiry.',
+  })
+  holderIsMe!: boolean;
   @Field(() => GraphQLISODateTime, { description: 'Setup start.' }) setupStartAt!: Date;
   @Field(() => GraphQLISODateTime, { description: 'Run start.' }) runStartAt!: Date;
   @Field(() => GraphQLISODateTime, { description: 'Exclusive end.' }) endAt!: Date;

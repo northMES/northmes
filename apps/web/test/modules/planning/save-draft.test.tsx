@@ -8,7 +8,7 @@ import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
 
 afterEach(cleanup);
-function drawer(errorCode: string, canSave = true, writing = false) {
+function drawer(errorCode: string, canSave = true, writing = false, needsReservation = false) {
   const save = vi.fn(async () => true);
   render(
     <GanttDraftDrawer
@@ -30,6 +30,7 @@ function drawer(errorCode: string, canSave = true, writing = false) {
             ...((writing || errorCode === 'planning.job_order.past') && {
               status: 'STALE' as const,
             }),
+            ...(needsReservation && { status: 'LOCK_LOST', holderIsMe: false }),
           },
         ],
       }}
@@ -102,6 +103,17 @@ it('ADR0089 names the elapsed move and explains how to correct it before Save', 
   );
 });
 
+it('explains how to reserve a released order again before Save', async () => {
+  const save = drawer('', true, false, true);
+  const button = screen.getByRole('button', { name: 'Save changes' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(
+    document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent,
+  ).toContain('Extend lock');
+  await userEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+});
+
 it('disables Reapply while autosave writes the draft', async () => {
   drawer('', true, true);
   const button = await screen.findByRole('button', { name: 'Reapply to latest job' });
@@ -136,6 +148,16 @@ it('DR4 warns before expiry and only extends the lock on request', async () => {
             status: 'OK',
             expiresAt: new Date(Date.now() + 30000).toISOString(),
           },
+          {
+            jobOrderId: 'other',
+            orderId: 'other-order',
+            displayNumber: '43.10',
+            equipment: 'press',
+            to: { setupStartMs: 4, runStartMs: 5, endMs: 6 },
+            reason: 'moved',
+            status: 'LOCK_LOST',
+            heldByOther: true,
+          },
         ],
       }}
       history={{
@@ -155,6 +177,7 @@ it('DR4 warns before expiry and only extends the lock on request', async () => {
       }}
     />,
   );
+  expect(screen.getByText(/Another planner holds/)).toBeTruthy();
   expect(screen.getByText(/expires in less than a minute/)).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(
