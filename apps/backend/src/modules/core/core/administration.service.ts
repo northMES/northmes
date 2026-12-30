@@ -173,14 +173,16 @@ export class AdministrationService {
       email: input.adminEmail,
       ...(input.adminName ? { name: input.adminName } : {}),
     });
-    const organizationId =
-      firstRunOrganization ??
-      (await this.auth.createOrganization({ name, slug: companyId, ownerId: admin.id }));
     await this.#inCompanies([companyId], async (tx) => {
       // Two runs with one id wait for each other, so only one of them writes the company.
       await sql`select pg_advisory_xact_lock(hashtextextended(${`core.create-company:${companyId}`}, 0))`.execute(
         tx,
       );
+      // Refuse a newly blocked admin before Better Auth commits the organization on its own pool.
+      await lockActiveAdmin(tx, admin.id);
+      const organizationId =
+        firstRunOrganization ??
+        (await this.auth.createOrganization({ name, slug: companyId, ownerId: admin.id }));
       await tx
         .insertInto('core.scope')
         .values({
@@ -197,7 +199,6 @@ export class AdministrationService {
         .values({ id: companyId, organization_id: organizationId, name })
         .onConflict((conflict) => conflict.doNothing())
         .execute();
-      await lockActiveAdmin(tx, admin.id);
       await assignCompanyAdmin(tx, admin.id, companyId);
     });
     return {
