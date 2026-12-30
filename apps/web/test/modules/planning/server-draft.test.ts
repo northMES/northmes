@@ -34,6 +34,76 @@ const row = {
   takenAt: null,
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
+const mine = { ...row, holderIsMe: true };
+const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
+
+it.each(['saving', 'refused'])(
+  'reports a transfer while %s without dismissing review',
+  async (phase) => {
+    const refusal = new Error('Review conflicts');
+    let latest = { ...restored, changes: [mine] };
+    const session = createServerDraft({
+      read: async () => latest,
+      replace: async () => latest,
+      commit: async () => {
+        throw refusal;
+      },
+    });
+    await session.load();
+    session.takeTransfers();
+    const pending = session.save();
+    if (phase === 'refused') await pending;
+    latest = { ...restored, changes: [taken] };
+    await session.load();
+    await pending;
+    expect(session.get()).toMatchObject({
+      phase: 'refused',
+      error: refusal,
+      draft: { changes: [{ status: 'LOCK_LOST', heldByOther: true }] },
+    });
+    expect(session.takeTransfers()).toEqual(['1003.10']);
+    expect(session.takeTransfers()).toEqual([]);
+  },
+);
+
+it.each([true, false])(
+  'reconciles an event during autosave (success: %s) and keeps local work',
+  async (success) => {
+    let reads = 0;
+    const session = createServerDraft({
+      read: async () =>
+        ++reads === 1
+          ? { ...restored, changes: [mine] }
+          : {
+              ...restored,
+              version: 4,
+              changes: [taken],
+            },
+      replace: async () => {
+        if (!success) throw new Error('Offline');
+        return { ...restored, version: 4, changes: [mine] };
+      },
+      commit: async () => restored,
+    });
+    await session.load();
+    session.takeTransfers();
+    const changes = session
+      .view(plan)
+      .changes.map((change) => ({ ...change, equipmentId: 'new-machine' }));
+    const pending = session.set({ changes, runs: [] }, plan);
+    void session.load();
+    void session.load();
+    await pending;
+    expect(session.get()).toMatchObject({
+      phase: success ? 'ready' : 'failed',
+      retryWrite: !success,
+      canUndo: true,
+      draft: { changes: [{ heldByOther: true, ...(!success && { equipmentId: 'new-machine' }) }] },
+    });
+    expect(session.takeTransfers()).toEqual(['1003.10']);
+    expect(reads).toBe(2);
+  },
+);
 
 it('announces a retained stale reservation only when the holder changes', async () => {
   const stale = { ...row, status: 'STALE', holderIsMe: true, holderId: 'self' };
