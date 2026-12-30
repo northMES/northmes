@@ -12,7 +12,9 @@ const passwordRequired = z.union([
   z.object({ errorCode: z.literal('core.password_change_required') }),
   z.object({
     statusCode: z.literal(403),
-    message: z.literal('You signed in with a temporary password. Choose a new password to continue.'),
+    message: z.literal(
+      'You signed in with a temporary password. Choose a new password to continue.',
+    ),
   }),
 ]);
 
@@ -67,6 +69,9 @@ export function usePlantFormats(
     } else {
       setVisit({ address: plant, verified: visit.verified, failed: true, mismatch: true });
     }
+  } else if (directoryReady && visit.verified && visit.verified.id !== plantId && !visit.mismatch) {
+    // A company page can update the directory independently of a modules read.
+    setVisit({ ...visit, failed: true, mismatch: true });
   }
 
   useEffect(() => {

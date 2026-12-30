@@ -153,7 +153,9 @@ describe('sign-in', () => {
   it('keeps the session on a plant refusal and handles a coded password refusal on retry', async () => {
     const session = fakeSession();
     let errorCode = 'core.plant_forbidden';
-    renderAt('/plant-a/quality', session, undefined, () => Response.json({errorCode}, {status:403}));
+    renderAt('/plant-a/quality', session, undefined, () =>
+      Response.json({ errorCode }, { status: 403 }),
+    );
     await screen.findByRole('button', { name: 'Retry plant formats' });
     expect(session.signOut).not.toHaveBeenCalled();
     errorCode = 'core.password_change_required';
@@ -167,14 +169,17 @@ describe('sign-in', () => {
     async (when) => {
       const session = fakeSession();
       let required = when === 'boot';
-      renderAt(
-        '/plant-a/quality',
-        session,
-        undefined,
-        () => required ? Response.json({
-          statusCode: 403,
-          message: 'You signed in with a temporary password. Choose a new password to continue.',
-        }, {status:403}) : plantModules(),
+      renderAt('/plant-a/quality', session, undefined, () =>
+        required
+          ? Response.json(
+              {
+                statusCode: 403,
+                message:
+                  'You signed in with a temporary password. Choose a new password to continue.',
+              },
+              { status: 403 },
+            )
+          : plantModules(),
       );
       if (when === 'reconnect') {
         await screen.findByRole('heading', { name: 'The API answered pong' });

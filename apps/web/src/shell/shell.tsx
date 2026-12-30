@@ -607,16 +607,18 @@ function PlantLayout({
   // A new plant can be missing from the cached directory. Recheck once per visit,
   // and never use the modules response alone to grant access to the page.
   const [checkedMiss, setCheckedMiss] = useState<string>();
-  if (checkedMiss !== undefined && checkedMiss !== plant) setCheckedMiss(undefined);
+  if (checkedMiss !== undefined && (checkedMiss !== plant || found)) setCheckedMiss(undefined);
   useEffect(() => {
     if (!missingFromDirectory || loaded === undefined || checkedMiss === plant) return;
     setCheckedMiss(plant);
-    if (!refreshing && !companiesError) refreshDirectory();
+    // A verified plant's retry already refreshes both reads.
+    if (!current && !refreshing && !companiesError) refreshDirectory();
   }, [
     plant,
     missingFromDirectory,
     loaded,
     checkedMiss,
+    current,
     refreshing,
     companiesError,
     refreshDirectory,
@@ -708,9 +710,20 @@ function PlantLayout({
     [settingsTarget, failed, gated, viewer, loaded, current, refetchViewer, refetchCompanies],
   );
   // The shell state of a page of the company's settings: the plant's, with its company.
+  // Keep the paused editor on its original company client until verification.
+  const [verifiedCompany, setVerifiedCompany] = useState<{ plantId: string; id: string }>();
+  if (
+    current &&
+    !locked &&
+    companyId &&
+    (verifiedCompany?.plantId !== current.id || verifiedCompany.id !== companyId)
+  )
+    setVerifiedCompany({ plantId: current.id, id: companyId });
+  const editorCompanyId =
+    locked && current && verifiedCompany?.plantId === current.id ? verifiedCompany.id : companyId;
   const companyShell = useMemo(
-    () => (companyId === undefined ? undefined : { ...shell, companyId }),
-    [shell, companyId],
+    () => (editorCompanyId === undefined ? undefined : { ...shell, companyId: editorCompanyId }),
+    [shell, editorCompanyId],
   );
   const sidebar = useSidebarOpen(inSettings, sidebarChoice);
   const [breadcrumb, setBreadcrumb] = useState<HTMLElement | null>(null);
@@ -804,7 +817,7 @@ function PlantLayout({
     </>
   );
   const settingsPage =
-    missing || (formatsFailed && !current) ? (
+    (missing || formatsFailed) && !current ? (
       outlet
     ) : !current && isSettingsLanding(plant, pathname) ? (
       <ShellSettingsLanding />

@@ -780,25 +780,32 @@ describe('the shell', () => {
       CoreCompanies: () => {
         const directory = companies();
         if (missing) directory.coreCompanies[0]?.plants.shift();
-        return directory;
+        return { coreCompanies: directory.coreCompanies.map((c) => ({ ...c, slug: 'acme' })) };
       },
       CoreViewer: () => viewer([], []),
-      Ping: () => ({ping:'original'}),
+      Ping: () => ({ ping: 'original' }),
     });
-    renderShellAt('/plant-a/settings/checks/rules', [settingsModule('checks','Checks',20,PingScreen)], {fetch:api.fetch});
+    renderShellAt(
+      '/acme/plant-a/settings/checks/rules',
+      [settingsModule('checks', 'Checks', 20, PingScreen)],
+      { fetch: api.fetch, companyScoped: true },
+    );
     const draft = await screen.findByLabelText('Draft');
     await user.type(draft, 'unsaved');
     const client = opened.mock.calls[0]?.[0];
     if (!client) throw new Error('Missing company client');
     missing = true;
-    await act(async () => { await client.query({query:CoreCompanies,fetchPolicy:'network-only'}); });
+    await act(async () => {
+      await client.query({ query: CoreCompanies, fetchPolicy: 'network-only' });
+    });
     await screen.findByText(/Editing is paused/);
-    const retry = screen.getByRole('button', {name:'Retry plant formats'});
+    const retry = screen.getByRole('button', { name: 'Retry plant formats' });
+    expect(api.seen.filter((r) => r.operationName === 'CoreCompanies')).toHaveLength(2);
     missing = false;
     await user.click(retry);
     await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
     expect(screen.getByDisplayValue('unsaved')).toBe(draft);
-    expect(api.seen.filter(r => r.operationName === 'CoreCompanies')).toHaveLength(3);
+    expect(api.seen.filter((r) => r.operationName === 'CoreCompanies')).toHaveLength(3);
   });
 
   it.each(['mismatch', 'retirement', 'company settings mismatch'])(
