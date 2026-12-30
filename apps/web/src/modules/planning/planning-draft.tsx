@@ -158,6 +158,7 @@ export interface DraftHistory {
     error: unknown;
     canSave: boolean;
     save: (reason?: string) => Promise<boolean>;
+    backToDraft: () => void;
     retry: () => void;
     retryWrite?: boolean;
     confirmation?: ReturnType<ServerDraft['get']>['confirmation'];
@@ -244,6 +245,7 @@ export function usePlanningDraft(
             announce(saveAnnouncement(count, placements ?? [], plan?.plant.timeZone));
             return true;
           },
+          backToDraft: () => session?.backToDraft(),
           retry: () => void session?.retry(),
           retryWrite: !!session?.get().retryWrite,
           ...(canEdit &&

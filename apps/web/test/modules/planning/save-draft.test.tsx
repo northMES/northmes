@@ -112,6 +112,7 @@ function drawer(
           rebase,
           canSave,
           save,
+          backToDraft: vi.fn(),
           reload: vi.fn(),
           retry,
           error: !errorCode
@@ -370,6 +371,7 @@ it('DR4 warns before expiry and only extends the lock on request', async () => {
           phase: 'ready',
           canSave: true,
           save: vi.fn(),
+          backToDraft: vi.fn(),
           reload: vi.fn(),
           retry,
           error: undefined,
