@@ -113,7 +113,7 @@ function ExampleCalendars() {
               Plant exceptions
             </Link>
             <Link
-              className="text-sm text-link underline"
+              className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-sm text-link underline"
               to={coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href}
             >
               Plant working hours

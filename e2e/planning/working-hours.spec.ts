@@ -14,7 +14,11 @@ test('maintain shifts and breaks without rewriting a frozen calendar', async ({
   await signIn(coreLinks.settings.calendars({ plant }).href);
   const hours = await routeOperation(page, 'WorkingHours');
   hours('hold');
-  await page.getByRole('link', { name: 'Plant working hours' }).press('Enter');
+  const hoursLink = page.getByRole('link', { name: 'Plant working hours' });
+  const target = await hoursLink.boundingBox();
+  expect(target?.height ?? 0).toBeGreaterThanOrEqual(24);
+  expect(target?.width ?? 0).toBeGreaterThanOrEqual(24);
+  await hoursLink.press('Enter');
   try {
     await expect(page.locator('main [aria-busy="true"]').first()).toBeVisible();
     await checkA11y('Loading working hours', { busy: true });
