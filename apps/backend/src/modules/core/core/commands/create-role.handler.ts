@@ -28,13 +28,13 @@ export const createRoleHandler = {
     // A retry after a timeout or a restart finds the role the first run created (ADR 0012).
     const first = await tx
       .selectFrom('core.role')
-      .select([...roleColumns, 'company_id'])
+      .select(roleColumns)
       .where('id', '=', id)
       .executeTakeFirst();
     if (first) {
-      if (first.company_id !== companyId) throw new NotFoundException(`Role ${id} was not found`);
-      const { company_id: _company, ...role } = first;
-      return role;
+      if (first.companyId !== companyId) throw new NotFoundException(`Role ${id} was not found`);
+      context.require('core.role:read', context.plantId ?? companyId);
+      return first;
     }
     const keys = normalizedPermissions(permissions);
     await refuseTakenName(tx, { companyId, name });

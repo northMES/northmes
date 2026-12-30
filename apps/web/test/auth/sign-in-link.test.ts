@@ -19,6 +19,8 @@ describe('returnPathOf', () => {
 
   it('E05-S05 a full URL, a protocol-relative one or one with a backslash falls back to the default page', () => {
     for (const redirect of [
+      '/plant-a/..//other.example',
+      '/plant-a/%2e%2e//other.example',
       'https://evil.example/',
       '//evil.example',
       '/\\evil.example',

@@ -47,8 +47,8 @@ async function plantsDiffer(
 }
 
 /**
- * Locks the article for a change and checks the version the change was made on: the input's
- * expectedVersion, or the version the handler found (ADR 0012 step 5). A row the request reads
+ * Locks the article for a change. The locked version must match both the row used for
+ * authorization and any version supplied by the caller (ADR 0012 step 5). A row the request reads
  * but does not write is core.forbidden, as the bus answers it.
  */
 async function lockAt(
@@ -67,11 +67,12 @@ async function lockAt(
       `Article ${article.id} is changed at scope ${article.edit_scope_id}, which this request does not write; open that plant or company settings`,
     );
   }
-  if (locked.version !== expectedVersion) {
+  for (const version of [article.version, expectedVersion]) {
+    if (locked.version === version) continue;
     throw new DomainError({
       code: 'core.version_conflict',
       status: HttpStatus.CONFLICT,
-      message: `Article ${article.id} is at version ${locked.version}, and the change was made on version ${expectedVersion}`,
+      message: `Article ${article.id} is at version ${locked.version}, and the change was made on version ${version}`,
     });
   }
 }

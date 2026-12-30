@@ -170,24 +170,8 @@ export class AuthService {
     password: string,
     { temporary = false }: PasswordOptions = {},
   ): Promise<void> {
-    const { internalAdapter, password: hasher } = await this.betterAuth.auth.$context;
-    const hash = await hasher.hash(password);
-    const accounts = await internalAdapter.findAccounts(userId);
-    if (accounts.some(({ providerId }) => providerId === 'credential')) {
-      await internalAdapter.updatePassword(userId, hash);
-    } else {
-      await internalAdapter.linkAccount({
-        providerId: 'credential',
-        accountId: userId,
-        password: hash,
-        userId,
-      });
-    }
-    await internalAdapter.updateUser(userId, {
-      mustChangePassword: temporary,
-      updatedAt: new Date(),
-    });
-    if (temporary) await internalAdapter.deleteUserSessions(userId);
+    const { password: hasher } = await this.betterAuth.auth.$context;
+    await this.betterAuth.setPassword(userId, await hasher.hash(password), temporary);
   }
 
   /**
@@ -219,13 +203,13 @@ export class AuthService {
     if (newPassword.length < hasher.config.minPasswordLength) return 'core.password_too_short';
     if (newPassword.length > hasher.config.maxPasswordLength) return 'core.password_too_long';
     if (newPassword === currentPassword) return 'core.password_unchanged';
-    await internalAdapter.updatePassword(userId, await hasher.hash(newPassword));
-    await internalAdapter.updateUser(userId, { mustChangePassword: false, updatedAt: new Date() });
-    const others = (await internalAdapter.listSessions(userId)).filter(
-      ({ id }) => id !== sessionId,
+    const changed = await this.betterAuth.replaceTemporaryPassword(
+      userId,
+      sessionId,
+      hash,
+      await hasher.hash(newPassword),
     );
-    if (others.length > 0) await internalAdapter.deleteSessions(others.map(({ token }) => token));
-    return undefined;
+    return changed ? undefined : 'core.current_password_wrong';
   }
 
   /**

@@ -4,6 +4,7 @@ import { randomUUIDv7 } from 'node:crypto';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NEW_PASSWORD_PATH } from '../../../src/modules/core/api/access/new-password.controller.ts';
+import { AuthService } from '../../../src/modules/core/core/access/auth.service.ts';
 import {
   JWT_KEY_ROTATION_SECONDS,
   SESSION_ABSOLUTE_LIFETIME_SECONDS,
@@ -565,6 +566,28 @@ describe('sign-in with Better Auth', () => {
 
   const companiesQuery = '{ coreCompanies { id } }';
 
+  it.each(['update on auth."user"', 'delete on auth.session'])(
+    'E05-S08 an admin reset rolls back the password, flag and sessions when %s fails',
+    async (right) => {
+      const { user, plant } = await reader();
+      const auth = testApp.app.get(AuthService);
+      await queryAsCore(db.ownerUrl, `revoke ${right} from nm_auth`);
+      try {
+        await expect(
+          auth.setPassword(user.userId, randomUUIDv7(), { temporary: true }),
+        ).rejects.toMatchObject({ code: '42501' });
+      } finally {
+        await queryAsCore(db.ownerUrl, `grant ${right} to nm_auth`);
+      }
+
+      const answer = await gqlClient(url, {
+        headers: { authorization: user.authorization, 'x-northmes-plant': plant },
+      }).send(articlesQuery);
+      expect(answer.data).toEqual({ coreArticles: { edges: [] } });
+      expect(await jwtOf(user.email, user.password)).toMatch(/^Bearer \S+\.\S+\.\S+$/);
+    },
+  );
+
   it('E05-S08 a user created with a temporary password gets core.password_change_required on any GraphQL request', async () => {
     const { email, temporaryPassword } = await temporaryUser();
     const authorization = await jwtOf(email, temporaryPassword);
@@ -574,6 +597,33 @@ describe('sign-in with Better Auth', () => {
     expect(answer.data ?? null).toBeNull();
     expect(answer.errors?.[0]?.extensions).toMatchObject({
       code: 'FORBIDDEN',
+      errorCode: 'core.password_change_required',
+    });
+  });
+
+  it('E05-S08 a password change interrupted by an admin reset leaves the reset password temporary', async () => {
+    const { email, temporaryPassword } = await temporaryUser();
+    const authorization = await jwtOf(email, temporaryPassword);
+    const auth = testApp.app.get(AuthService);
+    const id = await auth.userOfToken(authorization.slice('Bearer '.length));
+    if (!id) throw new Error('the temporary user did not sign in');
+    const { password } = await testApp.app.get(BetterAuth).auth.$context;
+    const reset = randomUUIDv7();
+    const verify = password.verify;
+    const verification = vi.spyOn(password, 'verify').mockImplementationOnce(async (input) => {
+      const valid = await verify(input);
+      await auth.setPassword(id, reset, { temporary: true });
+      return valid;
+    });
+    try {
+      const stale = await setNewPassword(authorization, temporaryPassword, randomUUIDv7());
+      expect(await stale.json()).toMatchObject({ errorCode: 'core.current_password_wrong' });
+    } finally {
+      verification.mockRestore();
+    }
+    const fresh = await jwtOf(email, reset);
+    const answer = await gqlClient(url, { headers: { authorization: fresh } }).send(companiesQuery);
+    expect(answer.errors?.[0]?.extensions).toMatchObject({
       errorCode: 'core.password_change_required',
     });
   });
