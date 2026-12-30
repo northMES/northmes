@@ -145,6 +145,63 @@ describe('E07-S03 planner drafts', () => {
     }
     return { ...place, ...(await release()), release };
   }
+  it('ADR0089 refuses new past moves but lets a start pass in the draft and be confirmed at Save', async () => {
+    const { client, first, second } = await plan();
+    // Override the database clock only in this suite's disposable database.
+    const clock = (time?: '07:00' | '07:01') =>
+      queryAsCore(
+        db.ownerUrl,
+        `create or replace function core.clock_now() returns timestamptz language sql stable
+         as $$ select ${time ? `timestamptz '2030-01-07T${time}Z'` : 'now()'} $$`,
+      );
+    try {
+      await clock('07:00');
+      const past = { ...first, setupStartAt: '2030-01-07T06:59:59.999Z' };
+      const refused = {
+        errorCode: 'planning.job_order.past',
+        details: { jobOrderId: first.jobOrderId },
+      };
+      expect((await client.send(replace, input(0, past))).errors?.[0]?.extensions).toMatchObject(
+        refused,
+      );
+      expect(await client.send(replace, input(0, first))).toMatchObject({
+        data: { planningReplaceDraft: { version: 1, changes: [first] } },
+      });
+      await clock('07:01');
+      expect((await client.send(replace, input(1, past))).errors?.[0]?.extensions).toMatchObject(
+        refused,
+      );
+      expect(await client.send(replace, input(1, first, second))).toMatchObject({
+        data: {
+          planningReplaceDraft: {
+            version: 2,
+            changes: expect.arrayContaining([
+              expect.objectContaining(first),
+              expect.objectContaining(second),
+            ]),
+          },
+        },
+      });
+      const refusal = (await client.send(save, { input: { version: 2 } })).errors?.[0]?.extensions;
+      expect(refusal).toMatchObject({
+        errorCode: 'planning.confirm_conflicts',
+        details: {
+          conflicts: expect.arrayContaining([
+            expect.objectContaining({ kind: 'PAST', jobOrderId: first.jobOrderId }),
+          ]),
+        },
+      });
+      if (!refusal) throw new Error('Expected schedule conflicts');
+      const { review } = refusal.details as { review: string };
+      expect(
+        await client.send(save, { input: { version: 2, review, reason: 'Confirm elapsed setup' } }),
+      ).toMatchObject({
+        data: { planningCommitScheduleChanges: { changes: [] } },
+      });
+    } finally {
+      await clock();
+    }
+  });
   it('refuses a transfer that waited for the plant revision past expiry', async () => {
     const { client, planner, first, orderId, plant } = await plan();
     const other = await planner();
