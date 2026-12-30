@@ -102,6 +102,22 @@ function open(
         writes?.push(variables.input);
         return Response.json({ data: { planningChangeOrderMaterial: { id: 'step', version: 3 } } });
       }
+      if (operationName === 'OrderMaterialLines') {
+        const later = variables.after === 'line-end';
+        const node = {
+          id: later ? 'later-line' : lineId,
+          articleId: paper,
+          articleCode: later ? 'ROLL' : 'PAPER',
+          sourceWarehouseId: stores,
+          warehouseCode: 'STORES',
+          quantity: '2.000001',
+          note: 'Keep dry\nStack flat',
+        };
+        return Response.json({data:{planningOrderMaterialLines:{
+          edges: variables.operationId === 'step' ? [{node}] : [],
+          pageInfo:{endCursor:'line-end',startCursor:'line-start',hasNextPage:!later,hasPreviousPage:later},
+        }}});
+      }
       if (operationName === 'OrderMaterials' && writes?.length && !paged)
         return new Response('Unavailable', { status: 500 });
       if (operationName === 'OrderMaterials')
@@ -122,7 +138,7 @@ function open(
                         version: 4,
                         displayNumber: 'LIVE.1010',
                         editable: true,
-                        lines: [],
+                        hasMaterials: false,
                       },
                     ]
                   : [
@@ -131,24 +147,14 @@ function open(
                         version: 2,
                         displayNumber: 'LIVE.10',
                         editable: true,
-                        lines: [
-                          {
-                            id: lineId,
-                            articleId: paper,
-                            articleCode: 'PAPER',
-                            sourceWarehouseId: stores,
-                            warehouseCode: 'STORES',
-                            quantity: '2.000001',
-                            note: 'Keep dry\nStack flat',
-                          },
-                        ],
+                        hasMaterials: true,
                       },
                       {
                         id: 'started',
                         version: 2,
                         displayNumber: 'LIVE.20',
                         editable: false,
-                        lines: [],
+                        hasMaterials: false,
                       },
                     ]
                 ).map((node) => ({ node })),
@@ -269,6 +275,17 @@ it('shows total material to readers and only allows changes before work starts',
   open(href, undefined, null, [...permissions, 'planning.productionOrder:update']);
   await screen.findByRole('button', { name: 'Add material to LIVE.10' });
   expect(screen.queryByRole('button', { name: 'Add material to LIVE.20' })).toBeNull();
+});
+it('#1196 pages the lines of one operation without changing operations', async () => {
+  const user = userEvent.setup();
+  open(href, undefined, null, ['planning.productionOrder:read', 'core.article:read', 'core.warehouse:read','planning.productionOrder:update']);
+  await screen.findByText(/PAPER.*2\.000001.*STORES/);
+  await user.click(screen.getByRole('button',{name:'Next materials for LIVE.10'}));
+  await screen.findByRole('button',{name:'Edit ROLL on LIVE.10'});
+  expect(screen.queryByText(/PAPER.*STORES/)).toBeNull();
+  screen.getByRole('heading',{name:'Operation LIVE.20'});
+  await user.click(screen.getByRole('button',{name:'Previous materials for LIVE.10'}));
+  await screen.findByRole('button',{name:'Edit PAPER on LIVE.10'});
 });
 it('pages material operations independently and keeps the edited page and focus after saving', async () => {
   const user = userEvent.setup();

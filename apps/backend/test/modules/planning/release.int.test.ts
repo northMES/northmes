@@ -579,7 +579,7 @@ describe('planningReleaseProductionOrder', () => {
   }`;
 
   it('#1196 adds, pages and retires the 101st active line on one operation', async () => {
-    const { input, mutation, client, plant, outside, second } = await materialFixture();
+    const { input, mutation, client, plant, outside, second, orderId } = await materialFixture();
     await db.command(fixtureAt(plant), (tx) =>
       tx.query(
         `insert into planning.production_order_material
@@ -592,6 +592,13 @@ describe('planningReleaseProductionOrder', () => {
       data: { planningChangeOrderMaterial: { version: 2 } },
     });
     const operationId = input.id;
+    const summary = await client.send(
+      'query($orderId:ID!){planningOrderMaterials(orderId:$orderId){edges{node{id hasMaterials}}}}',
+      { orderId },
+    );
+    expect(summary.data?.planningOrderMaterials).toMatchObject({
+      edges: [{ node: { id: operationId, hasMaterials: true } }, { node: { id: second.id, hasMaterials: false } }],
+    });
     const page = async (args: object) => {
       const result = await client.send(linesQuery, { operationId, ...args });
       expect(result.errors).toBeUndefined();
