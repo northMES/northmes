@@ -22,6 +22,7 @@ export { jobLockChanged, setOperationLocked } from './set-operation-locked.ts';
 export { setProductionOrderDeadline } from './set-production-order-deadline.ts';
 export {
   maxBlockFields,
+  planningDefaults,
   planningSettings,
   resolvePlanningSettings,
   saveSettings,
