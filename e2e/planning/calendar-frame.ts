@@ -5,18 +5,11 @@ import { expect } from '../fixtures.ts';
 
 /** Call before saving the first calendar on a fresh plant. Include its published
  * change in the initial frame so setup cannot restart a load or interrupt an edit. */
-export async function includeFirstCalendarChange(page: Page) {
+export async function includeFirstCalendarChange(page: Page, published: () => Promise<boolean>) {
   let awaitingCalendar = true;
   await page.route('**/graphql', async (route) => {
     if (awaitingCalendar && route.request().postDataJSON().operationName === 'TimelineFrame') {
-      await expect
-        .poll(async () => {
-          const reply = await route.fetch({
-            postData: { query: '{ planningBoardChanges(after:"start") { changedJobOrderIds } }' },
-          });
-          return (await reply.json()).data?.planningBoardChanges?.changedJobOrderIds;
-        })
-        .toBeNull();
+      await expect.poll(published).toBe(true);
       awaitingCalendar = false;
     }
     return route.fallback();

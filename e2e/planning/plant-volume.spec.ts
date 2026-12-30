@@ -141,6 +141,7 @@ test('#94 a shared board table link keeps the saved job search through sorting a
 
 test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the reader budget', async ({
   page,
+  stack,
   signIn,
   checkA11y,
 }) => {
@@ -164,7 +165,7 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   });
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
   await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
-  await includeFirstCalendarChange(page);
+  await includeFirstCalendarChange(page, stack.firstCalendarPublished);
   const start = Date.now();
   const firstBatch = page.waitForResponse(
     (response) =>

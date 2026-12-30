@@ -8,6 +8,7 @@ test.use({ plugins: [], actionTimeout: 12000 });
 
 test('#1168 split a released job by keyboard, restore the draft and save both quantities', async ({
   page,
+  stack,
   signIn,
   checkA11y,
 }) => {
@@ -29,7 +30,7 @@ test('#1168 split a released job by keyboard, restore the draft and save both qu
   const board = planningLinks.board({ plant }, { source: 'plant' }).href;
   await page.goto(board);
   await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
-  await includeFirstCalendarChange(page);
+  await includeFirstCalendarChange(page, stack.firstCalendarPublished);
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const source = `${number}.10`;
   await page.getByRole('gridcell', { name: `${source} BR-140` }).press('Enter');
