@@ -43,7 +43,7 @@ it('E06-S13 links a reason refused by the command contract to the formats field'
     companiesQuery(),
     read,
   ]);
-  await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Clock' }), '2:05 pm');
+  await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Clock' }), 'h12');
   const why = screen.getByRole('textbox', { name: 'Reason' });
   fireEvent.change(why, { target: { value: 'x'.repeat(501) } });
   await userEvent.click(screen.getByRole('button', { name: 'Save formats' }));
@@ -77,7 +77,7 @@ it('E06-S13 a forbidden conflict reload closes the editor and offers a way back 
     },
     { request: read.request, result: { errors: [forbiddenError(['corePresentationSettings'])] } },
   ]);
-  await user.selectOptions(await screen.findByRole('combobox', { name: 'Clock' }), '2:05 pm');
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Clock' }), 'h12');
   await user.type(screen.getByRole('textbox', { name: 'Reason' }), reason);
   await user.click(screen.getByRole('button', { name: 'Save formats' }));
   await user.click(await screen.findByRole('button', { name: 'Reload format set' }));
@@ -101,7 +101,7 @@ it('E06-S13 links the focused error summary to the required reason and keeps the
     read,
   ]);
   const hours = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Clock' });
-  await user.selectOptions(hours, '2:05 pm');
+  await user.selectOptions(hours, '12-hour, 2:05 pm');
   await user.click(screen.getByRole('button', { name: 'Save formats' }));
   const summary = await screen.findByRole('group', { name: 'Formats not saved' });
   expect(document.activeElement).toBe(summary);
@@ -164,7 +164,7 @@ it('E06-S13 keeps a stale company edit through a failed reload and uses the refr
   const dates = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Date format' });
   const why = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Reason' });
   const save = () => user.click(screen.getByRole('button', { name: 'Save formats' }));
-  await user.selectOptions(dates, 'Use default: 2026-10-25');
+  await user.selectOptions(dates, 'Use default: 2026-10-25, year first (ISO)');
   await user.type(why, reason);
   await save();
   const reload = await screen.findByRole('button', { name: 'Reload format set' });
@@ -180,7 +180,7 @@ it('E06-S13 keeps a stale company edit through a failed reload and uses the refr
   expect(document.activeElement).toBe(dates);
   expect(why.value).toBe('');
   expect(dates.value).toBe('dmyDot');
-  await user.selectOptions(dates, 'Use default: 2026-10-25');
+  await user.selectOptions(dates, 'Use default: 2026-10-25, year first (ISO)');
   await user.type(why, reason);
   await save();
   expect(await screen.findByText('Formats saved.')).toBeDefined();
@@ -227,19 +227,34 @@ it('E06-S13 shows sources and examples and saves only the cleared and changed pl
       .getAllByRole('option')
       .map((o) => o.textContent),
   ).toEqual([
-    'Use company value: 25.10.2026',
-    '2026-10-25',
-    '25.10.2026',
-    '25/10/2026',
-    '10/25/2026',
+    'Use company value: 25.10.2026, day first with dots',
+    '2026-10-25, year first (ISO)',
+    '25.10.2026, day first with dots',
+    '25/10/2026, day first with slashes',
+    '10/25/2026, month first with slashes',
   ]);
   const hours = screen.getByRole('combobox', { name: 'Clock', description: /Source: default/ });
   const numbers = screen.getByRole('combobox', {
     name: 'Number format',
     description: /Source: plant/,
   });
-  await user.selectOptions(hours, '2:05 pm');
-  await user.selectOptions(numbers, 'Use company value: 1,234.5');
+  expect(
+    within(hours)
+      .getAllByRole('option')
+      .map((o) => o.textContent),
+  ).toEqual(['Use default: 24-hour, 14:05', '24-hour, 14:05', '12-hour, 2:05 pm']);
+  expect(
+    within(numbers)
+      .getAllByRole('option')
+      .map((o) => o.textContent),
+  ).toEqual([
+    'Use company value: 1,234.5, comma and point',
+    '1\u00a0234,5, space and comma',
+    '1,234.5, comma and point',
+    '1.234,5, point and comma',
+  ]);
+  await user.selectOptions(hours, '12-hour, 2:05 pm');
+  await user.selectOptions(numbers, 'Use company value: 1,234.5, comma and point');
   await user.type(screen.getByRole('textbox', { name: /Reason/ }), reason);
   await user.click(screen.getByRole('button', { name: 'Save formats' }));
   expect(await screen.findByText('Formats saved.')).toBeDefined();

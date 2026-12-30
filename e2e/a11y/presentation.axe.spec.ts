@@ -27,7 +27,9 @@ test('E06-S13 a plant inherits the company date, overrides it and clears the ove
   await setDate('dmyDot', 'Company date saved');
   await page.getByRole('link', { name: 'Plant formats', exact: true }).click();
   await expect(dates).toHaveAccessibleDescription(/Source: company/);
-  await expect(dates.locator('option:checked')).toHaveText('Use company value: 25.10.2026');
+  await expect(dates.locator('option:checked')).toHaveAccessibleName(
+    'Use company value: 25.10.2026, day first with dots',
+  );
   await checkA11y('Plant formats inherited');
   await setDate('iso', 'Plant date override');
   await page.reload();
