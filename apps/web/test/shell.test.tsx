@@ -6,7 +6,7 @@ import { defineSettings } from '@northmes/contracts';
 import { SettingsForm } from '@northmes/ui';
 import { defineWebModule, usePlantTime, useShell } from '@northmes/web-sdk';
 import { createRoute, useNavigate } from '@tanstack/react-router';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useContext } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,7 @@ import {
   fakeApi,
   focusedName,
   linksIn,
+  modulesFor,
   renderShellAt,
   setViewport,
   viewer,
@@ -695,6 +696,88 @@ describe('the shell', () => {
     await screen.findByText('Settings saved.');
     expect(save).toHaveBeenCalledWith({ changes: '{"factor":1234}' });
   });
+
+  it.each(['replacement', 'original'])(
+    'E06-S13 a draft and cached permissions belong to the verified plant at a reused address (%s)',
+    async (outcome) => {
+      save.mockClear();
+      const user = userEvent.setup();
+      const nextViewer = Promise.withResolvers<void>();
+      const id = '019a0000-0000-7000-8000-00000000a1a0';
+      let directoryId = id;
+      let modulesId = id;
+      const api = fakeApi({
+        CoreCompanies: () => ({
+          coreCompanies: companies().coreCompanies.map((c) => ({
+            ...c,
+            slug: 'acme',
+            plants: [
+              {
+                __typename: 'Plant',
+                id: directoryId,
+                slug: 'plant-a',
+                name: directoryId === id ? 'Original' : 'Replacement',
+              },
+            ],
+          })),
+        }),
+        CoreViewer: () => viewer(directoryId === id ? ['core.audit:read'] : [], []),
+        Ping: () => ({ ping: directoryId === id ? 'original' : 'replacement' }),
+      });
+      renderShellAt('/acme/plant-a/quality', [quality, audit], {
+        companyScoped: true,
+        fetch: async (url, init) => {
+          if (!init?.body) return modulesFor({ id: modulesId, slug: 'plant-a' });
+          if (directoryId !== id && String(init.body).includes('CoreViewer'))
+            await nextViewer.promise;
+          return api.fetch(url, init);
+        },
+      });
+      await screen.findByText('The API answered original');
+      await screen.findByRole('link', { name: 'Audit log' });
+      const factor = screen.getByLabelText('Factor');
+      await user.clear(factor);
+      await user.type(factor, '42');
+      await user.type(screen.getByLabelText('Reason'), 'Original draft');
+      const form = factor.closest('form');
+      if (!form) throw new Error('Missing settings form');
+      modulesId = 'replacement';
+      window.dispatchEvent(new Event('online'));
+      const retry = await screen.findByRole('button', { name: 'Retry plant formats' });
+      if (outcome === 'original') {
+        await act(async () => {
+          fireEvent.submit(form);
+        });
+        expect(save).not.toHaveBeenCalled();
+        expect(screen.queryByRole('link', { name: 'Audit log' })).toBeNull();
+        expect(screen.getByDisplayValue('42')).toBe(factor);
+        modulesId = id;
+        await user.click(retry);
+        await waitFor(() =>
+          expect(screen.queryByRole('button', { name: 'Retry plant formats' })).toBeNull(),
+        );
+        expect(screen.getByDisplayValue('42')).toBe(factor);
+        expect(screen.getByDisplayValue('Original draft')).toBeDefined();
+        expect(screen.getByRole('link', { name: 'Audit log' })).toBeDefined();
+        await user.click(screen.getByRole('button', { name: 'Save settings' }));
+        await screen.findByText('Settings saved.');
+        expect(save).toHaveBeenCalledWith({ changes: '{"factor":42}' });
+        return;
+      }
+      directoryId = modulesId;
+      await user.click(retry);
+      await screen.findByText('The API answered replacement');
+      expect(screen.queryByRole('link', { name: 'Audit log' })).toBeNull();
+      expect(screen.queryByDisplayValue('Original draft')).toBeNull();
+      expect(screen.getByLabelText('Factor')).toHaveProperty('value', '1');
+      nextViewer.resolve();
+      await waitFor(() =>
+        expect(api.seen.filter((r) => r.operationName === 'CoreViewer')).toHaveLength(2),
+      );
+      expect(screen.queryByRole('link', { name: 'Audit log' })).toBeNull();
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(['browser', 'board'])(
     'E06-S13 rejects a different company’s plant and recovers a failed directory refresh on %s reconnect',
