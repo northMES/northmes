@@ -161,9 +161,10 @@ export async function savedWorkload(
           productionDayStart,
           { fromMs, toMs },
           {
-            checkCount(n) {
-              count += group.length * n;
-              pairs += jobs.length * n;
+            equipmentIds: ids,
+            checkCount(buckets, machineCount, jobCount) {
+              count += machineCount * buckets;
+              pairs += jobCount * buckets;
               if (count > 5000 || pairs > 100000) oversized();
             },
           },

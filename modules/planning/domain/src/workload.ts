@@ -285,13 +285,51 @@ export function shiftWorkload(
   calendar: WorkingCalendar,
   productionDayStart: string,
   range: Window,
-  options: { wholeShifts?: boolean; checkCount?: (count: number) => void } = {},
+  options: {
+    wholeShifts?: boolean;
+    /** Saved deviations identify machines by id, while the board uses codes. */
+    equipmentIds?: ReadonlyMap<string, string>;
+    checkCount?: (buckets: number, machines: number, jobs: number) => void;
+  } = {},
 ): WorkloadBucket[] {
   const { timeZone } = calendar;
   const margin = options.wholeShifts ? 2 * 86_400_000 : 0;
   const fromMs = range.fromMs - margin;
   const toMs = range.toMs + margin;
-  const shifts = shiftBuckets(calendar, fromMs, toMs);
+  const shiftsFor = shiftBucketsByEquipment(calendar, fromMs, toMs);
+  const groups = Map.groupBy(Object.entries(context.availability), ([code]) =>
+    shiftsFor(options.equipmentIds?.get(code) ?? code),
+  );
+  const jobs = Map.groupBy(
+    context.orders.flatMap((order) => order.jobOrders),
+    (job) => job.equipment,
+  );
+  const result: WorkloadBucket[] = [];
+  for (const [shifts, machines] of groups) {
+    const availability = Object.fromEntries(machines);
+    const jobOrders = machines.flatMap(([code]) => jobs.get(code) ?? []);
+    const group = { availability, orders: [{ jobOrders }] };
+    const gaps = closedGaps(group, shifts, timeZone, productionDayStart, fromMs, toMs);
+    const buckets = [...shifts, ...gaps]
+      .filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs)
+      .sort((a, b) => a.fromMs - b.fromMs);
+    options.checkCount?.(buckets.length, machines.length, jobOrders.length);
+    const closed = new Set(gaps.map((gap) => gap.fromMs));
+    for (const cell of workload(group, buckets)) {
+      if (!closed.has(cell.fromMs) || cell.overloadS > 0) result.push(cell);
+    }
+  }
+  return result;
+}
+
+function closedGaps(
+  context: WorkloadPlan,
+  shifts: readonly Bucket[],
+  timeZone: string,
+  productionDayStart: string,
+  fromMs: number,
+  toMs: number,
+) {
   const starts: number[] = [];
   for (const order of context.orders) {
     for (const row of order.jobOrders) {
@@ -306,7 +344,7 @@ export function shiftWorkload(
   const dates = starts.length
     ? productionDayBuckets({ timeZone, productionDayStart, fromMs, toMs })
     : [];
-  const gaps = dates.flatMap((date) =>
+  return dates.flatMap((date) =>
     subtractWindows([date], shifts)
       .filter(({ fromMs, toMs }) => starts.some((start) => start >= fromMs && start < toMs))
       .map(({ fromMs, toMs }) => ({
@@ -315,14 +353,6 @@ export function shiftWorkload(
         label: `${localDateOf(fromMs, timeZone).toString()} ${formatPlantTime(fromMs, timeZone)} to ${formatPlantTime(toMs, timeZone)} closed`,
       })),
   );
-  const buckets = [...shifts, ...gaps]
-    .filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs)
-    .sort((a, b) => a.fromMs - b.fromMs);
-  options.checkCount?.(buckets.length);
-  const cells = workload(context, buckets);
-  if (!gaps.length) return cells;
-  const closed = new Set(gaps.map((gap) => gap.fromMs));
-  return cells.filter((cell) => !closed.has(cell.fromMs) || cell.overloadS > 0);
 }
 
 /**
