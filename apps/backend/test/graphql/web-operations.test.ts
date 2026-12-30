@@ -85,6 +85,21 @@ describe('the web operations under the request limits (B4)', () => {
     });
     const chunk = charge('chunk', { jobLimit: 50 }) + charge('chunk', { jobLimit: 250 });
     const dense = charge('chunk', { jobLimit: 5000 });
+    // The order Gantt reads 20 orders at a time, including a final request
+    // for 20 that returns only 10. It does not read the board's unplaced list.
+    // Match the exact TimelineJobs traces in plant-timeline.test.ts.
+    const gantt =
+      charge('frame', {}) +
+      charge('deviations', {}) +
+      charge('machines', {}) +
+      63 * charge('rows', { first: 20, showArticle: true, withJobsOnly: false });
+    const five = 62 * jobs(80, 400) + jobs(40, 200);
+    // A light second page, then the third page fails once and retries with five tools.
+    const bursts = 61 * jobs(80, 400) + 2 * jobs(80, 80) + jobs(40, 200);
+    const ganttShared = 2 * gantt + 14 * chunk + 60 * charge('board-changes', {});
+    expect(ganttShared + 2 * five).toBeLessThan(graphqlLimits.rateBudget);
+    expect(ganttShared + 2 * bursts).toBeLessThan(graphqlLimits.rateBudget);
+    expect(ganttShared + bursts + five).toBeLessThan(graphqlLimits.rateBudget);
     expect(
       2 * boardOpen + 14 * chunk + dense + 60 * charge('board-changes', {}) + initial,
     ).toBeLessThan(graphqlLimits.rateBudget);

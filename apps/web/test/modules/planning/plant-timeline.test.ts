@@ -747,6 +747,8 @@ it.each([
   [4, 4],
   [4, 5],
   [4, 'board'],
+  [4, 'gantt'],
+  [4, 'bursts'],
   [4, 'alternating'],
   [4, 'outlier'],
   [5, 1],
@@ -754,7 +756,10 @@ it.each([
 ] as const)(
   'loads and refreshes orders with %i jobs per order and %s tools per operation',
   async (count, density) => {
+    const gantt = density === 'gantt' || density === 'bursts';
     function toolsAt(start: number) {
+      if (density === 'gantt') return 5;
+      if (density === 'bursts') return Math.floor(start / 20) % 3 === 2 ? 5 : 1;
       if (density === 'board') return 5;
       if (density === 'alternating') return (Math.floor(start / 100) % 2) + 1;
       if (density === 'outlier') return start === 0 ? 3 : 1;
@@ -771,6 +776,7 @@ it.each([
       }: {
         variables: {
           after?: string;
+          first?: number;
           orderIds?: string[];
           showArticle?: boolean;
           assignmentLimit?: number;
@@ -840,7 +846,7 @@ it.each([
         if (variables.showArticle !== undefined) {
           const start = Number(variables.after ?? 0);
           pages.push(start);
-          const end = Math.min(start + 100, total);
+          const end = Math.min(start + (variables.first ?? 0), total);
           return {
             data: {
               planningGanttRows: {
@@ -877,7 +883,7 @@ it.each([
       } as unknown as Parameters<typeof plantTimeline>[2],
     );
     async function board() {
-      const options = { fullPages: true, withJobsOnly: density === 'board' };
+      const options = gantt ? undefined : { fullPages: true, withJobsOnly: density === 'board' };
       let page = await timeline.loadRows({}, { first: 100 }, options);
       const orders = [...page.orders];
       while (page.pageInfo.hasNextPage && page.pageInfo.endCursor) {
@@ -902,6 +908,24 @@ it.each([
         showAssignments: true,
         showTools: true,
       });
+      if (gantt) {
+        const full = request(80, 400);
+        const light = request(80, 80);
+        const last = request(40, 200);
+        // A dense page every third request must not keep restarting TimelineJobs.
+        expect(pages).toHaveLength(63);
+        expect(limits).toEqual([
+          full,
+          ...(density === 'bursts' ? [light, light] : []),
+          ...Array(density === 'bursts' ? 60 : 61).fill(full),
+          last,
+        ]);
+        timeline.invalidate(null);
+        limits.length = 0;
+        expect((await board()).flatMap((order) => order.jobOrders)).toHaveLength(5000);
+        expect(limits).toEqual([...Array(62).fill(full), last]);
+        return;
+      }
       const tools = density === 'board' ? 5 : typeof density === 'number' ? density : 2;
       const full = request(400, 400 * tools);
       const last = request(200, 200 * tools);
