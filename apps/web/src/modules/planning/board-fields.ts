@@ -379,6 +379,8 @@ export const blockDensity = { compact: 66, full: 120 } as const;
 
 /** What a block draws of its fields (D3 block density; #762, BF2). */
 export interface BlockLines {
+  /** Individual fields for blocks that label the cell with a visible value. */
+  readonly inline: readonly ShownField[];
   /** The first field, beside the job number. */
   readonly first: string | undefined;
   /** The other fields on full blocks, joined by commas. */
@@ -400,6 +402,7 @@ export function blockLines(
   const fields = shownFields(ids.slice(0, maxBlockFields), row, snapshot, machineName);
   const inline = fields.filter((field) => !field.trailing);
   return {
+    inline,
     first: inline[0]?.text,
     second: inline
       .slice(1)
