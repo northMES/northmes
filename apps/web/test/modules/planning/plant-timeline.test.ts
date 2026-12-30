@@ -658,7 +658,7 @@ it('retains the exact reservation seen on the timeline for transfer', async () =
   });
 });
 
-it('keeps the hard lock and operation version separate from the job version', async () => {
+it('#1158 keeps the hard lock and operation version separate from the job version', async () => {
   const { timeline, job } = savedTimeline();
   job.operation.isLocked = true;
   const page = await timeline.loadRows({}, { first: 2 });

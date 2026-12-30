@@ -98,7 +98,7 @@ describe('E07-S05 placement', () => {
     });
   });
 
-  it('refuses both a preview and a previously prepared placement after a hard lock', async () => {
+  it('#1158 refuses both a preview and a previously prepared placement after a hard lock', async () => {
     const { run, plant, move } = await fixture();
     const prepared = await run((tx) => preparePlacement(tx, plant, move));
     await run((tx) =>

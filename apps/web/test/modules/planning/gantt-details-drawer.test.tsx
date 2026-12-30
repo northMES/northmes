@@ -22,7 +22,7 @@ import {
 
 afterEach(cleanup);
 
-it('allows unlocking an operation to recover a stale draft but prevents locking a pending move', () => {
+it('#1158 allows unlocking an operation to recover a stale draft but prevents locking a pending move', () => {
   const order = g1Snapshot().productionOrders[0];
   const job = order?.jobOrders[0];
   const operation = order?.operations.find((op) => op.id === job?.operationId);

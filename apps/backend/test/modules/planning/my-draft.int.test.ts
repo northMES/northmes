@@ -155,7 +155,7 @@ describe('E07-S03 planner drafts', () => {
     }
     return { ...place, ...(await release()), release };
   }
-  it('requires both lock and order read at the operation plant', async () => {
+  it('#1158 requires both lock and order read at the operation plant', async () => {
     const { client, viewer, plant, slug, operationId } = await plan();
     const { authorization } = await signIn(app.app, db.ownerUrl, [
       { scopeId: plant, permissions: ['planning.jobOrder:lock'] },
@@ -175,7 +175,7 @@ describe('E07-S03 planner drafts', () => {
       data: { planningSetOperationLocked: { id: operationId, version: 2, isLocked: true } },
     });
   });
-  it('protects the entire reserved order from another planner until expiry', async () => {
+  it('#1158 protects the entire reserved order from another planner until expiry', async () => {
     const { client, planner, second, operationId, plant } = await plan();
     const other = await planner();
     expect((await client.send(replace, input(0, second))).errors).toBeUndefined();
@@ -202,7 +202,7 @@ describe('E07-S03 planner drafts', () => {
       data: { planningSetOperationLocked: { version: 3, isLocked: false } },
     });
   });
-  it("allows only one winner when a hard lock races another planner's first move", async () => {
+  it("#1158 allows only one winner when a hard lock races another planner's first move", async () => {
     const { client, planner, operationId, orderId, first, plant } = await plan();
     const other = await planner();
     const { pending } = await db.command(
@@ -275,7 +275,7 @@ describe('E07-S03 planner drafts', () => {
       },
     });
   });
-  it('serializes competing hard locks and publishes only committed changes', async () => {
+  it('#1158 serializes competing hard locks and publishes only committed changes', async () => {
     const { client, planner, operationId, orderId, first, plant } = await plan();
     const other = await planner();
     const results = await Promise.all(
@@ -320,7 +320,7 @@ describe('E07-S03 planner drafts', () => {
       events.rows.filter((e) => e.event === 'planning.plan.revised').map((e) => e.entity_version),
     ).toEqual(['3', '4']);
   });
-  it('blocks new and pending moves until unlock, then saves the original draft', async () => {
+  it('#1158 blocks new and pending moves until unlock, then saves the original draft', async () => {
     const { client, first, operationId } = await plan();
     expect((await client.send(setLock, lockInput(operationId))).errors).toBeUndefined();
     expect((await client.send(replace, input(0, first))).errors?.[0]?.extensions).toMatchObject({
