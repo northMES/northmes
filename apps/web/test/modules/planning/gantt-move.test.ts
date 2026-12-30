@@ -24,6 +24,16 @@ const nowMs = committed.nowMs;
 const move = (setupStartMs: number, jobOrderId = 'jo-1001-10', equipment = 'CNC1') =>
   ({ jobOrderId, setupStartMs, equipment, source: 'pointer' }) as const;
 
+it('ADR0089 previews and drafts a one-minute adjustment to a job three years ahead', () => {
+  const past = Date.UTC(2023, 10, 2);
+  const snapshot = { ...committed, nowMs: past, fenceMs: past };
+  const request = move(Date.UTC(2026, 10, 3, 10, 31));
+  const preview = previewOf(snapshot, request, false);
+  const { draft } = moveInDraft(snapshot, emptyDraft, request, { cascade: false });
+  expect(preview?.span.setupStartMs).toBe(request.setupStartMs);
+  expect(draft.changes[0]?.to).toEqual(preview?.span);
+});
+
 it('#1108 previews and drafts an undated job six weeks away, keeping the break in its working segments', () => {
   const snapshot = {
     ...committed,
