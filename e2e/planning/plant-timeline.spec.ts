@@ -37,8 +37,19 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await lateOnly.click();
   await expect(page.getByText('No job orders match these filters')).toBeVisible();
   await checkA11y('No late plant jobs');
+  const jobSearch = page.getByRole('searchbox', { name: 'Search job orders' });
+  await jobSearch.fill('oUnTiNg');
+  await expect(page).toHaveURL(/q=oUnTiNg/);
   await lateOnly.click();
+  await expect(listedJob).toContainText('Mounting plate');
+  await checkA11y('Plant jobs matching the article name');
+  await jobSearch.fill('no-such-article');
+  await expect(page.getByText('No job orders match these filters')).toBeVisible();
+  await checkA11y('No plant jobs matching the article search');
+  await jobSearch.fill(code.toLowerCase());
   await expect(listedJob).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`q=${code.toLowerCase()}`));
+  await checkA11y('Plant jobs matching the article number');
   await page.goto(planningLinks.release({ plant }).href);
   // Put LIVE-42 beyond the first 20 orders. The board must still find its unplaced
   // job, and the Gantt must restore the private move before that page is loaded.

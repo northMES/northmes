@@ -995,6 +995,22 @@ describe('E07-S03 planner drafts', () => {
       errorCode: 'core.forbidden',
     });
     const other = await planner();
+    expect(
+      await client.send(`{
+      jobs:planningJobOrders(withMyDraft:true,search:"Ack",equipmentIds:["${second.equipmentId}"]){
+        totalCount edges{node{id}}
+      }
+      machines:planningJobOrderFacets(field:"equipment",withMyDraft:true,search:"Ack"){value count}
+    }`),
+    ).toMatchObject({
+      data: {
+        jobs: { totalCount: 1, edges: [{ node: { id: second.jobOrderId } }] },
+        machines: expect.arrayContaining([
+          { value: 'none', count: 1 },
+          { value: second.equipmentId, count: 1 },
+        ]),
+      },
+    });
     const counts = `{planningJobOrderFacets(field:"equipment",withMyDraft:true){value count}}`;
     expect(await client.send(counts)).toMatchObject({
       data: {
