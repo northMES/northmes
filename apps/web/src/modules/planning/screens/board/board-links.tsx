@@ -18,6 +18,7 @@ export interface LinkLane {
 /** Check a candidate against the furthest occupied edge before its right side. */
 function labelSpace(widthPx: number) {
   const occupied = new Map<LinkLane, number[]>();
+  const labels = new Map<LinkLane, { left: number; right: number }[]>();
   return (lane: LinkLane, x: number, width: number) => {
     if (x < 0 || x + width > widthPx) return false;
     const { cells } = lane;
@@ -38,7 +39,12 @@ function labelSpace(widthPx: number) {
       if ((cells[mid]?.left ?? widthPx) < x + width) low = mid + 1;
       else high = mid;
     }
-    return (edges[low - 1] ?? 0) <= x;
+    if ((edges[low - 1] ?? 0) > x) return false;
+    const placed = labels.get(lane) ?? [];
+    if (placed.some(({ left, right }) => left < x + width && right > x)) return false;
+    placed.push({ left: x, right: x + width });
+    labels.set(lane, placed);
+    return true;
   };
 }
 
@@ -58,7 +64,9 @@ function* intersectingPairs(
       if (!to.placement) continue;
       const analysis = snapshot.analysis.jobOrders[to.id];
       const release = analysis?.release;
-      const start = to.placement.setupStartMs;
+      const start = snapshot.settings.retoolOverlapsLeadTime
+        ? to.placement.runStartMs
+        : to.placement.setupStartMs;
       const broken = startsBeforeRelease(
         { jobOrder: to, analysis },
         snapshot.settings.retoolOverlapsLeadTime,
@@ -120,12 +128,16 @@ export function BoardLinks({
   const jobs = order.jobOrders.filter((job) => {
     const lane = job.equipment && lanes.get(job.equipment);
     if (!lane || !job.placement) return false;
-    const { setupStartMs, endMs } = job.placement;
+    const { setupStartMs, runStartMs, endMs } = job.placement;
     const block = blocks.get(job.id);
     if (!block && endMs > fromMs && setupStartMs < toMs) return false;
     endpoints.set(job.id, {
       lane,
-      start: block && setupStartMs >= fromMs ? block.left : scale.x(setupStartMs),
+      start: snapshot.settings.retoolOverlapsLeadTime
+        ? scale.x(runStartMs)
+        : block && setupStartMs >= fromMs
+          ? block.left
+          : scale.x(setupStartMs),
       end: block && endMs < toMs ? block.left + block.width : scale.x(endMs),
     });
     return true;

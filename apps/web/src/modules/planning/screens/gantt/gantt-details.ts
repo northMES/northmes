@@ -113,11 +113,9 @@ export function linkedJobOrdersOf(
       id: before.id,
       label: 'Before',
       text:
-        (before.awaitingPlacement
-          ? `${before.displayNumber}, loading`
-          : before.placement === undefined
-            ? `${before.displayNumber}, not placed`
-            : `${before.displayNumber} on ${machineName(before.equipment)}, ends ${formatPlantDateTime(before.placement.endMs, timeZone)}`) +
+        (before.placement
+          ? `${before.displayNumber} on ${machineName(before.equipment)}, ends ${formatPlantDateTime(before.placement.endMs, timeZone)}`
+          : `${before.displayNumber}, ${before.awaitingPlacement ? 'loading' : 'not placed'}`) +
         lead(row.operation.leadTimeS),
     });
     if (!showAllLinks) break;
@@ -132,11 +130,9 @@ export function linkedJobOrdersOf(
       id: after.id,
       label: 'After',
       text:
-        (after.awaitingPlacement
-          ? `${after.displayNumber}, loading`
-          : after.placement === undefined
-            ? `${after.displayNumber}, not placed`
-            : `${after.displayNumber} on ${machineName(after.equipment)}, starts ${formatPlantDateTime(after.placement.setupStartMs, timeZone)}`) +
+        (after.placement
+          ? `${after.displayNumber} on ${machineName(after.equipment)}, starts ${formatPlantDateTime(after.placement.setupStartMs, timeZone)}`
+          : `${after.displayNumber}, ${after.awaitingPlacement ? 'loading' : 'not placed'}`) +
         lead(outgoing?.operation.leadTimeS ?? 0),
     });
     if (!showAllLinks) break;

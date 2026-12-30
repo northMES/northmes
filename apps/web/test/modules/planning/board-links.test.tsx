@@ -39,6 +39,60 @@ it('E08-S05 keeps the lead across the buffer with both blocks culled and drops i
   expect(outside.querySelector('[data-link]')).toBeNull();
 });
 
+it('E08-S05 keeps the arrow to run start when setup overlaps lead time before the buffer', () => {
+  const snapshot = g1Snapshot();
+  const board = draw('2026-11-04T08:15Z', '2026-11-04T09:15Z', 120, {
+    ...snapshot,
+    productionOrders: snapshot.productionOrders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((job) =>
+        job.id === 'jo-1001-20' && job.placement
+          ? { ...job, placement: { ...job.placement, runStartMs: Date.parse('2026-11-04T09:00Z') } }
+          : job,
+      ),
+    })),
+  });
+  // 45 minutes into the hour, less the three-pixel arrow inset.
+  expect(
+    board.querySelector('[data-link="jo-1001-10-jo-1001-20"] polygon')?.getAttribute('points'),
+  ).toMatch(/^87,/);
+});
+
+it('E08-S05 split successors never print two lead labels over one another', () => {
+  const snapshot = g1Snapshot();
+  const analysis = snapshot.analysis.jobOrders['jo-1001-20'];
+  if (!analysis) throw new Error('Missing successor analysis');
+  const board = draw('2026-11-04T06:00Z', '2026-11-04T12:00Z', 720, {
+    ...snapshot,
+    analysis: {
+      ...snapshot.analysis,
+      jobOrders: { ...snapshot.analysis.jobOrders, split: analysis },
+    },
+    productionOrders: snapshot.productionOrders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.flatMap((job) =>
+        job.id === 'jo-1001-20' && job.placement
+          ? [
+              { ...job, placement: { ...job.placement, endMs: Date.parse('2026-11-04T09:00Z') } },
+              {
+                ...job,
+                id: 'split',
+                placement: {
+                  ...job.placement,
+                  setupStartMs: Date.parse('2026-11-04T10:00Z'),
+                  runStartMs: Date.parse('2026-11-04T10:00Z'),
+                },
+              },
+            ]
+          : [job],
+      ),
+    })),
+  });
+  expect(board.querySelectorAll('[data-lead]')).toHaveLength(2);
+  // Both labels would end at 08:00 or 16 px before it. The source lane is busy with 1003.10.
+  expect(board.querySelectorAll('text')).toHaveLength(1);
+});
+
 it('E08-S05 draws a working hour from the send-ahead point across the night with the successor beyond the buffer', () => {
   const snapshot = g1Snapshot({
     ...g1,

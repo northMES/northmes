@@ -50,9 +50,15 @@ function renderSplitOrder() {
           job.displayNumber === '1001.10'
             ? [
                 { ...job, quantity: 300 },
-                { ...job, quantity: 300, id: 'split', equipment: 'CNC2' },
+                {
+                  ...job,
+                  quantity: 300,
+                  id: 'split',
+                  equipment: 'CNC2',
+                  awaitingPlacement: true as const,
+                },
               ]
-            : [{ ...job, equipment: 'MILL1' }],
+            : [{ ...job, equipment: 'MILL1', awaitingPlacement: true as const }],
         ),
       };
     }),
