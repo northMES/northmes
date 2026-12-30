@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantTime } from '@northmes/contracts/format';
+import { formatPlantDateTime } from '@northmes/contracts/format';
 import { useShell } from '@northmes/web-sdk';
 import {
   createContext,
@@ -15,7 +15,28 @@ import {
 import { announce } from '../../ui/lib/announce.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
 import { type DraftSplit, draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
-import type { ServerDraft } from './server-draft.ts';
+import type { Confirmation, ServerDraft } from './server-draft.ts';
+
+export function saveAnnouncement(
+  count: number,
+  placements: Confirmation['placements'],
+  zone: string | undefined,
+) {
+  const saved = `${count === 1 ? '1 change' : `${count} changes`} saved.`;
+  const first = placements[0];
+  if (!first || !zone) return saved;
+  const at = (ms: number) => formatPlantDateTime(ms, zone);
+  let setup = Date.parse(first.setupStartAt);
+  let end = Date.parse(first.endAt);
+  if (placements.length === 1) {
+    return `${saved} Setup ${at(setup)}, run ${at(Date.parse(first.runStartAt))}, end ${at(end)} (${zone}).`;
+  }
+  for (const row of placements) {
+    setup = Math.min(setup, Date.parse(row.setupStartAt));
+    end = Math.max(end, Date.parse(row.endAt));
+  }
+  return `${saved} Earliest setup ${at(setup)}, latest end ${at(end)} (${zone}). See Saved times for details.`;
+}
 
 interface DraftSnapshot {
   readonly draft: GanttDraft;
@@ -215,12 +236,12 @@ export function usePlanningDraft(
           save: async (reason?: string) => {
             if (!canEdit || !live.canSave || !session || !(await session.save(reason)))
               return false;
+            const placements = session.get().confirmation?.placements;
             const count = draft.splits?.length
               ? draftChangeCount(draft)
-              : (session.get().confirmation?.placements.length ?? draft.changes.length);
-            const time = plan ? ` at ${formatPlantTime(Date.now(), plan.plant.timeZone)}` : '';
+              : (placements?.length ?? draft.changes.length);
             live.refresh();
-            announce(`${count === 1 ? '1 change' : `${count} changes`} saved${time}.`);
+            announce(saveAnnouncement(count, placements ?? [], plan?.plant.timeZone));
             return true;
           },
           retry: () => void session?.retry(),

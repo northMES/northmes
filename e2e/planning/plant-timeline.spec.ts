@@ -221,23 +221,26 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     });
     const stockholm = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Europe/Stockholm',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
       hour: '2-digit',
       minute: '2-digit',
     });
-    const before = stockholm.format(Date.now());
+    const at = (instant: string) => stockholm.format(Date.parse(instant)).replaceAll(',', '');
     await save.click();
-    savedEnd = Date.parse(
-      (await (await commit).json()).data.planningCommitScheduleChanges.placements[0].endAt,
-    );
+    const [placement] = (await (await commit).json()).data.planningCommitScheduleChanges.placements;
+    savedEnd = Date.parse(placement.endAt);
     await expect(drawer).toBeHidden();
-    const after = stockholm.format(Date.now());
     await expect
       .poll(() =>
         announcements.evaluate(({ messages }) =>
           messages.find((text) => text.startsWith('1 change saved')),
         ),
       )
-      .toMatch(new RegExp(`^1 change saved at (${before}|${after})\\.$`));
+      .toBe(
+        `1 change saved. Setup ${at(placement.setupStartAt)}, run ${at(placement.runStartAt)}, end ${at(placement.endAt)} (Europe/Stockholm).`,
+      );
     await announcements.evaluate(({ observer }) => observer.disconnect());
     await announcements.dispose();
     await page.getByText(/Saved times for revision/).click();

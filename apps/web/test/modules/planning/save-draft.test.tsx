@@ -6,9 +6,50 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
 import type { DraftConflict } from '../../../src/modules/planning/gantt-draft.ts';
+import { saveAnnouncement } from '../../../src/modules/planning/planning-draft.tsx';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
 
 afterEach(cleanup);
+
+const placement = {
+  __typename: 'SavedPlacement' as const,
+  jobOrderId: 'j',
+  equipmentId: 'press',
+  displayNumber: '42.10',
+  setupStartAt: '2030-01-07T22:45:00Z',
+  runStartAt: '2030-01-07T23:05:00Z',
+  endAt: '2030-01-08T01:15:00Z',
+};
+
+it('#95 announces confirmed setup, run and end across midnight in plant time', () => {
+  expect(saveAnnouncement(1, [placement], 'Europe/Stockholm')).toBe(
+    '1 change saved. Setup Mon 7 Jan 23:45, run Tue 8 Jan 00:05, end Tue 8 Jan 02:15 (Europe/Stockholm).',
+  );
+});
+
+it('#95 summarizes the earliest setup and latest end regardless of placement order', () => {
+  const earlier = {
+    ...placement,
+    jobOrderId: 'k',
+    displayNumber: '41.10',
+    setupStartAt: '2030-01-06T09:00:00Z',
+    runStartAt: '2030-01-06T09:15:00Z',
+    endAt: '2030-01-06T10:00:00Z',
+  };
+  for (const rows of [
+    [placement, earlier],
+    [earlier, placement],
+  ]) {
+    expect(saveAnnouncement(2, rows, 'Europe/Stockholm')).toBe(
+      '2 changes saved. Earliest setup Sun 6 Jan 10:00, latest end Tue 8 Jan 02:15 (Europe/Stockholm). See Saved times for details.',
+    );
+  }
+});
+
+it('#95 announces only the change count when a split returns no placements', () => {
+  expect(saveAnnouncement(1, [], 'Europe/Stockholm')).toBe('1 change saved.');
+});
+
 function drawer(
   errorCode: string,
   canSave = true,
