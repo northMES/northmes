@@ -114,6 +114,8 @@ export interface GanttRates {
 }
 
 export interface GanttOperation {
+  /** The released operation's version for a lock change. Examples have none. */
+  readonly version?: number;
   /** The display number, such as 1001.10, which is the operation's id in the snapshot. */
   readonly id: string;
   readonly displayNumber: string;

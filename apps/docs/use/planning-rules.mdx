@@ -44,6 +44,12 @@ If live updates pause, wait for the connection to recover. **Retry autosave** se
 
 If another planner takes your reservation, the board and Gantt announce the affected jobs. Your moves stay in **My draft**. After the other planner releases the order, choose **Extend lock** if the jobs are unchanged. For a stale job, review the move and choose **Reapply to latest job** or discard it. If your own reservation expires and nobody takes it, Save can reserve the order again.
 
+## Keep an operation in place
+
+On the plant board or Gantt, open a job's **Details**, choose **Actions**, then **Lock**. Confirm the operation number. The hard lock applies immediately to every job on that operation and stays in place after you leave the board. Choose **Unlock** in the same menu to allow moves again.
+
+You need permission to lock operations. Finish or discard your move before locking. If a hard lock makes your draft stale, you can unlock the operation without discarding the move. If another planner has reserved the order, wait for them to release it before changing the hard lock.
+
 ## Share the job table
 
 Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The table keeps its search and filters when you share the link. Timeline dates and zoom levels do not limit the list.

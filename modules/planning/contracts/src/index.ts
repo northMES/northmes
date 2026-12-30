@@ -18,5 +18,6 @@ export { linkChildProductionOrder } from './link-child-production-order.ts';
 export { planningLinks } from './links.ts';
 export { planRevised } from './plan-events.ts';
 export { releaseProductionOrder } from './release-production-order.ts';
+export { jobLockChanged, setOperationLocked } from './set-operation-locked.ts';
 export { setProductionOrderDeadline } from './set-production-order-deadline.ts';
 export { planningSettings, resolvePlanningSettings, saveSettings } from './settings.ts';
