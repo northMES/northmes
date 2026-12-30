@@ -138,6 +138,31 @@ test('#94 a shared board table link keeps the saved job search through sorting a
   await expect(page).toHaveURL(/view=table/);
 });
 
+test('#1184 a large shared machine selection survives a table sort and a full reload', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  const link = planningLinks.board({ plant }, { source: 'plant', view: 'table', q: 'VOL-1000' });
+  await signIn(link.href);
+  const table = page.getByRole('table', { name: 'Job orders' });
+  await expect(table.locator('tbody tr')).toHaveCount(4);
+  const ids = Array.from({ length: 500 }, () => crypto.randomUUID());
+  const hash = `#job-filters=none,${ids.join(',')};`;
+  await page.goto(link.href + hash);
+  const remove = page.getByRole('button', { name: 'Remove the machine filter' });
+  await expect(remove).toBeVisible();
+  await table.getByRole('button', { name: 'Job', exact: true }).press('Enter');
+  await expect(page).toHaveURL(/sort=job/);
+  expect(new URL(page.url()).hash).toBe(hash);
+  await page.reload();
+  await expect(table.locator('tbody tr')).toHaveCount(4);
+  await expect(remove).toBeVisible();
+  await checkA11y('Large shared machine selection after reload');
+  await remove.click();
+  await expect(page).not.toHaveURL(/job-filters=/);
+});
+
 test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the reader budget', async ({
   page,
   signIn,

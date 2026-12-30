@@ -5,7 +5,7 @@ import { unitOf } from '@northmes/contracts';
 import { formatPlantDateTime } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
@@ -145,6 +145,18 @@ function selectionVariables({ equipment, article }: ReturnType<typeof plantJobsS
   };
 }
 
+// A fragment stays in the browser on reload. Only validated UUID lists and
+// the "none" machine choice go here, so neither list can contain a semicolon.
+const filterPrefix = 'job-filters=';
+function jobLocation(view: ReturnType<typeof plantJobsSearch>, table: boolean) {
+  const { equipment, article, ...rest } = view;
+  const large = (equipment?.length ?? 0) + (article?.length ?? 0) > 100;
+  return {
+    search: { ...urlSearchOf(large ? rest : view), ...(table && { view: 'table' }) },
+    hash: large ? `${filterPrefix}${equipment?.join(',') ?? ''};${article?.join(',') ?? ''}` : '',
+  };
+}
+
 /** Capture the event cursor before reading a page, including jobs outside the board's dates. */
 export function PlantJobs() {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -157,7 +169,14 @@ export function PlantJobs() {
   const { plant } = useShell();
   const client = useApolloClient();
   const navigate = useNavigate();
-  const search = useSearch({ strict: false });
+  const query = useSearch({ strict: false });
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const search = useMemo(() => {
+    if (!hash.startsWith(filterPrefix) || query.equipment != null || query.article != null)
+      return query;
+    const [equipment, article] = hash.slice(filterPrefix.length).split(';');
+    return { ...query, equipment: equipment || undefined, article: article || undefined };
+  }, [query, hash]);
   const equipment = permissions.includes('core.equipment:read');
   const article = permissions.includes('core.article:read');
   const removedFilter =
@@ -178,18 +197,16 @@ export function PlantJobs() {
     (changes: Record<string, unknown>, replace = true) =>
       void navigate({
         to: '.',
-        search: {
-          ...urlSearchOf(
-            plantJobsSearch({
-              ...view,
-              page: undefined,
-              after: undefined,
-              before: undefined,
-              ...changes,
-            }),
-          ),
-          ...(search.view === 'table' && { view: 'table' }),
-        },
+        ...jobLocation(
+          plantJobsSearch({
+            ...view,
+            page: undefined,
+            after: undefined,
+            before: undefined,
+            ...changes,
+          }),
+          search.view === 'table',
+        ),
         replace,
       }),
     [view, navigate, search.view],
@@ -197,8 +214,11 @@ export function PlantJobs() {
   useEffect(() => {
     // Wait for access before replacing a shared link. The first page request
     // already uses the permitted filters and no cursor.
-    if (cursor !== undefined && removedFilter) show({});
-  }, [cursor, removedFilter, show]);
+    if (cursor === undefined) return;
+    if (removedFilter) show({});
+    else if ((query.equipment != null || query.article != null) && jobLocation(view, false).hash)
+      show({ page, after, before });
+  }, [cursor, removedFilter, show, query, view, page, after, before]);
   const calendar = permissions.includes('core.calendar:read');
   const draft = permissions.includes('planning.jobOrder:lock');
   const [machines, setMachines] = useState<Machines>();
