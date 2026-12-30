@@ -963,6 +963,7 @@ it.each([
   [4, 'two oversized orders'],
   [4, 'clustered oversized orders'],
   [4, 'tools refused first'],
+  [4, 'assignments refused first'],
   [5, 1],
   [21, 1],
 ] as const)(
@@ -970,7 +971,8 @@ it.each([
   async (count, density) => {
     const clustered = density === 'clustered oversized orders';
     const toolsFirst = density === 'tools refused first';
-    const two = density === 'two oversized orders' || clustered || toolsFirst;
+    const assignmentsFirst = density === 'assignments refused first';
+    const two = density === 'two oversized orders' || clustered || toolsFirst || assignmentsFirst;
     const large = clustered ? ['37', '38'] : two ? ['0', '50'] : ['0'];
     const oversized = two || density === 'oversized order';
     const distinct = density === 'extra operation every fourth page';
@@ -1030,11 +1032,27 @@ it.each([
           const operations = orderIds.reduce((sum, id) => sum + operationsAt(id), 0);
           if (toolsFirst && variables.showTools && (variables.toolLimit ?? 0) < toolCount)
             throw new CombinedGraphQLErrors({
-              errors: [{
-                message: 'Too many tools',
-                path: ['planningGanttTools'],
-                extensions: { errorCode: 'planning.board.range_too_large' },
-              }],
+              errors: [
+                {
+                  message: 'Too many tools',
+                  path: ['planningGanttTools'],
+                  extensions: { errorCode: 'planning.board.range_too_large' },
+                },
+              ],
+            });
+          if (
+            assignmentsFirst &&
+            variables.showAssignments &&
+            (variables.assignmentLimit ?? 0) < operations * 3
+          )
+            throw new CombinedGraphQLErrors({
+              errors: [
+                {
+                  message: 'Too many assignments',
+                  path: ['planningGanttAssignments'],
+                  extensions: { errorCode: 'planning.board.range_too_large' },
+                },
+              ],
             });
           if (variables.jobLimit && variables.jobLimit < jobs)
             throw new CombinedGraphQLErrors({
@@ -1161,12 +1179,21 @@ it.each([
         showTools: true,
       });
       const group = [
-        ...[345, 220, 160, 130, 115, 105].map((n) => request(n, (n - 95) * 3)),
-        request(100, 15),
+        request(345, 1035),
+        request(220, 625),
+        request(160, 325),
+        request(130, 175),
+        request(115, 100),
+        request(105, 50),
+        request(100, 25),
         request(100, 5000),
         { ...request(100, 1), showTools: false },
-        request(100, 15),
-        ...[105, 110, 125, 155, 220].map((n) => request(n, (n - 95) * 3)),
+        request(100, 25),
+        request(105, 50),
+        request(110, 75),
+        request(125, 150),
+        request(155, 300),
+        request(220, 625),
       ];
       if (clustered) {
         expect(rows[36]?.jobOrders[0]?.tools).toMatchObject([{ toolId: 't-36.0' }]);
@@ -1178,7 +1205,7 @@ it.each([
         ...(toolsFirst ? [request(400, 1600), request(400, 5000)] : [request(500, 500)]),
         ...(two ? [] : [request(500, 2000), request(500, 5000)]),
         ...group,
-        ...(two ? group : [request(345, 750)]),
+        ...(two ? group : [request(345, 1035)]),
       ]);
       return;
     }

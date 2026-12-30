@@ -126,10 +126,16 @@ describe('the web operations under the request limits (B4)', () => {
     // The first of 100 orders has 100 operations with 51 tools each. Price the
     // subdivision trace in plant-timeline.test.ts, including unsuccessful reads.
     const half =
-      [345, 220, 160, 130, 115, 105, 100, 100, 105, 110, 125, 155, 220].reduce(
-        (sum, size) => sum + jobs(size, (size - 95) * 3),
-        0,
-      ) +
+      jobs(345, 1035) +
+      2 * jobs(220, 625) +
+      jobs(160, 325) +
+      jobs(130, 175) +
+      jobs(115, 100) +
+      2 * jobs(105, 50) +
+      2 * jobs(100, 25) +
+      jobs(110, 75) +
+      jobs(125, 150) +
+      jobs(155, 300) +
       jobs(100, 5000) +
       charge('jobs', {
         jobLimit: 100,
@@ -140,7 +146,7 @@ describe('the web operations under the request limits (B4)', () => {
       });
     const page =
       frame + charge('rows', { first: 100, showArticle: true }) + jobs(400, 400) + jobs(500, 500);
-    const one = page + jobs(500, 2000) + jobs(500, 5000) + half + jobs(345, 750);
+    const one = page + jobs(500, 2000) + jobs(500, 5000) + half + jobs(345, 1035);
     // Include both tool probes even if the jobs refusal arrives first on the initial read.
     const two = page + jobs(500, 2000) + jobs(500, 5000) + 2 * half;
     expect(2 * Math.max(one, two) + 60 * charge('board-changes', {})).toBeLessThan(

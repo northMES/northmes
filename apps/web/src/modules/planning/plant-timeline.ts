@@ -611,7 +611,7 @@ export function plantTimeline(
       }
       async function readBatch(
         ids: string[],
-        mode: 'estimate' | 'wide' | 'split' | 'tools' = 'estimate',
+        mode: 'estimate' | 'wide' | 'split' | 'tools' | 'singleToolList' = 'estimate',
       ): Promise<void> {
         if (revision !== generation) throw new Error('Superseded order page.');
         // The reader pays for the requested bound even if many orders share
@@ -619,19 +619,20 @@ export function plantTimeline(
         const split = mode === 'split';
         // A tool overflow alone does not justify maximum job and machine reads
         // at every subdivision. Allow one 100-operation order plus five per sibling.
-        const bound = mode === 'tools' ? 100 + (ids.length - 1) * 5 : initial;
+        const dividingTools = mode === 'tools';
+        const singleToolList = mode === 'singleToolList';
+        const bound = dividingTools || singleToolList ? 100 + (ids.length - 1) * 5 : initial;
         const showAssignments = !split && allowed;
         const estimate =
           mode === 'estimate' && assignmentsPerOrder !== undefined
             ? assignmentsPerOrder * ids.length + spare * 3
             : bound * 3;
         const assignmentLimit = showAssignments ? Math.min(bound * 3, estimate) : 1;
-        // While isolating an oversized order, budget tools like machine assignments.
-        // Only a single remaining order needs the full limit before giving up.
-        const dividingTools = mode === 'tools' && ids.length > 1;
+        // Most siblings need at most five tools on five operations. Reserve the
+        // full tool read for an individual order that exceeds this estimate.
         const toolLimit = dividingTools
-          ? bound * 3
-          : split || mode === 'tools'
+          ? Math.min(bound * 3, ids.length * 25)
+          : split || singleToolList
             ? maxTools
             : Math.min(maxTools, initial * toolBound);
         try {
@@ -654,7 +655,11 @@ export function plantTimeline(
               context: { queryDeduplication: false },
               variables: {
                 orderIds: ids,
-                jobLimit: split ? 2000 : mode === 'tools' ? bound : Math.max(initial, recentJobs),
+                jobLimit: split
+                  ? 2000
+                  : dividingTools || singleToolList
+                    ? bound
+                    : Math.max(initial, recentJobs),
                 assignmentLimit,
                 showAssignments,
                 showTools: includeTools,
@@ -667,7 +672,7 @@ export function plantTimeline(
             // but omit choices so moves that need an unreadable rate stay blocked.
             if (
               revision !== generation ||
-              (!split && mode !== 'tools') ||
+              (!split && !singleToolList) ||
               ids.length !== 1 ||
               !showTools ||
               !isPlanningRefusal(error, 'planning.board.range_too_large')
@@ -729,6 +734,12 @@ export function plantTimeline(
           // All three lists share a refusal code. If the path is missing,
           // probe tools first without also paying for more jobs and machines.
           const field = overflowField(error);
+          if (
+            dividingTools &&
+            ids.length === 1 &&
+            (field === undefined || field === 'planningGanttTools')
+          )
+            return readBatch(ids, 'singleToolList');
           if (gantt && !split && toolBound >= wider && initial < ids.length * 5) {
             // A fifth operation can overflow all three lists at once.
             initial = ids.length * 5;
@@ -757,8 +768,9 @@ export function plantTimeline(
           const middle = Math.ceil(ids.length / 2);
           const next =
             showTools &&
-            ((!split && !dividingTools && field === 'planningGanttJobs') ||
-              ((dividingTools || toolLimit === maxTools) &&
+            (dividingTools ||
+              (!split && (field === 'planningGanttJobs' || field === 'planningGanttAssignments')) ||
+              (toolLimit === maxTools &&
                 (field === 'planningGanttTools' || (!split && field === undefined))))
               ? 'tools'
               : 'split';
