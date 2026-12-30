@@ -138,7 +138,7 @@ it('E07-S05 offers discard instead of move actions for a split last-piece confli
   expect(screen.queryByRole('button', { name: 'Cascade from here' })).toBeNull();
 });
 
-it('shows who reserved each move and split and when the reservation began', async () => {
+it('#1200 shows who reserved each move and split and when the reservation began', async () => {
   drawer('', true, false, 'LOCK_LOST', true, vi.fn(), {
     heldByOther: true,
     holderName: 'Planner B',
@@ -147,17 +147,17 @@ it('shows who reserved each move and split and when the reservation began', asyn
   expect(await screen.findAllByText(/Reserved by Planner B since .*07:15/)).toHaveLength(2);
 });
 
-it('uses a generic holder when the name is hidden', async () => {
+it('#1200 uses a generic holder when the name is hidden', async () => {
   drawer('', true, false, 'LOCK_LOST', true, vi.fn(), { heldByOther: true, holderName: null });
   expect(await screen.findAllByText('Reserved by another planner')).toHaveLength(2);
 });
 
-it('identifies the planning writer for stale moves and splits', async () => {
+it('#1200 identifies the planning writer for stale moves and splits', async () => {
   drawer('', true, true, 'STALE', false, vi.fn(), { changedByName: 'Planner C' });
   expect(await screen.findAllByText('Planning fields changed by Planner C')).toHaveLength(2);
 });
 
-it('explains a hard lock and hides reapply until unlock', async () => {
+it('#1200 explains a hard lock and hides reapply until unlock', async () => {
   drawer('', true, true, 'STALE', false, vi.fn(), { operationLocked: true });
   expect(await screen.findAllByText('Operation locked')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Reapply to latest job' })).toBeNull();

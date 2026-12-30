@@ -169,7 +169,7 @@ const namedConflicts = {
 };
 
 it.each(['ready', 'failed', 'refused'] as const)(
-  'removes names when a refresh loses permission on a %s draft',
+  '#1200 removes names when a refresh loses permission on a %s draft',
   async (phase) => {
     const denied = new CombinedGraphQLErrors({
       errors: [
@@ -204,7 +204,7 @@ it.each(['ready', 'failed', 'refused'] as const)(
 );
 
 it.each(['failed', 'refused'] as const)(
-  'restores only names confirmed by a fresh read after a forbidden write: %s',
+  '#1200 restores only names confirmed by a fresh read after a forbidden write: %s',
   async (phase) => {
     const denied = new CombinedGraphQLErrors({
       errors: [
@@ -244,7 +244,7 @@ it.each(['failed', 'refused'] as const)(
 );
 
 it.each(['undo', 'redo'] as const)(
-  'keeps revoked names hidden through %s and a failed autosave',
+  '#1200 keeps revoked names hidden through %s and a failed autosave',
   async (direction) => {
     let revoked = false;
     const session = createServerDraft({
@@ -288,7 +288,7 @@ it.each(['undo', 'redo'] as const)(
   },
 );
 
-it('clears names on missing server rows while keeping failed local moves and splits', async () => {
+it('#1200 clears names on missing server rows while keeping failed local moves and splits', async () => {
   let missing = false;
   const session = createServerDraft({
     read: async () => (missing ? { ...restored, changes: [], splits: [] } : namedConflicts),
