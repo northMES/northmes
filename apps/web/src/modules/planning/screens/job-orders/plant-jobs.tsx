@@ -253,24 +253,22 @@ function JobList({
   const equipment = permissions.includes('core.equipment:read');
   const calendar = permissions.includes('core.calendar:read');
   const article = permissions.includes('core.article:read');
+  const removedGroup =
+    (!equipment && search.group === 'equipment') || (!calendar && search.group === 'startDay');
   const removedFilter =
-    (!equipment && search.equipment != null) || (!article && search.article != null);
+    removedGroup ||
+    (!equipment && search.equipment != null) ||
+    (!article && search.article != null);
   const view = useMemo(
     () =>
       plantJobsSearch({
         ...search,
-        ...(((!equipment && search.group === 'equipment') ||
-          (!calendar && search.group === 'startDay')) && {
-          group: undefined,
-          page: undefined,
-          after: undefined,
-          before: undefined,
-        }),
+        ...(removedGroup && { group: undefined }),
         ...(!equipment && { equipment: undefined }),
         ...(!article && { article: undefined }),
         ...(removedFilter && { page: undefined, after: undefined, before: undefined }),
       }),
-    [search, equipment, article, calendar, removedFilter],
+    [search, equipment, article, removedGroup, removedFilter],
   );
   const { page = 1, after, before } = view;
   const selections = useMemo(() => selectionVariables(view), [view]);
