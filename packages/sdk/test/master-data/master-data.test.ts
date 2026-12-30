@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import 'reflect-metadata';
-import { Module } from '@nestjs/common';
+import { Module, NotFoundException } from '@nestjs/common';
 import { Field, ID, ObjectType } from '@nestjs/graphql';
 import { defineEventContract, defineMasterData } from '@northmes/contracts';
 import type { Command, CommandBus, HandlerContext } from '@northmes/sdk/commands';
@@ -60,6 +60,13 @@ const brands = defineMasterData({
   output: {},
 });
 const companyId = '01920000-0000-7000-8000-000000000001';
+const brand = { id: '01920000-0000-7000-8000-000000000002', code: 'B', name: 'Brand' };
+const brandChanged = defineEventContract({
+  name: 'tools.brand.changed',
+  entity: 'tools.brand',
+  version: 1,
+  data: z.object({}),
+});
 const brandList = defineList(brands.list, { node: () => Brand });
 const kit = masterDataService(brands, {
   ...options,
@@ -67,7 +74,64 @@ const kit = masterDataService(brands, {
   columns: {},
   list: brandList,
   access: { ...access, requestCompany: async () => companyId },
+  changeEvent: brandChanged,
 });
+
+type BrandRow = typeof brand & { company_id: string; scope_id: string; version: number };
+
+/** One visible row. A conflicting insert leaves it available to the handler's read. */
+function brandRegister(plantId: string | undefined, existing?: BrandRow) {
+  let saved = existing;
+  const tx = {
+    insertInto: () => ({
+      values(values: Omit<BrandRow, 'version'>) {
+        const insert = {
+          onConflict: () => insert,
+          returning: () => insert,
+          async executeTakeFirst() {
+            if (saved) return undefined;
+            saved = { ...values, version: 7 };
+            return { id: saved.id };
+          },
+        };
+        return insert;
+      },
+    }),
+    selectFrom() {
+      let row = saved;
+      const query = {
+        select: () => query,
+        where(column: keyof BrandRow, operator: '=', value: string) {
+          if (operator !== '=' || row?.[column] !== value) row = undefined;
+          return query;
+        },
+        whereRef(left: keyof BrandRow, operator: '=', right: keyof BrandRow) {
+          if (operator !== '=' || row?.[left] !== row?.[right]) row = undefined;
+          return query;
+        },
+        executeTakeFirst: async () => row,
+      };
+      return query;
+    },
+  } as unknown as Transaction<unknown>;
+  const events: unknown[] = [];
+  const checked: (string | undefined)[] = [];
+  const bus = {
+    async run(command: Command, input: unknown) {
+      checked.push(await command.scope?.(input, { plantId, tx }));
+      return command.handle(input, {
+        tx,
+        plantId,
+        target: undefined,
+        require: () => undefined,
+        async publish(event, entity, data) {
+          events.push({ event, entity, data });
+        },
+      });
+    },
+  } as CommandBus;
+  return { service: new kit.Service({}, bus), events, checked };
+}
 
 describe('company-only registers', () => {
   it('#69 GraphQL offers companyId and no scope selector for a company-only create', async () => {
@@ -84,28 +148,47 @@ describe('company-only registers', () => {
     }
   });
 
-  it('#69 checks create permission at the company in both a plant request and company settings', async () => {
-    const { Service } = kit;
-    const checked: (string | undefined)[] = [];
-    for (const plantId of ['plant-a', undefined]) {
-      const bus: CommandBus = {
-        async run(command, input) {
-          checked.push(await command.scope?.(input, { plantId, tx: {} as never }));
-          throw new Error('stop after permission scope');
-        },
-      };
-      const service = new Service({}, bus);
-      await expect(
-        service.create({
-          id: '01920000-0000-7000-8000-000000000002',
-          code: 'B',
-          name: 'Brand',
-          ...(plantId ? {} : { companyId }),
-        }),
-      ).rejects.toThrow('stop after permission scope');
-    }
-    expect(checked).toEqual([companyId, companyId]);
+  it('#69 a create retry cannot return a plant row in the same company or publish a change', async () => {
+    const { service, events } = brandRegister('plant-a', {
+      ...brand,
+      company_id: companyId,
+      scope_id: 'plant-a',
+      version: 3,
+    });
+    await expect(service.create(brand)).rejects.toThrow(NotFoundException);
+    expect(events).toEqual([]);
   });
+
+  it('#69 a create retry cannot return another company’s row or publish a change', async () => {
+    const otherCompany = '01920000-0000-7000-8000-000000000003';
+    const { service, events } = brandRegister(undefined, {
+      ...brand,
+      company_id: otherCompany,
+      scope_id: otherCompany,
+      version: 5,
+    });
+    await expect(service.create({ ...brand, companyId })).rejects.toThrow(NotFoundException);
+    expect(events).toEqual([]);
+  });
+
+  it.each([
+    { request: 'a plant', plantId: 'plant-a' },
+    { request: 'company settings', plantId: undefined },
+  ])(
+    '#69 from $request a create checks company permission and publishes once across a retry',
+    async ({ plantId }) => {
+      const { service, checked, events } = brandRegister(plantId);
+      const input = plantId ? brand : { ...brand, companyId };
+      const created = await service.create(input);
+      expect(created).toMatchObject({ ...brand, version: 7 });
+      expect(checked).toEqual([companyId]);
+      expect(events).toEqual([
+        { event: brandChanged, entity: { id: brand.id, version: 7, scopeId: companyId }, data: {} },
+      ]);
+      expect(await service.create(input)).toEqual(created);
+      expect(events).toHaveLength(1);
+    },
+  );
 });
 
 const changed = defineEventContract({
