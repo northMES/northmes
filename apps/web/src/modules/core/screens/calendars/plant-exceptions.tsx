@@ -51,6 +51,7 @@ export function PlantExceptions() {
     };
   return (
     <PageFrame title="Plant exceptions" state={state}>
+      {state.status === 'loading' && <p>Loading plant exceptions…</p>}
       {data && !error && <Exceptions data={data} refresh={() => refetch()} />}
     </PageFrame>
   );

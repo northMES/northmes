@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
+import { devUsers } from '../../scripts/stack/seed.mjs';
+import { checkA11y as checkObserver } from '../a11y.ts';
 import { newGroup, newMachine } from '../equipment.ts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
 
@@ -10,9 +12,11 @@ test.use({ plugins: [], actionTimeout: 10000 });
 
 test('#72 keep machine overtime separate from a plant holiday after reload', async ({
   page,
+  browser,
+  baseURL,
   signIn,
   checkA11y,
-}) => {
+}, testInfo) => {
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
   await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
@@ -23,7 +27,20 @@ test('#72 keep machine overtime separate from a plant holiday after reload', asy
   await newMachine(page, plant, { code: machine, name: 'Lathe', group: `Turning (${group})` });
   await page.goto(coreLinks.settings.calendars({ plant }).href);
   await checkA11y('Calendars with plant exceptions link');
+  const pending = Promise.withResolvers<void>();
+  await page.route('**/graphql', async (route) => {
+    if (route.request().postDataJSON().operationName === 'CoreCalendarDeviations')
+      await pending.promise;
+    await route.fallback();
+  });
   await page.getByRole('link', { name: 'Plant exceptions' }).click();
+  try {
+    await expect(page.getByRole('heading', { name: 'Plant exceptions' })).toBeVisible();
+    await expect(page.locator('main [aria-busy="true"]').first()).toBeVisible();
+    await checkA11y('Plant exceptions loading', { busy: true });
+  } finally {
+    pending.resolve();
+  }
   await expect(page.getByText('No calendar exceptions yet.')).toBeVisible();
   await checkA11y('Plant exceptions before the first holiday');
   await page.getByLabel('Start in plant time').fill('2030-01-08T00:00');
@@ -59,11 +76,38 @@ test('#72 keep machine overtime separate from a plant holiday after reload', asy
   await expect(extra).toContainText(machine);
   await expect(extra).toContainText('2030-01-07 06:00');
   await checkA11y('Machine overtime during a plant holiday');
-  await extra.getByRole('button', { name: /Remove/ }).click();
-  const dialog = page.getByRole('alertdialog');
-  await expect(dialog).toContainText('Extra turning shift');
-  await checkA11y('Confirm removal of machine overtime');
-  await dialog.getByRole('button', { name: 'Remove exception' }).click();
+  const observer = await browser.newContext({
+    baseURL,
+    extraHTTPHeaders: {
+      'x-forwarded-for': `10.202.${testInfo.repeatEachIndex % 256}.${testInfo.retry + 1}`,
+    },
+  });
+  try {
+    const other = await observer.newPage();
+    await other.goto(
+      planningLinks.board({ plant }, { source: 'plant', from: '2030-01-07', zoom: 'week' }).href,
+    );
+    await other.getByLabel('Email').fill(devUsers.planner.email);
+    await other.getByLabel('Password', { exact: true }).fill(devUsers.planner.password);
+    await other.getByRole('button', { name: 'Sign in' }).click();
+    const closure = other
+      .locator(`[data-machine="${machine}"]`)
+      .getByRole('button', { name: /Plant holiday/ });
+    await expect(closure).toHaveAccessibleName(/Plant holiday, .*06:00 to .*00:00/);
+    await checkObserver(other, testInfo, 'Planner sees a holiday shortened by machine overtime');
+    await extra.getByRole('button', { name: /Remove/ }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('Extra turning shift');
+    await expect(dialog).toHaveCSS('opacity', '1');
+    await checkA11y('Confirm removal of machine overtime');
+    await dialog.getByRole('button', { name: 'Remove exception' }).click();
+    await expect(closure).toHaveAccessibleName(/Plant holiday, .*00:00 to .*00:00/, {
+      timeout: 5000,
+    });
+    await checkObserver(other, testInfo, 'Planner sees a full holiday after overtime removal');
+  } finally {
+    await observer.close();
+  }
   await expect(extra).toHaveCount(0);
   await page.reload();
   await expect(holiday).toBeVisible();
