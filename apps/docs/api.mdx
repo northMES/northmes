@@ -255,7 +255,7 @@ A request without the header runs only the fields that company settings use: `co
 
 Omit the plant header for `corePlantTimeZones(companyId: ID!)` and `coreCreatePlant`. Both require `core.plant:create` at the company. Supply `id`, `companyId`, `name`, `slug`, `timeZone` and `productionDayStart` (`HH:mm`) in the mutation input. A conflict returns `core.plant_slug_taken` on `slug`.
 
-If the response is lost, resend the same input. A retry in the same company with a different name, slug, time zone or production day start returns `core.plant_id_conflict`.
+If the response is lost, resend the same input. The command trims leading and trailing spaces from the name before comparing it. A retry in the same company with a different trimmed name, slug, time zone or production day start returns `core.plant_id_conflict`.
 
 ## Company data language
 
