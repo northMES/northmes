@@ -42,7 +42,7 @@ interface EventRow extends Record<string, unknown> {
   entity_version: string;
   scope_id: string;
   data: unknown;
-  context: { actor: string; command: string };
+  context: { actor: string; command: string; correlation_id: string };
 }
 
 /**
@@ -91,10 +91,26 @@ describe('the events of core’s article commands', () => {
   }
 
   it('E05-S09 coreCreateArticle writes one core.article.created event with the new version, the edit scope and the code and name', async () => {
-    const client = await clientAt(given.plant());
+    if (!testApp) throw new Error('the test app did not start');
+    const headers = await signInAt(testApp.app, db.ownerUrl, given.plant());
     const id = randomUUIDv7();
-
-    await client.send(createMutation, { input: { id, code: 'BR-140', name: 'Wall bracket' } });
+    const supplied = randomUUIDv7();
+    const response = await fetch(new URL('/graphql', await testApp.app.getUrl()), {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'content-type': 'application/json',
+        'x-northmes-correlation-id': supplied,
+      },
+      body: JSON.stringify({
+        query: createMutation,
+        variables: { input: { id, code: 'BR-140', name: 'Wall bracket' } },
+      }),
+    });
+    expect(await response.json()).toMatchObject({ data: { coreCreateArticle: { id } } });
+    const correlationId = response.headers.get('x-northmes-correlation-id');
+    expect(correlationId).toBeTruthy();
+    expect(correlationId).not.toBe(supplied);
 
     expect(await eventsOf(id)).toEqual([
       {
@@ -105,7 +121,11 @@ describe('the events of core’s article commands', () => {
         entity_version: '1',
         scope_id: await editScopeOf(id),
         data: { code: 'BR-140', name: 'Wall bracket' },
-        context: { actor: expect.any(String), command: 'core.createArticle' },
+        context: {
+          actor: expect.any(String),
+          command: 'core.createArticle',
+          correlation_id: correlationId,
+        },
       },
     ]);
   });
