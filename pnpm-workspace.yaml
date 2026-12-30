@@ -120,7 +120,7 @@ catalog:
   uuid: 14.0.2
   vite: 8.3.7
   vitest: 5.0.5
-  ws: 8.23.0
+  ws: 8.23.2
   yaml: 2.9.1
   zod: 4.6.6
   zod-openapi: 6.0.2
@@ -150,6 +150,6 @@ overrides:
   'undici@>=8.0.0 <8.12.2': 8.12.2
   # GHSA-f86p-h4j2-7qgj and GHSA-9wx9-5pv9-3349: @tanstack/router-core pulls in seroval.
   'seroval@>=1.0.0 <1.6.11': 1.6.11
-  # GHSA-37g9-w4hg-h9qr (memory exhaustion via unbounded automatic pong responses), fixed in 8.23.0:
-  # @nestjs/graphql 14.0.2 pins ws 8.21.3 exactly, and graphql-ws takes it as its peer.
-  'ws@>=8.0.0 <8.23.0': 8.23.0
+  # @nestjs/graphql pins ws 8.21.3 and graphql-ws takes it as a peer.
+  # Keep both on the fixes for GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr.
+  'ws@>=8.0.0 <8.23.2': 8.23.2
