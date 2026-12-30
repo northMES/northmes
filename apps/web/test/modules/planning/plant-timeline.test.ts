@@ -3,6 +3,40 @@
 import { expect, it } from 'vitest';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
 import { plantTimeline, releasedJob } from '../../../src/modules/planning/plant-timeline.ts';
+import { buildGanttRows } from '../../../src/modules/planning/screens/gantt/gantt-rows.ts';
+
+it('E07-S01 the Gantt breaks saved deadline ties by ascending priority with blanks last', async () => {
+  function edge(number: string, priority: number | null, deadlineDate = '2030-01-02') {
+    return {
+      node: {
+        order: { id: number, number, priority, deadlineDate, deadlineTime: null, status: 'planned', quantity: '1' },
+      },
+    };
+  }
+  const data = {
+    coreViewer: { plantPermissions: [] },
+    coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
+    coreEquipmentList: { edges: [], pageInfo: {} },
+    planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
+    planningGanttRows: {
+      edges: [edge('10', null), edge('20', 10), edge('30', 2), edge('40', null, '2030-01-01')],
+      pageInfo: {},
+      totalCount: 4,
+    },
+  };
+  const timeline = plantTimeline(
+    { query: async () => ({ data }) } as unknown as Parameters<typeof plantTimeline>[0],
+    'plant',
+    data as unknown as Parameters<typeof plantTimeline>[2],
+  );
+  const { frame, orders } = await timeline.loadRows({}, { first: 20 }, { summariesOnly: true });
+  const rows = buildGanttRows({
+    ...frame,
+    productionOrders: orders,
+    analysis: { orders: {}, jobOrders: {}, workload: [] },
+  });
+  expect(rows.map(({ order }) => order.number)).toEqual(['40', '30', '20', '10']);
+});
 
 function savedJob() {
   return {
