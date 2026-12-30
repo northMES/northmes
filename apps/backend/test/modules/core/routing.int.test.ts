@@ -224,6 +224,55 @@ describe('company routing operations', () => {
     });
   });
 
+  it('ADR0006 reserves removed assignment ids and isolates a replacement from stale commands', async () => {
+    const { companyAdmin, input } = await setup();
+    const toolId = randomUUID();
+    const id = randomUUID();
+    const replacement = randomUUID();
+    const add = `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){id version}}`;
+    const remove = `mutation($input:CoreRemoveOperationToolInput!){coreRemoveOperationTool(input:$input){id}}`;
+    const edit = `mutation($input:CoreUpdateOperationToolInput!){coreUpdateOperationTool(input:$input){version}}`;
+    const list = `query($toolId:ID!){coreOperationTools(toolId:$toolId){edges{node{id version piecesPerCycle}}}}`;
+    const link = { id, toolId, routingOperationId: input.id };
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    expect(
+      await companyAdmin.send(
+        `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`,
+        { input: { id: toolId, code: 'D', name: 'Die', scope: 'plant' } },
+      ),
+    ).toMatchObject({ data: { coreCreateTool: { id: toolId } } });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      data: { coreAddOperationTool: { id, version: 1 } },
+    });
+    const stale = { input: { id, expectedVersion: 1 } };
+    expect(await companyAdmin.send(remove, stale)).toMatchObject({
+      data: { coreRemoveOperationTool: { id } },
+    });
+    expect(await companyAdmin.send(list, { toolId })).toMatchObject({
+      data: { coreOperationTools: { edges: [] } },
+    });
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    expect(
+      await companyAdmin.send(add, { input: { ...link, id: replacement, piecesPerCycle: '5' } }),
+    ).toMatchObject({ data: { coreAddOperationTool: { id: replacement, version: 1 } } });
+    for (const command of [edit, remove]) {
+      expect(await companyAdmin.send(command, stale)).toMatchObject({
+        errors: [{ extensions: { code: 'NOT_FOUND' } }],
+      });
+    }
+    expect(await companyAdmin.send(list, { toolId })).toMatchObject({
+      data: {
+        coreOperationTools: {
+          edges: [{ node: { id: replacement, version: 1, piecesPerCycle: '5.000000' } }],
+        },
+      },
+    });
+  });
+
   it('E06-S06 versions tool overrides and allows removal after archive', async () => {
     const { companyAdmin, plantAdminA, plantAdminB, input, plantA, company } = await setup(true);
     if (!app) throw new Error('Missing app');
