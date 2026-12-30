@@ -2,17 +2,17 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { gql, type TypedDocumentNode } from '@apollo/client';
 import { useQuery } from '@apollo/client/react';
+import { defineSettings } from '@northmes/contracts';
+import { SettingsForm } from '@northmes/ui';
 import { defineWebModule, usePlantTime, useShell } from '@northmes/web-sdk';
 import { createRoute, useNavigate } from '@tanstack/react-router';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { useContext } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { type ShellModule, shellModules } from '../src/modules.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import type { NavIconName } from '../src/ui/lib/nav-icon-names.ts';
-import { PlantFormatsPending } from '../src/ui/lib/plant-formats-pending.ts';
-import { ReconnectContext } from '../src/ui/lib/reconnect.ts';
 import { Button } from '../src/ui/primitives/button.tsx';
 import {
   companies,
@@ -144,20 +144,34 @@ const pingQuery: TypedDocumentNode<{ ping: string }> = gql`
   }
 `;
 
+const save = vi.fn(async (_input: { changes: string }) => 2);
+const rules = defineSettings({
+  factor: z.number().meta({ label: 'Factor', description: 'Planning factor.' }),
+});
+
 function PingScreen() {
   const { data, error } = useQuery(pingQuery);
   const time = usePlantTime();
-  const pending = useContext(PlantFormatsPending);
-  const reconnect = useContext(ReconnectContext);
+  const { plant } = useShell();
   if (error) return <p>{error.message}</p>;
   return (
     <>
       <p>{data ? `The API answered ${data.ping}` : 'Loading'}</p>
       <p>{time.formatDateTime('2026-10-25T23:05:00Z')}</p>
-      <input aria-label="Draft" disabled={pending} />
-      <button type="button" onClick={reconnect}>
-        Retry formats
-      </button>
+      <input aria-label="Draft" />
+      <SettingsForm
+        definition={rules}
+        settingsKey="quality.rules"
+        scope="plant"
+        scopeKey={plant}
+        command={{ fields: z.object({ changes: z.string() }) }}
+        companyVersion={1}
+        version={1}
+        defaults={{ factor: 1 }}
+        plant={{}}
+        company={{}}
+        save={save}
+      />
     </>
   );
 }
@@ -620,32 +634,34 @@ describe('the shell', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')));
   });
 
-  it('E06-S13 releases input after a failed first read and retries without losing edits', async () => {
+  it('E06-S13 holds plugin editors through a failed first read and saves 1,234 under verified formats', async () => {
     const first = Promise.withResolvers<Response>();
     const retry = Promise.withResolvers<Response>();
-    const graphql = fakeApi({ Ping: () => ({ ping: 'pong' }) });
+    const graphql = fakeApi({ CoreCompanies: companies, Ping: () => ({ ping: 'pong' }) });
     let attempts = 0;
     renderShellAt('/plant-a/quality', [quality], {
       fetch: async (url, init) => {
         if (init?.body) return graphql.fetch(url, init);
-        return ++attempts === 1 ? first.promise : retry.promise;
+        if (++attempts === 1) return first.promise;
+        if (attempts === 2) return retry.promise;
+        return new Response(null, { status: 503 });
       },
     });
-    await screen.findByText('The API answered pong');
-    const draft = screen.getByLabelText<HTMLInputElement>('Draft');
-    expect(draft.disabled).toBe(true);
+    await screen.findByRole('link', { name: 'Inspections' });
+    expect(screen.queryByLabelText('Draft')).toBeNull();
+    expect(screen.queryByLabelText('Factor')).toBeNull();
     await act(async () => first.resolve(new Response(null, { status: 503 })));
-    await waitFor(() => expect(draft.disabled).toBe(false));
+    const alert = await screen.findByRole('alert');
+    expect(screen.queryByLabelText('Factor')).toBeNull();
     const user = userEvent.setup();
-    await user.type(draft, '12');
-    await user.click(screen.getByRole('button', { name: 'Retry formats' }));
+    await user.click(within(alert).getByRole('button', { name: 'Retry plant formats' }));
     await waitFor(() => expect(attempts).toBe(2));
-    expect(draft.disabled).toBe(false);
+    expect(screen.queryByLabelText('Draft')).toBeNull();
     await act(async () =>
       retry.resolve(
         Response.json({
           plant: {
-            id: 'a',
+            id: '019a0000-0000-7000-8000-00000000a1a0',
             slug: 'plant-a',
             timeZone: 'Europe/Stockholm',
             presentation: { dateFormat: 'dmyDot', hourCycle: 'h23', numberFormat: 'commaPoint' },
@@ -654,7 +670,67 @@ describe('the shell', () => {
       ),
     );
     await screen.findByText('26.10.2026 00:05');
-    expect(screen.getByDisplayValue('12')).toBe(draft);
+    const factor = screen.getByLabelText('Factor');
+    await user.clear(factor);
+    await user.type(factor, '1,234');
+    window.dispatchEvent(new Event('online'));
+    await screen.findByRole('button', { name: 'Retry plant formats' });
+    expect(screen.getByDisplayValue('1,234')).toBe(factor);
+    expect(screen.getByText('26.10.2026 00:05')).toBeDefined();
+    await user.type(screen.getByLabelText('Reason'), 'New factor');
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    await screen.findByText('Settings saved.');
+    expect(save).toHaveBeenCalledWith({ changes: '{"factor":1234}' });
+  });
+
+  it('E06-S13 waits for the directory and rejects a different company’s plant with the same slug', async () => {
+    const directory = Promise.withResolvers<Response>();
+    const read = vi.fn((id: string) =>
+      Response.json({
+        plant: {
+          id,
+          slug: 'works',
+          timeZone: null,
+          presentation: { dateFormat: 'iso', hourCycle: 'h23', numberFormat: 'commaPoint' },
+        },
+      }),
+    );
+    const graphql = fakeApi({ Ping: () => ({ ping: 'pong' }) });
+    renderShellAt('/west/works/quality', [quality], {
+      companyScoped: true,
+      fetch: async (url, init) => {
+        if (!init?.body) return read(read.mock.calls.length === 1 ? 'west-id' : 'east-id');
+        if (String(init.body).includes('CoreCompanies')) return directory.promise;
+        return graphql.fetch(url, init);
+      },
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    expect(screen.queryByLabelText('Draft')).toBeNull();
+    await act(async () =>
+      directory.resolve(
+        Response.json({
+          data: {
+            coreCompanies: [
+              {
+                __typename: 'Company',
+                id: 'west',
+                name: 'West',
+                slug: 'west',
+                dataLanguage: null,
+                plants: [{ __typename: 'Plant', id: 'west-id', slug: 'works', name: 'Works' }],
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    const retry = await screen.findByRole('button', { name: 'Retry plant formats' });
+    expect(screen.queryByLabelText('Factor')).toBeNull();
+    await userEvent.setup().click(retry);
+    const draft = await screen.findByLabelText('Draft');
+    window.dispatchEvent(new Event('online'));
+    await screen.findByRole('button', { name: 'Retry plant formats' });
+    expect(screen.getByLabelText('Draft')).toBe(draft);
   });
 
   it('E06-S13 keeps formats separate for identical plant slugs and refreshes in place', async () => {
@@ -691,7 +767,8 @@ describe('the shell', () => {
         return answer('west', calls.length === 2 ? 'dmyDot' : 'mdySlash');
       },
     });
-    expect(await screen.findByText('The API answered pong')).toBeDefined();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(screen.queryByLabelText('Draft')).toBeNull();
     await act(() => router.navigate({ href: '/west/works/quality' }));
     await screen.findByText('25.10.2026 23:05');
     await act(async () => pending.resolve(answer('east', 'dmySlash')));
