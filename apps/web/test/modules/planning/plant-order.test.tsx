@@ -266,6 +266,9 @@ it('E02-S05 order details read the article name and full variant code in release
   open(href, undefined, null, ['planning.productionOrder:read', 'core.article:read']);
   await screen.findByText('LIVE.1');
   expect(screen.getByText('Article').nextElementSibling?.textContent).toBe('Guide rail GR-800-R02');
+  const region = screen.getByRole('region', { name: 'Released jobs, scrolls sideways' });
+  expect(region.tabIndex).toBe(0);
+  expect(region.contains(screen.getByRole('table', { name: 'Released jobs' }))).toBe(true);
 });
 
 it('#75 shows order and released job values in the plant format', async () => {
