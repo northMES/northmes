@@ -95,7 +95,6 @@ function BoardFieldsForm({
     : (snapshot.plants?.find((each) => each.slug === localPlantSlug(plant))?.name ?? plant);
   function reset(next: BoardSettings) {
     setSaved(next);
-    setConflict(false);
     setFailure('');
     setStatus('');
   }
@@ -105,6 +104,7 @@ function BoardFieldsForm({
     try {
       reset(await api.reload());
       editor.reset();
+      setConflict(false);
       announce('Board fields reloaded.');
       document.querySelector<HTMLElement>('main h1')?.focus();
     } catch {
@@ -240,17 +240,19 @@ function BoardFieldsForm({
               <p role="status" className="text-sm text-muted-foreground">
                 {!dirty && status}
               </p>
-              <FormActions
-                saveLabel="Save board fields"
-                saving={busy}
-                onCancel={() => {
-                  if (busy || reloading) return;
-                  editor.reset();
-                  reset(saved);
-                }}
-                dirty={dirty}
-                note="Nothing moves on the plan; only what blocks and hover cards show changes."
-              />
+              {!conflict && (
+                <FormActions
+                  saveLabel="Save board fields"
+                  saving={busy}
+                  onCancel={() => {
+                    if (busy || reloading) return;
+                    editor.reset();
+                    reset(saved);
+                  }}
+                  dirty={dirty}
+                  note="Nothing moves on the plan; only what blocks and hover cards show changes."
+                />
+              )}
             </fieldset>
           </form>
         );
