@@ -112,6 +112,12 @@ function MoveForm({
     opened.version !== row.jobOrder.version &&
     (opened.equipment !== row.jobOrder.equipment ||
       opened.placement?.setupStartMs !== placement?.setupStartMs);
+  const placementNotice = placementChanged
+    ? 'The saved machine or start changed. Reopen Move to review the latest placement.'
+    : undefined;
+  useEffect(() => {
+    if (placementNotice) announce(placementNotice, 'assertive');
+  }, [placementNotice]);
   const current = row.jobOrder.equipment ?? row.operation.allowedEquipment[0] ?? '';
   const tools = row.jobOrder.tools;
   const [savedTool, setSavedTool] = useState(row.jobOrder.toolId);
@@ -265,11 +271,7 @@ function MoveForm({
           }
         }}
       >
-        {placementChanged && (
-          <p role="alert" className="text-sm text-destructive">
-            The saved machine or start changed. Reopen Move to review the latest placement.
-          </p>
-        )}
+        {placementNotice && <p className="text-sm text-destructive">{placementNotice}</p>}
         <ErrorSummary
           heading={errors.length === 2 ? '2 fields need attention' : '1 field needs attention'}
           errors={errors}
