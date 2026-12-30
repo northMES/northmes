@@ -82,6 +82,12 @@ describe('the credential guard of the public API', () => {
 
   it('ADR0073-W4 a live integration token reads and writes articles within its roles', async () => {
     const { company, hel, helSlug } = await givenPlace();
+    const other = await givenPlace();
+    await queryAsCore(db.ownerUrl, 'update core.plant set slug = $1 where id = $2', [
+      helSlug,
+      other.hel,
+    ]);
+    await givenArticle(db.ownerUrl, { code: code(), name: 'Other', plants: [other.hel] });
     const articleCode = code();
     const id = await givenArticle(db.ownerUrl, { code: articleCode, name: 'Bolt', plants: [hel] });
     const { authorization } = await token(company, company, [

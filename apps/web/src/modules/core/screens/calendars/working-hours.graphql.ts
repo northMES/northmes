@@ -11,6 +11,7 @@ if (false) {
   gql`
     query WorkingHours {
       coreViewer { plantPermissions }
+      corePlantClock { timeZone productionDayStart }
       coreCalendars {
         id name isDefault timeZone productionDayStart
         versions { id version effectiveFrom frozen weeksJson weekRule }

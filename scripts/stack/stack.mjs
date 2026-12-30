@@ -100,7 +100,7 @@ export async function prepareDatabase(
   log('Seeding the dev admin and the fictional articles and production orders');
   const appPassword = readSecret(env.NORTHMES_DB_APP_PASSWORD_FILE ?? '');
   const ownerPassword = readSecret(env.NORTHMES_DB_OWNER_PASSWORD_FILE ?? '');
-  await writeSeed({
+  return writeSeed({
     appUrl: loginUrl(env.DATABASE_URL ?? '', 'nm_app', appPassword),
     ownerUrl: loginUrl(env.DATABASE_URL ?? '', 'nm_owner', ownerPassword),
   });
@@ -173,7 +173,7 @@ export async function startStack({
       ...devEnv,
       DATABASE_URL: `postgres://${container.getHost()}:${container.getPort()}/${database}`,
     };
-    await prepare(databaseEnv, { northmes, log });
+    const boardPlant = await prepare(databaseEnv, { northmes, log });
     // The port is taken last, so no step that takes seconds runs between taking it and handing it
     // to the caller.
     const port = await freePort();
@@ -182,7 +182,7 @@ export async function startStack({
       PORT: String(port),
       NORTHMES_PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
     };
-    return { env, stop };
+    return { env, stop, boardPlant };
   } catch (error) {
     // The caller gets no stop when the start fails, so the container stops here. A failing stop
     // must not hide the error that made the start fail.

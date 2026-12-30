@@ -31,10 +31,7 @@ export function refuse(code: string, message: string): never {
 }
 
 /** Check each transition, including a change at midnight that crosses a date boundary. */
-export async function setClock(tx: Write['tx'], plantId: string, input: VersionInput) {
-  const { timeZone, productionDayStart } = input;
-  if (!timeZone || !productionDayStart)
-    throw new BadRequestException('Enter the plant time zone and production day start.');
+export async function validateClock(tx: Write['tx'], timeZone: string, productionDayStart: string) {
   const result = await sql<{ now: string }>`select core.clock_now()::text as now
     from pg_timezone_names where name = ${timeZone}`.execute(tx);
   const now = result.rows[0]?.now;
@@ -58,6 +55,13 @@ export async function setClock(tx: Write['tx'], plantId: string, input: VersionI
       'Choose a valid zone and a day start that occurs once on each date.',
     );
   }
+}
+
+export async function setClock(tx: Write['tx'], plantId: string, input: VersionInput) {
+  const { timeZone, productionDayStart } = input;
+  if (!timeZone || !productionDayStart)
+    throw new BadRequestException('Enter the plant time zone and production day start.');
+  await validateClock(tx, timeZone, productionDayStart);
   await tx
     .updateTable('core.plant')
     .set({ time_zone: timeZone, production_day_start: productionDayStart })

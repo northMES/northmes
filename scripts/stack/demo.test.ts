@@ -7,7 +7,7 @@ describe('demoPlan', () => {
   it('E02-S08 pnpm demo without PORT serves on the port the stack took', async () => {
     // A person runs pnpm demo by hand, with no PORT or an empty one.
     for (const env of [{}, { PORT: '' }]) {
-      const plan = await demoPlan({ PORT: '50001' }, env);
+      const plan = await demoPlan({ PORT: '50001' }, env, 'demo-works/plant-a');
 
       expect(plan.server.env).toMatchObject({
         PORT: '50001',

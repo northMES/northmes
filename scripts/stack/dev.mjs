@@ -15,6 +15,7 @@ import { startStack } from './stack.mjs';
 
 /**
  * @typedef {object} DevPorts
+ * @property {string} boardPlant The seeded plant's address.
  * @property {number} server The stack's PORT, which the server listens on.
  * @property {number} web The port of the web's dev server, which the browser opens.
  */
@@ -27,7 +28,7 @@ import { startStack } from './stack.mjs';
  * origin, which it prints.
  * @param {DevPorts} ports
  */
-export async function devPlan({ server, web }) {
+export async function devPlan({ server, web, boardPlant }) {
   const serverOrigin = loopbackOrigin(server);
   const webOrigin = loopbackOrigin(web);
   return {
@@ -73,7 +74,7 @@ export async function devPlan({ server, web }) {
     apiOrigin: serverOrigin,
     /** The web's dev server, which serves the web app. */
     webOrigin,
-    boardUrl: await boardUrl(webOrigin),
+    boardUrl: await boardUrl(webOrigin, boardPlant),
   };
 }
 
@@ -322,7 +323,7 @@ async function dev() {
   try {
     const serverPort = Number(stack.env.PORT);
     const [web = 0] = await freePorts(1, { except: [serverPort] });
-    const plan = await devPlan({ server: serverPort, web });
+    const plan = await devPlan({ server: serverPort, web, boardPlant: stack.boardPlant });
     if (stopping) return;
     supervisor = superviseDev({
       plan,

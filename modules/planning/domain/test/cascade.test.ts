@@ -34,7 +34,88 @@ const wed = (hour: number, minute = 0, second = 0) => Date.UTC(2026, 10, 4, hour
 const thu = (hour: number, minute = 0, second = 0) => Date.UTC(2026, 10, 5, hour, minute, second);
 const fri = (hour: number, minute = 0, second = 0) => Date.UTC(2026, 10, 6, hour, minute, second);
 
+function shortCascade(savedCycle: number, currentCycle: number, startMs: number, cascadeOn = true) {
+  const source = orderOf('1003');
+  const order = {
+    ...source,
+    jobOrders: source.jobOrders.map((row) => {
+      const successor = row.operationId === '1003.20';
+      const setupStartMs = successor ? startMs : 0;
+      const plannedRunS = successor ? savedCycle : 1;
+      return {
+        ...row,
+        quantity: 1,
+        plannedRunS,
+        rates: { ...row.rates, cycleSeconds: plannedRunS },
+        placement: {
+          setupStartMs,
+          runStartMs: setupStartMs,
+          endMs: setupStartMs + plannedRunS * 1000,
+        },
+        machineTimes: new Map([
+          [
+            'MILL1',
+            {
+              rates: { ...row.rates, cycleSeconds: currentCycle },
+              plannedSetupS: 0,
+              plannedRunS: currentCycle,
+            },
+          ],
+        ]),
+      };
+    }),
+  };
+  const windows = [{ fromMs: 0, toMs: 10000 }];
+  return cascade(
+    order,
+    { jobOrderId: 'jo-1003-10', setupStartMs: 8000 },
+    {
+      ...context,
+      orders: [order],
+      nowMs: 0,
+      fenceMs: 0,
+      coverageFromMs: 0,
+      coverageToMs: 10000,
+      availability: { CNC1: windows, MILL1: windows },
+    },
+    { cascade: cascadeOn },
+  );
+}
+
 describe('cascade (plan 18, Cascade)', () => {
+  it('uses the current one-second cycle when the release forces a successor into the last second', () => {
+    const result = shortCascade(2, 1, 2000);
+    expect(
+      result.moves.map(({ displayNumber, to }) => [displayNumber, to.setupStartMs, to.endMs]),
+    ).toEqual([
+      ['1003.10', 8000, 9000],
+      ['1003.20', 9000, 10000],
+    ]);
+    expect(result.moves[1]?.runS).toBe(1);
+    expect(result.stop).toBeUndefined();
+  });
+  it('keeps the saved one-second cycle when the successor already fits at the release', () => {
+    const result = shortCascade(1, 2, 9000);
+    expect(result.moves.map((move) => move.displayNumber)).toEqual(['1003.10']);
+    expect(result.order.jobOrders.find((row) => row.operationId === '1003.20')).toMatchObject({
+      rates: { cycleSeconds: 1 },
+      placement: { setupStartMs: 9000, endMs: 10000 },
+    });
+    expect(result.stop).toBeUndefined();
+  });
+
+  it('refuses a required move when the current two-second cycle no longer fits', () => {
+    const result = shortCascade(1, 2, 2000);
+    expect(result.moves).toEqual([]);
+    expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+  });
+
+  it('keeps the saved last-piece bound with Cascade off even when a faster cycle is available', () => {
+    const result = shortCascade(2, 1, 2000, false);
+    expect(result.moves).toEqual([]);
+    expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+  });
+
   it('#1108 keeps a manual placement and reports lead beyond the calendar with Cascade off', () => {
     const source = withRow(orderOf('1003'), '1003.10', {
       setupStartMs: wed(8),

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -11,6 +11,8 @@ import {
 } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
+import { GanttWorkloadPanel } from '../../../src/modules/planning/screens/gantt/gantt-workload-panel.tsx';
+import { createTimeScale } from '../../../src/modules/planning/timeline/time-scale.ts';
 import { findGantt, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
@@ -63,6 +65,36 @@ function withGt6Row(snapshot: GanttSnapshot): GanttSnapshot {
 }
 
 describe('the workload lane (plan 18, The workload lane)', () => {
+  it('GT5 withholds the day and range totals when workload history is unavailable', async () => {
+    const snapshot = g1Snapshot();
+    const workload = snapshot.analysis.workload.map((cell) =>
+      cell.equipment === 'CNC1' && cell.label === '2026-11-05'
+        ? { ...cell, historyUnavailable: true as const }
+        : cell,
+    );
+    const range = { fromMs: Date.UTC(2026, 10, 2), toMs: Date.UTC(2026, 10, 9) };
+    render(
+      <GanttWorkloadPanel
+        snapshot={{ ...snapshot, analysis: { ...snapshot.analysis, workload } }}
+        scale={createTimeScale({
+          range,
+          zoom: 'week',
+          timeZone: snapshot.plant.timeZone,
+          widthPx: 840,
+        })}
+        treeWidth={200}
+        stickyWidth={200}
+        timeWidth={840}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Workload on CNC 1' }));
+    const table = within(screen.getByRole('dialog')).getByRole('table');
+    for (const name of ['Thu 5 Nov', 'Visible range']) {
+      const row = within(table).getByRole('rowheader', { name }).closest('tr');
+      expect(row?.textContent).toBe(`${name}workload history unavailable`);
+    }
+  });
+
   it('ADR0089 shows a bucket that touches a time chunk still loading as loading, never as a partial sum', async () => {
     const never = new Promise<never>(() => {});
     const source: GanttDataSource = {

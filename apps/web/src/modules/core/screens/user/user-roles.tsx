@@ -143,7 +143,9 @@ function WhereCell({
         whereOf(assignment, places)
       ) : (
         <Link
-          to={coreLinks.settings.users.user({ plant: plant.slug, userId }, { tab: 'access' }).href}
+          to={
+            coreLinks.settings.users.user({ plant: plant.address, userId }, { tab: 'access' }).href
+          }
           className="text-link underline underline-offset-2 hover:no-underline"
         >
           {whereOf(assignment, places)}

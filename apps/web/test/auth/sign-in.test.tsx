@@ -92,6 +92,7 @@ function renderAt(
   fetch = vi.fn<typeof globalThis.fetch>(async () => pong()),
 ) {
   const router = createShellRouter([quality], {
+    companyScoped: false,
     session,
     fetch,
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -135,7 +136,7 @@ describe('sign-in', () => {
   it('ADR 0075 with onSignedIn, signing in hands it the return path instead of navigating in place, so the boot loads the plugins with the session', async () => {
     const user = userEvent.setup();
     const onSignedIn = vi.fn();
-    const history = createMemoryHistory({ initialEntries: ['/plant-a/quality?tab=open'] });
+    const history = createMemoryHistory({ initialEntries: ['/acme/plant-a/quality?tab=open'] });
     const router = createShellRouter([quality], {
       session: fakeSession({ signedIn: false }),
       fetch: vi.fn<typeof globalThis.fetch>(async () => pong()),
@@ -147,7 +148,7 @@ describe('sign-in', () => {
     await screen.findByRole('heading', { level: 1, name: 'Sign in to NorthMES' });
     await signIn(user, alexEmail, 'correct horse');
 
-    await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith('/plant-a/quality?tab=open'));
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith('/acme/plant-a/quality?tab=open'));
     expect(router.state.location.pathname).toBe('/sign-in');
   });
 

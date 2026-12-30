@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { givenCompany, hostFactory, signIn } from '@northmes/backend/testing';
+import { givenCompany, hostFactory, queryAsCore, signIn } from '@northmes/backend/testing';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -44,6 +44,36 @@ describe('E06-S13 GET /api/v1/web/modules', () => {
     ]);
     expect((await boot(b, both.authorization, a)).status).toBe(403);
     expect((await boot('', authorization)).status).toBe(400);
+  });
+
+  it('resolves the company and plant together before loading display settings', async () => {
+    const east = await givenCompany(db.ownerUrl, { name: 'East Foundry', plants: 1 });
+    const west = await givenCompany(db.ownerUrl, { name: 'West Foundry', plants: 1 });
+    const [a] = east.plants;
+    const [b] = west.plants;
+    if (!a || !b) throw new Error('Missing plants');
+    await queryAsCore(db.ownerUrl, 'update core.plant set slug = $1 where id in ($2, $3)', [
+      'works',
+      a,
+      b,
+    ]);
+    const { authorization } = await signIn(host.app, db.ownerUrl, [
+      { scopeId: a, permissions: ['core.article:read'] },
+      { scopeId: b, permissions: ['core.article:read'] },
+    ]);
+    expect((await boot('works', authorization)).status).toBe(403);
+    expect((await boot('other/works', authorization)).status).toBe(403);
+    expect((await boot('west-foundry/works', authorization, 'east-foundry/works')).status).toBe(
+      403,
+    );
+    for (const [path, id] of [
+      ['east-foundry/works', a],
+      ['west-foundry/works', b],
+    ] as const) {
+      expect(await (await boot(path, authorization)).json()).toMatchObject({
+        plant: { id, slug: 'works' },
+      });
+    }
   });
 
   it('returns only the selected plant clock and effective formats to a session without management rights', async () => {

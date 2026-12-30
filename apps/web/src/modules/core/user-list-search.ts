@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { plantSlug } from '@northmes/core-contracts';
 import { z } from 'zod';
+import { localPlantSlug } from '../../ui/lib/plant-address.ts';
 
 /** The page size of the users list, as the articles list's. */
 export const userPageSize = 25;
@@ -133,19 +134,20 @@ export function placeFilterOf(
   view: Pick<UserListSearch, 'place'>,
   {
     inCompany,
-    plant,
+    plant: address,
     company,
     plants,
   }: {
     /** The page reads in company settings. */
     readonly inCompany: boolean;
-    /** The slug of the plant in the URL. */
+    /** The plant address in the URL. */
     readonly plant: string;
     readonly company: { readonly id: string } | undefined;
     /** The company's plants, empty until they load. */
     readonly plants: readonly { readonly id: string; readonly slug: string }[];
   },
 ): PlaceFilter {
+  const plant = localPlantSlug(address);
   const fallback: UserPlace = inCompany ? 'anywhere' : 'plant';
   const asked = view.place ?? fallback;
   const plantAt = (slug: string): PlaceFilter => {

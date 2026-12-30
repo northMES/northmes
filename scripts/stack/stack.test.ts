@@ -32,7 +32,9 @@ function fakeContainers() {
 }
 
 /** Database steps that do nothing, since the container is a fake. */
-async function prepare() {}
+async function prepare() {
+  return 'demo-works/plant-a';
+}
 
 /** Starts the stack with env as its own environment, and says whether it reused its container. */
 async function reusesUnder(env: Readonly<Record<string, string>>): Promise<boolean | undefined> {
@@ -84,6 +86,7 @@ describe('startStack', () => {
       startContainer,
       prepare: async (env) => {
         stepEnvs.push(env);
+        return 'demo-works/plant-a';
       },
     });
 
@@ -117,6 +120,7 @@ describe('startStack', () => {
           ...options,
           seed: async () => {
             events.push('<seed>');
+            return 'demo-works/plant-a';
           },
         }),
       log: (line) => events.push(line),

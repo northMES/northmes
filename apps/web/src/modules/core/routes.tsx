@@ -333,6 +333,11 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
     path: linkEntry(coreLinks.settings.users.user.addRole).path,
     component: lazyScreen('AddRoleScreen'),
   });
+  const plantsRoute = createRoute({
+    getParentRoute: () => coreRoute,
+    path: linkEntry(coreLinks.settings.plants).path,
+    component: lazyScreen('CompanyPlantsScreen'),
+  });
   const rolesRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.settings.roles).path,
@@ -375,6 +380,7 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
   });
   return coreRoute.addChildren([
     plantPageRoute,
+    plantsRoute,
     generalRoute,
     machinesRoute.addChildren([
       machineListRoute,
