@@ -8,8 +8,8 @@ import {
   planningRuleDefinitions,
 } from '../../planning-rules.ts';
 import type { PlanningRulesChange } from '../../planning-rules-store.ts';
-import { PlanningSaveSettings } from './planning-save-settings.graphql.ts';
-import { PlanningSettings, type PlanningSettingsQuery } from './planning-settings.graphql.ts';
+import { PlanningSaveSettings } from '../../planning-save-settings.graphql.ts';
+import { PlanningSettings, type PlanningSettingsQuery } from '../../planning-settings.graphql.ts';
 
 function decode(rule: PlanningRuleDefinition, text: string) {
   if (rule.kind === 'number') return Number(text);

@@ -18,6 +18,18 @@ describe('E07-S08 planning settings', () => {
 
   it('uses the recorded defaults and leaves the frozen window and factor unset', () => {
     expect(resolvePlanningSettings({}, {}).values).toEqual({
+      boardBlockFields: ['article', 'quantity', 'end'],
+      boardHoverFields: [
+        'operation',
+        'article',
+        'quantity',
+        'setupStart',
+        'end',
+        'machine',
+        'orderDeadline',
+        'status',
+        'customer',
+      ],
       planningFactorSource: 'oeeTarget',
       leadTimeBasis: 'elapsed',
       retoolOverlapsLeadTime: true,

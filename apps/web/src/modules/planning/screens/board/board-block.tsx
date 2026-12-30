@@ -430,7 +430,13 @@ export function BoardBlock({
       )}
       {/* The board's hover card is a tooltip, as the Gantt's; the role is set here. */}
       <TooltipContent role="tooltip" side="bottom" align="start" className="max-w-none px-3 py-2.5">
-        <BoardHoverCard row={row} snapshot={snapshot} machine={machine} states={states} />
+        <BoardHoverCard
+          row={row}
+          snapshot={snapshot}
+          machine={machine}
+          states={states}
+          hoverIds={boardFields.exampleCard ? undefined : boardFields.hover}
+        />
       </TooltipContent>
     </Tooltip>
   );

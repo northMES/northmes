@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
+import { planningSettings } from '@northmes/planning-contracts';
 import { cn } from 'cn';
 import { useId, useState } from 'react';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
@@ -14,14 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../../../ui/primitives/dialog.tsx';
-import type { BoardFieldOption } from '../../board-fields.ts';
-
-/** The catalog's groups as the picker shows them (#762, BF4). */
-export interface BoardFieldsCatalog {
-  readonly core: readonly BoardFieldOption[];
-  readonly erp: readonly BoardFieldOption[];
-  readonly module: readonly BoardFieldOption[];
-}
+import type { BoardFieldCatalog, BoardFieldOption } from '../../board-fields.ts';
 
 /**
  * The field picker (#762, BF4): the NorthMES fields, the ERP fields found in the imported orders
@@ -40,7 +35,7 @@ export function BoardFieldsPicker({
 }: {
   readonly open: boolean;
   readonly title: string;
-  readonly catalog: BoardFieldsCatalog;
+  readonly catalog: BoardFieldCatalog;
   readonly added: readonly string[];
   /** How many more fields the list takes; none for no limit. */
   readonly room?: number;
@@ -56,9 +51,26 @@ export function BoardFieldsPicker({
     setQuery('');
     then();
   };
+  // Keep chosen keys in the picker when the user searches for another field.
+  const keys = new Set([...chosen, ...added, `erp:${query}`]);
+  const custom: BoardFieldOption[] = [];
+  for (const id of keys) {
+    if (!id.startsWith('erp:') || catalog.erp.some((option) => option.id === id)) continue;
+    if (!planningSettings.safeParse({ boardHoverFields: [id] }).success) continue;
+    custom.push({
+      id,
+      label: id.slice(4),
+      source: 'erp',
+      sourceLabel: 'CustomData',
+      description: catalog.plant
+        ? 'Save the key for future use.'
+        : 'Shown on orders that supply this key.',
+    });
+  }
   const groups = [
     { key: 'core', title: 'NorthMES fields', options: catalog.core },
     { key: 'erp', title: 'ERP fields, found in the imported orders', options: catalog.erp },
+    { key: 'custom', title: 'CustomData keys', options: custom },
     { key: 'module', title: 'Module fields', options: catalog.module },
   ];
   const text = query.trim().toLowerCase();
@@ -83,11 +95,12 @@ export function BoardFieldsPicker({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             The fields go to the end of the list; move them afterwards. Fields already in the list
-            are marked Added.
+            are marked Added. To add a CustomData key, type its exact name in Search fields.
+            {catalog.plant && ' Plant orders do not supply CustomData values yet.'}
             {room !== undefined && ` The list takes ${room} more.`}
           </DialogDescription>
         </DialogHeader>
-        <SearchField label="Search fields" value={query} onSearch={setQuery} />
+        <SearchField label="Search fields" value={query} onSearch={setQuery} maxLength={128} />
         <div className="grid min-h-0 content-start gap-4 overflow-y-auto pe-1">
           {groups.map((group) => {
             const shown = group.options.filter(matches);
@@ -128,7 +141,9 @@ export function BoardFieldsPicker({
                       />
                       <span className="grid leading-[1.125rem]">
                         <span
-                          className={cn(option.source === 'erp' && 'font-mono text-[0.8125rem]')}
+                          className={cn(
+                            option.source === 'erp' && 'wrap-anywhere font-mono text-[0.8125rem]',
+                          )}
                         >
                           {option.label}
                         </span>

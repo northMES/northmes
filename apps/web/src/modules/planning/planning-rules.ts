@@ -7,7 +7,10 @@ import type { planningSettings } from '@northmes/planning-contracts';
 import type { z } from 'zod';
 import type { GanttSettings } from './gantt-data.ts';
 
-export type PlanningRuleValues = z.output<typeof planningSettings>;
+export type PlanningRuleValues = Omit<
+  z.output<typeof planningSettings>,
+  'boardBlockFields' | 'boardHoverFields'
+>;
 
 export type PlanningRuleKey = keyof Required<PlanningRuleValues>;
 

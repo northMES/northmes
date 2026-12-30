@@ -10,6 +10,7 @@ import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { Checkbox } from '../../../../ui/primitives/checkbox.tsx';
+import { PlantFieldsProvider } from '../../board-fields-store.ts';
 import { boardRefresh, frameRefresh } from '../../board-refresh.ts';
 import { FirstCalendar } from '../../first-calendar.graphql.ts';
 import { ganttSearch } from '../../gantt-search.ts';
@@ -190,7 +191,8 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
         setRevision((n) => n + 1);
       },
     );
-    return { source, changes };
+    const { boardBlockFields: block, boardHoverFields: hover } = data.planningTimelineSettings;
+    return { source, changes, fields: { block, hover } };
   }, [client, plant, data, reload]);
   const source = useMemo(() => timeline && { ...timeline.source, revision }, [timeline, revision]);
   if (error)
@@ -233,7 +235,9 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
         isPartial={source.isPartial}
         refresh={timeline.changes.refresh}
       >
-        <GanttSourceProvider value={source}>{children}</GanttSourceProvider>
+        <PlantFieldsProvider value={timeline.fields}>
+          <GanttSourceProvider value={source}>{children}</GanttSourceProvider>
+        </PlantFieldsProvider>
       </PlantDraft>
     </BoardChangeProvider>
   );
