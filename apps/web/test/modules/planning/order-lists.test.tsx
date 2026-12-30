@@ -50,14 +50,14 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
 
     expect(orderRows()).toEqual(['1003', '1002', '1001', '1004', '1005', '1006']);
     expect(statusLine()).toBe('6 production orders, 1 late. Sorted by deadline, then priority.');
-    expect(screen.getByText('ERP data as of Mon 2 Nov 06:40')).toBeTruthy();
+    expect(screen.getByText('ERP data as of 2026-11-02 06:40')).toBeTruthy();
     expect(screen.getByText('Showing fixture G1.')).toBeTruthy();
     expect(
       within(table).getByRole('columnheader', { name: 'Deadline' }).getAttribute('aria-sort'),
     ).toBe('ascending');
     const row1001 = rowOf('data-order', '1001');
     expect(row1001.textContent).toContain('Hallberg Verkstad AB, Svea Komponent AB');
-    expect(row1001.textContent).toContain('Thu 5 Nov 10:45');
+    expect(row1001.textContent).toContain('2026-11-05 10:45');
     expect(within(row1001).getByRole('link', { name: '1001' }).getAttribute('href')).toBe(
       '/plant-a/planning/orders/po-1001',
     );
