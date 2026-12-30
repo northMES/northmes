@@ -15,10 +15,11 @@ export type ToolRow = CoreToolsQuery['coreTools']['edges'][number]['node'];
 // ones and with includeArchived the archived ones too, after the cursor `after`.
 if (false) {
   gql`
-    query CoreTools($includeArchived: Boolean, $after: String) {
+    query CoreTools($includeArchived: Boolean, $after: String, $search: String) {
       coreTools(
         first: 100
         after: $after
+        search: $search
         includeArchived: $includeArchived
         orderBy: [{ field: CODE, direction: ASC }]
       ) {

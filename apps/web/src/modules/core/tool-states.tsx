@@ -28,7 +28,7 @@ export function canChangeTool(
   return tool.scope === 'company' ? viewer.canAtCompany(permission) : viewer.can(permission);
 }
 
-/** Whether a route's tool segment is an id; an old link by code is none (ADR 0062). */
+/** Distinguish stable record links from the preview's links by code. */
 export function isToolId(segment: string): boolean {
   return z.uuid().safeParse(segment).success;
 }

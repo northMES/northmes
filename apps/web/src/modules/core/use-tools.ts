@@ -4,6 +4,11 @@
 import { useEveryPage } from './master-data/use-every-page.ts';
 import { CoreTools } from './tools.graphql.ts';
 
-export function useTools(includeArchived: boolean) {
-  return useEveryPage(CoreTools, 'coreTools', { includeArchived }, 'cache-and-network');
+export function useTools(includeArchived: boolean, search?: string) {
+  return useEveryPage(
+    CoreTools,
+    'coreTools',
+    { includeArchived, ...(search && { search }) },
+    'cache-and-network',
+  );
 }

@@ -43,7 +43,8 @@ test.describe('the tools pages', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
 
-    await page.goto(detail);
+    await page.goto(coreLinks.tools.tool({ plant, toolId: 'T-311' }).href);
+    await expect(page).toHaveURL(detail);
     await page.getByRole('link', { name: 'Edit tool' }).click();
     await page.getByLabel('Code', { exact: true }).fill('T-313');
     await page.getByLabel('Name', { exact: true }).fill('New mould');

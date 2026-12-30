@@ -3,9 +3,9 @@
 import { useQuery } from '@apollo/client/react';
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { Archive, Pencil } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
@@ -13,6 +13,7 @@ import { buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { CoreTool } from '../../tool.graphql.ts';
 import { canChangeTool, isToolId, toolPageState } from '../../tool-states.tsx';
 import { usePlaces } from '../../use-places.ts';
+import { useTools } from '../../use-tools.ts';
 import { useViewer } from '../../use-viewer.ts';
 import { ToolActions } from './tool-actions.tsx';
 
@@ -26,17 +27,51 @@ function Term({ term, children }: { readonly term: string; readonly children: Re
 }
 
 export function ToolScreen() {
-  const { plant } = useShell();
   const { toolId = '' } = useParams({ strict: false });
-  const valid = isToolId(toolId);
+  return isToolId(toolId) ? <ToolDetail toolId={toolId} /> : <ToolByCode code={toolId} />;
+}
+
+/** Preview links used the code. Search also matches names and partial codes. */
+function ToolByCode({ code }: { readonly code: string }) {
+  const { plant } = useShell();
+  const places = usePlaces();
+  const navigate = useNavigate();
+  const { data, loading, error, refetch, pageError, retryPage } = useTools(true, code);
+  const page = data?.coreTools;
+  const id = page?.edges.find(({ node }) => node.code.toLowerCase() === code.toLowerCase())?.node
+    .id;
+  useEffect(() => {
+    if (id && !loading && !error) {
+      void navigate({ to: coreLinks.tools.tool({ plant, toolId: id }).href, replace: true });
+    }
+  }, [id, loading, error, navigate, plant]);
+  const state = toolPageState({
+    plant,
+    plantName: places.plant?.name ?? 'the plant',
+    tool: !loading && page && !page.pageInfo.hasNextPage && !id && !error ? null : undefined,
+    restLoaded: true,
+    error: error ?? pageError,
+    retry: pageError ? retryPage : () => refetch(),
+  });
+  return (
+    <PageFrame
+      title={`Tool ${code}`}
+      crumbs={[{ label: 'Tools', href: coreLinks.tools({ plant }).href }]}
+      state={state}
+    >
+      {null}
+    </PageFrame>
+  );
+}
+
+function ToolDetail({ toolId }: { readonly toolId: string }) {
+  const { plant } = useShell();
   const { data, error, refetch } = useQuery(CoreTool, {
     variables: { id: toolId },
-    skip: !valid,
   });
   const places = usePlaces();
   const viewer = useViewer();
-  // An old link by the tool's code names no tool.
-  const tool = !valid ? null : data === undefined ? undefined : data.coreTool;
+  const tool = data?.coreTool;
   const plantName = places.plant?.name ?? 'the plant';
   const companyName = places.company?.name ?? 'the company';
   const back = coreLinks.tools({ plant }).href;
