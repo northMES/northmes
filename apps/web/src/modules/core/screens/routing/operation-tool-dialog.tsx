@@ -5,10 +5,11 @@ import { useMutation } from '@apollo/client/react';
 import { formatNumber, parseDecimal } from '@northmes/contracts/format';
 import { updateOperationTool } from '@northmes/core-contracts';
 import { usePresentation } from '@northmes/ui';
-import { type RefObject, useEffect, useState } from 'react';
+import { type RefObject, useContext, useEffect, useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { PlantFormatsPending } from '../../../../ui/lib/plant-formats-pending.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -81,6 +82,7 @@ function ToolPicker({
 
 export function OperationToolDialog(props: Props) {
   const presentation = usePresentation();
+  const pending = useContext(PlantFormatsPending) && props.action !== 'Remove';
   // A refresh must not change the meaning of separators in an unfinished edit.
   const [formats, setFormats] = useState<typeof presentation>();
   const open = formats !== undefined;
@@ -96,7 +98,7 @@ export function OperationToolDialog(props: Props) {
       : `${props.action} ${props.link.code}`;
 
   function change(next: boolean) {
-    if (saving) return;
+    if (saving || (next && pending)) return;
     choose('');
     setFailure('');
     setFormats(next ? presentation : undefined);
@@ -159,7 +161,8 @@ export function OperationToolDialog(props: Props) {
     <Dialog open={open} onOpenChange={change}>
       <DialogTrigger
         ref={props.action === 'Add' ? props.addButton : undefined}
-        render={<Button variant="outline" aria-label={label} aria-disabled={saving} />}
+        disabled={pending}
+        render={<Button variant="outline" aria-label={label} aria-disabled={saving || pending} />}
       >
         {props.action === 'Add' ? 'Add tool' : props.action}
       </DialogTrigger>
