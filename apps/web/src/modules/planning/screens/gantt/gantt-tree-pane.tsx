@@ -38,6 +38,7 @@ import { useGanttView } from './gantt-context.ts';
 import { GanttRowMenu } from './gantt-row-menu.tsx';
 import {
   earlyText,
+  familyRows,
   type GanttRow,
   type JobOrderRow,
   jobOrderSubtext,
@@ -266,16 +267,18 @@ export function sortedOrderRows(
   rows: readonly Level1Row[],
   sort: GanttSort | undefined,
 ): Level1Row[] {
-  if (sort === undefined) return [...rows];
+  if (sort === undefined) return familyRows([...rows]);
   const direction = sort.desc ? -1 : 1;
-  return [...rows].sort((a, b) => {
-    const left = sortKey(a, sort.id);
-    const right = sortKey(b, sort.id);
-    if (left === right) return 0;
-    if (left === undefined) return 1;
-    if (right === undefined) return -1;
-    return (left < right ? -1 : 1) * direction;
-  });
+  return familyRows(
+    [...rows].sort((a, b) => {
+      const left = sortKey(a, sort.id);
+      const right = sortKey(b, sort.id);
+      if (left === right) return 0;
+      if (left === undefined) return 1;
+      if (right === undefined) return -1;
+      return (left < right ? -1 : 1) * direction;
+    }),
+  );
 }
 
 export interface GanttTableInput {

@@ -79,6 +79,7 @@ export function GanttRowView({
     machineName,
   } = view;
   const original = row.original;
+  const reference = original.kind === 'order' && original.referenceTo;
   const level = row.depth + 1;
   const expanded = row.getIsExpanded();
   const selected =
@@ -87,7 +88,7 @@ export function GanttRowView({
       : selectedOrderIds.has(original.order.id);
   const summary = original.kind !== 'jobOrder';
   const heightRem = rowHeightRem[original.kind];
-  const span = summary ? rowSpan(original) : undefined;
+  const span = summary && !reference ? rowSpan(original) : undefined;
   const placement = original.kind === 'jobOrder' ? original.jobOrder.placement : undefined;
   const moving = useMoveOf(view.move?.store, (move) => move?.state.jobOrderId === original.id);
   const showBlock =
@@ -105,7 +106,7 @@ export function GanttRowView({
   const shading =
     original.kind === 'jobOrder' ? closedWindowsOf(original.jobOrder.equipment) : closedWindows;
   const onChain = chainRowIds.has(original.id);
-  const markers = rowMarkers(original, snapshot, scale, { onChain });
+  const markers = reference ? [] : rowMarkers(original, snapshot, scale, { onChain });
   const background = original.kind === 'jobOrder' ? 'bg-lane' : 'bg-muted';
   return (
     <div
@@ -118,15 +119,15 @@ export function GanttRowView({
       aria-rowindex={rowIndex}
       // Only a row with rows under it is expanded or collapsed: an order with no job orders is a leaf.
       aria-expanded={row.getCanExpand() ? expanded : undefined}
-      aria-selected={selected}
+      aria-selected={reference ? undefined : selected}
       tabIndex={focused ? 0 : -1}
       data-row-id={original.id}
-      data-row-kind={original.kind}
+      data-row-kind={reference ? 'reference' : original.kind}
       onFocus={(event) => {
         if (event.currentTarget.contains(event.target)) onFocus();
       }}
       onKeyDown={onKeyDown}
-      onClick={(event) => onSelect(event.shiftKey)}
+      onClick={(event) => (reference ? onOpen() : onSelect(event.shiftKey))}
       onDoubleClick={(event) => {
         // Shift is the selection modifier (plan 18, Runs): a Shift+double click only extends.
         if (event.shiftKey) return;
@@ -154,7 +155,7 @@ export function GanttRowView({
         ...(original.kind === 'run' && { borderInlineStartStyle: 'double' }),
       }}
     >
-      <TreePane layout={pane} className={background} selected={selected}>
+      <TreePane layout={pane} className={background} selected={!reference && selected}>
         {columns.map((column, index) =>
           index === 0 ? (
             <div
@@ -166,7 +167,17 @@ export function GanttRowView({
               )}
               style={{ paddingInlineStart: `${0.5 + (level - 1)}rem` }}
             >
-              <GanttRowHeader row={row} expanded={expanded} onToggle={onToggle} />
+              {reference ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className="min-h-6 truncate text-sm text-link underline"
+                >
+                  Go to order {original.order.number}
+                </button>
+              ) : (
+                <GanttRowHeader row={row} expanded={expanded} onToggle={onToggle} />
+              )}
             </div>
           ) : (
             <div
@@ -180,13 +191,15 @@ export function GanttRowView({
             >
               {/* A value cut short by a narrow column ends in an ellipsis. */}
               <span className="min-w-0 truncate">
-                {column.cell(original, { timeZone, zoneLabel, machineName })}
+                {!reference && column.cell(original, { timeZone, zoneLabel, machineName })}
               </span>
             </div>
           ),
         )}
       </TreePane>
-      {summary ? (
+      {reference ? (
+        <div role="gridcell" />
+      ) : summary ? (
         <div
           role="gridcell"
           tabIndex={-1}
