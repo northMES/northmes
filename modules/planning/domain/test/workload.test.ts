@@ -305,6 +305,16 @@ describe('workload (plan 18, Workload)', () => {
       { fromMs, toMs: transition, availableS: 3600 },
       { fromMs: transition, toMs, availableS: 7200 },
     ]);
+    const productionDays = productionDayBuckets({
+      timeZone: sunday.timeZone,
+      productionDayStart: '02:30',
+      fromMs,
+      toMs,
+    });
+    expect(workload({ ...context, availability }, productionDays)).toMatchObject([
+      { label: '2027-03-27', toMs: transition, availableS: 3600 },
+      { label: '2027-03-28', fromMs: transition, availableS: 7200 },
+    ]);
   });
 
   it('counts overlapping shifts and overtime once, keeping the overtime outside shifts', () => {

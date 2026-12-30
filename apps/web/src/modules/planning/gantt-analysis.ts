@@ -19,10 +19,10 @@ import {
   type RowFloat,
   type Release as RowRelease,
   releaseOf,
+  resolveLocalDateTime,
   type Windows,
   workload,
 } from '@northmes/planning-domain';
-import { Temporal } from 'temporal-polyfill';
 import type {
   ConstraintLine,
   GanttAnalysis,
@@ -332,18 +332,15 @@ export function analyzeGantt(
   }
   // The production days whose start lies in the range: the day that began before the range, of
   // which the range holds the last hours, is not a bucket of this range.
-  const dayStart = Temporal.PlainTime.from(base.plant.productionDayStart);
+  const { timeZone, productionDayStart } = base.plant;
   const buckets = productionDayBuckets({
-    timeZone: base.plant.timeZone,
-    productionDayStart: base.plant.productionDayStart,
+    timeZone,
+    productionDayStart,
     fromMs: range.fromMs,
     toMs: range.toMs,
   }).filter(
     (bucket) =>
-      Temporal.PlainDate.from(bucket.label).toZonedDateTime({
-        timeZone: base.plant.timeZone,
-        plainTime: dayStart,
-      }).epochMilliseconds >= range.fromMs,
+      resolveLocalDateTime(timeZone, `${bucket.label}T${productionDayStart}`) >= range.fromMs,
   );
   return { jobOrders, orders, workload: workload(context, buckets) };
 }

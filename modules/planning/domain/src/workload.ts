@@ -93,9 +93,9 @@ export function productionDayBuckets(input: {
   const buckets: Bucket[] = [];
   let date = localDateOf(fromMs, timeZone).subtract({ days: 1 });
   for (;;) {
-    const dayFromMs = atLocal(timeZone, date, start);
+    const dayFromMs = resolveWallClock(timeZone, date, start);
     if (dayFromMs >= toMs) break;
-    const dayToMs = atLocal(timeZone, date.add({ days: 1 }), start);
+    const dayToMs = resolveWallClock(timeZone, date.add({ days: 1 }), start);
     if (dayToMs > fromMs)
       buckets.push({ label: date.toString(), fromMs: dayFromMs, toMs: dayToMs });
     date = date.add({ days: 1 });
