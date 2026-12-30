@@ -146,8 +146,8 @@ it('ADR0091 identifies unavailable machine counts without reporting zero or losi
         edges: [{ node: { id: machine, name: 'Bench', code: 'M1' } }],
       },
     }),
-    PlantJobPage: () => ({
-      machineCounts: null,
+    PlantJobPage: ({ late }) => ({
+      machineCounts: late ? null : [],
       statusCounts: [{ value: 'planned', count: 1 }],
       planningJobOrders: {
         totalCount: 0,
@@ -163,7 +163,9 @@ it('ADR0091 identifies unavailable machine counts without reporting zero or losi
     api,
   );
   await screen.findByText('No job orders match these filters', {}, { timeout: 15000 });
-  expect(screen.queryByText(/Machine counts unavailable/)).toBeTruthy();
+  const notice = screen.getByText(/Machine counts unavailable/, { selector: 'p' });
+  expect(notice.closest('[role="status"],[aria-live]')).toBeNull();
+  await screen.findByText(/Machine counts unavailable/, { selector: '#announcer-polite' });
   expect(screen.queryByText('0')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Machine, 1 selected' }));
   expect(
@@ -182,6 +184,9 @@ it('ADR0091 identifies unavailable machine counts without reporting zero or losi
   );
   await userEvent.click(screen.getByRole('button', { name: 'Remove the machine filter' }));
   await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant', late: 1 }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Late only' }));
+  await screen.findByText(/Filter counts available again/, { selector: '#announcer-polite' });
+  expect(screen.queryByText(/Machine counts unavailable/, { selector: 'p' })).toBeNull();
 });
 
 it('ADR0091 shows the saved delay and offers Move only for the current draft placement', async () => {
