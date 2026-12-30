@@ -7,6 +7,28 @@ import { expect, plant, plantB, test } from '../fixtures.ts';
 // A separate worker database keeps the company-wide format change out of other specs.
 test.use({ plugins: [], locale: 'en-US', timezoneId: 'America/New_York' });
 
+test('ADR 0024 replaces an incomplete Temporal before the shell loads', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(globalThis, 'Temporal', {
+      configurable: true,
+      value: { ZonedDateTime: class {} },
+    });
+  });
+  await signIn(planningLinks.release({ plant }).href);
+  await expect(page.getByRole('heading', { name: 'Release orders' })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => typeof globalThis.Temporal.ZonedDateTime.prototype.getTimeZoneTransition,
+    ),
+  ).toBe('function');
+  await expect(page.getByRole('link', { name: 'DEV-1001', exact: true })).toBeVisible();
+  await checkA11y('Release orders with a partial native Temporal implementation');
+});
+
 test('E06-S13 live order deadlines follow the company and plant across a same-document switch', async ({
   page,
   signIn,
