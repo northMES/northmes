@@ -165,10 +165,16 @@ export function createServerDraft(api: Transport, plant = '') {
   const settled = () =>
     state.phase === 'ready' || state.phase === 'refused' || state.phase === 'failed';
   // The frame only watches loaded jobs. A transferred order can be outside every page.
-  let expiryTimer: ReturnType<typeof setTimeout> | undefined;
-  function watchExpiry() {
-    clearTimeout(expiryTimer);
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = 0;
+  let failedRefresh = false;
+  function scheduleRefresh() {
+    clearTimeout(refreshTimer);
     if (!listeners.size || !settled()) return;
+    if (retryDelay) {
+      refreshTimer = setTimeout(() => void load(), retryDelay);
+      return;
+    }
     let first = Infinity;
     for (const row of reservationRows(state.draft)) {
       if (!row.heldByOther || !row.expiresAt) continue;
@@ -178,12 +184,12 @@ export function createServerDraft(api: Transport, plant = '') {
     if (!Number.isFinite(first)) return;
     // The server decides expiry. Allow for clock skew without spinning on a past timestamp.
     const delay = first - Date.now();
-    expiryTimer = setTimeout(() => void load(), delay <= 0 ? 5000 : Math.min(delay, 2147483647));
+    refreshTimer = setTimeout(() => void load(), delay <= 0 ? 5000 : Math.min(delay, 2147483647));
   }
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
     if (phase === 'ready') observed = state.draft;
-    watchExpiry();
+    scheduleRefresh();
     for (const listener of listeners) listener();
     if (refreshPending && settled()) void read(false, true);
   };
@@ -199,15 +205,25 @@ export function createServerDraft(api: Transport, plant = '') {
       refreshPending = true;
       return;
     }
-    return read(force, !force && (state.phase === 'failed' || state.phase === 'refused'));
+    return read(
+      force,
+      !force && !failedRefresh && (state.phase === 'failed' || state.phase === 'refused'),
+    );
   }
   async function read(force: boolean, preserve: boolean) {
     const request = ++generation;
+    clearTimeout(refreshTimer);
+    if (force) {
+      failedRefresh = false;
+      retryDelay = 0;
+    }
     refreshPending = !force && version !== undefined;
     if (force) publish('loading');
     try {
       const saved = await api.read();
       if (request !== generation) return;
+      retryDelay = 0;
+      failedRefresh = false;
       if (!force) refreshPending = false;
       if (preserve) {
         const draft = current();
@@ -228,8 +244,11 @@ export function createServerDraft(api: Transport, plant = '') {
     } catch (error) {
       if (request !== generation) return;
       if (!force) refreshPending = false;
-      if (!preserve || state.phase === 'ready') publish('failed', error);
-      else watchExpiry();
+      if (!force) retryDelay = Math.min(30000, retryDelay ? retryDelay * 2 : 1000);
+      if (!preserve || state.phase === 'ready') {
+        failedRefresh = !force;
+        publish('failed', error);
+      } else scheduleRefresh();
     }
   }
   // Keep the latest full replacement while a request is in flight. A response for an
@@ -264,10 +283,10 @@ export function createServerDraft(api: Transport, plant = '') {
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
-      if (listeners.size === 1) watchExpiry();
+      if (listeners.size === 1) scheduleRefresh();
       return () => {
         listeners.delete(listener);
-        if (!listeners.size) clearTimeout(expiryTimer);
+        if (!listeners.size) clearTimeout(refreshTimer);
       };
     },
     view(plan: GanttSnapshot) {
