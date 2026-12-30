@@ -43,7 +43,7 @@ type Article {
   The exact or base-language translation of the name. Use name when this is null.
   """
   nameTranslation(
-    """Requested BCP 47 language tag, such as en-GB."""
+    """Requested BCP 47 language tag, such as en-GB. Up to 255 characters."""
     locale: String!
   ): Translation
 

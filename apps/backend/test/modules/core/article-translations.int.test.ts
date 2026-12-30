@@ -78,18 +78,25 @@ describe("an article's name translations", () => {
     const gql = await client();
     await create(gql, {});
     await create(gql, {});
-    const result = await gql.send(`query($long:String!){coreArticles(first:2){edges{node{
+    const result = await gql.send(
+      `query($long:String!){coreArticles(first:2){edges{node{
       malformed:nameTranslation(locale:"english"){text}
       oversized:nameTranslation(locale:$long){text}
-    }}}}`, { long: `en-x${'-abcdefgh'.repeat(30)}` });
+    }}}}`,
+      { long: `en-x${'-abcdefgh'.repeat(30)}` },
+    );
     expect(result.errors?.map((error) => [error.path?.at(-1), error.extensions?.code])).toEqual([
       ['malformed', 'BAD_USER_INPUT'],
       ['oversized', 'BAD_USER_INPUT'],
     ]);
-    expect(result.data).toMatchObject({ coreArticles: { edges: [
-      { node: { malformed: null, oversized: null } },
-      { node: { malformed: null, oversized: null } },
-    ] } });
+    expect(result.data).toMatchObject({
+      coreArticles: {
+        edges: [
+          { node: { malformed: null, oversized: null } },
+          { node: { malformed: null, oversized: null } },
+        ],
+      },
+    });
   });
 
   it('ADR0053 reads one name translation with its actual language and keeps the original name', async () => {
