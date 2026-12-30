@@ -105,6 +105,7 @@ test.describe('the planning board keyboard', () => {
       .first();
     const color = await swatch.evaluate((node) => getComputedStyle(node).backgroundColor);
     const edge = machine.locator('span[aria-hidden]').first();
+    await expect(edge).toBeVisible();
     await expect(edge).toHaveCSS('background-color', color);
     await expect(edge).toHaveCSS('width', '6px');
     await page.keyboard.press('ArrowUp');
