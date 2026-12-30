@@ -153,6 +153,7 @@ export {
   productionDayBuckets,
   shiftBuckets,
   shiftBucketsByEquipment,
+  shiftWorkload,
   type WorkloadBucket,
   type WorkloadItem,
   workload,

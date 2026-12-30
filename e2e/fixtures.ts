@@ -49,6 +49,7 @@ export function uniqueCode(prefix: string): string {
 /** A worker's own server: its origin, on a database cloned from the stack's seeded one. */
 interface Stack {
   readonly origin: string;
+  readonly firstCalendarPublished: () => Promise<boolean>;
   readonly firstAdmin?: { email: string; companyId: string; temporaryPassword: string };
 }
 
@@ -86,7 +87,7 @@ function firstCompanyAdmin(env: NodeJS.ProcessEnv) {
 
 interface WorkerOptions {
   readonly firstPlant: boolean;
-  readonly volumeOrders: boolean | 'quiet-week';
+  readonly volumeOrders: boolean | 'quiet-week' | 'workload';
   /**
    * The example plugins under examples/ that the worker's server loads, by id, such as
    * example-sidebar-page. The worker builds each with pnpm plugin:build and lists it in a
@@ -145,7 +146,8 @@ async function asSuperuser(
   env: Record<string, string>,
   sql: string,
   database = 'postgres',
-): Promise<void> {
+  values?: unknown[],
+) {
   const url = new URL(env.DATABASE_URL ?? '');
   const client = new pg.Client({
     host: url.hostname,
@@ -157,7 +159,7 @@ async function asSuperuser(
   client.on('error', () => {});
   await client.connect();
   try {
-    await client.query(sql);
+    return (await client.query(sql, values)).rowCount;
   } finally {
     await client.end();
   }
@@ -203,8 +205,14 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
       await asSuperuser(env, `create database ${database} template ${template}`);
       await asSuperuser(env, `grant create on database ${database} to nm_owner`);
       if (volumeOrders) {
-        const { volumeSql, quietWeekSql } = await import('./planning/volume.ts');
-        await asSuperuser(env, volumeOrders === 'quiet-week' ? quietWeekSql : volumeSql, database);
+        const { volumeSql, quietWeekSql, workloadSql } = await import('./planning/volume.ts');
+        const sql =
+          volumeOrders === 'workload'
+            ? workloadSql
+            : volumeOrders === 'quiet-week'
+              ? quietWeekSql
+              : volumeSql;
+        await asSuperuser(env, sql, database);
       }
 
       const databaseUrl = new URL(env.DATABASE_URL ?? '');
@@ -228,7 +236,20 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
       const server = spawn('node', ['apps/backend/dist/main.js'], { cwd: root, env: workerEnv });
       try {
         await listening(server);
-        await use({ origin, ...(firstPlant && { firstAdmin: firstCompanyAdmin(workerEnv) }) });
+        await use({
+          origin,
+          ...(firstPlant && { firstAdmin: firstCompanyAdmin(workerEnv) }),
+          // Only the worker clone exposes which event advanced the board cursor.
+          // A full refresh can also come from creating or releasing an order.
+          firstCalendarPublished: async () =>
+            (await asSuperuser(
+              env,
+              `select 1 from core.event where scope_id = $1
+               and event = 'core.calendar.availability_changed' and position is not null limit 1`,
+              database,
+              [seedPlants[0]?.id],
+            )) === 1,
+        });
       } finally {
         // A server that already exited, before it listened or during the tests, emits no second
         // exit, so the fixture waits only for one that still runs.

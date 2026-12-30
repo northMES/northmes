@@ -229,6 +229,15 @@ enum ArticleSortField {
   UPDATED_AT
 }
 
+"""One uninterrupted interval of working time."""
+type AvailabilityWindow {
+  """Inclusive start instant."""
+  from: DateTime!
+
+  """Exclusive end instant."""
+  to: DateTime!
+}
+
 """A working-time calendar of the request plant."""
 type Calendar {
   """The calendar id."""
@@ -251,6 +260,15 @@ type Calendar {
 
   """Versions in effective date order."""
   versions: [CalendarVersion!]!
+}
+
+"""Machine availability at one plant calendar revision."""
+type CalendarAvailability {
+  """Machines in request order."""
+  machines: [MachineAvailability!]!
+
+  """Plant calendar revision used for these windows."""
+  revision: Int!
 }
 
 """A dated change to working time at the plant."""
@@ -1562,8 +1580,11 @@ scalar DateTime
 
 """A move visible only to the planner who drafted it."""
 type DraftChange {
-  """Job version at the start of the move."""
+  """Job version when drafted."""
   baseVersion: Int!
+
+  """Visible writer of the planning version that made the draft stale."""
+  changedByName: String
 
   """Order and operation number when the job still exists."""
   displayNumber: String
@@ -1586,8 +1607,14 @@ type DraftChange {
   """The recorded holder is the current planner, even after expiry."""
   holderIsMe: Boolean!
 
+  """Visible current holder after a reservation transfer."""
+  holderName: String
+
   """Job being moved."""
   jobOrderId: ID!
+
+  """The operation has a hard lock."""
+  operationLocked: Boolean!
 
   """Run work on the proposed machine, in seconds."""
   plannedRunS: Int!
@@ -1595,7 +1622,7 @@ type DraftChange {
   """Setup work on the proposed machine, in seconds."""
   plannedSetupS: Float!
 
-  """Order reserved by this move."""
+  """Order reserved by this change."""
   productionOrderId: ID!
 
   """Run start."""
@@ -1603,6 +1630,54 @@ type DraftChange {
 
   """Setup start."""
   setupStartAt: DateTime!
+
+  """OK, LOCK_LOST, STALE, STARTED or ROW_GONE."""
+  status: String!
+
+  """When the order was reserved."""
+  takenAt: DateTime
+}
+
+"""A private proposal to split a planned job."""
+type DraftSplit {
+  """Job version when drafted."""
+  baseVersion: Int!
+
+  """Visible writer of the planning version that made the draft stale."""
+  changedByName: String
+
+  """Order and operation number when the job still exists."""
+  displayNumber: String
+
+  """Lock expiry."""
+  expiresAt: DateTime
+
+  """Another planner currently reserves this order."""
+  heldByOther: Boolean!
+
+  """Lock holder."""
+  holderId: ID
+
+  """The recorded holder is the current planner, even after expiry."""
+  holderIsMe: Boolean!
+
+  """Visible current holder after a reservation transfer."""
+  holderName: String
+
+  """Source job."""
+  jobOrderId: ID!
+
+  """Client-generated ID of the new unplaced job."""
+  newJobOrderId: ID!
+
+  """The operation has a hard lock."""
+  operationLocked: Boolean!
+
+  """Order reserved by this change."""
+  productionOrderId: ID!
+
+  """Quantity for the new job in decimal stock units."""
+  quantity: String!
 
   """OK, LOCK_LOST, STALE, STARTED or ROW_GONE."""
   status: String!
@@ -2097,8 +2172,11 @@ type JobOrder {
   """Order and operation number."""
   displayNumber: String!
 
+  """Quantity the signed-in planner proposes for a new job, or null."""
+  draftSplitQuantity: String
+
   """
-  OK, STALE, LOCK_LOST, STARTED or ROW_GONE for an applied private placement. Null for saved placement.
+  OK, STALE, LOCK_LOST, STARTED or ROW_GONE for a private move or split. Null for saved jobs.
   """
   draftStatus: String
 
@@ -2234,6 +2312,15 @@ enum JobOrderSortField {
 
   """Sorts by start."""
   START
+}
+
+"""Working time of one machine in the requested range."""
+type MachineAvailability {
+  """The machine id."""
+  equipmentId: ID!
+
+  """Disjoint windows in start order."""
+  windows: [AvailabilityWindow!]!
 }
 
 """
@@ -2613,7 +2700,7 @@ type Mutation {
   ): ScheduleDraft!
 
   """
-  Commit all moves in the current draft together. Needs planning.jobOrder:schedule and planning.jobOrder:lock.
+  Commit all moves and splits together. Needs planning.jobOrder:schedule, planning.jobOrder:lock and planning.productionOrder:read.
   """
   planningCommitScheduleChanges(
     """The input of the command planning.commitScheduleChanges."""
@@ -3099,6 +3186,11 @@ input PlanningBreakSoftLockInput {
 
 """The input of planningCommitScheduleChanges."""
 input PlanningCommitScheduleChangesInput {
+  """
+  Number of splits reviewed at this draft version. Omit only for zero splits.
+  """
+  expectedSplitCount: Int
+
   """Reason for accepting schedule conflicts."""
   reason: String
 
@@ -3185,6 +3277,11 @@ input PlanningReplaceDraftInput {
   JSON array of jobOrderId, equipmentId, baseVersion and setupStartAt. An empty array discards all moves.
   """
   moves: String!
+
+  """
+  JSON array of jobOrderId, baseVersion, newJobOrderId and decimal quantity. Omit to keep splits or send [] to clear them.
+  """
+  splits: String
 
   """Last draft version seen by this tab, zero initially."""
   version: Int!
@@ -3346,6 +3443,31 @@ type ProductionOrder {
   version: Int!
 }
 
+"""
+One page of the ProductionOrder list, with keyset paging over opaque cursors.
+"""
+type ProductionOrderConnection {
+  """The items of the page in the list's order."""
+  edges: [ProductionOrderEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One ProductionOrder of a page, with its cursor."""
+type ProductionOrderEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The ProductionOrder."""
+  node: ProductionOrder!
+}
+
 """Operation quantities and target copied at release, shared by its jobs."""
 type ProductionOrderOperation {
   """Cycles per piece as decimal text."""
@@ -3380,6 +3502,21 @@ type ProductionOrderOperation {
 
   """Operation version for planningSetOperationLocked."""
   version: Int!
+}
+
+"""One entry of the ProductionOrder list's orderBy."""
+input ProductionOrderOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: ProductionOrderSortField!
+}
+
+"""The fields the ProductionOrder list sorts by."""
+enum ProductionOrderSortField {
+  """Sorts by number."""
+  NUMBER
 }
 
 """
@@ -3540,6 +3677,20 @@ type Query {
     """Only the articles assigned to no plant and not to All plants."""
     unassigned: Boolean
   ): ArticleConnection!
+
+  """
+  Up to 93 days and 50,000 windows at the request plant. Needs core.calendar:read and core.equipment:read.
+  """
+  coreAvailability(
+    """1 to 100 distinct board machines."""
+    equipmentIds: [ID!]!
+
+    """Inclusive ISO instant with offset."""
+    from: String!
+
+    """Exclusive ISO instant with offset."""
+    to: String!
+  ): CalendarAvailability!
 
   """
   Up to 500 deviations of the current plant in local start order. Needs core.calendar:read.
@@ -4301,6 +4452,39 @@ type Query {
   ): ProductionOrder
 
   """
+  Production orders at this plant, searchable by number. Needs planning.productionOrder:read.
+  """
+  planningProductionOrderList(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [ProductionOrderOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): ProductionOrderConnection!
+
+  """
   The production orders at the request's plant, by number. Needs planning.productionOrder:read.
   """
   planningProductionOrders: [ProductionOrder!]!
@@ -4343,6 +4527,31 @@ type Query {
     """
     search: String
   ): JobOrderConnection!
+
+  """
+  Saved workload at the request plant, up to 5,000 rows. Needs planning.productionOrder:read, core.calendar:read and core.equipment:read.
+  """
+  planningWorkload(
+    """shift, productionDay, isoWeek or month."""
+    bucket: String!
+
+    """Omit for all machines."""
+    equipmentIds: [ID!]
+
+    """Inclusive start instant."""
+    from: DateTime!
+
+    """Must match the request plant."""
+    plantId: ID
+
+    """Exclusive end instant."""
+    to: DateTime!
+  ): [WorkloadBucket!]!
+
+  """
+  Clock of the request plant, null without a default calendar. Needs planning.productionOrder:read, core.calendar:read and core.equipment:read.
+  """
+  planningWorkloadClock: WorkloadClock
 }
 
 """A named set of permissions of a company, which users hold at a scope."""
@@ -4591,6 +4800,9 @@ type ScheduleDraft {
   """Uncommitted moves."""
   changes: [DraftChange!]!
 
+  """Uncommitted splits."""
+  splits: [DraftSplit!]!
+
   """Version for the next edit, zero before the first change."""
   version: Int!
 }
@@ -4605,6 +4817,9 @@ type ScheduleSaveResult {
 
   """Plant revision committed by this save, or null for an empty draft."""
   revision: ID
+
+  """Uncommitted splits."""
+  splits: [DraftSplit!]!
 
   """Version for the next edit, zero before the first change."""
   version: Int!
@@ -4895,4 +5110,52 @@ type ViewerPlant {
 
   """The plant's scope id."""
   plantId: ID!
+}
+
+"""Saved workload of one machine in a half-open interval."""
+type WorkloadBucket {
+  """Working seconds."""
+  availableS: Float!
+
+  """Machine code."""
+  equipment: String!
+
+  """Machine ID."""
+  equipmentId: ID!
+
+  """Unused working seconds."""
+  freeS: Float!
+
+  """Inclusive start."""
+  from: DateTime!
+
+  """Bucket in plant time."""
+  label: String!
+
+  """Setup and run seconds."""
+  loadedS: Float!
+
+  """Excess seconds including work in closed time."""
+  overloadS: Float!
+
+  """Run seconds."""
+  runS: Float!
+
+  """Setup seconds."""
+  setupS: Float!
+
+  """Exclusive end."""
+  to: DateTime!
+
+  """Load per thousand working seconds, null when closed."""
+  utilizationPermille: Float
+}
+
+"""Plant clock for the boundaries of a workload request."""
+type WorkloadClock {
+  """Local start of a production day in HH:mm."""
+  productionDayStart: String!
+
+  """IANA time zone of the plant."""
+  timeZone: String!
 }

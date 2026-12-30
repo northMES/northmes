@@ -20,6 +20,8 @@ import type { Run } from '../../gantt-data.ts';
 import {
   type DraftChange,
   type DraftConflict,
+  type DraftSplit,
+  type DraftStatus,
   draftChangeCount,
   type GanttDraft,
   runSummary,
@@ -53,6 +55,7 @@ export function changesText(count: number): string {
 
 /** One conflict line (plan 18, Resolving a break in the draft) with the actions that fit its kind. */
 function ConflictLine({
+  isSplit,
   canEdit,
   conflict,
   onCascadeFromHere,
@@ -62,6 +65,7 @@ function ConflictLine({
   readonly canEdit: boolean;
   readonly onCascadeFromHere: () => void;
   readonly onMoveBack: () => void;
+  readonly isSplit: boolean;
 }) {
   const precedence = ['LEAD_TIME', 'SEND_AHEAD', 'LAST_PIECE'].includes(conflict.code);
   return (
@@ -72,26 +76,28 @@ function ConflictLine({
       <p className="text-[0.8125rem] leading-[1.125rem]">
         {conflict.text} ({conflict.code})
       </p>
-      <div className="flex flex-wrap gap-1.5">
-        {precedence && (
+      {!isSplit && (
+        <div className="flex flex-wrap gap-1.5">
+          {precedence && (
+            <Button
+              disabled={!canEdit}
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              onClick={onCascadeFromHere}
+            >
+              Cascade from here
+            </Button>
+          )}
           <Button
             disabled={!canEdit}
             variant="outline"
             className="h-7 px-2.5 text-xs"
-            onClick={onCascadeFromHere}
+            onClick={onMoveBack}
           >
-            Cascade from here
+            Move back
           </Button>
-        )}
-        <Button
-          disabled={!canEdit}
-          variant="outline"
-          className="h-7 px-2.5 text-xs"
-          onClick={onMoveBack}
-        >
-          Move back
-        </Button>
-      </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -126,6 +132,54 @@ function RunLine({
   );
 }
 
+function conflictDetail(row: DraftStatus, timeZone: string) {
+  if (row.status === 'STALE') {
+    if (row.operationLocked) return 'Operation locked';
+    return row.changedByName
+      ? `Planning fields changed by ${row.changedByName}`
+      : 'Job changed since you drafted it';
+  }
+  if (row.status !== 'LOCK_LOST' || !row.heldByOther) return null;
+  const holder = row.holderName ?? 'another planner';
+  return row.takenAt
+    ? `Reserved by ${holder} since ${formatPlantDateTime(Date.parse(row.takenAt), timeZone, { zoneLabel: true })}`
+    : `Reserved by ${holder}`;
+}
+
+function SplitReview({
+  split,
+  rebase,
+}: {
+  readonly split: DraftSplit;
+  readonly rebase: ((id: string, reviewed: DraftSplit) => void) | undefined;
+}) {
+  const { review } = split;
+  if (split.status !== 'STALE' || split.operationLocked || split.heldByOther) return null;
+  if (!review)
+    return <p>Load the order on the board or Gantt to review the latest planned quantity.</p>;
+  return (
+    <>
+      <p>
+        Planned quantity: {review.quantity}.{' '}
+        {review.remaining
+          ? `Remaining after split: ${review.remaining}.`
+          : 'Discard this split and choose a smaller quantity.'}
+      </p>
+      {review.remaining && (
+        <Button
+          key={review.version}
+          variant="outline"
+          disabled={!rebase}
+          aria-label={`Reapply split of ${split.displayNumber}`}
+          onClick={() => rebase?.(split.jobOrderId, split)}
+        >
+          Reapply split
+        </Button>
+      )}
+    </>
+  );
+}
+
 function ChangeLine({
   canEdit,
   past,
@@ -155,14 +209,14 @@ function ChangeLine({
             ? 'Start has passed'
             : change.status === 'LOCK_LOST'
               ? change.heldByOther
-                ? 'Reserved by another planner'
+                ? 'Reservation lost'
                 : 'Reservation expired'
               : change.status && change.status !== 'OK'
                 ? change.status
                 : 'Ready to save'}
         </Badge>
         <span className="grow" />
-        {change.status === 'STALE' && (
+        {change.status === 'STALE' && !change.operationLocked && (
           <Button variant="outline" disabled={!rebase} onClick={() => rebase?.(change.jobOrderId)}>
             Reapply to latest job
           </Button>
@@ -176,6 +230,7 @@ function ChangeLine({
           Discard
         </Button>
       </div>
+      {conflictDetail(change, timeZone)}
       <p className="text-xs text-muted-foreground">
         {machineName(change.equipment)},{' '}
         {formatSpan(change.to.setupStartMs, change.to.endMs, timeZone)}
@@ -218,16 +273,16 @@ export function GanttDraftDrawer({
   useEffect(() => {
     if (!confirm) setReason('');
   }, [confirm]);
-  const reservationReason = draft.changes.some((change) => change.heldByOther)
-    ? 'Wait for the other planner to release the order or discard the affected moves.'
-    : draft.changes.some((change) => change.status === 'LOCK_LOST' && !change.holderIsMe)
+  const splits = draft.splits ?? [];
+  const rows = [...draft.changes, ...splits];
+  const reservationReason = rows.some((change) => change.heldByOther)
+    ? 'Wait for the other planner to release the order or discard the affected changes.'
+    : rows.some((change) => change.status === 'LOCK_LOST' && !change.holderIsMe)
       ? 'Choose Extend lock to reserve the order again before saving.'
       : undefined;
   const blocked =
     !!reservationReason ||
-    draft.changes.some(
-      (change) => change.status && change.status !== 'OK' && change.status !== 'LOCK_LOST',
-    );
+    rows.some((change) => change.status && change.status !== 'OK' && change.status !== 'LOCK_LOST');
   const disabled =
     !server?.canSave ||
     blocked ||
@@ -297,7 +352,9 @@ export function GanttDraftDrawer({
         ) : (
           <>
             {conflicts.length === 0 ? (
-              confirm ? null : (
+              confirm ? null : splits.length ? (
+                <p>Save checks the schedule with the reduced quantities.</p>
+              ) : (
                 <p className="text-[0.8125rem] text-muted-foreground">No conflicts in your draft</p>
               )
             ) : (
@@ -311,6 +368,7 @@ export function GanttDraftDrawer({
               >
                 {conflicts.map((conflict) => (
                   <ConflictLine
+                    isSplit={splits.some((split) => split.jobOrderId === conflict.draftRow)}
                     canEdit={history.canEdit}
                     key={`${conflict.code}-${conflict.rows.join('-')}`}
                     conflict={conflict}
@@ -329,6 +387,45 @@ export function GanttDraftDrawer({
                     draft={draft}
                     onSplit={() => onSplitRun(run.id)}
                   />
+                ))}
+              </ul>
+            )}
+            {splits.length > 0 && (
+              <ul aria-label="Job splits" className="grid gap-2">
+                {splits.map((split) => (
+                  <li key={split.jobOrderId} className="grid gap-1">
+                    <p>
+                      Split {split.quantity} from {split.displayNumber} into a new unplaced job.
+                    </p>
+                    <div className="flex items-center justify-between">
+                      <Badge variant="outline">
+                        {split.status === 'LOCK_LOST'
+                          ? split.heldByOther
+                            ? 'Reservation lost'
+                            : 'Reservation expired'
+                          : split.status && split.status !== 'OK'
+                            ? split.status
+                            : 'Ready to save'}
+                      </Badge>
+                      <Button
+                        variant="ghost"
+                        disabled={!history.canEdit}
+                        aria-label={`Discard split of ${split.displayNumber}`}
+                        onClick={() => onDiscardChange(split.jobOrderId)}
+                      >
+                        Discard
+                      </Button>
+                    </div>
+                    {conflictDetail(split, timeZone)}
+                    <SplitReview
+                      split={split}
+                      rebase={
+                        history.canEdit && server?.canSave && !past && server.phase !== 'writing'
+                          ? server.rebase
+                          : undefined
+                      }
+                    />
+                  </li>
                 ))}
               </ul>
             )}
@@ -375,7 +472,7 @@ export function GanttDraftDrawer({
                   </Button>
                 }
                 title={`Discard all ${changesText(count)}?`}
-                description="Every move in your draft is undone and the plan shows the committed rows again."
+                description="This removes every change in your draft. The saved plan stays the same."
                 confirmLabel={`Discard ${changesText(count)}`}
                 destructive
                 onConfirm={async () => history.clear()}
@@ -388,7 +485,8 @@ export function GanttDraftDrawer({
                   : !server.canSave
                     ? 'You need permission to schedule job orders.'
                     : blocked
-                      ? (reservationReason ?? 'Discard the unavailable jobs before saving.')
+                      ? (reservationReason ??
+                        'Resolve or discard unavailable changes before saving.')
                       : confirm
                         ? 'Enter a reason of 3 to 500 characters.'
                         : 'Wait for the draft to sync or resolve the conflict.'}

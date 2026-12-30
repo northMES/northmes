@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 // What other modules may import from core. The module boundary check refuses any other file.
+export { availabilityOf as availability } from '@northmes/planning-domain';
 export { Article, StockUnit } from './api/article/types/article.type.ts';
 export { CycleTimeEntry } from './api/routing/types/cycle-time-entry.type.ts';
 export { DurationEntry } from './api/routing/types/duration-entry.type.ts';
@@ -28,6 +29,10 @@ export {
   type CalendarVersionRecord,
   calendarForPlanning,
   deadlineClock,
+  productionDayOf,
+  workloadCalendars,
+  workloadClock,
+  workloadDeviations,
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
 export {

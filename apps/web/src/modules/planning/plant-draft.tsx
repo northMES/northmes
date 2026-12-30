@@ -208,7 +208,7 @@ export function PlantDraft({
       const jobs = session.takeTransfers();
       if (!jobs.length) return;
       announce(
-        `Another planner took the reservation for ${jobs.join(', ')}. ${jobs.length === 1 ? 'Your move is' : 'Your moves are'} still in My draft.`,
+        `Another planner took the reservation for ${jobs.join(', ')}. ${jobs.length === 1 ? 'Your change is' : 'Your changes are'} still in My draft.`,
         'assertive',
       );
     };
@@ -223,12 +223,10 @@ export function PlantDraft({
   const live = useBoardRefresh(
     initialCursor,
     loadedJobIds,
-    () => {
-      refresh();
-      void session?.load();
-    },
+    refresh,
     reservations,
     isPartial,
+    () => void session?.load(),
   );
   const connected = live && !refreshingFrame;
   async function setOperationLocked(input: PlanningSetOperationLockedMutationVariables['input']) {

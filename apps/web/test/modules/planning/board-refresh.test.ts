@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { CombinedGraphQLErrors } from '@apollo/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   boardRefresh,
@@ -46,6 +47,36 @@ it.each([false, true])(
 
 import { readChanges } from '../../../src/modules/planning/use-board-refresh.ts';
 
+it('#97 reloads once after a rejected cursor and polls from the replacement', async () => {
+  vi.useFakeTimers();
+  const query = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new CombinedGraphQLErrors({
+        errors: [
+          { message: 'Unknown cursor', extensions: { errorCode: 'planning.board.unknown_cursor' } },
+        ],
+      }),
+    )
+    .mockResolvedValue({
+      data: { planningBoardChanges: { cursor: 'current', changedJobOrderIds: [] } },
+    });
+  const refresh = vi.fn();
+  const stop = watchBoard(
+    (after) => readChanges({ query } as unknown as Parameters<typeof readChanges>[0], after),
+    () => ({ loaded: new Set(['job']), refresh }),
+    'expired',
+  );
+  await vi.advanceTimersByTimeAsync(1300);
+  stop();
+  expect(query.mock.calls.map(([request]) => request.variables.after)).toEqual([
+    'expired',
+    null,
+    'current',
+  ]);
+  expect(refresh.mock.calls).toEqual([[null, 'current']]);
+});
+
 it('aborts a stalled read and resumes polling from the last successful cursor', async () => {
   vi.useFakeTimers();
   const query = vi
@@ -89,6 +120,49 @@ it('uses the last published cursor for local saves and refreshes everything on e
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it('#97 skips a polled revision already applied by Save but still reloads on expiry and reconnect', async () => {
+  vi.useFakeTimers();
+  const apply = vi.fn();
+  const saved = { cursor: 'saved', changedJobOrderIds: ['a'] };
+  const reconcileDraft = vi.fn();
+  const board = boardRefresh('frame', async () => saved, apply);
+  const expires = new Map([['a', Date.now() + 1500]]);
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(saved)
+    .mockResolvedValueOnce(saved)
+    .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: [] })
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: [] })
+    .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: null })
+    .mockResolvedValue({ cursor: 'saved', changedJobOrderIds: [] });
+  const stop = watchBoard(
+    read,
+    () => ({
+      loaded: new Set(['a']),
+      expires,
+      hasApplied: board.hasApplied,
+      reconcileDraft,
+      refresh(ids, cursor) {
+        board.publish(ids, cursor);
+        void board.refresh();
+      },
+    }),
+    'frame',
+  );
+  await board.refresh();
+  await vi.advanceTimersByTimeAsync(1300);
+  // The local read can include another planner's transfer, which only the draft reports.
+  expect(reconcileDraft).toHaveBeenCalledTimes(1);
+  expect(apply.mock.calls).toEqual([[['a']]]);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(apply.mock.calls).toEqual([[['a']], [['a']]]);
+  await vi.advanceTimersByTimeAsync(3000);
+  stop();
+  expect(apply.mock.calls).toEqual([[['a']], [['a']], [null], [null]]);
+  expect(reconcileDraft).toHaveBeenCalledTimes(4);
 });
 
 it('pauses edits on a failed cursor read and refreshes once on recovery even without new events', async () => {
@@ -154,6 +228,7 @@ it('refreshes a partial board when an unseen job could have entered its range', 
   );
   await vi.advanceTimersByTimeAsync(251);
   expect(refresh).toHaveBeenCalledWith(['incoming'], 'next');
+  await vi.advanceTimersByTimeAsync(1000);
   expect(refresh).toHaveBeenCalledTimes(1);
   stop();
 });

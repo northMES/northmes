@@ -30,9 +30,9 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
     PlantJobPage: ({ draft }) => ({
       coreCalendars: [{ isDefault: true, timeZone: 'UTC' }],
       planningJobOrders: {
-        totalCount: 3,
+        totalCount: 4,
         pageInfo: { hasNextPage: false, hasPreviousPage: false },
-        edges: ['STALE', 'OK', 'OK'].map((status, index) => ({
+        edges: ['STALE', 'OK', 'OK', 'OK'].map((status, index) => ({
           node: {
             id: `job-${index}`,
             displayNumber: `LIVE.${index + 1}`,
@@ -46,6 +46,7 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
             setupStartAt: '2030-01-07T08:00:00Z',
             endAt: '2030-01-07T08:10:00Z',
             draftStatus: draft ? status : null,
+            draftSplitQuantity: draft && index === 3 ? '2.125000' : null,
             softLock: null,
             productionOrder: { stockUnit: null, lateFacts: { delayS: 3600 } },
           },
@@ -59,6 +60,10 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
     api,
   );
   expect(await screen.findByRole('link', { name: 'Move LIVE.2' })).toBeTruthy();
+  const split = within(screen.getByRole('row', { name: /LIVE\.4/ }));
+  expect(split.getByText('My draft: split 2.125000 into a new job')).toBeTruthy();
+  expect(split.queryByRole('link', { name: /^Move/ })).toBeNull();
+  expect(split.getByText('Mon 7 Jan 08:10')).toBeTruthy();
   const locked = within(screen.getByRole('row', { name: /LIVE\.3/ }));
   expect(locked.getByText(/Hard lock/)).toBeTruthy();
   expect(locked.getByText('My draft')).toBeTruthy();

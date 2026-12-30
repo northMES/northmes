@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { breakSoftLock } from '@northmes/planning-contracts';
-import { detailsOf, hasErrorCode } from '../../ui/lib/graphql-errors.ts';
+import { detailsOf, hasErrorCode, isForbidden } from '../../ui/lib/graphql-errors.ts';
 import type { PlanningBreakSoftLockMutationVariables } from './break-soft-lock.graphql.ts';
 import type {
   PlanningCommitScheduleChangesMutation,
   PlanningCommitScheduleChangesMutationVariables,
 } from './commit-schedule-changes.graphql.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
-import { emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import { type DraftSplit, type DraftStatus, emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { PlanningMyDraftQuery } from './my-draft.graphql.ts';
 import { createDraftStore } from './planning-draft.tsx';
 import type { PlanningReplaceDraftMutationVariables } from './replace-draft.graphql.ts';
+import { remainingQuantity } from './split-quantity.ts';
 
 type Saved = PlanningMyDraftQuery['planningMyDraft'];
 type Commit = PlanningCommitScheduleChangesMutation['planningCommitScheduleChanges'];
@@ -33,12 +34,13 @@ interface Transport {
 }
 
 function reservationRows(draft: GanttDraft) {
-  return draft.changes;
+  return [...draft.changes, ...(draft.splits ?? [])];
 }
 
 export function canRenewAfterRefusal(draft: GanttDraft, error: unknown) {
   return (
     !hasErrorCode(error, 'planning.draft_stale') &&
+    !hasErrorCode(error, 'planning.job_order.past') &&
     reservationRows(draft).some((row) => row.status === 'LOCK_LOST' && !row.heldByOther)
   );
 }
@@ -55,13 +57,38 @@ function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
     .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
 }
 
-type Reservation = Pick<
-  Saved['changes'][number],
-  'status' | 'expiresAt' | 'holderId' | 'heldByOther' | 'holderIsMe'
->;
+type Reservation = Pick<Saved['changes'][number], keyof DraftStatus>;
 
-function reservationOf({ status, expiresAt, holderId, heldByOther, holderIsMe }: Reservation) {
-  return { status, expiresAt, holderId, heldByOther, holderIsMe };
+function reservationOf({
+  status,
+  expiresAt,
+  holderId,
+  heldByOther,
+  holderIsMe,
+  takenAt,
+  holderName,
+  changedByName,
+  operationLocked,
+}: Reservation): Reservation {
+  return {
+    status,
+    expiresAt,
+    holderId,
+    heldByOther,
+    holderIsMe,
+    takenAt,
+    holderName,
+    changedByName,
+    operationLocked,
+  };
+}
+
+function withoutNames<T>(row: T) {
+  return { ...row, holderName: null, changedByName: null };
+}
+
+function accessDenied(error: unknown) {
+  return isForbidden(error) || hasErrorCode(error, 'core.forbidden');
 }
 
 /** A refused save or failed write still owns its local moves and version. */
@@ -72,12 +99,12 @@ function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
   const byJob = new Map(rows.map((row) => [row.jobOrderId, row]));
   return local.map((change) => {
     const row = byJob.get(change.jobOrderId);
-    if (!row) return change;
+    if (!row) return withoutNames(change);
     const fields = reservationOf(row);
     // Status describes the version the server checked, which another tab may have rebased.
     if (row.baseVersion !== change.baseVersion) {
       const { status, ...ownership } = fields;
-      return { ...change, ...ownership };
+      return { ...change, ...ownership, changedByName: null };
     }
     return { ...change, ...fields };
   });
@@ -87,6 +114,15 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
   const before = new Map(previous.changes.map((change) => [change.jobOrderId, change]));
   return {
     runs: [],
+    splits: saved.splits.map((row) => ({
+      jobOrderId: row.jobOrderId,
+      newJobOrderId: row.newJobOrderId,
+      orderId: row.productionOrderId,
+      displayNumber: row.displayNumber ?? row.jobOrderId,
+      baseVersion: row.baseVersion,
+      quantity: row.quantity.includes('.') ? row.quantity.replace(/\.?0+$/, '') : row.quantity,
+      ...reservationOf(row),
+    })),
     changes: saved.changes.map((row) => {
       const local = before.get(row.jobOrderId);
       return {
@@ -111,6 +147,31 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
   };
 }
 
+function splitView(split: DraftSplit, plan: GanttSnapshot): DraftSplit {
+  if (split.status !== 'STALE' || split.operationLocked || split.heldByOther) return split;
+  const order = plan.productionOrders.find((item) => item.id === split.orderId);
+  const job = order?.jobOrders.find((item) => item.id === split.jobOrderId);
+  if (
+    job?.status !== 'planned' ||
+    job.held ||
+    !job.quantityText ||
+    job.version === undefined ||
+    job.version <= split.baseVersion
+  )
+    return split;
+  const operation = order?.operations.find((item) => item.id === job.operationId);
+  if (!operation) return split;
+  if (operation.isLocked) return { ...split, operationLocked: true };
+  return {
+    ...split,
+    review: {
+      version: job.version,
+      quantity: job.quantityText,
+      remaining: remainingQuantity(job.quantityText, split.quantity),
+    },
+  };
+}
+
 function jobsOf(plan: GanttSnapshot) {
   return new Map(
     plan.productionOrders.flatMap((order) => order.jobOrders.map((job) => [job.id, job] as const)),
@@ -124,6 +185,7 @@ function identify(next: GanttDraft, current: GanttDraft, plan: GanttSnapshot): G
   const bases = new Map(current.changes.map((change) => [change.jobOrderId, change.baseVersion]));
   return {
     runs: [],
+    splits: (next.splits ?? []).map(({ review, ...split }) => split),
     changes: next.changes.map((change) => {
       const baseVersion = bases.get(change.jobOrderId) ?? jobs.get(change.jobOrderId)?.version;
       const equipmentId = change.equipmentId ?? machines.get(change.equipment);
@@ -151,9 +213,29 @@ export type ServerDraft = ReturnType<typeof createServerDraft>;
 export function createServerDraft(api: Transport, plant = '') {
   const history = createDraftStore();
   const current = () => history.get(plant).draft;
+  function clearNames() {
+    const draft = current();
+    history.accept(
+      plant,
+      {
+        ...draft,
+        changes: draft.changes.map(withoutNames),
+        splits: (draft.splits ?? []).map(withoutNames),
+      },
+      false,
+    );
+  }
   function updateReservations(saved: Saved) {
     const draft = current();
-    history.accept(plant, { ...draft, changes: reconcile(draft.changes, saved.changes) }, false);
+    history.accept(
+      plant,
+      {
+        ...draft,
+        changes: reconcile(draft.changes, saved.changes),
+        splits: reconcile(draft.splits ?? [], saved.splits),
+      },
+      false,
+    );
   }
   let version: number | undefined;
   let confirmation: Confirmation | undefined;
@@ -200,12 +282,16 @@ export function createServerDraft(api: Transport, plant = '') {
     const delay = first - Date.now();
     refreshTimer = setTimeout(() => void load(), delay <= 0 ? 5000 : Math.min(delay, 2147483647));
   }
-  const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
+  const notify = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
     if (phase === 'ready') observe(state.draft);
     scheduleRefresh();
     for (const listener of listeners) listener();
     if (refreshPending && settled()) void read(false, true);
+  };
+  const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
+    if (accessDenied(error)) clearNames();
+    notify(phase, error, retryWrite);
   };
   const editable = () =>
     state.phase === 'ready' || state.phase === 'writing' || state.phase === 'refused';
@@ -243,7 +329,8 @@ export function createServerDraft(api: Transport, plant = '') {
         const draft = current();
         updateReservations(saved);
         observe(restored(saved, draft));
-        publish(state.phase, state.error, state.retryWrite);
+        // The write error is historical. The new read determines which names are visible.
+        notify(state.phase, state.error, state.retryWrite);
         return;
       }
       const reset = force || version !== saved.version;
@@ -258,6 +345,9 @@ export function createServerDraft(api: Transport, plant = '') {
       if (!preserve || state.phase === 'ready') {
         failedRefresh = !force;
         publish('failed', error);
+      } else if (accessDenied(error)) {
+        clearNames();
+        notify(state.phase, state.error, state.retryWrite);
       } else scheduleRefresh();
     }
   }
@@ -272,7 +362,19 @@ export function createServerDraft(api: Transport, plant = '') {
     for (;;) {
       const sent = current();
       try {
-        const saved = await api.replace({ version, moves: movesOf(sent) });
+        const splits = (sent.splits ?? []).map(
+          ({ jobOrderId, baseVersion, newJobOrderId, quantity }) => ({
+            jobOrderId,
+            baseVersion,
+            newJobOrderId,
+            quantity,
+          }),
+        );
+        const saved = await api.replace({
+          version,
+          moves: movesOf(sent),
+          splits: JSON.stringify(splits),
+        });
         version = saved.version;
         const acknowledged = restored(saved, sent);
         if (current() !== sent) {
@@ -320,6 +422,7 @@ export function createServerDraft(api: Transport, plant = '') {
       const machines = new Map(plan.equipment.map((machine) => [machine.id, machine.code]));
       return {
         runs: [],
+        splits: (current().splits ?? []).map((split) => splitView(split, plan)),
         changes: current().changes.map((change) => {
           const job = jobs.get(change.jobOrderId);
           return {
@@ -341,13 +444,29 @@ export function createServerDraft(api: Transport, plant = '') {
         publish('failed', error);
       }
     },
-    async rebase(jobOrderId: string, plan: GanttSnapshot) {
+    async rebase(jobOrderId: string, plan: GanttSnapshot, reviewed?: DraftSplit) {
       if (state.phase !== 'ready' && state.phase !== 'refused') return;
       // Reapply replaces undo history. Keep it until the elapsed move is corrected.
       if (hasErrorCode(state.error, 'planning.job_order.past')) return;
       const draft = current();
-      const row = draft.changes.find((change) => change.jobOrderId === jobOrderId);
-      if (row?.status !== 'STALE') return;
+      const split = draft.splits?.find((item) => item.jobOrderId === jobOrderId);
+      const row = split ?? draft.changes.find((change) => change.jobOrderId === jobOrderId);
+      if (row?.status !== 'STALE' || row.operationLocked) return;
+      if (split) {
+        const { review } = splitView(split, plan);
+        if (
+          !api.currentJob ||
+          !review?.remaining ||
+          reviewed?.review?.version !== review.version ||
+          reviewed.review.quantity !== review.quantity ||
+          reviewed.review.remaining !== review.remaining ||
+          reviewed.jobOrderId !== jobOrderId ||
+          reviewed.baseVersion !== split.baseVersion ||
+          reviewed.newJobOrderId !== split.newJobOrderId ||
+          reviewed.quantity !== split.quantity
+        )
+          return;
+      } else if (reviewed) return;
       const request = ++generation;
       publish('loading');
       let job: { version?: number; status: string } | undefined;
@@ -363,9 +482,10 @@ export function createServerDraft(api: Transport, plant = '') {
       if (
         job?.status !== 'planned' ||
         job.version === undefined ||
-        job.version === row.baseVersion
+        job.version === row.baseVersion ||
+        (split && job.version !== reviewed?.review?.version)
       ) {
-        publish('failed', 'reapply-unavailable');
+        publish('failed', split ? 'split-review-changed' : 'reapply-unavailable');
         return;
       }
       const baseVersion = job.version;
@@ -373,8 +493,11 @@ export function createServerDraft(api: Transport, plant = '') {
         plant,
         {
           ...draft,
+          splits: (draft.splits ?? []).map((item) =>
+            item === split ? { ...item, baseVersion } : item,
+          ),
           changes: draft.changes.map((change) =>
-            change === row ? { ...row, baseVersion } : change,
+            change === row ? { ...change, baseVersion } : change,
           ),
         },
         true,
@@ -383,6 +506,8 @@ export function createServerDraft(api: Transport, plant = '') {
     },
     step(direction: 'undo' | 'redo') {
       if (!editable() || !history[direction](plant)) return false;
+      // History predates the latest permission check. Publish names only after the server confirms them.
+      clearNames();
       void write();
       return true;
     },
@@ -420,7 +545,7 @@ export function createServerDraft(api: Transport, plant = '') {
     async save(reason?: string) {
       if (
         version === undefined ||
-        !current().changes.length ||
+        (!current().changes.length && !current().splits?.length) ||
         hasErrorCode(state.error, 'planning.job_order.past') ||
         (state.phase !== 'ready' && state.phase !== 'refused')
       )
@@ -429,14 +554,19 @@ export function createServerDraft(api: Transport, plant = '') {
       const review = detailsOf(state.error, 'planning.confirm_conflicts')?.review;
       publish('saving');
       try {
+        const draft = current();
         const saved = await api.commit({
           version,
+          ...(draft.splits?.length && { expectedSplitCount: draft.splits.length }),
           ...(reason && { reason }),
           ...(typeof review === 'string' && { review }),
         });
         version = saved.version;
         const names = new Map(
-          current().changes.map((change) => [change.jobOrderId, change.displayNumber]),
+          [...draft.changes, ...(draft.splits ?? [])].map((change) => [
+            change.jobOrderId,
+            change.displayNumber,
+          ]),
         );
         confirmation =
           saved.revision && saved.placements?.length

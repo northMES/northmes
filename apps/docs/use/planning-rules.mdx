@@ -34,6 +34,8 @@ The board always shows an active reservation holder on the hover card, even when
 
 ## Schedule a released order
 
+On the order Gantt, press **M** on a focused block to move it. If the hover card is open, press **Escape** once to close the card and again to cancel the move.
+
 The plant board loads jobs around the dates you see. **Not placed** and your private draft stay available as you scroll. To jump to a job in another week, enter its order number in **Filter orders**. Wait for the board to finish loading before moving a job.
 
 If a shared link opens **Order not found in this view**, press Escape to return to **Filter orders**. The board keeps the dates and zoom from the link. Check the filter or search for the order number to find its current placement.
@@ -65,11 +67,25 @@ If a setup start passes before autosave reaches the server, the draft stays edit
 
 If the start passes after the draft syncs, **Save changes** asks you to confirm the `PAST` conflict with a reason. For a stale job, **Reapply to latest job** keeps the machine and start and recalculates the duration. Check the new end time before confirming.
 
-If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves again. **Reload draft** replaces local edits with the server copy.
+If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves and splits again. **Reload draft** replaces local edits with the server copy.
 
-If another planner takes your reservation, the board and Gantt announce the affected jobs, even during conflict review. Your moves stay in **My draft**. When the other planner's reservation expires, the board and Gantt check the order even if it is off the current page. This check does not extend the reservation.
+If another planner takes your reservation, the board and Gantt announce the affected jobs, even during conflict review. Your moves and splits stay in **My draft**. When the other planner's reservation expires, the board and Gantt check the order even if it is off the current page. This check does not extend the reservation.
 
-After the other planner releases the order or the reservation expires, choose **Extend lock** if the jobs are unchanged. If you extend the lock during conflict review, your moves stay in the draft. Choose **Save changes** again to check for conflicts before you confirm. For a stale job, review the move and choose **Reapply to latest job** or discard it. If your own reservation expires and nobody takes it, Save can reserve the order again.
+If another planner holds the reservation for a move or split, **My draft** shows the holder and, when available, the start time in plant time. If the job has also changed, the planning change takes precedence. You see who last changed the planning fields, or a general message if the name is unavailable. A locked operation shows only **Operation locked**. Unlock it before saving.
+
+After the other planner releases the order or the reservation expires, choose **Extend lock** if the jobs are unchanged. If you extend the lock during conflict review, your changes stay in the draft. Choose **Save changes** again to check for conflicts before you confirm. For a stale move, choose **Reapply to latest job** or discard it. If your own reservation expires and nobody takes it, Save can reserve the order again.
+
+## Split a job
+
+Open **Details** on the plant board or Gantt and choose **Actions**, **Split**. Enter the quantity for the new job in stock units. The dialog shows how much will remain on the original job. Both quantities must be positive.
+
+Choose **Add to draft**. You can reopen **My draft** on either timeline, undo the split or discard it. Until you save, the timeline shows the original quantity and placement. **Save changes** reduces the original job and creates an unplaced job with its own setup. Find it in **Not placed** and schedule it separately.
+
+Only planned jobs can be split. If a job has a pending move, save or discard the move first.
+
+If a split shows **STALE**, load its order on the board or Gantt and open **My draft**. Check the latest planned quantity and how much will remain. Choose **Reapply split** to keep the same split quantity and your other draft changes. **Save changes** still commits the whole draft.
+
+If the job changes again, reload the draft and review the new quantities. If the split would leave nothing on the original job, discard it and choose a smaller quantity. You can only reapply while the job is planned and the operation is unlocked.
 
 ## Keep an operation in place
 
@@ -93,13 +109,21 @@ To give a machine its own hours, create another calendar. Under **Machine calend
 
 ## Add a holiday or overtime
 
-After confirming plant working hours, open **Settings**, **Calendars**, **Plant exceptions**. Choose **Closure** or **Overtime**, then select **Whole plant** or a machine. Enter the start and end in plant time and give a reason. Choose **Add exception**. To close a full day, enter midnight on that date through midnight the next day.
+After confirming plant working hours, open **Settings**, **Calendars**, **Plant exceptions**. Choose **Closure** or **Overtime**.
+
+Select a machine. To include more machines, choose **Add machine** and select each additional machine once. One exception can cover up to 100 machines. **Remove** beside a machine takes it out of the draft. To apply the exception to the entire plant, use a single **Machine** field and select **Whole plant**.
+
+Enter the start and end in plant time and give a reason. The reason can span several lines, up to 500 characters. Choose **Add exception**. To close a full day, enter midnight on that date through midnight the next day.
 
 A machine can work overtime during a plant holiday. If two exceptions apply at the same scope, the closure takes priority.
 
-To correct an exception, first record its kind, times, reason and every machine listed under **Saved exceptions**. If a machine appears only as an ID, check whether it was archived. Restore archived machines before replacing the exception. Neither the form nor the API can add an archived machine.
+### Correct an exception
 
-The form adds one machine at a time. If several machines share the exception, add a corrected entry for each machine or use the API to submit the full list together. Verify the replacement covers every machine before you remove the original. Removing it affects all those machines. Choose **Whole plant** only for an exception that applies to the entire plant.
+1. Under **Saved exceptions**, check the original machine list. If a machine appears only as an ID, check your access and whether it was archived. Restore archived machines before replacing the exception. Neither the form nor the API can add an archived machine. Choose **Copy** to copy the kind, times, reason and full machine list.
+2. Make the correction and choose **Add exception**. The copy keeps line breaks in the reason. If the save fails, the original still applies. **Cancel copy** discards the draft.
+3. Check the **Added** row, including every machine. Both exceptions apply until you choose **Remove** on the **Original** row and confirm. Check the kind and ID in the dialog against the original row. This removes the original for all its machines. The markers refer to the latest addition and clear when you leave or reload the page.
+
+If the page confirms an addition or removal but cannot refresh the list, note the exception ID and choose **Retry list refresh**. This reads the list again without repeating the change. You can make further changes once the list shows the addition or removal.
 
 ## Check why an order is late
 
@@ -112,6 +136,16 @@ Opening **Late facts** reads a snapshot of the saved order. **As of** shows when
 **Unknown** means the server could not calculate a complete value. For example, a started job needs an actual start to calculate wait. Wait is also unavailable for orders with more than 12 machines or a calculation spanning more than 366 days. A zero wait means the job had no working time to spare before setup. You can open details for up to 100 jobs per order. An operation without jobs counts once.
 
 Fixed jobs have started, paused or finished. A planner reservation applies to the order. **Confirmed at save** lists conflicts a planner accepted at the last save of each placed job. Those conflicts may have changed since then.
+
+## Check machine capacity for a week
+
+Open **Plant job orders**, then **Workload**. You need permission to read production orders, machines and calendars. Use **Previous week** or **Next week** to move by seven production days. **This week** returns to the current production week. Each week starts on Monday at the plant's production day start.
+
+Each row shows one machine on one production day. **Loaded** includes setup and run time in the saved plan. **Free** shows unused working time. **Closed** means the machine has no working time that day. Check **Overload** for work above capacity or work that no longer fits after a calendar change.
+
+The table includes idle plannable machines. Job filters and private drafts do not affect it. Choose **Jobs** to return to your filtered list.
+
+If the plant exceeds the workload limit, choose **Browse machines**. Use **Next machines** and **Previous machines** to move through groups of 25. Choose a single **Machine** to narrow the results further. **Whole plant** returns to the full request.
 
 ## Try the example
 

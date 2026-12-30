@@ -47,6 +47,7 @@ export function boardRefresh(
   let cursor = initial;
   let published: Change | undefined;
   return {
+    hasApplied: (revision: string) => cursor === revision,
     publish(changedJobOrderIds: Change['changedJobOrderIds'], cursor: string) {
       published = { changedJobOrderIds, cursor };
     },
@@ -77,6 +78,8 @@ export function watchBoard(
     refresh: (ids: Change['changedJobOrderIds'], cursor: string) => void;
     expires?: Map<string, number> | undefined;
     partial?: boolean;
+    hasApplied?: ((revision: string) => boolean) | undefined;
+    reconcileDraft?: (() => void) | undefined;
   },
   initialCursor?: string,
   connectionChanged?: (connected: boolean) => void,
@@ -96,8 +99,9 @@ export function watchBoard(
       connectionChanged?.(false);
     }
     if (change) {
+      const repeated = cursor === change.cursor;
       cursor = change.cursor;
-      const ids = change.changedJobOrderIds;
+      const ids = repeated && change.changedJobOrderIds !== null ? [] : change.changedJobOrderIds;
       const { expires } = current();
       const expired: string[] = [];
       if (expires?.size) {
@@ -111,13 +115,21 @@ export function watchBoard(
       const reconnect = !connected;
       if (reconnect || expired.length || ids?.length !== 0) {
         pending = setTimeout(() => {
-          const { loaded, refresh, partial } = current();
+          const { loaded, refresh, partial, hasApplied, reconcileDraft } = current();
           if (loaded) {
-            if (reconnect || ids === null) refresh(null, change.cursor);
-            else {
+            if (reconnect || ids === null) {
+              refresh(null, change.cursor);
+              reconcileDraft?.();
+            } else {
               const affected = ids.filter((id) => partial || loaded.has(id));
-              if (affected.length || expired.length)
-                refresh([...new Set([...affected, ...expired])], change.cursor);
+              if (affected.length || expired.length) {
+                // A local command may have refreshed the board without reading a transfer.
+                const pendingIds = hasApplied?.(change.cursor)
+                  ? expired
+                  : [...affected, ...expired];
+                if (pendingIds.length) refresh([...new Set(pendingIds)], change.cursor);
+                reconcileDraft?.();
+              }
             }
           }
           if (reconnect) {

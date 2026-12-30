@@ -5,6 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
+import type { DraftConflict } from '../../../src/modules/planning/gantt-draft.ts';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
 
 afterEach(cleanup);
@@ -12,8 +13,12 @@ function drawer(
   errorCode: string,
   canSave = true,
   writing = false,
+  splitStatus?: string,
   needsReservation = false,
   retry = vi.fn(),
+  identity = {},
+  conflicts: DraftConflict[] = [],
+  rebase = vi.fn(),
 ) {
   const save = vi.fn(async () => true);
   render(
@@ -25,6 +30,20 @@ function drawer(
       machineName={() => 'Press'}
       draft={{
         runs: [],
+        splits: splitStatus
+          ? [
+              {
+                jobOrderId: 's',
+                orderId: 'o',
+                displayNumber: '42.20',
+                newJobOrderId: 'new',
+                baseVersion: 1,
+                quantity: '12.5',
+                status: splitStatus,
+                ...identity,
+              },
+            ]
+          : [],
         changes: [
           {
             jobOrderId: 'j',
@@ -37,6 +56,7 @@ function drawer(
               status: 'STALE' as const,
             }),
             ...(needsReservation && { status: 'LOCK_LOST', holderIsMe: false }),
+            ...identity,
           },
         ],
       }}
@@ -48,7 +68,7 @@ function drawer(
         canEdit: true,
         server: {
           phase: writing ? 'writing' : errorCode ? 'refused' : 'ready',
-          rebase: vi.fn(),
+          rebase,
           canSave,
           save,
           reload: vi.fn(),
@@ -92,7 +112,7 @@ function drawer(
               }),
         },
       }}
-      conflicts={[]}
+      conflicts={conflicts}
       onCascadeFromHere={vi.fn()}
       onMoveBack={vi.fn()}
       onDiscardChange={vi.fn()}
@@ -102,9 +122,111 @@ function drawer(
   return save;
 }
 
+it('E07-S05 offers discard instead of move actions for a split last-piece conflict', async () => {
+  drawer('', true, false, 'OK', false, vi.fn(), {}, [
+    {
+      code: 'LAST_PIECE',
+      orderId: 'o',
+      rows: ['42.10', '42.20'],
+      draftRow: 's',
+      laterRow: 's',
+      text: '42.20 ends before the last piece of 42.10',
+    },
+  ]);
+  expect(await screen.findByText(/42.20 ends before/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Discard split of 42.20' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Move back' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Cascade from here' })).toBeNull();
+});
+
+it('#1200 shows who reserved each move and split and when the reservation began', async () => {
+  drawer('', true, false, 'LOCK_LOST', true, vi.fn(), {
+    heldByOther: true,
+    holderName: 'Planner B',
+    takenAt: '2030-01-07T07:15:00Z',
+  });
+  expect(await screen.findAllByText(/Reserved by Planner B since .*07:15/)).toHaveLength(2);
+});
+
+it('#1200 uses a generic holder when the name is hidden', async () => {
+  drawer('', true, false, 'LOCK_LOST', true, vi.fn(), { heldByOther: true, holderName: null });
+  expect(await screen.findAllByText('Reserved by another planner')).toHaveLength(2);
+});
+
+it('#1200 identifies the planning writer for stale moves and splits', async () => {
+  drawer('', true, true, 'STALE', false, vi.fn(), { changedByName: 'Planner C' });
+  expect(await screen.findAllByText('Planning fields changed by Planner C')).toHaveLength(2);
+});
+
+it('#1200 explains a hard lock and hides reapply until unlock', async () => {
+  drawer('', true, true, 'STALE', false, vi.fn(), { operationLocked: true });
+  expect(await screen.findAllByText('Operation locked')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Reapply to latest job' })).toBeNull();
+});
+
+it('E07-S04 requires a released split reservation to be taken again before Save', async () => {
+  drawer('', true, false, 'LOCK_LOST');
+  const button = await screen.findByRole('button', { name: 'Save changes' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(
+    document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent,
+  ).toContain('Extend lock');
+});
+
+it('E08-S08 shows how much will split into an unplaced job and prevents saving stale splits', async () => {
+  const save = drawer('', true, false, 'STALE');
+  const line = await screen.findByRole('list', { name: 'Job splits' });
+  expect(line.textContent).toContain('Split 12.5 from 42.20 into a new unplaced job');
+  expect(line.textContent).toContain('STALE');
+  expect(line.textContent).toContain('Job changed since you drafted it');
+  expect(line.textContent).toContain('Load the order on the board or Gantt');
+  expect(screen.queryByRole('button', { name: /Reapply split/ })).toBeNull();
+  const button = screen.getByRole('button', { name: 'Save changes' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  await userEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+});
+
+const review = { version: 7, quantity: '12.500001', remaining: '0.000001' };
+
+it('#95 shows both quantities before explicitly reapplying the reviewed split', async () => {
+  const rebase = vi.fn();
+  const save = drawer('', true, false, 'STALE', false, vi.fn(), { review }, [], rebase);
+  const line = await screen.findByRole('list', { name: 'Job splits' });
+  expect(line.textContent).toContain(
+    'Planned quantity: 12.500001. Remaining after split: 0.000001.',
+  );
+  expect(rebase).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Reapply split of 42.20' }));
+  expect(rebase).toHaveBeenCalledWith(
+    's',
+    expect.objectContaining({ review, newJobOrderId: 'new' }),
+  );
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('#95 explains why a split that leaves nothing cannot be reapplied', async () => {
+  drawer('', true, false, 'STALE', false, vi.fn(), { review: { version: 7, quantity: '12.5' } });
+  expect((await screen.findByRole('list', { name: 'Job splits' })).textContent).toContain(
+    'Planned quantity: 12.5. Discard this split and choose a smaller quantity.',
+  );
+  expect(screen.queryByRole('button', { name: /Reapply split/ })).toBeNull();
+});
+
+it.each([
+  ['autosave', '', true, true],
+  ['elapsed move', 'planning.job_order.past', false, true],
+  ['missing permission', '', false, false],
+] as const)('#95 disables split reapply during %s', async (_, code, writing, canSave) => {
+  drawer(code, canSave, writing, 'STALE', false, vi.fn(), { review });
+  expect(
+    (await screen.findByRole('button', { name: /Reapply split/ })).hasAttribute('disabled'),
+  ).toBe(true);
+});
+
 it('offers Extend lock alongside the conflict review after a transfer expires', async () => {
   const retry = vi.fn();
-  drawer('planning.confirm_conflicts', true, false, true, retry);
+  drawer('planning.confirm_conflicts', true, false, undefined, true, retry);
   expect(screen.getByRole('dialog').textContent).toContain('Inside the frozen window');
   await userEvent.click(screen.getByRole('button', { name: 'Extend lock' }));
   expect(retry).toHaveBeenCalledOnce();
@@ -130,7 +252,7 @@ it('ADR0089 names the elapsed move and explains how to correct it before Save', 
 });
 
 it('explains how to reserve a released order again before Save', async () => {
-  const save = drawer('', true, false, true);
+  const save = drawer('', true, false, undefined, true);
   const button = screen.getByRole('button', { name: 'Save changes' });
   expect(button.getAttribute('aria-disabled')).toBe('true');
   expect(

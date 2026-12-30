@@ -4,6 +4,7 @@ import 'reflect-metadata';
 import type { ModuleRef } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { describe, expect, it } from 'vitest';
+import { withCorrelationId } from '../../src/correlation.ts';
 import { OpenApiController } from '../../src/http/public-api/openapi.controller.ts';
 import { PublicApiCredentials } from '../../src/http/public-api/public-api-credentials.ts';
 
@@ -44,16 +45,19 @@ describe('OpenApiController', () => {
     const controller = new OpenApiController([], new FailingCredentials(), moduleRef);
     const { sent, response } = recordingResponse();
 
-    await controller.document(
-      { headers: { authorization: 'Bearer nms_int_x' } } as unknown as Request,
-      response,
+    const id = '01900000-0000-7000-8000-000000000001';
+    await withCorrelationId(id, () =>
+      controller.document(
+        { headers: { authorization: 'Bearer nms_int_x' } } as unknown as Request,
+        response,
+      ),
     );
 
     expect(sent.status).toBe(500);
     expect(sent.type).toMatch(/^application\/problem\+json/);
     const body = JSON.parse(sent.body ?? '{}') as Record<string, unknown>;
     expect(body).toMatchObject({ status: 500, code: 'core.internal' });
-    expect(body.correlationId).toEqual(expect.any(String));
+    expect(body.correlationId).toBe(id);
     expect(sent.body).not.toContain('ECONNREFUSED');
   });
 });

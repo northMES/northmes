@@ -71,6 +71,7 @@ describe('schemaSdl', () => {
       'coreArticleGroup',
       'coreArticleGroups',
       'coreArticles',
+      'coreAvailability',
       'coreCalendarDeviations',
       'coreCalendarTimeZones',
       'coreCalendars',
@@ -109,10 +110,13 @@ describe('schemaSdl', () => {
       'planningOrderLateDetails',
       'planningOrderLinks',
       'planningProductionOrder',
+      'planningProductionOrderList',
       'planningProductionOrders',
       'planningSettings',
       'planningTimelineSettings',
       'planningUnplacedJobOrders',
+      'planningWorkload',
+      'planningWorkloadClock',
     ]);
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {})).toEqual([
       'coreAddOperationEquipment',

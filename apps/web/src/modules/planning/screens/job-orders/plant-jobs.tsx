@@ -9,6 +9,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
+import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -26,6 +27,7 @@ import { useBoardRefresh } from '../../use-board-refresh.ts';
 import { SavedLateFacts } from './job-orders-late-facts.tsx';
 import { PlantJobAccess } from './plant-job-access.graphql.ts';
 import { PlantJobPage, type PlantJobPageQuery } from './plant-jobs.graphql.ts';
+import { PlantWorkload } from './plant-workload.tsx';
 
 type Job = PlantJobPageQuery['planningJobOrders']['edges'][number]['node'];
 type Machines = Awaited<ReturnType<typeof machinesAt>>;
@@ -43,11 +45,58 @@ const label = (status: string) => status.charAt(0).toUpperCase() + status.slice(
 
 /** Capture the event cursor before reading a page, including jobs outside the board's dates. */
 export function PlantJobs() {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const access = useQuery(PlantJobAccess, {
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false });
+  const view = plantJobsSearch(search);
+  const access = useJobAccess();
+  const permissions: readonly string[] = access.data?.coreViewer.plantPermissions ?? [];
+  const cursor = access.data?.planningBoardChanges.cursor;
+  const jobs = <JobList access={access} />;
+  if (
+    cursor === undefined ||
+    !['planning.productionOrder:read', 'core.calendar:read', 'core.equipment:read'].every((key) =>
+      permissions.includes(key),
+    )
+  )
+    return jobs;
+  const change = (week?: string, tab = 'workload') =>
+    void navigate({
+      to: '.',
+      search: {
+        ...view,
+        ...(search.view === 'table' && { view: 'table' }),
+        tab: tab === 'workload' ? 'workload' : undefined,
+        week,
+      },
+    });
+  return (
+    <DetailTabs
+      label="Job orders"
+      value={view.tab ?? 'jobs'}
+      onValueChange={(tab) => change(view.week, tab)}
+      tabs={[
+        { value: 'jobs', label: 'Jobs', content: jobs },
+        {
+          value: 'workload',
+          label: 'Workload',
+          content: view.tab === 'workload' && (
+            <PlantWorkload cursor={cursor} week={view.week} onChange={change} />
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+function useJobAccess() {
+  return useQuery(PlantJobAccess, {
     fetchPolicy: 'no-cache',
     context: { queryDeduplication: false },
   });
+}
+
+function JobList({ access }: { access: ReturnType<typeof useJobAccess> }) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const permissions: readonly string[] = access.data?.coreViewer.plantPermissions ?? [];
   const cursor = access.data?.planningBoardChanges.cursor;
   const { plant } = useShell();
@@ -235,7 +284,9 @@ export function PlantJobs() {
             {job.operation?.isLocked && ', Hard lock'}
             {job.draftStatus && (
               <strong className="block">
-                My draft{job.draftStatus === 'OK' ? '' : ` (${job.draftStatus})`}
+                My draft
+                {job.draftSplitQuantity && `: split ${job.draftSplitQuantity} into a new job`}
+                {job.draftStatus === 'OK' ? '' : ` (${job.draftStatus})`}
               </strong>
             )}
           </>
@@ -311,6 +362,7 @@ export function PlantJobs() {
             loading ||
             !job.operation ||
             job.operation.isLocked ||
+            job.draftSplitQuantity ||
             job.status !== 'planned' ||
             (job.softLock && !job.softLock.mine) ||
             (job.draftStatus && job.draftStatus !== 'OK')

@@ -220,7 +220,8 @@ export function releasedJob(
   }
   const step: GanttOperation = {
     id: operation.id,
-    displayNumber: job.displayNumber,
+    // A job adds a split suffix to the shared order.operation number.
+    displayNumber: job.displayNumber.replace(/^([^.]+\.\d+)\.\d+$/, '$1'),
     sequence: job.sequence,
     name: job.name,
     quantity: Number(operation.quantity),
@@ -292,6 +293,13 @@ function timelineRow(
     operationId,
     orderId: job.productionOrderId,
     quantity: Number(job.quantity),
+    quantityText: job.quantity,
+    ...(frozen && {
+      frozenCounts: {
+        piecesPerCycle: frozen.piecesPerCycle,
+        cyclesPerPiece: frozen.cyclesPerPiece,
+      },
+    }),
     rates: effectiveRates,
     displayNumber: job.displayNumber,
     status:
@@ -347,6 +355,7 @@ export function plantTimeline(
   let search: string | undefined;
   let generation = 0;
   let jobsPerOrder = 4;
+  let assignmentsPerOrder: number | undefined;
   function invalidate(ids: readonly string[] | null) {
     generation++;
     previousBoard = Promise.resolve();
@@ -354,6 +363,7 @@ export function plantTimeline(
     // Unknown jobs may have entered a partially loaded range. A reconnect or a
     // structural change can also move orders across cursor boundaries.
     if (!ids || ids.some((id) => !orderOf.has(id))) {
+      assignmentsPerOrder = undefined;
       boardOrders.clear();
       unplaced = undefined;
       changedBoardOrders.clear();
@@ -463,26 +473,26 @@ export function plantTimeline(
     if (!options?.summariesOnly && orderIds.length) {
       const allowed =
         permissions.includes('core.routing:read') && permissions.includes('core.equipment:read');
-      const readJobs = (orderIds: string[], jobLimit: number, showAssignments: boolean) =>
-        client.query({
-          query: TimelineJobs,
-          context: { queryDeduplication: false },
-          variables: {
-            orderIds,
-            jobLimit,
-            assignmentLimit: showAssignments ? jobLimit * 3 : 1,
-            showAssignments,
-          },
-          fetchPolicy: 'no-cache',
-        });
       // Leave room for a reconnect and a job list in the same rate window.
       let initial = Math.max(100, orderIds.length * jobsPerOrder);
-      async function readBatch(ids: string[], retry = false): Promise<void> {
+      async function readBatch(
+        ids: string[],
+        mode: 'estimate' | 'wide' | 'split' = 'estimate',
+      ): Promise<void> {
         if (revision !== generation) throw new Error('Superseded order page.');
+        // The reader pays for the requested bound even if many orders share
+        // a routing. Widen only this request if either list overflows.
+        const split = mode === 'split';
+        const showAssignments = !split && allowed;
+        const estimate =
+          mode === 'estimate' && assignmentsPerOrder !== undefined
+            ? assignmentsPerOrder * ids.length
+            : initial * 3;
+        const assignmentLimit = showAssignments ? Math.min(initial * 3, estimate) : 1;
         try {
           // The largest job and assignment selections exceed the cost limit together.
           let overrides: readonly Assignment[] | undefined;
-          if (retry && allowed) {
+          if (split && allowed) {
             const result = await client.query({
               query: TimelineAssignments,
               context: { queryDeduplication: false },
@@ -493,10 +503,24 @@ export function plantTimeline(
             overrides = result.data.planningGanttAssignments;
           }
           if (revision !== generation) throw new Error('Superseded order page.');
-          const batch = await readJobs(ids, retry ? 2000 : initial, !retry && allowed);
+          const batch = await client.query({
+            query: TimelineJobs,
+            context: { queryDeduplication: false },
+            variables: {
+              orderIds: ids,
+              jobLimit: split ? 2000 : initial,
+              assignmentLimit,
+              showAssignments,
+            },
+            fetchPolicy: 'no-cache',
+          });
           if (!batch.data) throw new Error('Missing order jobs.');
+          if (revision !== generation) throw new Error('Superseded order page.');
+          const rates = overrides ?? batch.data.planningGanttAssignments;
+          if (rates && (assignmentsPerOrder === undefined || mode !== 'estimate'))
+            assignmentsPerOrder = Math.max(1, Math.ceil(rates.length / ids.length));
           const assignments = Map.groupBy(
-            overrides ?? batch.data.planningGanttAssignments ?? [],
+            rates ?? [],
             (assignment) => assignment.routingOperationId,
           );
           for (const job of batch.data.planningGanttJobs) {
@@ -506,18 +530,21 @@ export function plantTimeline(
           }
         } catch (error) {
           if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
-          if (!retry && initial < ids.length * 5) {
+          if (revision !== generation) throw new Error('Superseded order page.');
+          // Either list may have overflowed. Restore the full bound before splitting.
+          if (!split && initial < ids.length * 5) {
             jobsPerOrder = 5;
             initial = ids.length * jobsPerOrder;
-            return readBatch(ids);
+            return readBatch(ids, 'wide');
           }
+          if (showAssignments && assignmentLimit < initial * 3) return readBatch(ids, 'wide');
           if (ids.length === 1) {
-            if (retry) throw error;
-            return readBatch(ids, true);
+            if (split) throw error;
+            return readBatch(ids, 'split');
           }
           const middle = Math.ceil(ids.length / 2);
-          await readBatch(ids.slice(0, middle), true);
-          await readBatch(ids.slice(middle), true);
+          await readBatch(ids.slice(0, middle), 'split');
+          await readBatch(ids.slice(middle), 'split');
         }
       }
       await readBatch(orderIds);

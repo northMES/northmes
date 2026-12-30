@@ -35,6 +35,54 @@ function webOperations(): { file: string; source: string }[] {
 const largestPages: Record<string, unknown> = new Proxy({}, { get: () => 100 });
 
 describe('the web operations under the request limits (B4)', () => {
+  it('E06-S11 charges each expansion and each windows selection through aliases and fragments', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const field = 'coreAvailability(equipmentIds:$ids, from:$from, to:$to)';
+    function cost(fields: string, fragments = '') {
+      const document = parse(`query($ids:[ID!]!, $from:String!, $to:String!) {
+        ${fields}
+      } ${fragments}`);
+      expect(validate(schema, document)).toEqual([]);
+      return operationCost(schema, document, { defaultListSize: graphqlLimits.defaultListSize });
+    }
+    expect(graphqlLimits.maxCost).toBe(20_000);
+    expect(cost(`${field} { revision }`)).toBe(10_001);
+    expect(cost(`${field} { revision machines { equipmentId windows { from to } } }`)).toBe(19_101);
+    const board = `${field} {
+      __typename revision
+      machines { __typename equipmentId windows { __typename from to } }
+    }`;
+    expect(cost(`__typename ${board}`)).toBe(19_101);
+    expect(cost(`${field} { machines { windows { start:from end:to } } }`)).toBe(19_101);
+    for (const endpoint of ['from', '__typename']) {
+      expect(
+        cost(
+          `${field} { machines { windows { ...Keys } } }`,
+          `fragment Keys on AvailabilityWindow { ${'k'.repeat(64)}:${endpoint} }`,
+        ),
+      ).toBeGreaterThan(20_000);
+    }
+    expect(cost(`${field} { machines { windows { from to copy:__typename } } }`)).toBe(20_601);
+    expect(
+      cost(
+        `${field} { machines { windows { __typename from to ...More } } }`,
+        'fragment More on AvailabilityWindow { a:__typename b:__typename }',
+      ),
+    ).toBe(22_101);
+    expect(
+      cost(`a:${field} { revision } ...More`, `fragment More on Query { b:${field} { revision } }`),
+    ).toBeGreaterThan(20_000);
+    expect(
+      cost(
+        `${field} { machines { a:windows { from } ...More } }`,
+        'fragment More on MachineAvailability { b:windows { to } }',
+      ),
+    ).toBeGreaterThan(20_000);
+    expect(
+      cost(`${field} { machines { windows { from to ... on AvailabilityWindow { copy:from } } } }`),
+    ).toBeGreaterThan(20_000);
+  });
+
   it('#1116 budgets a full board, scrolling and a reconnect in one minute', async () => {
     const schema = buildSchema(await schemaSdl());
     const documents = webOperations();
@@ -114,6 +162,18 @@ describe('the web operations under the request limits (B4)', () => {
       expect(cost * Math.ceil(1250 / first)).toBeLessThan(graphqlLimits.rateBudget);
     },
   );
+  it('GT5 opens workload with a single clock object regardless of calendar count', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const clock = webOperations().find(({ file }) => file.endsWith('/workload-clock.graphql.ts'));
+    if (!clock) throw new Error('Missing workload clock');
+    expect(
+      operationCost(schema, parse(clock.source), {
+        variables: {},
+        defaultListSize: graphqlLimits.defaultListSize,
+      }),
+    ).toBe(1);
+  });
+
   it('charges the declared timeline bounds for aliases, variables and omitted limits', async () => {
     const schema = buildSchema(await schemaSdl());
     const cost = (source: string, variables = {}) =>
@@ -123,6 +183,8 @@ describe('the web operations under the request limits (B4)', () => {
       });
     expect(cost('{ coreCalendarDeviations { id } }')).toBe(500);
     expect(cost('{ coreCalendarDeviations(first:25) { equipmentIds } }')).toBe(275);
+    const workload = `planningWorkload(from:"2026-11-02T05:00:00Z",to:"2026-11-09T05:00:00Z",bucket:"productionDay"){loadedS}`;
+    expect(cost(`{a:${workload} b:${workload}}`)).toBe(10000);
     expect(cost('{ a:coreCalendarTimeZones b:coreCalendarTimeZones }')).toBe(2000);
     expect(cost('{ corePlantTimeZones(companyId:"company") }')).toBe(1000);
     expect(cost('{ coreCalendarDeviations { a:equipmentIds b:equipmentIds } }')).toBe(10500);

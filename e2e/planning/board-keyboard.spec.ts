@@ -28,6 +28,10 @@ test.describe('the planning board keyboard', () => {
     await checkA11y('Linked order after the filter jump');
     await page.keyboard.press('Escape');
     await expect(page.locator('[role="gridcell"][data-job-order="1003.10"]')).toBeFocused();
+    await expect(page.getByRole('tooltip').filter({ hasText: '1003.10' })).toHaveCSS(
+      'opacity',
+      '1',
+    );
     await checkA11y('Filtered board after closing Details');
   });
 
@@ -93,8 +97,21 @@ test.describe('the planning board keyboard', () => {
     await expect(cell('1004.10')).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(cell('1001.20')).toBeFocused();
+    const ring = await cell('1001.20').evaluate((node) => getComputedStyle(node).boxShadow);
+    expect(ring).toContain('0px 0px 0px 2px');
     await page.keyboard.press('ArrowLeft');
-    await expect(board.getByRole('rowheader', { name: 'CNC 2' })).toBeFocused();
+    const machine = board.getByRole('rowheader', { name: 'CNC 2' });
+    await expect(machine).toBeFocused();
+    await expect(machine).toHaveCSS('box-shadow', ring);
+    const swatch = board
+      .getByRole('button', { name: 'Collapse Machining' })
+      .locator('span[aria-hidden]')
+      .first();
+    const color = await swatch.evaluate((node) => getComputedStyle(node).backgroundColor);
+    const edge = machine.locator('span[aria-hidden]').first();
+    await expect(edge).toBeVisible();
+    await expect(edge).toHaveCSS('background-color', color);
+    await expect(edge).toHaveCSS('width', '6px');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
     await expect(page.getByRole('button', { name: 'Collapse Machining' })).toBeFocused();

@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { expect, it } from 'vitest';
+import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
+import {
+  applyDraft,
+  draftConflicts,
+  emptyDraft,
+  moveInDraft,
+} from '../../../src/modules/planning/gantt-draft.ts';
 import { loadedSnapshot } from '../../../src/modules/planning/gantt-loaded.ts';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
 import { plantTimeline, releasedJob } from '../../../src/modules/planning/plant-timeline.ts';
@@ -99,6 +106,80 @@ function savedJob() {
   };
 }
 
+it('TC6 rounds one remaining piece up to two cycles using the exact frozen counts', () => {
+  const job = savedJob();
+  job.frozenRates.cyclesPerPiece = '100000000000.000001';
+  job.frozenRates.piecesPerCycle = '100000000000';
+  job.plannedRunS = 165;
+  const { row } = releasedJob(
+    job as unknown as Parameters<typeof releasedJob>[0],
+    { planningFactorSource: 'factor', planningFactor: 1 } as Parameters<typeof releasedJob>[1],
+    new Map([['m', { code: 'CNC1' }]]) as Parameters<typeof releasedJob>[2],
+  );
+  const plan = g1Snapshot();
+  const start = Date.UTC(2026, 10, 4, 7);
+  const snapshot = {
+    ...plan,
+    productionOrders: plan.productionOrders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((source) =>
+        source.id !== 'jo-1003-10'
+          ? source
+          : {
+              ...row,
+              id: source.id,
+              operationId: source.operationId,
+              orderId: order.id,
+              displayNumber: source.displayNumber,
+              placement: {
+                setupStartMs: start,
+                runStartMs: start + 12000,
+                endMs: start + 177000,
+                segments: [{ fromMs: start, toMs: start + 177000 }],
+              },
+            },
+      ),
+    })),
+  };
+  const split = {
+    jobOrderId: 'jo-1003-10',
+    newJobOrderId: crypto.randomUUID(),
+    baseVersion: 2,
+    orderId: 'po-1003',
+    displayNumber: '1003.10',
+    quantity: '9',
+  };
+  function overlapsAt(seconds: number) {
+    const { draft } = moveInDraft(
+      snapshot,
+      { ...emptyDraft, splits: [split] },
+      { jobOrderId: 'jo-1005-10', setupStartMs: start + seconds * 1000 },
+      { cascade: false },
+    );
+    expect(draft.changes[0]?.to.setupStartMs).toBe(start + seconds * 1000);
+    return draftConflicts(applyDraft(snapshot, draft), draft).some(
+      (line) => line.code === 'OVERLAP' && line.rows.includes('1003.10'),
+    );
+  }
+  // Twelve seconds of setup and two fifteen-second cycles.
+  expect(overlapsAt(41)).toBe(true);
+  expect(overlapsAt(42)).toBe(false);
+});
+
+it('E07-S01 keeps the operation number separate from the job suffix regardless of sibling order', () => {
+  for (const displayNumber of ['JOB-42.10.2', 'JOB-42.10', 'JOB-42.10.3']) {
+    const { row, step } = releasedJob(
+      { ...savedJob(), equipmentId: null, displayNumber, assignments: [] } as unknown as Parameters<
+        typeof releasedJob
+      >[0],
+      { planningFactorSource: 'factor', planningFactor: 1 } as Parameters<typeof releasedJob>[1],
+      new Map(),
+    );
+    expect(row.displayNumber).toBe(displayNumber);
+    expect(step.displayNumber).toBe('JOB-42.10');
+  }
+});
+
 it('resolves cycle and zero setup overrides for the destination without changing saved times', () => {
   const job = {
     ...savedJob(),
@@ -139,6 +220,8 @@ function savedTimeline(
   refreshBoard?: () => void,
 ) {
   const job = { ...savedJob(), equipmentId: 'm' as string | null };
+  const assignments: { routingOperationId: string; equipmentId: string; retoolTime: number }[] = [];
+  const gate: { beforeJobs?: () => Promise<void> } = {};
   const machineReads: unknown[] = [];
   const allDeviations: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
@@ -168,9 +251,13 @@ function savedTimeline(
       contexts.push(context);
       if (variables?.first || variables?.orderIds) selections.push(variables);
       else if (!variables?.from) machineReads.push(context);
-      if (overflow && variables?.showAssignments && (variables.assignmentLimit ?? 0) < 1200)
+      if (
+        variables?.showAssignments &&
+        (variables.assignmentLimit ?? 0) < (overflow ? 1200 : assignments.length)
+      )
         throw new PlanningRefusal('planning.board.range_too_large');
       if (variables?.jobLimit) {
+        if (variables.orderIds) await gate.beforeJobs?.();
         limits.push(variables.jobLimit);
         if (overflow && variables.jobLimit < 1000)
           throw new PlanningRefusal('planning.board.range_too_large');
@@ -209,6 +296,7 @@ function savedTimeline(
             pageInfo: {},
           },
           planningGanttJobs: [{ ...job, sourceOperationId: 'source' }],
+          planningGanttAssignments: assignments,
           ...(variables?.assignmentLimit === 5000 && {
             planningGanttAssignments: Array.from({ length: 1200 }, (_, i) => ({
               routingOperationId: i === 1199 ? 'source' : `other-${i}`,
@@ -256,6 +344,8 @@ function savedTimeline(
     contexts,
     data,
     allDeviations,
+    assignments,
+    gate,
   };
 }
 
@@ -513,6 +603,131 @@ it('does not join machine reads from before a full reset', async () => {
   await timeline.loadRows({}, { first: 20 });
   expect(machineReads[1]).toMatchObject({ queryDeduplication: false });
 });
+
+it('budgets for sparse assignments and reads new machine rates after a change', async () => {
+  const { timeline, selections, assignments } = savedTimeline(false, [
+    'core.routing:read',
+    'core.equipment:read',
+  ]);
+  await timeline.loadRows({}, { first: 20 });
+  timeline.invalidate(['j']);
+  assignments.push(
+    { routingOperationId: 'source', equipmentId: 'other', retoolTime: 30 },
+    { routingOperationId: 'source', equipmentId: 'm', retoolTime: 42 },
+  );
+  const refreshed = await timeline.loadRows({}, { first: 20 });
+  expect(selections[3]).toMatchObject({ showAssignments: true, assignmentLimit: 1 });
+  expect(refreshed.orders[1]?.jobOrders[0]?.machineTimes?.get('M')?.plannedSetupS).toBe(42);
+  timeline.invalidate(['j']);
+  await timeline.loadRows({}, { first: 20 });
+  expect(selections.at(-1)).toMatchObject({ orderIds: ['o'], assignmentLimit: 2 });
+  expect(selections).toHaveLength(7);
+});
+
+it('discards the assignment estimate and delayed retry when the frame resets', async () => {
+  const { timeline, selections, assignments, gate } = savedTimeline(false, [
+    'core.routing:read',
+    'core.equipment:read',
+  ]);
+  const read = () => timeline.loadRows({}, { first: 20 });
+  await read();
+  timeline.invalidate(['j']);
+  assignments.push(
+    { routingOperationId: 'source', equipmentId: 'other', retoolTime: 30 },
+    { routingOperationId: 'source', equipmentId: 'm', retoolTime: 42 },
+  );
+  const started = Promise.withResolvers<void>();
+  const delayed = Promise.withResolvers<void>();
+  gate.beforeJobs = () => {
+    started.resolve();
+    return delayed.promise;
+  };
+  const old = read();
+  await started.promise;
+  timeline.invalidate(null);
+  delayed.resolve();
+  await expect(old).rejects.toThrow('Superseded order page.');
+  delete gate.beforeJobs;
+  assignments.pop();
+  await read();
+  expect(selections.at(-1)).toMatchObject({ assignmentLimit: 300 });
+  timeline.invalidate(['j']);
+  await read();
+  expect(selections.at(-1)).toMatchObject({ assignmentLimit: 1 });
+});
+
+it.each(['jobs', 'assignments'])(
+  'sizes the third page after shared operations overflow the %s limit',
+  async (overflow) => {
+    const limits: number[] = [];
+    const { data } = savedTimeline(false, ['core.routing:read', 'core.equipment:read']);
+    const timeline = plantTimeline(
+      {
+        async query({
+          variables,
+        }: {
+          variables: {
+            after?: string;
+            first?: number;
+            orderIds?: string[];
+            assignmentLimit: number;
+            jobLimit: number;
+          };
+        }) {
+          if (variables.first) {
+            const start = Number(variables.after ?? 0);
+            const edges = Array.from({ length: 100 }, (_, i) => {
+              const id = String(start + i);
+              return { node: { order: { id, number: id, quantity: '1', status: 'released' } } };
+            });
+            return {
+              data: {
+                planningGanttRows: {
+                  edges,
+                  pageInfo: { hasNextPage: start < 200, endCursor: String(start + 100) },
+                  totalCount: 300,
+                },
+              },
+            };
+          }
+          if (!variables.orderIds)
+            return { data: { coreEquipmentList: { edges: [], pageInfo: {} } } };
+          limits.push(variables.assignmentLimit);
+          const later = variables.orderIds[0] !== '0';
+          const count = later && overflow === 'jobs' ? 5 : 4;
+          const machines = later && overflow === 'assignments' ? 2 : 1;
+          // Each pair of orders uses the same four routing operations.
+          const jobs = variables.orderIds.flatMap((id) =>
+            Array.from({ length: count }, (_, n) => ({
+              ...savedJob(),
+              id: `${id}.${n}`,
+              productionOrderId: id,
+              equipmentId: null,
+              sourceOperationId: `${Math.floor(Number(id) / 2)}.${n % 4}`,
+            })),
+          );
+          const assignments = [...new Set(jobs.map((job) => job.sourceOperationId))].flatMap(
+            (routingOperationId) =>
+              Array.from({ length: machines }, (_, m) => ({
+                routingOperationId,
+                equipmentId: String(m),
+              })),
+          );
+          if (jobs.length > variables.jobLimit || assignments.length > variables.assignmentLimit)
+            throw new PlanningRefusal('planning.board.range_too_large');
+          return { data: { planningGanttJobs: jobs, planningGanttAssignments: assignments } };
+        },
+      } as unknown as Parameters<typeof plantTimeline>[0],
+      'plant',
+      data as unknown as Parameters<typeof plantTimeline>[2],
+    );
+    for (const after of ['0', '100', '200']) {
+      const page = await timeline.loadRows({}, { first: 100, after }, { fullPages: true });
+      expect(page.orders).toHaveLength(100);
+    }
+    expect(limits).toEqual([1200, 200, 1500, overflow === 'jobs' ? 200 : 400]);
+  },
+);
 
 it.each([4, 5, 21])(
   'refreshes only affected orders across successive events with %i jobs per order',
