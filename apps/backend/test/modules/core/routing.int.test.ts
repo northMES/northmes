@@ -273,11 +273,10 @@ describe('company routing operations', () => {
     });
   });
 
-  it('E06-S06 versions tool overrides and allows removal after archive', async () => {
-    const { companyAdmin, plantAdminA, plantAdminB, input, plantA, company } = await setup(true);
+  function planningChoices(plantA: string, company: string, operationId: string) {
     if (!app) throw new Error('Missing app');
     const scoped = app.app.get<ScopedDatabase<unknown>>(DATABASE);
-    const choices = () =>
+    return (limit?: number) =>
       runAs(
         {
           userId: randomUUID(),
@@ -286,8 +285,43 @@ describe('company routing operations', () => {
           writeScopes: [],
           scopes: new Map(),
         },
-        () => scoped.transaction((tx) => toolsForPlanning(tx, plantA, [input.id])),
+        () => scoped.transaction((tx) => toolsForPlanning(tx, plantA, [operationId], limit)),
       );
+  }
+
+  it('E06-S06 bounds active planning choices in tool code order', async () => {
+    const { companyAdmin, plantA, company, input } = await setup();
+    const choices = planningChoices(plantA, company, input.id);
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    const first = randomUUID();
+    const last = randomUUID();
+    for (const [toolId, code] of [
+      [last, 'Z'],
+      [first, 'A'],
+    ] as const) {
+      expect(
+        await companyAdmin.send(
+          `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`,
+          { input: { id: toolId, code, name: 'Die', scope: 'plant' } },
+        ),
+      ).toMatchObject({ data: { coreCreateTool: { id: toolId } } });
+      expect(
+        await companyAdmin.send(
+          `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){toolId}}`,
+          { input: { id: randomUUID(), routingOperationId: input.id, toolId } },
+        ),
+      ).toMatchObject({ data: { coreAddOperationTool: { toolId } } });
+    }
+    expect(await choices()).toMatchObject([{ toolId: first }, { toolId: last }]);
+    expect(await choices(1)).toMatchObject([{ toolId: first }]);
+    expect(await choices(0)).toEqual([]);
+  });
+
+  it('E06-S06 versions tool overrides and allows removal after archive', async () => {
+    const { companyAdmin, plantAdminA, plantAdminB, input, plantA, company } = await setup(true);
+    const choices = planningChoices(plantA, company, input.id);
     const toolId = randomUUID();
     const id = randomUUID();
     const add = `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){piecesPerCycle}}`;
