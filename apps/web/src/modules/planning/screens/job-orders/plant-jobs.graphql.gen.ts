@@ -18,6 +18,8 @@ export type JobOrderSortField =
   | 'DEADLINE'
   /** Sorts by delay. */
   | 'DELAY'
+  /** Sorts by end. */
+  | 'END'
   /** Sorts by equipment. */
   | 'EQUIPMENT'
   /** Sorts by name. */

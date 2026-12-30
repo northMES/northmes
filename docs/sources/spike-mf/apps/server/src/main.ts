@@ -6,7 +6,7 @@ import { Body, Controller, Get, Module, Post, Query, Req, Res } from "@nestjs/co
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { Request, Response } from "express";
-import { buildSchema, graphql } from "graphql";
+import { runPlantOperation } from "./plants.js";
 import { enabledRemotesFor, type RemoteOnDisk } from "./web-modules.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -40,22 +40,6 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-const schema = buildSchema(`
-  type Plant { id: ID! name: String! }
-  type Query { plant(id: ID!): Plant }
-  type Mutation { renamePlant(id: ID!, name: String!): Plant }
-`);
-const plants = new Map([["plant-a", { id: "plant-a", name: "Plant A" }]]);
-const rootValue = {
-  plant: ({ id }: { id: string }) => plants.get(id) ?? null,
-  renamePlant: ({ id, name }: { id: string; name: string }) => {
-    const plant = plants.get(id);
-    if (!plant) return null;
-    plant.name = name;
-    return plant;
-  },
-};
-
 @Controller()
 class WebController {
   @Get("api/web/modules")
@@ -76,7 +60,7 @@ class WebController {
 
   @Post("graphql")
   async graphql(@Body() body: { query: string; variables?: Record<string, unknown>; operationName?: string }) {
-    return graphql({ schema, source: body.query, rootValue, variableValues: body.variables, operationName: body.operationName });
+    return runPlantOperation(body);
   }
 
   // SPA fallback: every other GET gets the shell's index.html with the CSP header.

@@ -557,9 +557,10 @@ export class JobOrderService {
       let placements = tx
         .selectFrom(jobs.as('placed'))
         .selectAll('placed')
-        .select(
+        .select([
           sql<Date>`coalesce("setupStartAt", ${missing('START')}::timestamptz)`.as('start_key'),
-        );
+          sql<Date>`coalesce("endAt", ${missing('END')}::timestamptz)`.as('end_key'),
+        ]);
       if (equipmentIds && except !== 'equipment') {
         const ids = equipmentIds.filter((id) => id !== 'none');
         placements = placements.where((eb) =>
@@ -711,13 +712,14 @@ export class JobOrderService {
         );
       return tx.selectFrom(counted.as('jobs')).selectAll();
     };
+    const column = orderBy.at(-1)?.field;
+    const breakTies =
+      (orderBy.length === 1 || (partition && orderBy.length === 2)) &&
+      (column === 'START' || column === 'END' || column === 'EQUIPMENT' || sortTiming);
     const paging: JobOrderArgs = {
       ...args,
       search: null,
-      orderBy:
-        (directions.has('START') || sortTiming) && orderBy.length === (partition ? 2 : 1)
-          ? [...orderBy, { field: 'NUMBER' }]
-          : orderBy,
+      orderBy: breakTies ? [...orderBy, { field: 'NUMBER' }] : orderBy,
     };
     if (late == null && !sortTiming) return jobOrderList.page(db, query, paging);
 

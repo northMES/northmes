@@ -43,7 +43,8 @@ export function pathMatcher(pattern, file) {
   }
   const prefix = anchored ? '^' : '^(?:.*/)?';
   const below = folderOnly ? '/.*' : trimmed.endsWith('/*') ? '' : '(?:/.*)?';
-  return new RegExp(`${prefix}${source}${below}$`);
+  // Git permits line terminators in names. Match them without changing the path anchors.
+  return new RegExp(`${prefix}${source}${below}$`, 's');
 }
 
 /** The lines of a pattern file that hold an entry: trimmed, without blank lines and # comments. */

@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { Inject, Injectable } from '@nestjs/common';
+import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
+import {
+  presentationSettings,
+  resolvePresentationSettings,
+  savePresentationSettings,
+} from '@northmes/core-contracts';
+import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { readSettings as effectiveSettings } from '@northmes/sdk/settings';
+import type { Transaction } from 'kysely';
+import { z } from 'zod';
+import { type Principal, runAs } from '../../../principal.ts';
+import type { CoreDatabase } from '../infrastructure/database.ts';
+import { accessOf, atPlant, canOpen } from './access/access.ts';
+import { plantForbidden } from './access/principal.service.ts';
+import { forbidden, type RequestScope, readIn, requestScope } from './access/request-scope.ts';
+import { readSettings, type SettingsDatabase } from './settings.ts';
+
+export const presentationKey = 'core.presentation';
+export const storedPresentation = z.looseObject(presentationSettings.shape);
+
+export function presentationScope(companyId?: string) {
+  const scope = requestScope(savePresentationSettings.permission, companyId);
+  if (scope.principal.scopes.get(scope.companyId)?.parentId !== null)
+    throw forbidden('Choose a company for presentation settings.');
+  return scope;
+}
+
+export async function loadPresentation(
+  tx: Transaction<SettingsDatabase>,
+  { companyId, plantId }: Pick<RequestScope, 'companyId' | 'plantId'>,
+) {
+  const rows = await readSettings(
+    tx,
+    presentationKey,
+    plantId ? [companyId, plantId] : [companyId],
+  );
+  function at(id?: string) {
+    const row = rows.find((r) => r.scope_id === id);
+    return {
+      version: row?.version ?? 0,
+      overrides: storedPresentation.parse(row?.overrides ?? {}),
+      requires: row?.requires_company_keys ?? [],
+    };
+  }
+  const company = at(companyId);
+  const plant = at(plantId);
+  return { company, plant, ...resolvePresentationSettings(company.overrides, plant.overrides) };
+}
+
+export function presentationRecord({
+  company,
+  plant,
+  values,
+  sources,
+}: Awaited<ReturnType<typeof loadPresentation>>) {
+  return {
+    companyVersion: company.version,
+    plantVersion: plant.version,
+    rules: presentationSettings.keyof().options.map((key) => ({
+      key,
+      value: values[key],
+      source: sources[key],
+      companyValue: company.overrides[key] ?? null,
+    })),
+  };
+}
+
+@Injectable()
+export class PresentationService {
+  constructor(
+    @Inject(DATABASE) private readonly db: ScopedDatabase<SettingsDatabase & CoreDatabase>,
+  ) {}
+
+  async boot(principal: Principal, slug: string) {
+    // The plant directory is readable before scope resolution. Only open a
+    // settings transaction after checking the session and any plant header.
+    const plant = await this.db.transaction((tx) =>
+      tx
+        .selectFrom('core.plant')
+        .select(['id', 'slug', 'name', 'company_id', 'time_zone'])
+        .where('slug', '=', slug)
+        .executeTakeFirst(),
+    );
+    if (
+      !plant ||
+      !canOpen(principal, plant.id) ||
+      (principal.plantId && principal.plantId !== plant.id)
+    )
+      throw plantForbidden(slug);
+    const { id, name, company_id: companyId, time_zone: timeZone } = plant;
+    const { readScopes } = atPlant(accessOf([...principal.scopes.values()]), id);
+    const { values } = await runAs({ ...principal, plantId: id, readScopes, writeScopes: [] }, () =>
+      this.db.transaction((tx) =>
+        effectiveSettings(
+          presentationSettings,
+          DEFAULT_PRESENTATION,
+          { companyId, plantId: id },
+          (ids) => readSettings(tx, presentationKey, ids),
+        ),
+      ),
+    );
+    return { plant: { id, slug, name, timeZone, presentation: values } };
+  }
+
+  read(companyId?: string) {
+    const scope = presentationScope(companyId);
+    return readIn(scope, () =>
+      this.db.transaction(async (tx) => presentationRecord(await loadPresentation(tx, scope))),
+    );
+  }
+}

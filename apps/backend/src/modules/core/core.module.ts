@@ -11,6 +11,8 @@ import { DashboardModule } from './api/dashboard/dashboard.module.ts';
 import { EquipmentModule } from './api/equipment/equipment.module.ts';
 import { EquipmentGroupModule } from './api/equipment-group/equipment-group.module.ts';
 import { IntegrationTokenModule } from './api/integration-token/integration-token.module.ts';
+import { PresentationModule } from './api/presentation/presentation.module.ts';
+import { WebModulesController } from './api/presentation/web-modules.controller.ts';
 import { RoleModule } from './api/role/role.module.ts';
 import { RoleAssignmentModule } from './api/role-assignment/role-assignment.module.ts';
 import { RoutingModule } from './api/routing/routing.module.ts';
@@ -18,6 +20,7 @@ import { ToolModule } from './api/tool/tool.module.ts';
 import { UserModule } from './api/user/user.module.ts';
 import { ViewerModule } from './api/viewer/viewer.module.ts';
 import { AdministrationServiceModule } from './core/administration-service.module.ts';
+import { PresentationServiceModule } from './core/presentation-service.module.ts';
 
 /**
  * The core module's Nest module, which AppModule imports: sign-in and the principal guard, one
@@ -25,6 +28,8 @@ import { AdministrationServiceModule } from './core/administration-service.modul
  * admin commands.
  */
 @Module({
+  // Register the GET before the host's shell fallback, ahead of nested modules.
+  controllers: [WebModulesController],
   imports: [
     AccessApiModule,
     AdministrationServiceModule,
@@ -38,6 +43,8 @@ import { AdministrationServiceModule } from './core/administration-service.modul
     EquipmentGroupModule,
     ToolModule,
     IntegrationTokenModule,
+    PresentationModule,
+    PresentationServiceModule,
     RoleModule,
     RoleAssignmentModule,
     RoutingModule,

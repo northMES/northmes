@@ -16,6 +16,9 @@ describe('defineModuleLinks', () => {
     expectTypeOf(
       links.orders.order({ plant: 'plant-a', orderId: '1' }).to,
     ).toEqualTypeOf<'/$plant/planning/orders/$orderId'>();
+    expectTypeOf(
+      links.orders.order({ plant: 'acme/stockholm', orderId: '1' }).to,
+    ).toEqualTypeOf<'/$company/$plant/planning/orders/$orderId'>();
 
     // @ts-expect-error orderId is missing
     links.orders.order({ plant: 'plant-a' });

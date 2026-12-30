@@ -21,6 +21,7 @@ export { EditRoutingOperationScreen } from './screens/edit-routing-operation/ind
 export { EditToolScreen } from './screens/edit-tool/index.ts';
 export { EquipmentGroupScreen } from './screens/equipment-group/index.ts';
 export { EquipmentGroupsScreen } from './screens/equipment-groups/index.ts';
+export { GeneralScreen } from './screens/general/index.ts';
 export { MachineScreen } from './screens/machine/index.ts';
 export { MachinesScreen } from './screens/machines/index.ts';
 export { NewArticleScreen } from './screens/new-article/index.ts';

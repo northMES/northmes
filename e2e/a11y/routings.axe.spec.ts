@@ -31,6 +31,16 @@ test.describe('the routing pages', () => {
     ).toBeVisible();
     await checkA11y('the routing of Bracket L');
 
+    // A From the ERP mark opens its label and reason on hover, and Escape closes it.
+    await page.getByRole('button', { name: 'From the ERP' }).first().hover();
+    const reason = page.getByRole('dialog', { name: 'From the ERP' });
+    await expect(reason).toBeVisible();
+    await expect(reason).toContainText('The ERP sent this value. Change it in the ERP.');
+    await expect(reason).toHaveCSS('opacity', '1');
+    await checkA11y('a From the ERP mark open');
+    await page.keyboard.press('Escape');
+    await expect(reason).toHaveCount(0);
+
     // At 320 px the wide tables scroll sideways in their own focusable regions.
     await page.setViewportSize({ width: 320, height: 900 });
     await page.goto(withSearch(bracket, { preview: 'g1' }));

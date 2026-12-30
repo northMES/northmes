@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import {
+  BadRequestException,
+  Get,
+  Header,
+  Inject,
+  Query,
+  Req,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { plantSlug } from '@northmes/core-contracts';
+import { ApiController } from '@northmes/sdk/rest';
+import { PresentationService } from '../../core/presentation.service.ts';
+import type { RequestWithPrincipal } from '../access/principal.guard.ts';
+
+@ApiController({ module: 'web', family: 'first-party' })
+export class WebModulesController {
+  constructor(@Inject(PresentationService) private readonly presentation: PresentationService) {}
+
+  @Get('modules')
+  @Header('Cache-Control', 'no-store')
+  modules(@Req() request: RequestWithPrincipal, @Query('plant') plant: unknown) {
+    if (!request.principal) throw new UnauthorizedException();
+    const slug = plantSlug.safeParse(plant);
+    if (!slug.success) throw new BadRequestException('Choose a plant by slug.');
+    return this.presentation.boot(request.principal, slug.data);
+  }
+}

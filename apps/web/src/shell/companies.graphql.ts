@@ -25,6 +25,7 @@ if (false) {
       coreCompanies {
         id
         name
+        dataLanguage
         plants {
           id
           slug

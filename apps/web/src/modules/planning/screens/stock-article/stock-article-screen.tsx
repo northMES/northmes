@@ -6,9 +6,9 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { cn } from 'cn';
 import { Clock, Lock, TriangleAlert } from 'lucide-react';
-import { OwnerTag } from '../../../../ui/components/owner-tag/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
+import { fromTheErp, ReadOnlyMark } from '../../../../ui/components/read-only-mark/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { buttonVariants } from '../../../../ui/primitives/button.tsx';
 import {
@@ -413,7 +413,7 @@ export function StockArticleScreen() {
           <span className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
             <span className="font-mono">{row.article.number}</span>
             <ShortBadge row={row} />
-            <OwnerTag>From the ERP</OwnerTag>
+            <ReadOnlyMark {...fromTheErp} />
           </span>
         )
       }

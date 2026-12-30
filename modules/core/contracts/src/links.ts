@@ -10,7 +10,7 @@ import { defineCoreLinks } from '@northmes/contracts';
  * article's routing and the edit form of an operation; and the tools and each tool's page. Its
  * settings section holds core's settings pages under the plant's settings (ADR 0066, #876): the
  * plant's own page, the machines with the new machine page, the equipment groups with the new
- * group page and the calendars; and the company's pages: the users, read at the company or at the
+ * group page and the calendars; and the company's pages: General, the users, read at the company or at the
  * plant (ADR 0092), the new user page, each user's page (its tab in `tab`) with Add role; the
  * roles, the new role page (Start from in `from`), and each role's page (its tab in `tab`) with its
  * edit page (design core-304); and the warehouses (design #729). Core's pages sit at the plant
@@ -93,6 +93,7 @@ export const coreLinks = defineCoreLinks(
         path: 'calendars',
         children: { calendar: { path: '$calendarId' } },
       },
+      general: { path: 'general' },
       users: {
         path: 'users',
         children: {

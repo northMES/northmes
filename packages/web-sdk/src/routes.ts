@@ -4,6 +4,7 @@ import {
   type AnyRoute,
   createRootRoute,
   createRoute,
+  notFound,
   type ParsedLocation,
   type RouteComponent,
 } from '@tanstack/react-router';
@@ -18,9 +19,21 @@ export type PlantBeforeLoad = (context: { readonly location: ParsedLocation }) =
 /** The path segment of a plant's settings, /$plant/settings, where every settings page sits (#876). */
 export const settingsPath = 'settings';
 
-/** The href of a plant's settings landing, /<plant>/settings (ADR 0066, #876). */
+/** The settings landing accepts a single plant segment or a company/plant key. */
 export function settingsHref(plant: string): string {
-  return `/${encodeURIComponent(plant)}/${settingsPath}`;
+  const base = plant.includes('/') ? plantHref(plant) : `/${encodeURIComponent(plant)}`;
+  return `${base}/${settingsPath}`;
+}
+
+function validSlug(slug: string) {
+  return slug.length <= 40 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug);
+}
+
+/** A qualified plant occupies two segments, even though screens receive one plant key. */
+export function plantHref(plant: string): string {
+  const slugs = plant.split('/');
+  if (slugs.length > 2 || !slugs.every(validSlug)) throw new Error('Invalid plant path');
+  return `/${slugs.map(encodeURIComponent).join('/')}`;
 }
 
 /**
@@ -28,6 +41,10 @@ export function settingsHref(plant: string): string {
  * route renders its child.
  */
 interface MountComponents {
+  /** Mount at /$company/$plant and expose company/plant as the plant param. */
+  readonly companyScoped?: boolean;
+  /** Slugs reserved for other pages of the host. */
+  readonly reservedSlugs?: ReadonlySet<string>;
   readonly rootComponent?: RouteComponent;
   readonly plantComponent?: RouteComponent;
   readonly plantBeforeLoad?: PlantBeforeLoad;
@@ -40,14 +57,39 @@ interface MountComponents {
  * the /$plant/settings route of the plant's settings, the company's pages included (#876).
  */
 function createMountRoutes({
+  companyScoped,
+  reservedSlugs,
   rootComponent,
   plantComponent,
   plantBeforeLoad,
 }: MountComponents = {}) {
   const rootRoute = createRootRoute({ component: rootComponent });
+  const allowed = (slug: string) => validSlug(slug) && !reservedSlugs?.has(slug);
   const plantRoute = createRoute({
     getParentRoute: () => rootRoute,
-    path: '$plant',
+    path: companyScoped ? '$company/$plant' : '$plant',
+    params: {
+      parse: (params) => {
+        const { company, plant } = params;
+        if (!companyScoped) {
+          if (reservedSlugs?.has(plant)) throw notFound();
+          return params;
+        }
+        if (!allowed(plant) || !allowed(company)) throw notFound();
+        return { company, plant: `${company}/${plant}` };
+      },
+      stringify: (params) => {
+        if (!companyScoped) return params;
+        const [owner, local, extra] =
+          typeof params.plant === 'string' ? params.plant.split('/') : [];
+        if (!owner || !local || extra !== undefined || !allowed(owner) || !allowed(local)) {
+          // A thrown stringify error leaves inherited params in place. Replace both
+          // segments with values the route parser always rejects.
+          return { company: '_', plant: '_' };
+        }
+        return { company: owner, plant: local };
+      },
+    },
     component: plantComponent,
     beforeLoad: plantBeforeLoad,
   });

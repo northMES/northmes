@@ -30,6 +30,7 @@ function folders(prefix: string): string[] {
 const requiredSurfaces = [
   '/apps/backend/src/http/',
   '/packages/sdk/',
+  '/packages/ui/',
   '/packages/web-sdk/',
   '/apps/backend/src/boot/config-file.ts',
   ...folders('modules/').map((id) => `/modules/${id}/`),

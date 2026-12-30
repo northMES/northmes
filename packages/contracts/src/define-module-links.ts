@@ -29,19 +29,24 @@ export type LinkSearch = Readonly<Record<string, string>>;
 
 /**
  * What a link builder returns: the route pattern, params and search for the router, and the
- * finished href for code without one.
+ * finished href for code without one. A company/plant key adds /$company to the router
+ * pattern. Pass the key unchanged in params.plant to a company-scoped shell.
  */
-export interface ModuleLink<Pattern extends string> {
-  readonly to: Pattern;
+export interface ModuleLink<Pattern extends string, Plant extends string = string> {
+  readonly to: string extends Plant
+    ? Pattern | `/$company${Pattern}`
+    : Plant extends `${string}/${string}`
+      ? `/$company${Pattern}`
+      : Pattern;
   readonly params: LinkParams<Pattern>;
   readonly search: LinkSearch;
   readonly href: string;
 }
 
-export type LinkBuilder<Pattern extends string> = (
-  params: LinkParams<Pattern>,
+export type LinkBuilder<Pattern extends string> = <Plant extends string>(
+  params: { readonly [Name in ParamNames<Pattern>]: Name extends 'plant' ? Plant : string },
   search?: LinkSearch,
-) => ModuleLink<Pattern>;
+) => ModuleLink<Pattern, Plant>;
 
 /** What linkEntry reads from a link manifest or one of its entries. */
 export interface LinkEntry<Pattern extends string = string> {
@@ -220,7 +225,7 @@ function builders(parent: string, entries: LinkEntryDefinitions): Record<string,
       }
       const pattern = entry.path === '' ? parent : `${parent}/${entry.path}`;
       const build = (params: Params, search: LinkSearch = {}) => ({
-        to: pattern,
+        to: params.plant?.includes('/') ? `/$company${pattern}` : pattern,
         params,
         search,
         href: href(pattern, params, search),
@@ -258,6 +263,16 @@ function param(pattern: string, name: string, params: Params): string {
     throw new Error(
       `Link ${pattern} has the value ${JSON.stringify(value)} for ${name}, which is not a path segment`,
     );
+  }
+  if (name === 'plant' && value.includes('/')) {
+    const segments = value.split('/');
+    if (
+      segments.length !== 2 ||
+      segments.some((slug) => slug.length > 40 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug))
+    ) {
+      throw new Error(`Link ${pattern} needs a company slug and a plant slug`);
+    }
+    return segments.map(encodeURIComponent).join('/');
   }
   return encodeURIComponent(value);
 }

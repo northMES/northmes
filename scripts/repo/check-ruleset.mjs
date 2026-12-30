@@ -89,6 +89,20 @@ export function checkRuleset(ruleset, workflows) {
     }
   }
 
+  // The PR can change its own workflow definitions. GitHub must enforce review independently.
+  const protectedReview = (ruleset.rules ?? []).some(
+    ({ type, parameters }) =>
+      type === 'pull_request' &&
+      parameters?.required_approving_review_count >= 1 &&
+      parameters.require_code_owner_review === true &&
+      parameters.dismiss_stale_reviews_on_push === true,
+  );
+  if (!protectedReview) {
+    problems.push(
+      'Require at least one approval, code owner review and dismissal of stale approvals on push. A workflow check alone cannot protect its own definition.',
+    );
+  }
+
   const rules = (ruleset.rules ?? []).filter(({ type }) => type === 'required_status_checks');
   if (rules.length === 0) {
     return [
