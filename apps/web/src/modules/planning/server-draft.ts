@@ -306,6 +306,7 @@ export function createServerDraft(api: Transport, plant = '') {
           if (
             !after ||
             after.equipmentId !== before?.equipmentId ||
+            after.toolId !== before?.toolId ||
             after.to.setupStartMs !== before?.to.setupStartMs
           )
             continue;

@@ -23,6 +23,7 @@ import { loadSettings } from './settings.service.ts';
 
 interface DraftPlacement {
   equipmentId: string;
+  toolId: string | null;
   setupStartAt: Date;
 }
 
@@ -210,6 +211,7 @@ export async function preparePlacement(
     action !== 'review' &&
     times.setupStartAt.getTime() < now &&
     (action.previous?.equipmentId !== equipmentId ||
+      action.previous.toolId !== toolId ||
       action.previous.setupStartAt.getTime() !== times.setupStartAt.getTime())
   )
     throw refusal(jobOrderId, 'planning.job_order.past', 'Choose a setup start at or after now.');
