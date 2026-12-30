@@ -274,6 +274,11 @@ test('#72 review all 100 machines and a 500-character reason by keyboard before 
   await expect(cancel).toBeInViewport({ ratio: 1 });
   await expect(remove).toBeInViewport({ ratio: 1 });
   await checkA11y('Small screen keyboard review of the last machine');
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('End');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await checkA11y('Landscape keyboard review of the last machine');
   await page.keyboard.press('Tab');
   await expect(cancel).toBeFocused();
   await page.keyboard.press('Tab');
