@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
-import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
+import { detailsOf, hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
@@ -128,6 +128,7 @@ function RunLine({
 
 function ChangeLine({
   canEdit,
+  past,
   change,
   rebase,
   timeZone,
@@ -135,6 +136,7 @@ function ChangeLine({
   onDiscard,
 }: {
   readonly change: DraftChange;
+  readonly past: boolean;
   readonly canEdit: boolean;
   readonly rebase: ((id: string) => void) | undefined;
   readonly timeZone: string;
@@ -149,7 +151,11 @@ function ChangeLine({
       <div className="flex items-center gap-2">
         <span className="font-mono text-xs font-semibold">{change.displayNumber}</span>
         <Badge variant="outline">
-          {change.status && change.status !== 'OK' ? change.status : 'Ready to save'}
+          {past
+            ? 'Start has passed'
+            : change.status && change.status !== 'OK'
+              ? change.status
+              : 'Ready to save'}
         </Badge>
         <span className="grow" />
         {change.status === 'STALE' && (
@@ -204,6 +210,7 @@ export function GanttDraftDrawer({
   const { server } = history;
   const [reason, setReason] = useState('');
   const confirm = hasErrorCode(server?.error, 'planning.confirm_conflicts');
+  const past = detailsOf(server?.error, 'planning.job_order.past');
   useEffect(() => {
     if (!confirm) setReason('');
   }, [confirm]);
@@ -215,6 +222,7 @@ export function GanttDraftDrawer({
     blocked ||
     !history.canEdit ||
     server.phase === 'writing' ||
+    !!past ||
     hasErrorCode(server.error, 'planning.schedule_conflict') ||
     hasErrorCode(server.error, 'planning.review_changed') ||
     hasErrorCode(server.error, 'planning.draft_stale') ||
@@ -318,6 +326,7 @@ export function GanttDraftDrawer({
                 {ownChanges.map((change) => (
                   <ChangeLine
                     canEdit={history.canEdit}
+                    past={past?.jobOrderId === change.jobOrderId}
                     rebase={server?.phase === 'writing' ? undefined : server?.rebase}
                     key={change.jobOrderId}
                     change={change}

@@ -28,6 +28,10 @@ A saved job keeps its recorded duration. Moving it again uses the machine's curr
 
 In **Plant job orders**, choose **Deadline** or **Order end** to sort jobs across all pages by their order's dates. To see the longest delays first, choose **Saved plan** twice. Jobs with no value for the selected column come last in either direction. Sorting uses saved placements, so moving a job in your draft leaves the list in the same order.
 
+If a setup start passes before autosave reaches the server, the draft stays editable. Move the named job to now or later, undo the move or discard that change. Your other edits stay local until the draft syncs. Wait for it to sync before leaving the page.
+
+If the start passes after the draft syncs, **Save changes** asks you to confirm the `PAST` conflict with a reason. For a stale job, **Reapply to latest job** keeps the machine and start and recalculates the duration. Check the new end time before confirming.
+
 If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves again. **Reload draft** replaces local edits with the server copy.
 
 ## Share the job table

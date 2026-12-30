@@ -94,6 +94,15 @@ export function DraftNotice({
   }, [expiry]);
   if (!server) return null;
   if (server.paused) return <DraftMessage text="Live updates paused. Reconnecting…" />;
+  const past = detailsOf(server.error, 'planning.job_order.past');
+  if (past) {
+    const job = draft.changes.find((row) => row.jobOrderId === past.jobOrderId);
+    return (
+      <DraftMessage
+        text={`Draft not synced. The setup start for ${job?.displayNumber ?? 'this job'} has passed. Move it to now or later, undo it or discard the change.`}
+      />
+    );
+  }
   if (server.phase === 'failed' || server.phase === 'refused')
     return (
       <div className="text-sm">

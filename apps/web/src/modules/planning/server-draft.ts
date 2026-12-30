@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { breakSoftLock } from '@northmes/planning-contracts';
-import { detailsOf } from '../../ui/lib/graphql-errors.ts';
+import { detailsOf, hasErrorCode } from '../../ui/lib/graphql-errors.ts';
 import type { PlanningBreakSoftLockMutationVariables } from './break-soft-lock.graphql.ts';
 import type {
   PlanningCommitScheduleChangesMutation,
@@ -128,18 +128,32 @@ export function createServerDraft(api: Transport, plant = '') {
     if (state.phase === 'writing') return publish('writing');
     if (version === undefined) return;
     publish('writing');
-    try {
-      for (;;) {
-        const sent = current();
+    for (;;) {
+      const sent = current();
+      try {
         const saved = await api.replace({ version, moves: movesOf(sent) });
         version = saved.version;
         if (current() !== sent) continue;
         history.accept(plant, restored(saved, sent), false);
         publish('ready');
         return;
+      } catch (error) {
+        const past = detailsOf(error, 'planning.job_order.past');
+        if (!past) return publish('failed', error, true);
+        // A refused replacement leaves the version intact. Send a queued correction
+        // or removal, but keep unrelated edits local until the planner fixes the move.
+        if (current() !== sent) {
+          const before = sent.changes.find((row) => row.jobOrderId === past.jobOrderId);
+          const after = current().changes.find((row) => row.jobOrderId === past.jobOrderId);
+          if (
+            !after ||
+            after.equipmentId !== before?.equipmentId ||
+            after.to.setupStartMs !== before?.to.setupStartMs
+          )
+            continue;
+        }
+        return publish('refused', error);
       }
-    } catch (error) {
-      publish('failed', error, true);
     }
   }
   return {
@@ -267,6 +281,7 @@ export function createServerDraft(api: Transport, plant = '') {
       if (
         version === undefined ||
         !current().changes.length ||
+        hasErrorCode(state.error, 'planning.job_order.past') ||
         (state.phase !== 'ready' && state.phase !== 'refused')
       )
         return false;
