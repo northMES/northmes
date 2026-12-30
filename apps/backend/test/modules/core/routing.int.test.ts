@@ -142,6 +142,64 @@ describe('company routing operations', () => {
     });
   });
 
+  it('E06-S06 keeps shared tool assignments local and refuses sibling tools and unauthorized access', async () => {
+    const { companyAdmin, plantAdminA, plantAdminB, readerA, input } = await setup(true);
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    const make = `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`;
+    const toolId = randomUUID();
+    const sibling = randomUUID();
+    for (const [client, id, scope] of [
+      [companyAdmin, toolId, 'company'],
+      [plantAdminB, sibling, 'plant'],
+    ] as const) {
+      expect(
+        await client.send(make, { input: { id, code: scope, name: 'Die', scope } }),
+      ).toMatchObject({ data: { coreCreateTool: { id } } });
+    }
+    const add = `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){id version}}`;
+    const list = `query($toolId:ID){coreOperationTools(toolId:$toolId){edges{node{articleNumber operationNumber piecesPerCycle archived}}}}`;
+    const link = { id: randomUUID(), routingOperationId: input.id, toolId, piecesPerCycle: '8' };
+    expect(await plantAdminA.send(add, { input: link })).toMatchObject({
+      errors: [{ extensions: { code: 'FORBIDDEN' } }],
+    });
+    expect(await companyAdmin.send(add, { input: { ...link, toolId: sibling } })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.crossScopeReference' } }],
+    });
+    expect(await companyAdmin.send(add, { input: { ...link, piecesPerCycle: '0' } })).toMatchObject(
+      { errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] },
+    );
+    expect(await companyAdmin.send(add, { input: link })).toMatchObject({
+      data: { coreAddOperationTool: { id: link.id, version: 1 } },
+    });
+    expect(await companyAdmin.send(add, { input: { ...link, id: randomUUID() } })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
+    expect(await readerA.send(list, { toolId })).toMatchObject({
+      errors: [{ extensions: { code: 'FORBIDDEN' } }],
+    });
+    expect(await plantAdminB.send(list, { toolId })).toMatchObject({
+      data: { coreOperationTools: { edges: [] } },
+    });
+    expect(await plantAdminA.send(list, { toolId })).toMatchObject({
+      data: {
+        coreOperationTools: {
+          edges: [
+            {
+              node: {
+                articleNumber: 'BOARD',
+                operationNumber: 10,
+                piecesPerCycle: '8.000000',
+                archived: false,
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
+
   it('refuses a plant admin changing a company routing', async () => {
     const { plantAdminA, input } = await setup();
     expect(await plantAdminA.send(create, { input })).toMatchObject({
