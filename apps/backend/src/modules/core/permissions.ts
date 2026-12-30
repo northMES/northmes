@@ -36,6 +36,7 @@ export const companyPermissions: readonly string[] = [
   'core.integration:manage',
   'core.role:manage',
   'core.routing:manage',
+  'core.settings:manage',
   'core.user:block',
   'core.user:create',
   'core.user:resetPassword',

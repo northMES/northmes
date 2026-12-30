@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { dataLanguageSettings, saveDataLanguage } from '@northmes/core-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import type { Transaction } from 'kysely';
+import { z } from 'zod';
 import { currentPrincipal, runAs } from '../../../principal.ts';
 import { can, inCompanies } from './access/access.ts';
 import { forbidden, readIn, requestScope } from './access/request-scope.ts';
@@ -51,6 +52,7 @@ export class DataLanguageService {
   }
 
   read(companyId: string) {
+    if (!z.uuid().safeParse(companyId).success) throw new BadRequestException('Choose a company.');
     return readIn(dataLanguageScope(companyId), () =>
       this.db.transaction((tx) => loadDataLanguage(tx, companyId)),
     );
