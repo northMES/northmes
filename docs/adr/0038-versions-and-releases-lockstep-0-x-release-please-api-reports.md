@@ -1,6 +1,6 @@
 ---
 status: "accepted"
-date: 2026-12-30
+date: 2026-10-05
 decision-makers: Krister Johansson
 consulted: internal research notes 08, 14, 24, 25, 27, 32 and 33
 informed: plugin authors, pilot IT, contributors and coding agents
@@ -67,18 +67,7 @@ Chosen option: "Lockstep 0.x with release-please and one root component", becaus
 
 ### Cadence and support
 
-Before 1.0 only the latest 0.x minor gets fixes. The working cadence is monthly minor releases and patches as needed. Keep pull requests against `main`. Defer maintenance branches and backport automation until after the first stable release.
-
-The proposed policy for stable releases gives the current major features and fixes, the previous major bug and security fixes, and the major before that critical bug fixes and security fixes. Selected long-term support (LTS) releases would get five years of fixes. Older lines would need an extended support agreement. Confirm the covered minor lines, fix classes and end dates before promising support to customers.
-
-### Assess backports
-
-A plant may need a fix while it validates a major upgrade. For example, if the same scheduling defect qualifies for a patch on supported lines `1.0`, `2.0` and `3.0`, each can ship its own next patch, such as `1.0.1`, `2.0.1` and `3.0.1`.
-
-1. Check the published support policy, including [supported security versions](../../SECURITY.md#supported-versions), and any applicable LTS or extended support agreement. Compare the affected code with the latest release tag on each covered line. Use the regression test or the change history to establish when the defect appeared.
-2. Record the assessment in the fix pull request, or in the private security report until disclosure. For each line give the evidence and the action: patch needed, no patch needed with a reason, or unknown with the next check. If the defect only exists on `main`, say so. Escalate uncertain coverage to the maintainer.
-3. Track each required patch through release. If a line has no maintenance process yet, flag it for the maintainer. A merge to `main` alone leaves released installations unchanged.
-4. Once maintenance branches exist, adapt the smallest fix to each affected line. Run the regression test and that line's checks independently. Preserve API, plugin and configuration compatibility. If a migration is necessary, escalate for a separate upgrade plan. Record the fixed version and link its release notes for each line.
+Working answer until the maintainer confirms it before the first release: monthly minor releases and patches as needed. Before 1.0 only the latest minor gets fixes. After 1.0 one minor per year gets 12 months of fixes. A regulated customer needs a longer support line and cumulative release notes across skipped versions; that is decided when one signs.
 
 ### Consequences
 

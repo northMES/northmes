@@ -774,7 +774,7 @@ No job both installs dependencies and holds `id-token: write`.
 ### Cadence and support
 
 - Monthly minor releases, patches as needed. A patch release is image-only, with no migrations and rollback class image; the target from fix to customer bundle is 72 hours.
-- Before 1.0 only the latest minor gets fixes. [ADR 0038](../adr/0038-versions-and-releases-lockstep-0-x-release-please-api-reports.md#cadence-and-support) describes the proposed stable release policy and how to assess backports.
+- Before 1.0 only the latest minor gets fixes. [ADR 0038](../adr/0038-versions-and-releases-lockstep-0-x-release-please-api-reports.md#cadence-and-support) sets the working default after 1.0. [ADR 0098](../adr/0098-backport-fixes-to-supported-release-lines.md) proposes wider coverage and describes how to assess backports.
 - Before each release the maintainer runs the Docs screenshots workflow and opens a pull request with the images it returns, so no release ships a picture of an older screen ([ADR 0088](../adr/0088-developer-documentation-kept-current-with-a-docs-section-per-pull-request-generated-references-and-executable-examples.md)).
 - Every pull request states its validation impact, so a regulated customer later can see what each change touched ([15-regulated-readiness.md](15-regulated-readiness.md)).
 - npm publishing of the MIT packages, with npm trusted publishing on GitHub-hosted runners, comes after the pilot.
