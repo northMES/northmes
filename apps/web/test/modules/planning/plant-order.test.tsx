@@ -12,7 +12,7 @@ const href = planningLinks.orders.order(
   { plant: 'plant-a', orderId: crypto.randomUUID() },
   { source: 'plant' },
 ).href;
-function open(path: string, errorCode?: string, delayS: number | null = null) {
+function open(path: string, errorCode?: string, delayS: number | null = null, editable = false) {
   const api = fakeApi({
     CoreCompanies: companies,
     CoreViewer: () => viewer(['planning.productionOrder:read'], []),
@@ -20,17 +20,38 @@ function open(path: string, errorCode?: string, delayS: number | null = null) {
   return renderShellAt(path, shellModules, {
     fetch: async (url, init) => {
       const { operationName, variables } = JSON.parse(String(init?.body));
+      if (operationName === 'PlanningOrderLinks') {
+        const second = variables.after === 'cursor-children';
+        const number = variables.parents
+          ? variables.search === 'X'
+            ? 'X1'
+            : 'NEW'
+          : second
+            ? 'NEXT'
+            : 'LEAF';
+        return new Response(
+          JSON.stringify({
+            data: {
+              planningOrderLinks: {
+                edges: [{ node: { id: number === 'LEAF' ? 'child' : number, number } }],
+                pageInfo: { endCursor: 'cursor-children', hasNextPage: !second },
+              },
+            },
+          }),
+          { headers: { 'content-type': 'application/graphql-response+json' } },
+        );
+      }
       if (operationName !== 'PlantOrderDetails') return api.fetch(url, init);
       const second = variables.after === 'cursor-one';
       const data = {
-        coreViewer: { plantPermissions: ['planning.productionOrder:read'] },
-        planningProductionOrders: [
-          { id: 'parent', number: 'ROOT', parentOrderId: null },
-          { id: 'child', number: 'LEAF', parentOrderId: variables.id },
-        ],
+        coreViewer: {
+          plantPermissions: editable
+            ? ['planning.productionOrder:read', 'planning.productionOrder:update']
+            : ['planning.productionOrder:read'],
+        },
         planningProductionOrder: {
           version: 3,
-          parentOrderId: 'parent',
+          parentOrder: { id: 'parent', number: 'ROOT' },
           id: variables.id,
           number: 'LIVE',
           stockUnit: 'METRE',
@@ -94,6 +115,20 @@ it('DR7 a reader can follow parent and child links but cannot change them', asyn
   }
   expect(screen.queryByRole('combobox', { name: 'Parent order' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Unlink parent' })).toBeNull();
+});
+it('DR7 pages children independently of jobs and searches new parents by number', async () => {
+  open(href, undefined, null, true);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Next children' }));
+  await screen.findByRole('link', { name: 'NEXT' });
+  await user.click(screen.getByRole('button', { name: 'Next jobs' }));
+  await screen.findByText('LIVE.26');
+  screen.getByRole('link', { name: 'NEXT' });
+  await user.click(screen.getByRole('button', { name: 'Previous children' }));
+  await screen.findByRole('link', { name: 'LEAF' });
+  await user.type(screen.getByRole('searchbox', { name: 'Search parent orders' }), 'X');
+  await screen.findByRole('option', { name: 'X1' });
+  expect(screen.queryByRole('option', { name: 'NEW' })).toBeNull();
 });
 it('keeps the released jobs page when reopening a copied link', async () => {
   const user = userEvent.setup();

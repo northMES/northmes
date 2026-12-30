@@ -49,11 +49,21 @@ export function PlantOrder({ id }: { readonly id: string }) {
   const { plant } = useShell();
   const { page = 1, after, before } = orderPageSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
-  const { data, error, refetch } = useQuery(PlantOrderDetails, {
+  const {
+    data: current,
+    previousData,
+    loading,
+    error,
+    refetch,
+  } = useQuery(PlantOrderDetails, {
     variables: { id, after: after ?? null, before: before ?? null },
     fetchPolicy: 'no-cache',
     errorPolicy: 'all',
   });
+  // Keep the link lists mounted while only the jobs cursor changes.
+  const data =
+    current ??
+    (loading && previousData?.planningProductionOrder?.id === id ? previousData : undefined);
   const order = data?.planningProductionOrder;
   const unit = order?.stockUnit ? ` ${unitOf(order.stockUnit).symbol}` : '';
   const delay = order?.lateFacts?.delayS;
@@ -127,14 +137,15 @@ export function PlantOrder({ id }: { readonly id: string }) {
             <OrderLinks
               key={order.version}
               order={order}
-              orders={data.planningProductionOrders}
               editable={data.coreViewer.plantPermissions.includes(
                 'planning.productionOrder:update',
               )}
               reload={() => refetch()}
             />
           )}
-          {order.routingSnapshotStatus === 'pending' ? (
+          {!current ? (
+            <p role="status">Loading jobs…</p>
+          ) : order.routingSnapshotStatus === 'pending' ? (
             <p>Release this order to create its jobs.</p>
           ) : order.routingSnapshotStatus === 'missing' ? (
             <p>No saved operations. Check the original order records.</p>

@@ -1,26 +1,80 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { useMutation } from '@apollo/client/react';
+import { useMutation, useQuery } from '@apollo/client/react';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { useId, useState } from 'react';
+import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { NativeSelect, NativeSelectOption } from '../../../../ui/primitives/native-select.tsx';
 import { PlanningLinkChildProductionOrder } from './link-child-production-order.graphql.ts';
+import { PlanningOrderLinks, type PlanningOrderLinksQuery } from './order-links.graphql.ts';
 import type { PlantOrderDetailsQuery } from './plant-order.graphql.ts';
 
-type Order = PlantOrderDetailsQuery['planningProductionOrders'][number];
+type Order = PlanningOrderLinksQuery['planningOrderLinks']['edges'][number]['node'];
+
+function useLinkPage(orderId: string, parents: boolean, skip = false) {
+  const [search, setSearch] = useState('');
+  const [cursors, setCursors] = useState<string[]>([]);
+  const { data, error, loading, refetch } = useQuery(PlanningOrderLinks, {
+    variables: { orderId, parents, search, after: cursors.at(-1) ?? null },
+    skip,
+    fetchPolicy: 'no-cache',
+  });
+  const page = data?.planningOrderLinks;
+  const next = page?.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  const noun = parents ? 'parents' : 'children';
+  return {
+    search,
+    changeSearch: (text: string) => {
+      setSearch(text);
+      setCursors([]);
+    },
+    orders: page?.edges.map((e) => e.node) ?? [],
+    ready: !!page && !loading && !error,
+    controls: error ? (
+      <div role="alert">
+        Could not load {noun}.{' '}
+        <Button variant="outline" onClick={() => void refetch()}>
+          Retry {noun}
+        </Button>
+      </div>
+    ) : loading ? (
+      <span role="status">Loading {noun}…</span>
+    ) : (
+      (cursors.length > 0 || next) && (
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            disabled={!cursors.length}
+            onClick={() => setCursors(cursors.slice(0, -1))}
+          >
+            Previous {noun}
+          </Button>
+          <span>Page {cursors.length + 1}</span>
+          <Button
+            variant="outline"
+            disabled={!next}
+            onClick={() => {
+              if (next) setCursors([...cursors, next]);
+            }}
+          >
+            Next {noun}
+          </Button>
+        </div>
+      )
+    ),
+  };
+}
 
 export function OrderLinks({
   order,
-  orders,
   editable,
   reload,
 }: {
   readonly order: NonNullable<PlantOrderDetailsQuery['planningProductionOrder']>;
-  readonly orders: readonly Order[];
   readonly editable: boolean;
   readonly reload: () => Promise<unknown>;
 }) {
@@ -28,17 +82,13 @@ export function OrderLinks({
   const field = useId();
   const [selected, setSelected] = useState('');
   const [save, { loading, error, reset }] = useMutation(PlanningLinkChildProductionOrder);
-  const parent = orders.find((o) => o.id === order.parentOrderId);
-  const children = orders.filter((o) => o.parentOrderId === order.id);
-  const byParent = Map.groupBy(orders, (o) => o.parentOrderId);
-  const excluded = new Set([order.id]);
-  for (const id of excluded) {
-    for (const child of byParent.get(id) ?? []) excluded.add(child.id);
-  }
-  const choices = orders.filter((o) => !excluded.has(o.id) && o.id !== order.parentOrderId);
+  const parent = order.parentOrder;
+  const children = useLinkPage(order.id, false);
+  const parents = useLinkPage(order.id, true, !editable);
+  const choices = parents.orders;
   const numbers = new Set<string>();
   const repeated = new Set<string>();
-  for (const o of orders) {
+  for (const o of [...children.orders, ...choices, ...(parent ? [parent] : [])]) {
     if (numbers.has(o.number)) repeated.add(o.number);
     numbers.add(o.number);
   }
@@ -74,13 +124,23 @@ export function OrderLinks({
       <p aria-live="polite">Parent: {parent ? link(parent) : 'No parent'}</p>
       <div className="flex flex-wrap gap-2">
         Child orders:{' '}
-        {children.length
-          ? children.map((child) => <span key={child.id}>{link(child)}</span>)
-          : 'None'}
+        {children.ready &&
+          (children.orders.length
+            ? children.orders.map((child) => <span key={child.id}>{link(child)}</span>)
+            : 'None')}
+        {children.controls}
       </div>
       {editable && (
         <div className="flex flex-wrap items-end gap-2">
-          {choices.length > 0 && (
+          <SearchField
+            label="Search parent orders"
+            value={parents.search}
+            onSearch={(text) => {
+              setSelected('');
+              parents.changeSearch(text);
+            }}
+          />
+          {parents.ready && choices.length > 0 && (
             <>
               <div className="grid min-w-0 gap-1">
                 <label htmlFor={field}>Parent order</label>
@@ -88,7 +148,7 @@ export function OrderLinks({
                   className="max-w-full"
                   id={field}
                   disabled={loading}
-                  value={selected}
+                  value={choices.some((o) => o.id === selected) ? selected : ''}
                   onChange={(event) => setSelected(event.target.value)}
                 >
                   <NativeSelectOption value="">Choose an order</NativeSelectOption>
@@ -112,7 +172,8 @@ export function OrderLinks({
               Unlink parent
             </Button>
           )}
-          {!parent && !choices.length && <p>No other eligible orders at this plant.</p>}
+          {parents.ready && !choices.length && <p>No eligible orders match.</p>}
+          {parents.controls}
         </div>
       )}
       {error && (
