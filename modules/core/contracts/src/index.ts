@@ -64,6 +64,7 @@ export {
 } from './dashboard.ts';
 export { equipment } from './equipment.ts';
 export { colorFrom, equipmentGroups } from './equipment-group.ts';
+export { tools } from './tool.ts';
 export {
   createIntegrationToken,
   integrationTokenDefaultDays,
