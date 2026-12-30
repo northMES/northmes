@@ -22,6 +22,7 @@ import { maintenanceWindow } from '../../fixtures/plugins/maintenance-window.ts'
 
 const fields =
   'version changes { jobOrderId displayNumber equipmentId baseVersion status setupStartAt runStartAt endAt plannedRunS plannedSetupS }';
+const reservations = '{planningMyDraft{changes{status heldByOther holderIsMe}}}';
 const read = `{planningMyDraft{${fields}}}`;
 const save = `mutation($input:PlanningCommitScheduleChangesInput!){planningCommitScheduleChanges(input:$input){${fields}}}`;
 const replace = `mutation($input:PlanningReplaceDraftInput!){planningReplaceDraft(input:$input){${fields}}}`;
@@ -104,7 +105,7 @@ describe('E07-S03 planner drafts', () => {
         routingOperationId: op.id,
         isDefault: true,
       });
-    async function release() {
+    async function release(number?: string) {
       const orderId = randomUUID();
       expect(
         (
@@ -113,6 +114,7 @@ describe('E07-S03 planner drafts', () => {
             {
               input: {
                 id: orderId,
+                number,
                 articleId: article,
                 quantity: '10',
                 deadlineDate: '2030-01-08',
@@ -193,8 +195,12 @@ describe('E07-S03 planner drafts', () => {
     expect((await transfer.pending).errors?.[0]?.extensions).toMatchObject({
       errorCode: 'planning.lock_changed',
     });
-    expect(await client.send(read)).toMatchObject({
-      data: { planningMyDraft: { changes: [{ status: 'LOCK_LOST' }] } },
+    expect(await client.send(reservations)).toMatchObject({
+      data: {
+        planningMyDraft: {
+          changes: [{ status: 'LOCK_LOST', heldByOther: false, holderIsMe: true }],
+        },
+      },
     });
     expect((await other.send(replace, input(0, first))).errors).toBeUndefined();
   });
@@ -312,6 +318,9 @@ describe('E07-S03 planner drafts', () => {
     const unrelated = await release();
     expect((await other.send(replace, input(1, unrelated.first))).errors).toBeUndefined();
     const transferred = await reservation(client, orderId);
+    expect(await client.send(reservations)).toMatchObject({
+      data: { planningMyDraft: { changes: [{ status: 'LOCK_LOST', heldByOther: true }] } },
+    });
     expect((await other.send(save, { input: { version: 2 } })).errors).toBeUndefined();
     expect(await reservation(client, orderId)).toEqual(transferred);
     expect((await reservation(client, orderId)).holderId).not.toBe(
@@ -401,6 +410,19 @@ describe('E07-S03 planner drafts', () => {
       data: { planningMyDraft: { changes: [{ status: 'LOCK_LOST' }] } },
     });
     expect((await other.send(replace, input(1, first))).errors).toBeUndefined();
+    expect(
+      (await winner.send(save, { input: { version: 1 } })).errors?.[0]?.extensions,
+    ).toMatchObject({
+      errorCode: 'planning.schedule_conflict',
+    });
+    expect((await other.send(replace, input(2))).errors).toBeUndefined();
+    expect(await winner.send(reservations)).toMatchObject({
+      data: { planningMyDraft: { changes: [{ heldByOther: false, holderIsMe: false }] } },
+    });
+    expect((await winner.send(replace, input(1, first))).errors).toBeUndefined();
+    expect(await winner.send(save, { input: { version: 2 } })).toMatchObject({
+      data: { planningCommitScheduleChanges: { version: 3, changes: [] } },
+    });
     const { rows } = await db.command(
       { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'fixture' },
       (tx) => tx.query('select previous_holder_id,reason from planning.lock_transfer'),
@@ -562,14 +584,18 @@ describe('E07-S03 planner drafts', () => {
   it('rejects confirmation when the reviewed overlap disappeared', async () => {
     const { client, first, planner, release } = await plan();
     const other = await planner();
-    const competing = (await release()).first;
+    const competing = (await release('PRESS-42')).first;
     expect((await other.send(replace, input(0, competing))).errors).toBeUndefined();
     expect((await other.send(save, { input: { version: 1 } })).errors).toBeUndefined();
     expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
     const refusal = (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions;
     expect(refusal).toMatchObject({
       errorCode: 'planning.confirm_conflicts',
-      details: { conflicts: [{ kind: 'OVERLAP' }] },
+      details: {
+        conflicts: [
+          { kind: 'OVERLAP', otherId: competing.jobOrderId, otherDisplayNumber: 'PRESS-42.1' },
+        ],
+      },
     });
     if (!refusal) throw new Error('Expected schedule conflicts');
     const { review } = refusal.details as { review: string };
