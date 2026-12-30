@@ -171,7 +171,7 @@ export function GanttRowView({
                 <button
                   type="button"
                   tabIndex={-1}
-                  className="min-h-6 truncate text-sm text-link underline"
+                  className="min-h-(--nm-target-min) min-w-(--nm-target-min) truncate text-sm text-link underline"
                 >
                   Go to order {original.order.number}
                 </button>

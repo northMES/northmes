@@ -6,6 +6,7 @@ import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { NativeSelect, NativeSelectOption } from '../../../../ui/primitives/native-select.tsx';
@@ -83,6 +84,7 @@ export function OrderLinks({
 }) {
   const { plant } = useShell();
   const field = useId();
+  const searchId = useId();
   const [selected, setSelected] = useState('');
   const [save, { loading, error, reset }] = useMutation(PlanningLinkChildProductionOrder);
   const parent = order.parentOrder;
@@ -109,6 +111,13 @@ export function OrderLinks({
           },
         },
       });
+      announce(
+        parentOrderId
+          ? parent
+            ? 'Parent order changed.'
+            : 'Parent order linked.'
+          : 'Parent order unlinked.',
+      );
       await reload();
     } catch {
       // Mutation errors appear here. The page handles a failed reload.
@@ -117,7 +126,7 @@ export function OrderLinks({
   return (
     <section aria-label="Order links" className="grid gap-3 text-sm">
       <h2 className="font-medium">Order links</h2>
-      <p aria-live="polite">Parent: {parent ? link(parent) : 'No parent'}</p>
+      <p>Parent: {parent ? link(parent) : 'No parent'}</p>
       <div className="flex flex-wrap gap-2">
         Child orders:{' '}
         {children.ready &&
@@ -128,14 +137,18 @@ export function OrderLinks({
       </div>
       {editable && (
         <div className="flex flex-wrap items-end gap-2">
-          <SearchField
-            label="Search parent orders"
-            value={parents.search}
-            onSearch={(text) => {
-              setSelected('');
-              parents.changeSearch(text);
-            }}
-          />
+          <div className="grid min-w-0 gap-1">
+            <label htmlFor={searchId}>Search parent orders</label>
+            <SearchField
+              id={searchId}
+              label="Search parent orders"
+              value={parents.search}
+              onSearch={(text) => {
+                setSelected('');
+                parents.changeSearch(text);
+              }}
+            />
+          </div>
           {parents.ready && choices.length > 0 && (
             <>
               <div className="grid min-w-0 gap-1">

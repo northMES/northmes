@@ -5,8 +5,10 @@ import { unitOf } from '@northmes/contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { useEffect } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { orderPageSearch } from '../../order-page-search.ts';
@@ -74,6 +76,10 @@ export function PlantOrder({ id }: { readonly id: string }) {
     current ??
     (loading && previousData?.planningProductionOrder?.id === id ? previousData : undefined);
   const order = data?.planningProductionOrder;
+  const loadingJobs = !!order && !current && loading;
+  useEffect(() => {
+    if (loadingJobs) announce('Loading jobs…');
+  }, [loadingJobs]);
   const unit = order?.stockUnit ? ` ${unitOf(order.stockUnit).symbol}` : '';
   const delay = order?.lateFacts?.delayS;
   const jobs = data?.planningJobOrders;
@@ -157,7 +163,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
             />
           )}
           {!current ? (
-            <p role="status">Loading jobs…</p>
+            <p>Loading jobs…</p>
           ) : order.routingSnapshotStatus === 'pending' ? (
             <p>Release this order to create its jobs.</p>
           ) : order.routingSnapshotStatus === 'missing' ? (

@@ -25,6 +25,7 @@ test('DR7 link a plant order, follow the saved link in both directions and unlin
   await links.getByRole('button', { name: 'Link parent' }).click();
   const parent = links.getByRole('link', { name: 'DEV-1001' });
   await expect(parent).toBeVisible();
+  await expect(page.locator('#announcer-polite')).toHaveText('Parent order linked.');
   await page.reload();
   await expect(parent).toBeVisible();
   await checkA11y('Linked child order');
