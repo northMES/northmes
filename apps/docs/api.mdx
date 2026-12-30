@@ -96,13 +96,17 @@ Request `eligibleEquipmentIds` for the machines currently available to assign at
 
 ## Read a board time chunk
 
-Load the order list separately with `planningGanttRows(first: 20)`. The board passes `withJobsOnly: true` to count only orders with at least one job that has not been cancelled. This includes unplaced jobs. If more than 1,250 orders match, the first page returns `planning.gantt.too_many_orders`. Narrow `search` by order number.
+For the plant board, collect the `productionOrderId` values from `planningBoard` time chunks, `planningUnplacedJobOrders` and the planner's private draft. Remove duplicates and pass batches of 1 to 100 UUIDs to `planningGanttRows(first: 100, orderIds: ..., withJobsOnly: true)`. The server filters by plant and ID before counting or paging. Omit the call for an empty batch. Omitting `orderIds` or passing `null` reads across the plant.
+
+The board loads up to 1,250 distinct orders and 5,000 unplaced jobs. Orders placed entirely outside the loaded chunks count only if they also have unplaced work or a draft change. Searching by order number reads spans across the plant so a match can take you to another week.
+
+For the order Gantt, page independently with `planningGanttRows(first: 20)`. Pass `withJobsOnly: true` to count only orders with at least one job that has not been cancelled. If more than 1,250 orders match, the first page returns `planning.gantt.too_many_orders`. Narrow `search` by order number.
 
 Each `edges.node` has the `order` and its `jobs` in operation sequence. The Gantt also shows planned orders and historical releases with no saved operations. Both have an empty `jobs` list. Use `order.routingSnapshotStatus` to distinguish them. Narrow the order search or reduce the page size if the page exceeds 5,000 jobs.
 
 For a large timeline, omit nested `jobs` and send the IDs of released orders on each page to `planningGanttJobs(orderIds: ...)`. Pass 1 to 100 order IDs and group the returned summaries by `productionOrderId`. The query ignores duplicate IDs and orders outside the selected plant. It requires `planning.productionOrder:read` and returns at most 5,000 jobs.
 
-Read `span { setupStartAt endAt }` for the first setup and last end across all dates. The span is null until at least one job is placed. Job summaries omit individual placement times.
+Read `span { setupStartAt endAt }` for the first setup and last end across all dates. The span is null until at least one job is placed. Job summaries omit individual placement times. Request `operation { retoolTimeS fixedTimeS leadTimeS }` for the base durations in seconds at release. A saved placement can have different machine rates.
 
 `planningBoard(from: DateTime!, to: DateTime!, equipmentIds: [ID!], first: Int! = 5000)` returns placed jobs whose setup starts before `to` and whose end falls after `from`. Send instants with a UTC offset. Omit the machine filter for all machines at the request plant. An empty list selects none. Until the placement migration is installed, released jobs stay unplaced and board chunks are empty.
 

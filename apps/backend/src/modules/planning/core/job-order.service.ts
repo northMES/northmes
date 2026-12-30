@@ -18,6 +18,8 @@ const maxChunkMs = 93 * 86_400_000;
 const maxJobs = 5000;
 const jobLimit = z.number().int().min(1).max(maxJobs);
 const ganttMaxOrders = 1250;
+const ganttOrderIds = z.array(z.uuid()).min(1).max(100);
+
 const jobFilters = z.object({
   productionOrderId: z.uuid().nullish(),
   equipmentId: z.union([z.uuid(), z.literal('none')]).nullish(),
@@ -31,6 +33,12 @@ const chunkInput = z.object({
   to: z.date(),
   equipmentIds: z.array(z.uuid()).max(2000).nullish(),
 });
+
+function parseOrderIds(ids: readonly string[]) {
+  const parsed = ganttOrderIds.safeParse(ids);
+  if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
+  return parsed.data;
+}
 
 function oversized() {
   return new DomainError({
@@ -128,6 +136,9 @@ export class JobOrderService {
             'pieces_per_cycle as piecesPerCycle',
             'cycles_per_piece as cyclesPerPiece',
             'send_ahead_quantity as sendAheadQuantity',
+            'retool_time_s as retoolTimeS',
+            'fixed_time_s as fixedTimeS',
+            'lead_time_s as leadTimeS',
             'oee_target_ratio as oeeTargetRatio',
           ])
           .where('scope_id', '=', plant)
@@ -139,9 +150,10 @@ export class JobOrderService {
     return ids.map((id) => byId.get(id) ?? null);
   }
 
-  rows(args: GanttRowArgs, withJobsOnly = false) {
+  rows(args: GanttRowArgs, withJobsOnly = false, orderIds?: readonly string[] | null) {
     const scope = requestScope('planning.productionOrder:read');
     const requireJob = z.boolean().parse(withJobsOnly);
+    const ids = orderIds == null ? [] : parseOrderIds(orderIds);
     const plant = scope.plantId;
     if (!plant) throw new BadRequestException('Choose a plant.');
     return readIn(scope, async () => {
@@ -152,6 +164,7 @@ export class JobOrderService {
             .selectFrom('planning.production_order')
             .select(recordColumns)
             .where('scope_id', '=', plant)
+            .$if(ids.length > 0, (q) => q.where('id', 'in', ids))
             .$if(requireJob, (q) =>
               q.where(
                 'id',
@@ -223,9 +236,7 @@ export class JobOrderService {
   }
 
   async pageJobs(ids: readonly string[], first: number) {
-    const parsed = z.array(z.uuid()).min(1).max(100).safeParse(ids);
-    if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
-    const orders = new Set(parsed.data.map((id) => id.toLowerCase()));
+    const orders = new Set(parseOrderIds(ids).map((id) => id.toLowerCase()));
     return (await this.forOrders([...orders], first, true)).flat();
   }
 

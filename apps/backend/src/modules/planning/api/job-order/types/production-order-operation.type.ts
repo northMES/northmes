@@ -17,6 +17,12 @@ export class ProductionOrderOperation {
     description: 'Quantity before the next operation may start, as decimal text.',
   })
   sendAheadQuantity!: string;
+  @Field(() => Float, { description: 'Base retool time in seconds at release.' })
+  retoolTimeS!: number;
+  @Field(() => Float, { description: 'Fixed time in seconds at release.' })
+  fixedTimeS!: number;
+  @Field(() => Float, { description: 'Lead time in seconds at release.' })
+  leadTimeS!: number;
   @Field(() => Float, { nullable: true, description: 'OEE target at release, or null when unset.' })
   oeeTargetRatio!: number | null;
 }
