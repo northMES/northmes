@@ -29,6 +29,7 @@ const props = {
   command,
   scope: 'plant',
   scopeKey: 'plant-a',
+  settingsKey: 'core.presentation',
   defaults: { clock: '24h' },
   company: { clock: '12h' },
   plant: {},
@@ -45,10 +46,144 @@ it('E06-S08 labels render from a schema built with a second Zod copy', () => {
   expect(clock).toHaveProperty('value', '12h');
 });
 
+it('E06-S08 a different settings definition at the same plant starts with its own values and no draft', () => {
+  const save = vi.fn();
+  const view = render(<SettingsForm {...props} save={save} />);
+  fireEvent.change(screen.getByLabelText('Clock'), { target: { value: '24h' } });
+  fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Old settings' } });
+  view.rerender(<SettingsForm {...props} settingsKey="plugin.clock" save={save} />);
+  expect(screen.getByLabelText('Clock')).toHaveProperty('value', '12h');
+  expect(screen.getByLabelText('Reason')).toHaveProperty('value', '');
+  expect(screen.getByRole('button', { name: 'Save settings' })).toHaveProperty('disabled', true);
+});
+
 function submit(reason: string) {
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: reason } });
   fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
 }
+
+it('E06-S08 settings named reason and error stay distinct from the command reason and the alert', async () => {
+  const rules = defineSettings({
+    reason: z
+      .string()
+      .min(2, 'Use two letters.')
+      .meta({ label: 'Reason code', description: 'Default reason.' }),
+    error: z.string().meta({ label: 'Error code', description: 'Default error.' }),
+  });
+  const save = vi.fn().mockResolvedValue(4);
+  render(
+    <SettingsForm
+      {...props}
+      definition={rules}
+      defaults={{ reason: 'AB', error: 'CD' }}
+      company={{}}
+      save={save}
+    />,
+  );
+  const code = screen.getByLabelText('Reason code');
+  const reason = screen.getByLabelText('Reason');
+  const error = screen.getByLabelText('Error code');
+  expect(reason).not.toBe(code);
+  fireEvent.change(code, { target: { value: 'A' } });
+  submit('');
+  const alert = await screen.findByRole('alert');
+  expect(alert.id).not.toBe(error.id);
+  expect(document.activeElement).toBe(code);
+  expect(reason.getAttribute('aria-invalid')).toBe('false');
+  fireEvent.change(code, { target: { value: 'EF' } });
+  submit('');
+  await screen.findByText('Enter a reason.');
+  expect(document.activeElement).toBe(reason);
+  expect(code.getAttribute('aria-invalid')).toBe('false');
+  submit('New code');
+  await screen.findByText('Settings saved.');
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    company: false,
+    version: 3,
+    changes: '{"reason":"EF"}',
+    reason: 'New code',
+  });
+});
+
+it('E06-S08 a clean refresh advances values and version and ignores an older response', async () => {
+  const save = vi.fn().mockResolvedValue(6);
+  const view = render(<SettingsForm {...props} save={save} />);
+  view.rerender(<SettingsForm {...props} version={5} plant={{ clock: '24h' }} save={save} />);
+  expect(screen.getByLabelText('Clock')).toHaveProperty('value', '24h');
+  view.rerender(<SettingsForm {...props} version={4} save={save} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear plant value for Clock' }));
+  submit('Use company clock');
+  await screen.findByText('Settings saved.');
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    company: false,
+    version: 5,
+    changes: '{"clock":null}',
+    reason: 'Use company clock',
+  });
+});
+
+it('E06-S08 a newer version leaves a dirty draft visible and blocks stale saves until the user reloads', () => {
+  const save = vi.fn();
+  const view = render(<SettingsForm {...props} save={save} />);
+  fireEvent.change(screen.getByLabelText('Clock'), { target: { value: '24h' } });
+  fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Keep this draft' } });
+  view.rerender(<SettingsForm {...props} version={5} plant={{ clock: '12h' }} save={save} />);
+  expect(screen.getByRole('alert').textContent).toContain('Settings changed');
+  expect(screen.getByLabelText('Clock')).toHaveProperty('value', '24h');
+  expect(screen.getByLabelText('Reason')).toHaveProperty('value', 'Keep this draft');
+  expect(screen.getByRole('button', { name: 'Save settings' })).toHaveProperty('disabled', true);
+  fireEvent.submit(screen.getByRole('form'));
+  fireEvent.click(screen.getByRole('button', { name: 'Discard draft and reload' }));
+  expect(screen.getByLabelText('Clock')).toHaveProperty('value', '12h');
+  expect(screen.getByLabelText('Reason')).toHaveProperty('value', '');
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('E06-S08 a late save response cannot roll back a newer refresh', async () => {
+  const pending = Promise.withResolvers<number>();
+  const save = vi.fn(() => pending.promise);
+  const view = render(<SettingsForm {...props} save={save} />);
+  fireEvent.change(screen.getByLabelText('Clock'), { target: { value: '24h' } });
+  submit('Set clock');
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  view.rerender(<SettingsForm {...props} version={5} plant={{ clock: '12h' }} save={save} />);
+  pending.resolve(4);
+  await screen.findByText('Settings saved.');
+  expect(screen.getByLabelText('Clock')).toHaveProperty('value', '12h');
+});
+
+it('E06-S08 validates required inherited settings but saves and clears only the plant override', async () => {
+  const rules = defineSettings({
+    clock: remote.z.enum(['12h', '24h']).meta({ label: 'Clock', description: 'Clock style.' }),
+    unit: z.string().meta({ label: 'Unit', description: 'Display unit.' }),
+  });
+  const save = vi.fn().mockResolvedValueOnce(4).mockResolvedValueOnce(5);
+  render(<SettingsForm {...props} definition={rules} defaults={{ unit: 'kg' }} save={save} />);
+  fireEvent.change(screen.getByLabelText('Clock'), { target: { value: '24h' } });
+  submit('Set clock');
+  await screen.findByText('Settings saved.');
+  expect(save).toHaveBeenNthCalledWith(1, {
+    company: false,
+    version: 3,
+    changes: '{"clock":"24h"}',
+    reason: 'Set clock',
+  });
+  expect(
+    screen.getByRole('textbox', { name: 'Unit', description: 'Display unit. Source: default.' }),
+  ).toHaveProperty('value', 'kg');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear plant value for Clock' }));
+  submit('Inherit');
+  await screen.findByText('Settings saved.');
+  expect(save).toHaveBeenNthCalledWith(2, {
+    company: false,
+    version: 4,
+    changes: '{"clock":null}',
+    reason: 'Inherit',
+  });
+  expect(
+    screen.getByRole('combobox', { description: 'Clock style. Source: company.' }),
+  ).toHaveProperty('value', '12h');
+});
 
 it('E06-S08 clearing a plant override previews the company value and sends a null patch with a validated reason', async () => {
   const save = vi.fn().mockResolvedValue(4);
@@ -187,6 +322,38 @@ it('E06-S08 refuses invalid hours at the field and saves only typed planning ove
     enabled: false,
     fields: ['job', 'end'],
   });
+});
+
+it('E06-S08 a decimal entered as 1,234 keeps its meaning when the presentation changes', async () => {
+  const save = vi.fn().mockResolvedValue(4);
+  const rules = defineSettings({
+    factor: z.number().meta({ label: 'Factor', description: 'Planning factor.' }),
+  });
+  const editor = (numberFormat: 'spaceComma' | 'commaPoint') => (
+    <PresentationProvider
+      value={{ timeZone: 'UTC', dateFormat: 'iso', hourCycle: 'h23', numberFormat }}
+    >
+      <SettingsForm
+        {...props}
+        definition={rules}
+        defaults={{ factor: 1 }}
+        company={{}}
+        save={save}
+      />
+    </PresentationProvider>
+  );
+  const view = render(editor('spaceComma'));
+  fireEvent.change(screen.getByLabelText('Factor'), { target: { value: '1,234' } });
+  view.rerender(editor('commaPoint'));
+  submit('New factor');
+  await screen.findByText('Settings saved.');
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    company: false,
+    version: 3,
+    changes: '{"factor":1.234}',
+    reason: 'New factor',
+  });
+  expect(screen.getByLabelText('Factor')).toHaveProperty('value', '1.234');
 });
 
 it('E06-S08 displays and parses a planning factor with the selected number format', async () => {

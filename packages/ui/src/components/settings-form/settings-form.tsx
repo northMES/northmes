@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { resolveSettings } from '@northmes/contracts';
-import { formatNumber, parseNumber } from '@northmes/contracts/format';
+import { formatNumber, type Presentation, parseNumber } from '@northmes/contracts/format';
 import { useEffect, useId, useState } from 'react';
 import type { z } from 'zod';
 import { usePresentation } from '../../presentation.tsx';
@@ -10,9 +10,16 @@ function inputSchema(field: z.ZodType) {
   return field.type === 'optional' ? ((field as z.ZodOptional).unwrap() as z.ZodType) : field;
 }
 
+interface Draft {
+  version: number;
+  changes: Record<string, { value: unknown; presentation: Presentation }>;
+}
+
 export interface SettingsFormProps<S extends z.ZodObject, C extends z.ZodObject> {
   definition: S;
   command: { fields: C };
+  /** Stable definition identity, for example core.presentation. */
+  settingsKey: string;
   scope: 'company' | 'plant';
   /** Identifies the selected plant or company. Change it on explicit reload to discard edits. */
   scopeKey: string;
@@ -29,7 +36,8 @@ export interface SettingsFormProps<S extends z.ZodObject, C extends z.ZodObject>
 export function SettingsForm<S extends z.ZodObject, C extends z.ZodObject>(
   props: SettingsFormProps<S, C>,
 ) {
-  return <Editor key={`${props.companyId}:${props.scope}:${props.scopeKey}`} {...props} />;
+  const identity = [props.settingsKey, props.companyId, props.scope, props.scopeKey];
+  return <Editor key={JSON.stringify(identity)} {...props} />;
 }
 
 function Editor<S extends z.ZodObject, C extends z.ZodObject>({
@@ -48,20 +56,27 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   const presentation = usePresentation();
   const isCompany = scope === 'company';
   const [saved, setSaved] = useState({ own: isCompany ? company : plant, version });
-  const [changes, setChanges] = useState<Record<string, unknown>>({});
+  const [draft, setDraft] = useState<Draft>({ version, changes: {} });
+  const { changes } = draft;
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<{ name?: string; message: string }>();
+  const [error, setError] = useState<{ target?: string; message: string }>();
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const dirty = Object.keys(changes).length > 0;
+  const conflict = dirty && draft.version !== saved.version;
+  if (version > saved.version) {
+    setSaved({ own: isCompany ? company : plant, version });
+    setStatus('');
+    setError(undefined);
+  }
   const errorId = `${prefix}-error`;
+  const reasonId = `${prefix}-reason`;
+  const settingId = (name: string) => `${prefix}-setting-${encodeURIComponent(name)}`;
   useEffect(() => {
-    if (error)
-      (
-        document.getElementById(`${prefix}-${error.name}`) ?? document.getElementById(errorId)
-      )?.focus();
-  }, [error, prefix, errorId]);
+    if (error && !conflict) document.getElementById(error.target ?? errorId)?.focus();
+  }, [error, conflict, errorId]);
   const own = { ...saved.own };
-  for (const [name, value] of Object.entries(changes)) {
+  for (const [name, { value }] of Object.entries(changes)) {
     if (value === null) delete own[name];
     else Object.assign(own, { [name]: value });
   }
@@ -73,16 +88,17 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   );
 
   function change(name: string, value: unknown) {
-    const next = { ...changes, [name]: value };
+    // Keep the decimal separator used when this edit began, even across a shell refresh.
+    const format = changes[name]?.value != null ? changes[name].presentation : presentation;
+    const next = { ...changes, [name]: { value, presentation: format } };
     const stored = saved.own[name];
-    const original =
-      typeof stored === 'number' ? formatNumber(stored, presentation) : (stored ?? null);
+    const original = typeof stored === 'number' ? formatNumber(stored, format) : (stored ?? null);
     if (
       original === value ||
       (Array.isArray(value) && JSON.stringify(original) === JSON.stringify(value))
     )
       delete next[name];
-    setChanges(next);
+    setDraft({ version: dirty ? draft.version : saved.version, changes: next });
     setStatus('');
     setError(undefined);
   }
@@ -90,52 +106,70 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   async function validate<T extends z.ZodObject>(
     schema: T,
     data: unknown,
+    source: 'setting' | 'command',
   ): Promise<z.output<T> | undefined> {
     const result = await schema['~standard'].validate(data);
     if (!result.issues) return result.value as z.output<T>;
     const issue = result.issues[0];
     const first = issue.path?.[0];
-    setError({
-      name: String(typeof first === 'object' ? first.key : first),
-      message: issue.message,
-    });
+    const name = typeof first === 'object' ? first.key : first;
+    let target: string | undefined;
+    if (source === 'setting' && typeof name === 'string' && Object.hasOwn(definition.shape, name))
+      target = settingId(name);
+    if (source === 'command' && name === 'reason') target = reasonId;
+    setError({ target, message: issue.message });
     return undefined;
   }
 
   async function submit() {
-    if (busy || !Object.keys(changes).length) return;
+    if (busy || conflict || !dirty) return;
     setError(undefined);
     setBusy(true);
     try {
-      for (const [name, text] of Object.entries(changes)) {
+      const effective = { ...values };
+      for (const [name, { value: text, presentation: format }] of Object.entries(changes)) {
         if (
           typeof text !== 'string' ||
           inputSchema(definition.shape[name] as z.ZodType).type !== 'number'
         )
           continue;
         try {
-          Object.assign(own, { [name]: parseNumber(text, presentation) });
+          Object.assign(effective, { [name]: parseNumber(text, format) });
         } catch {
-          setError({ name, message: `Enter a number like ${formatNumber(1234.5, presentation)}.` });
+          setError({
+            target: settingId(name),
+            message: `Enter a number like ${formatNumber(1234.5, format)}.`,
+          });
           return;
         }
       }
-      const settings = await validate(definition, own);
+      const settings = await validate(definition, effective, 'setting');
       if (!settings) return;
       const patch = Object.fromEntries(
-        Object.keys(changes).map((name) => [name, changes[name] === null ? null : settings[name]]),
+        Object.keys(changes).map((name) => [
+          name,
+          changes[name].value === null ? null : settings[name],
+        ]),
       );
-      const input = await validate(command.fields, {
-        ...(companyId === undefined ? {} : { companyId }),
-        company: isCompany,
-        version: saved.version,
-        changes: JSON.stringify(patch),
-        reason,
-      });
+      const input = await validate(
+        command.fields,
+        {
+          ...(companyId === undefined ? {} : { companyId }),
+          company: isCompany,
+          version: saved.version,
+          changes: JSON.stringify(patch),
+          reason,
+        },
+        'command',
+      );
       if (!input) return;
       const nextVersion = await save(input);
-      setSaved({ own: settings, version: nextVersion });
-      setChanges({});
+      // Validation needs inherited values, but only explicit overrides belong to this scope.
+      for (const name of Object.keys(own)) Object.assign(own, { [name]: settings[name] });
+      setSaved((current) =>
+        current.version >= nextVersion ? current : { own, version: nextVersion },
+      );
+      setDraft({ version: nextVersion, changes: {} });
       setReason('');
       setStatus('Settings saved.');
     } catch {
@@ -153,7 +187,23 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
         void submit();
       }}
     >
-      {error && (
+      {conflict && !busy && (
+        <div role="alert">
+          Settings changed while you were editing. Review your draft before reloading.
+          <button
+            type="button"
+            onClick={() => {
+              setDraft({ version: saved.version, changes: {} });
+              setReason('');
+              setError(undefined);
+              setStatus('Settings reloaded.');
+            }}
+          >
+            Discard draft and reload
+          </button>
+        </div>
+      )}
+      {error && !conflict && (
         <p role="alert" id={errorId} tabIndex={-1}>
           {error.message}
         </p>
@@ -163,15 +213,16 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
         {Object.entries(definition.shape).map(([name, schema]) => {
           const field = schema as z.ZodType;
           const meta = field.meta();
-          const id = `${prefix}-${name}`;
+          const id = settingId(name);
+          const hintId = `${prefix}-hint-${encodeURIComponent(name)}`;
           const inner = inputSchema(field);
           const value = values[name];
-          const invalid = error?.name === name;
+          const invalid = !conflict && error?.target === id;
           const control = {
             id,
             name,
             'aria-invalid': invalid,
-            'aria-describedby': `${id}-hint${invalid ? ` ${errorId}` : ''}`,
+            'aria-describedby': `${hintId}${invalid ? ` ${errorId}` : ''}`,
           };
           const label = String(meta?.label);
           return (
@@ -227,7 +278,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
                   onChange={(event) => change(name, event.target.value)}
                 />
               )}
-              <p id={`${id}-hint`}>
+              <p id={hintId}>
                 {meta?.description}
                 {inner.type === 'array' ? ' Enter one item per line.' : ''} Source:{' '}
                 {sources[name] ?? 'unset'}.
@@ -246,12 +297,12 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
             </div>
           );
         })}
-        <label htmlFor={`${prefix}-reason`}>Reason</label>
+        <label htmlFor={reasonId}>Reason</label>
         <textarea
-          id={`${prefix}-reason`}
+          id={reasonId}
           required
-          aria-invalid={error?.name === 'reason'}
-          aria-describedby={error?.name === 'reason' ? errorId : undefined}
+          aria-invalid={!conflict && error?.target === reasonId}
+          aria-describedby={!conflict && error?.target === reasonId ? errorId : undefined}
           value={reason}
           onChange={(event) => {
             setReason(event.target.value);
@@ -259,7 +310,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
             setStatus('');
           }}
         />
-        <button type="submit" disabled={!Object.keys(changes).length}>
+        <button type="submit" disabled={!dirty || conflict}>
           Save settings
         </button>
       </fieldset>
