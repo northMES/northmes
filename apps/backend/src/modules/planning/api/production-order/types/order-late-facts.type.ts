@@ -13,6 +13,8 @@ export class OrderLateFacts {
   softLocked!: boolean;
   @Field(() => [ID], { description: 'Started, paused and finished jobs that cannot move.' })
   fixedJobOrderIds!: string[];
+  @Field(() => [ID], { description: 'Non-cancelled jobs on hard-locked operations.' })
+  hardLockedJobOrderIds!: string[];
   @Field(() => [OperationTimes], { description: 'Saved run times in operation sequence.' })
   operationTimes!: OperationTimes[];
   @Field(() => GraphQLISODateTime, { description: 'Time at which the server read the plan.' })

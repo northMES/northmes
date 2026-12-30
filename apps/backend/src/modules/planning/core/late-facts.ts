@@ -147,6 +147,8 @@ export async function lateFactsForOrders(
       ),
       sql<string[]>`coalesce(array_agg(j.id order by op.sequence,j.id)
         filter (where j.status in ('active','paused','finished')), '{}')`.as('fixedJobOrderIds'),
+      sql<string[]>`coalesce(array_agg(j.id order by op.sequence,j.id)
+        filter (where op.is_locked and j.status <> 'cancelled'), '{}')`.as('hardLockedJobOrderIds'),
       sql<{ sequence: number; plannedRunS: number | null }[]>`coalesce(jsonb_agg(
         jsonb_build_object('sequence',op.sequence,'plannedRunS',j.planned_run_s)
         order by op.sequence) filter (where op.id is not null and j.status is distinct from 'cancelled'), '[]')`.as(
@@ -155,14 +157,13 @@ export async function lateFactsForOrders(
     ])
     .execute();
   const facts = new Map(
-    orders.map(({ id, date, time, plannedEndAt, softLocked, fixedJobOrderIds, jobs }) => {
+    orders.map(({ id, date, time, plannedEndAt, jobs, ...locks }) => {
       const deadlineAt = resolve(date, time);
       return [
         id,
         {
           productionOrderId: id,
-          softLocked,
-          fixedJobOrderIds,
+          ...locks,
           operationTimes: Array.from(
             Map.groupBy(jobs, (job) => job.sequence),
             ([sequence, rows]) => ({

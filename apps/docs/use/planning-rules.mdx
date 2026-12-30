@@ -131,7 +131,9 @@ Opening **Late facts** reads a snapshot of the saved order. **As of** shows when
 
 **Unknown** means the server could not calculate a complete value. For example, a started job needs an actual start to calculate wait. Wait is also unavailable for orders with more than 12 machines or a calculation spanning more than 366 days. A zero wait means the job had no working time to spare before setup. You can open details for up to 100 jobs per order. An operation without jobs counts once.
 
-Fixed jobs have started, paused or finished. A planner reservation applies to the order. **Confirmed at save** lists conflicts a planner accepted at the last save of each placed job. Those conflicts may have changed since then.
+**Fixed jobs** counts jobs that have started, paused or finished. **Hard-locked jobs** counts every job on a locked operation except cancelled jobs, including jobs on other pages. The count shows whether it includes the job you opened. A job can count in both groups. **Planner reservation** applies to the whole order.
+
+**Confirmed at save** lists conflicts a planner accepted at the last save of each placed job. Those conflicts may have changed since then.
 
 ## Check machine capacity for a week
 

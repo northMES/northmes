@@ -170,7 +170,7 @@ describe('E07-S09 committed order facts', () => {
     });
     const result = await reader.send('{planningJobOrders(orderBy:[{field:DELAY}]){totalCount}}');
     const detail = await reader.send(
-      `{planningOrderLateDetails(id:"${order}"){operations{waitWorkingS}}}`,
+      `{planningOrderLateDetails(id:"${order}"){facts{hardLockedJobOrderIds} operations{waitWorkingS}}}`,
     );
     expect(detail.errors?.[0]?.extensions).toMatchObject({
       code: 'FORBIDDEN',
@@ -556,13 +556,13 @@ describe('E07-S09 committed order facts', () => {
       );
     });
     const read = `planningOrderLateDetails(id:"${order}"){
-      facts{asOf confirmedConflictKinds} operations{sequence waitWorkingS plannedRunS}
+      facts{asOf hardLockedJobOrderIds confirmedConflictKinds} operations{sequence waitWorkingS plannedRunS}
     }`;
     const { result, byClient } = await statementsDuring(app.app, () =>
       client.send(`{a:${read} b:${read.replace(order, order.toUpperCase())}}`),
     );
     const detail = {
-      facts: { asOf: expect.any(String), confirmedConflictKinds: [] },
+      facts: { asOf: expect.any(String), hardLockedJobOrderIds: [], confirmedConflictKinds: [] },
       operations: [{ sequence: 1, waitWorkingS: 3600, plannedRunS: 240 }],
     };
     expect(result.data).toEqual({ a: detail, b: detail });
@@ -575,6 +575,7 @@ describe('E07-S09 committed order facts', () => {
     expect(end).toBeGreaterThan(0);
     for (const marker of [
       'fixedJobOrderIds',
+      'hardLockedJobOrderIds',
       'job_order_detail',
       'calendar_shift',
       'schedule_commit',
@@ -594,6 +595,68 @@ describe('E07-S09 committed order facts', () => {
     ).toMatchObject({ planningProductionOrders: { length: 27 }, planningOrderLateDetails: detail });
     const costly = await client.send(`{a:${read} b:${read} c:${read}}`);
     expect(costly.errors?.[0]?.extensions?.errorCode).toBe('core.operation_too_costly');
+  });
+
+  it('#86 counts every non-cancelled sibling on a locked operation independently of status and reservation', async () => {
+    const { context, plant, slug, order } = await fixture();
+    const sibling = randomUUID();
+    const planned = await db.command(context, async (tx) => {
+      await tx.query(
+        `update planning.production_order_operation set is_locked=true where production_order_id=$1`,
+        [order],
+      );
+      const { rows } = await tx.query<{ id: string }>(
+        `select id from planning.job_order_detail where scope_id=$1 and display_number='A'`,
+        [plant],
+      );
+      await tx.query(
+        `insert into planning.job_order(id,scope_id,production_order_operation_id,quantity,status)
+         select $2,scope_id,id,1,'paused' from planning.production_order_operation where production_order_id=$1
+         union all select uuidv7(),scope_id,id,1,'cancelled' from planning.production_order_operation where production_order_id=$1`,
+        [order, sibling],
+      );
+      await tx.query(
+        `with ops as (
+         insert into planning.production_order_operation(scope_id,production_order_id,sequence,display_number,
+          name,source_operation_id,source_operation_version,quantity,cycle_time_s,cycle_time_entry_value,
+          cycle_time_entry_unit,retool_time_s,fixed_time_s,lead_time_s,pieces_per_cycle,cycles_per_piece,
+          send_ahead_quantity,is_locked)
+         values ($1,$2,2,'A.2','Empty',uuidv7(),1,3,90,90,'SECOND',0,60,0,1,1,0,true),
+                ($1,$2,3,'A.3','Pack',uuidv7(),1,3,90,90,'SECOND',0,60,0,1,1,0,false)
+         returning id,is_locked
+         ) insert into planning.job_order(scope_id,production_order_operation_id,quantity)
+         select $1,id,3 from ops where not is_locked`,
+        [plant, order],
+      );
+      return rows[0]?.id;
+    });
+    const { authorization } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read'] },
+    ]);
+    const reader = gqlClient(await app.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': String(slug) },
+    });
+    const fields = 'hardLockedJobOrderIds fixedJobOrderIds softLocked';
+    const result = await reader.send(`{
+      planningOrderLateDetails(id:"${order}") { facts { ${fields} } }
+      planningProductionOrders { number lateFacts { ${fields} } }
+    }`);
+    expect(result.errors).toBeUndefined();
+    const facts = {
+      hardLockedJobOrderIds: [planned, sibling].sort(),
+      fixedJobOrderIds: [sibling],
+      softLocked: false,
+    };
+    expect(result.data).toMatchObject({
+      planningOrderLateDetails: { facts },
+      planningProductionOrders: expect.arrayContaining([
+        { number: 'A', lateFacts: facts },
+        {
+          number: 'B',
+          lateFacts: { hardLockedJobOrderIds: [], fixedJobOrderIds: [], softLocked: false },
+        },
+      ]),
+    });
   });
 
   it('#86 keeps saved run time without a calendar and hides orders from other plants', async () => {
