@@ -173,10 +173,14 @@ function disjointSpans(spans: Window[]): Window[] {
   return result;
 }
 
-/** Shift buckets include breaks. Only overtime outside shifts needs separate buckets.
- * The buckets are shared across machines. Each machine's availability applies the deviation scope.
- */
+/** All shifts and overtime, for a calendar already scoped to its machines. */
 export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: number): Bucket[] {
+  return shiftBucketsByEquipment(calendar, fromMs, toMs)();
+}
+
+/** Expand the regular shifts and resolve each deviation once per calendar. Machines
+ * with the same overtime share their buckets. Omit the code for all deviations. */
+export function shiftBucketsByEquipment(calendar: WorkingCalendar, fromMs: number, toMs: number) {
   const { timeZone } = calendar;
   const shifts: Window[] = [];
   const last = localDateOf(toMs, timeZone);
@@ -195,23 +199,55 @@ export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: nu
       });
     }
   }
-  const overtime = calendar.deviations
-    .filter((deviation) => deviation.kind === 'overtime')
-    .map((deviation) => ({
+  const plant: Window[] = [];
+  const scoped = new Map<string, Window[]>();
+  const overtime: Window[] = [];
+  for (const deviation of calendar.deviations) {
+    if (deviation.kind !== 'overtime') continue;
+    const span = {
       fromMs: resolveLocalDateTime(timeZone, deviation.startsLocal),
       toMs: resolveLocalDateTime(timeZone, deviation.endsLocal),
-    }));
+    };
+    if (!deviation.equipment?.length) plant.push(span);
+    for (const code of deviation.equipment ?? []) {
+      const spans = scoped.get(code) ?? [];
+      spans.push(span);
+      scoped.set(code, spans);
+    }
+    overtime.push(span);
+  }
+  const regular = disjointSpans(shifts).map((span) => shiftBucket(timeZone, span, ''));
+  const cache = new Map<string, Bucket[]>();
+  return (equipment?: string) => {
+    const spans = equipment === undefined ? undefined : (scoped.get(equipment) ?? []);
+    const key = spans?.map(({ fromMs, toMs }) => `${fromMs}:${toMs}`).join(',') ?? 'all';
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const relevant = spans ? [...plant, ...spans] : overtime;
+    const buckets = withOvertime(regular, relevant, timeZone, fromMs, toMs);
+    cache.set(key, buckets);
+    return buckets;
+  };
+}
+
+function shiftBucket(timeZone: string, span: Window, suffix: string): Bucket {
   const local = (ms: number) =>
     Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone);
-  function bucket(span: Window, suffix: string): Bucket {
-    const from = local(span.fromMs);
-    const to = local(span.toMs);
-    return {
-      ...span,
-      label: `${from.toPlainDate().toString()} ${from.toPlainTime().toString({ smallestUnit: 'minute' })} to ${to.toPlainTime().toString({ smallestUnit: 'minute' })}${suffix}`,
-    };
-  }
-  const buckets = disjointSpans(shifts).map((span) => bucket(span, ''));
+  const from = local(span.fromMs);
+  const to = local(span.toMs);
+  return {
+    ...span,
+    label: `${from.toPlainDate().toString()} ${from.toPlainTime().toString({ smallestUnit: 'minute' })} to ${to.toPlainTime().toString({ smallestUnit: 'minute' })}${suffix}`,
+  };
+}
+function withOvertime(
+  shifts: Bucket[],
+  overtime: Window[],
+  timeZone: string,
+  fromMs: number,
+  toMs: number,
+) {
+  const buckets = [...shifts];
   for (const span of disjointSpans(overtime)) {
     if (span.toMs <= fromMs || span.fromMs >= toMs) continue;
     // Decide before clipping or removing shifts so scrolling cannot change the split points.
@@ -219,7 +255,7 @@ export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: nu
     for (const part of subtractWindows([span], shifts)) {
       if (part.toMs <= fromMs || part.fromMs >= toMs) continue;
       if (!splitAtMidnight) {
-        buckets.push(bucket(part, ' overtime'));
+        buckets.push(shiftBucket(timeZone, part, ' overtime'));
         continue;
       }
       const days = productionDayBuckets({
@@ -228,7 +264,7 @@ export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: nu
         fromMs: Math.max(part.fromMs, fromMs),
         toMs: Math.min(part.toMs, toMs),
       });
-      for (const day of days) buckets.push(bucket(day, ' overtime'));
+      for (const day of days) buckets.push(shiftBucket(timeZone, day, ' overtime'));
     }
   }
   buckets.sort((a, b) => a.fromMs - b.fromMs);

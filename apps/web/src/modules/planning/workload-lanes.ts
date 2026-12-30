@@ -10,7 +10,7 @@ import {
   monthBuckets,
   type PlanContext,
   productionDayBuckets,
-  shiftBuckets,
+  shiftBucketsByEquipment,
   subtractWindows,
   type WorkloadBucket,
   workBetween,
@@ -108,19 +108,6 @@ export function bucketKindOf(zoom: ZoomLevel): BucketKind {
   return zoomLevels[zoom].bucket;
 }
 
-/** Machines that inherit the plant calendar share one group. Each override uses
- * the same versions array for all machines assigned to that calendar. */
-function calendarGroups(snapshot: GanttSnapshot, context: PlanContext, touched?: Set<string>) {
-  const machines = Object.entries(context.availability).filter(
-    ([code]) => !touched || touched.has(code),
-  );
-  const groups = Map.groupBy(machines, ([code]) => snapshot.calendar.machineVersions?.get(code));
-  return [...groups.values()].map((entries) => ({
-    ...context,
-    availability: Object.fromEntries(entries),
-  }));
-}
-
 /**
  * The workload of the plan with the draft applied, per machine and bucket of the zoom level. By
  * production day it is the snapshot's analysis; by shift, ISO week and month the same domain function
@@ -136,21 +123,28 @@ export function workloadOf(
   const context = laneContextOf(snapshot, range);
   if (kind !== 'shift') return workload(context, bucketsOf(kind, snapshot, range));
 
-  return calendarGroups(snapshot, context).flatMap((group) => {
-    const [representative] = Object.keys(group.availability);
+  const calendars = Map.groupBy(Object.entries(context.availability), ([code]) =>
+    snapshot.calendar.machineVersions?.get(code),
+  );
+  return [...calendars.values()].flatMap((machines) => {
+    const representative = machines[0]?.[0];
     const { timeZone } = snapshot.plant;
     const calendar = workingCalendarOf(snapshot.calendar, timeZone, representative);
     // A shift or local day of overtime can exceed 24 hours when the clocks go back.
     const expanded = { fromMs: range.fromMs - 2 * day, toMs: range.toMs + 2 * day };
-    const shifts = shiftBuckets(calendar, expanded.fromMs, expanded.toMs);
-    const gaps = closedGaps(group, shifts, expanded, snapshot.plant);
-    const buckets = [...shifts, ...gaps]
-      .filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs)
-      .sort((a, b) => a.fromMs - b.fromMs);
-    const cells = workload(group, buckets);
-    if (!gaps.length) return cells;
-    const closed = new Set(gaps.map((gap) => gap.fromMs));
-    return cells.filter((cell) => !closed.has(cell.fromMs) || cell.overloadS > 0);
+    const shiftsFor = shiftBucketsByEquipment(calendar, expanded.fromMs, expanded.toMs);
+    const groups = Map.groupBy(machines, ([code]) => shiftsFor(code));
+    return [...groups].flatMap(([shifts, entries]) => {
+      const group = { ...context, availability: Object.fromEntries(entries) };
+      const gaps = closedGaps(group, shifts, expanded, snapshot.plant);
+      const buckets = [...shifts, ...gaps]
+        .filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs)
+        .sort((a, b) => a.fromMs - b.fromMs);
+      const cells = workload(group, buckets);
+      if (!gaps.length) return cells;
+      const closed = new Set(gaps.map((gap) => gap.fromMs));
+      return cells.filter((cell) => !closed.has(cell.fromMs) || cell.overloadS > 0);
+    });
   });
 }
 
@@ -201,16 +195,18 @@ export function withMovePreview(
     (cell) => cell.equipment,
   );
   const again = new Map<string, WorkloadBucket>();
-  for (const group of calendarGroups(snapshot, { ...context, orders }, touched)) {
-    // Closed gaps can differ even within one calendar. Include each affected span once.
-    const spansOfBuckets = new Map<number, Bucket>();
-    for (const code of Object.keys(group.availability)) {
-      for (const { fromMs, toMs, label } of changed.get(code) ?? []) {
-        spansOfBuckets.set(fromMs, { fromMs, toMs, label });
-      }
-    }
-    if (!spansOfBuckets.size) continue;
-    for (const cell of workload(group, [...spansOfBuckets.values()])) {
+  // A move can touch machines whose overtime starts together but ends at different times.
+  const groups = Map.groupBy(changed, ([, cells]) =>
+    cells.map(({ fromMs, toMs, label }) => `${fromMs}:${toMs}:${label}`).join(','),
+  );
+  for (const machines of groups.values()) {
+    const first = machines[0];
+    if (!first) continue;
+    const spansOfBuckets = first[1].map(({ fromMs, toMs, label }) => ({ fromMs, toMs, label }));
+    const availability = Object.fromEntries(
+      machines.map(([code]) => [code, context.availability[code] ?? []]),
+    );
+    for (const cell of workload({ ...context, orders, availability }, spansOfBuckets)) {
       again.set(`${cell.equipment} ${cell.fromMs}`, cell);
     }
   }

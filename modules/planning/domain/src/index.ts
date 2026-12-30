@@ -140,6 +140,7 @@ export {
   monthBuckets,
   productionDayBuckets,
   shiftBuckets,
+  shiftBucketsByEquipment,
   type WorkloadBucket,
   type WorkloadItem,
   workload,
