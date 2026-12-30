@@ -23,6 +23,12 @@ import { maintenanceWindow } from '../../fixtures/plugins/maintenance-window.ts'
 const fields =
   'version changes { jobOrderId displayNumber equipmentId baseVersion status setupStartAt runStartAt endAt plannedRunS plannedSetupS }';
 const read = `{planningMyDraft{${fields}}}`;
+const setLock = `mutation($input:PlanningSetOperationLockedInput!){
+  planningSetOperationLocked(input:$input){id version isLocked}
+}`;
+const lockInput = (operationId: string, locked = true, expectedVersion = 1) => ({
+  input: { operationId, locked, expectedVersion },
+});
 const save = `mutation($input:PlanningCommitScheduleChangesInput!){planningCommitScheduleChanges(input:$input){${fields}}}`;
 const replace = `mutation($input:PlanningReplaceDraftInput!){planningReplaceDraft(input:$input){${fields}}}`;
 const input = (version: number, ...moves: unknown[]) => ({
@@ -129,8 +135,8 @@ describe('E07-S03 planner drafts', () => {
           )
         ).errors,
       ).toBeUndefined();
-      const jobs = await client.send<{ planningJobOrders: { edges: { node: { id: string } }[] } }>(
-        `query($id:ID!){planningJobOrders(productionOrderId:$id,first:10){edges{node{id}}}}`,
+      const jobs = await client.send<{ planningJobOrders: { edges: { node: { id: string; operation: {id:string} } }[] } }>(
+        `query($id:ID!){planningJobOrders(productionOrderId:$id,first:10){edges{node{id operation{id}}}}}`,
         { id: orderId },
       );
       const [first, second] =
@@ -141,10 +147,28 @@ describe('E07-S03 planner drafts', () => {
           setupStartAt: `2030-01-07T0${7 + i}:00:00.000Z`,
         })) ?? [];
       if (!first || !second) throw new Error('Missing released jobs');
-      return { first, second, orderId };
+      const operationId = jobs.data?.planningJobOrders.edges[0]?.node.operation.id;
+      if (!operationId) throw new Error('Missing released operation');
+      return { first, second, orderId, operationId };
     }
     return { ...place, ...(await release()), release };
   }
+  it('requires both lock and order read at the operation plant', async () => {
+    const { client, viewer, plant, slug, operationId } = await plan();
+    const { authorization } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.jobOrder:lock'] },
+    ]);
+    const blind = gqlClient(await app.app.getUrl(), { headers: { authorization, 'x-northmes-plant': slug } });
+    for (const denied of [viewer, blind]) {
+      expect((await denied.send(setLock, lockInput(operationId))).errors?.[0]?.extensions)
+        .toMatchObject({ errorCode: 'core.forbidden' });
+    }
+    expect((await (await setup()).client.send(setLock, lockInput(operationId))).errors?.[0]?.extensions)
+      .toMatchObject({code:'NOT_FOUND'});
+    expect(await client.send(setLock, lockInput(operationId))).toMatchObject({
+      data:{planningSetOperationLocked:{id:operationId,version:2,isLocked:true}},
+    });
+  });
   it('refuses a transfer that waited for the plant revision past expiry', async () => {
     const { client, planner, first, orderId, plant } = await plan();
     const other = await planner();
