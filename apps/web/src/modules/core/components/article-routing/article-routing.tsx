@@ -4,6 +4,7 @@ import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { useId } from 'react';
+import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import { buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { RoutingsForbidden } from '../../routings-data.ts';
 import { useRoutings } from '../../routings-source-context.ts';
@@ -26,6 +27,7 @@ export function ArticleRouting({
   readonly canManage: boolean;
 }) {
   const { plant } = useShell();
+  const language = useDataLanguage();
   const id = useId();
   const { snapshot, error, retry } = useRoutings(undefined, { articleNumber: code });
   const routing = snapshot?.routings.find((each) => each.articleNumber === code);
@@ -50,9 +52,15 @@ export function ArticleRouting({
         <p className="text-sm text-muted-foreground">Loading the routing.</p>
       ) : routing === undefined ? (
         <p className="text-sm text-muted-foreground">
-          {fixture === undefined
-            ? `No routing is available for ${name} at this plant.`
-            : `The fixture ${fixture} has no routing for ${name}.`}
+          {fixture === undefined ? (
+            <>
+              No routing is available for <span lang={language}>{name}</span> at this plant.
+            </>
+          ) : (
+            <>
+              The fixture {fixture} has no routing for <span lang={language}>{name}</span>.
+            </>
+          )}
         </p>
       ) : (
         <>
@@ -65,7 +73,7 @@ export function ArticleRouting({
             to={coreLinks.routings.routing({ plant, articleNumber: routing.articleNumber }).href}
             className={`${buttonVariants({ variant: 'outline' })} self-start`}
           >
-            Open the routing of {routing.articleName}
+            Open the routing of <span lang={language}>{routing.articleName}</span>
           </Link>
         </>
       )}

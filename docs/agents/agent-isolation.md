@@ -4,7 +4,11 @@ Claude Code sessions on NorthMES run inside the Claude Code sandbox, in auto mod
 
 ## 1. Code owner review on `main`
 
-In the `main` branch ruleset, turn on "Require review from Code Owners", set the required approvals to 0, and require the `risk gate` status check from the GitHub Actions app ([ADR 0095](../adr/0095-current-head-approval-for-every-agent-pull-request.md)). Require a current maintainer approval on high pull requests. On low ones the gate also accepts CodeRabbit's approval after [setup](coderabbit.md#steps-for-krister). Outstanding requests for changes block both. With 0 required approvals GitHub does not enforce code owner review, so `.github/CODEOWNERS`, which names `@Krister-Johansson` for the patterns of `.github/risk-paths`, only requests his review there. Turn on auto-merge in the repository settings, and add the merge queue rule with the settings of [ADR 0093](../adr/0093-merge-through-githubs-merge-queue-with-the-pull-request-checks-the-risk-gate-and-codeql-reporting-on-the-queues-commits.md) rule 1, with the strict policy off. Do the code owner step before step 2: until then, an approval from the machine user would count as one the ruleset requires.
+The maintainer must approve the change from zero to one required approval before rollout. With zero, GitHub requests a review on the paths in `.github/CODEOWNERS` but does not enforce it. A pull request can change the workflow that runs the risk gate.
+
+In the `main` ruleset, require one approval, code owner review and dismissal of stale approvals on push. Keep the `risk gate` status check from the GitHub Actions app ([ADR 0095](../adr/0095-current-head-approval-for-every-agent-pull-request.md)). Keep the [merge queue](../adr/0093-merge-through-githubs-merge-queue-with-the-pull-request-checks-the-risk-gate-and-codeql-reporting-on-the-queues-commits.md) and leave the strict policy off. Run `pnpm repo:check-ruleset` from an up-to-date trusted checkout.
+
+Before enabling auto-merge, verify that a protected change waits for the maintainer, a new push dismisses the approval and the queue checks the approved head. On a low-risk change, verify that GitHub accepts the [configured CodeRabbit review](coderabbit.md#steps-for-krister) as well as the risk gate. If GitHub requires a human approval, use maintainer review until a trusted workflow outside the pull request enforces the policy.
 
 ## 2. The machine user and its token
 

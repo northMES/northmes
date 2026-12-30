@@ -155,6 +155,12 @@ export const shellModules: readonly ShellModule[] = [
         permission: 'core.plant:create',
       },
       {
+        label: 'General',
+        icon: 'Building2',
+        link: coreLinks.settings.general,
+        permission: 'core.settings:manage',
+      },
+      {
         label: 'Users',
         icon: 'Users',
         link: coreLinks.settings.users,

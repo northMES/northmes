@@ -32,6 +32,7 @@ describe('coreLinks', () => {
     const users = '/plant-a/settings/users';
     const roles = '/plant-a/settings/roles';
 
+    expect(coreLinks.settings.general({ plant }).href).toBe('/plant-a/settings/general');
     expect(coreLinks.settings.users({ plant }).href).toBe(users);
     expect(coreLinks.settings.users.new({ plant }).href).toBe(`${users}/new`);
     expect(coreLinks.settings.users.user({ plant, userId }, { tab: 'access' }).href).toBe(

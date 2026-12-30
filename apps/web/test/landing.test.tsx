@@ -162,6 +162,23 @@ describe('the landing at /', () => {
       ),
     ).toBe(`/settings/${companyId}/core/plants`);
   });
+
+  it('#89 links General from the company picker with a company permission and no plant header', async () => {
+    const { fetch, seen } = api(
+      () => companiesWith(['plant-a'], [nordic]),
+      ['core.settings:manage'],
+    );
+    renderShellAt('/', shellModules, { fetch });
+    const link = await screen.findByRole('link', { name: 'Acme AB settings' });
+    expect(link.getAttribute('href')).toBe(coreLinks.settings.general({ plant: 'plant-a' }).href);
+    expect(seen).toContainEqual({
+      operationName: 'CoreViewer',
+      variables: { companyId },
+      plant: null,
+    });
+    expect(screen.queryByRole('link', { name: 'Nordic Steel settings' })).toBeNull();
+  });
+
   it('ADR0066 two plants show the plant list at /: the h1 Your plants and an h2 per company with its plants', async () => {
     const { fetch } = api(() => companiesWith(['plant-a', 'plant-b'], [nordic]));
     renderShellAt('/', shellModules, { fetch });

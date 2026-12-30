@@ -35,6 +35,7 @@ import {
   type PageFrameTopBarValue,
 } from '../ui/components/page-frame/index.ts';
 import { SkipLink } from '../ui/components/skip-link/index.ts';
+import { DataLanguageProvider } from '../ui/lib/data-language.ts';
 import { applyStoredTheme } from '../ui/lib/theme.ts';
 import { useIsMobile } from '../ui/lib/use-mobile.ts';
 import { SidebarInset, SidebarProvider } from '../ui/primitives/sidebar.tsx';
@@ -626,7 +627,9 @@ function PlantLayout({
                 className="flex-1 px-4 py-6 md:px-7 focus-visible:outline-offset-[-4px]"
               >
                 <PageGroupsProvider value={pageGroups}>
-                  <ContributionsProvider value={contributions}>{page}</ContributionsProvider>
+                  <DataLanguageProvider value={found?.company.dataLanguage ?? undefined}>
+                    <ContributionsProvider value={contributions}>{page}</ContributionsProvider>
+                  </DataLanguageProvider>
                 </PageGroupsProvider>
               </main>
             </PageFrameTopBar>

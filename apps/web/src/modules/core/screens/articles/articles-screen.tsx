@@ -13,6 +13,7 @@ import { DataTable, type DataTableColumn } from '../../../../ui/components/data-
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
+import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import { formatDateTime } from '../../../../ui/lib/date-time.ts';
 import { isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { shownListPage } from '../../../../ui/lib/shown-list-page.ts';
@@ -74,6 +75,19 @@ function ArticleLink({ article }: { readonly article: ArticleRow }) {
   );
 }
 
+function ArticleName({ article }: { article: ArticleRow }) {
+  const name = <span lang={useDataLanguage()}>{article.name}</span>;
+  if (article.archivedAt === null) return name;
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      {name}
+      <StatusBadge tone="neutral" icon={Archive}>
+        Archived
+      </StatusBadge>
+    </span>
+  );
+}
+
 const columns: readonly DataTableColumn<ArticleRow>[] = [
   {
     id: 'code',
@@ -86,17 +100,7 @@ const columns: readonly DataTableColumn<ArticleRow>[] = [
     header: 'Name',
     sortable: true,
     // An archived article, listed with Show archived, carries the Archived badge (LI31).
-    cell: (article) =>
-      article.archivedAt === null ? (
-        article.name
-      ) : (
-        <span className="flex flex-wrap items-center gap-2">
-          {article.name}
-          <StatusBadge tone="neutral" icon={Archive}>
-            Archived
-          </StatusBadge>
-        </span>
-      ),
+    cell: (article) => <ArticleName article={article} />,
   },
   {
     // Where the article is used (ADR 0073); no design frame draws this column yet.

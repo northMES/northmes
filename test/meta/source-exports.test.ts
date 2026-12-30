@@ -38,6 +38,7 @@ const packagesWithExports = [
   'packages/contracts/package.json',
   'packages/sdk/package.json',
   'packages/testing/package.json',
+  'packages/ui/package.json',
   'packages/web-sdk/package.json',
 ];
 const packagesWithoutExports = ['apps/web/package.json'];

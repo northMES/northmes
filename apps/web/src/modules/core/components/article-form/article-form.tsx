@@ -18,6 +18,7 @@ import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
+import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import { fieldProps, summaryErrors, type ZodForm } from '../../../../ui/lib/use-zod-form.ts';
 import { useArticleGroups } from '../../use-article-groups.ts';
 import { plantsChoiceField } from '../article-plants-field/index.ts';
@@ -126,6 +127,7 @@ export function ArticleForm({
   children,
   currentGroup,
 }: ArticleFormProps) {
+  const language = useDataLanguage();
   const { isDirty, isSubmitting } = form.formState;
   // The company's active groups; while they load, or when they fail, the select offers the
   // article's own group alone, and the article saves as before.
@@ -147,7 +149,7 @@ export function ArticleForm({
           className="max-w-xs"
           {...fieldProps(form, 'code')}
         />
-        <TextField label="Name" autoComplete="off" {...fieldProps(form, 'name')} />
+        <TextField label="Name" lang={language} autoComplete="off" {...fieldProps(form, 'name')} />
         <ArticleFormTranslations form={form} />
       </FormSection>
       <FormSection title="Classification">
