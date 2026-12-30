@@ -54,6 +54,8 @@ export function boardRefresh(
   range?: () => BoardRange | undefined,
 ) {
   let cursor = initial;
+  let localAnchor: string | undefined;
+  let needsFrame = false;
   let published: Change | undefined;
   let reading = 0;
   const skipped: { after: string; next: string }[] = [];
@@ -61,8 +63,20 @@ export function boardRefresh(
     // Cursors are opaque. Only follow a page that starts at the applied revision.
     // Moving it during a local read would make the read look superseded.
     if (published) return;
-    if (reading) skipped.push({ after, next });
-    else if (cursor === after) cursor = next;
+    if (reading) {
+      skipped.push({ after, next });
+      return;
+    }
+    if (cursor === after || cursor === next) {
+      cursor = next;
+      localAnchor = undefined;
+      needsFrame = false;
+    } else if (after !== localAnchor) {
+      // A local page and a poll from the same anchor can end at different events.
+      // Once polling continues past that fork, one local page might not reach Save.
+      // Keep the local cursor and reload the frame on the next local action.
+      needsFrame = true;
+    }
   }
   return {
     range,
@@ -77,7 +91,13 @@ export function boardRefresh(
         const change = published;
         published = undefined;
         cursor = change.cursor;
+        localAnchor = undefined;
+        needsFrame = false;
         apply(change.changedJobOrderIds);
+        return;
+      }
+      if (needsFrame || skipped.length) {
+        apply(null);
         return;
       }
       const after = cursor;
@@ -85,7 +105,10 @@ export function boardRefresh(
       try {
         const change = await read(after).catch(() => undefined);
         if (cursor !== after) return;
-        if (change) cursor = change.cursor;
+        if (change) {
+          localAnchor = after;
+          cursor = change.cursor;
+        }
         const ids = change?.changedJobOrderIds;
         apply(ids?.length ? ids : null);
       } finally {

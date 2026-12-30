@@ -300,6 +300,37 @@ it.each(['before', 'after'])(
   },
 );
 
+it.each(['between pages', 'after both pages', 'after Save'])(
+  '#1265 a Save cannot miss event 201 when a 50-event local page finishes %s',
+  async (timing) => {
+    const pending = Promise.withResolvers<{ cursor: string; changedJobOrderIds: string[] }>();
+    const jobs = Array.from({ length: 200 }, (_, i) => `evicted-${i}`);
+    const read = vi.fn(async (after: string) => {
+      if (after === 'anchor') return pending.promise;
+      if (after === 'middle') return { cursor: 'earlier', changedJobOrderIds: jobs.slice(50, 150) };
+      throw new Error('Unexpected cursor');
+    });
+    const apply = vi.fn();
+    const board = boardRefresh('anchor', read, apply);
+    const local = board.refresh();
+    board.advance('anchor', 'zulu');
+    const finish = async () => {
+      pending.resolve({ cursor: 'middle', changedJobOrderIds: jobs.slice(0, 50) });
+      await local;
+      expect(board.hasApplied('middle')).toBe(true);
+    };
+    if (timing === 'between pages') await finish();
+    board.advance('zulu', 'alpha');
+    if (timing === 'after both pages') await finish();
+    apply.mockClear();
+    // The local Save is event 201. Reading one more page from 50 stops at 150.
+    await board.refresh();
+    expect(apply.mock.calls).toEqual([[null]]);
+    expect(read).toHaveBeenCalledTimes(1);
+    if (timing === 'after Save') await finish();
+  },
+);
+
 it('#1265 resumes contiguous skipped pages after a delayed local read returns the first page', async () => {
   const pending = Promise.withResolvers<{ cursor: string; changedJobOrderIds: string[] }>();
   const read = vi
