@@ -221,6 +221,34 @@ describe('planningReleaseProductionOrder', () => {
     });
   });
 
+  it('reads the updated parent after a sibling mutation changes its link', async () => {
+    const plant = given.plant();
+    const root = await writeOrder(plant, '1001', false);
+    const parent = await writeOrder(plant, '1002', false);
+    const first = await writeOrder(plant, '1003', false);
+    const second = await writeOrder(plant, '1004', false);
+    const client = await clientAt(plant);
+    const result = await client.send(
+      `mutation ($a: PlanningLinkChildProductionOrderInput!, $b: PlanningLinkChildProductionOrderInput!, $c: PlanningLinkChildProductionOrderInput!) {
+        first: planningLinkChildProductionOrder(input: $a) { parentOrder { version parentOrderId } }
+        middle: planningLinkChildProductionOrder(input: $b) { version }
+        second: planningLinkChildProductionOrder(input: $c) { parentOrder { version parentOrderId } }
+      }`,
+      {
+        a: { id: first, parentOrderId: parent, expectedVersion: 1 },
+        b: { id: parent, parentOrderId: root, expectedVersion: 1 },
+        c: { id: second, parentOrderId: parent, expectedVersion: 1 },
+      },
+    );
+    expect(result).toMatchObject({
+      data: {
+        first: { parentOrder: { version: 1, parentOrderId: null } },
+        middle: { version: 2 },
+        second: { parentOrder: { version: 2, parentOrderId: root } },
+      },
+    });
+  });
+
   it('DR7 keeps nested links, rejects descendants and revises the plan only on changes', async () => {
     const plant = given.plant();
     const root = await writeOrder(plant, '1001', false);
