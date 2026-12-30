@@ -353,6 +353,24 @@ it('#75 keeps the exact material total in the opening format across reconnect', 
   expect(writes).toMatchObject([{ quantity: '123456789012.000001' }]);
 });
 
+it('#75 refuses misplaced groups and keeps the decimal comma of an in-progress edit', async () => {
+  let format = 'pointComma';
+  const { user, quantity, save, writes } = await editMaterial(undefined, () => format);
+  await user.clear(quantity);
+  await user.type(quantity, '12.34');
+  await user.click(save);
+  await screen.findByText('Enter a number like 1.234,5.', { selector: 'p' });
+  expect(writes).toEqual([]);
+  await user.clear(quantity);
+  await user.type(quantity, '1,234');
+  format = 'commaPoint';
+  window.dispatchEvent(new Event('online'));
+  await screen.findByText(/PAPER.*123,456,789,012\.000001 total from STORES/);
+  await user.click(save);
+  await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
+  expect(writes).toMatchObject([{ quantity: '1.234' }]);
+});
+
 it('#1196 shows a busy Save material until the request settles', async () => {
   const request = Promise.withResolvers<Response>();
   const { user, save } = await editMaterial(() => request.promise);
