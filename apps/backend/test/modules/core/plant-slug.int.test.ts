@@ -8,6 +8,17 @@ import { givenCompany, queryAsCore } from '../../../src/testing.ts';
 describe('a plant slug in the database', () => {
   const db = useTestDatabase();
 
+  it('E05-S03 renaming a company preserves its link', async () => {
+    const { company } = await givenCompany(db.ownerUrl, { name: 'West Foundry' });
+    expect(
+      await queryAsCore(
+        db.ownerUrl,
+        'update core.company set name = $1 where id = $2 returning slug',
+        ['New Foundry', company],
+      ),
+    ).toEqual([{ slug: 'west-foundry' }]);
+  });
+
   it('ADR 0075 shared, the path of the files plugin screens import, is reserved like assets', async () => {
     const { plants } = await givenCompany(db.ownerUrl);
 

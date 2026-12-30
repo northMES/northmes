@@ -18,10 +18,13 @@ import {
   useSidebar,
 } from '../ui/primitives/sidebar.tsx';
 import type { ShellCompany, ShellPlant } from './companies.graphql.ts';
+import { plantKey, plantOf } from './shell-pages.ts';
 
-/** The number of path params in a route's full path, such as 2 in /$plant/planning/$orderId. */
-function paramCount(fullPath: string): number {
-  return fullPath.split('/').filter((segment) => segment.startsWith('$')).length;
+function withoutEntity(fullPath: string): boolean {
+  const params = fullPath.split('/').filter((segment) => segment.startsWith('$'));
+  return (
+    params.includes('$plant') && params.every((part) => part === '$plant' || part === '$company')
+  );
 }
 
 /** Where a plant link goes: a route's full path, its $plant param and its search. */
@@ -33,7 +36,7 @@ export interface PlantSwitchTarget {
 
 /**
  * The target of a link to the same page at another plant (ADR 0062, ADR 0067): the page on screen
- * with its search when $plant is its only path param, else the nearest page above it without
+ * with its search when it has no entity params, else the nearest page above it without
  * entity params, without the search, as /plant-a/planning/orders/1001 leads to
  * /plant-b/planning/orders.
  */
@@ -43,7 +46,7 @@ export function usePlantSwitchTarget(): (plant: string) => PlantSwitchTarget | u
   return (plant) => {
     const leaf = matches.length - 1;
     let index = leaf;
-    while (index >= 0 && paramCount(matches[index]?.fullPath ?? '') !== 1) index--;
+    while (index >= 0 && !withoutEntity(matches[index]?.fullPath ?? '')) index--;
     const match = matches[index];
     if (match === undefined) return undefined;
     const targetSearch = index === leaf ? { ...search } : {};
@@ -110,10 +113,10 @@ export function ShellPlantSwitcher({ companies, plant }: ShellPlantSwitcherProps
   const { isMobile } = useSidebar();
   const targetAt = usePlantSwitchTarget();
   const firstOther = useRef<HTMLAnchorElement>(null);
-  const company = companies.find(({ plants }) => plants.some(({ slug }) => slug === plant));
-  const current = company?.plants.find(({ slug }) => slug === plant);
-  if (company === undefined || current === undefined) return null;
-  const plants = companies.flatMap(({ plants }) => plants);
+  const found = plantOf(companies, plant);
+  if (found === undefined) return null;
+  const { company, plant: current } = found;
+  const plants = companies.flatMap((owner) => owner.plants.map((each) => plantKey(owner, each)));
   if (plants.length < 2) {
     return (
       <div className="flex min-w-0 flex-1 items-center gap-2 px-2 text-sm group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
@@ -122,19 +125,20 @@ export function ShellPlantSwitcher({ companies, plant }: ShellPlantSwitcherProps
       </div>
     );
   }
-  const firstOtherSlug = plants.find(({ slug }) => slug !== plant)?.slug;
+  const firstOtherSlug = plants.find((key) => key !== plant);
   // Company labels only when the plants span two or more companies (D2, DropdownMenu).
   const withPlants = companies.filter((each) => each.plants.length > 0);
   const grouped = withPlants.length > 1;
-  const link = (each: ShellPlant) => {
-    const isCurrent = each.slug === plant;
+  const link = (owner: ShellCompany, each: ShellPlant) => {
+    const key = plantKey(owner, each);
+    const isCurrent = key === plant;
     return (
       <DropdownMenuItem
-        key={each.slug}
+        key={key}
         render={
           <Link
-            ref={each.slug === firstOtherSlug ? firstOther : undefined}
-            {...(targetAt(each.slug) ?? { to: '.' })}
+            ref={key === firstOtherSlug ? firstOther : undefined}
+            {...(targetAt(key) ?? { to: '.' })}
             aria-current={isCurrent ? 'page' : undefined}
           />
         }
@@ -175,10 +179,10 @@ export function ShellPlantSwitcher({ companies, plant }: ShellPlantSwitcherProps
               ? withPlants.map((each) => (
                   <DropdownMenuGroup key={each.id}>
                     <DropdownMenuLabel>{each.name}</DropdownMenuLabel>
-                    {each.plants.map(link)}
+                    {each.plants.map((item) => link(each, item))}
                   </DropdownMenuGroup>
                 ))
-              : plants.map(link)}
+              : company.plants.map((item) => link(company, item))}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

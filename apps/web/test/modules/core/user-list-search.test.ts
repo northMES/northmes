@@ -18,6 +18,11 @@ const inCompany = { ...atPlant, inCompany: true };
 
 describe('the Place filter of the users list', () => {
   it('ADR0092 defaults to the plant at a plant and to anywhere in company settings', () => {
+    expect(placeFilterOf({}, { ...atPlant, plant: 'acme/plant-a' })).toEqual({
+      place: 'plant',
+      placeId: 'a',
+      pending: false,
+    });
     expect(placeFilterOf({}, atPlant)).toEqual({ place: 'plant', placeId: 'a', pending: false });
     expect(placeFilterOf({}, inCompany)).toEqual({
       place: 'anywhere',

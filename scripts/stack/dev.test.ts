@@ -8,7 +8,7 @@ import { devAdmin, seedPlants } from './seed.mjs';
 
 // The ports the stack hands pnpm dev: the server's PORT and a port for the web's dev server, which
 // freePorts takes apart from the server's.
-const ports = { server: 41_001, web: 41_002 };
+const ports = { server: 41_001, web: 41_002, boardPlant: 'demo-works/plant-a' };
 
 describe('devPlan', () => {
   it("E02-S08 pnpm dev starts tsc -b --watch and one web dev server on the stack's ports", async () => {
@@ -66,9 +66,9 @@ describe('devPlan', () => {
     const plan = await devPlan(ports);
 
     // The seed plant's board on the web's origin, which the browser opens.
-    expect(plan.boardUrl).toBe('http://127.0.0.1:41002/plant-a/planning/board');
+    expect(plan.boardUrl).toBe('http://127.0.0.1:41002/demo-works/plant-a/planning/board');
     expect(new URL(plan.boardUrl).pathname).toBe(
-      planningLinks.board({ plant: seedPlants[0]?.slug ?? '' }).href,
+      planningLinks.board({ plant: `demo-works/${seedPlants[0]?.slug}` }).href,
     );
   });
 

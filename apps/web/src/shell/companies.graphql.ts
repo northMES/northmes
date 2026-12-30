@@ -24,6 +24,7 @@ if (false) {
     query CoreCompanies {
       coreCompanies {
         id
+        slug
         name
         dataLanguage
         plants {

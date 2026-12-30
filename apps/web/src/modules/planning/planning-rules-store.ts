@@ -5,6 +5,7 @@
 // order pages load their plan with a plant's rules. Only explicit previews edit this store.
 import { g1Pages } from '@northmes/planning-domain';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
+import { localPlantSlug } from '../../ui/lib/plant-address.ts';
 import {
   type EffectivePlanningRules,
   effectivePlanningRules,
@@ -35,7 +36,9 @@ export function createPlanningRulesStore(initial: PlanningRuleSettings): Plannin
       return () => listeners.delete(listener);
     },
     save: (plant, change) => {
-      const own: Record<string, unknown> = { ...settings.plants[plant] };
+      const own: Record<string, unknown> = {
+        ...(settings.plants[plant] ?? initial.plants[localPlantSlug(plant)]),
+      };
       for (const [key, value] of Object.entries(change)) {
         if (value === null) delete own[key];
         else if (value !== undefined) own[key] = value;
@@ -80,5 +83,12 @@ export function usePlanningRuleSettings(): PlanningRuleSettings {
 /** A plant's rules over its company's, kept current when a page saves. */
 export function usePlanningRules(plant: string): EffectivePlanningRules {
   const settings = usePlanningRuleSettings();
-  return useMemo(() => effectivePlanningRules(settings, plant), [settings, plant]);
+  return useMemo(
+    () =>
+      effectivePlanningRules(
+        settings,
+        settings.plants[plant] === undefined ? localPlantSlug(plant) : plant,
+      ),
+    [settings, plant],
+  );
 }

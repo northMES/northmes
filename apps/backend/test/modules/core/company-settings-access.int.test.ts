@@ -158,6 +158,244 @@ describe('access in company settings, without x-northmes-plant', () => {
     return { client, userId, username };
   }
 
+  const createPlant = `mutation ($input: CoreCreatePlantInput!) {
+    coreCreatePlant(input: $input) { id name slug }
+  }`;
+  const zones = `query ($companyId: ID!) { corePlantTimeZones(companyId: $companyId) }`;
+  function plantInput(companyId: string, slug = 'north') {
+    return {
+      companyId,
+      id: randomUUIDv7(),
+      name: 'North',
+      slug,
+      timeZone: 'Europe/Stockholm',
+      productionDayStart: '06:00',
+    };
+  }
+
+  it('E05-S15 only a company grant permits plant creation and its zone picker', async () => {
+    const {
+      company,
+      plants: [plant = ''],
+    } = await givenCompany(db.ownerUrl, { plants: 1 });
+    const other = await givenCompany(db.ownerUrl);
+    const admin = await signedIn([
+      { scopeId: plant, permissions: ['core.plant:create'] },
+      { scopeId: other.company, permissions: ['core.plant:create'] },
+    ]);
+    const unrelated = await givenCompany(db.ownerUrl);
+    for (const companyId of [company, plant, unrelated.company]) {
+      expect(
+        errorCodes(await admin.client.send(createPlant, { input: plantInput(companyId) })),
+      ).toEqual(['core.forbidden']);
+      expect(errorCodes(await admin.client.send(zones, { companyId }))).toEqual(['core.forbidden']);
+    }
+    expect(
+      (
+        await admin.client.send<{ corePlantTimeZones: string[] }>(zones, {
+          companyId: other.company,
+        })
+      ).data?.corePlantTimeZones,
+    ).toContain('Europe/Stockholm');
+  });
+
+  it('E05-S15 a retry must match the original company, name, slug and clock', async () => {
+    const { company } = await givenCompany(db.ownerUrl, { plants: 0 });
+    const other = await givenCompany(db.ownerUrl, { plants: 0 });
+    const { client } = await signedIn([
+      { scopeId: company, permissions: ['core.plant:create'] },
+      { scopeId: other.company, permissions: ['core.plant:create'] },
+    ]);
+    const input = plantInput(company, 'retry');
+    const first = await client.send(createPlant, { input });
+    expect(first.errors).toBeUndefined();
+    for (const change of [
+      { companyId: other.company },
+      { name: 'South' },
+      { slug: 'south' },
+      { timeZone: 'UTC' },
+      { productionDayStart: '07:00' },
+    ]) {
+      expect(
+        (await client.send(createPlant, { input: { ...input, ...change } })).errors?.[0]
+          ?.extensions,
+      ).toMatchObject({ code: 'CONFLICT', errorCode: 'core.plant_id_conflict' });
+    }
+    expect((await client.send(createPlant, { input })).data).toEqual(first.data);
+  });
+
+  it('E05-S15 creation and the company zone picker refuse a plant header even for a company creator', async () => {
+    const {
+      company,
+      slugs: [slug = ''],
+    } = await givenCompany(db.ownerUrl, { plants: 1 });
+    const { client } = await signedIn(
+      [{ scopeId: company, permissions: ['core.plant:create'] }],
+      slug,
+    );
+    expect(
+      errorCodes(await client.send(createPlant, { input: plantInput(company, 'header') })),
+    ).toEqual(['core.forbidden']);
+    expect(errorCodes(await client.send(zones, { companyId: company }))).toEqual([
+      'core.forbidden',
+    ]);
+  });
+
+  it('E05-S15 onboarding bumps the configuration revision once per statement and rolls back with it', async () => {
+    const { company, plants } = await givenCompany(db.ownerUrl, { plants: 2 });
+    const { client, userId } = await signedIn([
+      { scopeId: company, permissions: ['core.plant:create'] },
+    ]);
+    const context = {
+      principal: { type: 'user' as const, id: userId },
+      scopes: [company, ...plants],
+      reason: 'Verify onboarding revision',
+    };
+    const revision = () =>
+      db.command(context, async (tx) =>
+        Number((await tx.query('select revision from core.config_revision')).rows[0].revision),
+      );
+    const before = await revision();
+    const rollback = new Error('Roll back onboarding');
+    await expect(
+      db.command(context, async (tx) => {
+        await tx.query(
+          `insert into core.onboarding(scope_id,kind,started_by)
+        select id,'plant',$1 from core.plant where company_id=$2`,
+          [userId, company],
+        );
+        expect(
+          Number((await tx.query('select revision from core.config_revision')).rows[0].revision),
+        ).toBe(before + 1);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    expect(await revision()).toBe(before);
+    const input = plantInput(company, 'revision');
+    expect((await client.send(createPlant, { input })).errors).toBeUndefined();
+    expect(await revision()).toBe(before + 1);
+    expect((await client.send(createPlant, { input })).errors).toBeUndefined();
+    expect(await revision()).toBe(before + 1);
+  });
+
+  it('E05-S15 concurrent first plants have separate spans, a clock and an onboarding row each', async () => {
+    const { company } = await givenCompany(db.ownerUrl, { plants: 0 });
+    const { client, userId } = await signedIn([
+      { scopeId: company, permissions: ['core.plant:create'] },
+    ]);
+    const inputs = ['east', 'west'].map((slug) => plantInput(company, slug));
+    const results = await Promise.all(inputs.map((input) => client.send(createPlant, { input })));
+    for (const result of results) expect(result.errors).toBeUndefined();
+    expect((await client.send(createPlant, { input: inputs[0] })).data).toEqual(results[0]?.data);
+    await db.command(
+      {
+        principal: { type: 'user', id: userId },
+        scopes: [company],
+        reason: 'Read only company rows',
+      },
+      async (tx) => {
+        expect((await tx.query('select scope_id from core.onboarding')).rows).toEqual([]);
+      },
+    );
+    const calendar = await signedIn(
+      [{ scopeId: company, permissions: ['core.calendar:read', 'core.calendar:manage'] }],
+      'east',
+    );
+    expect(
+      (await calendar.client.send('{ corePlantClock { timeZone productionDayStart } }')).data,
+    ).toEqual({ corePlantClock: { timeZone: 'Europe/Stockholm', productionDayStart: '06:00' } });
+    const saved = await calendar.client.send(
+      `mutation($input: CoreCreateCalendarVersionInput!) {
+      coreCreateCalendarVersion(input:$input){ id }
+    }`,
+      {
+        input: {
+          id: randomUUIDv7(),
+          effectiveFrom: '2026-10-26',
+          weeksJson: JSON.stringify([
+            [{ isoWeekday: 1, start: '07:00', end: '16:00', breaks: [] }],
+          ]),
+        },
+      },
+    );
+    expect(saved.errors).toBeUndefined();
+    expect(
+      (await calendar.client.send('{ coreCalendars { timeZone productionDayStart isDefault } }'))
+        .data,
+    ).toEqual({
+      coreCalendars: [
+        { timeZone: 'Europe/Stockholm', productionDayStart: '06:00', isDefault: true },
+      ],
+    });
+    expect((await client.send('{coreCompanies { plants { slug } }}')).data).toEqual({
+      coreCompanies: [{ plants: [{ slug: 'east' }, { slug: 'west' }] }],
+    });
+    await db.command(
+      {
+        principal: { type: 'user', id: userId },
+        scopes: inputs.map((i) => i.id),
+        reason: 'Check onboarding',
+      },
+      async (tx) => {
+        const { rows } = await tx.query(
+          `select s.span::text, p.time_zone, p.production_day_start, o.started_by, o.completed_at
+        from core.onboarding o join core.plant p on p.id=o.scope_id join core.scope s on s.id=p.id
+        where p.company_id=$1 order by s.span`,
+          [company],
+        );
+        expect(rows).toEqual(
+          ['[4294967296,8589934592)', '[8589934592,12884901888)'].map((span) => ({
+            span,
+            time_zone: 'Europe/Stockholm',
+            production_day_start: '06:00:00',
+            started_by: userId,
+            completed_at: null,
+          })),
+        );
+      },
+    );
+  });
+
+  it('E05-S15 #1235 permits a slug used elsewhere and rejects a local clash without naming the owner', async () => {
+    const owner = await givenCompany(db.ownerUrl, { name: 'Hidden owner', plants: 1 });
+    const { company } = await givenCompany(db.ownerUrl, { plants: 0 });
+    const { client } = await signedIn([{ scopeId: company, permissions: ['core.plant:create'] }]);
+    const input = plantInput(company);
+    for (const change of [
+      { name: ' ' },
+      { slug: 'settings' },
+      { timeZone: 'Unknown/Zone' },
+      { productionDayStart: '02:30' },
+      { productionDayStart: '25:00' },
+    ]) {
+      expect(
+        (await client.send(createPlant, { input: { ...input, ...change } })).errors?.[0]
+          ?.extensions,
+      ).toMatchObject({ code: 'BAD_USER_INPUT' });
+    }
+    const shared = plantInput(company, owner.slugs[0]);
+    const created = await client.send(createPlant, { input: shared });
+    expect(created.data).toEqual({
+      coreCreatePlant: { id: shared.id, name: shared.name, slug: owner.slugs[0] },
+    });
+    expect((await client.send(createPlant, { input: shared })).data).toEqual(created.data);
+    expect(
+      errorCodes(
+        await client.send(createPlant, { input: { ...shared, companyId: owner.company } }),
+      ),
+    ).toEqual(['core.forbidden']);
+    const clash = await client.send(createPlant, { input: { ...input, slug: owner.slugs[0] } });
+    expect(clash.errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'core.plant_slug_taken',
+      fieldErrors: [{ path: ['slug'] }],
+    });
+    for (const hidden of ['Hidden owner', owner.company, ...owner.plants, shared.id])
+      expect(JSON.stringify(clash)).not.toContain(hidden);
+    expect((await client.send(createPlant, { input })).data).toEqual({
+      coreCreatePlant: { id: input.id, slug: 'north', name: 'North' },
+    });
+  });
+
   /** Acme AB with Plant A and Plant B, its Company admin, and Sara, who reads articles at each plant. */
   async function acme() {
     const given = await givenCompany(db.ownerUrl, {

@@ -1,6 +1,6 @@
 ---
 status: "proposed"
-date: 2026-10-08
+date: 2026-12-30
 decision-makers: proposed by the planning session, to be confirmed by Krister Johansson
 consulted: Krister Johansson
 informed: contributors, coding agents, pilot IT, hosting partners
@@ -8,7 +8,7 @@ release: "1"
 needs-confirmation: ""
 ---
 
-# Companies created by the CLI, plant slugs unique per installation, company settings at /settings and an onboarding wizard before a plant opens
+# Companies created by the CLI, plant slugs unique per company, company settings at /settings and an onboarding wizard before a plant opens
 
 ## Context and problem statement
 
@@ -23,7 +23,7 @@ While reviewing design task D2 (the shell, navigation and station frame, issue n
 5. Company admins create the company's plants on admin pages.
 6. On the first sign-in to a new company, and when a new plant is created, the admin goes through an onboarding wizard, so that everything the system needs is in place before people use the plant.
 7. The admin pages and the onboarding wizard are part of release 1.
-8. A plant slug is unique per installation instead of per company, so planner URLs stay `/$plant` when one user has plants in several companies.
+8. On 2026-12-30 the maintainer chose company and plant slugs in shared links. A plant slug is unique within its company. In route examples below, `/$plant` stands for the full `/$companySlug/$plantSlug` address.
 9. The shell's plant switcher lists the user's plants grouped by company, so the shell needs the user's companies and plants from the server. Today `/api/v1/web/modules` returns only the current plant (question Q4 of the D2 spec page).
 10. Admin pages need a route outside `/$plant`, because a new company has no plant yet.
 
@@ -123,9 +123,9 @@ docker compose run --rm migrate northmes admin reset-password \
 
 ### Plant slugs
 
-* A plant slug is unique per installation: `core.plant` carries `unique (slug)` in place of a uniqueness per company. Core's plant slug schema also refuses `settings` and `admin` (see [The settings area](#the-settings-area)).
-* A slug clash returns `fieldErrors` on `slug` with the code `core.plant_slug_taken` (its spelling follows M-35). The unique check bypasses row-level security, so a company admin learns that some plant uses the slug without learning which company holds it, as with codes ([ADR 0009][adr-0009]).
-* The URL carries no company, and the server never reads Better Auth's active organization on the session. The plant check reads `x-northmes-plant` against the role assignments with the ancestor walk ([ADR 0007][adr-0007]). Two tabs on plants of two companies work as two tabs on two plants of one company do.
+* A company gets a stable URL slug based on its name. This is separate from the Better Auth organization slug used for CLI retries. Each plant address includes the company, for example `/acme/stockholm`. The shell sends `acme/stockholm` in `x-northmes-plant` and uses the full address for client selection.
+* `core.plant` carries `unique (company_id, slug)`. A clash in that company returns `fieldErrors` on `slug` with `core.plant_slug_taken`. Another company's use of the same slug has no effect.
+* The server checks `x-northmes-plant` against the user's role assignments with the ancestor walk ([ADR 0007][adr-0007]). Each tab chooses its company and plant independently of Better Auth's active organization.
 * Whether a slug can be renamed stays open for E05-S03 ([ADR 0064][adr-0064]). The wizard's plant step says that the slug appears in every URL.
 
 ### The onboarding wizard
@@ -279,10 +279,10 @@ The files below keep their text. Once this ADR is accepted, it holds over the pa
 
 | Section | Before | After |
 |---|---|---|
-| Companies, plants and the scope tree | "each plant has a slug that is unique per company" | each plant has a slug that is unique per installation |
+| Companies, plants and the scope tree | "each plant has a slug that is unique per company" | Retained. Links include the company slug. |
 | One plant per request | "In release 1 every request carries exactly one plant" | Requests from the company's settings pages under `/$plant/settings` carry no plant and may select only core's plant-free fields; every other request carries exactly one plant |
 | One plant per request | "The gateway checks `x-northmes-plant` against `core.role_assignment` with the ancestor walk." | Unchanged, and at a plant whose onboarding is not complete only a holder of `core.onboarding:manage` passes; any other principal with a role there gets `FORBIDDEN` with `core.plant_not_ready` and no security event ([The plant gate](#the-plant-gate)) |
-| One plant per request | "Before one installation holds two companies, either the company joins the URL or the server rejects a slug outside the session's organization." | Slugs are unique per installation, so the URL carries no company, and the server never reads the session's active organization; the plant check decides |
+| One plant per request | "Before one installation holds two companies, either the company joins the URL or the server rejects a slug outside the session's organization." | The company joins the URL. Each request selects its plant independently of other tabs. |
 
 #### Changes to ADR 0010
 
@@ -402,7 +402,7 @@ The files below keep their text. Once this ADR is accepted, it holds over the pa
 |---|---|---|
 | Route families (root routes row) | "the SPA paths `/`, `/$plant/...` and `/station/$stationId`" | the SPA paths `/`, `/$plant/...` (the settings at `/$plant/settings/...`), and `/station/$stationId` |
 | Reserved module ids and plant slugs | "The plant slug schema in core's contracts refuses `api`, `graphql`, `mcp`, `health`, `modules`, `assets` and `station`." | The schema also refuses `settings`, the word of the settings area, so no plant URL reads as one, and `admin`, which stays reserved while question 3 of the #313 variations round is open |
-| Its own list of changes to ADR 0007 | "A plant slug is unique per company and is none of `api`, `graphql`, `mcp`, `health`, `modules`, `assets` and `station`." | A plant slug is unique per installation and is none of `api`, `graphql`, `mcp`, `health`, `modules`, `assets`, `station`, `settings` and `admin`. |
+| Its own list of changes to ADR 0007 | "A plant slug is unique per company and is none of `api`, `graphql`, `mcp`, `health`, `modules`, `assets` and `station`." | Retain company scope and reserve `settings` and `admin` too. |
 | Confirmation | `plant-slug.test.ts`: "slugs api, graphql, mcp, health, modules, assets and station are refused" | "slugs api, graphql, mcp, health, modules, assets, station, settings and admin are refused" |
 
 ### Consequences
@@ -410,7 +410,7 @@ The files below keep their text. Once this ADR is accepted, it holds over the pa
 * Good, because no role reaches above a company, and the tree, the ancestor walk, the plant check's role rule and the write set stay as they are.
 * Good, because a hosting partner scripts a customer's companies and first admins, and every company keeps a recovery path for its admins on the host.
 * Good, because no plant opens on a guessed zone, day start or shift times, and an admin resumes onboarding from any browser.
-* Good, because `/$plant` URLs stay short when a user works in plants of two companies, and the switcher's data arrives with the module list the shell already loads.
+* A planner can check both the company and plant in a shared URL before opening the link.
 * Good, because the wizard's steps are designed and built after production planning, so they ask for what planning reads.
 * Good, because every settings page sits under `/$plant/settings`, so the plant check, the per-plant client, the Assistant and the plant crumb work on plant settings pages as on every plant page, and a company page is one step from a plant's settings in the same layout.
 * Bad, because creating a company and recovering its admins needs shell access to the host, so a customer without it depends on whoever runs the host.
@@ -424,7 +424,7 @@ The files below keep their text. Once this ADR is accepted, it holds over the pa
 * Bad, because the plant check gains an onboarding rule, and the onboarding tables, the manifest key and each module's step check are more work before the pilot.
 * Bad, because until E06-S14 is built, a new plant is usable without a calendar or a plannable machine.
 * Bad, because other modules' company steps run inside the first plant's wizard, and a second plant shows them only as done with an edit link.
-* Bad, because a slug clash tells a company admin that some plant in another company uses that slug.
+* Existing bookmarks with a single plant segment need updating. The company is visible in copied links and browser history.
 * Bad, because `/api/v1/web/modules` now also describes the user rather than one plant, and its response differs with and without `plant`.
 * Bad, because the company's settings pages need a plant, so a company without a plant has no place for them (open, under [More information](#more-information)).
 * Bad, because the main sidebar changes state on its own when a settings page opens, so the shell keeps the user's own choice apart and restores it on leaving.
@@ -439,7 +439,7 @@ The files below keep their text. Once this ADR is accepted, it holds over the pa
 * `modules/core/test/company-admin-role.int.test.ts`: "after the permission sync the company admin role holds every installed permission, a plugin's included"; "a company admin assigns planning's planner role at a plant".
 * `apps/backend/test/modules/core/admin-roles.int.test.ts`: "a holder of only Company admin assigns planning's Viewer and Planner and a custom role with a planning permission"; "a Plant admin assigns Planner at its plant, but not Company admin, not at another plant or at the company, and edits no role, creates no user and blocks none"; "a permission of a module installed later reaches Company admin and Plant admin after migrate".
 * `apps/backend/test/modules/core/last-admin.int.test.ts`: "removing the last Company admin assignment of a company is refused with core.last_admin, also for an admin removing their own, and changes nothing"; "blocking the last active Company admin of a company is refused with core.last_admin and changes nothing"; "a blocked Company admin and a Company admin assigned at a plant do not count, so the last active one at the company cannot remove their own"; "editing or deleting the Company admin role is refused with core.last_admin and changes nothing"; "two Company admins who remove each other at once leave one"; "two users who each block one of the two Company admins at once leave one"; "blocking one of two Company admins while the other loses Company admin at once leaves one".
-* `modules/core/test/plants.int.test.ts`: "a company admin creates plant hel in their company"; "creating a plant in another company is FORBIDDEN"; "slug hel used by a plant of another company is refused with fieldErrors on slug and a message that names no company"; "the zone of a plant with a calendar version cannot change"; "a company planner reads orders at the new plant once it is open, without a new assignment".
+* `e2e/first-plant.spec.ts`: two companies can use `plant-a`, the second plant in the same company needs a different slug, and a deep link opens the intended company's plant settings.
 * `modules/core/test/onboarding.int.test.ts`: "completeOnboarding without a shift fails with core.onboarding_incomplete naming the calendar step"; "completeOnboarding without a plannable machine fails naming the machines step"; "a skipped step records who skipped it and the reason"; "opening the first plant completes the company's onboarding"; "two admins recording one step with the same version give core.version_conflict"; "two completeOnboarding calls at the same time open the plant once and emit one core.onboarding.completed"; "the gate's migration opens every existing plant, completes each company with a plant and leaves a company without a plant in onboarding".
 * `apps/server/test/gateway/plant-gate.int.test.ts`: "a planner at a plant in onboarding gets FORBIDDEN core.plant_not_ready and no security event"; "a holder of core.onboarding:manage reads the plant in onboarding"; "an MCP tool call naming a plant in onboarding fails with core.plant_not_ready"; "operator sign-in at a station of a plant in onboarding fails with core.plant_not_ready"; "after completeOnboarding the planner reads the plant on the next request"; "a station request at a plant in onboarding fails with core.plant_not_ready"; "a plant without a core.onboarding row admits only holders of core.onboarding:manage".
 * `apps/server/test/catalog.test.ts` gains: "a plugin manifest with an onboarding key exits 1 naming the plugin".
@@ -493,7 +493,7 @@ The files below keep their text. Once this ADR is accepted, it holds over the pa
 
 | Question | Chosen | Left out | Reason |
 |---|---|---|---|
-| Plant slug uniqueness | unique per installation | the company in the URL (`/$company/$plant`); unique per company with a check against the session's active organization | Krister Johansson's decision keeps URLs short. An active organization on the session would tie every tab to one company, which [ADR 0007][adr-0007] rules out for plants for the same reason |
+| Plant slug uniqueness | unique per company, with the company in the URL | installation-wide uniqueness; a session-wide active company | Shared links identify the company, plant creation reveals no slug conflicts across companies, and two tabs can open different companies. |
 | Where the companies and plants come from | fields in `GET /api/v1/web/modules`, which also answers without `plant` | a new first-party route such as `GET /api/v1/web/plants`; a GraphQL query | the shell already loads the module list at boot and on every plant switch, so the switcher costs no second request, and the release 1 route list of [ADR 0064][adr-0064] does not change. GraphQL requests carry a plant, which `/` lacks |
 | Settings routes | every settings page under `/$plant/settings/<id>/...`, the company's pages included, with `settings` as a reserved slug and module id: option B of the #313 variations round for plant settings, with the company's pages under it too | `/admin`, with `admin` as a reserved slug (confirmed on 2026-10-06, M-59); one `/settings` tree with a scope segment (option A); company settings at `/settings/$companyId/<id>/...` and plant settings under their module paths in `/$plant` (option C); `/_admin`; admin pages under `/$plant/core/admin` | Krister Johansson chose option C on 2026-10-08, and his trial of the built pages replaced it on 2026-10-29 with option B for plant settings and the company's pages under it. Every settings page then opens in the plant layout, and settings under `/$plant` keep the plant check, the per-plant client and the Assistant as they are; option A moved plant pages out of `/$plant`. The cost is that `settings` is a reserved module id under `/$plant`, and a new company, which has no plant, has no place for its settings pages (open, under [More information](#more-information)) |
 | First company admin | named in `company create` | a separate `add-admin` after `create` | one command leaves no company without an admin |

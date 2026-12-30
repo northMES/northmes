@@ -100,6 +100,7 @@ export function renderPlanningAt(
     CoreViewer: () => viewer(['planning.productionOrder:read'], []),
   });
   const router = createShellRouter(shellModules, {
+    companyScoped: false,
     session: fakeSession(),
     fetch,
     history: createMemoryHistory({ initialEntries: [href] }),

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreModuleId, defineWebModule } from '@northmes/web-sdk';
+import { lazyRouteComponent } from '@tanstack/react-router';
 import { coreRoutes, coreSettingsRoutes } from './routes.tsx';
+
+export const PlantsScreen = lazyRouteComponent(() => import('./screens.ts'), 'PlantsScreen');
 
 /**
  * The core module's web part, its public api: the routes at the plant root, such as

@@ -81,14 +81,14 @@ export function ShellSidebar({
       .filter(({ links }) =>
         links
           .filter(shown)
-          .some(({ link }) => currentOf(link({ plant }).href, pathname) !== undefined),
+          .some(({ link }) => currentOf(link({ plant }).href, pathname, plant) !== undefined),
       )
       .map(({ label }) => `${each.module.id}/${label}`),
   );
   const [groupsOpen, setGroupOpen] = useNavGroupsOpen(holding);
   const entry = ({ label, icon, link }: MenuLink) => {
     const href = link({ plant }).href;
-    const current = currentOf(href, pathname);
+    const current = currentOf(href, pathname, plant);
     return (
       <SidebarMenuItem key={label}>
         <SidebarMenuButton
