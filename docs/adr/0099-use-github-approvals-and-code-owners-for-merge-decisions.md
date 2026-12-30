@@ -42,6 +42,8 @@ Remove `risk gate` from the [queue's required checks](0093-merge-through-githubs
 
 ### Consequences
 
+The maintainer reviews changes to the root `package.json` and `pnpm-workspace.yaml` because they define check commands and dependency audit policy. This includes routine pin updates in those files. Protect the license checker and its exception and clarification files, shared lint rules, generation command, ruleset diagnostic and root test and build configuration. Individual package scripts and application tests still need ordinary review.
+
 GitHub counts eligible approvals outside protected files. It does not enforce the previous reviewer allowlist, require a CodeRabbit review on every agent pull request, or check the exact SHA of an approval after a push with no reviewable change. Review write access and app settings when either changes. An ordinary pull request without a bot approval can wait for human review without automatically notifying the maintainer.
 
 ### Confirmation
