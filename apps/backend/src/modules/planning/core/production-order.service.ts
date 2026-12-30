@@ -23,6 +23,7 @@ export interface ProductionOrderRecord {
   readonly stockUnit: StockUnitCode | null;
   readonly deadlineDate: string | null;
   readonly deadlineTime: string | null;
+  readonly priority: number | null;
   readonly status: ProductionOrderStatus;
   readonly routingSnapshotStatus: 'pending' | 'recorded' | 'missing';
   /** Grows by one with every change to the order. */
@@ -39,6 +40,7 @@ export const recordColumns = [
   // Keep the plant's local calendar values out of the server's time zone.
   sql<string | null>`to_char(deadline_date, 'YYYY-MM-DD')`.as('deadlineDate'),
   sql<string | null>`to_char(deadline_time, 'HH24:MI')`.as('deadlineTime'),
+  'priority',
   'status',
   'version',
   sql<ProductionOrderRecord['routingSnapshotStatus']>`case

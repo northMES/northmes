@@ -47,6 +47,7 @@ export const createProductionOrderHandler = {
       .where('number', '=', number)
       .where('article_id', '=', input.articleId)
       .where('quantity', '=', input.quantity)
+      .where('priority', input.priority === undefined ? 'is' : '=', input.priority ?? null)
       .where('creation_deadline_date', '=', sql<Date>`${input.deadlineDate}::date`)
       .where('creation_deadline_time', input.deadlineTime ? '=' : 'is', input.deadlineTime ?? null)
       .executeTakeFirst();
@@ -68,6 +69,7 @@ export const createProductionOrderHandler = {
         number,
         article_id: input.articleId,
         quantity: input.quantity,
+        priority: input.priority ?? null,
         stock_unit: operation.stockUnit,
         deadline_date: sql<Date>`${input.deadlineDate}::date`,
         deadline_time: input.deadlineTime ?? null,
