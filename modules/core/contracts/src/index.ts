@@ -95,5 +95,5 @@ export {
   updateOperationTool,
   updateRoutingOperation,
 } from './routing-operation.ts';
-export { tools } from './tool.ts';
+export { toolChanged, tools } from './tool.ts';
 export { blockUser, createUser, resetPassword, unblockUser, username } from './user.ts';

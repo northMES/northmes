@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { calendarChanged, operationToolChanged } from '@northmes/core-contracts';
+import { calendarChanged, operationToolChanged, toolChanged } from '@northmes/core-contracts';
 import { lockChanged, lockRenewed, planRevised } from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
@@ -27,9 +27,9 @@ const cursor = z.union([z.literal('start'), z.uuid()]).nullish();
 export class BoardChangesService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<EventLog>) {}
 
-  /** Page by published position, but expose only a plant-local event id, never a global count. */
+  /** Page by published position, but expose only an in-scope event id, never a global count. */
   read(after?: string | null) {
-    const { plantId, principal } = requestScope('planning.productionOrder:read');
+    const { plantId, companyId, principal } = requestScope('planning.productionOrder:read');
     if (!plantId || !cursor.safeParse(after).success)
       throw new BadRequestException('Choose a plant and a valid board cursor.');
     const contracts = [
@@ -38,11 +38,17 @@ export class BoardChangesService {
       lockRenewed,
       calendarChanged,
       operationToolChanged,
+      toolChanged,
     ];
     return this.db.transaction(async (tx) => {
       const published = tx
         .selectFrom('core.event')
-        .where('scope_id', '=', plantId)
+        .where((eb) =>
+          eb.or([
+            eb('scope_id', '=', plantId),
+            eb.and([eb('scope_id', '=', companyId), eb('event', '=', toolChanged.name)]),
+          ]),
+        )
         .where((eb) =>
           eb.or(
             contracts.map((contract) =>
@@ -63,7 +69,7 @@ export class BoardChangesService {
           can(principal, permission, plantId),
         )
       )
-        events = events.where('event', '!=', operationToolChanged.name);
+        events = events.where('event', 'not in', [operationToolChanged.name, toolChanged.name]);
       if (!after) {
         const latest = await events.select('id').orderBy('position', 'desc').executeTakeFirst();
         return { cursor: latest?.id ?? 'start', changedJobOrderIds: [] };
@@ -89,7 +95,11 @@ export class BoardChangesService {
       const jobs = new Set<string>();
       const orders = new Set<string>();
       for (const row of rows) {
-        if (row.event === calendarChanged.name || row.event === operationToolChanged.name)
+        if (
+          row.event === calendarChanged.name ||
+          row.event === operationToolChanged.name ||
+          row.event === toolChanged.name
+        )
           return { cursor: next, changedJobOrderIds: null };
         if (row.event === lockChanged.name || row.event === lockRenewed.name) {
           orders.add(row.entity_id);

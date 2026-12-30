@@ -299,6 +299,8 @@ On `planning.board.unknown_cursor`, call `planningBoardChanges` without `after` 
 
 Adding, editing or removing a tool assignment also requests a full refresh for readers with `core.routing:read`, `core.article:read` and `core.tool:read` at that plant. The board reloads the tool choices and pieces per cycle.
 
+The same readers receive a refresh when a tool is created, edited, archived or restored. Company tools refresh boards across the company. Plant tools refresh only their own plant.
+
 ## Planning rules
 
 `planningTimelineSettings` gives readers with `planning.productionOrder:read` the effective deadline, frozen window, lead time and duration rules at their plant. It returns `boardBlockFields` and `boardHoverFields` as ordered lists of field IDs. Reading the underlying company and plant overrides requires `planning.settings:manage`.
