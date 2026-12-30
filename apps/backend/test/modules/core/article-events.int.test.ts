@@ -134,10 +134,17 @@ describe('the events of core’s article commands', () => {
     const client = await clientAt(given.plant());
     const id = randomUUIDv7();
     await client.send(createMutation, { input: { id, code: 'CW-220', name: 'Caster wheel' } });
+    const original = (await eventsOf(id))[0]?.context.correlation_id;
+    expect(original).toBeTruthy();
 
-    await client.send(createMutation, { input: { id, code: 'CW-220', name: 'Caster wheel' } });
+    const retry = await client.send(createMutation, {
+      input: { id, code: 'CW-220', name: 'Caster wheel' },
+    });
 
-    expect((await eventsOf(id)).map(({ event }) => event)).toEqual(['core.article.created']);
+    expect(retry).toMatchObject({ data: { coreCreateArticle: { id } } });
+    expect(await eventsOf(id)).toMatchObject([
+      { event: 'core.article.created', context: { correlation_id: original } },
+    ]);
   });
 
   it('E05-S09 update, archive and restore each write their event with the version after the change', async () => {
