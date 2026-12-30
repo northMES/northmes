@@ -246,6 +246,42 @@ describe('Tools', () => {
     );
   });
 
+  it('#729 refreshes a partially cached first page before requesting tool 101 again', async () => {
+    const first = Array.from({ length: 100 }, (_, i) => tool(`A${100 + i}`, 'Die'));
+    let revisiting = false;
+    let continuations = 0;
+    const refresh = holdRequests(({ operationName, variables }) => {
+      if (operationName !== 'CoreTools' || !revisiting) return false;
+      if (variables.after) continuations++;
+      return !variables.after;
+    });
+    const router = renderCoreAt(
+      tools,
+      [
+        companiesQuery(),
+        admin(),
+        toolsQuery(first, false, { next: 'page-2' }),
+        {
+          request: { query: CoreTools, variables: { includeArchived: false, after: 'page-2' } },
+          error: new Error('Offline'),
+        },
+        toolsQuery(first, false, { next: 'page-2' }),
+        toolsQuery([mach], false, { after: 'page-2' }),
+      ],
+      { hold: refresh.link },
+    );
+    await screen.findByText('Could not load tools');
+    await router.navigate({ to: newTool });
+    await screen.findByRole('textbox', { name: 'Code' });
+    revisiting = true;
+    await router.navigate({ to: tools });
+    await waitFor(() => expect(statusLine()).toMatch(/^100 tools\./));
+    expect(continuations).toBe(0);
+    refresh.release();
+    await waitFor(() => expect(statusLine()).toMatch(/^101 tools\./));
+    expect(continuations).toBe(1);
+  });
+
   it('#729 TO1 filters by Scope through its menu and from the URL, with a chip and Clear filters that gives focus back to Search', async () => {
     const router = renderCoreAt(tools, [toolsQuery([asm, heat, mach]), companiesQuery(), admin()]);
     const table = await screen.findByRole('table', { name: 'Tools of Plant A' });
