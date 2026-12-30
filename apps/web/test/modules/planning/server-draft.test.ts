@@ -771,6 +771,116 @@ it('DR1 an undo during autosave sends the restored draft with the acknowledged v
   expect(session.get()).toMatchObject({ canUndo: false, canRedo: false, draft: { changes: [] } });
 });
 
+const splitPlan = {
+  ...plan,
+  productionOrders: plan.productionOrders.map((order) => ({
+    ...order,
+    jobOrders: order.jobOrders.map((job) => ({
+      ...job,
+      quantityText: '99999999999.250001',
+      quantity: 99999999999.25,
+    })),
+  })),
+};
+
+it('#95 reviews a stale split at full precision and rebases only that split on request', async () => {
+  const split = {
+    ...row,
+    __typename: 'DraftSplit' as const,
+    newJobOrderId: 'second',
+    quantity: '2',
+  };
+  const saved = {
+    ...restored,
+    splits: [...namedConflicts.splits, { ...split, jobOrderId: 'other' }],
+  };
+  const replace = vi.fn(async (_input: { moves: string; splits?: string | null }) => saved);
+  const session = createServerDraft({
+    read: async () => saved,
+    currentJob: async () => ({ version: 17, status: 'planned' }),
+    replace,
+    commit: async () => restored,
+  });
+  await session.load();
+  const reviewed = session.view(splitPlan).splits[0];
+  expect(reviewed?.review).toEqual({
+    version: 17,
+    quantity: '99999999999.250001',
+    remaining: '99999999998.000001',
+  });
+  await session.rebase('jo-1001-10', splitPlan);
+  if (!reviewed?.review) throw new Error('Missing split review');
+  await session.rebase('jo-1001-10', splitPlan, {
+    ...reviewed,
+    review: { ...reviewed.review, quantity: '3', remaining: '1.75' },
+  });
+  expect(replace).not.toHaveBeenCalled();
+  await session.rebase('jo-1001-10', splitPlan, reviewed);
+  const request = replace.mock.calls[0]?.[0];
+  expect(JSON.parse(request?.splits ?? '[]')).toEqual([
+    { jobOrderId: 'jo-1001-10', newJobOrderId: 'new', quantity: '1.25', baseVersion: 17 },
+    { jobOrderId: 'other', newJobOrderId: 'second', quantity: '2', baseVersion: 12 },
+  ]);
+  expect(JSON.parse(request?.moves ?? '[]')).toEqual([
+    {
+      jobOrderId: row.jobOrderId,
+      baseVersion: 12,
+      equipmentId: row.equipmentId,
+      setupStartAt: row.setupStartAt,
+    },
+  ]);
+});
+
+it.each([
+  ['changed again', { version: 18, status: 'planned' }],
+  ['started', { version: 17, status: 'started' }],
+  ['inaccessible', undefined],
+] as const)('#95 keeps the original split when the job is %s at reapply', async (_, job) => {
+  const replace = vi.fn(async () => restored);
+  const session = createServerDraft({
+    read: async () => namedConflicts,
+    currentJob: async () => job,
+    replace,
+    commit: async () => restored,
+  });
+  await session.load();
+  await session.rebase('jo-1001-10', splitPlan, session.view(splitPlan).splits[0]);
+  expect(session.get()).toMatchObject({
+    phase: 'failed',
+    error: 'split-review-changed',
+    retryWrite: false,
+    draft: { splits: [{ baseVersion: 12, newJobOrderId: 'new', quantity: '1.25' }] },
+  });
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['locked operation', true, '3'],
+  ['zero remainder', false, '1.25'],
+  ['negative remainder', false, '1.249999'],
+] as const)('#95 refuses to reapply a split with a %s', async (_, isLocked, quantityText) => {
+  const currentJob = vi.fn(async () => ({ version: 17, status: 'planned' }));
+  const session = createServerDraft({
+    read: async () => namedConflicts,
+    currentJob,
+    replace: async () => restored,
+    commit: async () => restored,
+  });
+  await session.load();
+  const latest = {
+    ...plan,
+    productionOrders: plan.productionOrders.map((order) => ({
+      ...order,
+      operations: order.operations.map((operation) => ({ ...operation, isLocked })),
+      jobOrders: order.jobOrders.map((job) => ({ ...job, quantityText })),
+    })),
+  };
+  const split = session.view(latest).splits[0];
+  expect(split?.review?.remaining).toBeUndefined();
+  await session.rebase('jo-1001-10', latest, split);
+  expect(currentJob).not.toHaveBeenCalled();
+});
+
 it('finishes Reapply when polling refreshes the draft during the job lookup', async () => {
   const lookup = Promise.withResolvers<{ version: number; status: string }>();
   const session = createServerDraft({

@@ -26,6 +26,8 @@ const reasons = new Map([
 ]);
 
 function failure(error: unknown, draft: GanttDraft) {
+  if (error === 'split-review-changed')
+    return 'The job changed again or is unavailable. Reload the draft and review the split again.';
   if (error === 'reapply-unavailable')
     return 'The job is no longer available for this move. Reload the draft to check its status.';
   const labels = new Map(

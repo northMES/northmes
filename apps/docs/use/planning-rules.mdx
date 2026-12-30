@@ -79,7 +79,11 @@ Open **Details** on the plant board or Gantt and choose **Actions**, **Split**. 
 
 Choose **Add to draft**. You can reopen **My draft** on either timeline, undo the split or discard it. Until you save, the timeline shows the original quantity and placement. **Save changes** reduces the original job and creates an unplaced job with its own setup. Find it in **Not placed** and schedule it separately.
 
-Only planned jobs can be split. If a job has a pending move, save or discard the move first. If the job changes while you are planning, discard the stale split and review the current quantity before trying again.
+Only planned jobs can be split. If a job has a pending move, save or discard the move first.
+
+If a split shows **STALE**, load its order on the board or Gantt and open **My draft**. Check the latest planned quantity and how much will remain. Choose **Reapply split** to keep the same split quantity and your other draft changes. **Save changes** still commits the whole draft.
+
+If the job changes again, reload the draft and review the new quantities. If the split would leave nothing on the original job, discard it and choose a smaller quantity. You can only reapply while the job is planned and the operation is unlocked.
 
 ## Keep an operation in place
 
