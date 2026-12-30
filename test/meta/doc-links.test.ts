@@ -34,7 +34,6 @@ const plannedPaths: PlannedPath[] = [
   { path: 'scripts/handoff/tests-changed.mjs', task: 'E00-S06-T01' },
   // release-please writes the file in its first release pull request.
   { path: 'CHANGELOG.md', task: 'E01-S03-T02' },
-  { path: 'packages/ui', task: 'E04-S01' },
   { path: 'apps/backend/src/modules/ai/model-call.ts', task: 'E13-S01' },
   { path: 'apps/docs/reference', task: 'E19-S02' },
 ];
