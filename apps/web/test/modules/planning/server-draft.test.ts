@@ -123,7 +123,7 @@ it('announces a retained stale reservation only when the holder changes', async 
   expect(session.takeTransfers()).toEqual([]);
 });
 
-it('keeps the committed revision and server times after the draft clears', async () => {
+it('keeps the committed revision and server times when a refresh arrives during Save', async () => {
   const placement = {
     ...row,
     __typename: 'SavedPlacement' as const,
@@ -135,11 +135,37 @@ it('keeps the committed revision and server times after the draft clears', async
     commit: async () => ({ version: 4, revision: '81', placements: [placement] }),
   });
   await session.load();
-  await session.save();
+  const pending = session.save();
+  await session.load();
+  await pending;
+  expect(session.get().draft.changes).toEqual([]);
   expect(session.get().confirmation).toMatchObject({
     revision: '81',
     placements: [{ displayNumber: '1003.10', endAt: placement.endAt }],
   });
+});
+
+it('rereads ownership when Save interrupts a refresh and then fails', async () => {
+  const slow = Promise.withResolvers<typeof restored>();
+  let reads = 0;
+  const session = createServerDraft({
+    read: async () => {
+      reads++;
+      if (reads === 2) return slow.promise;
+      return { ...restored, changes: [reads === 1 ? mine : taken] };
+    },
+    replace: async () => restored,
+    commit: async () => {
+      throw new Error('Review conflicts');
+    },
+  });
+  await session.load();
+  session.takeTransfers();
+  const refresh = session.load();
+  await session.save();
+  slow.resolve(restored);
+  await refresh;
+  expect(session.takeTransfers()).toEqual(['1003.10']);
 });
 
 it('names a restored move before its order page loads', async () => {

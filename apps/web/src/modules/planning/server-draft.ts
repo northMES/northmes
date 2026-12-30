@@ -40,6 +40,34 @@ function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
     .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
 }
 
+type Reservation = Pick<
+  Saved['changes'][number],
+  'status' | 'expiresAt' | 'holderId' | 'heldByOther' | 'holderIsMe'
+>;
+
+function reservationOf({ status, expiresAt, holderId, heldByOther, holderIsMe }: Reservation) {
+  return { status, expiresAt, holderId, heldByOther, holderIsMe };
+}
+
+/** A refused save or failed write still owns its local moves and version. */
+function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
+  local: readonly T[],
+  rows: readonly (Reservation & { jobOrderId: string; baseVersion: number })[],
+) {
+  const byJob = new Map(rows.map((row) => [row.jobOrderId, row]));
+  return local.map((change) => {
+    const row = byJob.get(change.jobOrderId);
+    if (!row) return change;
+    const fields = reservationOf(row);
+    // Status describes the version the server checked, which another tab may have rebased.
+    if (row.baseVersion !== change.baseVersion) {
+      const { status, ...ownership } = fields;
+      return { ...change, ...ownership };
+    }
+    return { ...change, ...fields };
+  });
+}
+
 function restored(saved: Saved, previous: GanttDraft): GanttDraft {
   const before = new Map(previous.changes.map((change) => [change.jobOrderId, change]));
   return {
@@ -57,11 +85,7 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
         baseVersion: row.baseVersion,
         setupS: row.plannedSetupS,
         runS: row.plannedRunS,
-        status: row.status,
-        expiresAt: row.expiresAt ?? null,
-        holderId: row.holderId ?? null,
-        heldByOther: row.heldByOther,
-        holderIsMe: row.holderIsMe,
+        ...reservationOf(row),
         to: {
           setupStartMs: Date.parse(row.setupStartAt),
           runStartMs: Date.parse(row.runStartAt),
@@ -125,15 +149,61 @@ export function createServerDraft(api: Transport, plant = '') {
   let state = snapshot('loading');
   // A read can finish after the board unmounts and before Gantt subscribes.
   let compared = state.draft;
+  // The board already advanced its cursor. Keep the refresh pending until its read
+  // completes, including when a new edit supersedes an in-flight read.
+  let refreshPending = false;
+  const settled = () =>
+    state.phase === 'ready' || state.phase === 'refused' || state.phase === 'failed';
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
     for (const listener of listeners) listener();
+    if (refreshPending && settled()) void read(false, true);
   };
   const editable = () =>
     state.phase === 'ready' || state.phase === 'writing' || state.phase === 'refused';
+  let generation = 0;
+  async function load(force = false) {
+    if (
+      state.phase === 'writing' ||
+      state.phase === 'saving' ||
+      (!force && state.phase === 'loading' && version !== undefined)
+    ) {
+      refreshPending = true;
+      return;
+    }
+    return read(force, !force && (state.phase === 'failed' || state.phase === 'refused'));
+  }
+  async function read(force: boolean, preserve: boolean) {
+    const request = ++generation;
+    refreshPending = !force && version !== undefined;
+    if (force) publish('loading');
+    try {
+      const saved = await api.read();
+      if (request !== generation) return;
+      if (!force) refreshPending = false;
+      if (preserve) {
+        const draft = current();
+        history.accept(
+          plant,
+          { ...draft, changes: reconcile(draft.changes, saved.changes) },
+          false,
+        );
+        publish(state.phase, state.error, state.retryWrite);
+        return;
+      }
+      const reset = force || version !== saved.version;
+      if (reset) confirmation = undefined;
+      history.accept(plant, restored(saved, reset ? emptyDraft : current()), reset);
+      version = saved.version;
+      publish('ready');
+    } catch (error) {
+      if (request !== generation) return;
+      if (!force) refreshPending = false;
+      if (!preserve || state.phase === 'ready') publish('failed', error);
+    }
+  }
   // Keep the latest full replacement while a request is in flight. A response for an
   // intermediate action advances the version but never replaces the planner's later edits.
-  let generation = 0;
   async function write() {
     confirmation = undefined;
     generation++;
@@ -157,7 +227,7 @@ export function createServerDraft(api: Transport, plant = '') {
   return {
     get: () => state,
     takeTransfers() {
-      if (state.phase !== 'ready') return [];
+      if (!settled()) return [];
       const jobs = transferredJobs(compared, state.draft);
       compared = state.draft;
       return jobs;
@@ -182,28 +252,7 @@ export function createServerDraft(api: Transport, plant = '') {
         }),
       };
     },
-    async load(force = false) {
-      if (
-        state.phase === 'writing' ||
-        (state.phase === 'loading' && version !== undefined && !force) ||
-        state.phase === 'saving' ||
-        (!force && (state.phase === 'failed' || state.phase === 'refused'))
-      )
-        return;
-      const request = ++generation;
-      if (force) publish('loading');
-      try {
-        const saved = await api.read();
-        if (request !== generation) return;
-        const reset = force || version !== saved.version;
-        if (reset) confirmation = undefined;
-        history.accept(plant, restored(saved, reset ? emptyDraft : current()), reset);
-        version = saved.version;
-        publish('ready');
-      } catch (error) {
-        if (request === generation) publish('failed', error);
-      }
-    },
+    load,
     async set(next: GanttDraft, plan: GanttSnapshot) {
       if (!editable()) return;
       try {

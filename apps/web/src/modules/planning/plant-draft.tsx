@@ -40,7 +40,11 @@ function sessionFor(client: ApolloClient, plant: string) {
         return data?.planningGanttJobs.find((job) => job.id === jobOrderId);
       },
       async read() {
-        const { data } = await client.query({ query: PlanningMyDraft, fetchPolicy: 'no-cache' });
+        const { data } = await client.query({
+          query: PlanningMyDraft,
+          context: { queryDeduplication: false },
+          fetchPolicy: 'no-cache',
+        });
         if (!data) throw new Error('Missing draft.');
         return data.planningMyDraft;
       },
