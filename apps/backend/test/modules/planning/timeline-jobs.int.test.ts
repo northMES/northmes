@@ -134,7 +134,7 @@ describe('E07-S09 timeline job details', () => {
       );
   });
 
-  it('GT5 matches the G1 browser oracle for all three machines and counts idle capacity', async () => {
+  it('GT5 accepts the request plant in uppercase and matches G1 including idle capacity', async () => {
     const { client, context, plant, machine } = await fixture();
     const plan = g1PlanContext();
     await db.command(context, async (tx) => {
@@ -184,7 +184,7 @@ describe('E07-S09 timeline job details', () => {
     const args = { plant, from: '2026-11-02T05:00:00Z', to: '2026-11-09T05:00:00Z' };
     const result = await client.send<{ planningWorkload: { equipment: string; label: string }[] }>(
       workload,
-      args,
+      { ...args, plant: plant.toUpperCase() },
     );
     expect(result.errors).toBeUndefined();
     const rows = result.data?.planningWorkload ?? [];
