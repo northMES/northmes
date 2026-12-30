@@ -24,6 +24,7 @@
 # The MIT packages that plugins build on (ADR 0056). The Extend pages and the SDK reference come
 # with the generators of ADR 0048.
 /packages/sdk/ none yet
+/packages/ui/ none yet
 /packages/web-sdk/ none yet
 
 # Each module and its contracts package. The module pages under apps/docs/modules/<id>/ are
