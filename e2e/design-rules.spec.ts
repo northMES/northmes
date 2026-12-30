@@ -228,12 +228,14 @@ test.describe('the design rules from computed style', () => {
     page,
     signIn,
   }) => {
-    await signIn(coreLinks.customers({ plant }).href);
-    await expect(page.getByText('Showing fixture G1.')).toBeVisible();
-    const marks = page.getByRole('main').getByRole('button', { name: 'From the ERP' });
+    const bracket = coreLinks.routings.routing({ plant, articleNumber: '20-1001' }).href;
+    await signIn(`${bracket}?preview=g1`);
+    const main = page.getByRole('main');
+    const marks = main.getByRole('button', { name: 'From the ERP' });
+    await expect(marks.first()).toBeVisible();
     await expectTargets(marks);
 
-    // Focus arrives by keyboard: back one stop to the customer's link, then forward onto the mark.
+    // Focus arrives by keyboard: back one stop, then forward onto the routing legend's lock.
     const mark = marks.first();
     await mark.focus();
     await page.keyboard.press('Shift+Tab');
@@ -243,10 +245,10 @@ test.describe('the design rules from computed style', () => {
     await expect(mark).toHaveAttribute('data-mark-tone', 'neutral');
     await expect(mark).toHaveCSS('color', await paint(page, 'var(--muted-foreground)'));
 
-    await page.goto(coreLinks.tools({ plant }).href);
-    const imported = page.getByRole('button', { name: 'Created by the import' });
-    await expect(imported).toHaveAttribute('data-mark-tone', 'warning');
-    await expect(imported).toHaveCSS('color', await paint(page, 'var(--warning)'));
+    const kept = main.getByRole('button', { name: 'Kept in NorthMES' });
+    await expectTargets(kept);
+    await expect(kept.first()).toHaveAttribute('data-mark-tone', 'warning');
+    await expect(kept.first()).toHaveCSS('color', await paint(page, 'var(--warning)'));
   });
 
   test("ui-222 DE1 the sections of a record page stack 16 px apart, a section's first block sits 16 px under its heading row, and the footnote sits 16 px under the last section", async ({
