@@ -55,11 +55,24 @@ function boundedRange(range: AnalysisRange): AnalysisRange {
   return { fromMs: range.fromMs, toMs: Math.min(range.toMs, range.fromMs + 12 * 366 * day) };
 }
 
-/** Reuse a week's calendar during a drag. A typed year must not expand thousands of years
- * of shifts, so extend the plan by at most a year from now, plus the usual cascade margin. */
-export function moveRangeOf(base: GanttSnapshotBase, startMs: number): AnalysisRange {
+/** Reuse a week's calendar during a drag. For an edit near a distant placement,
+ * load its week without expanding the years between now and the placement. */
+export function moveRangeOf(
+  base: GanttSnapshotBase,
+  startMs: number,
+  jobOrderId?: string,
+): AnalysisRange {
   const week = 7 * day;
   const weeks = Math.ceil((startMs - base.nowMs) / week);
+  if (jobOrderId && startMs > base.nowMs + planningMargin) {
+    const saved = orderOfRow(base.productionOrders, jobOrderId)?.jobOrders.find(
+      (row) => row.id === jobOrderId,
+    )?.placement;
+    if (saved && Math.abs(startMs - saved.setupStartMs) <= planningMargin) {
+      const toMs = base.nowMs + weeks * week;
+      return { fromMs: toMs - week, toMs };
+    }
+  }
   return {
     fromMs: base.nowMs,
     toMs: Math.max(base.fenceMs, base.nowMs + Math.min(weeks * week, planningMargin)),
