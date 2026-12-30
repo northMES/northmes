@@ -284,6 +284,29 @@ describe('workload (plan 18, Workload)', () => {
     },
   );
 
+  it('keeps overtime and the next shift adjacent at 02:30 in the Stockholm spring gap', () => {
+    const sunday = {
+      timeZone: 'Europe/Stockholm',
+      shifts: [{ isoWeekday: 7, start: '02:30', end: '05:00', breaks: [] }],
+      deviations: [
+        {
+          kind: 'overtime' as const,
+          startsLocal: '2027-03-28T01:00',
+          endsLocal: '2027-03-28T02:30',
+        },
+      ],
+    };
+    const fromMs = Date.parse('2027-03-28T00:00Z');
+    const transition = Date.parse('2027-03-28T01:00Z');
+    const toMs = Date.parse('2027-03-28T03:00Z');
+    const availability = { CNC1: availabilityOf(sunday, 'CNC1', fromMs, toMs) };
+    const buckets = shiftBuckets(sunday, fromMs, toMs);
+    expect(workload({ ...context, availability }, buckets)).toMatchObject([
+      { fromMs, toMs: transition, availableS: 3600 },
+      { fromMs: transition, toMs, availableS: 7200 },
+    ]);
+  });
+
   it('counts overlapping shifts and overtime once, keeping the overtime outside shifts', () => {
     const wednesday = {
       timeZone,
