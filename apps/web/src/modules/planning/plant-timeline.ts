@@ -628,10 +628,10 @@ export function plantTimeline(
             ? assignmentsPerOrder * ids.length + spare * 3
             : bound * 3;
         const assignmentLimit = showAssignments ? Math.min(bound * 3, estimate) : 1;
-        // Most siblings need at most five tools on five operations. Reserve the
-        // full tool read for an individual order that exceeds this estimate.
+        // Keep room for dense routings as groups shrink. Only an individual
+        // order that exceeds this estimate needs the full tool read.
         const toolLimit = dividingTools
-          ? Math.min(bound * 3, ids.length * 25)
+          ? bound * 3
           : split || singleToolList
             ? maxTools
             : Math.min(maxTools, initial * toolBound);
@@ -752,7 +752,9 @@ export function plantTimeline(
             toolLimit < maxTools &&
             (field === undefined || field === 'planningGanttTools')
           ) {
-            toolBound = toolBound < wider ? wider : Math.ceil(maxTools / initial);
+            // A widened jobs read has already paid for one retry.
+            toolBound =
+              toolBound < wider && mode !== 'wide' ? wider : Math.ceil(maxTools / initial);
             return readBatch(ids, mode);
           }
           if (field !== 'planningGanttTools' && !split && initial < ids.length * 5) {

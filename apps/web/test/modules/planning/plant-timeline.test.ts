@@ -1073,7 +1073,8 @@ it.each([
           )
             throw new PlanningRefusal('planning.board.range_too_large');
           if (variables.showTools && (variables.toolLimit ?? 0) < toolCount) {
-            if (!oversized && density !== 'uniformly dense') throw new PlanningRefusal('planning.board.range_too_large');
+            if (!oversized && density !== 'uniformly dense')
+              throw new PlanningRefusal('planning.board.range_too_large');
             throw new CombinedGraphQLErrors({
               errors: [
                 {
@@ -1172,7 +1173,9 @@ it.each([
       expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(400);
       expect(rows.at(-1)?.jobOrders.at(-1)?.tools).toHaveLength(13);
       expect(reads.map((ids) => ids.length)).toEqual([
-        100, 100, 100,
+        100,
+        100,
+        100,
         ...Array(2).fill([50, 25, 13, 7, 6, 12, 6, 6, 25, 13, 7, 6, 12, 6, 6]).flat(),
       ]);
       return;
@@ -1190,21 +1193,10 @@ it.each([
         showTools: true,
       });
       const group = [
-        request(345, 1035),
-        request(220, 625),
-        request(160, 325),
-        request(130, 175),
-        request(115, 100),
-        request(105, 50),
-        request(100, 25),
+        ...[345, 220, 160, 130, 115, 105, 100].map((n) => request(n, n * 3)),
         request(100, 5000),
         { ...request(100, 1), showTools: false },
-        request(100, 25),
-        request(105, 50),
-        request(110, 75),
-        request(125, 150),
-        request(155, 300),
-        request(220, 625),
+        ...[100, 105, 110, 125, 155, 220].map((n) => request(n, n * 3)),
       ];
       if (clustered) {
         expect(rows[36]?.jobOrders[0]?.tools).toMatchObject([{ toolId: 't-36.0' }]);
@@ -1214,7 +1206,7 @@ it.each([
       expect(limits).toEqual([
         request(400, 400),
         ...(toolsFirst ? [request(400, 1600), request(400, 5000)] : [request(500, 500)]),
-        ...(two ? [] : [request(500, 2000), request(500, 5000)]),
+        ...(two ? [] : [request(500, 5000)]),
         ...group,
         ...(two ? group : [request(345, 1035)]),
       ]);
