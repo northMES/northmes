@@ -215,7 +215,9 @@ export function usePlanningDraft(
           save: async (reason?: string) => {
             if (!canEdit || !live.canSave || !session || !(await session.save(reason)))
               return false;
-            const count = session.get().confirmation?.placements.length ?? draft.changes.length;
+            const count = draft.splits?.length
+              ? draftChangeCount(draft)
+              : (session.get().confirmation?.placements.length ?? draft.changes.length);
             const time = plan ? ` at ${formatPlantTime(Date.now(), plan.plant.timeZone)}` : '';
             live.refresh();
             announce(`${count === 1 ? '1 change' : `${count} changes`} saved${time}.`);

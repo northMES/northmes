@@ -3,7 +3,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { resolvePlanningSettings } from '@northmes/planning-contracts';
 import {
-  availabilityOf,
   clipWindows,
   lastPieceMinEnd,
   normalizeWindows,
@@ -15,7 +14,7 @@ import {
   type Windows,
 } from '@northmes/planning-domain';
 import type { Transaction } from 'kysely';
-import { calendarForPlanning, type SettingsDatabase } from '../../core/public-api.ts';
+import { availability, calendarForPlanning, type SettingsDatabase } from '../../core/public-api.ts';
 import type { DraftTx } from './draft.service.ts';
 import type { PreparedPlacement } from './placement.ts';
 import { loadSettings } from './settings.service.ts';
@@ -142,7 +141,7 @@ export function calendarReader(tx: DraftTx, plantId: string) {
       const key = `${id}:${start}`;
       let chunk = chunks.get(key);
       if (!chunk) {
-        chunk = availabilityOf(equipment.calendar, equipment.code, start, start + chunkMs);
+        chunk = availability(equipment.calendar, equipment.code, start, start + chunkMs);
         chunks.set(key, chunk);
       }
       result.push(...clipWindows(chunk, from, to));

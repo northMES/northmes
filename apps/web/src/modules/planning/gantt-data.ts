@@ -146,6 +146,10 @@ export interface GanttPlacement {
 export type JobOrderStatus = 'planned' | 'started' | 'finished';
 
 export interface GanttJobOrder {
+  /** Exact stock quantity for a split, before conversion for timeline calculations. */
+  readonly quantityText?: string;
+  /** Decimal counts for whole-cycle rounding when a placed job is split. */
+  readonly frozenCounts?: { readonly piecesPerCycle: string; readonly cyclesPerPiece: string };
   readonly machineTimes?: ReadonlyMap<
     string,
     Pick<GanttJobOrder, 'rates' | 'plannedSetupS' | 'plannedRunS'>
@@ -186,6 +190,7 @@ export interface GanttJobOrder {
 export type OrderStatus = 'planned' | 'released';
 
 export interface GanttOrder {
+  readonly parentOrder?: { readonly id: string; readonly number: string };
   readonly id: string;
   readonly number: string;
   readonly article: string;
@@ -338,7 +343,8 @@ export interface ConstraintLine {
   readonly text: string;
   readonly holds: boolean;
   /** The conflict code of a broken line, such as LEAD_TIME. */
-  readonly code?: ConstraintCode;
+  readonly code?: ConstraintCode | 'PRECEDENCE';
+  readonly splitSourceId?: string;
   /** The other rows or orders a broken line involves, by display number or order number. */
   readonly involves?: readonly string[];
   /** The instant that clears a broken release or last-piece line. */
@@ -389,6 +395,7 @@ export interface GanttSettings {
 
 /** What the order Gantt draws: the plant week in epoch milliseconds, with its analysis. */
 export interface GanttSnapshot {
+  readonly pendingSplits?: ReadonlySet<string>;
   /** The id of the fixture a mock source answers with, such as G1; a server source sets none. */
   readonly fixture?: string;
   readonly plant: {

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import {
   availabilityOf,
+  expandCalendar,
   resolveLocalDateTime,
   subtractWindows,
   weeklyCalendar,
@@ -46,6 +47,15 @@ export function openWindows(
   );
 }
 
+export function windowsForRange(calendar: GanttCalendar, timeZone: string, range: TimeRange) {
+  return expandCalendar(
+    workingCalendarOf(calendar, timeZone),
+    range.fromMs,
+    range.toMs,
+    calendar.machineVersions,
+  );
+}
+
 export function closedWindows(
   calendar: GanttCalendar,
   timeZone: string,
@@ -65,7 +75,9 @@ export function axisGaps(calendar: GanttCalendar, timeZone: string, range: TimeR
     ? Math.max(range.fromMs, resolveLocalDateTime(timeZone, `${first.effectiveFrom}T00:00`))
     : range.fromMs;
   if (fromMs >= range.toMs) return [];
-  const plant = closedWindows(calendar, timeZone, { fromMs, toMs: range.toMs });
+  const known = { fromMs, toMs: range.toMs };
+  const windows = windowsForRange(calendar, timeZone, known);
+  const plant = subtractWindows([known], windows());
   const codes = new Set(
     calendar.deviations?.flatMap((d) => (d.kind === 'overtime' ? (d.equipment ?? []) : [])),
   );
@@ -73,50 +85,49 @@ export function axisGaps(calendar: GanttCalendar, timeZone: string, range: TimeR
   if (!codes.size) return plant;
   return subtractWindows(
     plant,
-    [...codes].flatMap((code) => openWindows(calendar, timeZone, range, code)),
+    [...codes].flatMap((code) => windows(code)),
   );
 }
 
 /** Keep a reason on its own part of a closed window, not the adjoining night or break.
  * Intersecting with actual closed time excludes any machine overtime on a plant holiday. */
-function shadedWindows(
-  calendar: GanttCalendar,
-  timeZone: string,
-  range: TimeRange,
-  equipment?: string,
-): ShadedWindow[] {
-  const closed = closedWindows(calendar, timeZone, range, equipment);
+function shadingForRange(calendar: GanttCalendar, timeZone: string, range: TimeRange) {
+  const windows = windowsForRange(calendar, timeZone, range);
   const reasons = (calendar.deviations ?? []).flatMap((d) => {
     if (d.kind !== 'nonWorking' || !d.reason) return [];
-    if (d.equipment?.length && (equipment === undefined || !d.equipment.includes(equipment)))
-      return [];
     return [
       {
+        equipment: d.equipment,
         fromMs: resolveLocalDateTime(timeZone, d.startsLocal),
         toMs: resolveLocalDateTime(timeZone, d.endsLocal),
         reason: d.reason,
       },
     ];
   });
-  if (!reasons.length) return closed;
-  return closed.map((window) => {
-    const closures = reasons.flatMap((d) => {
-      const fromMs = Math.max(window.fromMs, d.fromMs);
-      const toMs = Math.min(window.toMs, d.toMs);
-      return fromMs < toMs ? [{ fromMs, toMs, reason: d.reason }] : [];
+  return (equipment?: string): ShadedWindow[] => {
+    const closed = subtractWindows([range], windows(equipment));
+    const applicable = reasons.filter(
+      (d) => !d.equipment?.length || (equipment !== undefined && d.equipment.includes(equipment)),
+    );
+    if (!applicable.length) return closed;
+    return closed.map((window) => {
+      const closures = applicable.flatMap((d) => {
+        const fromMs = Math.max(window.fromMs, d.fromMs);
+        const toMs = Math.min(window.toMs, d.toMs);
+        return fromMs < toMs ? [{ fromMs, toMs, reason: d.reason }] : [];
+      });
+      return closures.length ? { ...window, closures } : window;
     });
-    return closures.length ? { ...window, closures } : window;
-  });
+  };
 }
 
 /** Machines without overrides or deviations share the summary rows' windows. */
 export function rowShading(calendar: GanttCalendar, timeZone: string, range: TimeRange) {
-  const plant = shadedWindows(calendar, timeZone, range);
+  const shadedWindows = shadingForRange(calendar, timeZone, range);
+  const plant = shadedWindows();
   const codes = new Set(calendar.deviations?.flatMap((d) => d.equipment ?? []));
   for (const code of calendar.machineVersions?.keys() ?? []) codes.add(code);
-  const machines = new Map(
-    [...codes].map((code) => [code, shadedWindows(calendar, timeZone, range, code)]),
-  );
+  const machines = new Map([...codes].map((code) => [code, shadedWindows(code)]));
   return (code?: string) => (code === undefined ? plant : (machines.get(code) ?? plant));
 }
 

@@ -97,8 +97,25 @@ function costOf(
       continue;
     }
     const name = selection.name.value;
+    // Every invocation expands the pattern, even when the caller only reads revision.
+    // Reserve half the operation budget for that work. The response can contain 50,000
+    // windows across 100 machines, so charge each selection, including aliased endpoints.
+    if (type === walk.schema.getQueryType() && name === 'coreAvailability') cost += 10_000;
+    if (type?.name === 'AvailabilityWindow') {
+      // Unaliased client metadata merges into one response key, even across fragments.
+      if (name === '__typename' && !selection.alias) continue;
+      // The response repeats each key for every window. The base cost covers
+      // 16 characters, then the machines multiplier charges for each extra byte.
+      cost += 15 + Math.max(0, (selection.alias?.value.length ?? 0) - 16);
+      continue;
+    }
     const field = fieldsOf(type)[name];
     if (name.startsWith('__') || !field) continue;
+    // Each selection reads the server time zone catalogue and checks it against Temporal.
+    if (type?.name === 'Query' && name === 'coreCalendarTimeZones') {
+      cost += 1000;
+      continue;
+    }
     // A deviation can return 100 UUIDs. Charge one unit per ten IDs (about 400 bytes)
     // for each selection, including aliases, even though individual scalars are free.
     if (type?.name === 'CalendarDeviation' && name === 'equipmentIds') {
@@ -111,10 +128,17 @@ function costOf(
     // Some resolvers do bounded work independent of the selected child fields.
     // Charge each occurrence, including aliases, before execution and rate limiting.
     const extra = field.extensions?.additionalCost;
-    const item =
-      1 +
-      (typeof extra === 'number' && extra > 0 ? extra : 0) +
-      costOf(selection.selectionSet, named, walk, ownSlice, seen);
+    const children = costOf(selection.selectionSet, named, walk, ownSlice, seen);
+    const item = 1 + (typeof extra === 'number' && extra > 0 ? extra : 0) + children;
+    if (type?.name === 'CalendarAvailability' && name === 'machines') {
+      cost += 100 * item;
+      continue;
+    }
+    if (type?.name === 'MachineAvailability' && name === 'windows') {
+      // 60 units per machine for the list, plus 15 per endpoint or metadata alias.
+      cost += 60 + children;
+      continue;
+    }
     if (!isListType(getNullableType(field.type))) {
       cost += item;
       continue;

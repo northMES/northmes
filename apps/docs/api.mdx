@@ -26,6 +26,10 @@ On **Release orders**, select **Edit** beside a deadline. Use the plant's local 
 
 Use `planningSetProductionOrderDeadline` with `id`, `expectedVersion` and `deadlineDate` to replace a deadline. It requires `planning.productionOrder:update` at the order's plant. Omit `deadlineTime` to use the plant rule, even if the previous deadline had a time. To remove the deadline, send `clear: true` instead of a date and time. If the order has changed, reload it before editing again.
 
+Use `planningLinkChildProductionOrder` with the child's `id`, its `expectedVersion` and the parent's `id` as `parentOrderId`. To unlink, omit `parentOrderId` and send `clear: true`. The caller needs `planning.productionOrder:read` and `planning.productionOrder:update` at the plant. Read `parentOrderId` or request `parentOrder { id number }` on `ProductionOrder`. A missing or cross-plant parent returns `core.crossScopeReference`. A cycle returns `planning.production_order.link_cycle`. A changed link increments the child version and the plant revision and publishes `planning.plan.revised`.
+
+`planningOrderLinks(orderId: $id, first: 20, after: $cursor)` lists direct children. Add `parents: true` to list eligible new parents and `search: $number` to filter by part of an order number. Use `pageInfo.endCursor` for the next page while `pageInfo.hasNextPage` is true. Both lists require `planning.productionOrder:read` at the plant.
+
 `planningProductionOrders` and `planningReleaseProductionOrder` return the deadline as two plant-local fields. `deadlineDate` is `YYYY-MM-DD`. A null date means the order has no recorded deadline. When the date is present and `deadlineTime` is null, use the plant's deadline rule. An explicit `00:00` means midnight on that date.
 
 ## Routing operations
@@ -55,6 +59,16 @@ On `OperationEquipment`, select `cycleTimeEntryValue` and `cycleTimeEntryUnit` t
 `coreAddOperationEquipment` also requires `core.routing:assignEquipment`. Supply a new `id`, `routingOperationId` and `equipmentId`. Set `isDefault` on at most one machine per operation at each plant. Supply `cycleTime`, `retoolTime`, `piecesPerCycle` or `cyclesPerPiece` only when the machine needs a different value. A zero retool time overrides the shared setup time.
 
 Archiving a machine hides its assignments. If you add a new default while the previous default is archived, restoring the old machine brings back its rate overrides but leaves the new machine as default. Without a replacement, restoring the machine also restores its default status.
+
+## Tools for an operation
+
+`coreOperationTools` pages through assignments at the current plant. Pass exactly one filter: `articleId` for all operations on a routing, or `toolId` for the uses of a tool. Match `routingOperationId` to the operation's `id`. The list includes archived tools marked `archived: true` and only shows operations of active articles assigned to this plant. You need `core.routing:read`, `core.article:read` and `core.tool:read`.
+
+Changes also require `core.routing:manage` at the company:
+
+- `coreAddOperationTool`: supply a new assignment `id`, `routingOperationId` and an active `toolId`. The same tool can appear once per operation per plant.
+- `coreUpdateOperationTool`: supply the assignment `id` and `expectedVersion`. Both add and update accept `piecesPerCycle` as positive decimal text with up to 12 whole and six fractional digits. Omit it or send `null` to inherit. On update this clears any previous override.
+- `coreRemoveOperationTool`: supply the assignment `id` and `expectedVersion`. Returns the removed assignment. You can remove an archived tool from an operation. Removal reserves the assignment ID permanently. To assign the same tool again, use a new ID.
 
 ## Release a production order
 
@@ -114,7 +128,7 @@ Open **Release orders → Plant job orders** to see open jobs across all dates. 
 
 `planningJobOrders` needs `planning.productionOrder:read`. Omit `productionOrderId` for open jobs in start order, with unplaced jobs last. Pass an order ID to include that order's jobs in operation sequence, including finished and cancelled jobs. The source ID, version and base cycle time come from the release copy.
 
-By default the query returns saved placements. Set `withMyDraft: true` with `planning.jobOrder:lock` to apply the signed-in planner's moves at this plant. Each move replaces `equipmentId`, `setupStartAt`, `runStartAt` and `endAt` before the machine filter, start sort, count and paging. `draftStatus` is null for a saved placement. A private placement carries its current status, including `STALE` or `LOCK_LOST`. Order timing and `lateFacts` always describe the saved plan.
+By default the query returns saved placements. Set `withMyDraft: true` with `planning.jobOrder:lock` to apply the signed-in planner's moves at this plant. Each move replaces `equipmentId`, `setupStartAt`, `runStartAt` and `endAt` before the machine filter, start sort, count and paging. `draftStatus` gives the status of a private move or split, including `STALE` or `LOCK_LOST`. For a split, `draftSplitQuantity` gives the proposed quantity for the new job. The original job keeps its saved quantity and placement until Save. Both draft fields are null without a private change. Order timing and `lateFacts` always describe the saved plan.
 
 Use `status` to select `planned`, `active`, `paused`, `finished` or `cancelled`. Filter by `equipmentId` (a machine ID or `none` for unplaced jobs) with `core.equipment:read`, or `articleId` with `core.article:read`. `late: true` selects late orders and `late: false` selects on-time orders. Both exclude orders with unknown lateness.
 
@@ -151,6 +165,8 @@ Each `edges.node` has the `order` and its `jobs` in operation sequence. The Gant
 For a large timeline, omit nested `jobs` and send the IDs of released orders on each page to `planningGanttJobs(orderIds: ...)`. Pass 1 to 100 order IDs and group the returned summaries by `productionOrderId`. The query ignores duplicate IDs and orders outside the selected plant. It requires `planning.productionOrder:read` and returns at most 5,000 jobs.
 
 On `GanttJob` and `FrozenRates`, `cycleTimeEntryValue` and `cycleTimeEntryUnit` return the same values as `cycleTimeEntry { value unit }`. The two scalar fields save one unit of query cost per requested job. Read them on `GanttJob` for the release rate and on `frozenRates` for the rate used when the placement was saved.
+
+For current machine rates, pass the same IDs to `planningGanttAssignments(orderIds: ..., first: ...)`. This also requires `core.routing:read` and `core.equipment:read`. Match `routingOperationId` to each job's `sourceOperationId`. The budget counts the requested `first` even if several orders share a routing. Use the first page's assignment count to estimate later pages. If the API returns `planning.board.range_too_large`, increase `first` up to 5,000 or split the order IDs into smaller batches.
 
 Read `span { setupStartAt endAt }` for the first setup and last end across all dates. The span is null until at least one job is placed. Job summaries omit individual placement times. Request `operation { retoolTimeS fixedTimeS leadTimeS }` for the base durations in seconds at release. A saved placement can have different machine rates.
 
@@ -197,33 +213,47 @@ A request without the header runs only the fields that company settings use: `co
 
 ## Private drafts and reservations
 
-Select a plant and query `planningMyDraft { version changes { jobOrderId equipmentId baseVersion setupStartAt status } }`. You need `planning.productionOrder:read` and `planning.jobOrder:lock`. An empty draft starts at version 0.
+Select a plant and query `planningMyDraft { version changes { jobOrderId equipmentId baseVersion setupStartAt status } splits { jobOrderId baseVersion newJobOrderId quantity status } }`. You need `planning.productionOrder:read` and `planning.jobOrder:lock`. Moves and splits share one version. An empty draft starts at version 0.
 
-Send `planningReplaceDraft` the current `version` and `moves`, a JSON string containing the complete array of moves, including those outside the visible range. Each move specifies a unique `jobOrderId`, its `baseVersion`, the target `equipmentId` and a UTC `setupStartAt`. Send `[]` to discard the draft. Reload after a stale version error.
+Send `planningReplaceDraft` the current `version` and `moves`, a JSON string containing the complete array of moves, including those outside the visible range. Each move specifies a unique `jobOrderId`, its `baseVersion`, the target `equipmentId` and a UTC `setupStartAt`. Reload after a stale version error.
+
+To split a planned job, include `splits`, a JSON string containing the complete array of splits. Each entry specifies the source `jobOrderId`, its `baseVersion`, a fresh client-generated UUID as `newJobOrderId` and `quantity` as decimal text. Move more than zero and less than the source quantity, with up to six decimal places. A draft can contain up to 5,000 changes. Each job can appear only once. Save a split before moving either job.
+
+Omitting `splits` keeps pending splits, even when `moves` is `"[]"`. To discard the entire draft, send `"[]"` for both fields. Review both lists before Save.
 
 For a new move or a change of machine or setup start, the server checks the setup start after adjusting it to working time. If it falls before the database clock, `planningReplaceDraft` returns `planning.job_order.past` and leaves the draft unchanged. If a start passes while the move waits in your draft, you can resend the original request with the current draft version. The machine and adjusted start must still match the draft. A calendar change that shifts the start counts as a new placement. To reapply a stale move, send the latest job `baseVersion` with the same machine and start. The server validates the version and recalculates the duration. Save lists the elapsed start as a `PAST` conflict for confirmation with a reason.
 
-The first move reserves the whole production order. On a job, `softLock.takenAt` gives the acquisition time and `expiresAt` gives the expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your moves. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
+The first move or split reserves the whole production order. On a job, `softLock.takenAt` gives the acquisition time and `expiresAt` gives the expiry. The default expiry is 900 seconds. Other planners can see the reservation but cannot read your changes. Check `LOCK_LOST`, `STALE`, `STARTED` and `ROW_GONE` before editing a restored draft.
 
 `softLock.holderName` gives the holder's display name to readers with `planning.jobOrder:lock` at the plant. It returns `null` without that permission, when the holder is blocked or no longer has a role at the plant or its company, or when the name is blank or contains `@`. Use "Another planner" when the name is unavailable and `mine` is false.
 
-Request `heldByOther` and `holderIsMe` on each draft change. When `heldByOther` is true, another planner currently reserves the order. `holderIsMe` identifies your own reservation even after expiry. If both are false on a `LOCK_LOST` row, replace the draft to request the reservation again before saving.
+Request `heldByOther` and `holderIsMe` on both `changes` and `splits`. When `heldByOther` is true, another planner currently reserves the order. `holderIsMe` identifies your own reservation even after expiry. If both are false on a `LOCK_LOST` row, replace the draft to request the reservation again before saving.
 
 With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
+
+### Rollout and rollback for draft splits
+
+Apply the planning migrations and upgrade every backend replica before allowing clients to submit splits. A split row in `planning.draft_change` has null machine, time and duration fields. Older backend binaries read every row as a move and can fail to load or save these drafts. Older clients can still save move-only drafts against the upgraded backend.
+
+Before rolling back to a backend that only understands moves, stop new split submissions. Have planners save or discard their pending splits on the upgraded backend. Pause draft writes and verify across all plants and owners that no `planning.draft_change` row has `kind = 'split'`. An empty personal draft only confirms that planner's state. If any splits remain, keep the upgraded backend in service.
 
 ## Lock or unlock a released operation
 
 Read `operation { id version isLocked }` on a job in the board, order list or Gantt. Send `planningSetOperationLocked` the operation's `id` as `operationId`, its `version` as `expectedVersion` and `locked: true` or `false`. The mutation returns the updated operation. It requires `planning.jobOrder:lock` and `planning.productionOrder:read` at the selected plant.
 
-The change takes effect immediately for every job of that operation. Another planner's active reservation on the order blocks both actions (`planning.order_locked`). Reload after `core.version_conflict`. A hard lock refuses new moves with `planning.job_order.pinned`. Existing moves of planned jobs show `STALE` and block Save until you discard them or unlock the operation. Jobs that have started show `STARTED`. Missing or cancelled jobs show `ROW_GONE`. Unlocking leaves other reasons for a stale draft in effect.
+The change takes effect immediately for every job of that operation. Another planner's active reservation on the order blocks both actions (`planning.order_locked`). Reload after `core.version_conflict`. A hard lock refuses new moves and splits with `planning.job_order.pinned`. Existing changes to planned jobs show `STALE` and block Save until you discard them or unlock the operation. Jobs that have started show `STARTED`. Missing or cancelled jobs show `ROW_GONE`. Unlocking leaves other reasons for a stale draft in effect.
 
 ## Save a plant schedule
 
-Call `planningCommitScheduleChanges` with the latest draft `version`. Save requires `planning.jobOrder:schedule` in addition to the draft permissions. Validators receive the final setup start, run start and end for each move. Save releases reservations for the orders it commits. Transfers without moves stay reserved. A refusal leaves the draft and the saved schedule unchanged.
+Call `planningCommitScheduleChanges` with the reviewed draft `version` and `expectedSplitCount`, the number of entries in `planningMyDraft.splits` at that version. Omitting the count means zero. If the count differs, Save returns `planning.split_count_mismatch`. Reload the draft in a client that shows splits and review both lists before retrying.
+
+Save requires `planning.jobOrder:schedule` in addition to the draft permissions. Validators receive the splits and the final setup start, run start and end for each move and placed split source. Save releases reservations for the orders it commits. Transfers without changes stay reserved. A refusal leaves the draft and the saved schedule unchanged.
+
+Save subtracts the split quantity from the source and creates an unplaced job on the same operation. The original job keeps its number. New jobs append `.2`, `.3` and so on to the operation number. A placed source keeps its machine, setup and frozen rates. Save recalculates its run and end against the working calendar. The new job gets a full setup when placed. An unplaced predecessor can trigger a `PRECEDENCE` conflict with a scheduled successor.
 
 Request `revision` and `placements { jobOrderId equipmentId setupStartAt runStartAt endAt }` to see the intervals at the revision this command saved. An empty draft returns a null revision and no placements. If `planning.review_changed` reports that the conflicts disappeared, reload the plan and check the new times before saving without the old review and reason.
 
-If Save returns `planning.confirm_conflicts`, review `details.conflicts`. To accept them, repeat the command with the same version, `details.review` as `review` and a `reason` of 3 to 500 characters. A changed plan can require another review. The server records the reason with the schedule revision.
+If Save returns `planning.confirm_conflicts`, review `details.conflicts`. To accept them, repeat the command with the same `version` and `expectedSplitCount`, `details.review` as `review` and a `reason` of 3 to 500 characters. A changed plan can require another review. The server records the reason with the schedule revision.
 
 Review includes starts in the past, frozen times, new machine overlaps and operation sequence conflicts. For conflicts between jobs, `otherId` identifies the second job and `otherDisplayNumber` gives its job number when available, even if it is outside the draft. If more than 200 conflicts need review, `planning.too_many_conflicts` stops the save. Resolve conflicts or save fewer moves together.
 
@@ -261,6 +291,8 @@ A plant that selects `planningFactorSource: "factor"` can inherit the company's 
 
 ## Plant calendars
 
+Before first setup, query `{ coreCalendarTimeZones }` with `core.calendar:read` and the plant header. The list contains time zone names that both PostgreSQL and Temporal recognise. Choose a production day start that occurs exactly once each day in that zone. The server checks clock changes for the next ten years.
+
 With `core.calendar:read` and the plant header set, query `coreCalendars { id name isDefault timeZone productionDayStart revision versions { id version effectiveFrom cycleAnchor weekRule weeksJson frozen } }`. The first calendar is the plant default. A plant without a calendar returns an empty list.
 
 Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. For example, these variables set up a Saturday night shift with a break across midnight:
@@ -285,6 +317,31 @@ Generate a new version id for each create. The first write fixes the plant time 
 If `errorCode` is `core.calendar_confirmation_required`, confirm the non-Monday start with the user and retry with `confirmed: true`. To replace a future pattern, send `coreUpdateCalendarVersion` with `id`, `expectedVersion`, `effectiveFrom`, `weeksJson` and the week rule. At local midnight on the effective date the version freezes. Make corrections in a new future version.
 
 `Equipment.calendarId` is null when the machine uses the plant default. To override it, send `coreSetEquipmentCalendar` with the machine's `id`, `expectedVersion` and a `calendarId` from the same plant. Omit `calendarId` to restore the default. This needs `core.equipment:update` at the machine's plant.
+
+### Machine availability
+
+Use `coreAvailability` with `core.calendar:read` and `core.equipment:read` at the selected plant. For example, to read the first six local hours of a Stockholm Sunday when the clocks change:
+
+```graphql
+query {
+  coreAvailability(
+    equipmentIds: ["019c2253-7d00-7000-8000-000000000002"]
+    from: "2027-03-28T00:00+01:00"
+    to: "2027-03-28T06:00+02:00"
+  ) {
+    revision
+    machines { equipmentId windows { from to } }
+  }
+}
+```
+
+Supply 1 to 100 distinct ids of active machines that the board shows (`isPlannable` or `isOee`). A missing or inaccessible machine fails the whole request with `NOT_FOUND`. Both instants need an offset or `Z`, with at most millisecond precision. Request at most 93 elapsed days and 50,000 windows. Split larger requests by machine or time.
+
+Select `coreAvailability` and `windows` once per operation. Even a revision-only query expands the calendars. Window field aliases longer than 16 characters cost 100 extra units per additional character. The query accepts up to 10,000 pattern rows across the selected calendar versions, including the version in force on the preceding day. Each shift counts once per break, or once if it has no breaks.
+
+The answer keeps the machine order. Each window includes `from` and excludes `to`. Windows cover only the requested range, including any part of an earlier shift that continues into it. A machine with no working time returns `windows: []`. The revision covers the plant calendar, machine assignments and deviations. If it differs between chunks, reload the older chunks.
+
+The production day changes at `productionDayStart` on the plant clock. For a 06:00 start, a shift starting at 05:30 belongs to the previous day, even on a clock change date.
 
 ### Calendar deviations
 

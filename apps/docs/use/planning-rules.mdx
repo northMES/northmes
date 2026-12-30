@@ -11,6 +11,16 @@ Open **Settings** at the plant and choose **Planning rules**. You need `planning
 
 If another administrator saved first, the form keeps your entries. Copy any edits you want to keep before choosing **Reload planning rule set**. Reload replaces the form with the saved rules. Review them and make your change again.
 
+## Link a child order
+
+Open **Release orders** and choose the number of the order that supplies another order. Under **Order links**, select the **Parent order** and choose **Link parent**. You need permission to read and update production orders at the plant.
+
+An order can have one parent and several children. Follow an order number to move up or down the chain. You can choose **Change parent** or **Unlink parent** on the child. Its own children stay linked to it. You cannot choose an order at another plant, the child itself or one of its descendants.
+
+Use **Search parent orders** to narrow the choices by order number. If two orders share a number, compare the order IDs in parentheses. The page shows up to 20 choices and 20 children at a time. Use **Next parents** or **Next children** to see more.
+
+The plant Gantt marks the child with its parent's number. When both orders are visible, the child appears below the parent. At the child's usual sort position, choose **Go to order** or focus the reference row and press **Enter** to jump to the child. If a filter hides the parent, the child stays in its own position. Changing a link leaves deadlines and scheduled jobs in place.
+
 ## Choose board fields
 
 Open **Settings** at the plant and choose **Board fields**. You need `planning.settings:manage`. The plant board and order Gantt share these lists. Saving a list changes what planners see, without moving any jobs.
@@ -55,11 +65,19 @@ If a setup start passes before autosave reaches the server, the draft stays edit
 
 If the start passes after the draft syncs, **Save changes** asks you to confirm the `PAST` conflict with a reason. For a stale job, **Reapply to latest job** keeps the machine and start and recalculates the duration. Check the new end time before confirming.
 
-If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves again. **Reload draft** replaces local edits with the server copy.
+If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves and splits again. **Reload draft** replaces local edits with the server copy.
 
-If another planner takes your reservation, the board and Gantt announce the affected jobs, even during conflict review. Your moves stay in **My draft**. When the other planner's reservation expires, the board and Gantt check the order even if it is off the current page. This check does not extend the reservation.
+If another planner takes your reservation, the board and Gantt announce the affected jobs, even during conflict review. Your moves and splits stay in **My draft**. When the other planner's reservation expires, the board and Gantt check the order even if it is off the current page. This check does not extend the reservation.
 
-After the other planner releases the order or the reservation expires, choose **Extend lock** if the jobs are unchanged. If you extend the lock during conflict review, your moves stay in the draft. Choose **Save changes** again to check for conflicts before you confirm. For a stale job, review the move and choose **Reapply to latest job** or discard it. If your own reservation expires and nobody takes it, Save can reserve the order again.
+After the other planner releases the order or the reservation expires, choose **Extend lock** if the jobs are unchanged. If you extend the lock during conflict review, your changes stay in the draft. Choose **Save changes** again to check for conflicts before you confirm. For a stale move, choose **Reapply to latest job** or discard it. If your own reservation expires and nobody takes it, Save can reserve the order again.
+
+## Split a job
+
+Open **Details** on the plant board or Gantt and choose **Actions**, **Split**. Enter the quantity for the new job in stock units. The dialog shows how much will remain on the original job. Both quantities must be positive.
+
+Choose **Add to draft**. You can reopen **My draft** on either timeline, undo the split or discard it. Until you save, the timeline shows the original quantity and placement. **Save changes** reduces the original job and creates an unplaced job with its own setup. Find it in **Not placed** and schedule it separately.
+
+Only planned jobs can be split. If a job has a pending move, save or discard the move first. If the job changes while you are planning, discard the stale split and review the current quantity before trying again.
 
 ## Keep an operation in place
 
@@ -82,6 +100,16 @@ When you select more than 100 machines and articles in total, the table puts tho
 If you open a link without permission to read its machines or articles, the table removes the affected filter and opens the first page. It keeps the other filters, search and sort.
 
 Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The table keeps its search and filters when you share the link. Timeline dates and zoom levels do not limit the list.
+
+## Maintain working hours
+
+Open **Settings**, **Calendars**, **Plant working hours**. Choose **New calendar**. The first calendar sets the plant time zone and production day start. Check both before saving because you cannot change them later.
+
+Enter the date the pattern starts. Add a shift for each working day, with breaks inside the shift. A shift from 22:00 to 06:00 ends the next day. For rotating shifts, add weeks in sequence. The first week starts on the Monday containing the effective date. If you choose **Odd and even ISO weeks**, enter the odd week first. Confirm a start on any day other than Monday.
+
+Choose **New version** to copy a pattern and give it a future start date. **Edit version** changes a future pattern. Once its start date arrives in plant time, the version freezes. An overnight shift keeps the pattern in effect when it started.
+
+To give a machine its own hours, create another calendar. Under **Machine calendar**, choose the machine and its calendar, then **Save assignment**. Choose **Plant default** to remove the override. Review existing placements after changing working hours.
 
 ## Add a holiday or overtime
 

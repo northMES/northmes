@@ -8,11 +8,11 @@
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
 import {
   addWork,
-  availabilityOf,
   constraintsOf,
   criticalChain,
   type ConstraintLine as DomainConstraintLine,
   floatOf,
+  operationsInSequence,
   type PlanContext,
   type PlanEquipment,
   productionDayBuckets,
@@ -20,6 +20,7 @@ import {
   type Release as RowRelease,
   releasesForOrder,
   resolveLocalDateTime,
+  runSecondsFor,
   type Windows,
   workload,
 } from '@northmes/planning-domain';
@@ -33,7 +34,8 @@ import type {
   JobOrderAnalysis,
   OrderAnalysis,
 } from './gantt-data.ts';
-import { workingCalendarOf } from './timeline/availability-shading.ts';
+import { remainingQuantity } from './split-quantity.ts';
+import { windowsForRange } from './timeline/availability-shading.ts';
 
 /** A snapshot before its analysis. */
 export type GanttSnapshotBase = Omit<GanttSnapshot, 'analysis'>;
@@ -83,15 +85,11 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
  */
 export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): PlanContext {
   const horizon = horizonOf(base, range);
+  const windowsOf = windowsForRange(base.calendar, base.plant.timeZone, horizon);
   const availability: Record<string, Windows> = {};
   const equipment: Record<string, PlanEquipment> = {};
   for (const machine of base.equipment) {
-    availability[machine.code] = availabilityOf(
-      workingCalendarOf(base.calendar, base.plant.timeZone, machine.code),
-      machine.code,
-      horizon.fromMs,
-      horizon.toMs,
-    );
+    availability[machine.code] = windowsOf(machine.code);
     equipment[machine.code] = { isPlannable: machine.isPlannable, calendar: machine.calendar };
   }
   return {
@@ -270,6 +268,61 @@ export function bindingSentence(
   }
 }
 
+function orderForReview(
+  order: GanttOrder,
+  splits: ReadonlyMap<string, string>,
+  context: PlanContext,
+  invalidSetups: Set<string>,
+): GanttOrder {
+  if (!order.jobOrders.some((row) => splits.has(row.id))) return order;
+  const jobOrders = order.jobOrders.map((row) => {
+    const split = splits.get(row.id);
+    if (!split || !row.placement || !row.equipment) return row;
+    const remaining = remainingQuantity(row.quantityText ?? String(row.quantity), split);
+    if (!remaining) return row;
+    const plannedRunS = runSecondsFor(remaining, { ...row.rates, ...row.frozenCounts });
+    const windows = context.availability[row.equipment] ?? [];
+    const { setupStartMs, runStartMs } = row.placement;
+    const work = addWork(windows, setupStartMs, row.plannedSetupS + plannedRunS);
+    // Save keeps both starts. A closure during setup can shift only the run.
+    if (
+      !work ||
+      work.startMs !== setupStartMs ||
+      addWork(windows, setupStartMs, row.plannedSetupS)?.endMs !== runStartMs
+    ) {
+      invalidSetups.add(row.id);
+      return row;
+    }
+    return {
+      ...row,
+      quantityText: remaining,
+      quantity: Number(remaining),
+      plannedRunS,
+      placement: { ...row.placement, endMs: work.endMs, segments: work.segments },
+    };
+  });
+  return { ...order, jobOrders };
+}
+
+// Save cannot release a successor while the new sibling has no placement.
+// Keep that dependency out of the visible rows until the split is saved.
+function splitPredecessors(order: GanttOrder, splits: ReadonlyMap<string, string>) {
+  const operations = operationsInSequence(order);
+  const blocked = new Map<string, GanttJobOrder>();
+  for (const row of order.jobOrders) {
+    if (!splits.has(row.id)) continue;
+    const index = operations.findIndex((op) => op.id === row.operationId);
+    if (index < 0) continue;
+    const next = operations[index + 1];
+    if (!next) continue;
+    const current = blocked.get(next.id);
+    // An evicted placement still blocks the successor, unlike an unplaced sibling.
+    if (!current || (!current.placement && (row.placement || !current.awaitingPlacement)))
+      blocked.set(next.id, row);
+  }
+  return blocked;
+}
+
 /**
  * The analysis of a snapshot over a visible range: the float, release and constraint list of
  * every job order, the slack, late-by and chain of every order, and the workload of the production
@@ -279,8 +332,18 @@ export function analyzeGantt(
   base: GanttSnapshotBase,
   range: AnalysisRange,
   moved?: ReadonlySet<string>,
+  splitQuantities?: ReadonlyMap<string, string>,
 ): GanttAnalysis {
   const context = planContextOf(base, range);
+  // Only conflict review uses the shorter reservations. Bars, summaries and workload
+  // keep the saved split sources until Save creates the unplaced siblings.
+  const invalidSetups = new Set<string>();
+  const reviewOrders = splitQuantities
+    ? base.productionOrders.map((order) =>
+        orderForReview(order, splitQuantities, context, invalidSetups),
+      )
+    : base.productionOrders;
+  const review = splitQuantities ? { ...context, orders: reviewOrders } : context;
   const text: TextContext = {
     timeZone: base.plant.timeZone,
     machineName: (code) =>
@@ -289,7 +352,7 @@ export function analyzeGantt(
   };
   const orders: Record<string, OrderAnalysis> = {};
   const jobOrders: Record<string, JobOrderAnalysis> = {};
-  for (const order of base.productionOrders) {
+  for (const [index, order] of base.productionOrders.entries()) {
     const releaseFor = releasesForOrder(order, context);
     const float = floatOf(order, context, releaseFor);
     const chain = criticalChain(order, context);
@@ -320,15 +383,45 @@ export function analyzeGantt(
         chain: { rows: chain.rows, criticalRows: chain.criticalRows, continues: chain.continues },
       }),
     };
-    for (const row of order.jobOrders) {
+    const reviewOrder = reviewOrders[index] ?? order;
+    const blocked = splitQuantities ? splitPredecessors(reviewOrder, splitQuantities) : undefined;
+    const reviewRelease: typeof releaseFor = (row) =>
+      blocked?.has(row.operationId) ? undefined : releaseFor(row);
+    for (const row of reviewOrder.jobOrders) {
       const rowFloat = float.rows[row.id];
-      const release = releaseFor(row);
+      const release = reviewRelease(row);
+      const constraints = constraintsOf(reviewOrder, row, review, plannedEndMs, reviewRelease).map(
+        (line): ConstraintLine => {
+          if (line.kind === 'calendar' && invalidSetups.has(row.id))
+            return {
+              kind: 'calendar',
+              holds: false,
+              code: 'CLOSED_TIME',
+              splitSourceId: row.id,
+              text: `The calendar no longer supports the saved setup for ${row.displayNumber}. Reschedule before splitting.`,
+            };
+          return constraintText(line, text);
+        },
+      );
+      const source = blocked?.get(row.operationId);
+      if (
+        source &&
+        row.placement &&
+        (source.placement || source.awaitingPlacement || moved?.has(row.id))
+      ) {
+        constraints.push({
+          kind: 'release',
+          holds: false,
+          code: 'PRECEDENCE',
+          splitSourceId: source.id,
+          involves: [source.displayNumber],
+          text: `${row.displayNumber} is scheduled while the new job split from ${source.displayNumber} is unplaced.`,
+        });
+      }
       jobOrders[row.id] = {
         ...(rowFloat !== undefined && { float: rowFloat }),
         ...(release !== undefined && { release }),
-        constraints: constraintsOf(order, row, context, plannedEndMs, releaseFor).map((line) =>
-          constraintText(line, text),
-        ),
+        constraints,
       };
     }
   }

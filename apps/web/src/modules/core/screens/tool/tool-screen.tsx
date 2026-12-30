@@ -16,6 +16,7 @@ import { usePlaces } from '../../use-places.ts';
 import { useTools } from '../../use-tools.ts';
 import { useViewer } from '../../use-viewer.ts';
 import { ToolActions } from './tool-actions.tsx';
+import { ToolUsages } from './tool-usages.tsx';
 
 function Term({ term, children }: { readonly term: string; readonly children: ReactNode }) {
   return (
@@ -139,6 +140,9 @@ function ToolDetail({ toolId }: { readonly toolId: string }) {
           <p className="text-xs text-muted-foreground">
             Editing the code or name keeps the same scope and page address.
           </p>
+          {viewer.can('core.routing:read') &&
+            viewer.can('core.article:read') &&
+            viewer.can('core.tool:read') && <ToolUsages toolId={tool.id} />}
         </>
       )}
     </PageFrame>
