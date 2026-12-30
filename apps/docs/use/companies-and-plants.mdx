@@ -40,6 +40,14 @@ Enter a **Reason** and select **Save company**. If someone else saved a change f
 
 Screen readers can use the language tag to pronounce article names. The setting leaves the names, translations and interface language unchanged.
 
+### Date, clock and number formats
+
+Open **Settings > Company formats** to set formats for all plants, or **Settings > Plant formats** to change one plant. You need `core.settings:manage` at the company or plant you want to change.
+
+Each field shows an example and its source. For example, a plant can use `25.10.2026` for dates and keep the company's clock and number formats. Choose **Use company value** to clear a plant override. If the company has no value, choose **Use default**. You can also choose **Use default** at the company.
+
+Enter a **Reason** and select **Save formats**. Reload the page to use the saved formats. The plant's time zone, data language and stored values stay the same.
+
 ## Manage warehouses
 
 Open **Settings > Warehouses** under the company. You need `core.warehouse:read` at the company to open this page. Choose **New warehouse**, enter a unique code and name, select one plant and save. Use **Edit** to change the plant. After you save, only the new plant sees the warehouse in plant queries. The register shows mappings only. It does not show stock balances.
