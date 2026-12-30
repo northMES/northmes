@@ -21,6 +21,7 @@ import { TimelinePlacements } from '../../timeline-placements.graphql.ts';
 import { BoardChangeProvider, readChanges } from '../../use-board-refresh.ts';
 import { BoardScreen } from '../board/index.ts';
 import { GanttScreen } from '../gantt/index.ts';
+import { JobOrdersScreen } from '../job-orders/index.ts';
 
 function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }) {
   const [id] = useState(() => crypto.randomUUID());
@@ -245,6 +246,8 @@ export function PlantTimelineScreen({ children }: { readonly children: ReactNode
 }
 
 export function BoardRouteScreen() {
+  const search = useSearch({ strict: false });
+  if (search.view === 'table') return <JobOrdersScreen />;
   return (
     <PlantTimelineScreen>
       <BoardScreen />
