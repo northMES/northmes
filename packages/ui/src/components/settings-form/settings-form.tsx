@@ -21,6 +21,8 @@ interface Draft {
 
 export interface SettingsEditor {
   readonly own: Readonly<Record<string, unknown>>;
+  /** Effective values including inherited settings and unvalidated draft input. */
+  readonly values: Readonly<Record<string, unknown>>;
   readonly sources: Readonly<Partial<Record<string, SettingSource>>>;
   readonly changed: boolean;
   readonly conflict: boolean;
@@ -236,6 +238,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
   if (children)
     return children({
       own,
+      values,
       sources,
       changed: dirty,
       conflict,

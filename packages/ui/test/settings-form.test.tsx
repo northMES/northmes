@@ -188,6 +188,30 @@ it('E06-S08 clearing a plant override previews and validates the latest company 
   });
 });
 
+it('E06-S08 custom controls show the latest inherited clock after clearing a plant override', () => {
+  const save = vi.fn();
+  const form = (companyVersion: number, clock: '12h' | '24h') => (
+    <SettingsForm
+      {...props}
+      plant={{ clock: '24h' }}
+      company={{ clock }}
+      companyVersion={companyVersion}
+      save={save}
+    >
+      {(editor) => (
+        <button type="button" onClick={() => editor.change('clock', null)}>
+          {String(editor.values?.clock)} ({editor.sources.clock})
+        </button>
+      )}
+    </SettingsForm>
+  );
+  const view = render(form(1, '24h'));
+  fireEvent.click(screen.getByRole('button'));
+  view.rerender(form(3, '12h'));
+  view.rerender(form(2, '24h'));
+  expect(screen.getByRole('button').textContent).toBe('12h (company)');
+});
+
 it('E06-S08 a newer version leaves a dirty draft visible and blocks stale saves until the user reloads', () => {
   const save = vi.fn();
   const view = render(<SettingsForm {...props} save={save} />);
