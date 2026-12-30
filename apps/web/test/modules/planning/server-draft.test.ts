@@ -41,11 +41,23 @@ const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST
 it('explicitly renews a released reservation during review and drops the old review token', async () => {
   let latest = mine;
   const replace = vi.fn(async () => ({ ...restored, version: 4, changes: [mine] }));
-  const commit = vi.fn().mockRejectedValueOnce(new CombinedGraphQLErrors({
-    errors: [{ message: 'Conflict', extensions: { errorCode: 'planning.confirm_conflicts', details: { review: 'old' } } }],
-  })).mockResolvedValue({ version: 5 });
+  const commit = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new CombinedGraphQLErrors({
+        errors: [
+          {
+            message: 'Conflict',
+            extensions: { errorCode: 'planning.confirm_conflicts', details: { review: 'old' } },
+          },
+        ],
+      }),
+    )
+    .mockResolvedValue({ version: 5 });
   const session = createServerDraft({
-    read: async () => ({ ...restored, changes: [latest] }), replace, commit,
+    read: async () => ({ ...restored, changes: [latest] }),
+    replace,
+    commit,
   });
   await session.load();
   await session.save();
@@ -58,9 +70,17 @@ it('explicitly renews a released reservation during review and drops the old rev
   expect(session.get().phase).toBe('refused');
   expect(replace).not.toHaveBeenCalled();
   await session.retry();
-  expect(replace).toHaveBeenCalledWith({ version: 3, moves: JSON.stringify([{
-    jobOrderId: row.jobOrderId, equipmentId: row.equipmentId, baseVersion: 12, setupStartAt: row.setupStartAt,
-  }]) });
+  expect(replace).toHaveBeenCalledWith({
+    version: 3,
+    moves: JSON.stringify([
+      {
+        jobOrderId: row.jobOrderId,
+        equipmentId: row.equipmentId,
+        baseVersion: 12,
+        setupStartAt: row.setupStartAt,
+      },
+    ]),
+  });
   expect(session.get()).toMatchObject({ phase: 'ready', error: undefined });
   await session.save();
   expect(commit).toHaveBeenLastCalledWith({ version: 4 });

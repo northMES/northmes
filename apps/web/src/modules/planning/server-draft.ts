@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { breakSoftLock } from '@northmes/planning-contracts';
-import { detailsOf } from '../../ui/lib/graphql-errors.ts';
+import { detailsOf, hasErrorCode } from '../../ui/lib/graphql-errors.ts';
 import type { PlanningBreakSoftLockMutationVariables } from './break-soft-lock.graphql.ts';
 import type {
   PlanningCommitScheduleChangesMutation,
@@ -34,6 +34,13 @@ interface Transport {
 
 function reservationRows(draft: GanttDraft) {
   return draft.changes;
+}
+
+export function canRenewAfterRefusal(draft: GanttDraft, error: unknown) {
+  return (
+    !hasErrorCode(error, 'planning.draft_stale') &&
+    reservationRows(draft).some((row) => row.status === 'LOCK_LOST' && !row.heldByOther)
+  );
 }
 
 /** Reservation ownership is independent of whether the job version is still current. */
@@ -364,7 +371,13 @@ export function createServerDraft(api: Transport, plant = '') {
       return write();
     },
     retry() {
-      if (version !== undefined && (state.retryWrite || state.phase === 'ready')) return write();
+      if (version === undefined) return;
+      if (
+        state.retryWrite ||
+        state.phase === 'ready' ||
+        (state.phase === 'refused' && canRenewAfterRefusal(current(), state.error))
+      )
+        return write();
     },
     async transfer(target: Omit<PlanningBreakSoftLockMutationVariables['input'], 'version'>) {
       if (version === undefined || !api.transfer || state.phase !== 'ready') return false;

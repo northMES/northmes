@@ -8,7 +8,13 @@ import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
 
 afterEach(cleanup);
-function drawer(errorCode: string, canSave = true, writing = false, needsReservation = false) {
+function drawer(
+  errorCode: string,
+  canSave = true,
+  writing = false,
+  needsReservation = false,
+  retry = vi.fn(),
+) {
   const save = vi.fn(async () => true);
   render(
     <GanttDraftDrawer
@@ -44,7 +50,7 @@ function drawer(errorCode: string, canSave = true, writing = false, needsReserva
           canSave,
           save,
           reload: vi.fn(),
-          retry: vi.fn(),
+          retry,
           error: !errorCode
             ? undefined
             : new CombinedGraphQLErrors({
@@ -94,9 +100,11 @@ function drawer(errorCode: string, canSave = true, writing = false, needsReserva
 }
 
 it('offers Extend lock alongside the conflict review after a transfer expires', async () => {
-  drawer('planning.confirm_conflicts', true, false, true);
+  const retry = vi.fn();
+  drawer('planning.confirm_conflicts', true, false, true, retry);
   expect(screen.getByRole('dialog').textContent).toContain('Inside the frozen window');
-  expect(screen.getByRole('button', { name: 'Extend lock' }).hasAttribute('disabled')).toBe(false);
+  await userEvent.click(screen.getByRole('button', { name: 'Extend lock' }));
+  expect(retry).toHaveBeenCalledOnce();
 });
 
 it('explains how to reserve a released order again before Save', async () => {
