@@ -1013,6 +1013,7 @@ function RunDetails({ row }: { readonly row: RunRow }) {
 }
 
 export interface GanttDetailDrawerProps {
+  readonly missingOrder?: boolean;
   /** The row the drawer shows; none keeps it closed. */
   readonly row: GanttRow | undefined;
   readonly chain: ChainView | undefined;
@@ -1038,6 +1039,7 @@ export interface GanttDetailDrawerProps {
  */
 export function GanttDetailDrawer({
   row,
+  missingOrder = false,
   chain,
   onClose,
   onToggleChain,
@@ -1047,7 +1049,7 @@ export function GanttDetailDrawer({
 }: GanttDetailDrawerProps) {
   return (
     <Sheet
-      open={row !== undefined}
+      open={row !== undefined || missingOrder}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -1059,6 +1061,14 @@ export function GanttDetailDrawer({
         className="w-80 gap-3 overflow-y-auto p-4 text-sm sm:max-w-sm"
       >
         <div className="grid content-start gap-3" data-detail-panel>
+          {missingOrder && (
+            <SheetHeader className="gap-1.5 p-0 pe-9">
+              <SheetTitle>Order not found in this view</SheetTitle>
+              <SheetDescription>
+                Check the date range and order filter, or search for the order on the board.
+              </SheetDescription>
+            </SheetHeader>
+          )}
           {row?.kind === 'jobOrder' && (
             <JobOrderDetails
               key={row.id}

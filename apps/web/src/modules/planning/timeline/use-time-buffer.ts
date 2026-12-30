@@ -123,6 +123,8 @@ export interface TimeBuffer {
   readonly visible: VisibleStore;
   /** The span in view when scrolling last stopped, which names the grid. */
   readonly settled: TimeRange | undefined;
+  /** Whether the last settled span still applies, including a goTo requested in this render. */
+  readonly isSettled: () => boolean;
   /** The grid's scroll listener. */
   readonly onScroll: () => void;
   /**
@@ -190,6 +192,15 @@ export function useTimeBuffer(input: TimeBufferInput): TimeBuffer {
   const seen = seenKey(zoom, urlStart, plant);
   const [visible] = useState(createVisibleStore);
   const [settled, setSettled] = useState<TimeRange | undefined>(undefined);
+  const isSettled = useCallback(() => {
+    const live = visible.get();
+    return (
+      visible.awaiting() === undefined &&
+      settled !== undefined &&
+      live?.fromMs === settled.fromMs &&
+      live.toMs === settled.toMs
+    );
+  }, [visible, settled]);
 
   /** The buffer of a zoom with an anchor at its viewport x and the view one width inside it. */
   const build = (
@@ -442,6 +453,7 @@ export function useTimeBuffer(input: TimeBufferInput): TimeBuffer {
     layout,
     visible,
     settled,
+    isSettled,
     onScroll,
     goTo,
     page,
