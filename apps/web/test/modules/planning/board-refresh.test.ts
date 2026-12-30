@@ -104,7 +104,9 @@ it('aborts a stalled read and resumes polling from the last successful cursor', 
 it('#95 waits for a fresh frame when an older poll supersedes the Save read', async () => {
   const delta = Promise.withResolvers<{ cursor: string; changedJobOrderIds: string[] }>();
   const frame = Promise.withResolvers<void>();
-  const apply = vi.fn((ids: readonly string[] | null) => ids === null ? frame.promise : undefined);
+  const apply = vi.fn((ids: readonly string[] | null) =>
+    ids === null ? frame.promise : undefined,
+  );
   const board = boardRefresh('initial', () => delta.promise, apply);
   const finished = vi.fn();
   const saving = board.refresh().then(finished);

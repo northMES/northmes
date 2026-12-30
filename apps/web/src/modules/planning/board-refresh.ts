@@ -104,7 +104,9 @@ export function boardRefresh(
       reading++;
       try {
         change = await read(after).catch(() => undefined);
-        if (cursor !== after) return;
+        // A delayed poll can advance the cursor without including this Save.
+        // Wait for a fresh frame instead of applying an out-of-order delta.
+        if (cursor !== after) return apply(null);
         if (change) {
           localAnchor = after;
           cursor = change.cursor;
