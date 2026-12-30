@@ -193,7 +193,7 @@ describe('E07-S08 persisted planning rules', () => {
     expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
       input: { version: 3, changes: '{"planningFactorSource":"factor"}' },
     });
-    expect(factor.getByText('Saved value: 0.8 (company).')).toBeTruthy();
+    expect(factor.getByText('Saved value: 0,8 (company).')).toBeTruthy();
   });
   it('does not expose the fixture editor on a refused read', async () => {
     open({ PlanningSettings: forbidden });

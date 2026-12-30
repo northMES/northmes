@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-
-import { formatPlantDate, formatPlantDateTime, formatPlantTime } from '@northmes/contracts/format';
+import {
+  formatNumber,
+  formatPlantDate,
+  formatPlantDateTime,
+  formatPlantTime,
+  type Presentation,
+  parseNumber,
+} from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
 import { Lock } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { FormActions } from '../../../../ui/components/form-actions/index.ts';
@@ -17,6 +24,7 @@ import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { hasErrorCode, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
 import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
+import { PlantFormatsPending } from '../../../../ui/lib/plant-formats-pending.ts';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import {
@@ -45,12 +53,19 @@ type RuleValue = string | number | boolean;
 const hour = 3_600_000;
 
 /** A rule's value in words: an option's label, a number with its unit, or No value. */
-function valueText(rule: PlanningRuleDefinition, value: RuleValue | undefined): string {
+function valueText(
+  rule: PlanningRuleDefinition,
+  value: RuleValue | undefined,
+  formats: Presentation,
+): string {
   if (value === undefined) return 'No value';
   if (rule.kind === 'choice') {
     return rule.options?.find((option) => option.value === value)?.label ?? String(value);
   }
-  const shown = typeof value === 'number' ? value / (rule.scale ?? 1) : value;
+  const shown =
+    typeof value === 'number'
+      ? formatNumber(value / (rule.scale ?? 1), formats, { decimals: 20 })
+      : value;
   return rule.unit === undefined ? String(shown) : `${shown} ${rule.unit}`;
 }
 
@@ -63,11 +78,18 @@ function inheritedValue(rule: PlanningRuleDefinition, company: PlanningRuleValue
  * The form's start: the plant's own value where it sets one, else the company's or the recorded
  * default. A rule with neither starts on the plant's own value, which then needs one.
  */
-function draftsOf(rules: EffectivePlanningRules, allowUnset: boolean): Drafts {
+function draftsOf(
+  rules: EffectivePlanningRules,
+  allowUnset: boolean,
+  formats: Presentation,
+): Drafts {
   return Object.fromEntries(
     planningRuleDefinitions.map((rule) => {
       const { value, from } = rules[rule.key];
-      const shown = typeof value === 'number' ? value / (rule.scale ?? 1) : value;
+      const shown =
+        typeof value === 'number'
+          ? formatNumber(value / (rule.scale ?? 1), formats, { decimals: 20 })
+          : value;
       return [
         rule.key,
         {
@@ -80,15 +102,24 @@ function draftsOf(rules: EffectivePlanningRules, allowUnset: boolean): Drafts {
 }
 
 /** An own value as typed, parsed for its rule; undefined when it does not parse or is out of range. */
-function parsedValue(rule: PlanningRuleDefinition, text: string): RuleValue | undefined {
+function parsedValue(
+  rule: PlanningRuleDefinition,
+  text: string,
+  formats: Presentation,
+): RuleValue | undefined {
   if (rule.kind === 'choice') {
     if (text === 'true') return true;
     if (text === 'false') return false;
     return rule.options?.some((option) => String(option.value) === text) ? text : undefined;
   }
-  const trimmed = text.trim().replace(',', '.');
-  if (!/^\d+(\.\d+)?$/.test(trimmed)) return undefined;
-  const number = Number(trimmed);
+  let number: number;
+  try {
+    number = parseNumber(text.trim(), formats);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return undefined;
+  }
+  if (number < 0) return undefined;
   if (rule.max !== undefined && number > rule.max) return undefined;
   switch (rule.key) {
     case 'planningFactor':
@@ -102,7 +133,7 @@ function parsedValue(rule: PlanningRuleDefinition, text: string): RuleValue | un
 
 /** What a rule needs when its own value does not parse (#766, PS4). */
 const valueErrors: Partial<Record<PlanningRuleKey, string>> = {
-  planningFactor: 'Enter a planning factor greater than 0 and at most 2, such as 0.8.',
+  planningFactor: 'Enter a planning factor greater than 0 and at most 2.',
   frozenHours:
     'Enter the frozen window in hours, from 0 to 720. No default is recorded, so the plant needs a value.',
   softLockIdleExpiry: 'Enter the lock expiry in whole minutes, from 1 to 1440.',
@@ -112,12 +143,14 @@ const valueErrors: Partial<Record<PlanningRuleKey, string>> = {
  * The values the form stands for: the own value where it is chosen and parses, else the company's
  * or the recorded default.
  */
-function formValues(drafts: Drafts, company: PlanningRuleValues) {
+function formValues(drafts: Drafts, company: PlanningRuleValues, formats: Presentation) {
   const values: Partial<Record<PlanningRuleKey, RuleValue>> = {};
   for (const rule of planningRuleDefinitions) {
     const draft = drafts[rule.key];
     const value =
-      draft.choice === 'own' ? parsedValue(rule, draft.text) : inheritedValue(rule, company);
+      draft.choice === 'own'
+        ? parsedValue(rule, draft.text, formats)
+        : inheritedValue(rule, company);
     if (value !== undefined) values[rule.key] = value;
   }
   return values;
@@ -196,7 +229,9 @@ function PlanningRulesForm({
   const store = usePlanningRulesStore();
   const [saved, setSaved] = useState(initial);
   const { company } = saved;
-  const savedDrafts = draftsOf(saved.rules, Boolean(api));
+  const presentation = usePresentation();
+  const [formats, setFormats] = useState(presentation);
+  const savedDrafts = draftsOf(saved.rules, Boolean(api), formats);
   const [drafts, setDrafts] = useState<Drafts>(savedDrafts);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -208,7 +243,7 @@ function PlanningRulesForm({
   const [reason, setReason] = useState('');
   const plantName =
     snapshot?.plants?.find((each) => each.slug === localPlantSlug(plant))?.name ?? plant;
-  const values = formValues(drafts, company);
+  const values = formValues(drafts, company, formats);
   const factorUsed = values.planningFactorSource === 'factor';
   const needsOwnFactor = Boolean(api && factorUsed && company.planningFactor === undefined);
   const dirty = JSON.stringify(drafts) !== JSON.stringify(savedDrafts) || reason !== '';
@@ -221,7 +256,8 @@ function PlanningRulesForm({
 
   function reset(next: typeof saved) {
     setSaved(next);
-    setDrafts(draftsOf(next.rules, Boolean(api)));
+    setFormats(presentation);
+    setDrafts(draftsOf(next.rules, Boolean(api), presentation));
     setErrors({});
     setReason('');
     setReasonError('');
@@ -260,12 +296,13 @@ function PlanningRulesForm({
         if (!api || previous.choice === 'own') change[rule.key] = null;
         continue;
       }
-      const value = parsedValue(rule, draft.text);
+      if (api && previous.choice === 'own' && draft.text === previous.text) continue;
+      const value = parsedValue(rule, draft.text, formats);
       if (
         api &&
         previous.choice === 'own' &&
         value !== undefined &&
-        value === parsedValue(rule, previous.text)
+        value === parsedValue(rule, previous.text, formats)
       )
         continue;
       // A rule the plant does not use keeps its own value, as the page says, when it has one.
@@ -379,12 +416,12 @@ function PlanningRulesForm({
               key={rule.key}
               rule={rule}
               plantName={plantName}
-              companyText={valueText(rule, companyValue)}
+              companyText={valueText(rule, companyValue, formats)}
               inheritLabel={
                 companyValue !== undefined
                   ? 'Use the company value'
                   : rule.defaultValue !== undefined
-                    ? `Use the default, ${valueText(rule, rule.defaultValue)}`
+                    ? `Use the default, ${valueText(rule, rule.defaultValue, formats)}`
                     : api
                       ? 'Leave unset'
                       : 'Use the company value, none is set'
@@ -408,7 +445,7 @@ function PlanningRulesForm({
               effect={
                 snapshot
                   ? effectOf(rule.key, values, snapshot, plantName)
-                  : `Saved value: ${valueText(rule, saved.rules[rule.key].value)}${saved.rules[rule.key].from ? ` (${saved.rules[rule.key].from})` : ''}.`
+                  : `Saved value: ${valueText(rule, saved.rules[rule.key].value, formats)}${saved.rules[rule.key].from ? ` (${saved.rules[rule.key].from})` : ''}.`
               }
               onChange={(draft) => {
                 setDrafts((current) => {
@@ -495,6 +532,7 @@ function LoadingRules() {
 }
 
 function PersistedRules({ plant }: { readonly plant: string }) {
+  const pending = useContext(PlantFormatsPending);
   const api = usePlanningSettings(plant);
   const { data, error, refetch } = api.query;
   let state: PageState = { status: 'ready' };
@@ -506,7 +544,7 @@ function PersistedRules({ plant }: { readonly plant: string }) {
       error,
       onRetry: () => refetch(),
     };
-  else if (!data) state = { status: 'loading' };
+  else if (!data || pending) state = { status: 'loading' };
   return (
     <PageFrame title="Planning rules" state={state}>
       {state.status === 'loading' && <LoadingRules />}
