@@ -17,7 +17,7 @@ if (false) {
       }
       planningDeadlineRule { value source }
       planningJobOrders(productionOrderId:$id, after:$after, before:$before) {
-        edges { node { id displayNumber name quantity status operationStatus equipmentId cycleTimeEntry { value unit } } }
+        edges { node { id displayNumber name quantity status operationStatus operation { isLocked } equipmentId cycleTimeEntry { value unit } } }
         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
       }
     }

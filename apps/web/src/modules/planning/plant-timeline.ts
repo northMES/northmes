@@ -226,7 +226,8 @@ export function releasedJob(
     rates,
     leadTimeS: operation.leadTimeS,
     sendAheadQuantity: Number(operation.sendAheadQuantity),
-    isLocked: false,
+    isLocked: operation.isLocked,
+    version: operation.version,
     allowedEquipment: [...machineTimes.keys()],
   };
   const row = timelineRow(
