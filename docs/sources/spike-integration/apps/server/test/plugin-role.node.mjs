@@ -45,6 +45,19 @@ test("a plugin cannot assume an installed sibling's owner role", async (t) => {
   await assert.rejects(migrate(owner.href, [sibling, plugin]), /role.sql failed: cannot set parameter "role"/i);
 });
 
+test("plugin files cannot install a deferrable constraint trigger", async (t) => {
+  const { owner, dir } = await setup(t);
+  const file = join(dir, "check.sql");
+  writeFileSync(file, `
+    create table sample.item (id int);
+    create function sample.check_item() returns trigger
+      language plpgsql as $$ begin return new; end $$;
+    create constraint trigger check_item after insert on sample.item
+      deferrable initially immediate for each row execute function sample.check_item();`);
+  const plugin = { kind: "plugin", manifest: { id: "sample" }, names: { sql: "sample" }, migrationFiles: [file] };
+  await assert.rejects(migrate(owner.href, [plugin]), /deferrable constraint triggers/i);
+});
+
 test("consecutive plugin files get fresh sessions and a deferred failure rolls back only its file", async (t) => {
   const { owner, dir } = await setup(t);
   const migrationFiles = ["first.sql", "second.sql", "third.sql"].map(name => join(dir, name));

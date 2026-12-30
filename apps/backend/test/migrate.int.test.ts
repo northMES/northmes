@@ -386,6 +386,16 @@ describe('migrate confines a plugin to its own schema', () => {
     expect(await recordsOf('switch-owner')).toEqual([]);
   });
 
+  it('E02-S02 refuses a plugin-defined deferred trigger even on a temporary table', async () => {
+    const run = migrate({
+      ownerUrl: db.ownerUrl,
+      catalog: catalogWithPlugin('deferred-trigger', ['core']),
+    });
+    await expect(run).rejects.toThrow(/deferrable constraint triggers/i);
+    expect(await recordsOf('deferred-trigger')).toEqual([]);
+    expect(await schemaAndRoleOf('deferred_trigger')).toEqual({ schemas: [], roles: [] });
+  });
+
   it('E02-S02 a deferred foreign key failure rolls back only the failing plugin file', async () => {
     const run = migrate({
       ownerUrl: db.ownerUrl,
