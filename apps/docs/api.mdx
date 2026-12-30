@@ -261,13 +261,15 @@ When retrying a register create, use the same ID and scope. Returning an existin
 
 Most fields work at one plant. Name it by its slug in the `x-northmes-plant` header. The user must be able to open the plant, else the request fails with `FORBIDDEN` and `core.plant_forbidden`, and no field runs.
 
-A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, and the queries and mutations on data language, articles, article groups, equipment groups, roles, tools, users and warehouses, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Those name the company in their `companyId` argument or input field. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
+A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, and the queries and mutations on data language, articles, article groups, equipment groups, roles, tools, users and warehouses, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Pass `companyId` where the query or command accepts it. Some commands identify the company by the record they change. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the slugs of the plants a user may open, query `coreCompanies { name plants { slug name } }` without the header.
 
 ## Warehouses
 
 Warehouses belong to the company. In company settings, pass `companyId` to `coreWarehouses` and `coreWarehouse`. Send `id`, `companyId`, `code`, `name` and one `plantId` in that company to `coreCreateWarehouse`. The code is unique across the company, including archived warehouses.
 
-With a plant header, the API derives the company and only returns warehouses mapped to that plant. A create or update can name only that plant. To move a mapping, omit the plant header and send `id`, `expectedVersion`, `code`, `name` and the new `plantId` to `coreUpdateWarehouse`. Archive and restore take `id` and `expectedVersion`. All writes require permission at the company.
+With a plant header, you can omit `companyId` on reads and creates. If supplied, it must match the plant's company. The API only returns warehouses mapped to that plant. A create or update can name only that plant.
+
+Update, archive and restore derive the company from the warehouse ID and do not accept `companyId`. To move a mapping, omit the plant header and send `id`, `expectedVersion`, `code`, `name` and the new `plantId` to `coreUpdateWarehouse`. Archive and restore take `id` and `expectedVersion`. All writes require permission at the company.
 
 ## Company data language
 
