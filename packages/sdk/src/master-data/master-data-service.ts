@@ -8,7 +8,12 @@ import {
   NotFoundException,
   type Type,
 } from '@nestjs/common';
-import type { MasterDataDefinition, MasterDataScope, Translation } from '@northmes/contracts';
+import type {
+  EventContract,
+  MasterDataDefinition,
+  MasterDataScope,
+  Translation,
+} from '@northmes/contracts';
 import { GraphQLError } from 'graphql';
 import { type Selectable, type SelectQueryBuilder, sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
@@ -84,6 +89,8 @@ export interface MasterDataServiceOptions<
   /** The register's list, defineList of the definition's list with the GraphQL type, in api/. */
   readonly list: ListKit<string>;
   readonly access: MasterDataAccess<Scope>;
+  /** Publish once per write at the row's scope. The event carries no register fields. */
+  readonly changeEvent?: EventContract<z.ZodType<Record<string, never>, Record<string, never>>>;
   /** The column behind each own output field, such as colorFrom: color_from. */
   readonly columns: { readonly [Field in OwnOutput<Definition>]: string };
   /**
@@ -185,6 +192,7 @@ export function masterDataService<
   Scope extends MasterDataRequestScope,
 >(definition: Definition, options: MasterDataServiceOptions<Definition, Scope>) {
   type Row = MasterDataRecord<Definition>;
+  type SavedRow = Row & Pick<MasterDataRow, 'id' | 'version'>;
   const { module, entity, label, permission } = definition;
   const { table, access, list } = options;
   const register = `${module}.${entity}`;
@@ -216,7 +224,7 @@ export function masterDataService<
       ...Object.entries<string>(options.columns).map(([field, column]) =>
         sql.ref(column).as(field),
       ),
-    ]) as unknown as SelectQueryBuilder<RegisterDb, string, Row & { readonly id: string }>;
+    ]) as unknown as SelectQueryBuilder<RegisterDb, string, SavedRow>;
   }
 
   /** The rows that `scope` reads: the plant's and the company's, or in settings the company's. */
@@ -267,6 +275,16 @@ export function masterDataService<
         ? options.filter(rows, filters)
         : rows;
     };
+  }
+
+  async function publishChange(
+    context: HandlerContext,
+    { id, version }: Pick<MasterDataRow, 'id' | 'version'>,
+    scopeId: string,
+  ): Promise<void> {
+    if (options.changeEvent) {
+      await context.publish(options.changeEvent, { id, version, scopeId }, {});
+    }
   }
 
   /** The one row with this id, after a command changed it. */
@@ -368,6 +386,7 @@ export function masterDataService<
       const row = await select(tx).where('id', '=', input.id).executeTakeFirst();
       // The id is taken where the principal cannot read.
       if (!row) throw new NotFoundException(`${Label} ${input.id} was not found`);
+      if (created) await publishChange(context, row, place.scopeId);
       return row as Row;
     },
   });
