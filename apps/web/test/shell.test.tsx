@@ -780,6 +780,14 @@ describe('the shell', () => {
     'E06-S13 checks a cached miss once when modules resolves a plant (%s)',
     async (outcome) => {
       let reads = 0;
+      const modules = Promise.withResolvers<void>();
+      const directory = Promise.withResolvers<void>();
+      const expectLoading = () => {
+        expect(document.title).not.toContain('Page not found');
+        expect(screen.queryByRole('heading', { name: 'Page not found' })).toBeNull();
+        expect(within(screen.getByRole('main')).getByText('Loading plant formats…')).toBeDefined();
+        expect(screen.queryByLabelText('Factor')).toBeNull();
+      };
       const api = fakeApi({
         CoreCompanies: () => {
           const result = companies();
@@ -788,18 +796,31 @@ describe('the shell', () => {
         },
         Ping: () => ({ ping: 'pong' }),
       });
-      const router = renderShellAt('/plant-a/quality', [quality], { fetch: api.fetch });
+      const router = renderShellAt('/plant-a/quality', [quality], {
+        fetch: async (url, init) => {
+          if (String(url).endsWith('modules?plant=plant-b')) await modules.promise;
+          const response = await api.fetch(url, init);
+          if (reads === 2 && String(init?.body).includes('CoreCompanies')) await directory.promise;
+          return response;
+        },
+      });
       await screen.findByLabelText('Factor');
       await act(() => router.navigate({ href: '/plant-b/quality' }));
+      expectLoading();
+      modules.resolve();
       await waitFor(() => expect(reads).toBe(2));
+      expectLoading();
+      directory.resolve();
       if (outcome === 'added') {
         await screen.findByLabelText('Factor');
+        expect(document.title).not.toContain('Page not found');
         expect(api.seen.filter((r) => r.operationName === 'Ping').map((r) => r.plant)).toEqual([
           'plant-a',
           'plant-b',
         ]);
       } else {
         await screen.findByRole('heading', { name: 'Page not found' });
+        expect(document.title).toBe('Page not found · NorthMES');
         expect(screen.queryByLabelText('Factor')).toBeNull();
       }
       expect(reads).toBe(2);
@@ -884,19 +905,42 @@ describe('the shell', () => {
     }
   });
 
-  it.each(['modules', 'directory'])(
+  it('E06-S13 leaving a refused plant clears its not-found title while the next plant loads', async () => {
+    const api = fakeApi({ CoreCompanies: companies, Ping: () => ({ ping: 'pong' }) });
+    const modules = Promise.withResolvers<void>();
+    const router = renderShellAt('/plant-x/quality', [quality], {
+      fetch: async (url, init) => {
+        if (String(url).endsWith('modules?plant=plant-a')) await modules.promise;
+        return api.fetch(url, init);
+      },
+    });
+    await screen.findByRole('heading', { name: 'Page not found' });
+    await act(() => router.navigate({ href: '/plant-a/quality' }));
+    expect(document.title).not.toContain('Page not found');
+    expect(within(screen.getByRole('main')).getByText('Loading plant formats…')).toBeDefined();
+    modules.resolve();
+    await screen.findByLabelText('Factor');
+  });
+
+  it.each(['modules', 'directory', 'modules after a directory miss'])(
     'E06-S13 a stalled %s read offers retry without opening the editor',
     async (stalled) => {
-      const api = fakeApi({ CoreCompanies: companies, Ping: () => ({ ping: 'pong' }) });
       const pending = Promise.withResolvers<Response>();
       let blocked = true;
+      const api = fakeApi({
+        CoreCompanies: () =>
+          blocked && stalled === 'modules after a directory miss'
+            ? { coreCompanies: [] }
+            : companies(),
+        Ping: () => ({ ping: 'pong' }),
+      });
       vi.useFakeTimers();
       try {
         renderShellAt('/plant-a/quality', [quality], {
           fetch: async (url, init) => {
             if (
               blocked &&
-              (stalled === 'modules' ? !init?.body : String(init?.body).includes('CoreCompanies'))
+              (stalled === 'directory' ? String(init?.body).includes('CoreCompanies') : !init?.body)
             ) {
               return pending.promise;
             }
