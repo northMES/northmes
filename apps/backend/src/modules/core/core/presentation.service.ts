@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject, Injectable } from '@nestjs/common';
+import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
 import {
   presentationSettings,
   resolvePresentationSettings,
   savePresentationSettings,
 } from '@northmes/core-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { readSettings as effectiveSettings } from '@northmes/sdk/settings';
 import type { Transaction } from 'kysely';
+import { z } from 'zod';
 import { type Principal, runAs } from '../../../principal.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { accessOf, atPlant, canOpen } from './access/access.ts';
@@ -16,6 +19,7 @@ import { forbidden, type RequestScope, readIn, requestScope } from './access/req
 import { readSettings, type SettingsDatabase } from './settings.ts';
 
 export const presentationKey = 'core.presentation';
+export const storedPresentation = z.looseObject(presentationSettings.shape);
 
 export function presentationScope(companyId?: string) {
   const scope = requestScope(savePresentationSettings.permission, companyId);
@@ -37,7 +41,8 @@ export async function loadPresentation(
     const row = rows.find((r) => r.scope_id === id);
     return {
       version: row?.version ?? 0,
-      overrides: presentationSettings.parse(row?.overrides ?? {}),
+      overrides: storedPresentation.parse(row?.overrides ?? {}),
+      requires: row?.requires_company_keys ?? [],
     };
   }
   const company = at(companyId);
@@ -88,7 +93,14 @@ export class PresentationService {
     const { id, name, company_id: companyId, time_zone: timeZone } = plant;
     const { readScopes } = atPlant(accessOf([...principal.scopes.values()]), id);
     const { values } = await runAs({ ...principal, plantId: id, readScopes, writeScopes: [] }, () =>
-      this.db.transaction((tx) => loadPresentation(tx, { companyId, plantId: id })),
+      this.db.transaction((tx) =>
+        effectiveSettings(
+          presentationSettings,
+          DEFAULT_PRESENTATION,
+          { companyId, plantId: id },
+          (ids) => readSettings(tx, presentationKey, ids),
+        ),
+      ),
     );
     return { plant: { id, slug, name, timeZone, presentation: values } };
   }

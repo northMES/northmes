@@ -10,6 +10,7 @@ import {
   presentationKey,
   presentationRecord,
   presentationScope,
+  storedPresentation,
 } from '../presentation.service.ts';
 import { appendSettings, type SettingsDatabase, staleSettings } from '../settings.ts';
 
@@ -31,7 +32,7 @@ function applyChanges(current: z.output<typeof presentationSettings>, changes: s
     if (value === null) delete merged[key];
     else merged[key] = value;
   }
-  const result = presentationSettings.safeParse(merged);
+  const result = storedPresentation.safeParse(merged);
   if (!result.success) throw new BadRequestException('Invalid presentation format.');
   return result.data;
 }
@@ -62,7 +63,7 @@ export const savePresentationSettingsHandler = {
       scope_id: scopeId,
       version: target.version + 1,
       overrides,
-      requires_company_keys: [],
+      requires_company_keys: target.requires,
       actor_id: scope.principal.userId,
       reason: input.reason,
     });

@@ -171,7 +171,11 @@ describe('E06-S13 presentation settings', () => {
   });
 
   it('preserves newer format fields on edit without exposing them as settings', async () => {
-    const { company, plants: [plant], slugs: [slug] } = await givenCompany(db.ownerUrl);
+    const {
+      company,
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
     if (!plant || !slug) throw new Error('Missing plant');
     const manager = await at(plant, slug);
     const context = {
