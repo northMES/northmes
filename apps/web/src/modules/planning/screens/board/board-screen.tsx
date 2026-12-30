@@ -857,19 +857,10 @@ export function BoardScreen() {
     if (element.closest('[data-pinned-row]') !== null) grid.scrollTop = kept.top;
     return true;
   }
-  // A later render can see the same focused input and the debounced query again.
-  // Cancel at the first interaction, even if the planner tabs back before the refresh.
-  useLayoutEffect(() => {
-    const input = filterInput.current;
-    if (!saveFocus || !input) return;
-    const cancel = () => setSaveFocus(undefined);
-    input.addEventListener('input', cancel);
-    input.addEventListener('blur', cancel);
-    return () => {
-      input.removeEventListener('input', cancel);
-      input.removeEventListener('blur', cancel);
-    };
-  }, [saveFocus]);
+  // A later render can see the same focused field and the debounced query again.
+  const cancelSaveFocus = (event: { target: EventTarget }) => {
+    if (saveFocus && event.target === filterInput.current) setSaveFocus(undefined);
+  };
   // The drawer can close before the committed rows replace the old plan. Give only
   // this refresh a chance to move focus, and only while the filter still owns it.
   useEffect(() => {
@@ -1138,7 +1129,13 @@ export function BoardScreen() {
       toolbarBesideTitle
       toolbar={
         forbidden || noMachines ? undefined : (
-          <div role="toolbar" aria-label="Board" className="flex flex-wrap items-center gap-2">
+          <div
+            role="toolbar"
+            aria-label="Board"
+            className="flex flex-wrap items-center gap-2"
+            onInput={cancelSaveFocus}
+            onBlur={cancelSaveFocus}
+          >
             <Button
               variant="outline"
               className="h-8 px-3"
