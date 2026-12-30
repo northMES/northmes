@@ -19,6 +19,19 @@ const merging = {
 };
 
 describe('#978 the shepherd names what each open pull request waits on', () => {
+  it('ADR0099 skips retired workflow results on open heads but reports failed CI', () => {
+    const needs = triage({
+      ...merging,
+      checks: [
+        { name: 'risk gate', conclusion: 'FAILURE' },
+        { name: 'risk label', conclusion: 'CANCELLED' },
+        { name: 'risk refresh', conclusion: 'FAILURE' },
+        { name: 'test', conclusion: 'FAILURE' },
+      ],
+    });
+    expect(needs).toEqual([expect.stringContaining('failed check test (FAILURE)')]);
+  });
+
   it('ADR0099 reports required approval after a push even if CodeRabbit succeeded', () => {
     expect(
       triage({
