@@ -59,6 +59,7 @@ describe('the web operations under the request limits (B4)', () => {
       12 * batch(100) +
       batch(50) +
       charge('frame', {}) +
+      charge('deviations', {}) +
       charge('machines', {});
     // Five opening chunks twice and four additional chunks while scrolling.
     const retry = charge('jobs', { jobLimit: 500, assignmentLimit: 1500, showAssignments: true });
