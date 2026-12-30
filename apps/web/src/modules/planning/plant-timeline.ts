@@ -301,17 +301,15 @@ function timelineRow(
   };
 }
 
-async function boundedRead<T>(
-  initial: number,
-  maximum: number,
-  read: (limit: number) => Promise<T>,
-) {
-  try {
-    return await read(initial);
-  } catch (error) {
-    if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
-    return read(maximum);
+async function readChunk<T>(read: (limit: number) => Promise<T>) {
+  for (const limit of [50, 250]) {
+    try {
+      return await read(limit);
+    } catch (error) {
+      if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
+    }
   }
+  return read(5000);
 }
 
 type Placements = import('./timeline-chunk.graphql.ts').TimelineChunkQuery['planningBoard'];
@@ -775,14 +773,15 @@ export function plantTimeline(
     if (!chunk) {
       const [{ frame, machines }, result] = await Promise.all([
         context(),
-        boundedRead(250, 5000, (jobLimit) =>
-          client.query({
+        readChunk((jobLimit) => {
+          if (revision !== generation) throw new Error('Superseded timeline chunk.');
+          return client.query({
             query: TimelineChunk,
             context: { queryDeduplication: false },
             variables: { from, to, jobLimit },
             fetchPolicy: 'no-cache',
-          }),
-        ),
+          });
+        }),
       ]);
       if (revision !== generation) throw new Error('Superseded timeline chunk.');
       if (!result.data) throw new Error('Missing timeline chunk.');
