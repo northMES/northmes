@@ -38,8 +38,6 @@ minimumReleaseAgeExclude:
   - multer@2.5.0
   # GHSA-834v-8h66-3h79 (host code execution through an unsanitized import alias), fixed in 21.0.4.
   - happy-dom@21.0.4
-  # GHSA-xjj6-f33q-929c (denial of service via excessive content-encodings), fixed in 8.12.2.
-  - undici@8.12.2
 
 catalog:
   '@apollo/client': 4.3.1
