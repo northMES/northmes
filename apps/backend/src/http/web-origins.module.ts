@@ -12,8 +12,11 @@ import {
   type NestModule,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { HttpAdapterHost } from '@nestjs/core';
+import { apiPath } from '@northmes/contracts';
 import type { ServerEnv } from '@northmes/sdk/config';
-import { currentCorrelationId } from '../correlation.ts';
+import type { Express } from 'express';
+import { correlateRequest, currentCorrelationId } from '../correlation.ts';
 
 /** The injection token of the web app's origins, webOrigins in northmes.config.json. */
 export const WEB_ORIGINS = 'northmes.webOrigins';
@@ -140,7 +143,12 @@ function browserRule(publicOrigin: string, webOrigins: readonly string[]): NodeM
 @Global()
 @Module({})
 export class WebOriginsModule implements NestModule {
-  constructor(@Inject(ORIGIN_RULE) private readonly checkOrigin: NodeMiddleware) {}
+  constructor(
+    @Inject(ORIGIN_RULE) private readonly checkOrigin: NodeMiddleware,
+    @Inject(HttpAdapterHost) host: HttpAdapterHost,
+  ) {
+    host.httpAdapter?.getInstance<Express>().use(apiPath(), correlateRequest);
+  }
 
   static forRoot(webOrigins: readonly string[]): DynamicModule {
     return {

@@ -266,7 +266,7 @@ export function BoardBlock({
   const labelWidth = outsideLabelWidth(width, labelLeft, labelEnd ?? scale.widthPx);
   const setupWidth = jobOrder.plannedSetupS > 0 ? scale.x(placement.runStartMs) - left : 0;
   const facts = [
-    quantityText(jobOrder.quantity),
+    quantityText(jobOrder),
     machine,
     formatSpan(placement.setupStartMs, placement.endMs, timeZone),
     ...(jobOrder.reservedByMe && jobOrder.takenAt

@@ -5,7 +5,15 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { classifyError, useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Drill, Pencil, ShieldOff } from 'lucide-react';
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
@@ -403,6 +411,26 @@ export function BoardScreen() {
     history.server?.phase === 'failed' ||
     history.undo !== undefined ||
     history.redo !== undefined;
+  const settled =
+    ready &&
+    rowList.status === 'ready' &&
+    !query &&
+    !showDraft &&
+    history.server?.phase === 'ready' &&
+    !history.server.paused &&
+    !draftChangeCount(savedDraft);
+  useLayoutEffect(() => {
+    if (
+      !settled ||
+      !source.watchBoardRange ||
+      chunks.chunks.some((chunk) => chunk.status !== 'loaded')
+    )
+      return;
+    const first = chunks.chunks[0];
+    const last = chunks.chunks.at(-1);
+    if (first && last)
+      return source.watchBoardRange(first.fromMs, last.toMs, chunks.jobOrders, rowList.orders);
+  }, [source, settled, chunks.chunks, chunks.jobOrders, rowList.orders]);
   // Everything the board draws reads the plan with the draft applied, analysed over the buffer.
   const snapshot = useMemo(
     () =>

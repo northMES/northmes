@@ -117,7 +117,7 @@ export function GanttHoverCard({
     <div className="grid w-72 gap-1 text-data">
       <p className="font-mono text-sm font-semibold">{jobOrderTitle(row)}</p>
       <p className="text-xs opacity-80">
-        {row.order.article}, {quantityText(row.jobOrder.quantity)}, order {row.order.number}
+        {row.order.article}, {quantityText(row.jobOrder)}, order {row.order.number}
       </p>
       <GanttHoverFields fields={hoverFields(row, snapshot, machineName, hoverIds, material)} />
     </div>

@@ -12,4 +12,10 @@ export class BoardChange {
     description: 'Changed job order ids, or null to reload the entire range.',
   })
   changedJobOrderIds!: string[] | null;
+  @Field(() => [ID], {
+    nullable: true,
+    description:
+      'Production order IDs when every changed job is placed outside [from, to), otherwise null.',
+  })
+  outsideProductionOrderIds?: string[];
 }

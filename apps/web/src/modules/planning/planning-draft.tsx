@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { announce } from '../../ui/lib/announce.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
-import { draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import { type DraftSplit, draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { ServerDraft } from './server-draft.ts';
 
 interface DraftSnapshot {
@@ -141,7 +141,7 @@ export interface DraftHistory {
     retryWrite?: boolean;
     confirmation?: ReturnType<ServerDraft['get']>['confirmation'];
     timeZone?: string;
-    rebase?: (id: string) => void;
+    rebase?: (id: string, reviewed?: DraftSplit) => void;
     reload: () => void;
   };
   readonly undo: (() => void) | undefined;
@@ -228,7 +228,10 @@ export function usePlanningDraft(
           ...(canEdit &&
             phase !== 'writing' &&
             plan &&
-            session && { rebase: (id: string) => void session.rebase(id, plan) }),
+            session && {
+              rebase: (id: string, reviewed?: DraftSplit) =>
+                void session.rebase(id, plan, reviewed),
+            }),
           reload: () => {
             void session?.load(true);
             live.refresh();

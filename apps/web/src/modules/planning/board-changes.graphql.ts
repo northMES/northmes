@@ -6,8 +6,10 @@ export { PlanningBoardChangesDocument as PlanningBoardChanges } from './board-ch
 
 if (false) {
   gql`
-    query PlanningBoardChanges($after: ID) {
-      planningBoardChanges(after: $after) { cursor changedJobOrderIds }
+    query PlanningBoardChanges($after: ID, $from: String, $to: String) {
+      planningBoardChanges(after: $after, from: $from, to: $to) {
+        cursor changedJobOrderIds outsideProductionOrderIds
+      }
     }
   `;
 }

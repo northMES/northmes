@@ -591,7 +591,7 @@ export function BoardGrid({
                 )}
                 <span className="font-mono font-medium">{row.jobOrder.displayNumber}</span>
                 {row.order.article}
-                <span className="sr-only">, {quantityText(row.jobOrder.quantity)}, not placed</span>
+                <span className="sr-only">, {quantityText(row.jobOrder)}, not placed</span>
                 {row.jobOrder.takenAt && (
                   <span className="truncate">
                     Soft lock: {reservationText(row.jobOrder, snapshot.plant.timeZone)}

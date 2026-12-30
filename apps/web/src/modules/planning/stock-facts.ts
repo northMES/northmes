@@ -3,6 +3,7 @@
 import { formatPlantDateTime, formatPlantDay } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { Temporal } from 'temporal-polyfill';
+import type { GanttJobOrder } from './gantt-data.ts';
 import type { InventorySnapshot, MovementKind, PlannedMovement } from './inventory-data.ts';
 
 // What the stock pages (design #729) and the material warning write of quantities, dates and
@@ -10,6 +11,13 @@ import type { InventorySnapshot, MovementKind, PlannedMovement } from './invento
 
 /** The minus sign the stock pages write before a negative quantity. */
 const minus = '−';
+
+/** Keep the saved decimal or the split remainder, even when the timeline number rounds up. */
+export function jobQuantityText(job: Pick<GanttJobOrder, 'quantity' | 'quantityText'>): string {
+  const exact = job.quantityText;
+  const value = exact?.includes('.') ? exact.replace(/\.?0+$/, '') : exact;
+  return `${value ?? job.quantity} pcs`;
+}
 
 /** "92", "−26" or "0.085" as plain digits: a quantity without its unit. */
 export function amountText(quantity: number): string {

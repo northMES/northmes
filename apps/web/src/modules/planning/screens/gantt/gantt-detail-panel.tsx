@@ -632,7 +632,7 @@ function JobOrderDetails({
         title={jobOrderTitle(row)}
         orderId={order.id}
         orderNumber={order.number}
-        subline={`${order.article}, ${quantityText(jobOrder.quantity)}`}
+        subline={`${order.article}, ${quantityText(jobOrder)}`}
         badge={<Badge variant="outline">{statusLabel(jobOrder.status)}</Badge>}
         exception={exception}
         menu={<ActionsMenu name={`Actions for ${jobOrder.displayNumber}`} actions={actions} />}

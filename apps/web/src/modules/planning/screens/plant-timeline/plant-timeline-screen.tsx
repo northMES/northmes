@@ -190,6 +190,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
         }
         setRevision((n) => n + 1);
       },
+      source.boardRange,
     );
     const { boardBlockFields: block, boardHoverFields: hover } = data.planningTimelineSettings;
     return { source, changes, fields: { block, hover } };

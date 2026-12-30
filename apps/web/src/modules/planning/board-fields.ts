@@ -14,6 +14,7 @@ import type {
   GanttSnapshot,
   JobOrderAnalysis,
 } from './gantt-data.ts';
+import { jobQuantityText } from './stock-facts.ts';
 
 /** The field ids of a block and of its hover card, in order (plan 07, Settings). */
 export interface BoardFieldLists {
@@ -96,7 +97,7 @@ const coreFields: readonly CoreField[] = [
     id: 'quantity',
     label: 'Quantity',
     description: 'The job order quantity',
-    value: ({ jobOrder }) => `${jobOrder.quantity} pcs`,
+    value: ({ jobOrder }) => jobQuantityText(jobOrder),
     named: true,
   },
   {

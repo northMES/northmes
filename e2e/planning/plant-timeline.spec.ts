@@ -108,9 +108,14 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
       response.url().endsWith('/graphql') &&
       response.request().method() === 'POST' &&
       response.request().postDataJSON().operationName === 'PlantJobPage' &&
-      !!response.request().postDataJSON().variables.machine,
+      !!response.request().postDataJSON().variables.equipmentIds,
   );
-  await page.getByLabel('Machine', { exact: true }).selectOption({ label: `Bench (${machine})` });
+  await page.getByRole('button', { name: 'Machine', exact: true }).click();
+  await page
+    .getByRole('menuitemcheckbox')
+    .filter({ hasText: `Bench (${machine})` })
+    .click();
+  await page.keyboard.press('Escape');
   expect((await (await filtered).json()).data.planningJobOrders.totalCount).toBe(1);
   await expect(page.getByText(/1 matching jobs/)).toBeVisible();
   await expect(listedJob).toContainText('My draft');
@@ -360,10 +365,28 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(facts).toHaveCount(0);
   await listedJob.getByRole('button', { name: `Filter by article ${code}` }).click();
   await expect(page).toHaveURL(/article=/);
+  await page.getByRole('button', { name: 'Article, 1 selected' }).click();
+  await expect(page.getByRole('menuitemcheckbox').filter({ hasText: code })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
+  await checkA11y('Article filter open with the selected article');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Machine', exact: true }).click();
   await page
-    .getByRole('combobox', { name: 'Machine', exact: true })
-    .selectOption({ label: `Bench (${machine})` });
-  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('planned');
+    .getByRole('menuitemcheckbox')
+    .filter({ hasText: `Bench (${machine})` })
+    .click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Status', exact: true }).click();
+  await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
+  await checkA11y('Status filter open for late jobs on a machine');
+  await page.getByRole('menuitemcheckbox', { name: /^Planned / }).click();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/status=planned/);
   await page.reload();
   await expect(lateOnly).toHaveAttribute('aria-checked', 'true');
   await expect(listedJob).toContainText('Late by');

@@ -55,7 +55,7 @@ export function boardHoverFields(
   const fields: HoverField[] = [
     { id: 'operation', label: 'Operation', value: `${operation.sequence}, ${operation.name}` },
     { id: 'article', label: 'Article', value: order.article },
-    { id: 'quantity', label: 'Quantity', value: quantityText(jobOrder.quantity) },
+    { id: 'quantity', label: 'Quantity', value: quantityText(jobOrder) },
   ];
   if (jobOrder.placement !== undefined) {
     fields.push(
