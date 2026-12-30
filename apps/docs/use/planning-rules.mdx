@@ -81,6 +81,16 @@ You need permission to lock operations. Finish or discard your move before locki
 
 Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The table keeps its search and filters when you share the link. Timeline dates and zoom levels do not limit the list.
 
+## Maintain working hours
+
+Open **Settings**, **Calendars**, **Plant working hours**. Choose **New calendar**. The first calendar sets the plant time zone and production day start. Check both before saving because you cannot change them later.
+
+Enter the date the pattern starts. Add a shift for each working day, with breaks inside the shift. A shift from 22:00 to 06:00 ends the next day. For rotating shifts, add weeks in sequence. The first week starts on the Monday containing the effective date. If you choose **Odd and even ISO weeks**, enter the odd week first. Confirm a start on any day other than Monday.
+
+Choose **New version** to copy a pattern and give it a future start date. **Edit version** changes a future pattern. Once its start date arrives in plant time, the version freezes. An overnight shift keeps the pattern in effect when it started.
+
+To give a machine its own hours, create another calendar. Under **Machine calendar**, choose the machine and its calendar, then **Save assignment**. Choose **Plant default** to remove the override. Review existing placements after changing working hours.
+
 ## Add a holiday or overtime
 
 After confirming plant working hours, open **Settings**, **Calendars**, **Plant exceptions**. Choose **Closure** or **Overtime**, then select **Whole plant** or a machine. Enter the start and end in plant time and give a reason. Choose **Add exception**. To close a full day, enter midnight on that date through midnight the next day.

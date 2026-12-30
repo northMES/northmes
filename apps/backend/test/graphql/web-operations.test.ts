@@ -137,6 +137,7 @@ describe('the web operations under the request limits (B4)', () => {
     expect(cost('{ coreCalendarDeviations(first:25) { equipmentIds } }')).toBe(275);
     const workload = `planningWorkload(from:"2026-11-02T05:00:00Z",to:"2026-11-09T05:00:00Z",bucket:"productionDay"){loadedS}`;
     expect(cost(`{a:${workload} b:${workload}}`)).toBe(10000);
+    expect(cost('{ a:coreCalendarTimeZones b:coreCalendarTimeZones }')).toBe(2000);
     expect(cost('{ coreCalendarDeviations { a:equipmentIds b:equipmentIds } }')).toBe(10500);
     expect(
       cost(
