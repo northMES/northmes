@@ -63,7 +63,9 @@ describe('E07-S08 persisted planning rules', () => {
     await userEvent.type(input, ',25');
     fireEvent.change(reason(), { target: { value: 'x'.repeat(501) } });
     await save();
-    const summary = await screen.findByRole('group', { name: 'Check the planning rules and reason' });
+    const summary = await screen.findByRole('group', {
+      name: 'Check the planning rules and reason',
+    });
     await userEvent.click(within(summary).getByRole('link', { name: /500/ }));
     expect(document.activeElement).toBe(reason());
     expect(input.value).toBe('8,25');

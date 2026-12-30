@@ -12,6 +12,7 @@ if (false) {
   gql`
     mutation PlanningSaveSettings($input: PlanningSaveSettingsInput!) {
       planningSaveSettings(input: $input) {
+        companyVersion
         plantVersion
         rules { key value source companyValue }
       }
