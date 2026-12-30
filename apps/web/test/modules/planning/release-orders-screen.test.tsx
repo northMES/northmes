@@ -214,7 +214,7 @@ describe('ReleaseOrdersScreen', () => {
     numberFormat: 'pointComma',
   };
 
-  it('blocks deadline editing until the first formats read settles, including fallback', async () => {
+  it('blocks deadline editing until the plant resolves its default formats', async () => {
     const item = order('7108', '5', 'planned', bracket);
     const { refresh } = renderWithFormats(
       [pageQuery(connection([item]), {}, ['planning.productionOrder:update'])],
@@ -264,7 +264,10 @@ describe('ReleaseOrdersScreen', () => {
     await user.type(date, '31.02.2026');
     const save = screen.getByRole('button', { name: 'Save deadline' });
     await user.click(save);
-    expect(screen.getByRole('alert').textContent).toContain('DD.MM.YYYY');
+    const message = 'Enter a valid date as DD.MM.YYYY.';
+    expect(within(screen.getByRole('dialog')).getByText(message)).toBeDefined();
+    await waitFor(() => expect(spoken()).toBe(message));
+    expect(within(screen.getByRole('dialog')).queryByRole('alert')).toBeNull();
     await user.clear(date);
     await user.type(date, '25.10.2026');
     await user.clear(clock);
