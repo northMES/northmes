@@ -1408,10 +1408,9 @@ describe('workflows', () => {
     }
   });
 
-  // The web code is apps/web, which holds every module's screens, and packages/web-sdk.
-  it('the react doctor job scans apps/web and packages/web-sdk', () => {
+  it('the react doctor job scans the web app, shared UI and web SDK', () => {
     const { job } = jobNamed('react doctor');
-    const web = ['apps/web', 'packages/web-sdk'];
+    const web = ['apps/web', 'packages/web-sdk', 'packages/ui'];
     const commands = reactDoctorCommandsOf(job);
 
     expect(commands, 'react-doctor commands').not.toHaveLength(0);
