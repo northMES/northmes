@@ -2,7 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Module } from '@nestjs/common';
 import { CustomerLookup, customerService } from '../../core/customer.service.ts';
-import { CustomerMutationResolver } from './mutations/customer.mutation.ts';
+import { ArchiveCustomerMutation } from './mutations/archive-customer.mutation.ts';
+import { CreateCustomerMutation } from './mutations/create-customer.mutation.ts';
+import { RestoreCustomerMutation } from './mutations/restore-customer.mutation.ts';
+import { UpdateCustomerMutation } from './mutations/update-customer.mutation.ts';
 import { customerList } from './queries/customer.list.ts';
 import { CustomerQueryResolver } from './queries/customer.query.resolver.ts';
 
@@ -11,7 +14,10 @@ import { CustomerQueryResolver } from './queries/customer.query.resolver.ts';
   imports: [customerService.ServiceModule],
   providers: [
     CustomerLookup,
-    CustomerMutationResolver,
+    CreateCustomerMutation,
+    UpdateCustomerMutation,
+    ArchiveCustomerMutation,
+    RestoreCustomerMutation,
     CustomerQueryResolver,
     customerList.ConnectionResolver,
   ],

@@ -51,7 +51,11 @@ function CustomerDetail() {
   const { customerId = '' } = useParams({ strict: false });
   // A number is at most 32 characters, so a canonical UUID never names a number.
   const byId = z.uuid().safeParse(customerId).success;
-  const current = useQuery(CoreCustomer, { variables: { id: customerId }, skip: !byId });
+  const current = useQuery(CoreCustomer, {
+    variables: { id: customerId },
+    skip: !byId,
+    fetchPolicy: 'network-only',
+  });
   const legacy = useQuery(CoreCustomerByCode, {
     variables: { code: customerId },
     skip: byId,

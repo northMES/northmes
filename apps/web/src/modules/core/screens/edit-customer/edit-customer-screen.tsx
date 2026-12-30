@@ -8,7 +8,6 @@ import { useRef, useState } from 'react';
 import { z } from 'zod';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
-import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { hasErrorCode, isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { useZodForm } from '../../../../ui/lib/use-zod-form.ts';
 import { CustomerForm, type CustomerValues } from '../../components/customer-form/index.ts';
@@ -77,7 +76,6 @@ function EditForm({ customer, back }: { readonly customer: Customer; readonly ba
       announce('Customer reloaded with the saved number and name.');
     }
     setConflict(false);
-    document.getElementById(fieldId('code'))?.focus();
   };
   return (
     <CustomerForm

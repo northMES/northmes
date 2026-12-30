@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { customerFields } from '@northmes/core-contracts';
 import { useBlocker } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
@@ -20,12 +21,34 @@ interface CustomerFormProps {
 }
 export function CustomerForm({ form, onSave, cancelHref, onReload }: CustomerFormProps) {
   const { isDirty, isSubmitting, submitCount } = form.formState;
-  useBlocker({ disabled: !isSubmitting, shouldBlockFn: () => true });
+  const [reloading, setReloading] = useState(false);
+  const busy = isSubmitting || reloading;
+  const wasReloading = useRef(false);
+  useEffect(() => {
+    if (wasReloading.current && !reloading && !onReload) form.setFocus('code');
+    wasReloading.current = reloading;
+  }, [form, onReload, reloading]);
+  useBlocker({ disabled: !busy, shouldBlockFn: () => true });
   const errors = summaryErrors(form.formState.errors);
   return (
-    <form noValidate onSubmit={form.handleSubmit(onSave)} className="flex flex-col gap-4">
+    <form
+      noValidate
+      onSubmit={busy ? (event) => event.preventDefault() : form.handleSubmit(onSave)}
+      className="flex flex-col gap-4"
+    >
       {onReload ? (
-        <ConflictSummary noun="customer" errors={errors} onReload={onReload} />
+        <ConflictSummary
+          noun="customer"
+          errors={errors}
+          onReload={async () => {
+            setReloading(true);
+            try {
+              await onReload();
+            } finally {
+              setReloading(false);
+            }
+          }}
+        />
       ) : (
         <ErrorSummary
           heading="Could not save the customer"
@@ -37,26 +60,21 @@ export function CustomerForm({ form, onSave, cancelHref, onReload }: CustomerFor
         <p>Changes apply to every plant in the company.</p>
         <TextField
           label="Customer number"
-          disabled={isSubmitting}
+          disabled={busy}
           hint="Use 1 to 32 characters. Archived customers keep their numbers."
           autoComplete="off"
           {...fieldProps(form, 'code')}
         />
-        <TextField
-          label="Name"
-          autoComplete="off"
-          disabled={isSubmitting}
-          {...fieldProps(form, 'name')}
-        />
+        <TextField label="Name" autoComplete="off" disabled={busy} {...fieldProps(form, 'name')} />
       </FormSection>
       <FormActions
         saveLabel="Save customer"
-        saving={isSubmitting}
-        cancelDisabled={isSubmitting}
+        saving={busy}
+        cancelDisabled={busy}
         dirty={isDirty}
         cancelHref={cancelHref}
       />
-      <UnsavedChangesGuard when={isDirty && !isSubmitting} />
+      <UnsavedChangesGuard when={isDirty && !busy} />
     </form>
   );
 }

@@ -38,7 +38,15 @@ export function NewCustomerScreen() {
     try {
       const { data } = await create({ variables: { input: { id, ...values } } });
       if (!data) return;
-      announce(`Customer ${data.coreCreateCustomer.code} created`);
+      const saved = data.coreCreateCustomer;
+      if (saved.code !== values.code || saved.name !== values.name) {
+        form.setError('root.server', {
+          type: 'server',
+          message: `An earlier attempt created customer ${saved.code} (${saved.name}). Your latest entries are kept here. Copy them before leaving, then open the saved customer to edit it.`,
+        });
+        return;
+      }
+      announce(`Customer ${saved.code} created`);
       await navigate({
         to: coreLinks.customers.customer({ plant, customerId: id }).href,
         replace: true,

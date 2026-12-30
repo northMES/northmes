@@ -4,11 +4,14 @@ import { useQuery } from '@apollo/client/react';
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { useEffect, useRef } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode, isForbidden } from '../../../../ui/lib/graphql-errors.ts';
+import { shownListPage } from '../../../../ui/lib/shown-list-page.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { Checkbox } from '../../../../ui/primitives/checkbox.tsx';
 import { Field, FieldLabel } from '../../../../ui/primitives/field.tsx';
@@ -38,7 +41,8 @@ function CustomerList() {
   const requested = sortOf(view);
   const sort =
     requested.id === 'code' || requested.id === 'name' ? requested : { id: 'name', desc: false };
-  const { data, error, refetch } = useQuery(CoreCustomers, {
+  const { data, previousData, loading, error, refetch } = useQuery(CoreCustomers, {
+    fetchPolicy: 'network-only',
     variables: {
       ...(before ? { before, last: pageSize } : { first: pageSize, after }),
       search: view.q,
@@ -49,6 +53,22 @@ function CustomerList() {
     },
   });
   const result = data?.coreCustomers;
+  const shown = shownListPage({
+    page: result,
+    previous: previousData?.coreCustomers,
+    failed: !!error,
+    searching: !!view.q,
+  });
+  const count = result?.totalCount;
+  const settled = !loading && viewer.loaded && !viewer.error && !error && count !== undefined;
+  const last = useRef<string | undefined>(undefined);
+  const status = `${count} customer${count === 1 ? '' : 's'}. Page ${page}. Sorted by ${sort.id === 'code' ? 'customer number' : 'name'} ${sort.desc ? 'descending' : 'ascending'}.`;
+  const key = JSON.stringify([status, view.q, view.archived]);
+  useEffect(() => {
+    if (!settled) return;
+    if (last.current !== undefined && last.current !== key) announce(status);
+    last.current = key;
+  }, [settled, key, status]);
   const info = result?.pageInfo;
   const columns: DataTableColumn<Row>[] = [
     {
@@ -95,8 +115,8 @@ function CustomerList() {
       error: error ?? viewer.error,
       onRetry: () => Promise.all([refetch(), viewer.retry()]),
     };
-  else if (!result || !viewer.loaded) state = { status: 'loading' };
-  else if (result.edges.length === 0)
+  else if (!shown || !viewer.loaded) state = { status: 'loading' };
+  else if (shown.edges.length === 0)
     state = view.q
       ? {
           status: 'empty',
@@ -127,10 +147,22 @@ function CustomerList() {
               id="customers-search"
               label="Search customers"
               value={view.q ?? ''}
-              onSearch={(text) => {
-                const { q: _, ...rest } = filters;
-                show(text.trim() ? { ...rest, q: text.trim() } : rest);
-              }}
+              onSearch={(text) =>
+                navigate({
+                  to: '.',
+                  replace: true,
+                  search: (current: Record<string, unknown>) => {
+                    const {
+                      q: _q,
+                      page: _page,
+                      after: _after,
+                      before: _before,
+                      ...rest
+                    } = customerListSearch(current);
+                    return urlSearchOf(text.trim() ? { ...rest, q: text.trim() } : rest);
+                  },
+                })
+              }
             />
             <Field orientation="horizontal" className="w-auto">
               <Checkbox
@@ -150,9 +182,10 @@ function CustomerList() {
       <DataTable
         label="Customers"
         columns={columns}
-        rows={result?.edges.map(({ node }) => node) ?? []}
+        rows={shown?.edges.map(({ node }) => node) ?? []}
         getRowId={(row) => row.id}
-        loading={!result || !viewer.loaded}
+        loading={!shown || !viewer.loaded}
+        stale={!result && !!shown}
         sort={sort}
         onSortChange={(next) => show(sortedBy(filters, next))}
         paging={{
