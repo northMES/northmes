@@ -252,6 +252,7 @@ overrides:
   react-dom: 19.3.0
   es-toolkit@>=1.26.0 <1.53.1: 1.53.1
   '@graphql-tools/utils@<12.0.2': 12.0.2
+  '@graphql-tools/executor-legacy-ws@<1.1.36': 1.1.36
   body-parser@>=2.0.0 <2.4.0: 2.4.0
   multer@>=2.0.0 <2.5.0: 2.5.0
   undici@>=8.0.0 <8.12.2: 8.12.2
@@ -1538,8 +1539,8 @@ packages:
     peerDependencies:
       graphql: 16.14.2
 
-  '@graphql-tools/executor-legacy-ws@1.1.35':
-    resolution: {integrity: sha512-9wV6p+b6lagujNCcBMRvWcWO/6ZpANt1uMe0ST60/zTxQa+9GZ/pMR/Q9wsGeOorQ+0PNnOkt8GB8mtd4o9Bow==}
+  '@graphql-tools/executor-legacy-ws@1.1.36':
+    resolution: {integrity: sha512-67DbDed5noXD/kejnEyuZ0V965t4Uvv1dH7jXQCe9JKsIMP0UQycMR3hW2tucHh7jW1xEloPMRZ3DQRI/R0TwA==}
     engines: {node: '>=16.0.0'}
     peerDependencies:
       graphql: 16.14.2
@@ -6620,7 +6621,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  '@graphql-tools/executor-legacy-ws@1.1.35(graphql@16.14.2)':
+  '@graphql-tools/executor-legacy-ws@1.1.36(graphql@16.14.2)':
     dependencies:
       '@graphql-tools/utils': 12.0.2(graphql@16.14.2)
       '@types/ws': 8.18.1
@@ -6741,7 +6742,7 @@ snapshots:
     dependencies:
       '@graphql-tools/executor-graphql-ws': 3.2.0(graphql@16.14.2)
       '@graphql-tools/executor-http': 3.4.1(@types/node@26.6.2)(graphql@16.14.2)
-      '@graphql-tools/executor-legacy-ws': 1.1.35(graphql@16.14.2)
+      '@graphql-tools/executor-legacy-ws': 1.1.36(graphql@16.14.2)
       '@graphql-tools/utils': 12.0.2(graphql@16.14.2)
       '@graphql-tools/wrap': 11.2.0(graphql@16.14.2)
       '@types/ws': 8.18.1
@@ -8103,8 +8104,8 @@ snapshots:
       prompts: 2.4.2
       yaml: 2.9.1
 
-  ajv-formats@3.0.1:
-    dependencies:
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
       ajv: 8.20.0
 
   ajv@6.15.0:
@@ -8445,7 +8446,7 @@ snapshots:
   conf@15.1.0:
     dependencies:
       ajv: 8.20.0
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.20.0)
       atomically: 2.1.1
       debounce-fn: 6.0.0
       dot-prop: 10.2.0
