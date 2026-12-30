@@ -70,7 +70,7 @@ function sliceOf(
 /**
  * The cost of a selection set on `type`: each object costs 1, a scalar nothing, and a list the
  * cost of one item times its size. A connection's edges take the size of the connection field's
- * first or last (`slice`); any other list its own first or last, or the default list size.
+ * first or last (`slice`). Fixed-size lists can override the default when they have no slice.
  */
 function costOf(
   selectionSet: SelectionSetNode | undefined,
@@ -99,6 +99,12 @@ function costOf(
     const name = selection.name.value;
     const field = fieldsOf(type)[name];
     if (name.startsWith('__') || !field) continue;
+    // A deviation can return 100 UUIDs. Charge one unit per ten IDs (about 400 bytes)
+    // for each selection, including aliases, even though individual scalars are free.
+    if (type?.name === 'CalendarDeviation' && name === 'equipmentIds') {
+      cost += 10;
+      continue;
+    }
     const named = getNamedType(field.type);
     if (!isCompositeType(named)) continue;
     const ownSlice = sliceOf(selection, field, walk);
@@ -113,8 +119,8 @@ function costOf(
       cost += item;
       continue;
     }
-    const size =
-      name === sizedField && slice !== undefined ? slice : (ownSlice ?? walk.defaultListSize);
+    const unsliced = named.name === 'CalendarDeviation' ? 500 : walk.defaultListSize;
+    const size = name === sizedField && slice !== undefined ? slice : (ownSlice ?? unsliced);
     cost += size * item;
   }
   return cost;

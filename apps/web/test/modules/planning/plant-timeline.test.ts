@@ -8,9 +8,12 @@ import {
   emptyDraft,
   moveInDraft,
 } from '../../../src/modules/planning/gantt-draft.ts';
+import { loadedSnapshot } from '../../../src/modules/planning/gantt-loaded.ts';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
 import { plantTimeline, releasedJob } from '../../../src/modules/planning/plant-timeline.ts';
 import { buildGanttRows } from '../../../src/modules/planning/screens/gantt/gantt-rows.ts';
+import { openWindows } from '../../../src/modules/planning/timeline/availability-shading.ts';
+import { workloadOf } from '../../../src/modules/planning/workload-lanes.ts';
 
 it('E07-S01 the Gantt breaks saved deadline ties by ascending priority with blanks last', async () => {
   function edge(number: string, priority: number | null, deadlineDate = '2030-01-02') {
@@ -30,6 +33,7 @@ it('E07-S01 the Gantt breaks saved deadline ties by ascending priority with blan
   }
   const data = {
     coreViewer: { plantPermissions: [] },
+    coreCalendarDeviations: [],
     coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
     coreEquipmentList: { edges: [], pageInfo: {} },
     planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
@@ -217,6 +221,7 @@ function savedTimeline(
 ) {
   const job = { ...savedJob(), equipmentId: 'm' as string | null };
   const machineReads: unknown[] = [];
+  const allDeviations: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
   const node = {
     order: { id: 'o', number: '1', status: 'released', quantity: '10', deadlineDate: null },
@@ -263,6 +268,7 @@ function savedTimeline(
       const day = variables?.from?.slice(0, 10);
       return {
         data: {
+          coreCalendarDeviations: allDeviations,
           coreEquipmentList: {
             edges: [
               { node: { id: 'm', code: 'M', isPlannable: true, group: { id: 'g', code: 'G' } } },
@@ -308,7 +314,10 @@ function savedTimeline(
   };
   const data = {
     coreViewer: { plantPermissions },
-    coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
+    coreCalendarDeviations: [],
+    coreCalendars: [
+      { id: 'c', isDefault: true, timeZone: 'UTC', productionDayStart: '06:00', versions: [] },
+    ],
     planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
   };
   const timeline = plantTimeline(
@@ -318,8 +327,75 @@ function savedTimeline(
     readOrder,
     refreshBoard,
   );
-  return { timeline, batches, job, limits, selections, machineReads, contexts };
+  return {
+    timeline,
+    batches,
+    job,
+    limits,
+    selections,
+    machineReads,
+    contexts,
+    data,
+    allDeviations,
+  };
 }
+
+it('replaces a full exception page before computing machine availability', async () => {
+  const { timeline, data, allDeviations } = savedTimeline();
+  const span = { startsLocal: '2030-01-01T08:00', endsLocal: '2030-01-01T09:00' };
+  const stale = { ...span, kind: 'nonWorking', equipmentIds: [] };
+  Object.assign(data, { coreCalendarDeviations: Array(25).fill(stale) });
+  allDeviations.push({ ...span, kind: 'overtime', equipmentIds: ['m'] });
+  const { frame } = await timeline.loadRows({}, { first: 20 });
+  expect(frame.calendar.deviations).toEqual([{ ...span, kind: 'overtime', equipment: ['M'] }]);
+});
+
+it.each([{ equipmentIds: [] }, { equipmentIds: ['m'] }])(
+  '#72 Day zoom counts saved overtime for %j',
+  async ({ equipmentIds }) => {
+    const { timeline, data } = savedTimeline();
+    Object.assign(data, {
+      coreCalendarDeviations: [
+        {
+          kind: 'overtime',
+          startsLocal: '2030-01-01T08:00',
+          endsLocal: '2030-01-01T09:00',
+          equipmentIds,
+        },
+      ],
+    });
+    const { frame, orders } = await timeline.loadRows({}, { first: 20 });
+    const from = '2030-01-01T00:00:00Z';
+    const to = '2030-01-02T00:00:00Z';
+    const chunk = await timeline.loadChunk(from, to, {});
+    const range = { fromMs: Date.parse(from), toMs: Date.parse(to) };
+    const snapshot = loadedSnapshot(frame, orders, chunk.jobOrders, range);
+    expect(workloadOf(snapshot, 'day', range)).toMatchObject([
+      { equipment: 'M', availableS: 3600, loadedS: 162, setupS: 12, runS: 150 },
+    ]);
+  },
+);
+
+it('#72 keeps machine overtime on a plant holiday without opening time on another machine', async () => {
+  const { timeline, data } = savedTimeline();
+  const span = { startsLocal: '2026-10-25T00:00', endsLocal: '2026-10-25T06:00' };
+  Object.assign(data, {
+    coreCalendarDeviations: [
+      { ...span, kind: 'nonWorking', equipmentIds: [] },
+      { ...span, kind: 'overtime', equipmentIds: ['m'] },
+      { ...span, kind: 'overtime', equipmentIds: ['missing'], endsLocal: '2026-10-25T08:00' },
+    ],
+  });
+  const base = data.coreCalendars[0];
+  if (!base) throw new Error('Missing test calendar');
+  base.timeZone = 'Europe/Stockholm';
+  const { frame } = await timeline.loadRows({}, { first: 20 });
+  const range = { fromMs: Date.parse('2026-10-24T22:00Z'), toMs: Date.parse('2026-10-25T07:00Z') };
+  expect(openWindows(frame.calendar, frame.plant.timeZone, range, 'M')).toEqual([
+    { fromMs: range.fromMs, toMs: Date.parse('2026-10-25T05:00Z') },
+  ]);
+  expect(openWindows(frame.calendar, frame.plant.timeZone, range, 'N')).toEqual([]);
+});
 
 it.each(['initial', 'realtime', 'already patched'])(
   '#1116 reconciles a newly placed job once before accepting the board (%s)',
@@ -425,6 +501,7 @@ it('#1116 loads only unplaced, visible and draft orders and reuses their metadat
     'plant',
     {
       coreViewer: { plantPermissions: [] },
+      coreCalendarDeviations: [],
       coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
       planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
     } as unknown as Parameters<typeof plantTimeline>[2],
@@ -484,6 +561,7 @@ it('#1116 a reconnect starts fresh even while an older unplaced page is stuck', 
     'plant',
     {
       coreViewer: { plantPermissions: [] },
+      coreCalendarDeviations: [],
       coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
       planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
     } as unknown as Parameters<typeof plantTimeline>[2],
@@ -585,6 +663,7 @@ it.each([4, 5, 21])(
       'plant',
       {
         coreViewer: { plantPermissions: ['core.routing:read', 'core.equipment:read'] },
+        coreCalendarDeviations: [],
         coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
         planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
       } as unknown as Parameters<typeof plantTimeline>[2],

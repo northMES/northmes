@@ -47,7 +47,9 @@ A saved job keeps its recorded duration. Moving it again uses the machine's curr
 
 On the board, click a job or focus it and press **Space** to see how its order's operations follow each other. If two machines share an operation, both jobs link to the next operation. A dashed segment shows the lead time from the job that determines when the next operation can start. Press **Enter** on a job to read the **Before** and **After** entries in **Details**, even when a machine group is collapsed or the lead time label has no room.
 
-In **Plant job orders**, choose **Deadline** or **Order end** to sort jobs across all pages by their order's dates. To see the longest delays first, choose **Saved plan** twice. Jobs with no value for the selected column come last in either direction. Sorting uses saved placements, so moving a job in your draft leaves the list in the same order.
+In **Plant job orders**, rows marked **My draft** show your proposed **Machine**, **Start** and **End**. Filter by the proposed machine or sort by **Start** to find the job in its new position. Only you can see your draft placement. Other planners see their own draft placement for that job if they have one, or the saved placement otherwise. If the row says **STALE** or **LOCK_LOST**, review the move in **My draft** on the board.
+
+Choose **Deadline** or **Order end** to sort jobs across all pages by their order's saved dates. To see the longest delays first, choose **Saved plan** twice. Jobs with no value for the selected column come last in either direction.
 
 If a setup start passes before autosave reaches the server, the draft stays editable. Move the named job to now or later, undo the move or discard that change. Your other edits stay local until the draft syncs. Wait for it to sync before leaving the page.
 
@@ -76,6 +78,16 @@ You need permission to lock operations. Finish or discard your move before locki
 ## Share the job table
 
 Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The table keeps its search and filters when you share the link. Timeline dates and zoom levels do not limit the list.
+
+## Add a holiday or overtime
+
+After confirming plant working hours, open **Settings**, **Calendars**, **Plant exceptions**. Choose **Closure** or **Overtime**, then select **Whole plant** or a machine. Enter the start and end in plant time and give a reason. Choose **Add exception**. To close a full day, enter midnight on that date through midnight the next day.
+
+A machine can work overtime during a plant holiday. If two exceptions apply at the same scope, the closure takes priority.
+
+To correct an exception, first record its kind, times, reason and every machine listed under **Saved exceptions**. If a machine appears only as an ID, check whether it was archived. Restore archived machines before replacing the exception. Neither the form nor the API can add an archived machine.
+
+The form adds one machine at a time. If several machines share the exception, add a corrected entry for each machine or use the API to submit the full list together. Verify the replacement covers every machine before you remove the original. Removing it affects all those machines. Choose **Whole plant** only for an exception that applies to the entire plant.
 
 ## Check why an order is late
 

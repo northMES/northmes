@@ -75,8 +75,7 @@ export async function prepareSplit(tx: DraftTx, plantId: string, split: Split) {
   const plannedSetupS = rates.retoolSeconds + rates.fixedSeconds;
   const start = job.setup_start_at.getTime();
   const times =
-    machine?.calendar &&
-    span(machine.calendar, machine.machineCode, start, plannedSetupS, plannedRunS);
+    machine?.calendar && span(machine.calendar, machine.code, start, plannedSetupS, plannedRunS);
   if (
     !times ||
     times.setupStartAt.getTime() !== start ||

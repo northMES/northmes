@@ -51,11 +51,11 @@ type Row = DraftRow &
     | { kind: 'split'; newJobOrderId: string; quantity: string }
   );
 
-// Read the version and changes together so a second tab cannot pair old moves with a new version.
-export async function readDraft(tx: DraftTx, { plantId, owner }: DraftScope) {
-  const { rows } = await sql<
-    Row | { id: string; version: number; kind: null }
-  >`select d.id,d.version,c.job_order_id as "jobOrderId",
+type DraftRecord = Row | { id: string; version: number; kind: null };
+
+// Both the table and My draft evaluate lock expiry and stale versions here.
+export function draftRows({ plantId, owner }: DraftScope) {
+  return sql<DraftRecord>`select d.id,d.version,c.job_order_id as "jobOrderId",
     c.kind,c.new_job_order_id as "newJobOrderId",c.quantity,
     op.display_number || coalesce('.' || j.split_number,'') as "displayNumber",
     c.production_order_id as "productionOrderId",c.equipment_id as "equipmentId",
@@ -74,7 +74,12 @@ export async function readDraft(tx: DraftTx, { plantId, owner }: DraftScope) {
     left join planning.job_order j on j.id=c.job_order_id and j.scope_id=d.scope_id
     left join planning.production_order_operation op on op.id=j.production_order_operation_id and op.scope_id=d.scope_id
     left join planning.soft_lock l on l.production_order_id=c.production_order_id and l.scope_id=d.scope_id
-    where d.scope_id=${plantId} and d.owner_user_id=${owner} order by c.job_order_id`.execute(tx);
+    where d.scope_id=${plantId} and d.owner_user_id=${owner}`;
+}
+
+// Read the version and changes together so a second tab cannot pair old moves with a new version.
+export async function readDraft(tx: DraftTx, scope: DraftScope) {
+  const { rows } = await sql<DraftRecord>`${draftRows(scope)} order by c.job_order_id`.execute(tx);
   return {
     id: rows[0]?.id,
     version: rows[0]?.version ?? 0,

@@ -96,6 +96,45 @@ describe('the buckets of the workload lanes follow the zoom level (ADR 0089; #90
     expect(thursday?.loadedS).toBe(29_700);
   });
 
+  it('keeps the same overtime capacity and utilization when scrolling across a long deviation', () => {
+    const snapshot = {
+      ...g1Snapshot(),
+      calendar: {
+        name: 'Overtime only',
+        versions: [],
+        deviations: [
+          {
+            kind: 'overtime' as const,
+            startsLocal: '2026-10-23T18:00',
+            endsLocal: '2026-11-07T06:00',
+          },
+        ],
+      },
+    };
+    for (const instant of ['2026-11-03T23:05Z', '2026-11-04T22:45Z']) {
+      const fromMs = Date.parse(instant);
+      const cells = workloadOf(snapshot, 'day', { fromMs, toMs: fromMs + 600_000 });
+      expect(cells.filter((cell) => cell.equipment === 'CNC2')).toMatchObject([
+        {
+          fromMs: Date.parse('2026-11-03T23:00Z'),
+          toMs: Date.parse('2026-11-04T23:00Z'),
+          availableS: 86_400,
+          // With no breaks or overnight closure, all ten hours of 1001.20 fit on Wednesday.
+          loadedS: 36_000,
+          utilizationPermille: 417,
+        },
+      ]);
+    }
+    // The local day of the autumn clock change is longer than the usual 24-hour margin.
+    const fromMs = Date.parse('2026-10-24T22:05Z');
+    const autumn = workloadOf(snapshot, 'day', { fromMs, toMs: fromMs + 600_000 });
+    expect(autumn[0]).toMatchObject({
+      fromMs: Date.parse('2026-10-24T22:00Z'),
+      toMs: Date.parse('2026-10-25T23:00Z'),
+      availableS: 90_000,
+    });
+  });
+
   it('by production day, it is the analysis of the snapshot', () => {
     const snapshot = g1Snapshot();
 

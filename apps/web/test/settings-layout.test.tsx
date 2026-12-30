@@ -258,6 +258,7 @@ describe('the Settings button', () => {
       'core.roleAssignment:manage',
       'core.equipment:read',
       'core.equipmentGroup:read',
+      'core.calendar:read',
     ]);
     renderShellAt('/plant-a/articles', shellModules, { fetch });
 
@@ -277,7 +278,16 @@ describe('the Settings button', () => {
     );
   });
 
-  it('E06 a planner, who manages no roles, sees neither Machines, Equipment groups nor Calendars', async () => {
+  it('#72 a calendar reader can open Calendars without managing plant roles', async () => {
+    const { fetch } = api(['core.user:read', 'core.calendar:read']);
+    renderShellAt('/plant-a/settings/users', shellModules, { fetch });
+    const settings = await screen.findByRole('navigation', { name: 'Plant A settings' });
+    await waitFor(() =>
+      expect(linksIn(settings)).toContainEqual(['Calendars', '/plant-a/settings/calendars']),
+    );
+  });
+
+  it('E06 a planner without equipment or calendar read sees neither Machines, Equipment groups nor Calendars', async () => {
     const { fetch } = api(['core.user:read', 'planning.productionOrder:read']);
     renderShellAt('/plant-a/settings/users', shellModules, { fetch });
 
@@ -304,8 +314,9 @@ describe('the Settings button', () => {
     renderShellAt('/plant-a/settings/users', shellModules, { fetch: manager.fetch });
     const managed = await screen.findByRole('navigation', { name: 'Plant A settings' });
     await waitFor(() =>
-      expect(linksIn(managed)).toContainEqual(['Calendars', '/plant-a/settings/calendars']),
+      expect(linksIn(managed)).toContainEqual(['Plant', '/plant-a/settings/plant']),
     );
+    expect(linksIn(managed).map(([label]) => label)).not.toContain('Calendars');
     expect(linksIn(managed).map(([label]) => label)).not.toContain('Equipment groups');
   });
 
@@ -322,7 +333,7 @@ describe('the Settings button', () => {
     renderShellAt('/plant-a/settings/people', shellModules, { fetch: manager.fetch });
     const managed = await screen.findByRole('navigation', { name: 'Plant A settings' });
     await waitFor(() =>
-      expect(linksIn(managed)).toContainEqual(['Calendars', '/plant-a/settings/calendars']),
+      expect(linksIn(managed)).toContainEqual(['Plant', '/plant-a/settings/plant']),
     );
     expect(linksIn(managed).map(([label]) => label)).not.toContain('Machines');
   });

@@ -16,6 +16,16 @@ import type { CoreContext } from './context.ts';
 export type VersionInput = z.output<typeof createCalendarVersion.input>;
 type Write = Pick<CoreContext, 'tx' | 'publish'>;
 
+/** Calendar writers lock affected machines by id, then the plant, then calendar rows. */
+export function lockCalendarPlant(tx: Write['tx'], plantId: string) {
+  return tx
+    .selectFrom('core.plant')
+    .select(['time_zone', 'production_day_start', 'name'])
+    .where('id', '=', plantId)
+    .forUpdate()
+    .executeTakeFirstOrThrow();
+}
+
 export function refuse(code: string, message: string): never {
   throw new DomainError({ code, message, status: HttpStatus.PRECONDITION_FAILED });
 }
@@ -167,7 +177,9 @@ export async function publishChange(
   { tx, publish }: Write,
   plantId: string,
   calendarId: string,
-  range: { all: true; fromLocal: string } | { all: false; equipmentIds: string[]; fromLocal: null },
+  range:
+    | { all: true; fromLocal: string | null }
+    | { all: false; equipmentIds: string[]; fromLocal: null },
 ) {
   const { calendar_revision } = await tx
     .updateTable('core.plant')

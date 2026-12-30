@@ -124,9 +124,7 @@ export const shellModules: readonly ShellModule[] = [
       },
       // Plant settings (ADR 0066; design shell-313, #688 and #729): the machines and the
       // equipment groups read the API; Machines shows to a holder of core.equipment:read, Equipment
-      // groups to a holder of core.equipmentGroup:read. The calendars read the fixture G1 until their page reads core's
-      // API; until then they show to a user who administers the plant's roles there, the plant
-      // admin and the company admin.
+      // groups to a holder of core.equipmentGroup:read. Calendars includes the plant's saved exceptions.
       {
         label: 'Machines',
         icon: 'Drill',
@@ -145,7 +143,7 @@ export const shellModules: readonly ShellModule[] = [
         label: 'Calendars',
         icon: 'CalendarDays',
         link: coreLinks.settings.calendars,
-        permission: 'core.roleAssignment:manage',
+        permission: 'core.calendar:read',
         area: 'settings',
       },
     ],

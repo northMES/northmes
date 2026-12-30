@@ -41,7 +41,9 @@ export {
   type CalendarShift,
   calendarChanged,
   calendarWeeks,
+  createCalendarDeviation,
   createCalendarVersion,
+  deleteCalendarDeviation,
   setEquipmentCalendar,
   updateCalendarVersion,
 } from './calendar.ts';

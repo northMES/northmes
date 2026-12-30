@@ -110,9 +110,11 @@ The server refuses more than 100 non-cancelled jobs with `planning.job_order_lim
 
 Open **Release orders → Plant job orders** to see open jobs across all dates. You can inspect released jobs before setting up a calendar or assigning machines. Search by job number, order number or operation name. Select an article code to filter by that article. Choose **Not placed** under **Machine** to find jobs that need scheduling. Select a job number to open its order.
 
-**Late only** compares the complete saved order with its deadline. A job can match because another job in its order ends late. Orders with unknown lateness stay out of this filter. The table shows your private moves separately. Filters and sorting use saved placements until you save the draft. **Move** opens the selected job on the plant board, where you can review and save your changes.
+**Late only** compares the complete saved order with its deadline. A job can match because another job in its order ends late. Orders with unknown lateness stay out of this filter. **My draft** marks private moves in the table. **Move** opens the selected job on the plant board, where you can review and save your changes.
 
 `planningJobOrders` needs `planning.productionOrder:read`. Omit `productionOrderId` for open jobs in start order, with unplaced jobs last. Pass an order ID to include that order's jobs in operation sequence, including finished and cancelled jobs. The source ID, version and base cycle time come from the release copy.
+
+By default the query returns saved placements. Set `withMyDraft: true` with `planning.jobOrder:lock` to apply the signed-in planner's moves at this plant. Each move replaces `equipmentId`, `setupStartAt`, `runStartAt` and `endAt` before the machine filter, start sort, count and paging. `draftStatus` gives the status of a private move or split, including `STALE` or `LOCK_LOST`. For a split, `draftSplitQuantity` gives the proposed quantity for the new job. The original job keeps its saved quantity and placement until Save. Both draft fields are null without a private change. Order timing and `lateFacts` always describe the saved plan.
 
 Use `status` to select `planned`, `active`, `paused`, `finished` or `cancelled`. Filter by `equipmentId` (a machine ID or `none` for unplaced jobs) with `core.equipment:read`, or `articleId` with `core.article:read`. `late: true` selects late orders and `late: false` selects on-time orders. Both exclude orders with unknown lateness.
 
@@ -235,7 +237,7 @@ For `planning.schedule_conflict`, check each `jobOrderId` and `reason` in `detai
 
 Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the board. It requires `planning.productionOrder:read` at the selected plant. The first call returns the current cursor and an empty list. Pass the cursor as `after` on the next call, including after a reconnect. Keep a separate cursor for each plant.
 
-Each call reads up to 100 published plan revisions and reservation changes. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order and changing its deadline request this full refresh. Keep the previous cursor until the refresh succeeds. If the server rejects an unknown cursor, capture a new one and reload the board.
+Each call reads up to 100 published plan revisions, reservation changes and, for readers with `core.calendar:read`, calendar changes. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order, changing its deadline or changing calendar availability requests this full refresh. Keep the previous cursor until the refresh succeeds. If the server rejects an unknown cursor, capture a new one and reload the board.
 
 ## Planning rules
 
@@ -287,6 +289,32 @@ Generate a new version id for each create. The first write fixes the plant time 
 If `errorCode` is `core.calendar_confirmation_required`, confirm the non-Monday start with the user and retry with `confirmed: true`. To replace a future pattern, send `coreUpdateCalendarVersion` with `id`, `expectedVersion`, `effectiveFrom`, `weeksJson` and the week rule. At local midnight on the effective date the version freezes. Make corrections in a new future version.
 
 `Equipment.calendarId` is null when the machine uses the plant default. To override it, send `coreSetEquipmentCalendar` with the machine's `id`, `expectedVersion` and a `calendarId` from the same plant. Omit `calendarId` to restore the default. This needs `core.equipment:update` at the machine's plant.
+
+### Calendar deviations
+
+With `core.calendar:read`, query `coreCalendarDeviations { id kind startsLocal endsLocal reason equipmentIds }` at the selected plant. The list holds up to 500 deviations, ordered by local start and then id.
+
+Use `coreCalendarDeviations(first: 25)` to read a shorter list. `first` accepts 1 through 500. If the result fills the requested size, read the complete list without `first` before calculating availability.
+
+After calendar setup, `core.calendar:manage` lets you add and remove deviations. For example, to close the plant for Easter Sunday:
+
+```graphql
+mutation {
+  coreCreateCalendarDeviation(input: {
+    kind: "nonWorking"
+    startsLocal: "2027-03-28T00:00"
+    endsLocal: "2027-03-29T00:00"
+    reason: "Easter Sunday"
+    equipmentIds: []
+  }) { id }
+}
+```
+
+Use plant-local times without an offset. The end is exclusive. Supply a reason of 1 to 500 characters. An empty `equipmentIds` list covers the whole plant, including machines with their own calendar. To open selected machines during the holiday, send another deviation with `kind: "overtime"` and up to 100 distinct machine ids at this plant. Machine deviations take precedence over plant deviations. Within either scope, `nonWorking` wins over `overtime`.
+
+To remove a deviation, send `coreDeleteCalendarDeviation(input: { id: "…" }) { id }` with the id returned on creation. Each change increments the plant calendar revision.
+
+Adding or removing a deviation publishes `core.calendar.availability_changed` version 1 with `fromLocal` and `toLocal` both null. Refresh all dates for the listed `equipmentIds`, or for the whole plant when `all` is true.
 
 ## Lists and paging
 

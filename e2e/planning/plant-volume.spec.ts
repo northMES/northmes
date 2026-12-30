@@ -84,7 +84,8 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
   await page.getByRole('button', { name: 'Try again' }).press('Enter');
   const table = page.getByRole('table', { name: 'Job orders' });
   await expect(table.locator('tbody tr')).toHaveCount(25);
-  await expect(table.getByRole('columnheader', { name: 'Proposed placement' })).toHaveCount(0);
+  await expect(table.getByText(/My draft/)).toHaveCount(0);
+  await expect(page.getByText(/include your draft/)).toHaveCount(0);
   await expect(table.getByRole('link', { name: /^Move / })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Machine' })).toHaveCount(0);
   await checkA11y('Read-only plant job list');

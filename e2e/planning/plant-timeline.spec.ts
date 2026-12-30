@@ -99,8 +99,22 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(save).toBeEnabled();
   await page.goto(jobsUrl);
   await expect(listedJob).toContainText('My draft');
-  await expect(listedJob).toContainText('Bench');
-  await checkA11y('Private move alongside the saved job');
+  await expect(
+    listedJob.getByRole('cell', { name: `Bench (${machine})`, exact: true }),
+  ).toBeVisible();
+  await checkA11y('Private move in the plant job list');
+  const filtered = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/graphql') &&
+      response.request().method() === 'POST' &&
+      response.request().postDataJSON().operationName === 'PlantJobPage' &&
+      !!response.request().postDataJSON().variables.machine,
+  );
+  await page.getByLabel('Machine', { exact: true }).selectOption({ label: `Bench (${machine})` });
+  expect((await (await filtered).json()).data.planningJobOrders.totalCount).toBe(1);
+  await expect(page.getByText(/1 matching jobs/)).toBeVisible();
+  await expect(listedJob).toContainText('My draft');
+  await checkA11y('Private move under its proposed machine filter');
   await page.goto(planningLinks.board({ plant }).href);
   await expect(page.getByText('Showing fixture G1.')).toBeVisible();
   await expect(open).toHaveCount(0);

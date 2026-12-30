@@ -8,8 +8,13 @@ import {
   signIn,
   signInAt,
 } from '@northmes/backend/testing';
+import { calendarChanged } from '@northmes/core-contracts';
+import { availabilityOf } from '@northmes/planning-domain';
+import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { calendarForPlanning } from '../../../src/modules/core/public-api.ts';
+import { runAs } from '../../../src/principal.ts';
 
 const create = `mutation($input: CoreCreateCalendarVersionInput!) {
   coreCreateCalendarVersion(input: $input) { id calendarId effectiveFrom cycleAnchor version frozen }
@@ -63,6 +68,332 @@ describe('E06-S09 calendar versions', () => {
       client: gqlClient(url, { headers: await signInAt(testApp.app, db.ownerUrl, plant) }),
     };
   }
+
+  describe('E06-S10 calendar deviations', () => {
+    const add = `mutation($input: CoreCreateCalendarDeviationInput!) {
+      coreCreateCalendarDeviation(input:$input) { id }
+    }`;
+    const remove = `mutation($input: CoreDeleteCalendarDeviationInput!) {
+      coreDeleteCalendarDeviation(input:$input) { id }
+    }`;
+    const list = `{ coreCalendarDeviations { id kind startsLocal endsLocal reason equipmentIds }
+      coreCalendars { revision } }`;
+    const holiday = {
+      startsLocal: '2027-03-28T00:00',
+      endsLocal: '2027-03-28T06:00',
+      kind: 'nonWorking',
+      reason: 'Easter',
+      equipmentIds: [],
+    };
+
+    async function configured() {
+      const site = await place();
+      expect(
+        (await site.client.send(create, { input: { ...setup, id: randomUUID() } })).errors,
+      ).toBeUndefined();
+      return site;
+    }
+
+    async function machine(client: ReturnType<typeof gqlClient>, code: string) {
+      const groupId = randomUUID();
+      const id = randomUUID();
+      expect(
+        (
+          await client.send(
+            `mutation($input: CoreCreateEquipmentGroupInput!) {
+        coreCreateEquipmentGroup(input:$input) { id }
+      }`,
+            { input: { id: groupId, name: code, code, scope: 'plant' } },
+          )
+        ).errors,
+      ).toBeUndefined();
+      expect(
+        (
+          await client.send(
+            `mutation($input: CoreCreateEquipmentInput!) {
+        coreCreateEquipment(input:$input) { id }
+      }`,
+            { input: { id, name: code, code, groupId } },
+          )
+        ).errors,
+      ).toBeUndefined();
+      return id;
+    }
+
+    async function save(client: ReturnType<typeof gqlClient>, input: unknown) {
+      const result = await client.send<{ coreCreateCalendarDeviation: { id: string } }>(add, {
+        input,
+      });
+      expect(result.errors).toBeUndefined();
+      const id = result.data?.coreCreateCalendarDeviation.id;
+      if (!id) throw new Error('Missing deviation id');
+      return id;
+    }
+
+    it.each(['add', 'remove', 'assign', 'edit'])(
+      'locks machines before the plant and leaves the calendar free while waiting to %s',
+      async (action) => {
+        const { plant, client } = await place();
+        const id = randomUUID();
+        const effectiveFrom = '2027-08-16';
+        const calendar = await client.send<{ coreCreateCalendarVersion: { calendarId: string } }>(
+          create,
+          { input: { ...setup, id, effectiveFrom } },
+        );
+        const calendarId = calendar.data?.coreCreateCalendarVersion.calendarId;
+        const machineId = await machine(client, 'M1');
+        const exception = { ...holiday, equipmentIds: [machineId] };
+        const deviation = action === 'remove' ? await save(client, exception) : undefined;
+        function change() {
+          if (action === 'remove') return client.send(remove, { input: { id: deviation } });
+          if (action === 'edit')
+            return client.send(update, {
+              input: { ...pattern, effectiveFrom, id, expectedVersion: 1 },
+            });
+          if (action === 'assign')
+            return client.send(
+              `mutation($input: CoreSetEquipmentCalendarInput!) {
+              coreSetEquipmentCalendar(input:$input) { id }
+            }`,
+              { input: { id: machineId, expectedVersion: 1, calendarId } },
+            );
+          return client.send(add, { input: exception });
+        }
+        const { pending, machines, calendars, versions } = await db.command(
+          {
+            principal: { type: 'system', id: 'fixture' },
+            scopes: [plant],
+            reason: 'Competing version creation',
+          },
+          async (tx) => {
+            await tx.query('select id from core.plant where id=$1 for update', [plant]);
+            const pending = change();
+            const deadline = Date.now() + 3000;
+            while (
+              !(
+                await tx.query(`select 1 from pg_stat_activity where datname=current_database()
+              and pg_backend_pid()=any(pg_blocking_pids(pid))`)
+              ).rowCount
+            ) {
+              if (Date.now() > deadline)
+                throw new Error('Calendar change did not reach plant lock');
+              await tx.query('select pg_stat_clear_snapshot()');
+            }
+            return {
+              pending,
+              machines: (
+                await tx.query('select id from core.equipment where id=$1 for update skip locked', [
+                  machineId,
+                ])
+              ).rowCount,
+              calendars: (
+                await tx.query('select id from core.calendar where id=$1 for update skip locked', [
+                  calendarId,
+                ])
+              ).rowCount,
+              versions: (
+                await tx.query(
+                  'select id from core.calendar_version where id=$1 for update skip locked',
+                  [id],
+                )
+              ).rowCount,
+            };
+          },
+        );
+        expect((await pending).errors).toBeUndefined();
+        expect({ machines, calendars, versions }).toEqual({
+          machines: action === 'edit' ? 1 : 0,
+          calendars: 1,
+          versions: 1,
+        });
+      },
+    );
+
+    it('requires calendar read to list and manage to add or remove', async () => {
+      const { client, plant, slug, url } = await configured();
+      const id = await save(client, holiday);
+      const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+        { scopeId: plant, permissions: ['core.equipment:read'] },
+      ]);
+      const denied = gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } });
+      for (const result of [
+        await denied.send('{coreCalendarDeviations {id}}'),
+        await denied.send(add, { input: holiday }),
+        await denied.send(remove, { input: { id } }),
+      ]) {
+        expect(result.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.forbidden' });
+      }
+      expect((await client.send(list)).data).toEqual({
+        coreCalendarDeviations: [{ id, ...holiday }],
+        coreCalendars: [{ revision: 2 }],
+      });
+    });
+
+    it('isolates reads, equipment references and deletion by plant', async () => {
+      const { client } = await configured();
+      const other = await configured();
+      const id = await save(client, holiday);
+      const equipmentIds = [await machine(client, 'M1'), await machine(other.client, 'M1')];
+      expect(
+        (await client.send(add, { input: { ...holiday, equipmentIds } })).errors?.[0]?.extensions,
+      ).toMatchObject({ code: 'NOT_FOUND' });
+      expect(
+        (await other.client.send(remove, { input: { id } })).errors?.[0]?.extensions,
+      ).toMatchObject({ code: 'NOT_FOUND' });
+      expect((await other.client.send(list)).data).toEqual({
+        coreCalendarDeviations: [],
+        coreCalendars: [{ revision: 1 }],
+      });
+      expect((await client.send(remove, { input: { id } })).data).toEqual({
+        coreDeleteCalendarDeviation: { id },
+      });
+      expect((await client.send(list)).data).toEqual({
+        coreCalendarDeviations: [],
+        coreCalendars: [{ revision: 3 }],
+      });
+    });
+
+    it('keeps v1 compatible with date-only starts and an unbounded end', () => {
+      const data = { plantId: randomUUID(), all: true, fromLocal: '2027-03-28', toLocal: null };
+      expect(calendarChanged.data.safeParse(data).success).toBe(true);
+      expect(
+        calendarChanged.data.safeParse({ ...data, fromLocal: holiday.startsLocal }).success,
+      ).toBe(false);
+      expect(calendarChanged.data.safeParse({ ...data, toLocal: holiday.endsLocal }).success).toBe(
+        false,
+      );
+    });
+
+    it('invalidates all dates in v1 for the affected machines or plant on creation and deletion', async () => {
+      const { client, plant } = await configured();
+      const equipmentIds = [await machine(client, 'M1'), await machine(client, 'M2')].sort();
+      const id = await save(client, { ...holiday, equipmentIds });
+      expect((await client.send(list)).data).toMatchObject({
+        coreCalendarDeviations: [{ id, ...holiday, equipmentIds }],
+      });
+      expect((await client.send(remove, { input: { id } })).errors).toBeUndefined();
+      const holidayId = await save(client, holiday);
+      expect((await client.send(remove, { input: { id: holidayId } })).errors).toBeUndefined();
+      const events = await db.command(
+        {
+          principal: { type: 'system', id: 'calendar' },
+          scopes: [plant],
+          reason: 'Check deviation events',
+        },
+        (tx) =>
+          tx.query(
+            `select schema_version,entity_version::int as revision,data from core.event
+        where scope_id=$1 and event='core.calendar.availability_changed' and entity_version>1 order by seq`,
+            [plant],
+          ),
+      );
+      const all = { plantId: plant, all: true, fromLocal: null, toLocal: null };
+      const machines = { ...all, all: false, equipmentIds };
+      expect(events.rows).toEqual([
+        { schema_version: 1, revision: 2, data: machines },
+        { schema_version: 1, revision: 3, data: machines },
+        { schema_version: 1, revision: 4, data: all },
+        { schema_version: 1, revision: 5, data: all },
+      ]);
+    });
+
+    it('keeps the complete list readable when a plant reaches 500 deviations', async () => {
+      const { client, plant } = await configured();
+      await db.command(
+        {
+          principal: { type: 'system', id: 'calendar' },
+          scopes: [plant],
+          reason: 'Fill the plant calendar',
+        },
+        (tx) =>
+          tx.query(
+            `insert into core.calendar_deviation(scope_id,kind,starts_local,ends_local,applies_to_all,reason)
+          select $1,'nonWorking',day,day+interval '1 hour',true,'Service'
+          from generate_series(timestamp '2027-01-01',timestamp '2027-01-01'+interval '498 days',interval '1 day') day`,
+            [plant],
+          ),
+      );
+      await save(client, holiday);
+      expect((await client.send(add, { input: holiday })).errors?.[0]?.extensions).toMatchObject({
+        errorCode: 'core.calendar_deviation_limit',
+      });
+      const answer = await client.send<{ coreCalendarDeviations: unknown[] }>(list);
+      expect(answer.data?.coreCalendarDeviations).toHaveLength(500);
+      const prefix = await client.send<{ coreCalendarDeviations: unknown[] }>(
+        list.replace('coreCalendarDeviations', 'coreCalendarDeviations(first:25)'),
+      );
+      expect(prefix.data?.coreCalendarDeviations).toEqual(
+        answer.data?.coreCalendarDeviations.slice(0, 25),
+      );
+      for (const first of [0, -1, 501]) {
+        const rejected = await client.send(`{coreCalendarDeviations(first:${first}) {id}}`);
+        expect(rejected.errors?.[0]?.extensions).toMatchObject({ code: 'BAD_USER_INPUT' });
+      }
+    });
+
+    it('rejects invalid local minutes, reversed intervals, unknown kinds, invalid machines and blank reasons', async () => {
+      const { client } = await configured();
+      const duplicate = randomUUID();
+      for (const invalid of [
+        { startsLocal: '2027-02-29T00:00' },
+        { endsLocal: '2027-03-28T06:00Z' },
+        { endsLocal: holiday.startsLocal },
+        { startsLocal: '2027-03-29T00:00' },
+        { reason: ' ' },
+        { kind: 'holiday' },
+        { equipmentIds: ['invalid'] },
+        { equipmentIds: [duplicate, duplicate.toUpperCase()] },
+      ]) {
+        expect(
+          (await client.send(add, { input: { ...holiday, ...invalid } })).errors?.[0]?.extensions,
+        ).toMatchObject({ code: 'BAD_USER_INPUT' });
+      }
+    });
+
+    it.each([
+      ['2026-10-25', '2026-10-24T22:00Z', 25200],
+      ['2027-03-28', '2027-03-27T23:00Z', 18000],
+    ] as const)(
+      'TC15 on %s keeps only the named machine open during a plant holiday',
+      async (day, from, seconds) => {
+        const { client, plant } = await configured();
+        const first = await machine(client, 'M1');
+        const second = await machine(client, 'M2');
+        const closed = { ...holiday, startsLocal: `${day}T00:00`, endsLocal: `${day}T06:00` };
+        await save(client, { ...closed, kind: 'overtime' });
+        await save(client, closed);
+        await save(client, { ...closed, kind: 'overtime', equipmentIds: [first] });
+        const database = testApp.app.get<ScopedDatabase<unknown>>(DATABASE);
+        const windows = (id: string, code: string) =>
+          runAs(
+            {
+              userId: randomUUID(),
+              plantId: plant,
+              readScopes: [plant],
+              writeScopes: [],
+              scopes: new Map(),
+            },
+            () =>
+              database.transaction(async (tx) => {
+                const machine = await calendarForPlanning(tx, plant, id);
+                if (!machine?.calendar) throw new Error('Missing machine calendar');
+                return availabilityOf(
+                  machine.calendar,
+                  code,
+                  Date.parse(from),
+                  Date.parse(`${day}T10:00Z`),
+                );
+              }),
+          );
+        expect(await windows(first, 'M1')).toEqual([
+          { fromMs: Date.parse(from), toMs: Date.parse(from) + seconds * 1000 },
+        ]);
+        expect(await windows(second, 'M2')).toEqual([]);
+        await save(client, { ...closed, equipmentIds: [first] });
+        expect(await windows(first, 'M1')).toEqual([]);
+      },
+    );
+  });
 
   it('refuses setup without calendar management rights', async () => {
     const { plant, slug, url, client } = await place();

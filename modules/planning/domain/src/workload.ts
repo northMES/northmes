@@ -5,8 +5,19 @@
 // utilization and the overload. The browser computes it over the loaded range, the draft included;
 // the server computes the plant-wide table with the same function.
 import { Temporal } from 'temporal-polyfill';
-import { shiftsOn, type WorkingCalendar } from './calendar/calendar.ts';
-import { addWork, type Windows, workBetween } from './calendar/windows.ts';
+import {
+  resolveLocalDateTime,
+  resolveWallClock,
+  shiftsOn,
+  type WorkingCalendar,
+} from './calendar/calendar.ts';
+import {
+  addWork,
+  subtractWindows,
+  type Window,
+  type Windows,
+  workBetween,
+} from './calendar/windows.ts';
 import {
   availabilityOn,
   compareCodeUnits,
@@ -82,9 +93,9 @@ export function productionDayBuckets(input: {
   const buckets: Bucket[] = [];
   let date = localDateOf(fromMs, timeZone).subtract({ days: 1 });
   for (;;) {
-    const dayFromMs = atLocal(timeZone, date, start);
+    const dayFromMs = resolveWallClock(timeZone, date, start);
     if (dayFromMs >= toMs) break;
-    const dayToMs = atLocal(timeZone, date.add({ days: 1 }), start);
+    const dayToMs = resolveWallClock(timeZone, date.add({ days: 1 }), start);
     if (dayToMs > fromMs)
       buckets.push({ label: date.toString(), fromMs: dayFromMs, toMs: dayToMs });
     date = date.add({ days: 1 });
@@ -148,13 +159,26 @@ export function monthBuckets(input: {
   return clipped(buckets, fromMs, toMs);
 }
 
-/**
- * One bucket per shift of the plant calendar overlapping a range, plus one per plant-wide overtime
- * deviation, each labelled with its date and clock span, so Hours and Day zoom read the load per shift.
+/** Keep adjacent spans separate. The earlier span owns any overlap. */
+function disjointSpans(spans: Window[]): Window[] {
+  spans.sort((a, b) => a.fromMs - b.fromMs || a.toMs - b.toMs);
+  const result: Window[] = [];
+  let end = -Infinity;
+  for (const span of spans) {
+    const fromMs = Math.max(end, span.fromMs);
+    if (fromMs >= span.toMs) continue;
+    result.push({ fromMs, toMs: span.toMs });
+    end = span.toMs;
+  }
+  return result;
+}
+
+/** Shift buckets include breaks. Only overtime outside shifts needs separate buckets.
+ * The buckets are shared across machines. Each machine's availability applies the deviation scope.
  */
 export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: number): Bucket[] {
   const { timeZone } = calendar;
-  const buckets: Bucket[] = [];
+  const shifts: Window[] = [];
   const last = localDateOf(toMs, timeZone);
   for (
     let date = localDateOf(fromMs, timeZone).subtract({ days: 1 });
@@ -165,24 +189,49 @@ export function shiftBuckets(calendar: WorkingCalendar, fromMs: number, toMs: nu
       const start = clockOf(shift.start);
       const end = clockOf(shift.end);
       const endDate = Temporal.PlainTime.compare(end, start) <= 0 ? date.add({ days: 1 }) : date;
-      buckets.push({
-        label: `${date.toString()} ${shift.start} to ${shift.end}`,
-        fromMs: atLocal(timeZone, date, start),
-        toMs: atLocal(timeZone, endDate, end),
+      shifts.push({
+        fromMs: resolveWallClock(timeZone, date, start),
+        toMs: resolveWallClock(timeZone, endDate, end),
       });
     }
   }
-  for (const deviation of calendar.deviations) {
-    if (deviation.kind !== 'overtime' || deviation.equipment !== undefined) continue;
-    const from = Temporal.PlainDateTime.from(deviation.startsLocal);
-    const to = Temporal.PlainDateTime.from(deviation.endsLocal);
-    buckets.push({
-      label: `${from.toPlainDate().toString()} ${from.toPlainTime().toString({ smallestUnit: 'minute' })} to ${to.toPlainTime().toString({ smallestUnit: 'minute' })} overtime`,
-      fromMs: from.toZonedDateTime(timeZone).epochMilliseconds,
-      toMs: to.toZonedDateTime(timeZone).epochMilliseconds,
-    });
+  const overtime = calendar.deviations
+    .filter((deviation) => deviation.kind === 'overtime')
+    .map((deviation) => ({
+      fromMs: resolveLocalDateTime(timeZone, deviation.startsLocal),
+      toMs: resolveLocalDateTime(timeZone, deviation.endsLocal),
+    }));
+  const local = (ms: number) =>
+    Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone);
+  function bucket(span: Window, suffix: string): Bucket {
+    const from = local(span.fromMs);
+    const to = local(span.toMs);
+    return {
+      ...span,
+      label: `${from.toPlainDate().toString()} ${from.toPlainTime().toString({ smallestUnit: 'minute' })} to ${to.toPlainTime().toString({ smallestUnit: 'minute' })}${suffix}`,
+    };
   }
-  buckets.sort((a, b) => a.fromMs - b.fromMs || compareCodeUnits(a.label, b.label));
+  const buckets = disjointSpans(shifts).map((span) => bucket(span, ''));
+  for (const span of disjointSpans(overtime)) {
+    if (span.toMs <= fromMs || span.fromMs >= toMs) continue;
+    // Decide before clipping or removing shifts so scrolling cannot change the split points.
+    const splitAtMidnight = span.toMs - span.fromMs > 86_400_000;
+    for (const part of subtractWindows([span], shifts)) {
+      if (part.toMs <= fromMs || part.fromMs >= toMs) continue;
+      if (!splitAtMidnight) {
+        buckets.push(bucket(part, ' overtime'));
+        continue;
+      }
+      const days = productionDayBuckets({
+        timeZone,
+        productionDayStart: '00:00',
+        fromMs: Math.max(part.fromMs, fromMs),
+        toMs: Math.min(part.toMs, toMs),
+      });
+      for (const day of days) buckets.push(bucket(day, ' overtime'));
+    }
+  }
+  buckets.sort((a, b) => a.fromMs - b.fromMs);
   return clipped(buckets, fromMs, toMs);
 }
 

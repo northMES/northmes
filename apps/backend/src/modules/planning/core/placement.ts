@@ -91,7 +91,7 @@ export async function matchesDraftStart(
   if (!Number.isFinite(start) || start > stored.getTime()) return false;
   const machine = await calendarForPlanning(tx, plantId, move.equipmentId);
   if (!machine?.calendar) return false;
-  const times = span(machine.calendar, machine.machineCode, start, 0, 0);
+  const times = span(machine.calendar, machine.code, start, 0, 0);
   return times?.setupStartAt.getTime() === stored.getTime();
 }
 
@@ -184,8 +184,7 @@ export async function preparePlacement(
   const plannedSetupS = rates.retoolSeconds + rates.fixedSeconds;
   const plannedRunS = runSecondsFor(job.jobQuantity, rates);
   const times =
-    machine.calendar &&
-    span(machine.calendar, override.machineCode, start, plannedSetupS, plannedRunS);
+    machine.calendar && span(machine.calendar, machine.code, start, plannedSetupS, plannedRunS);
   if (!times)
     throw refusal(
       jobOrderId,

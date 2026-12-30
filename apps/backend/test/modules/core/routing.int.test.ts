@@ -281,6 +281,7 @@ describe('company routing operations', () => {
     const machines = `query ($id:ID!) {
       coreOperationEquipment(routingOperationId:$id) { edges { node {
         equipmentId isDefault cycleTime cycleTimeEntry {value unit}
+        cycleTimeEntryValue cycleTimeEntryUnit
         retoolTime retoolTimeEntry {value unit} piecesPerCycle
       } } }
     }`;
@@ -374,6 +375,8 @@ describe('company routing operations', () => {
                 isDefault: true,
                 cycleTime: null,
                 cycleTimeEntry: null,
+                cycleTimeEntryValue: null,
+                cycleTimeEntryUnit: null,
                 retoolTime: 120,
                 retoolTimeEntry: { value: 2, unit: 'MINUTE' },
                 piecesPerCycle: '2.000000',
@@ -425,6 +428,8 @@ describe('company routing operations', () => {
                 isDefault: true,
                 cycleTime: 3600 / 420,
                 cycleTimeEntry: replacement.cycleTime,
+                cycleTimeEntryValue: 420,
+                cycleTimeEntryUnit: 'PIECES_PER_HOUR',
                 retoolTime: 0,
                 retoolTimeEntry: replacement.retoolTime,
               },

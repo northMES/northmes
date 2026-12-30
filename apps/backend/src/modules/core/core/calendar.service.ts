@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { CalendarShift } from '@northmes/core-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { sql, type Transaction } from 'kysely';
+import { z } from 'zod';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { forbidden, requestScope } from './access/request-scope.ts';
+import { deviationLimit, deviationsAt, machineDeviations } from './calendar-deviations.ts';
 
 type Week = CalendarShift[];
 export type CalendarVersionRecord = {
@@ -26,7 +28,7 @@ export interface CalendarRecord {
   productionDayStart: string;
   revision: number;
   versions: CalendarVersionRecord[];
-  deviations: [];
+  deviations: Awaited<ReturnType<typeof machineDeviations>>;
 }
 
 /** Read the complete pattern in one statement so an edit cannot split the snapshot. */
@@ -178,12 +180,47 @@ export async function calendarForPlanning<DB>(
     .executeTakeFirst();
   if (!machine) return;
   const [calendar] = await readCalendars(tx, undefined, machine);
-  return { calendar, companyId: machine.company_id, machineCode: machine.code, now: machine.now };
+  if (calendar) {
+    calendar.deviations = await machineDeviations(tx, plantId, equipmentId, machine.code);
+  }
+  return { calendar, code: machine.code, companyId: machine.company_id, now: machine.now };
 }
 
 @Injectable()
 export class CalendarService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
+
+  deviations(first?: number | null) {
+    const { plantId } = requestScope('core.calendar:read');
+    if (!plantId) throw forbidden('Choose a plant to read deviations.');
+    const size = z
+      .number()
+      .int()
+      .min(1)
+      .max(deviationLimit)
+      .safeParse(first ?? deviationLimit);
+    if (!size.success) throw new BadRequestException('Invalid deviation count.');
+    return this.db.transaction(async (tx) => {
+      const rows = await deviationsAt(tx, plantId)
+        // A hidden machine link must not make a full page look like the end of the list.
+        .where(({ eb, or, exists, selectFrom }) =>
+          or([
+            eb('d.applies_to_all', '=', true),
+            exists(
+              selectFrom('core.calendar_deviation_equipment as link')
+                .select('link.id')
+                .whereRef('link.scope_id', '=', 'd.scope_id')
+                .whereRef('link.deviation_id', '=', 'd.id'),
+            ),
+          ]),
+        )
+        .orderBy('d.starts_local')
+        .orderBy('d.id')
+        .limit(size.data)
+        .execute();
+      return rows.filter((row) => row.all || row.equipmentIds.length > 0);
+    });
+  }
 
   list(): Promise<CalendarRecord[]> {
     const { plantId } = requestScope('core.calendar:read');

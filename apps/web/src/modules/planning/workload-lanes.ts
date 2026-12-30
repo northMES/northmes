@@ -56,9 +56,8 @@ function bucketsOf(
   range: TimeRange,
 ): Bucket[] {
   const { timeZone } = snapshot.plant;
-  // A day on each side holds every shift that overlaps the range whole; a week, every week; 31
-  // days, every month.
-  const margin = kind === 'shift' ? day : kind === 'isoWeek' ? 7 * day : 31 * day;
+  // A shift or local day of overtime can exceed 24 hours when the clocks go back.
+  const margin = kind === 'shift' ? 2 * day : kind === 'isoWeek' ? 7 * day : 31 * day;
   const fromMs = range.fromMs - margin;
   const toMs = range.toMs + margin;
   const all =
