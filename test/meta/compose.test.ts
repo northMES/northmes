@@ -121,8 +121,17 @@ describe('the Compose bundle (ADR 0080)', () => {
         ?.trim()
         .split('\n')
         .map((line) => line.trim());
-      expect(commands?.[0], path).toBe('umask 077');
-      expect(commands, path).toContain('openssl rand -hex 32 > "secrets/$name"');
+      if (!commands) throw new Error(`Missing secret generation steps in ${path}`);
+      const write = commands.indexOf('openssl rand -hex 32 > "secrets/$name"');
+      const restrict = commands.indexOf('chmod 600 secrets/*');
+      const transfer = commands.indexOf('sudo chown 1000:1000 secrets/*');
+      expect(commands[0], path).toBe('umask 077');
+      expect(write, path).toBeGreaterThan(0);
+      expect(commands.slice(0, write).filter((line) => /^umask\b/.test(line)), path).toEqual([
+        'umask 077',
+      ]);
+      expect(restrict, path).toBeGreaterThan(write);
+      expect(transfer, path).toBeGreaterThan(restrict);
     }
   });
 
