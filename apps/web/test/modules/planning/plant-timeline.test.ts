@@ -140,6 +140,7 @@ function savedTimeline(
 ) {
   const job = { ...savedJob(), equipmentId: 'm' as string | null };
   const assignments: { routingOperationId: string; equipmentId: string; retoolTime: number }[] = [];
+  const gate: { beforeJobs?: () => Promise<void> } = {};
   const machineReads: unknown[] = [];
   const allDeviations: unknown[] = [];
   job.softLock.expiresAt = new Date(Date.now() + 60000).toISOString();
@@ -175,6 +176,7 @@ function savedTimeline(
       )
         throw new PlanningRefusal('planning.board.range_too_large');
       if (variables?.jobLimit) {
+        if (variables.orderIds) await gate.beforeJobs?.();
         limits.push(variables.jobLimit);
         if (overflow && variables.jobLimit < 1000)
           throw new PlanningRefusal('planning.board.range_too_large');
@@ -262,6 +264,7 @@ function savedTimeline(
     data,
     allDeviations,
     assignments,
+    gate,
   };
 }
 
@@ -534,7 +537,116 @@ it('budgets for sparse assignments and reads new machine rates after a change', 
   const refreshed = await timeline.loadRows({}, { first: 20 });
   expect(selections[3]).toMatchObject({ showAssignments: true, assignmentLimit: 1 });
   expect(refreshed.orders[1]?.jobOrders[0]?.machineTimes?.get('M')?.plannedSetupS).toBe(42);
+  timeline.invalidate(['j']);
+  await timeline.loadRows({}, { first: 20 });
+  expect(selections.at(-1)).toMatchObject({ orderIds: ['o'], assignmentLimit: 2 });
+  expect(selections).toHaveLength(7);
 });
+
+it('discards the assignment estimate and delayed retry when the frame resets', async () => {
+  const { timeline, selections, assignments, gate } = savedTimeline(false, [
+    'core.routing:read',
+    'core.equipment:read',
+  ]);
+  const read = () => timeline.loadRows({}, { first: 20 });
+  await read();
+  timeline.invalidate(['j']);
+  assignments.push(
+    { routingOperationId: 'source', equipmentId: 'other', retoolTime: 30 },
+    { routingOperationId: 'source', equipmentId: 'm', retoolTime: 42 },
+  );
+  const started = Promise.withResolvers<void>();
+  const delayed = Promise.withResolvers<void>();
+  gate.beforeJobs = () => {
+    started.resolve();
+    return delayed.promise;
+  };
+  const old = read();
+  await started.promise;
+  timeline.invalidate(null);
+  delayed.resolve();
+  await expect(old).rejects.toThrow('Superseded order page.');
+  delete gate.beforeJobs;
+  assignments.pop();
+  await read();
+  expect(selections.at(-1)).toMatchObject({ assignmentLimit: 300 });
+  timeline.invalidate(['j']);
+  await read();
+  expect(selections.at(-1)).toMatchObject({ assignmentLimit: 1 });
+});
+
+it.each(['jobs', 'assignments'])(
+  'sizes the third page after shared operations overflow the %s limit',
+  async (overflow) => {
+    const limits: number[] = [];
+    const { data } = savedTimeline(false, ['core.routing:read', 'core.equipment:read']);
+    const timeline = plantTimeline(
+      {
+        async query({
+          variables,
+        }: {
+          variables: {
+            after?: string;
+            first?: number;
+            orderIds?: string[];
+            assignmentLimit: number;
+            jobLimit: number;
+          };
+        }) {
+          if (variables.first) {
+            const start = Number(variables.after ?? 0);
+            const edges = Array.from({ length: 100 }, (_, i) => {
+              const id = String(start + i);
+              return { node: { order: { id, number: id, quantity: '1', status: 'released' } } };
+            });
+            return {
+              data: {
+                planningGanttRows: {
+                  edges,
+                  pageInfo: { hasNextPage: start < 200, endCursor: String(start + 100) },
+                  totalCount: 300,
+                },
+              },
+            };
+          }
+          if (!variables.orderIds)
+            return { data: { coreEquipmentList: { edges: [], pageInfo: {} } } };
+          limits.push(variables.assignmentLimit);
+          const later = variables.orderIds[0] !== '0';
+          const count = later && overflow === 'jobs' ? 5 : 4;
+          const machines = later && overflow === 'assignments' ? 2 : 1;
+          // Each pair of orders uses the same four routing operations.
+          const jobs = variables.orderIds.flatMap((id) =>
+            Array.from({ length: count }, (_, n) => ({
+              ...savedJob(),
+              id: `${id}.${n}`,
+              productionOrderId: id,
+              equipmentId: null,
+              sourceOperationId: `${Math.floor(Number(id) / 2)}.${n % 4}`,
+            })),
+          );
+          const assignments = [...new Set(jobs.map((job) => job.sourceOperationId))].flatMap(
+            (routingOperationId) =>
+              Array.from({ length: machines }, (_, m) => ({
+                routingOperationId,
+                equipmentId: String(m),
+              })),
+          );
+          if (jobs.length > variables.jobLimit || assignments.length > variables.assignmentLimit)
+            throw new PlanningRefusal('planning.board.range_too_large');
+          return { data: { planningGanttJobs: jobs, planningGanttAssignments: assignments } };
+        },
+      } as unknown as Parameters<typeof plantTimeline>[0],
+      'plant',
+      data as unknown as Parameters<typeof plantTimeline>[2],
+    );
+    for (const after of ['0', '100', '200']) {
+      const page = await timeline.loadRows({}, { first: 100, after }, { fullPages: true });
+      expect(page.orders).toHaveLength(100);
+    }
+    expect(limits).toEqual([1200, 200, 1500, overflow === 'jobs' ? 200 : 400]);
+  },
+);
 
 it.each([4, 5, 21])(
   'refreshes only affected orders across successive events with %i jobs per order',

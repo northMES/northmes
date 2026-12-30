@@ -145,12 +145,20 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
 }) => {
   test.slow();
   const limited: string[] = [];
-  const assignmentLimits: number[] = [];
   page.on('response', (response) => {
     if (response.status() === 429) limited.push(response.url());
-    if (!response.url().endsWith('/graphql')) return;
-    const { operationName, variables } = response.request().postDataJSON();
-    if (operationName === 'TimelineJobs' && variables.showAssignments)
+  });
+  const jobLimits: number[] = [];
+  const assignmentLimits: number[] = [];
+  const combinedReads: boolean[] = [];
+  page.on('request', (request) => {
+    if (!request.url().endsWith('/graphql')) return;
+    const { operationName, variables } = request.postDataJSON();
+    if (operationName === 'TimelineJobs') {
+      jobLimits.push(variables.jobLimit);
+      combinedReads.push(variables.showAssignments);
+    }
+    if (operationName === 'TimelineJobs' || operationName === 'TimelineAssignments')
       assignmentLimits.push(variables.assignmentLimit);
   });
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
@@ -165,11 +173,11 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const row = page.getByRole('row', { name: /^Not placed/ });
   await expect(row.getByRole('gridcell')).toHaveCount(5000, { timeout: 60000 });
-  // A rate window can roll over on slower runners. Check the last complete
-  // load independently of the clock, including all 13 assignment selections.
-  const bounds = assignmentLimits.slice(-13);
-  expect(bounds).toHaveLength(13);
-  expect(bounds.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(2500);
+  // Count every attempt, including split reads and retries, even across a rate window.
+  expect(jobLimits).toHaveLength(13);
+  expect(jobLimits.reduce((sum, limit) => sum + limit, 0)).toBe(5000);
+  expect(assignmentLimits).toHaveLength(13);
+  expect(assignmentLimits.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(2500);
   console.log(`5,000 persisted jobs loaded in ${Date.now() - start} ms`);
   // Inject only the change notifications. The row, job and chunk requests
   // still run against the same plant and the same reader budget.
@@ -206,6 +214,11 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
     expect(batches).toHaveLength(n);
     expect(batches[n - 1]).toEqual([productionOrderId]);
   }
+  expect(jobLimits).toHaveLength(16);
+  expect(combinedReads.every(Boolean)).toBe(true);
+  expect(jobLimits.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(5300);
+  expect(assignmentLimits).toHaveLength(16);
+  expect(assignmentLimits.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(2503);
   expect(limited).toEqual([]);
   await checkA11y('Full plant board with 5,000 unplaced jobs');
   await page.getByRole('link', { name: 'Plant job orders' }).click();
