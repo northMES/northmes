@@ -21,7 +21,7 @@ import {
   reservationsOn,
   rowsOfOperation,
 } from './plan-context.ts';
-import { leadBackward, type Release, releaseOf } from './release.ts';
+import { leadBackward, type Release, releasesForOrder } from './release.ts';
 
 export type BindingConstraintKind =
   | 'started'
@@ -201,7 +201,11 @@ function bindingOf(
  * whose predecessor is unplaced, or whose latest end cannot be laid within the horizon, has no
  * entry, and the result never guesses from partial data.
  */
-export function floatOf(order: PlanOrder, context: PlanContext): FloatResult {
+export function floatOf(
+  order: PlanOrder,
+  context: PlanContext,
+  releaseFor = releasesForOrder(order, context),
+): FloatResult {
   const operations = operationsInSequence(order);
   const rows: Record<string, RowFloat> = {};
   const latestEnds = new Map<string, number>();
@@ -264,13 +268,13 @@ export function floatOf(order: PlanOrder, context: PlanContext): FloatResult {
     if (operation === undefined) continue;
     const successor = operations[index + 1];
     for (const row of rowsOfOperation(order, operation)) {
-      const release = releaseOf(order, operation.id, context, row.equipment);
       const placement = row.placement;
       const latestEndMs = latestEnds.get(row.id);
       const latestStartMs = latestStarts.get(row.id);
       if (placement === undefined || latestEndMs === undefined || latestStartMs === undefined) {
         continue;
       }
+      const release = releaseFor(row);
       if (index > 0 && release === undefined) continue;
       const windows = availabilityOn(context, row.equipment);
       const s = placement.setupStartMs;

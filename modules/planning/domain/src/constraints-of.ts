@@ -15,7 +15,7 @@ import {
   reservationsOn,
   rowsOfOperation,
 } from './plan-context.ts';
-import { lastPieceMinEnd, predecessorOf, releaseOf } from './release.ts';
+import { lastPieceMinEnd, predecessorOf, releasesForOrder } from './release.ts';
 
 /** The latest-ending placed row, by end, then the tie order. */
 function latestEndingOf(rows: readonly PlanJobOrder[]): PlanJobOrder | undefined {
@@ -104,6 +104,7 @@ export function constraintsOf(
   row: PlanJobOrder,
   context: PlanContext,
   plannedEndMs = lastRowOf(order)?.placement?.endMs,
+  releaseFor = releasesForOrder(order, context),
 ): ConstraintLine[] {
   const operation: PlanOperation | undefined = order.operations.find(
     (each) => each.id === row.operationId,
@@ -144,8 +145,7 @@ export function constraintsOf(
     );
   }
 
-  const release =
-    operation === undefined ? undefined : releaseOf(order, operation.id, context, row.equipment);
+  const release = operation === undefined ? undefined : releaseFor(row);
   if (release !== undefined && operation !== undefined) {
     const pair = predecessorOf(order, operation.id);
     const sendAheadQuantity = pair?.predecessor.sendAheadQuantity ?? 0;
