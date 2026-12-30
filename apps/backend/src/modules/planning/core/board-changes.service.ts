@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { calendarChanged, operationToolChanged } from '@northmes/core-contracts';
 import { lockChanged, lockRenewed, planRevised } from '@northmes/planning-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { DomainError } from '@northmes/sdk/errors';
 import { z } from 'zod';
 import { can, requestScope } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
@@ -72,7 +73,12 @@ export class BoardChangesService {
           ? '0'
           : (await published.select('position').where('id', '=', after).executeTakeFirst())
               ?.position;
-      if (!position) throw new BadRequestException('Unknown board cursor.');
+      if (!position)
+        throw new DomainError({
+          status: HttpStatus.BAD_REQUEST,
+          code: 'planning.board.unknown_cursor',
+          message: 'Unknown board cursor.',
+        });
       const rows = await events
         .select(['id', 'data', 'event', 'entity_id'])
         .where('position', '>', position)
