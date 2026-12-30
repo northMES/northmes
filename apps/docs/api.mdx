@@ -387,6 +387,8 @@ The same readers receive a refresh when a tool is created, edited, archived or r
 
 In a web module, call `usePlantTime()` from `@northmes/web-sdk` during render. Pass its `formatDate`, `formatDay`, `formatTime` or `formatDateTime` function to table cells. These functions use the `presentation` and `timeZone` supplied by `ShellProvider`. When the shell omits them, the SDK uses the default formats and UTC. Check `useShell().timeZone` before relying on a configured plant clock.
 
+The web app checks the returned plant against the company and plant in the URL and the plant ID in the directory before opening module and plugin screens. If verification fails, navigation stays available. Choose **Retry plant formats** to try again. If a refresh fails while you are editing, the app keeps the last verified formats for that plant and leaves the form open.
+
 To edit formats, read `corePresentationSettings { companyVersion plantVersion rules { key value source companyValue } }` with `core.settings:manage`. Each field uses the first available value from the plant, company or default. `source` names that level. For company settings without a plant header, pass `companyId` to the query and mutation input.
 
 Call `coreSavePresentationSettings` with `company: false` and `version: plantVersion` for the plant, or `company: true` and `version: companyVersion` for the company. You need the permission at the scope you change. Include a `reason` and a JSON string in `changes`, for example `{"dateFormat":"dmyDot","hourCycle":null}`. A null clears that field at this scope. Omitted fields keep their overrides. Reload on `core.version_conflict`.
