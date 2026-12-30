@@ -145,7 +145,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
 
   it('E08-S02 announces a failed conflict reload and keeps the edits for retry', async () => {
     let reads = 0;
-    const { fetch } = fakeApi({
+    const { fetch, seen } = fakeApi({
       CoreCompanies: companies,
       CoreViewer: () => viewer(['planning.settings:manage'], []),
       PlanningSettings: () =>
@@ -171,12 +171,20 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     const reason = screen.getByRole('textbox', { name: /Reason/ }) as HTMLTextAreaElement;
     await userEvent.type(reason, 'Keep these fields');
     await userEvent.click(screen.getByRole('button', { name: 'Save board fields' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Reload board field list' }));
+    const reload = await screen.findByRole('button', { name: 'Reload board field list' });
+    expect(screen.queryByRole('button', { name: 'Save board fields' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await userEvent.click(reload);
     const message = 'Could not reload board fields. Your changes are kept. Try again.';
     expect(await within(screen.getByRole('main')).findByText(message)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save board fields' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    if (!reason.form) throw new Error('Missing board fields form');
+    fireEvent.submit(reason.form);
     expect(fieldNames(block)).toEqual(['Article', 'Quantity', 'End']);
     expect(reason.value).toBe('Keep these fields');
     await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
+    expect(seen.filter((r) => r.operationName === 'PlanningSaveSettings')).toHaveLength(1);
   });
 
   it('E08-S02 focuses the heading, announces reload and clears only the plant hover override at the new version', async () => {
