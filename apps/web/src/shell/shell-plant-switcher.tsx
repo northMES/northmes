@@ -46,10 +46,20 @@ export function usePlantSwitchTarget(): (plant: string) => PlantSwitchTarget | u
     while (index >= 0 && paramCount(matches[index]?.fullPath ?? '') !== 1) index--;
     const match = matches[index];
     if (match === undefined) return undefined;
+    const targetSearch = index === leaf ? { ...search } : {};
+    if (
+      plant !== match.params.plant &&
+      'plantScopedPaging' in match.staticData &&
+      match.staticData.plantScopedPaging
+    ) {
+      delete targetSearch.page;
+      delete targetSearch.after;
+      delete targetSearch.before;
+    }
     return {
       to: match.fullPath,
       params: { plant },
-      search: index === leaf ? search : {},
+      search: targetSearch,
     };
   };
 }

@@ -149,6 +149,11 @@ function columns(
 
 export function ReleaseOrdersScreen() {
   const { plant } = useShell();
+  // Previous reads and stock order recovery belong to this plant only.
+  return <PlantReleaseOrders key={plant} plant={plant} />;
+}
+
+function PlantReleaseOrders({ plant }: { readonly plant: string }) {
   const navigate = useNavigate();
   const searchInput = useRef<HTMLInputElement>(null);
   const {

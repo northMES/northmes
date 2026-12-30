@@ -149,7 +149,96 @@ const stockPermissions = [
   'planning.productionOrder:create',
 ];
 
+function releaseShell(search: Record<string, string>) {
+  const permissions = [...stockPermissions, 'planning.productionOrder:release'];
+  const shell = {
+    CoreCompanies: companies,
+    CoreViewer: () => viewer(permissions, [], { firstPlant: permissions }),
+  };
+  const first = fakeApi({
+    ...shell,
+    PlanningBoard: () => ({
+      ...viewer(permissions, [], { firstPlant: permissions }),
+      planningDeadlineRule: { value: 'endOfShift', source: 'company' },
+      planningProductionOrderList: connection(
+        [order('PO-A', '1', 'planned', bracket)],
+        26,
+        null,
+        'start',
+      ),
+    }),
+  });
+  const second = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => viewer([], [], { secondPlant: [] }),
+  });
+  const router = renderShellAt(
+    planningLinks.release({ plant: 'plant-a' }, search).href,
+    shellModules,
+    {
+      fetch: (url, init) =>
+        (new Headers(init?.headers).get('x-northmes-plant') === 'plant-b' ? second : first).fetch(
+          url,
+          init,
+        ),
+    },
+  );
+  return { first, second, router };
+}
+
 describe('ReleaseOrdersScreen', () => {
+  it.each([false, true])(
+    '#1226 removes old plant orders and actions while the other plant loads, pending recovery: %s',
+    async (pending) => {
+      const user = userEvent.setup();
+      const key = `northmes.stock-order:${viewer([], []).coreViewer.userId}:firstPlant`;
+      if (pending) sessionStorage.setItem(key, crypto.randomUUID());
+      try {
+        const { second } = releaseShell({ q: 'PO' });
+        await rowOf('PO-A');
+        await screen.findByRole('button', {
+          name: pending ? 'Retry stock order' : 'New stock order',
+        });
+        expect(screen.getByRole('button', { name: 'Release order PO-A' })).toBeTruthy();
+        await user.click(screen.getByRole('button', { name: /switch plant$/ }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Plant B' }));
+        await waitFor(() =>
+          expect(second.seen.some(({ operationName }) => operationName === 'PlanningBoard')).toBe(
+            true,
+          ),
+        );
+        expect(screen.queryByRole('cell', { name: 'PO-A' })).toBeNull();
+        expect(
+          screen.queryByRole('button', {
+            name: /New stock order|Retry stock order|Release order PO-A/,
+          }),
+        ).toBeNull();
+        expect(second.seen.some(({ operationName }) => operationName === 'PendingStockOrder')).toBe(
+          false,
+        );
+      } finally {
+        sessionStorage.removeItem(key);
+      }
+    },
+  );
+
+  it.each(['after', 'before'])(
+    '#1226 switches plants without the release page or %s cursor',
+    async (cursor) => {
+      const user = userEvent.setup();
+      const { second, router } = releaseShell({ q: 'PO', page: '2', [cursor]: 'old' });
+      await rowOf('PO-A');
+      await user.click(screen.getByRole('button', { name: /switch plant$/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Plant B' }));
+      await waitFor(() =>
+        expect(
+          second.seen.find(({ operationName }) => operationName === 'PlanningBoard')?.variables,
+        ).toEqual({ search: 'PO' }),
+      );
+      expect(router.state.location.search).toEqual({ q: 'PO' });
+    },
+  );
+
   it('#1190 announces the same count again when another search completes', async () => {
     const user = userEvent.setup();
     renderBoard(
