@@ -407,6 +407,10 @@ export function plantTimeline(
             ? { first: Math.min(page.first, pageSize) }
             : { last: Math.min(page.last, pageSize) }),
           search: filter.search,
+          // Board batches and its order search keep the default number order.
+          ...(!withJobsOnly && {
+            orderBy: [{ field: 'DEADLINE' }, { field: 'PRIORITY' }, { field: 'NUMBER' }],
+          }),
           ...(options?.orderIds && { orderIds: [...options.orderIds] }),
           withJobsOnly,
           showArticle: permissions.includes('core.article:read'),

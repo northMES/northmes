@@ -106,7 +106,9 @@ For the plant board, collect the `productionOrderId` values from `planningBoard`
 
 The board loads up to 1,250 distinct orders and 5,000 unplaced jobs. Orders placed entirely outside the loaded chunks count only if they also have unplaced work or a draft change. Searching by order number reads spans across the plant so a match can take you to another week.
 
-For the order Gantt, page independently with `planningGanttRows(first: 20)`. Pass `withJobsOnly: true` to count only orders with at least one job that has not been cancelled. If more than 1,250 orders match, the first page returns `planning.gantt.too_many_orders`. Narrow `search` by order number.
+For the order Gantt, use `planningGanttRows(first: 20, orderBy: [{field: DEADLINE}, {field: PRIORITY}, {field: NUMBER}])` and keep the same sort on subsequent pages. The server applies the plant deadline rule before paging. Unresolved deadlines come last. For equal deadlines, lower priority numbers come first, followed by orders without a priority. The order number and ID break remaining ties. Omit `orderBy` for number and ID order.
+
+Pass `withJobsOnly: true` to count only orders with at least one job that has not been cancelled. If more than 1,250 orders match, the first page returns `planning.gantt.too_many_orders`. A deadline or priority sort checks this limit on every page. Narrow `search` by order number.
 
 Each `edges.node` has the `order` and its `jobs` in operation sequence. The Gantt also shows planned orders and historical releases with no saved operations. Both have an empty `jobs` list. Use `order.routingSnapshotStatus` to distinguish them. Narrow the order search or reduce the page size if the page exceeds 5,000 jobs.
 
