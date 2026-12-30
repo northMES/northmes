@@ -413,6 +413,14 @@ Errors follow the GraphQL format: the answer has an `errors` list, and each erro
 - An input that its command refuses fails with `BAD_USER_INPUT` and `extensions.fieldErrors`: one entry per problem, each with the `path` of the input field, a `message` and a `code`.
 - Any other failure reaches the client masked, as the message `Unexpected error.` with its `path` and no details.
 
+### Request IDs for public REST routes
+
+When building a host with `@northmes/sdk/rest`, pass `toRestRoutes(declarations, { correlationId: currentCorrelationId })`. The SDK calls `currentCorrelationId()` for each request. Read the ID from the server's request context. Never use a header sent by the caller.
+
+The runner receives this ID in `call.correlationId`. The same ID appears in the `x-northmes-correlation-id` response header and the `correlationId` field of a problem response, even if a guard refuses the request or the runner returns a different ID.
+
+If you omit the callback or it returns `undefined`, the SDK generates a UUIDv7. In this case, if the runner returns a problem with its own ID, the SDK keeps that ID in both the problem and the header.
+
 ## Limits
 
 Every request must stay within these limits. Each refusal names the limit, so the client knows what to change.
