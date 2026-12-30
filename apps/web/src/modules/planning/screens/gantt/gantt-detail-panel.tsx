@@ -550,6 +550,13 @@ function JobOrderDetails({
       ?.sendAheadQuantity ?? 0;
   const holding = analysis?.constraints.filter((line) => line.holds).length ?? 0;
   const live = useContext(PlantDraftContext);
+  const machineReason = !live
+    ? phase1Reason
+    : refused
+      ? refusalMessage(jobOrder.displayNumber, refused)
+      : !operation.allowedEquipment.length
+        ? 'No allowed machine at this plant.'
+        : 'Machine is read-only in Details.';
   const [pending, setPending] = useState<{
     operationId: string;
     expectedVersion: number;
@@ -779,7 +786,7 @@ function JobOrderDetails({
         </dl>
       </section>
       <p id="gantt-detail-reason" className="sr-only">
-        {phase1Reason}
+        {machineReason}
       </p>
       <div className="grid gap-1">
         {analysis !== undefined && (
