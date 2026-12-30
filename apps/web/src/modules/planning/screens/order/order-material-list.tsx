@@ -45,6 +45,57 @@ function options(
   return choices;
 }
 
+function useChoiceSearch() {
+  const [search, setSearch] = useState('');
+  const [cursors, setCursors] = useState<string[]>([]);
+  return {
+    search,
+    after: cursors.at(-1) ?? null,
+    page: cursors.length + 1,
+    filter(value: string) {
+      setSearch(value);
+      setCursors([]);
+    },
+    previous: () => setCursors(cursors.slice(0, -1)),
+    next: (cursor: string) => setCursors([...cursors, cursor]),
+  };
+}
+
+function ChoicePages({
+  noun,
+  choices,
+  nextCursor,
+  disabled,
+}: {
+  noun: 'articles' | 'warehouses';
+  choices: ReturnType<typeof useChoiceSearch>;
+  nextCursor: string | null | undefined;
+  disabled: boolean;
+}) {
+  if (!nextCursor && choices.page === 1) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={disabled || choices.page === 1}
+        onClick={choices.previous}
+      >
+        Previous {noun}
+      </Button>
+      <span aria-live="polite">Page {choices.page}</span>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={disabled || !nextCursor}
+        onClick={() => nextCursor && choices.next(nextCursor)}
+      >
+        Next {noun}
+      </Button>
+    </div>
+  );
+}
+
 function MaterialForm({
   action,
   close,
@@ -57,8 +108,8 @@ function MaterialForm({
   setBusy: (value: boolean) => void;
 }) {
   const { operation, line, retire, onSaved } = action;
-  const [article, setArticle] = useState('');
-  const [warehouse, setWarehouse] = useState('');
+  const article = useChoiceSearch();
+  const warehouse = useChoiceSearch();
   const [selectedArticle, setArticleChoice] = useState<Choice | undefined>(
     line ? { value: line.articleId, label: line.articleCode ?? 'Article unavailable' } : undefined,
   );
@@ -69,7 +120,12 @@ function MaterialForm({
   );
   const [failure, setFailure] = useState('');
   const { data, error, loading } = useQuery(MaterialChoices, {
-    variables: { article, warehouse },
+    variables: {
+      article: article.search,
+      warehouse: warehouse.search,
+      articleAfter: article.after,
+      warehouseAfter: warehouse.after,
+    },
     fetchPolicy: 'no-cache',
     skip: !!retire,
   });
@@ -129,11 +185,9 @@ function MaterialForm({
               label="Find an article"
               optional
               maxLength={100}
-              value={article}
+              value={article.search}
               disabled={busy}
-              onChange={(event) => {
-                setArticle(event.target.value);
-              }}
+              onChange={(event) => article.filter(event.target.value)}
             />
             <SelectField
               name="articleId"
@@ -146,21 +200,29 @@ function MaterialForm({
               onChange={(event) =>
                 setArticleChoice(articles.find((option) => option.value === event.target.value))
               }
-              hint={
-                data?.coreArticles.pageInfo.hasNextPage
-                  ? 'Search to narrow the first 100 results.'
-                  : undefined
-              }
             />
+            <ChoicePages
+              noun="articles"
+              choices={article}
+              nextCursor={
+                data?.coreArticles.pageInfo.hasNextPage
+                  ? data.coreArticles.pageInfo.endCursor
+                  : null
+              }
+              disabled={busy || loading}
+            />
+            {data && !data.coreArticles.edges.length && (
+              <p className="sm:col-span-2" role="status">
+                No matching articles.
+              </p>
+            )}
             <TextField
               label="Find a warehouse"
               optional
               maxLength={100}
-              value={warehouse}
+              value={warehouse.search}
               disabled={busy}
-              onChange={(event) => {
-                setWarehouse(event.target.value);
-              }}
+              onChange={(event) => warehouse.filter(event.target.value)}
             />
             <SelectField
               name="sourceWarehouseId"
@@ -173,11 +235,16 @@ function MaterialForm({
               onChange={(event) =>
                 setWarehouseChoice(warehouses.find((option) => option.value === event.target.value))
               }
-              hint={
+            />
+            <ChoicePages
+              noun="warehouses"
+              choices={warehouse}
+              nextCursor={
                 data?.coreWarehouses.pageInfo.hasNextPage
-                  ? 'Search to narrow the first 100 results.'
-                  : undefined
+                  ? data.coreWarehouses.pageInfo.endCursor
+                  : null
               }
+              disabled={busy || loading}
             />
           </div>
           {loading && <p role="status">Loading articles and warehouses…</p>}
@@ -186,7 +253,7 @@ function MaterialForm({
           )}
           {data && !data.coreWarehouses.edges.length && (
             <p role="status">
-              {warehouse
+              {warehouse.search || warehouse.after
                 ? 'No matching warehouses.'
                 : 'Ask an administrator to map a warehouse to this plant.'}
             </p>

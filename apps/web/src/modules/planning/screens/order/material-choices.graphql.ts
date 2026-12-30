@@ -6,9 +6,15 @@ export { MaterialChoicesDocument as MaterialChoices } from './material-choices.g
 
 if (false) {
   gql`
-    query MaterialChoices($article:String!, $warehouse:String!){
-      coreArticles(first:100,search:$article){edges{node{id code name}} pageInfo{hasNextPage}}
-      coreWarehouses(first:100,search:$warehouse){edges{node{id code name}} pageInfo{hasNextPage}}
+    query MaterialChoices($article: String!, $warehouse: String!, $articleAfter: String, $warehouseAfter: String) {
+      coreArticles(first: 100, search: $article, after: $articleAfter) {
+        edges { node { id code name } }
+        pageInfo { hasNextPage endCursor }
+      }
+      coreWarehouses(first: 100, search: $warehouse, after: $warehouseAfter) {
+        edges { node { id code name } }
+        pageInfo { hasNextPage endCursor }
+      }
     }
   `;
 }
