@@ -41,7 +41,7 @@ function channel(priority: Priority) {
   let pending: ReturnType<typeof setTimeout> | undefined;
   function speakNext(): void {
     if (pageGone()) return;
-    const message = queue.shift();
+    const message = queue[0];
     if (message === undefined) {
       pending = undefined;
       return;
@@ -49,6 +49,7 @@ function channel(priority: Priority) {
     liveRegion(priority).textContent = '';
     pending = setTimeout(() => {
       if (pageGone()) return;
+      queue.shift();
       liveRegion(priority).textContent = message;
       pending = setTimeout(speakNext, step);
     }, step);
@@ -61,7 +62,7 @@ function channel(priority: Priority) {
     reset() {
       clearTimeout(pending);
       pending = undefined;
-      queue.length = 0;
+      return queue.splice(0);
     },
   };
 }
@@ -76,10 +77,24 @@ export function announce(message: string, priority: Priority = 'polite'): void {
   channels[priority].send(message);
 }
 
-export function clearAlerts(): void {
-  channels.assertive.reset();
+function clearAlerts(): string[] {
+  const unsaid = channels.assertive.reset();
   const region = typeof document !== 'undefined' && document.getElementById('announcer-assertive');
   if (region) region.textContent = '';
+  return unsaid;
+}
+
+let paused = new WeakMap<object, string[]>();
+
+/** Carry unspoken alerts between views of the same session only. */
+export function attachAlerts(session: object | undefined) {
+  const messages = session && paused.get(session);
+  paused = new WeakMap();
+  for (const message of messages ?? []) announce(message, 'assertive');
+  return () => {
+    const unsaid = clearAlerts();
+    if (session && unsaid.length) paused.set(session, unsaid);
+  };
 }
 
 /**
@@ -88,6 +103,7 @@ export function clearAlerts(): void {
  * neither speaks into the next test nor fires after the test file has ended.
  */
 export function resetAnnouncements(): void {
+  paused = new WeakMap();
   channels.polite.reset();
   clearAlerts();
 }

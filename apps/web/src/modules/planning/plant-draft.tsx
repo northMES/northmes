@@ -5,7 +5,7 @@ import { useApolloClient } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { TextField } from '../../ui/components/text-field/index.ts';
-import { announce, clearAlerts } from '../../ui/lib/announce.ts';
+import { announce, attachAlerts } from '../../ui/lib/announce.ts';
 import { Button } from '../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -194,7 +194,8 @@ export function PlantDraft({
     [client, plant, lock],
   );
   useEffect(() => {
-    if (!session) return;
+    const detachAlerts = attachAlerts(session);
+    if (!session) return detachAlerts;
     let previous = session.get().draft;
     const unsubscribe = session.subscribe(() => {
       const { phase, draft } = session.get();
@@ -210,7 +211,7 @@ export function PlantDraft({
     void session.load();
     return () => {
       unsubscribe();
-      clearAlerts();
+      detachAlerts();
     };
   }, [session]);
   const live = useBoardRefresh(

@@ -3,7 +3,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import indexHtml from '../../../index.html?raw';
-import { announce, resetAnnouncements } from '../../../src/ui/lib/announce.ts';
+import { announce, attachAlerts, resetAnnouncements } from '../../../src/ui/lib/announce.ts';
 
 /**
  * The body of the web's index.html before the app renders, without the app's script. It goes
@@ -38,6 +38,28 @@ afterEach(async () => {
 });
 
 describe('announce', () => {
+  it('resumes only unspoken transfers on the same draft and clears them on a session change', async () => {
+    const draft = {};
+    const leaveBoard = attachAlerts(draft);
+    announce('First transfer', 'assertive');
+    announce('Second transfer', 'assertive');
+    await vi.advanceTimersToNextTimerAsync();
+    leaveBoard();
+    expect(await spoken('assertive')).toEqual(['']);
+    const leaveList = attachAlerts(draft);
+    await vi.advanceTimersByTimeAsync(50);
+    leaveList();
+    const leaveGantt = attachAlerts(draft);
+    expect(await spoken('assertive')).toEqual(['', 'Second transfer']);
+    announce('Private transfer', 'assertive');
+    leaveGantt();
+    const leaveOther = attachAlerts({});
+    expect(await spoken('assertive')).toEqual(['']);
+    leaveOther();
+    const leaveAgain = attachAlerts(draft);
+    expect(await spoken('assertive')).toEqual(['']);
+    leaveAgain();
+  });
   it('E04-S07 announce speaks through the one polite live region of index.html, outside the app root', async () => {
     announce('Article AX-20410 saved');
     await spoken();
