@@ -394,6 +394,16 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
     plantPageRoute,
     plantsRoute,
     generalRoute,
+    createRoute({
+      getParentRoute: () => coreRoute,
+      path: linkEntry(coreLinks.settings.plantFormats).path,
+      component: lazyScreen('PresentationScreen'),
+    }),
+    createRoute({
+      getParentRoute: () => coreRoute,
+      path: linkEntry(coreLinks.settings.companyFormats).path,
+      component: lazyScreen('PresentationScreen'),
+    }),
     machinesRoute.addChildren([
       machineListRoute,
       newMachineRoute,
