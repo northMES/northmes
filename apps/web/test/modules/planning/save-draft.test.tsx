@@ -93,6 +93,12 @@ function drawer(errorCode: string, canSave = true, writing = false, needsReserva
   return save;
 }
 
+it('offers Extend lock alongside the conflict review after a transfer expires', async () => {
+  drawer('planning.confirm_conflicts', true, false, true);
+  expect(screen.getByRole('dialog').textContent).toContain('Inside the frozen window');
+  expect(screen.getByRole('button', { name: 'Extend lock' }).hasAttribute('disabled')).toBe(false);
+});
+
 it('explains how to reserve a released order again before Save', async () => {
   const save = drawer('', true, false, true);
   const button = screen.getByRole('button', { name: 'Save changes' });

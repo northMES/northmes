@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { CombinedGraphQLErrors } from '@apollo/client';
 import { expect, it, vi } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { applyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
@@ -36,6 +37,34 @@ const row = {
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
 const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
+
+it('explicitly renews a released reservation during review and drops the old review token', async () => {
+  let latest = mine;
+  const replace = vi.fn(async () => ({ ...restored, version: 4, changes: [mine] }));
+  const commit = vi.fn().mockRejectedValueOnce(new CombinedGraphQLErrors({
+    errors: [{ message: 'Conflict', extensions: { errorCode: 'planning.confirm_conflicts', details: { review: 'old' } } }],
+  })).mockResolvedValue({ version: 5 });
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [latest] }), replace, commit,
+  });
+  await session.load();
+  await session.save();
+  latest = taken;
+  await session.load();
+  await session.retry();
+  expect(replace).not.toHaveBeenCalled();
+  latest = { ...taken, heldByOther: false };
+  await session.load();
+  expect(session.get().phase).toBe('refused');
+  expect(replace).not.toHaveBeenCalled();
+  await session.retry();
+  expect(replace).toHaveBeenCalledWith({ version: 3, moves: JSON.stringify([{
+    jobOrderId: row.jobOrderId, equipmentId: row.equipmentId, baseVersion: 12, setupStartAt: row.setupStartAt,
+  }]) });
+  expect(session.get()).toMatchObject({ phase: 'ready', error: undefined });
+  await session.save();
+  expect(commit).toHaveBeenLastCalledWith({ version: 4 });
+});
 
 it.each(['refused', 'failed'])(
   'retries failed ownership reads while %s without another event',
