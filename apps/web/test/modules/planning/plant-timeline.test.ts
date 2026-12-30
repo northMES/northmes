@@ -26,6 +26,7 @@ it('E07-S01 the Gantt breaks saved deadline ties by ascending priority with blan
   }
   const data = {
     coreViewer: { plantPermissions: [] },
+    coreCalendarDeviations: [],
     coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
     coreEquipmentList: { edges: [], pageInfo: {} },
     planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
