@@ -28,6 +28,8 @@ import { startOf, startText } from './move-dialog-start.ts';
 
 export interface MoveDialogProps {
   readonly open: boolean;
+  /** Keep the planner's input while a board refresh temporarily prevents moves. */
+  readonly canMove: boolean;
   /** The job order the dialog moves, kept while it closes so it fades out with its content. */
   readonly row: JobOrderRow | undefined;
   /** The plan with the planner's draft applied, which the Ends and Overlaps columns read. */
@@ -82,6 +84,7 @@ function firstMinuteFrom(ms: number): number {
  */
 function MoveForm({
   row,
+  canMove,
   snapshot,
   machineName,
   stepMs,
@@ -180,6 +183,7 @@ function MoveForm({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!canMove) return;
           const nowMs = moveNowMs(snapshot);
           setCheckedAt(nowMs);
           setSubmits((count) => count + 1);
@@ -304,7 +308,7 @@ function MoveForm({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" form={`${ids}-form`}>
+        <Button type="submit" form={`${ids}-form`} disabled={!canMove}>
           Move
         </Button>
       </DialogFooter>
