@@ -608,23 +608,18 @@ export function BoardScreen() {
   };
   const detailRow =
     detailFor === undefined ? undefined : allRows.find((row) => row.jobOrder.id === detailFor);
-  // The target that takes focus when Details closes: the block, else the cluster that holds it.
-  const detailTarget = (jobOrderId: string): HTMLElement | null => {
-    const byKey = (key: string) =>
-      document.querySelector<HTMLElement>(`[data-board-focus="${CSS.escape(key)}"]`);
-    const cluster = [...cells.values()]
-      .flat()
-      .find(
-        (cell) =>
-          cell.kind === 'cluster' && cell.rows.some((row) => row.jobOrder.id === jobOrderId),
-      );
-    return (
-      byKey(focusKeys.block(jobOrderId)) ??
-      (cluster === undefined
-        ? null
-        : byKey(cluster.kind === 'cluster' ? cluster.key : focusKeys.block(jobOrderId)))
-    );
+  // A cluster's key names only its first job. Match the requested job against every member.
+  const jobFocusKey = (jobOrderId: string) => {
+    for (const machine of cells.values()) {
+      for (const cell of machine) {
+        if (cell.kind === 'cluster' && cell.rows.some((row) => row.jobOrder.id === jobOrderId))
+          return cell.key;
+      }
+    }
+    return focusKeys.block(jobOrderId);
   };
+  const targetByKey = (key: string) =>
+    document.querySelector<HTMLElement>(`[data-board-focus="${CSS.escape(key)}"]`);
   // Details closes when its job order leaves the board, and when Back or Forward changes the
   // selected order away from its order.
   useEffect(() => {
@@ -849,7 +844,7 @@ export function BoardScreen() {
    * the view where it goes, so its target takes focus without scrolling.
    */
   function focusTarget(key: string, scroll = true): boolean {
-    const element = document.querySelector<HTMLElement>(`[data-board-focus="${CSS.escape(key)}"]`);
+    const element = targetByKey(key);
     if (element === null) return false;
     setFocused(key);
     element.focus({ preventScroll: true });
@@ -862,6 +857,19 @@ export function BoardScreen() {
     if (element.closest('[data-pinned-row]') !== null) grid.scrollTop = kept.top;
     return true;
   }
+  // A later render can see the same focused input and the debounced query again.
+  // Cancel at the first interaction, even if the planner tabs back before the refresh.
+  useLayoutEffect(() => {
+    const input = filterInput.current;
+    if (!saveFocus || !input) return;
+    const cancel = () => setSaveFocus(undefined);
+    input.addEventListener('input', cancel);
+    input.addEventListener('blur', cancel);
+    return () => {
+      input.removeEventListener('input', cancel);
+      input.removeEventListener('blur', cancel);
+    };
+  }, [saveFocus]);
   // The drawer can close before the committed rows replace the old plan. Give only
   // this refresh a chance to move focus, and only while the filter still owns it.
   useEffect(() => {
@@ -886,7 +894,7 @@ export function BoardScreen() {
     )
       return;
     setSaveFocus(undefined);
-    if (ready) focusTarget(focusKeys.block(saveFocus.jobOrderId));
+    if (ready) focusTarget(jobFocusKey(saveFocus.jobOrderId));
   });
   useEffect(() => {
     if (pendingPage === undefined) return;
@@ -896,18 +904,7 @@ export function BoardScreen() {
   });
   useEffect(() => {
     if (pendingFocus === undefined || snapshot === undefined) return;
-    if (focusTarget(focusKeys.block(pendingFocus))) {
-      setPendingFocus(undefined);
-      return;
-    }
-    const cluster = [...cells.values()]
-      .flat()
-      .find(
-        (cell) =>
-          cell.kind === 'cluster' && cell.rows.some((row) => row.jobOrder.id === pendingFocus),
-      );
-    if (cluster !== undefined) {
-      focusTarget(cluster.kind === 'cluster' ? cluster.key : focusKeys.block(pendingFocus));
+    if (focusTarget(jobFocusKey(pendingFocus))) {
       setPendingFocus(undefined);
       return;
     }
@@ -1352,7 +1349,7 @@ export function BoardScreen() {
               finalFocus={() =>
                 detailReturn.current === undefined
                   ? filterInput.current
-                  : detailTarget(detailReturn.current)
+                  : targetByKey(jobFocusKey(detailReturn.current))
               }
             />
             <GanttDraftDrawer
