@@ -11,7 +11,7 @@ afterEach(cleanup);
 
 it('sends 2,000 machines and 2,000 articles with the page query and cursor under 100,000 bytes', async () => {
   const access = viewer(
-    ['planning.productionOrder:read', 'core.article:read', 'core.equipment:read'],
+    ['planning.productionOrder:read', 'core.article:read', 'core.equipment:read', 'core.calendar:read'],
     [],
   );
   const api = fakeApi({
@@ -62,6 +62,7 @@ it('sends 2,000 machines and 2,000 articles with the page query and cursor under
     CoreCompanies: companies,
     CoreViewer: () => access,
     PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'next' } }),
+    WorkloadClock: () => ({ planningWorkloadClock: null }),
   });
   renderShellAt(href, shellModules, reopened);
   await waitFor(() =>
@@ -69,6 +70,14 @@ it('sends 2,000 machines and 2,000 articles with the page query and cursor under
       variables,
     ),
   );
+  await userEvent.click(await screen.findByRole('tab', { name: 'Workload' }));
+  await screen.findByText('No plant calendar');
+  await userEvent.click(screen.getByRole('tab', { name: 'Jobs' }));
+  await waitFor(() => {
+    const pages = reopened.seen.filter((r) => r.operationName === 'PlantJobPage');
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.at(-1)?.variables).toEqual(variables);
+  });
 });
 
 it.each([
