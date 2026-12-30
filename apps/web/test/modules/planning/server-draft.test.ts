@@ -148,7 +148,6 @@ it('announces a reservation transfer for a draft containing only a split', async
 const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
 
-
 it('observes the first autosave reservation even when the next edit fails before the alert is read', async () => {
   const saved = { ...restored, version: 4, changes: [{ ...mine, baseVersion: 17 }] };
   const first = Promise.withResolvers<typeof saved>();
