@@ -458,6 +458,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await page.getByRole('menuitem', { name: 'Break soft lock' }).click();
   const transfer = page.getByRole('dialog', { name: 'Break soft lock on LIVE-42' });
   await expect(transfer).toContainText(heldBy);
+  await expect(transfer).toHaveCSS('opacity', '1');
   await checkA11y('Gantt confirmation identifies the reservation holder');
   await transfer.getByLabel('Reason').fill('Do not transfer yet');
   await transfer.getByRole('button', { name: 'Cancel' }).click();
