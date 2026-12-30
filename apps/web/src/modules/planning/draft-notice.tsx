@@ -116,14 +116,22 @@ export function DraftNotice({
   if (server.phase === 'writing') return <DraftMessage text="Saving draft…" />;
   if (server.phase === 'loading') return <DraftMessage text="Loading draft…" />;
   if (server.phase === 'saving') return <DraftMessage text="Saving changes…" />;
-  if (expiry - now <= 60000 || draft.changes.some((change) => change.status === 'LOCK_LOST'))
+  const transfer = draft.changes.some((change) => change.heldByOther) && (
+    <p>
+      Another planner holds a reservation. Wait for its release or discard the affected moves before
+      saving.
+    </p>
+  );
+  const expired =
+    expiry <= now ||
+    draft.changes.some((change) => change.status === 'LOCK_LOST' && !change.heldByOther);
+  if (expiry - now <= 60000 || expired)
     return (
       <div className="text-sm">
+        {transfer}
         <DraftMessage
           text={
-            expiry <= now || draft.changes.some((change) => change.status === 'LOCK_LOST')
-              ? 'Order lock expired or lost.'
-              : 'Order lock expires in less than a minute.'
+            expired ? 'Order lock expired or lost.' : 'Order lock expires in less than a minute.'
           }
         />
         <Button variant="outline" onClick={server.retry}>
@@ -131,6 +139,7 @@ export function DraftNotice({
         </Button>
       </div>
     );
+  if (transfer) return transfer;
   if (server.confirmation && server.timeZone) {
     const { revision, placements } = server.confirmation;
     const zone = server.timeZone;
