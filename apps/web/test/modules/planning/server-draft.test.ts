@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { applyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
 import { createServerDraft } from '../../../src/modules/planning/server-draft.ts';
@@ -34,8 +34,39 @@ const row = {
   takenAt: null,
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row] };
-const mine = { ...row, holderIsMe: true };
+const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
+
+it.each(['LOCK_LOST', 'STALE'])(
+  'refreshes an off-page %s transfer at expiry without extending it',
+  async (status) => {
+    vi.useFakeTimers();
+    const expiresAt = new Date(Date.now() + 10000).toISOString();
+    let heldByOther = true;
+    const read = vi.fn(async () => ({
+      ...restored,
+      changes: [{ ...taken, status, expiresAt, heldByOther }],
+    }));
+    const replace = vi.fn(async () => restored);
+    const session = createServerDraft({ read, replace, commit: async () => restored });
+    const detach = session.subscribe(() => {});
+    try {
+      await session.load();
+      const emptyPage = { ...plan, productionOrders: [] };
+      await vi.advanceTimersByTimeAsync(9999);
+      expect(session.view(emptyPage).changes[0]?.heldByOther).toBe(true);
+      heldByOther = false;
+      await vi.advanceTimersByTimeAsync(1);
+      expect(session.view(emptyPage).changes[0]).toMatchObject({ status, heldByOther: false });
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      detach();
+      vi.useRealTimers();
+    }
+  },
+);
 
 it.each(['saving', 'refused'])(
   'reports a transfer while %s without dismissing review',
