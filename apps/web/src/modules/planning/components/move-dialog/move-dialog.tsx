@@ -128,14 +128,18 @@ function MoveForm({
     setSavedTool(row.jobOrder.toolId);
     setToolId(row.jobOrder.toolId);
   }
-  const previousTool = useRef(savedTool);
+  const unavailable = !!toolId && !!tools && !tools.some((tool) => tool.toolId === toolId);
+  const toolError = 'Choose an active tool or select No tool.';
+  const previousTool = useRef({ savedTool, unavailable });
   useEffect(() => {
-    if (previousTool.current !== savedTool) {
-      previousTool.current = savedTool;
+    const previous = previousTool.current;
+    previousTool.current = { savedTool, unavailable };
+    if (previous.savedTool !== savedTool) {
       announce('The saved tool changed. Review the selection before moving.', 'assertive');
+    } else if (unavailable && !previous.unavailable) {
+      announce(toolError, 'assertive');
     }
-  }, [savedTool]);
-  const unavailable = toolId && tools && !tools.some((tool) => tool.toolId === toolId);
+  }, [savedTool, unavailable]);
   const [equipment, setEquipment] = useState(current);
   const [text, setText] = useState(
     placement === undefined ? '' : startText(placement.setupStartMs, timeZone),
@@ -288,7 +292,7 @@ function MoveForm({
               ...(unavailable && toolId ? [{ value: toolId, label: 'Unavailable tool' }] : []),
               ...tools.map((tool) => ({ value: tool.toolId, label: `${tool.code}, ${tool.name}` })),
             ]}
-            {...(unavailable && { error: 'Choose an active tool or select No tool.' })}
+            {...(unavailable && { error: toolError })}
           />
         )}
         <div className="grid gap-1.5">
