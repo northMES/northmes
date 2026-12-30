@@ -4,7 +4,7 @@ import { createContext, type ReactNode, useContext } from 'react';
 
 /** State the shell owns and every module reads. */
 export interface ShellState {
-  /** The plant's slug, the $plant segment of the URL, which a module's links take as `plant`. */
+  /** The plant slug or company/plant key from the URL, passed to a module's links as `plant`. */
   readonly plant: string;
   /**
    * The plant's first page the user may open, the first entry of the sidebar they see: the way

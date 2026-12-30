@@ -14,7 +14,7 @@ Each company has the default roles of its modules. A default role cannot be edit
 | Role | Module | Permissions |
 |---|---|---|
 | Company admin | Core | Every installed permission. |
-| Plant admin | Core | Every installed permission except the company-level ones in the table below. |
+| Plant admin | Core | Every installed permission except `core.settings:manage` and the company-only permissions in the table below. |
 | Planner | Planning | Read articles, routings, calendars, machines, machine groups and tools. Create and read production orders, set or clear deadlines, release orders, reserve them in a private draft and save the schedule. |
 | Viewer | Planning | Read articles and read production orders. |
 
@@ -38,7 +38,7 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `core.routing:read` | Read operations for articles assigned to the plant | At the plant or the company |
 | `core.routing:assignEquipment` | Allow a local machine to run an operation and set its rate overrides | At the plant or the company |
 | `core.routing:manage` | Add and edit shared operations and manage their tool assignments at the current plant | Company only |
-| `core.settings:manage` | Read the data language version and set or clear the language of untranslated master data | Company only for data language |
+| `core.settings:manage` | Read and change the data language and date, clock and number formats | At the company for data language and format defaults. A custom role with this permission at a plant can manage only that plant's format overrides. |
 | `core.customer:read` | Read customers | At the plant or the company |
 | `core.dashboardTab:manage` | Change the company's and the plant's shared dashboard tabs | At the plant or the company |
 | `core.equipment:read` | Read machines | At the plant, or at the company for every plant's |

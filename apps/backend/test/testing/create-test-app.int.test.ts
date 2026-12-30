@@ -56,6 +56,7 @@ describe('createTestApp', () => {
       'coreOperationTools',
       'corePermissionCatalog',
       'corePlantRoleAssignments',
+      'corePresentationSettings',
       'coreRole',
       'coreRoles',
       'coreRoutingEquipment',

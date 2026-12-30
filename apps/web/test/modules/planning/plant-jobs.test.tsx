@@ -395,6 +395,24 @@ it('ADR0091 keeps group totals and separate collapsed groups on a shared plant t
   await screen.findByText('LIVE.1');
   expect(screen.queryByRole('rowheader')).toBeNull();
   expect(router.state.location.search).toEqual(base);
+  const header = (name: string) => screen.getByRole('columnheader', { name });
+  await userEvent.click(within(header('End')).getByRole('button'));
+  await waitFor(() => expect(header('End').getAttribute('aria-sort')).toBe('ascending'));
+  expect(router.state.location.search).toEqual({ ...base, sort: 'end' });
+  const lastSort = () =>
+    api.seen.filter((r) => r.operationName === 'PlantJobPage').at(-1)?.variables.sort;
+  expect(lastSort()).toEqual([{ field: 'END', direction: 'ASC' }]);
+  await userEvent.click(within(header('Machine')).getByRole('button'));
+  await waitFor(() => expect(header('Machine').getAttribute('aria-sort')).toBe('ascending'));
+  expect(lastSort()).toEqual([{ field: 'EQUIPMENT', direction: 'ASC' }]);
+  await userEvent.click(screen.getByRole('button', { name: 'Group by' }));
+  await userEvent.click(screen.getByRole('menuitemradio', { name: 'Machine' }));
+  await userEvent.keyboard('{Escape}');
+  await screen.findByRole('button', { name: 'Bench (M1) 26 job orders' });
+  await userEvent.click(within(header('Machine')).getByRole('button'));
+  await waitFor(() => expect(header('Machine').getAttribute('aria-sort')).toBe('descending'));
+  expect(router.state.location.search).toEqual({ ...base, group: 'equipment', sort: '-machine' });
+  expect(lastSort()).toEqual([{ field: 'EQUIPMENT', direction: 'DESC' }]);
 });
 
 it('ADR0091 drops a shared machine grouping and its cursor without machine access', async () => {
@@ -432,7 +450,7 @@ it('ADR0091 drops a shared machine grouping and its cursor without machine acces
   const router = renderShellAt(
     planningLinks.jobOrders(
       { plant: 'plant-a' },
-      { source: 'plant', group: 'equipment', page: '2', after: 'abc' },
+      { source: 'plant', group: 'equipment', sort: '-machine', page: '2', after: 'abc' },
     ).href,
     shellModules,
     api,

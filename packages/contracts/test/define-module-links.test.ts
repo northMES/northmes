@@ -45,6 +45,30 @@ describe('defineModuleLinks', () => {
     expect(linkEntry(manifest.orders.order)).not.toHaveProperty('search');
   });
 
+  it('E02-S05 separates the company and plant but keeps an order id in one segment', () => {
+    expect(links.orders.order({ plant: 'acme/stockholm', orderId: 'a/b' })).toEqual({
+      to: '/$company/$plant/planning/orders/$orderId',
+      params: { plant: 'acme/stockholm', orderId: 'a/b' },
+      href: '/acme/stockholm/planning/orders/a%2Fb',
+      search: {},
+    });
+  });
+
+  it('E02-S05 rejects malformed company and plant segments', () => {
+    for (const plant of [
+      '/a',
+      'a/',
+      '../a',
+      'a/..',
+      'a/b/c',
+      'a/%2f',
+      'a/b?x',
+      `a/${'b'.repeat(41)}`,
+    ]) {
+      expect(() => links.orders({ plant }), plant).toThrow();
+    }
+  });
+
   it('E02-S05 order({ plant: plant-a, orderId: a/b }).href is /plant-a/planning/orders/a%2Fb', () => {
     expect(links.orders.order({ plant: 'plant-a', orderId: 'a/b' }).href).toBe(
       '/plant-a/planning/orders/a%2Fb',

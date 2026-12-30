@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { createShellRoutes, defineWebModule } from '@northmes/web-sdk';
+import { defineModuleLinks } from '@northmes/contracts';
+import { createShellRoutes, defineWebModule, settingsHref } from '@northmes/web-sdk';
 import {
   createMemoryHistory,
   createRoute,
@@ -82,6 +83,87 @@ function Plant() {
 afterEach(cleanup);
 
 describe('createShellRoutes', () => {
+  it('E02-S05 opens a qualified module link from outside any plant', async () => {
+    const links = defineModuleLinks('quality', { home: { path: '' } });
+    const router = createRouter({
+      routeTree: createShellRoutes({
+        modules: [quality],
+        companyScoped: true,
+        outsidePlantRoutes: (root) => [createRoute({ getParentRoute: () => root, path: '/' })],
+      }),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    });
+    await router.load();
+    const { to, params } = links.home({ plant: 'demo/stockholm' });
+    await router.navigate({ to, params });
+    expect(router.state.location.href).toBe('/demo/stockholm/quality');
+    expect(router.state.matches.at(-1)?.params).toMatchObject({ plant: 'demo/stockholm' });
+  });
+
+  it('E02-S05 preserves single-segment plant values on default routes and settings links', async () => {
+    const router = createRouter({
+      routeTree: createShellRoutes({ modules: [quality] }),
+      history: createMemoryHistory({ initialEntries: ['/Plant%20A/quality'] }),
+    });
+    await router.load();
+    expect(router.state.matches.every((match) => match.status === 'success')).toBe(true);
+    expect(router.state.matches.at(-1)?.params).toEqual({ plant: 'Plant A' });
+    expect(settingsHref('Plant A')).toBe('/Plant%20A/settings');
+    expect(settingsHref('demo/stockholm')).toBe('/demo/stockholm/settings');
+  });
+
+  it.each(['/admin/a', '/demo/admin', '/demo/a%2Fb'])(
+    'E02-S05 refuses reserved or malformed slugs at %s before the module renders',
+    async (path) => {
+      const router = createRouter({
+        routeTree: createShellRoutes({
+          modules: [quality],
+          companyScoped: true,
+          reservedSlugs: new Set(['admin']),
+        }),
+        defaultNotFoundComponent: () => <p>Unknown plant</p>,
+        history: createMemoryHistory({ initialEntries: [`${path}/quality`] }),
+      });
+      render(<RouterProvider router={router} />);
+      await screen.findByText('Unknown plant');
+      expect(screen.queryByText('Quality screen')).toBeNull();
+    },
+  );
+
+  it('E02-S05 a qualified plant round trips through the route params and a search change', async () => {
+    const router = createRouter({
+      routeTree: createShellRoutes({
+        modules: [quality],
+        companyScoped: true,
+        plantComponent: Plant,
+      }),
+      history: createMemoryHistory({ initialEntries: ['/acme/stockholm/quality'] }),
+    });
+    render(<RouterProvider router={router} />);
+    await screen.findByRole('region', { name: 'Plant acme/stockholm' });
+    expect(router.buildLocation({ to: '.', search: { tab: 'info' } }).href).toBe(
+      '/acme/stockholm/quality?tab=info',
+    );
+    expect(
+      router.buildLocation({ to: '/$company/$plant/quality', params: { plant: 'demo/stockholm' } })
+        .href,
+    ).toBe('/demo/stockholm/quality');
+  });
+
+  it('E02-S05 rejects a bare plant param instead of inheriting the last company', async () => {
+    const router = createRouter({
+      routeTree: createShellRoutes({ modules: [quality], companyScoped: true }),
+      defaultNotFoundComponent: () => <p>Unknown plant</p>,
+      history: createMemoryHistory({ initialEntries: ['/acme/stockholm/quality'] }),
+    });
+    render(<RouterProvider router={router} />);
+    await screen.findByText('Quality screen');
+    await router.navigate({ to: '/$company/$plant/quality', params: { plant: 'gothenburg' } });
+    expect(router.state.location.pathname).not.toBe('/acme/gothenburg/quality');
+    await screen.findByText('Unknown plant');
+    expect(screen.queryByText('Quality screen')).toBeNull();
+  });
+
   it("E02-S05 createShellRoutes renders the root and $plant components around a module's screen", async () => {
     const router = createRouter({
       routeTree: createShellRoutes({

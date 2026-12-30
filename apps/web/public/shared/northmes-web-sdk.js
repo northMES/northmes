@@ -11,6 +11,7 @@ export const {
   createShellRoutes,
   defineWebModule,
   isHostProvidedWeb,
+  plantHref,
   settingsHref,
   settingsPath,
   useContributions,
