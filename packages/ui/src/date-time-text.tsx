@@ -6,7 +6,12 @@ import { usePresentation } from './presentation.tsx';
 export function DateTimeText({ value }: { value: string | number }) {
   const presentation = usePresentation();
   const { timeZone } = presentation;
-  const zoneLabel = timeZone !== undefined && timeZone !== Temporal.Now.timeZoneId();
+  const browserZone = Temporal.Now.timeZoneId();
+  // Compare both zones at one instant so aliases match even across clock changes.
+  const zoneLabel =
+    timeZone !== undefined &&
+    timeZone !== browserZone &&
+    !new Temporal.ZonedDateTime(0n, timeZone).equals(new Temporal.ZonedDateTime(0n, browserZone));
   const text = formatPlantDateTime(
     value,
     { ...presentation, timeZone: timeZone ?? 'UTC' },
