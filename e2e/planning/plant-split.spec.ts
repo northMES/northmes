@@ -5,7 +5,7 @@ import { expect, plant, test, uniqueCode } from '../fixtures.ts';
 
 test.use({ plugins: [], actionTimeout: 12000 });
 
-test('split a released job by keyboard, restore the draft and save both quantities', async ({
+test('#1168 split a released job by keyboard, restore the draft and save both quantities', async ({
   page,
   signIn,
   checkA11y,
