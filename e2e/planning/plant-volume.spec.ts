@@ -290,19 +290,22 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   // still run against the same plant and the same reader budget.
   const { id, productionOrderId } = (await (await firstBatch).json()).data.planningGanttJobs[0];
   let event = false;
+  let revision = 0;
   const batches: string[][] = [];
   await page.route('**/graphql', async (route) => {
     const { operationName, variables } = route.request().postDataJSON();
     if (operationName === 'TimelineJobs') batches.push(variables.orderIds);
-    if (operationName === 'PlanningBoardChanges' && event) {
+    if (operationName === 'PlanningBoardChanges') {
+      const changedJobOrderIds = event ? [id] : [];
+      if (event) revision++;
       event = false;
       return route.fulfill({
         json: {
           data: {
             planningBoardChanges: {
               __typename: 'PlanningBoardChange',
-              cursor: variables.after,
-              changedJobOrderIds: [id],
+              cursor: revision ? `revision-${revision}` : variables.after,
+              changedJobOrderIds,
             },
           },
         },
