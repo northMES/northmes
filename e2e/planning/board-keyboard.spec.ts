@@ -28,6 +28,10 @@ test.describe('the planning board keyboard', () => {
     await checkA11y('Linked order after the filter jump');
     await page.keyboard.press('Escape');
     await expect(page.locator('[role="gridcell"][data-job-order="1003.10"]')).toBeFocused();
+    await expect(page.getByRole('tooltip').filter({ hasText: '1003.10' })).toHaveCSS(
+      'opacity',
+      '1',
+    );
     await checkA11y('Filtered board after closing Details');
   });
 
