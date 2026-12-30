@@ -123,6 +123,30 @@ describe('the web operations under the request limits (B4)', () => {
       charge('deviations', {}) +
       charge('machines', {});
     const boardOpen = frame + 12 * batch(100) + batch(50);
+    // The first of 100 orders has 100 operations with 51 tools each. Price the
+    // subdivision trace in plant-timeline.test.ts, including unsuccessful reads.
+    const oversized =
+      jobs(400, 400) +
+      jobs(500, 500) +
+      jobs(500, 2000) +
+      jobs(500, 5000) +
+      [345, 220, 160, 130, 115, 105, 100, 100, 105, 110, 125, 155, 220, 345].reduce(
+        (sum, size) => sum + jobs(size, 5000),
+        0,
+      ) +
+      charge('jobs', {
+        jobLimit: 100,
+        assignmentLimit: 300,
+        showAssignments: true,
+        showTools: false,
+        toolLimit: 1,
+      });
+    expect(
+      frame +
+        charge('rows', { first: 100, showArticle: true }) +
+        oversized +
+        60 * charge('board-changes', {}),
+    ).toBeLessThan(graphqlLimits.rateBudget);
     // Five opening chunks twice and four additional chunks while scrolling.
     const initial = charge('jobs', {
       jobLimit: 400,

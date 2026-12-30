@@ -845,6 +845,7 @@ it.each([
   [4, 'bursts'],
   [4, 'alternating'],
   [4, 'outlier'],
+  [4, 'oversized order'],
   [5, 1],
   [21, 1],
 ] as const)(
@@ -854,6 +855,7 @@ it.each([
     const uneven = distinct || density === 'single extra job' || density === 'recurring extra job';
     const gantt = density === 'gantt' || density === 'bursts' || uneven;
     function jobsAt(id: string) {
+      if (density === 'oversized order' && id === '0') return 100;
       if (!uneven || Number(id) % 20 !== 0) return count;
       const page = Number(id) / 20;
       if (distinct) return [5, 3, 4, 4][page % 4] ?? 4;
@@ -861,8 +863,10 @@ it.each([
       // 21 groups of three pages, including the final ten-order page.
       return [5, 3, 4][page % 3] ?? 4;
     }
-    const operationsAt = (id: string) => (distinct ? jobsAt(id) : Math.min(count, jobsAt(id)));
+    const operationsAt = (id: string) =>
+      distinct || density === 'oversized order' ? jobsAt(id) : Math.min(count, jobsAt(id));
     function toolsAt(start: number) {
+      if (density === 'oversized order') return start === 0 ? 51 : 1;
       if (density === 'gantt' || uneven) return 5;
       if (density === 'bursts') {
         const page = Math.floor(start / 20);
@@ -873,7 +877,7 @@ it.each([
       if (density === 'outlier') return start === 0 ? 3 : 1;
       return density;
     }
-    const total = count === 21 ? 100 : 1250;
+    const total = count === 21 || density === 'oversized order' ? 100 : 1250;
     const reads: string[][] = [];
     const limits: unknown[] = [];
     const pages: number[] = [];
@@ -917,8 +921,19 @@ it.each([
             (variables.assignmentLimit ?? 0) < operations * 3
           )
             throw new PlanningRefusal('planning.board.range_too_large');
-          if (variables.showTools && (variables.toolLimit ?? 0) < operations * tools)
-            throw new PlanningRefusal('planning.board.range_too_large');
+          if (variables.showTools && (variables.toolLimit ?? 0) < operations * tools) {
+            if (density !== 'oversized order')
+              throw new PlanningRefusal('planning.board.range_too_large');
+            throw new CombinedGraphQLErrors({
+              errors: [
+                {
+                  message: 'Too many tools',
+                  path: ['planningGanttTools'],
+                  extensions: { errorCode: 'planning.board.range_too_large' },
+                },
+              ],
+            });
+          }
           return {
             data: {
               ...(count === 4 && {
@@ -1003,6 +1018,29 @@ it.each([
       return orders;
     }
     const rows = await board();
+    if (density === 'oversized order') {
+      expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(496);
+      expect(rows[0]?.jobOrders[0]?.tools).toBeUndefined();
+      expect(rows[1]?.jobOrders[0]?.tools).toMatchObject([{ toolId: 't-1.0' }]);
+      expect(rows[99]?.jobOrders[3]?.tools).toMatchObject([{ toolId: 't-99.3' }]);
+      const request = (jobLimit: number, toolLimit: number) => ({
+        jobLimit,
+        toolLimit,
+        assignmentLimit: jobLimit * 3,
+        showAssignments: true,
+        showTools: true,
+      });
+      expect(limits).toEqual([
+        request(400, 400),
+        request(500, 500),
+        request(500, 2000),
+        request(500, 5000),
+        ...[345, 220, 160, 130, 115, 105, 100].map((n) => request(n, 5000)),
+        { ...request(100, 1), showTools: false },
+        ...[100, 105, 110, 125, 155, 220, 345].map((n) => request(n, 5000)),
+      ]);
+      return;
+    }
     expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(total * count);
     expect(rows.at(-1)?.jobOrders.at(-1)?.tools).toMatchObject(
       Array.from({ length: toolsAt(total - 1) }, (_, n) => ({
