@@ -165,6 +165,12 @@ Request `heldByOther` and `holderIsMe` on each draft change. When `heldByOther` 
 
 With the additional `planning.jobOrder:breakLock` permission, use `planningBreakSoftLock` with your draft `version`, `productionOrderId`, `expectedHolderId`, `expectedReservationId` and a `reason` of 3 to 500 characters. Copy the holder and reservation IDs from `softLock`. Renewals preserve the reservation ID. Transfers and new acquisitions change it, even when the same planner takes an expired reservation again. The previous holder keeps their draft. Saving moves on other orders preserves a transfer until you move a job on that order, discard the draft or the reservation expires.
 
+## Lock or unlock a released operation
+
+Read `operation { id version isLocked }` on a job in the board, order list or Gantt. Send `planningSetOperationLocked` the operation's `id` as `operationId`, its `version` as `expectedVersion` and `locked: true` or `false`. The mutation returns the updated operation. It requires `planning.jobOrder:lock` and `planning.productionOrder:read` at the selected plant.
+
+The change takes effect immediately for every job of that operation. Another planner's active reservation on the order blocks both actions (`planning.order_locked`). Reload after `core.version_conflict`. A hard lock refuses new moves with `planning.job_order.pinned`. Existing moves of planned jobs show `STALE` and block Save until you discard them or unlock the operation. Jobs that have started show `STARTED`. Missing or cancelled jobs show `ROW_GONE`. Unlocking leaves other reasons for a stale draft in effect.
+
 ## Save a plant schedule
 
 Call `planningCommitScheduleChanges` with the latest draft `version`. Save requires `planning.jobOrder:schedule` in addition to the draft permissions. Validators receive the final setup start, run start and end for each move. Save releases reservations for the orders it commits. Transfers without moves stay reserved. A refusal leaves the draft and the saved schedule unchanged.
@@ -185,7 +191,11 @@ Each call reads up to 100 published plan revisions and reservation changes. An e
 
 ## Planning rules
 
-`planningTimelineSettings` gives readers with `planning.productionOrder:read` the effective deadline, frozen window, lead time and duration rules at their plant. Reading the underlying company and plant overrides requires `planning.settings:manage`.
+`planningTimelineSettings` gives readers with `planning.productionOrder:read` the effective deadline, frozen window, lead time and duration rules at their plant. It returns `boardBlockFields` and `boardHoverFields` as ordered lists of field IDs. Reading the underlying company and plant overrides requires `planning.settings:manage`.
+
+For board fields, `planningSettings` and `planningSaveSettings` encode each list as JSON in `value` and `companyValue`. In the `changes` object use arrays, for example `{"boardBlockFields":["article","quantity"],"boardHoverFields":["machine","status"]}`. IDs must be unique within each list. Blocks allow up to four IDs. Use `[]` for no optional fields and `null` to inherit that list again. The entire serialized `changes` string may contain up to 4096 characters.
+
+The API also accepts ERP keys such as `erp:DRAWING_REV` and module field IDs such as `slot:connector.erpChange`. Saving an ID does not supply a value. The plant timeline currently has no ERP data or module field providers, so it skips these IDs. The G1 example has sample values.
 
 Send the plant header even when editing company rules. `planningSettings` needs `planning.settings:manage` at the plant. Each rule has a `key`, an effective `value` as text, its `source` (`plant`, `company` or `default`) and the `companyValue` before plant overrides. Both value and source are null when no scope sets a rule without a default, such as `frozenHours`.
 

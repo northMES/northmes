@@ -11,9 +11,22 @@ Open **Settings** at the plant and choose **Planning rules**. You need `planning
 
 If another administrator saved first, the form keeps your entries. Copy any edits you want to keep before choosing **Reload planning rule set**. Reload replaces the form with the saved rules. Review them and make your change again.
 
+## Choose board fields
+
+Open **Settings** at the plant and choose **Board fields**. You need `planning.settings:manage`. The plant board and order Gantt share these lists. Saving a list changes what planners see, without moving any jobs.
+
+1. Choose **Set for** under **Block fields** or **Hover fields**. Each list inherits its company value independently. If the company has no list, the default applies.
+2. Add, remove or move fields. A block shows up to four fields after the job number. Compact blocks show the first. Hover over a block or focus it to see the hover fields. You can also read them in **Details**.
+3. To save an ERP CustomData key for future use, type its exact name in **Search fields** and select it. The plant plan currently receives no CustomData values, customer links, priority or module fields. Saved and inherited entries remain in the lists as **Not available**. The board and Gantt skip them. The preview uses a sample job and skips the same fields.
+4. Enter a reason and choose **Save board fields**. Reopen either plant view to see the change. To hide all optional fields, remove every entry. To follow the company list again, choose **Use the company value** and save.
+
+The board always shows an active reservation holder on the hover card, even when the hover list is empty. If your changes exceed 4096 characters after JSON encoding, remove fields or save one list at a time. If someone else saved planning settings first, copy any edits you want to keep before choosing **Reload board field list**.
+
 ## Schedule a released order
 
 The plant board loads jobs around the dates you see. **Not placed** and your private draft stay available as you scroll. To jump to a job in another week, enter its order number in **Filter orders**. Wait for the board to finish loading before moving a job.
+
+If a shared link opens **Order not found in this view**, press Escape to return to **Filter orders**. The board keeps the dates and zoom from the link. Check the filter or search for the order number to find its current placement.
 
 The board can show up to 1,250 orders at once, including orders in your draft and those with unplaced jobs. Zoom in to load fewer dates. If there are more than 5,000 unplaced jobs, open **Plant job orders** to review them in smaller groups.
 
@@ -34,10 +47,16 @@ If live updates pause, wait for the connection to recover. **Retry autosave** se
 
 If another planner takes your reservation, the board and Gantt announce the affected jobs. Your moves stay in **My draft**. After the other planner releases the order, choose **Extend lock** if the jobs are unchanged. For a stale job, review the move and choose **Reapply to latest job** or discard it. If your own reservation expires and nobody takes it, Save can reserve the order again.
 
+## Keep an operation in place
+
+On the plant board or Gantt, open a job's **Details**, choose **Actions**, then **Lock**. Confirm the operation number. The hard lock applies immediately to every job on that operation and stays in place after you leave the board. Choose **Unlock** in the same menu to allow moves again.
+
+You need permission to lock operations. Finish or discard your move before locking. If a hard lock makes your draft stale, you can unlock the operation without discarding the move. If another planner has reserved the order, wait for them to release it before changing the hard lock.
+
 ## Share the job table
 
 Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The table keeps its search and filters when you share the link. Timeline dates and zoom levels do not limit the list.
 
 ## Try the example
 
-The example Gantt and order pages use sample data. To try a change on those pages, add `?preview=g1` to the planning rules URL. Preview changes last only in the current tab until a reload. They do not update the plant.
+The example board, Gantt and order pages use sample data. To try a change on those pages, add `?preview=g1` to the Planning rules or Board fields URL. Only this example offers sample ERP keys and module fields such as **ERP change** and **Tool life**. Preview changes last only in the current tab until a reload. They do not update the plant.

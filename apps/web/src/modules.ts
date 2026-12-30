@@ -203,7 +203,7 @@ export const shellModules: readonly ShellModule[] = [
         label: 'Board fields',
         icon: 'ListChecks',
         link: planningLinks.settings.boardFields,
-        permission: 'core.roleAssignment:manage',
+        permission: 'planning.settings:manage',
         area: 'settings',
       },
     ],
