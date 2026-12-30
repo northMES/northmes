@@ -41,6 +41,9 @@ const row = {
   heldByOther: false,
   holderIsMe: false,
   takenAt: null,
+  operationLocked: false,
+  changedByName: null,
+  holderName: null,
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row], splits: [] };
 
@@ -285,6 +288,163 @@ it('E07-S04 announces a reservation transfer for a draft containing only a split
 
 const mine = { ...row, holderIsMe: true, holderId: 'self' };
 const taken = { ...row, heldByOther: true, holderId: 'other', status: 'LOCK_LOST' };
+
+const namedConflicts = {
+  ...restored,
+  changes: [{ ...taken, holderName: 'Planner B' }],
+  splits: [
+    {
+      ...row,
+      __typename: 'DraftSplit' as const,
+      jobOrderId: 'jo-1001-10',
+      productionOrderId: 'po-1001',
+      newJobOrderId: 'new',
+      quantity: '1.25',
+      status: 'STALE',
+      changedByName: 'Planner C',
+    },
+  ],
+};
+
+it.each(['ready', 'failed', 'refused'] as const)(
+  '#1200 removes names when a refresh loses permission on a %s draft',
+  async (phase) => {
+    const denied = new CombinedGraphQLErrors({
+      errors: [
+        { message: 'Denied', extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } },
+      ],
+    });
+    const failure = new Error('Pending work');
+    const session = createServerDraft({
+      read: vi.fn().mockResolvedValueOnce(namedConflicts).mockRejectedValueOnce(denied),
+      replace: async () => {
+        throw failure;
+      },
+      commit: async () => {
+        throw failure;
+      },
+    });
+    await session.load();
+    if (phase === 'failed') await session.set(session.view(plan), plan);
+    if (phase === 'refused') await session.save();
+    expect(session.get().phase).toBe(phase);
+    await session.load();
+    expect(session.get()).toMatchObject({
+      phase: phase === 'ready' ? 'failed' : phase,
+      error: phase === 'ready' ? denied : failure,
+      retryWrite: phase === 'failed',
+      draft: {
+        changes: [{ jobOrderId: row.jobOrderId, holderName: null }],
+        splits: [{ quantity: '1.25', changedByName: null }],
+      },
+    });
+  },
+);
+
+it.each(['failed', 'refused'] as const)(
+  '#1200 restores only names confirmed by a fresh read after a forbidden write: %s',
+  async (phase) => {
+    const denied = new CombinedGraphQLErrors({
+      errors: [
+        { message: 'Denied', extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } },
+      ],
+    });
+    const refuse = async () => {
+      throw denied;
+    };
+    const session = createServerDraft({
+      read: vi
+        .fn()
+        .mockResolvedValueOnce(namedConflicts)
+        .mockResolvedValue({
+          ...namedConflicts,
+          changes: [{ ...taken, holderName: 'Planner D' }],
+          splits: namedConflicts.splits.map((split) => ({ ...split, changedByName: null })),
+        }),
+      replace: refuse,
+      commit: refuse,
+    });
+    await session.load();
+    if (phase === 'failed') await session.set(session.view(plan), plan);
+    else await session.save();
+    expect(session.get().draft.changes[0]?.holderName).toBeNull();
+    await session.load();
+    expect(session.get()).toMatchObject({
+      phase,
+      error: denied,
+      retryWrite: phase === 'failed',
+      draft: {
+        changes: [{ holderName: 'Planner D' }],
+        splits: [{ quantity: '1.25', changedByName: null }],
+      },
+    });
+  },
+);
+
+it.each(['undo', 'redo'] as const)(
+  '#1200 keeps revoked names hidden through %s and a failed autosave',
+  async (direction) => {
+    let revoked = false;
+    const session = createServerDraft({
+      read: async () =>
+        revoked
+          ? {
+              ...namedConflicts,
+              changes: namedConflicts.changes.map((change) => ({ ...change, holderName: null })),
+              splits: namedConflicts.splits.map((split) => ({ ...split, changedByName: null })),
+            }
+          : namedConflicts,
+      replace: async () => {
+        if (revoked) throw new Error('Offline');
+        return namedConflicts;
+      },
+      commit: async () => restored,
+    });
+    await session.load();
+    await session.set(session.view(plan), plan);
+    if (direction === 'redo') {
+      expect(session.step('undo')).toBe(true);
+      await vi.waitFor(() => expect(session.get().phase).toBe('ready'));
+    }
+    const names = (holderName: string | null, changedByName: string | null) => {
+      expect(session.view(plan)).toMatchObject({
+        changes: [{ holderName }],
+        splits: [{ changedByName }],
+      });
+    };
+    names('Planner B', 'Planner C');
+    revoked = true;
+    await session.load();
+    names(null, null);
+    expect(session.step(direction)).toBe(true);
+    names(null, null);
+    await vi.waitFor(() => expect(session.get().phase).toBe('failed'));
+    names(null, null);
+    revoked = false;
+    await session.retry();
+    names('Planner B', 'Planner C');
+  },
+);
+
+it('#1200 clears names on missing server rows while keeping failed local moves and splits', async () => {
+  let missing = false;
+  const session = createServerDraft({
+    read: async () => (missing ? { ...restored, changes: [], splits: [] } : namedConflicts),
+    replace: async () => {
+      throw new Error('Offline');
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  await session.set(session.view(plan), plan);
+  expect(session.get().phase).toBe('failed');
+  missing = true;
+  await session.load();
+  expect(session.get().draft).toMatchObject({
+    changes: [{ jobOrderId: row.jobOrderId, holderName: null }],
+    splits: [{ quantity: '1.25', changedByName: null }],
+  });
+});
 
 it('observes the first autosave reservation even when the next edit fails before the alert is read', async () => {
   const saved = { ...restored, version: 4, changes: [{ ...mine, baseVersion: 17 }] };

@@ -13,8 +13,8 @@ if (false) {
     query PlanningMyDraft {
       planningMyDraft {
         version
-        splits { jobOrderId newJobOrderId displayNumber productionOrderId baseVersion quantity status holderId heldByOther holderIsMe expiresAt }
-        changes { jobOrderId displayNumber productionOrderId equipmentId toolId baseVersion status heldByOther holderIsMe setupStartAt runStartAt endAt plannedSetupS plannedRunS holderId takenAt expiresAt }
+        splits { jobOrderId newJobOrderId displayNumber productionOrderId baseVersion quantity status operationLocked changedByName holderName takenAt holderId heldByOther holderIsMe expiresAt }
+        changes { jobOrderId displayNumber productionOrderId equipmentId toolId baseVersion status operationLocked changedByName holderName heldByOther holderIsMe setupStartAt runStartAt endAt plannedSetupS plannedRunS holderId takenAt expiresAt }
       }
     }
   `;

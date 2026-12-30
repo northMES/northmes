@@ -23,6 +23,8 @@ import { maintenanceWindow } from '../../fixtures/plugins/maintenance-window.ts'
 const fields =
   'version changes { jobOrderId displayNumber equipmentId baseVersion status setupStartAt runStartAt endAt plannedRunS plannedSetupS }';
 const reservations = '{planningMyDraft{changes{status heldByOther holderIsMe}}}';
+const identity = 'status holderName takenAt changedByName operationLocked';
+const conflicts = `{planningMyDraft{changes{${identity}} splits{${identity}}}}`;
 const read = `{planningMyDraft{${fields}}}`;
 const setLock = `mutation($input:PlanningSetOperationLockedInput!){
   planningSetOperationLocked(input:$input){id version isLocked}
@@ -1313,8 +1315,12 @@ describe('E07-S03 planner drafts', () => {
     expect((await client.send(setLock, lockInput(operationId, false, 2))).errors).toBeUndefined();
     expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
     expect((await client.send(setLock, lockInput(operationId, true, 3))).errors).toBeUndefined();
-    expect(await client.send(read)).toMatchObject({
-      data: { planningMyDraft: { changes: [{ status: 'STALE' }] } },
+    expect(await client.send(conflicts)).toMatchObject({
+      data: {
+        planningMyDraft: {
+          changes: [{ status: 'STALE', operationLocked: true, changedByName: null }],
+        },
+      },
     });
     expect(
       (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions,
@@ -2246,6 +2252,66 @@ describe('E07-S03 planner drafts', () => {
     });
   });
 
+  it('#79 identifies the current holder and then the planning writer for moves and splits', async () => {
+    const { client, plant, first, second, planner, orderId, viewer } = await plan();
+    const other = await planner();
+    const split = {
+      jobOrderId: second.jobOrderId,
+      newJobOrderId: randomUUID(),
+      baseVersion: 1,
+      quantity: '1',
+    };
+    expect((await client.send(edit, splitInput(0, [split], first))).errors).toBeUndefined();
+    expect((await viewer.send(conflicts)).errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'core.forbidden',
+    });
+    const check = async (row: Record<string, unknown>) => {
+      expect(await client.send(conflicts)).toMatchObject({
+        data: { planningMyDraft: { changes: [row], splits: [row] } },
+      });
+    };
+    await db.command(
+      {
+        principal: { type: 'system', id: 'fixture' },
+        scopes: [plant],
+        reason: 'Expire reservation',
+      },
+      (tx) =>
+        tx.query(
+          `update planning.soft_lock set taken_at=now()-interval '2 hours',expires_at=now()-interval '1 hour'`,
+        ),
+    );
+    await check({ status: 'LOCK_LOST', holderName: null, changedByName: null });
+    expect((await other.send(replace, input(0, first, second))).errors).toBeUndefined();
+    const { holderId, takenAt } = await reservation(client, orderId);
+    await withClient({ connectionString: db.authUrl }, async (auth) => {
+      await auth.query('update auth.user set name=$2 where id=$1', [holderId, 'Planner B']);
+      await check({ status: 'LOCK_LOST', holderName: 'Planner B', takenAt, changedByName: null });
+      expect((await other.send(save, { input: { version: 1 } })).errors).toBeUndefined();
+      await db.command(
+        { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'Touch jobs' },
+        (tx) => tx.query('update planning.job_order set quantity=quantity'),
+      );
+      await check({
+        status: 'STALE',
+        holderName: null,
+        changedByName: 'Planner B',
+        operationLocked: false,
+      });
+      await auth.query('update auth.user set banned=true where id=$1', [holderId]);
+      await check({ status: 'STALE', changedByName: null });
+      await auth.query('update auth.user set banned=false where id=$1', [holderId]);
+      await db.command(
+        {
+          principal: { type: 'system', id: 'fixture' },
+          scopes: [plant],
+          reason: 'Correct quantities without a user',
+        },
+        (tx) => tx.query('update planning.job_order set quantity=quantity+1'),
+      );
+      await check({ status: 'STALE', changedByName: null });
+    });
+  });
   it('retakes an expired reservation only while the base version is current', async () => {
     const { client, plant, first, planner } = await plan();
     const other = await planner();
