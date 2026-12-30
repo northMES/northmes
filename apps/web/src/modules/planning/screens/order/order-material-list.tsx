@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { changeOrderMaterial } from '@northmes/planning-contracts';
 import { useNavigate, useSearch } from '@tanstack/react-router';
@@ -100,6 +101,35 @@ function ChoicePages({
   );
 }
 
+function saveAdvice(error: unknown) {
+  const uncertain =
+    'Could not confirm the change. Reload the order to check the operation and its materials before trying again.';
+  if (!CombinedGraphQLErrors.is(error) || error.errors.length !== 1) return uncertain;
+  const extensions = error.errors[0]?.extensions;
+  switch (extensions?.errorCode) {
+    case 'core.internal':
+      return uncertain;
+    case 'core.article_not_assigned':
+      return 'Choose an active article assigned to this plant.';
+    case 'planning.material_started':
+      return 'Only unstarted operations on released orders accept material changes. Check the operation status.';
+    case 'core.version_conflict':
+      return 'The operation changed. Reload the order before trying again.';
+    case 'core.forbidden':
+      return 'Ask an administrator for permission to change materials.';
+  }
+  switch (extensions?.code) {
+    case 'BAD_USER_INPUT':
+      return 'Choose an active warehouse at this plant and check the material fields.';
+    case 'NOT_FOUND':
+      return 'The operation, material or article is unavailable. Reload the order and check your selection.';
+    case 'FORBIDDEN':
+      return 'Ask an administrator for permission to change materials.';
+    default:
+      return uncertain;
+  }
+}
+
 function MaterialForm({
   action,
   close,
@@ -155,15 +185,17 @@ function MaterialForm({
     setBusy(true);
     setFailure('');
     try {
-      await save({
+      const result = await save({
         variables: {
           input: { id: operation.id, expectedVersion: operation.version, ...parsed.data },
         },
       });
-    } catch {
-      setFailure(
-        'Could not confirm the change. Reload the order to check the operation and its materials before trying again.',
-      );
+      if (!result.data?.planningChangeOrderMaterial) {
+        setFailure(saveAdvice(result.error));
+        return;
+      }
+    } catch (cause) {
+      setFailure(saveAdvice(cause));
       return;
     } finally {
       setBusy(false);

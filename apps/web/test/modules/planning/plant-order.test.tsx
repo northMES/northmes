@@ -356,6 +356,23 @@ it('#1196 clears validation on correction and keeps an uncertain save warning th
   screen.getByText(/Could not confirm the change/);
 });
 
+it.each([
+  ['PRECONDITION', 'core.article_not_assigned', /Choose an active article/],
+  ['BAD_USER_INPUT', undefined, /Choose an active warehouse/],
+  ['PRECONDITION', 'planning.material_started', /Only unstarted operations/],
+  ['CONFLICT', 'core.version_conflict', /operation changed.*Reload the order/],
+  ['FORBIDDEN', 'core.forbidden', /permission to change materials/],
+  ['INTERNAL_SERVER_ERROR', 'core.internal', /Could not confirm the change/],
+] as const)('#1196 gives safe material save advice for %s (%s)', async (code, errorCode, advice) => {
+  const { user, save } = await editMaterial(async () =>
+    Response.json({ errors: [{ message: 'Private detail', extensions: { code, errorCode } }] }),
+  );
+  await user.click(save);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toMatch(advice);
+  expect(document.body.textContent).not.toContain('Private detail');
+});
+
 it('#1196 pages the lines of one operation without changing operations', async () => {
   const user = userEvent.setup();
   open(
