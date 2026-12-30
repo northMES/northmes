@@ -32,6 +32,19 @@ const links = defineModuleLinks('planning', {
 });
 
 describe('defineModuleLinks', () => {
+  it('keeps the search validator and its return type on the route that declares it', () => {
+    const manifest = defineModuleLinks('planning', {
+      orders: {
+        path: 'orders',
+        search: (raw: Record<string, unknown>) => ({ q: String(raw.q ?? '').trim() }),
+        children: { order: { path: '$orderId' } },
+      },
+    });
+    const query: string = linkEntry(manifest.orders).search({ q: ' PO-42 ' }).q;
+    expect(query).toBe('PO-42');
+    expect(linkEntry(manifest.orders.order)).not.toHaveProperty('search');
+  });
+
   it('E02-S05 order({ plant: plant-a, orderId: a/b }).href is /plant-a/planning/orders/a%2Fb', () => {
     expect(links.orders.order({ plant: 'plant-a', orderId: 'a/b' }).href).toBe(
       '/plant-a/planning/orders/a%2Fb',
