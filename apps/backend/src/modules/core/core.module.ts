@@ -11,6 +11,7 @@ import { DashboardModule } from './api/dashboard/dashboard.module.ts';
 import { EquipmentModule } from './api/equipment/equipment.module.ts';
 import { EquipmentGroupModule } from './api/equipment-group/equipment-group.module.ts';
 import { IntegrationTokenModule } from './api/integration-token/integration-token.module.ts';
+import { PresentationModule } from './api/presentation/presentation.module.ts';
 import { RoleModule } from './api/role/role.module.ts';
 import { RoleAssignmentModule } from './api/role-assignment/role-assignment.module.ts';
 import { RoutingModule } from './api/routing/routing.module.ts';
@@ -38,6 +39,7 @@ import { AdministrationServiceModule } from './core/administration-service.modul
     EquipmentGroupModule,
     ToolModule,
     IntegrationTokenModule,
+    PresentationModule,
     RoleModule,
     RoleAssignmentModule,
     RoutingModule,

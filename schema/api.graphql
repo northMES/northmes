@@ -994,6 +994,26 @@ input CoreSaveDataLanguageInput {
   version: Int!
 }
 
+"""The input of coreSavePresentationSettings."""
+input CoreSavePresentationSettingsInput {
+  """JSON object of changed formats. Null clears an override."""
+  changes: String!
+
+  """Change the company defaults instead of the request plant."""
+  company: Boolean!
+
+  """
+  The company of a command sent from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+  """
+  companyId: String
+
+  """Why the formats changed."""
+  reason: String!
+
+  """Current version at that scope, initially zero."""
+  version: Int!
+}
+
 """The input of coreSetArticlePlants."""
 input CoreSetArticlePlantsInput {
   """
@@ -2628,6 +2648,14 @@ type Mutation {
   ): DataLanguageSettings!
 
   """
+  Change date, clock and number formats. Needs core.settings:manage at the selected scope.
+  """
+  coreSavePresentationSettings(
+    """The input of the command core.savePresentationSettings."""
+    input: CoreSavePresentationSettingsInput!
+  ): PresentationSettings!
+
+  """
   Replaces the plants of an article: a list of plants, All plants, or neither for an article that only company views show. Needs core.article:assign at the company.
   """
   coreSetArticlePlants(
@@ -3423,6 +3451,33 @@ type Plant {
   slug: String!
 }
 
+"""A presentation setting and where its value comes from."""
+type PresentationRule {
+  """Company override, if set."""
+  companyValue: String
+
+  """Date format, hour cycle or number format key."""
+  key: String!
+
+  """Source: default, company or plant."""
+  source: String!
+
+  """Effective format."""
+  value: String!
+}
+
+"""Presentation settings and versions for the next edit."""
+type PresentationSettings {
+  """Company version."""
+  companyVersion: Int!
+
+  """Plant version, zero without a plant."""
+  plantVersion: Int!
+
+  """Resolved formats and their sources."""
+  rules: [PresentationRule!]!
+}
+
 """An order to make a quantity of one article at one plant."""
 type ProductionOrder {
   """
@@ -4018,6 +4073,14 @@ type Query {
   Every role assignment at the request's plant, by the holder's name. Roles at the company are left out. Needs core.user:read at the plant.
   """
   corePlantRoleAssignments: [RoleAssignment!]!
+
+  """Formats at the request plant or company. Needs core.settings:manage."""
+  corePresentationSettings(
+    """
+    The company of a request from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+    """
+    companyId: ID
+  ): PresentationSettings!
 
   """The role with this id of the company, or null. Needs core.role:read."""
   coreRole(
