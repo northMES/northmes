@@ -304,6 +304,57 @@ describe('E07-S09 timeline job details', () => {
     });
   });
 
+  it('GT5 keeps machine overtime separate, shares plant overtime and labels closed overload', async () => {
+    const { client, context, plant, machine } = await fixture();
+    const other = randomUUID();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `with c as (
+          insert into core.calendar(scope_id,name,is_default) values ($1,'Default',true) returning id
+        ), v as (
+          insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+          select $1,id,'2030-01-07',1,'anchored' from c returning id
+        ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+          select $1,id,0,2,1,'09:00','17:00' from v`,
+        [plant],
+      );
+      await tx.query(
+        `insert into core.equipment(id,company_id,scope_id,scope_span,code,name,equipment_group_id)
+        select $2,company_id,scope_id,scope_span,'D','Drill',equipment_group_id from core.equipment where id=$1`,
+        [machine, other],
+      );
+      await tx.query(
+        `with d as (
+          insert into core.calendar_deviation(scope_id,kind,starts_local,ends_local,applies_to_all,reason)
+          values ($1,'overtime','2030-01-07 09:00','2030-01-07 10:00',false,'Drill'),
+                 ($1,'overtime','2030-01-07 16:00','2030-01-07 18:00',false,'Saw'),
+                 ($1,'overtime','2030-01-07 17:00','2030-01-07 20:00',false,'Drill'),
+                 ($1,'overtime','2030-01-07 21:00','2030-01-07 22:00',true,'Plant')
+          returning id,reason,applies_to_all
+        ) insert into core.calendar_deviation_equipment(scope_id,deviation_id,equipment_id)
+          select $1,id,case when reason='Saw' then $2::uuid else $3::uuid end from d where not applies_to_all`,
+        [plant, machine, other],
+      );
+    });
+    const result = await client.send<{ planningWorkload: { equipmentId: string }[] }>(workload, {
+      bucket: 'shift',
+      to: '2030-01-08T05:00:00Z',
+    });
+    expect(result.errors).toBeUndefined();
+    const rows = result.data?.planningWorkload ?? [];
+    const shared = { label: '2030-01-07 21:00 to 22:00 overtime', availableS: 3600 };
+    expect(rows.filter((row) => row.equipmentId === machine)).toMatchObject([
+      { label: '2030-01-07 06:00 to 16:00 closed', availableS: 0, overloadS: 960 },
+      { label: '2030-01-07 16:00 to 18:00 overtime', availableS: 7200 },
+      shared,
+    ]);
+    expect(rows.filter((row) => row.equipmentId === other)).toMatchObject([
+      { label: '2030-01-07 09:00 to 10:00 overtime', availableS: 3600 },
+      { label: '2030-01-07 17:00 to 20:00 overtime', availableS: 10_800 },
+      shared,
+    ]);
+  });
+
   it('GT5 counts only the run remaining in a clipped machine overtime shift', async () => {
     const { client, context, plant, machine } = await fixture();
     await db.command(context, async (tx) => {
