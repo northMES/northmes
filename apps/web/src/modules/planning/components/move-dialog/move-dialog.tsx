@@ -308,7 +308,12 @@ function MoveForm({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" form={`${ids}-form`} disabled={!canMove}>
+        <Button
+          type="submit"
+          form={`${ids}-form`}
+          aria-disabled={!canMove}
+          className="aria-disabled:opacity-50"
+        >
           Move
         </Button>
       </DialogFooter>
