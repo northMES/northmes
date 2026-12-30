@@ -13,6 +13,24 @@ async function findCreatedOrder(page: Page) {
   return number;
 }
 
+test('a narrow release table keeps the middle of a wrapped order number clickable', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await page.setViewportSize({ width: 919, height: 850 });
+  await signIn(planningLinks.release({ plant }).href);
+  const link = page.getByRole('link', { name: 'DEV-1001', exact: true });
+  await expect(link).toBeVisible();
+  await checkA11y('Narrow release table');
+  await link.scrollIntoViewIfNeeded();
+  const box = await link.boundingBox();
+  if (!box) throw new Error('Missing order number');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByRole('heading', { name: 'Order DEV-1001', exact: true })).toBeVisible();
+  await checkA11y('Order opened from the narrow release table');
+});
+
 test('#1068 reconcile an internal error after commit on close and reload', async ({
   page,
   signIn,
