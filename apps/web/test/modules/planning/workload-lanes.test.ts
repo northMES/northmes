@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
+import { analyzeGantt } from '../../../src/modules/planning/gantt-analysis.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { previewOf } from '../../../src/modules/planning/screens/gantt/gantt-move.ts';
 import {
@@ -15,6 +16,28 @@ import {
 
 // Week 45 in Europe/Stockholm: Mon 2 Nov 00:00 to Mon 9 Nov 00:00.
 const week = { fromMs: Date.UTC(2026, 10, 1, 23), toMs: Date.UTC(2026, 10, 8, 23) };
+
+function overtimeOnly(cnc2Start = '2026-11-03T17:00') {
+  const overtime = (startsLocal: string, endsLocal: string, ...equipment: string[]) => ({
+    kind: 'overtime' as const,
+    startsLocal,
+    endsLocal,
+    equipment,
+  });
+  return {
+    ...g1Snapshot(),
+    calendar: {
+      name: 'Overtime only',
+      versions: [],
+      deviations: [
+        overtime('2026-11-03T16:00', '2026-11-03T18:00', 'CNC1'),
+        overtime(cnc2Start, '2026-11-03T20:00', 'CNC2'),
+        overtime('2026-11-04T06:00', '2026-11-04T15:00'),
+        overtime('2026-11-05T11:00', '2026-11-05T15:00', 'CNC1'),
+      ],
+    },
+  };
+}
 
 function bucketOf(
   buckets: ReturnType<typeof workloadOf>,
@@ -63,6 +86,112 @@ describe('the buckets of the workload lanes follow the zoom level (ADR 0089; #90
     const thursday = bucketOf(buckets, 'CNC1', '2026-11-05 06:00 to 15:00');
     expect(thursday?.loadedS).toBe(29_700);
     expect(thursday?.availableS).toBe(29_700);
+  });
+
+  it('counts CNC2 night work, its break and adjacent overtime once alongside the plant day shift', () => {
+    const base = g1Snapshot();
+    const night = {
+      effectiveFrom: '2026-11-02',
+      cycleAnchor: '2026-11-02',
+      weeks: [
+        [
+          {
+            isoWeekday: 3,
+            start: '22:00',
+            end: '06:00',
+            breaks: [{ start: '01:00', end: '01:30' }],
+          },
+        ],
+      ],
+    };
+    const snapshot = {
+      ...base,
+      calendar: {
+        ...base.calendar,
+        machineVersions: new Map([['CNC2', [night]]]),
+        deviations: [
+          {
+            kind: 'overtime' as const,
+            equipment: ['CNC2'],
+            startsLocal: '2026-11-04T21:00',
+            endsLocal: '2026-11-04T23:00',
+          },
+        ],
+      },
+    };
+    // 1001.20 spans Wednesday night. The range ends during the break.
+    const cells = workloadOf(snapshot, 'day', {
+      fromMs: Date.parse('2026-11-04T05:00Z'),
+      toMs: Date.parse('2026-11-05T00:15Z'),
+    });
+    expect(cells.filter((cell) => cell.equipment === 'CNC2')).toMatchObject([
+      { label: '2026-11-04 21:00 to 22:00 overtime', availableS: 3600, loadedS: 3600 },
+      { label: '2026-11-04 22:00 to 06:00', availableS: 27_000, loadedS: 27_000 },
+    ]);
+    const cnc = cells.filter((cell) => cell.equipment === 'CNC1' || cell.equipment === 'CNC2');
+    expect(cnc.reduce((sum, cell) => sum + cell.availableS, 0)).toBe(29_700 + 30_600);
+    expect(cnc.reduce((sum, cell) => sum + cell.loadedS, 0)).toBe(21_600 + 30_600);
+  });
+
+  it('#1167 keeps overlapping machine overtime separate and shares plant overtime', () => {
+    const cells = workloadOf(overtimeOnly(), 'day', {
+      fromMs: Date.parse('2026-11-03T05:00Z'),
+      toMs: Date.parse('2026-11-04T15:00Z'),
+    });
+    const shared = { label: '2026-11-04 06:00 to 15:00 overtime', availableS: 32_400 };
+    expect(cells.filter((cell) => cell.equipment === 'CNC1')).toMatchObject([
+      { label: '2026-11-03 16:00 to 18:00 overtime', availableS: 7200, loadedS: 7200 },
+      shared,
+    ]);
+    expect(cells.filter((cell) => cell.equipment === 'CNC2')).toMatchObject([
+      { label: '2026-11-03 17:00 to 20:00 overtime', availableS: 10_800, loadedS: 0 },
+      shared,
+    ]);
+  });
+
+  it('#1167 labels the overload of 1002.10 as closed during CNC1 overtime', () => {
+    const cells = workloadOf(overtimeOnly(), 'hours', {
+      fromMs: Date.parse('2026-11-05T10:30Z'),
+      toMs: Date.parse('2026-11-05T14:00Z'),
+    });
+    expect(cells.filter((cell) => cell.equipment === 'CNC2')).toMatchObject([
+      { label: '2026-11-05 06:00 to 06:00 closed', availableS: 0, overloadS: 12_600 },
+    ]);
+  });
+
+  it('keeps the overload of committed daytime work when CNC2 switches to nights', () => {
+    // On Thursday 1002.10 runs 11:30 to 15:00. Its 3 h 30 min are now wholly closed.
+    const base = g1Snapshot();
+    const nights = {
+      effectiveFrom: '2026-11-02',
+      cycleAnchor: '2026-11-02',
+      weeks: [[{ isoWeekday: 4, start: '22:00', end: '06:00', breaks: [] }]],
+    };
+    const changed = {
+      ...base,
+      calendar: { ...base.calendar, machineVersions: new Map([['CNC2', [nights]]]) },
+    };
+    const thursday = {
+      fromMs: Date.parse('2026-11-05T05:00Z'),
+      toMs: Date.parse('2026-11-06T05:00Z'),
+    };
+    const snapshot = { ...changed, analysis: analyzeGantt(changed, thursday) };
+    const shifts = workloadOf(snapshot, 'day', thursday).filter(
+      (cell) => cell.equipment === 'CNC2',
+    );
+    const days = workloadOf(snapshot, 'week', thursday).filter((cell) => cell.equipment === 'CNC2');
+    expect(days.reduce((sum, cell) => sum + cell.overloadS, 0)).toBe(12_600);
+    expect(shifts.reduce((sum, cell) => sum + cell.overloadS, 0)).toBe(12_600);
+    expect(shifts).toMatchObject([
+      {
+        label: '2026-11-05 06:00 to 22:00 closed',
+        availableS: 0,
+        loadedS: 0,
+        overloadS: 12_600,
+        utilizationPermille: null,
+      },
+      { label: '2026-11-05 22:00 to 06:00', availableS: 28_800, overloadS: 0 },
+    ]);
   });
 
   it('by ISO week, CNC1 holds the load of every GT5 production day in 2026-W45', () => {
@@ -204,6 +333,60 @@ describe('the workload of a move to another machine, and of a move that does not
     expect(bucketOf(before, 'CNC1', '2026-11-03')?.loadedS).toBe(12_600);
     expect(bucketOf(after, 'CNC1', '2026-11-03')?.loadedS).toBe(0);
     expect(bucketOf(after, 'CNC2', '2026-11-03')?.loadedS).toBe(12_600);
+  });
+
+  it('#1167 previews a move between overtime buckets with the same start and different ends', () => {
+    const plan = overtimeOnly('2026-11-03T16:00');
+    const preview = previewOf(
+      plan,
+      {
+        jobOrderId: 'jo-1001-10',
+        setupStartMs: Date.parse('2026-11-03T15:00Z'),
+        equipment: 'CNC2',
+        source: 'keyboard',
+      },
+      false,
+    );
+    if (preview === undefined) throw new Error('No preview of 1001.10');
+    const after = withMovePreview(plan, workloadOf(plan, 'hours', week), preview, week);
+    expect(bucketOf(after, 'CNC1', '2026-11-03 16:00 to 18:00 overtime')).toMatchObject({
+      availableS: 7200,
+      loadedS: 0,
+    });
+    expect(bucketOf(after, 'CNC2', '2026-11-03 16:00 to 20:00 overtime')).toMatchObject({
+      availableS: 14_400,
+      loadedS: 14_400,
+    });
+  });
+
+  it('previews a move from the plant day shift to the night shift on CNC2', () => {
+    const nights = {
+      effectiveFrom: '2026-11-02',
+      cycleAnchor: '2026-11-02',
+      weeks: [[{ isoWeekday: 2, start: '22:00', end: '06:00', breaks: [] }]],
+    };
+    const plan = {
+      ...snapshot,
+      calendar: { ...snapshot.calendar, machineVersions: new Map([['CNC2', [nights]]]) },
+    };
+    const preview = previewOf(
+      plan,
+      {
+        jobOrderId: 'jo-1001-10',
+        setupStartMs: Date.parse('2026-11-03T21:00Z'),
+        equipment: 'CNC2',
+        source: 'keyboard',
+      },
+      false,
+    );
+    if (preview === undefined) throw new Error('No preview of 1001.10');
+    const cells = workloadOf(plan, 'hours', week);
+    const after = withMovePreview(plan, cells, preview, week);
+    expect(bucketOf(after, 'CNC1', '2026-11-03 06:00 to 15:00')?.loadedS).toBe(0);
+    expect(bucketOf(after, 'CNC2', '2026-11-03 22:00 to 06:00')).toMatchObject({
+      availableS: 28_800,
+      loadedS: 19_800,
+    });
   });
 
   it('leaves the workload as it is for a move the cascade refuses', () => {
