@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
@@ -57,6 +57,18 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('links a reason refused by the command contract and keeps the fractional draft', async () => {
+    const seen = open({ PlanningSettings: () => ({ planningSettings: settings(3, '8') }) });
+    const input = await frozen();
+    await userEvent.type(input, ',25');
+    fireEvent.change(reason(), { target: { value: 'x'.repeat(501) } });
+    await save();
+    const summary = await screen.findByRole('group', { name: 'Check the planning rules and reason' });
+    await userEvent.click(within(summary).getByRole('link', { name: /500/ }));
+    expect(document.activeElement).toBe(reason());
+    expect(input.value).toBe('8,25');
+    expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
+  });
   it('shows fractional hours in plant format and submits the edited value as a number', async () => {
     const seen = open({
       PlanningSettings: () => ({ planningSettings: settings(3, '8.1250001') }),
@@ -201,6 +213,28 @@ describe('E07-S08 persisted planning rules', () => {
       await screen.findByText(/You need the permission to change planning rules/),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save planning rules' })).toBeNull();
+  });
+  it('sends whole minutes as seconds and closes the editor when permission is revoked', async () => {
+    const seen = open({
+      PlanningSettings: () => ({ planningSettings: settings(3, '8') }),
+      PlanningSaveSettings: forbidden,
+    });
+    const lock = within(await screen.findByRole('region', { name: 'Lock expiry after idle time' }));
+    await userEvent.click(lock.getByRole('radio', { name: /Set for/ }));
+    await userEvent.type(lock.getByRole('textbox'), '15');
+    await userEvent.type(reason(), 'Release idle locks');
+    await save();
+    const notice = await screen.findByRole('group', { name: 'Access to planning rules changed' });
+    expect(document.activeElement).toBe(notice);
+    expect(screen.queryByRole('button', { name: 'Save planning rules' })).toBeNull();
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toEqual({
+      input: {
+        company: false,
+        version: 3,
+        changes: '{"softLockIdleExpiry":900}',
+        reason: 'Release idle locks',
+      },
+    });
   });
   it('keeps the loading page busy until settings arrive', async () => {
     open({});
