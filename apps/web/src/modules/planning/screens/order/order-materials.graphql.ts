@@ -13,8 +13,7 @@ if (false) {
       planningOrderMaterials(orderId:$orderId,after:$after,before:$before){
         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
         edges { node {
-          id version displayNumber editable
-          lines{id articleId articleCode sourceWarehouseId warehouseCode quantity note}
+          id version displayNumber editable hasMaterials
         } }
       }
     }

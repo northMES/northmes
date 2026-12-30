@@ -79,8 +79,18 @@ test('edit and retire an operation material on the live order', async ({
   await form.getByRole('button', { name: 'Save material' }).click();
   await expect(list).toContainText('2.000001 total from MAT-A');
   await expect(operation(1010)).toBeFocused();
+  const lines = await routeOperation(page, 'OrderMaterialLines', 'planningOrderMaterialLines');
+  lines('hold');
   await page.reload();
   await expect(list).toContainText('Material operations, page 5');
+  await expect(list).toContainText('Loading materials for');
+  await checkA11y('Loading material lines', { busy: true });
+  lines('fail');
+  await page.reload();
+  await expect(list).toContainText('Could not load materials for');
+  await checkA11y('Unavailable material lines');
+  lines('pass');
+  await list.getByRole('button', { name: 'Retry' }).click();
   await expect(list).toContainText('Keep dry');
   await checkA11y('Saved material');
   await list.getByRole('button', { name: /Edit PN-305/ }).click();

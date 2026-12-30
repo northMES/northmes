@@ -20,10 +20,14 @@ import {
 import { orderPageSearch } from '../../order-page-search.ts';
 import { ChangeOrderMaterial } from './change-order-material.graphql.ts';
 import { MaterialChoices } from './material-choices.graphql.ts';
+import {
+  OrderMaterialLines,
+  type OrderMaterialLinesQuery,
+} from './order-material-lines.graphql.ts';
 import { OrderMaterials, type OrderMaterialsQuery } from './order-materials.graphql.ts';
 
 type Operation = OrderMaterialsQuery['planningOrderMaterials']['edges'][number]['node'];
-type Line = Operation['lines'][number];
+type Line = OrderMaterialLinesQuery['planningOrderMaterialLines']['edges'][number]['node'];
 type Action = {
   operation: Operation;
   line?: Line;
@@ -290,6 +294,99 @@ function MaterialForm({
   );
 }
 
+function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean }) {
+  const [cursor, setCursor] = useState<{ after?: string; before?: string }>({});
+  const { data, loading, error, refetch } = useQuery(OrderMaterialLines, {
+    variables: {
+      operationId: operation.id,
+      after: cursor.after ?? null,
+      before: cursor.before ?? null,
+    },
+    fetchPolicy: 'no-cache',
+  });
+  const list = data?.planningOrderMaterialLines;
+  const info = list?.pageInfo;
+  const label = operation.displayNumber;
+  const target = useRef<HTMLElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (moved.current && !loading) {
+      moved.current = false;
+      target.current?.focus();
+    }
+  }, [loading, list, error]);
+  function move(next: typeof cursor) {
+    moved.current = true;
+    setCursor(next);
+  }
+  return (
+    <section tabIndex={-1} ref={target} aria-label={`Materials for ${label}`}>
+      {error ? (
+        <p role="alert">
+          Could not load materials for {label}.{' '}
+          <Button
+            onClick={() => {
+              moved.current = true;
+              void refetch().catch(() => undefined);
+            }}
+          >
+            Retry
+          </Button>
+        </p>
+      ) : loading || !list ? (
+        <p role="status">Loading materials for {label}…</p>
+      ) : !list.edges.length ? (
+        <p>No materials on this page.</p>
+      ) : (
+        <ul>
+          {list.edges.map(({ node: line }) => (
+            <li key={line.id} className="flex flex-wrap items-center gap-2 py-1">
+              <span>
+                {line.articleCode ?? 'Article unavailable'}, {line.quantity} total from{' '}
+                {line.warehouseCode ?? 'warehouse unavailable'}
+              </span>
+              {line.note && <span className="whitespace-pre-wrap break-all">{line.note}</span>}
+              {edit && (
+                <>
+                  <MaterialAction operation={operation} onSaved={onSaved} line={line} />
+                  <MaterialAction operation={operation} onSaved={onSaved} line={line} retire />
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!loading &&
+        (info?.hasPreviousPage || info?.hasNextPage || cursor.after || cursor.before) && (
+          <div className="flex flex-wrap gap-2">
+            {info?.hasPreviousPage && info.startCursor ? (
+              <Button
+                variant="outline"
+                onClick={() => move({ before: info.startCursor ?? undefined })}
+              >
+                Previous materials for {label}
+              </Button>
+            ) : (
+              (error || !list?.edges.length) && (
+                <Button variant="outline" onClick={() => move({})}>
+                  First materials for {label}
+                </Button>
+              )
+            )}
+            {info?.hasNextPage && info.endCursor && (
+              <Button
+                variant="outline"
+                onClick={() => move({ after: info.endCursor ?? undefined })}
+              >
+                Next materials for {label}
+              </Button>
+            )}
+          </div>
+        )}
+    </section>
+  );
+}
+
 function MaterialAction(props: Action) {
   const [action, setAction] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
@@ -451,28 +548,10 @@ export function OrderMaterialList({ orderId, writable }: { orderId: string; writ
                 </h3>
                 {edit && <MaterialAction {...action} />}
               </div>
-              {!operation.lines.length ? (
+              {!operation.hasMaterials ? (
                 <p>No materials.</p>
               ) : (
-                <ul>
-                  {operation.lines.map((line) => (
-                    <li key={line.id} className="flex flex-wrap items-center gap-2 py-1">
-                      <span>
-                        {line.articleCode ?? 'Article unavailable'}, {line.quantity} total from{' '}
-                        {line.warehouseCode ?? 'warehouse unavailable'}
-                      </span>
-                      {line.note && (
-                        <span className="whitespace-pre-wrap break-all">{line.note}</span>
-                      )}
-                      {edit && (
-                        <>
-                          <MaterialAction {...action} line={line} />
-                          <MaterialAction {...action} line={line} retire />
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <MaterialLines {...action} edit={edit} />
               )}
             </div>
           );

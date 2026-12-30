@@ -3100,6 +3100,9 @@ type OperationMaterials {
   """Whether the operation and its jobs are still unstarted."""
   editable: Boolean!
 
+  """Whether the operation has any active material lines."""
+  hasMaterials: Boolean!
+
   """Released operation ID."""
   id: ID!
 

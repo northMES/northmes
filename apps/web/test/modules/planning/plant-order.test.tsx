@@ -113,10 +113,19 @@ function open(
           quantity: '2.000001',
           note: 'Keep dry\nStack flat',
         };
-        return Response.json({data:{planningOrderMaterialLines:{
-          edges: variables.operationId === 'step' ? [{node}] : [],
-          pageInfo:{endCursor:'line-end',startCursor:'line-start',hasNextPage:!later,hasPreviousPage:later},
-        }}});
+        return Response.json({
+          data: {
+            planningOrderMaterialLines: {
+              edges: variables.operationId === 'step' ? [{ node }] : [],
+              pageInfo: {
+                endCursor: 'line-end',
+                startCursor: 'line-start',
+                hasNextPage: !later,
+                hasPreviousPage: later,
+              },
+            },
+          },
+        });
       }
       if (operationName === 'OrderMaterials' && writes?.length && !paged)
         return new Response('Unavailable', { status: 500 });
@@ -278,14 +287,19 @@ it('shows total material to readers and only allows changes before work starts',
 });
 it('#1196 pages the lines of one operation without changing operations', async () => {
   const user = userEvent.setup();
-  open(href, undefined, null, ['planning.productionOrder:read', 'core.article:read', 'core.warehouse:read','planning.productionOrder:update']);
+  open(href, undefined, null, [
+    'planning.productionOrder:read',
+    'core.article:read',
+    'core.warehouse:read',
+    'planning.productionOrder:update',
+  ]);
   await screen.findByText(/PAPER.*2\.000001.*STORES/);
-  await user.click(screen.getByRole('button',{name:'Next materials for LIVE.10'}));
-  await screen.findByRole('button',{name:'Edit ROLL on LIVE.10'});
+  await user.click(screen.getByRole('button', { name: 'Next materials for LIVE.10' }));
+  await screen.findByRole('button', { name: 'Edit ROLL on LIVE.10' });
   expect(screen.queryByText(/PAPER.*STORES/)).toBeNull();
-  screen.getByRole('heading',{name:'Operation LIVE.20'});
-  await user.click(screen.getByRole('button',{name:'Previous materials for LIVE.10'}));
-  await screen.findByRole('button',{name:'Edit PAPER on LIVE.10'});
+  screen.getByRole('heading', { name: 'Operation LIVE.20' });
+  await user.click(screen.getByRole('button', { name: 'Previous materials for LIVE.10' }));
+  await screen.findByRole('button', { name: 'Edit PAPER on LIVE.10' });
 });
 it('pages material operations independently and keeps the edited page and focus after saving', async () => {
   const user = userEvent.setup();

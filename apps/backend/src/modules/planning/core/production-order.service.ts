@@ -152,6 +152,13 @@ export class ProductionOrderService {
               'production_order_id as orderId',
             ])
             .select(
+              sql<boolean>`exists (
+              select 1 from planning.production_order_material m
+              where m.production_order_operation_id = production_order_operation.id
+              and m.scope_id = production_order_operation.scope_id and m.retired_at is null
+            )`.as('hasMaterials'),
+            )
+            .select(
               sql<boolean>`status in ('registered','planned') and not exists (
             select 1 from planning.job_order j where j.production_order_operation_id=production_order_operation.id and j.status <> 'planned'
           )`.as('editable'),
