@@ -138,18 +138,20 @@ export function BoardCluster({
         </PopoverHeader>
         <ul className="grid gap-1">
           {rows.map((row) => (
-            <li key={row.id} className="grid gap-0.5">
+            <li key={row.id} className="grid min-w-0 gap-0.5">
               <Button
                 variant="ghost"
-                className="h-7 justify-start px-1.5 font-mono"
+                className="h-7 min-w-0 justify-start px-1.5 font-mono"
                 onClick={() => {
                   setOpen(false);
                   onOpenDetails(row.jobOrder.id);
                 }}
               >
-                {row.jobOrder.displayNumber} <BoardArticle order={row.order} />
+                {row.jobOrder.displayNumber} <BoardArticle order={row.order} truncateName />
                 {row.order.id === selectedOrderId && (
-                  <span className="ms-auto font-sans text-xs text-muted-foreground">Selected</span>
+                  <span className="ms-auto shrink-0 font-sans text-xs text-muted-foreground">
+                    Selected
+                  </span>
                 )}
               </Button>
               {row.jobOrder.placement !== undefined && (
