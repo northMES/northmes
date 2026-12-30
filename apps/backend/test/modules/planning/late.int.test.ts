@@ -306,6 +306,13 @@ describe('E07-S09 committed order facts', () => {
         rows: edges.map(({ node }) => [node.displayNumber, node.groupCount]),
       };
     };
+    const reverse = await page('EQUIPMENT,direction:DESC', 'first:4');
+    expect(reverse.rows).toEqual([
+      ['Extra-1', 2],
+      ['A', 2],
+      ['B', 1],
+      ['C', 1],
+    ]);
     const first = await page('EQUIPMENT', 'first:2');
     expect(first.rows).toEqual([
       ['B', 1],
@@ -372,11 +379,17 @@ describe('E07-S09 committed order facts', () => {
     expect(await page(`articleId:"${other.article}"`)).toMatchObject({ total: 0 });
     await db.command(context, async (tx) => {
       await tx.query(`update planning.production_order set number='Special' where id=$1`, [order]);
-      await tx.query(`update planning.job_order set setup_start_at='2029-12-01T08:00Z'
+      await tx.query(`update planning.job_order set setup_start_at='2029-12-01T08:00Z',
+        end_at='2030-01-07T09:00Z'
         where production_order_operation_id in
         (select id from planning.production_order_operation where display_number='B')`);
     });
     expect(await page('first:3')).toMatchObject({ numbers: ['B', 'A', 'C'] });
+    expect((await page('orderBy:[{field:END}]')).numbers).toEqual(['A', 'B', 'C']);
+    const byEnd = 'orderBy:[{field:END,direction:DESC}]';
+    const latest = await page(`first:1,${byEnd}`);
+    expect(latest.numbers).toEqual(['B']);
+    expect((await page(`after:"${latest.cursor}",${byEnd}`)).numbers).toEqual(['A', 'C']);
     const desc = 'orderBy:[{field:START,direction:DESC}]';
     const first = await page(`first:2,${desc}`);
     expect(first.numbers).toEqual(['A', 'B']);

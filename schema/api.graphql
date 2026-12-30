@@ -2332,6 +2332,9 @@ enum JobOrderSortField {
   """Sorts by delay."""
   DELAY
 
+  """Sorts by end."""
+  END
+
   """Sorts by equipment."""
   EQUIPMENT
 

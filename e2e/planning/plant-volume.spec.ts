@@ -23,6 +23,19 @@ test('ADR0091 group plant jobs and collapse a group spanning pages', async ({
   await expect(group).toHaveAttribute('aria-expanded', 'true');
   await expect(page).toHaveURL(/group=equipment/);
   await checkA11y('Plant jobs grouped by machine');
+  const machine = table.getByRole('columnheader', { name: 'Machine', exact: true });
+  await machine.getByRole('button').click();
+  await expect(machine).toHaveAttribute('aria-sort', 'ascending');
+  await checkA11y('Machine sort with machine grouping');
+  await machine.getByRole('button').click();
+  await expect(machine).toHaveAttribute('aria-sort', 'descending');
+  await expect(page).toHaveURL(/sort=-machine/);
+  await checkA11y('Descending machine sort with machine grouping');
+  const end = table.getByRole('columnheader', { name: 'End', exact: true });
+  await end.getByRole('button').click();
+  await expect(end).toHaveAttribute('aria-sort', 'ascending');
+  await expect(page).toHaveURL(/sort=end/);
+  await checkA11y('End sort within machine groups');
   await group.click();
   await expect(group).toHaveAttribute('aria-expanded', 'false');
   await expect(table.locator('tbody tr')).toHaveCount(1);
@@ -207,7 +220,13 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
       },
     });
   });
-  await signIn(planningLinks.jobOrders({ plant }, { source: 'plant' }).href, devUsers.viewer);
+  await signIn(
+    planningLinks.jobOrders(
+      { plant },
+      { source: 'plant', sort: '-machine', page: '2', after: 'abc' },
+    ).href,
+    devUsers.viewer,
+  );
   try {
     await expect(page.getByRole('searchbox', { name: 'Search job orders' })).toBeVisible();
     await expect(page.locator('main [aria-busy=true]').first()).toBeVisible();
@@ -225,6 +244,10 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
   await expect(page.getByRole('tab', { name: 'Workload' })).toHaveCount(0);
   await expect(table.getByRole('link', { name: /^Move / })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Machine', exact: true })).toHaveCount(0);
+  await expect(table.getByRole('columnheader', { name: 'Start' })).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  );
   await checkA11y('Read-only plant job list');
   await page.route('**/graphql', async (route) => {
     const request = route.request().postDataJSON();
@@ -400,7 +423,9 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   const table = page.getByRole('table', { name: 'Job orders' });
   const links = table.getByRole('link');
   await expect(page.getByText(/5000 matching jobs/)).toBeVisible();
-  const machineFilter = page.getByRole('button', { name: 'Machine', exact: true });
+  const machineFilter = page
+    .getByRole('button', { name: 'Machine', exact: true })
+    .and(page.locator('[aria-haspopup]'));
   await machineFilter.press('Enter');
   await expect(page.getByRole('menuitemcheckbox', { name: 'Not placed 5000' })).toBeVisible();
   await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
