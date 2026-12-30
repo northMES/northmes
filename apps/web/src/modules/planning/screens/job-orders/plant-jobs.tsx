@@ -315,13 +315,13 @@ export function PlantJobs() {
           `${jobs.totalCount} matching ${jobs.totalCount === 1 ? 'job' : 'jobs'}. Page ${page}.`,
         );
       lastResult.current = key;
-      if (unavailable !== lastUnavailable.current) {
-        messages.push(unavailable || 'Filter counts available again.');
-        lastUnavailable.current = unavailable;
-      }
+    }
+    if (!loading && (overLimit || (jobs && !error)) && unavailable !== lastUnavailable.current) {
+      messages.push(unavailable || 'Filter counts available again.');
+      lastUnavailable.current = unavailable;
     }
     if (messages.length) announce(messages.join(' '));
-  }, [connected, jobs, loading, error, view, page, unavailable]);
+  }, [connected, jobs, loading, error, overLimit, view, page, unavailable]);
   const zone = result?.coreCalendars?.find((c) => c.isDefault)?.timeZone;
   const canPlan = zone && equipment && permissions.includes('core.equipmentGroup:read');
   const columns = useMemo(() => {

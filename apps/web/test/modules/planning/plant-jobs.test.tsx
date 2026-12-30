@@ -162,7 +162,7 @@ it('#1184 narrows an oversized shared Late only view by machine before any page 
       },
     }),
     PlantJobPage: ({ equipmentIds }) =>
-      equipmentIds?.length
+      Array.isArray(equipmentIds) && equipmentIds.includes(machine)
         ? {
             machineCounts: [{ value: machine, count: 0 }],
             statusCounts: [],
