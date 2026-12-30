@@ -1033,7 +1033,11 @@ it.each([
           limits.push(bounds);
           const jobs = orderIds.reduce((sum, id) => sum + jobsAt(id), 0);
           const operations = orderIds.reduce((sum, id) => sum + operationsAt(id), 0);
-          if (density === 'pathless refusal' && variables.showTools && (variables.toolLimit ?? 0) < toolCount)
+          if (
+            density === 'pathless refusal' &&
+            variables.showTools &&
+            (variables.toolLimit ?? 0) < toolCount
+          )
             throw new PlanningRefusal('planning.board.range_too_large');
           if (toolsFirst && variables.showTools && (variables.toolLimit ?? 0) < toolCount)
             throw new CombinedGraphQLErrors({

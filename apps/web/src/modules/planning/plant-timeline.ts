@@ -593,7 +593,8 @@ export function plantTimeline(
       // peaks up to five choices per job, but let larger outliers age out.
       const boardBound = withJobsOnly && assignmentsPerOrder === undefined ? 5 : 1;
       const toolEstimate = gantt ? (ganttToolsPerJob ?? wider) : boardBound;
-      let toolBound = Math.max(previousToolsPerJob, latestToolsPerJob, toolEstimate);
+      const initialToolBound = Math.max(previousToolsPerJob, latestToolsPerJob, toolEstimate);
+      let toolBound = initialToolBound;
       // Several jobs may share one source operation. Only full Gantt pages
       // should inherit a peak, and only for the list that actually grew.
       const fullGantt = gantt && orderIds.length === pageSize;
@@ -757,11 +758,19 @@ export function plantTimeline(
               toolBound < wider && mode !== 'wide' ? wider : Math.ceil(maxTools / initial);
             return readBatch(ids, mode);
           }
-          if (field !== 'planningGanttTools' && !split && initial < ids.length * 5) {
+          // Once a tool retry also overflows, subdivide instead of widening
+          // all three lists again when the server omits or changes the path.
+          const canWiden = !split && (toolBound === initialToolBound || ids.length === 1);
+          if (field !== 'planningGanttTools' && canWiden && initial < ids.length * 5) {
             initial = ids.length * 5;
             return readBatch(ids, 'wide');
           }
-          if (field !== 'planningGanttTools' && showAssignments && assignmentLimit < bound * 3)
+          if (
+            field !== 'planningGanttTools' &&
+            canWiden &&
+            showAssignments &&
+            assignmentLimit < bound * 3
+          )
             return readBatch(ids, 'wide');
           if (ids.length === 1) {
             if (split) throw error;
