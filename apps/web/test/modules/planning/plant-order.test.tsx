@@ -520,7 +520,9 @@ it('keeps off-page references and multiline notes, and reports a saved edit when
   resetAnnouncements();
   await user.click(screen.getByRole('button', { name: 'Save material' }));
   await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
-  await screen.findByText(/Material saved.*could not refresh/i, { selector: '#announcer-assertive' });
+  await screen.findByText(/Material saved.*could not refresh/i, {
+    selector: '#announcer-assertive',
+  });
   await screen.findByText('Material saved. Refreshing the list…', {
     selector: '#announcer-polite',
   });

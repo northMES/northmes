@@ -72,6 +72,20 @@ function MaterialStatus({ children, className }: { children: string; className?:
   return <p className={className}>{children}</p>;
 }
 
+function MaterialError({ message, retry }: { message: string; retry?: () => void }) {
+  useEffect(() => announce(message, 'assertive'), [message]);
+  return (
+    <p>
+      {message}{' '}
+      {retry && (
+        <Button data-material-retry="" onClick={retry}>
+          Retry
+        </Button>
+      )}
+    </p>
+  );
+}
+
 function ChoicePages({
   noun,
   choices,
@@ -296,7 +310,7 @@ function MaterialForm({
           </div>
           {loading && <MaterialStatus>Loading articles and warehouses…</MaterialStatus>}
           {error && (
-            <p role="alert">Could not load articles and warehouses. Reopen this form to retry.</p>
+            <MaterialError message="Could not load articles and warehouses. Reopen this form to retry." />
           )}
           {data && !data.coreWarehouses.edges.length && (
             <MaterialStatus>
@@ -325,12 +339,9 @@ function MaterialForm({
         </>
       )}
       {invalid && (
-        <p role="alert">
-          Choose an article and warehouse. Enter a positive total with up to 12 whole digits and six
-          decimal places.
-        </p>
+        <MaterialError message="Choose an article and warehouse. Enter a positive total with up to 12 whole digits and six decimal places." />
       )}
-      {failure && <p role="alert">{failure}</p>}
+      {failure && <MaterialError message={failure} />}
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={close}>
           Cancel
@@ -387,17 +398,13 @@ function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean })
   return (
     <section tabIndex={-1} ref={target} aria-label={`Materials for ${label}`}>
       {error ? (
-        <p role="alert">
-          Could not load materials for {label}.{' '}
-          <Button
-            onClick={() => {
-              moved.current = true;
-              void refetch().catch(() => undefined);
-            }}
-          >
-            Retry
-          </Button>
-        </p>
+        <MaterialError
+          message={`Could not load materials for ${label}.`}
+          retry={() => {
+            moved.current = true;
+            void refetch().catch(() => undefined);
+          }}
+        />
       ) : loading || !lines ? (
         <MaterialStatus>{`Loading materials for ${label}…`}</MaterialStatus>
       ) : !lines.length ? (
@@ -519,7 +526,7 @@ export function OrderMaterialList({ orderId, writable }: { orderId: string; writ
     }
     if (!focus.current || loading) return;
     if (error) {
-      section.current?.querySelector<HTMLButtonElement>('[role="alert"] button')?.focus();
+      section.current?.querySelector<HTMLButtonElement>('[data-material-retry]')?.focus();
       return;
     }
     if (saved || !operations) return;
@@ -587,17 +594,15 @@ export function OrderMaterialList({ orderId, writable }: { orderId: string; writ
         </nav>
       )}
       {error ? (
-        <p role="alert">
-          {saved ? 'Material saved. Could not refresh the list.' : 'Could not load materials.'}{' '}
-          <Button
-            onClick={() => {
-              focus.current ??= 'first';
-              void refresh();
-            }}
-          >
-            Retry
-          </Button>
-        </p>
+        <MaterialError
+          message={
+            saved ? 'Material saved. Could not refresh the list.' : 'Could not load materials.'
+          }
+          retry={() => {
+            focus.current ??= 'first';
+            void refresh();
+          }}
+        />
       ) : saved ? (
         <MaterialStatus>Material saved. Refreshing the list…</MaterialStatus>
       ) : !operations || loading ? (
