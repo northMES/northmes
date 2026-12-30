@@ -123,6 +123,7 @@ function contextForHorizon(base: GanttSnapshotBase, horizon: AnalysisRange): Pla
     fenceMs: base.fenceMs,
     settings: base.settings,
     coverageFromMs: horizon.fromMs,
+    coverageToMs: horizon.toMs,
     availability,
     orders: base.productionOrders,
     equipment,

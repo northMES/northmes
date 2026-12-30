@@ -239,12 +239,27 @@ describe('workload (plan 18, Workload)', () => {
       })),
     };
     const shifts = shiftBuckets(calendar, Date.UTC(2026, 10, 5, 23), Date.UTC(2026, 10, 6, 23));
-    const friday = workload(withOrder(past), shifts).find((each) => each.equipment === 'MILL1');
+    const plan = {
+      availability: context.availability,
+      orders: [past],
+      coverageFromMs: Date.UTC(2026, 10, 5, 23),
+      coverageToMs: Date.UTC(2026, 10, 6, 14, 30),
+    };
+    const friday = workload(plan, shifts).find((each) => each.equipment === 'MILL1');
 
     expect(friday).toMatchObject({ label: '2026-11-06 06:00 to 15:00', overloadS: 3600 });
     expect(friday?.items.find((item) => item.jobOrder === '1006.10')).toEqual({
       jobOrder: '1006.10',
       seconds: 7200,
+    });
+    const clipped = { ...plan, coverageToMs: Date.UTC(2026, 10, 6, 14) };
+    const cells = shiftWorkload(clipped, calendar, g1.plant.productionDayStart, {
+      fromMs: clipped.coverageFromMs,
+      toMs: clipped.coverageToMs,
+    });
+    expect(cells.find((each) => each.equipment === 'MILL1')).toMatchObject({
+      loadedS: 7200,
+      overloadS: 0,
     });
   });
 

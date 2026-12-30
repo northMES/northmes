@@ -119,6 +119,65 @@ it('GT4 omits send-ahead and calendar claims that need an old predecessor outsid
   expect(predecessor).not.toContain('calendar');
 });
 
+const januaryWeek = { fromMs: Date.UTC(2029, 0, 1), toMs: Date.UTC(2029, 0, 8) };
+
+function continuousPlan(setupStartMs: number, endMs: number) {
+  const snapshot = g1Snapshot();
+  const order = snapshot.productionOrders.find((each) => each.number === '1006');
+  if (!order) throw new Error('Missing order 1006');
+  const nowMs = Date.UTC(2026, 0, 1);
+  const week = Array.from({ length: 7 }, (_, index) => ({
+    isoWeekday: index + 1,
+    start: '00:00',
+    end: '00:00',
+    breaks: [],
+  }));
+  return {
+    ...snapshot,
+    nowMs,
+    fenceMs: nowMs,
+    plant: { ...snapshot.plant, timeZone: 'UTC', productionDayStart: '00:00' },
+    calendar: {
+      name: 'Continuous',
+      versions: [{ effectiveFrom: '2025-01-01', cycleAnchor: '2025-01-06', weeks: [week] }],
+    },
+    productionOrders: [
+      {
+        ...order,
+        deadlineMs: Date.UTC(2029, 0, 3),
+        jobOrders: order.jobOrders.map((row) => ({
+          ...row,
+          plannedSetupS: 0,
+          plannedRunS: (endMs - setupStartMs) / 1000,
+          placement: { setupStartMs, runStartMs: setupStartMs, endMs, segments: [] },
+        })),
+      },
+    ],
+  };
+}
+
+it('GT5 counts the last day of a long run without charging unloaded years as closed time', () => {
+  const base = continuousPlan(Date.UTC(2026, 0, 1), Date.UTC(2029, 0, 2));
+  const { workload } = analyzeGantt(base, januaryWeek);
+  expect(workload.find((cell) => cell.equipment === 'MILL1')).toMatchObject({
+    label: '2029-01-01',
+    runS: 86_400,
+    overloadS: 0,
+  });
+});
+
+it('GT1 keeps elapsed slack but omits working float when the fence predates coverage', () => {
+  const base = continuousPlan(Date.UTC(2029, 0, 2), Date.UTC(2029, 0, 2, 1));
+  const { orders, jobOrders } = analyzeGantt(base, januaryWeek);
+  expect(orders['po-1006']?.slackElapsedS).toBe(82_800);
+  expect(jobOrders['jo-1006-10']?.float).toBeUndefined();
+  const covered = analyzeGantt({ ...base, fenceMs: januaryWeek.fromMs }, januaryWeek);
+  expect(covered.jobOrders['jo-1006-10']?.float).toMatchObject({
+    earliestStartMs: januaryWeek.fromMs,
+    waitWorkingS: 86_400,
+  });
+});
+
 it('ADR0089 keeps the viewed week without expanding back to old placements', () => {
   const range = { fromMs: Date.UTC(2029, 0, 1), toMs: Date.UTC(2029, 0, 8) };
   const windows = planContextOf(g1Snapshot(), range).availability.CNC1;

@@ -92,6 +92,8 @@ export interface PlanContext {
   readonly settings: PlanSettings;
   /** Start of calendar expansion, including closed time before the first shift. */
   readonly coverageFromMs?: number;
+  /** Exclusive end of calendar expansion, including closed time after the last shift. */
+  readonly coverageToMs?: number;
   /** Availability per machine code, over the loaded horizon. */
   readonly availability: Readonly<Record<string, Windows>>;
   /** Every loaded order; the rows of every order on a machine are its reservations. */
