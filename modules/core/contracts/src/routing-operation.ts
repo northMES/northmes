@@ -48,6 +48,24 @@ export const addOperationTool = defineCommandContract({
   }),
 });
 
+export const updateOperationTool = defineCommandContract({
+  name: 'core.updateOperationTool',
+  description:
+    'Replace the pieces per cycle override or omit it to inherit. Needs core.routing:manage at the company and routing, article and tool read access.',
+  target: 'existing',
+  permission: 'core.routing:manage',
+  fields: z.object({ piecesPerCycle: toolOverride }),
+});
+
+export const removeOperationTool = defineCommandContract({
+  name: 'core.removeOperationTool',
+  description:
+    'Remove a tool assignment at this plant, including an archived tool. Needs core.routing:manage at the company and routing, article and tool read access.',
+  target: 'existing',
+  permission: 'core.routing:manage',
+  fields: z.object({}),
+});
+
 const operation = z.object({
   name: z.string().trim().min(1).max(200).describe('The operation name.'),
   cycleTime: cycleTime.describe('The entered time per cycle or production rate.'),

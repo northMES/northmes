@@ -783,6 +783,17 @@ input CoreDeleteRoleInput {
   id: ID!
 }
 
+"""The input of coreRemoveOperationTool."""
+input CoreRemoveOperationToolInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
 """The input of coreRemoveRoleAssignment."""
 input CoreRemoveRoleAssignmentInput {
   """The id of the role assignment."""
@@ -1086,6 +1097,20 @@ input CoreUpdateEquipmentInput {
   The translations of the name. An update that leaves them out keeps them.
   """
   translations: [TranslationInput!]
+}
+
+"""The input of coreUpdateOperationTool."""
+input CoreUpdateOperationToolInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Pieces per cycle as decimal text. Omit to inherit."""
+  piecesPerCycle: String
 }
 
 """The input of coreUpdateRole."""
@@ -2277,6 +2302,14 @@ type Mutation {
   ): Role!
 
   """
+  Remove a tool assignment at this plant, including an archived tool. Needs core.routing:manage at the company and routing, article and tool read access.
+  """
+  coreRemoveOperationTool(
+    """The input of the command core.removeOperationTool."""
+    input: CoreRemoveOperationToolInput!
+  ): OperationTool!
+
+  """
   Takes a role assignment away from its user, from the user's next request on. Needs core.roleAssignment:manage at the assignment's scope, and every permission of the role held by the remover there.
   """
   coreRemoveRoleAssignment(
@@ -2411,6 +2444,14 @@ type Mutation {
     """The input of the command core.updateEquipmentGroup."""
     input: CoreUpdateEquipmentGroupInput!
   ): EquipmentGroup!
+
+  """
+  Replace the pieces per cycle override or omit it to inherit. Needs core.routing:manage at the company and routing, article and tool read access.
+  """
+  coreUpdateOperationTool(
+    """The input of the command core.updateOperationTool."""
+    input: CoreUpdateOperationToolInput!
+  ): OperationTool!
 
   """
   Changes the name and the permissions of a custom role. Needs core.role:manage at the role's company, and each added permission held by the editor wherever the role is assigned.
