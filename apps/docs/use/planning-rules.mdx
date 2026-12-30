@@ -61,7 +61,9 @@ Shared board links with `view=table` open **Job orders**. Keep `source=plant` in
 
 After confirming plant working hours, open **Settings**, **Calendars**, **Plant exceptions**. Choose **Closure** or **Overtime**, then select **Whole plant** or a machine. Enter the start and end in plant time and give a reason. Choose **Add exception**. To close a full day, enter midnight on that date through midnight the next day.
 
-A machine can work overtime during a plant holiday. If two exceptions apply at the same scope, the closure takes priority. To correct an exception, remove it from **Saved exceptions** and enter the new times.
+A machine can work overtime during a plant holiday. If two exceptions apply at the same scope, the closure takes priority.
+
+To correct an exception, first record its kind, times, reason and every machine listed under **Saved exceptions**. Removing the exception removes it for all those machines. The form adds one machine at a time. If several machines share the exception, add a corrected entry for each machine or use the API to submit the full list together. Check that every machine is covered before resuming scheduling. Choose **Whole plant** only for an exception that applies to the entire plant.
 
 ## Try the example
 
