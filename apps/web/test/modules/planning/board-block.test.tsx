@@ -24,6 +24,9 @@ it('BO12 #893 keeps the configured fields beside the job number and shows setup'
   store.save(plant, { block: ['article', 'quantity', 'slot:connector.erpChange'] });
   renderGanttRoute({ zoom: 'day', from: '2026-11-03' }, undefined, 'board', store);
   const job = await screen.findByRole('gridcell', { name: /1001\.10 Bracket L/ });
+  const article = job.getAttribute('aria-labelledby')?.split(' ')[1];
+  expect(document.getElementById(article ?? '')?.textContent).toBe('Bracket L,');
+  expect(job.textContent?.match(/Bracket L/g)).toHaveLength(1);
   expect(job.querySelector('[data-block-trailing]')?.textContent).toBe('ERP change');
   expect(
     screen.getByRole('gridcell', {
