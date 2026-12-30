@@ -101,7 +101,22 @@ describe('E07-S09 board changes', () => {
       ),
     ).toMatchObject({ data: { coreArchiveTool: { id } } });
     await query(db.appUrl, 'select * from core.publish_events(500)');
-    expect(await second.send(changes, { after })).toMatchObject({
+    const archived = await second.send<{ planningBoardChanges: { cursor: string } }>(changes, {
+      after,
+    });
+    expect(archived).toMatchObject({
+      data: { planningBoardChanges: { changedJobOrderIds: null } },
+    });
+    const archiveCursor = archived.data?.planningBoardChanges.cursor;
+    if (!archiveCursor || archiveCursor === after) throw new Error('Missing archive cursor');
+    expect(
+      await writer.send(
+        `mutation($input:CoreRestoreToolInput!){coreRestoreTool(input:$input){id}}`,
+        { input: { id, expectedVersion: 2 } },
+      ),
+    ).toMatchObject({ data: { coreRestoreTool: { id } } });
+    await query(db.appUrl, 'select * from core.publish_events(500)');
+    expect(await second.send(changes, { after: archiveCursor })).toMatchObject({
       data: { planningBoardChanges: { changedJobOrderIds: null } },
     });
     // A client that lost tool access can resume at the company cursor. Neither
