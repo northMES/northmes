@@ -11,6 +11,7 @@ import {
   companyId,
   fakeApi,
   linksIn,
+  Refusal,
   renderShellAt,
   unreachable,
   viewer,
@@ -62,7 +63,7 @@ function api(answer: () => unknown, companyPermissions: readonly string[] = []) 
 /** Permissions that give a Company admin of Acme AB the Users and Roles pages of its settings. */
 const companyAdmin = ['core.role:read', 'core.user:read'];
 
-async function submitFirstPlant(failure: 'create' | 'refresh') {
+async function submitFirstPlant(failure: 'create' | 'refresh' | 'masked') {
   const inputs: unknown[] = [];
   const { fetch } = fakeApi({
     CoreCompanies: () => (inputs.length && failure === 'refresh' ? unreachable : companiesWith([])),
@@ -70,6 +71,11 @@ async function submitFirstPlant(failure: 'create' | 'refresh') {
     CorePlantTimeZones: () => ({ corePlantTimeZones: ['UTC'] }),
     CoreCreatePlant: ({ input }) => {
       inputs.push(input);
+      if (failure === 'masked' && inputs.length === 1)
+        return new Refusal({
+          message: 'Unexpected error.',
+          extensions: { code: 'INTERNAL_SERVER_ERROR', errorCode: 'core.internal' },
+        });
       return failure === 'create' && inputs.length === 1
         ? unreachable
         : { coreCreatePlant: nordic.plants[0] };
@@ -103,8 +109,8 @@ describe('the landing at /', () => {
     expect(main.queryByRole('button', { name: 'Create plant' })).toBeNull();
     expect(main.getByRole('button', { name: 'Reload' })).toBeDefined();
   });
-  it('E05-S15 a lost create response locks the values until the same request succeeds', async () => {
-    const { inputs, user, name } = await submitFirstPlant('create');
+  it.each(['create', 'masked'] as const)('E05-S15 an unconfirmed response locks the values until the same request succeeds: %s', async (failure) => {
+    const { inputs, user, name } = await submitFirstPlant(failure);
     const retry = await screen.findByRole('button', { name: 'Retry creation' });
     await waitFor(() =>
       expect(document.getElementById('announcer-polite')?.textContent).toContain(
