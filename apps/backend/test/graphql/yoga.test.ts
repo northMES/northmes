@@ -78,6 +78,13 @@ const schema = new GraphQLSchema({
       probePlants: { type: GraphQLString, subscribe: twoEvents, resolve: plantOfPrincipal },
       probeEventLoaders: { type: GraphQLInt, subscribe: twoEvents, resolve: loadersSeen },
       probeBrokenEvents: { type: GraphQLString, subscribe: twoEvents, resolve: broken },
+      probeBrokenSetup: { type: GraphQLString, subscribe: broken },
+      probeRefusedSetup: {
+        type: GraphQLString,
+        async subscribe() {
+          throw sharedRefusal;
+        },
+      },
     },
   }),
 });
@@ -238,10 +245,41 @@ describe('the GraphQL server', () => {
     }
   });
 
+  it.each([
+    ['probeRefusedSetup', 'Refused', 'core.forbidden'],
+    ['probeBrokenSetup', 'Unexpected error.', 'core.internal'],
+  ])(
+    'E02-S03 SSE setup failure in %s carries the HTTP request id',
+    async (field, message, errorCode) => {
+      const requestId = given.plant();
+      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+      try {
+        const text = await withCorrelationId(requestId, async () => {
+          const response = await send(`subscription { ${field} }`, { sse: true });
+          return response.text();
+        });
+        const data = text.match(/^event: next\ndata: (.*)$/m)?.[1];
+        expect(JSON.parse(data ?? '{}')).toMatchObject({
+          errors: [{ message, extensions: { errorCode, correlationId: requestId } }],
+        });
+        expect(text).not.toContain('secret');
+        if (errorCode === 'core.internal') {
+          expect(logged).toHaveBeenCalledWith(
+            `A GraphQL operation failed with correlation id ${requestId}`,
+            expect.stringContaining('connection to postgres://nm_app:***@db failed'),
+          );
+        }
+      } finally {
+        logged.mockRestore();
+      }
+    },
+  );
+
   it('E02-S03 an event of a subscription that fails reaches the client over SSE masked with a correlation id of its own, which the server log names, and without its text', async () => {
     const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
     try {
-      const text = await withCorrelationId(given.plant(), async () => {
+      const requestId = given.plant();
+      const text = await withCorrelationId(requestId, async () => {
         const response = await send('subscription { probeBrokenEvents }', { sse: true });
         return response.text();
       });
@@ -274,6 +312,7 @@ describe('the GraphQL server', () => {
       ]);
       expect(text).not.toContain('secret');
       const ids = events.map(correlationIdOf);
+      expect(ids).not.toContain(requestId);
       expect(ids[0]).not.toBe(ids[1]);
       for (const id of ids) {
         expect(logged).toHaveBeenCalledWith(
