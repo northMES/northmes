@@ -174,8 +174,8 @@ describe('planningProductionOrders', () => {
         [id, plant, articleId],
       ),
     );
-    expect(await client.send('{planningProductionOrders{stockUnit status}}')).toMatchObject({
-      data: { planningProductionOrders: [{ stockUnit: null, status: 'planned' }] },
+    expect(await client.send('{planningProductionOrders{stockUnit status priority}}')).toMatchObject({
+      data: { planningProductionOrders: [{ stockUnit: null, status: 'planned', priority: null }] },
     });
     expect(
       await client.send(
@@ -274,9 +274,9 @@ describe('planningProductionOrders', () => {
     const articleId = await writeArticle(plant, 'STK-42', 'Plate');
     const client = await clientAt(plant);
     const create = `mutation ($input:PlanningCreateProductionOrderInput!) {
-      planningCreateProductionOrder(input:$input){id number quantity deadlineDate deadlineTime version routingSnapshotStatus}
+      planningCreateProductionOrder(input:$input){id number quantity priority deadlineDate deadlineTime version routingSnapshotStatus}
     }`;
-    const input = { id: randomUUID(), articleId, quantity: '2.500001', deadlineDate: '2028-02-29' };
+    const input = { id: randomUUID(), articleId, quantity: '2.500001', priority: 9999, deadlineDate: '2028-02-29' };
     const send = (changes: object = {}) => client.send(create, { input: { ...input, ...changes } });
     expect(await send()).toMatchObject({
       errors: [{ extensions: { errorCode: 'planning.production_order.routing_required' } }],
@@ -297,6 +297,8 @@ describe('planningProductionOrders', () => {
     for (const invalid of [
       { quantity: '0' },
       { quantity: '0.0000001' },
+      { priority: 0 },
+      { priority: 10000 },
       { deadlineDate: '2026-02-29' },
       { number: 'new' },
     ]) {
@@ -315,6 +317,7 @@ describe('planningProductionOrders', () => {
           id: input.id,
           number,
           quantity: input.quantity,
+          priority: 9999,
           deadlineDate: input.deadlineDate,
           deadlineTime: null,
           version: 1,
@@ -323,6 +326,11 @@ describe('planningProductionOrders', () => {
       },
     };
     for (const answer of await Promise.all([send(), send()])) expect(answer).toMatchObject(result);
+    for (const priority of [null, 1]) {
+      expect(await send({ priority })).toMatchObject({
+        errors: [{ extensions: { code: 'CONFLICT' } }],
+      });
+    }
     expect(await send({ id: randomUUID(), number })).toMatchObject({
       errors: [{ extensions: { code: 'CONFLICT' } }],
     });
@@ -395,7 +403,7 @@ describe('planningProductionOrders', () => {
       planningGanttRows(first: 2) {
         totalCount pageInfo { hasNextPage }
         edges { node {
-          order { number deadlineDate article { code } }
+          order { number priority deadlineDate article { code } }
           span { setupStartAt endAt }
           jobs { displayNumber sequence equipmentId }
         } }
@@ -419,7 +427,7 @@ describe('planningProductionOrders', () => {
             },
             {
               node: {
-                order: { number, deadlineDate: input.deadlineDate, article: { code: 'STK-42' } },
+                order: { number, priority: 9999, deadlineDate: input.deadlineDate, article: { code: 'STK-42' } },
                 span: null,
                 jobs: [{ displayNumber: `${number}.10`, sequence: 10, equipmentId: null }],
               },
