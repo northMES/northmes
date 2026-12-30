@@ -404,7 +404,7 @@ export class JobOrderService {
     if (!parsed.success)
       throw new BadRequestException('Choose a valid workload range, bucket and machines.');
     const { from, to, plantId } = parsed.data;
-    if (plantId && plantId !== plant)
+    if (plantId && plantId.toLowerCase() !== plant.toLowerCase())
       throw new DomainError({
         code: 'core.forbidden',
         status: HttpStatus.FORBIDDEN,
