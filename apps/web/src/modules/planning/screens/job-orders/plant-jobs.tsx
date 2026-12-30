@@ -60,16 +60,19 @@ export function PlantJobs() {
     (changes: Record<string, unknown>, replace = true) =>
       void navigate({
         to: '.',
-        search: plantJobsSearch({
-          ...view,
-          page: undefined,
-          after: undefined,
-          before: undefined,
-          ...changes,
-        }),
+        search: {
+          ...plantJobsSearch({
+            ...view,
+            page: undefined,
+            after: undefined,
+            before: undefined,
+            ...changes,
+          }),
+          ...(search.view === 'table' && { view: 'table' }),
+        },
         replace,
       }),
-    [view, navigate],
+    [view, navigate, search.view],
   );
   const canReadMachines = ['core.equipment:read', 'core.equipmentGroup:read'].every((key) =>
     permissions.includes(key),
@@ -344,7 +347,12 @@ export function PlantJobs() {
     show,
     expanded,
   ]);
-  const reset = () => void navigate({ to: '.', search: { source: 'plant' }, replace: true });
+  const reset = () =>
+    void navigate({
+      to: '.',
+      search: { source: 'plant', ...(search.view === 'table' && { view: 'table' }) },
+      replace: true,
+    });
   let state: PageState = { status: 'ready' };
   if (access.error)
     state = {

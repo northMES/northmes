@@ -164,6 +164,16 @@ describe('the job orders page (ADR 0091, a work list without a time range)', () 
     expect(rowNumbers(table)).toEqual([...placedByStart.reverse(), '1001.10', '1003.10']);
   });
 
+  it('ADR0062 opens shared board table links and keeps the table when the filter changes', async () => {
+    const router = renderGanttRoute({ view: 'table', late: 1, zoom: 'week' }, undefined, 'board');
+    const table = await findTable();
+    expect(rowNumbers(table)).toEqual(['1003.10', '1003.20']);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Late only' }));
+    await waitFor(() => expect(rowNumbers(table)).toEqual(byStart));
+    expect(router.state.location.search).toEqual({ view: 'table' });
+    expect(router.state.location.pathname).toMatch(/\/board$/);
+  });
+
   it('ADR0091 Late only keeps the rows of late orders, writes late=1 and announces the change once', async () => {
     const router = renderGanttRoute({}, undefined, 'jobOrders');
     const table = await findTable();
