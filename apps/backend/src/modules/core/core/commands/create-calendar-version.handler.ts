@@ -18,7 +18,10 @@ export const createCalendarVersionHandler = {
     // Serialize first setup and competing starts on the same local date.
     const plant = await lockCalendarPlant(tx, plantId);
     const existing = (await readCalendars(tx, input.id))[0]?.versions[0];
-    if (existing) return existing;
+    if (existing) {
+      context.require('core.calendar:read', plantId);
+      return existing;
+    }
     if (!plant.time_zone) await setClock(tx, plantId, input);
     else if (
       (input.timeZone && input.timeZone !== plant.time_zone) ||

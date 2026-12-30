@@ -20,9 +20,9 @@ The full schema is in [`schema/api.graphql`](https://github.com/northMES/northme
 
 ### Retrying a create
 
-If a request times out, retry with the same ID and scope. For articles and roles, returning an existing record also requires read permission. An article retry checks create permission at the article's current edit scope. A role assignment retry must identify the same user, role and scope, and the caller must still be allowed to read the user and role and grant that role.
+If a request times out, retry with the same ID and scope. For articles, article groups and roles, returning an existing record also requires read permission. Retrying an article create checks create permission at the article's current edit scope. A role assignment retry must identify the same user, role and scope, and the caller must still be allowed to read the user and role and grant that role.
 
-If an article changes while an upsert waits to write, the server can return `core.version_conflict`. Read the current article and check its status and assignments before submitting the change again.
+An upsert that matches an existing article number requires `core.article:read` at the request plant or company, even when nothing changes. If an article changes while an upsert waits to write, the server can return `core.version_conflict`. Read the current article and check its status and assignments before submitting the change again.
 
 ## Production order deadlines
 
@@ -394,7 +394,7 @@ Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. For ex
 }
 ```
 
-Generate a new version id for each create. The first write fixes the plant time zone and production day start. Choose a start that occurs exactly once each day for the next ten years. For later versions, supply `calendarId`, omit both calendar fields to use the default, or supply `calendarName` to create another calendar.
+Generate a new version id for each create. A retry with the same id also needs `core.calendar:read` at the plant to return the stored version. The first write fixes the plant time zone and production day start. Choose a start that occurs exactly once each day for the next ten years. For later versions, supply `calendarId`, omit both calendar fields to use the default, or supply `calendarName` to create another calendar.
 
 `weeksJson` contains one array per week. Monday is day 1. The cycle starts on the Monday of the effective week. For ISO week parity, set `weekRule` to `isoParity` and supply two weeks, odd then even. A shift uses the version in effect on its start date, even if a new version starts during the shift.
 

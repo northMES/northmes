@@ -75,6 +75,23 @@ describe('E06-S09 calendar versions', () => {
     };
   }
 
+  it('E06-S09 a calendar manager without read can create a version but cannot retrieve it on retry', async () => {
+    const { plant, slug, url } = await place();
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['core.calendar:manage'] },
+    ]);
+    const writer = gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } });
+    const input = { ...setup, id: randomUUID() };
+    const created = await writer.send(create, { input });
+    expect(created.data).toMatchObject({ coreCreateCalendarVersion: { id: input.id, version: 1 } });
+    const denied = await writer.send(create, { input });
+    expect(denied.errors?.[0]?.extensions).toMatchObject({
+      code: 'FORBIDDEN',
+      errorCode: 'core.forbidden',
+    });
+    expect(denied.data).toBeNull();
+  });
+
   describe('E06-S10 calendar deviations', () => {
     const add = `mutation($input: CoreCreateCalendarDeviationInput!) {
       coreCreateCalendarDeviation(input:$input) { id }
