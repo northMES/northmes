@@ -176,7 +176,7 @@ export function PresentationForm({ companyId, place, initial, save, reload }: Pr
                 title={`Formats for ${place}`}
                 description={
                   company
-                    ? 'These formats apply to plants without their own values.'
+                    ? 'Plants inherit each company format unless they have their own value.'
                     : 'Choose a company value or default to clear a plant override.'
                 }
               >
@@ -220,7 +220,7 @@ export function PresentationForm({ companyId, place, initial, save, reload }: Pr
                     reset(saved, '');
                   }
                 }}
-                note="Reload the page to see saved formats across NorthMES."
+                note="Preview the formats in each field before saving. Some screens still use the defaults."
               />
             )}
           </form>
