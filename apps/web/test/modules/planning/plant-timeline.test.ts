@@ -1183,7 +1183,9 @@ it('keeps the saved job and machine rates when one order exceeds 5,000 tool choi
   expect(saved?.toolId).toBe('t');
   expect(saved?.tools).toBeUndefined();
   expect(saved?.machineTimes?.get('M')?.plannedSetupS).toBe(42);
-  expect(selections.filter((read) => 'assignmentLimit' in read && read.assignmentLimit === 5000)).toHaveLength(1);
+  expect(
+    selections.filter((read) => 'assignmentLimit' in read && read.assignmentLimit === 5000),
+  ).toHaveLength(1);
   expect(selections.at(-1)).toMatchObject({ showTools: false, jobLimit: 2000 });
 });
 

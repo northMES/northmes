@@ -339,6 +339,13 @@ async function readChunk<T>(read: (limit: number) => Promise<T>) {
 
 type Placements = import('./timeline-chunk.graphql.ts').TimelineChunkQuery['planningBoard'];
 
+function overflowField(error: unknown) {
+  return CombinedGraphQLErrors.is(error)
+    ? error.errors.find((e) => e.extensions?.errorCode === 'planning.board.range_too_large')
+        ?.path?.[0]
+    : undefined;
+}
+
 export function plantTimeline(
   client: ApolloClient,
   plant: string,
@@ -549,18 +556,34 @@ export function plantTimeline(
             overrides = result.data.planningGanttAssignments;
           }
           if (revision !== generation) throw new Error('Superseded order page.');
-          const batch = await client.query({
-            query: TimelineJobs,
-            context: { queryDeduplication: false },
-            variables: {
-              orderIds: ids,
-              jobLimit: split ? 2000 : Math.max(initial, recentJobs),
-              assignmentLimit,
-              showAssignments,
-              showTools,
-              toolLimit: showTools ? toolLimit : 1,
-            },
-            fetchPolicy: 'no-cache',
+          const readJobs = (includeTools: boolean) =>
+            client.query({
+              query: TimelineJobs,
+              context: { queryDeduplication: false },
+              variables: {
+                orderIds: ids,
+                jobLimit: split ? 2000 : Math.max(initial, recentJobs),
+                assignmentLimit,
+                showAssignments,
+                showTools: includeTools,
+                toolLimit: includeTools ? toolLimit : 1,
+              },
+              fetchPolicy: 'no-cache',
+            });
+          const batch = await readJobs(showTools).catch((error: unknown) => {
+            // A single order cannot be divided further. Keep the saved tool ID,
+            // but omit choices so moves that need an unreadable rate stay blocked.
+            if (
+              revision !== generation ||
+              !split ||
+              ids.length !== 1 ||
+              !showTools ||
+              !isPlanningRefusal(error, 'planning.board.range_too_large')
+            )
+              throw error;
+            const field = overflowField(error);
+            if (field !== undefined && field !== 'planningGanttTools') throw error;
+            return readJobs(false);
           });
           if (revision !== generation) throw new Error('Superseded order page.');
           if (!batch.data) throw new Error('Missing order jobs.');
@@ -613,10 +636,7 @@ export function plantTimeline(
           if (!isPlanningRefusal(error, 'planning.board.range_too_large')) throw error;
           // All three lists share a refusal code. If the path is missing,
           // probe tools first without also paying for more jobs and machines.
-          const field = CombinedGraphQLErrors.is(error)
-            ? error.errors.find((e) => e.extensions?.errorCode === 'planning.board.range_too_large')
-                ?.path?.[0]
-            : undefined;
+          const field = overflowField(error);
           if (gantt && !split && toolBound >= wider && initial < ids.length * 5) {
             // A fifth operation can overflow all three lists at once.
             initial = ids.length * 5;
