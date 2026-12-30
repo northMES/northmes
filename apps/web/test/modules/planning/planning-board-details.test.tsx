@@ -3,11 +3,14 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { g1DataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import {
   chooseDetailsAction,
   detailsOpen,
   findDetails,
+  findGantt,
+  planningHref,
   renderGanttRoute,
   sourceOf,
 } from './gantt-fixtures.tsx';
@@ -172,6 +175,47 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
     const drawer = await findDetails();
     expect(within(drawer).getByRole('heading', { level: 2 }).textContent).toBe('1003.10 Turn');
   });
+
+  it.each([
+    ['po-1003', '1003.10 Turn'],
+    ['po-missing', 'Order not found in this view'],
+  ])(
+    'IN31 keeps focus in My draft until Escape, then opens linked Details for %s',
+    async (order, title) => {
+      const user = userEvent.setup();
+      const range = { zoom: 'week', from: '2026-11-02' };
+      const chunks = Promise.withResolvers<void>();
+      let hold = false;
+      const router = renderGanttRoute(range, {
+        ...g1DataSource,
+        loadChunk: async (...args) => {
+          if (hold) await chunks.promise;
+          return g1DataSource.loadChunk(...args);
+        },
+      });
+      const gantt = await findGantt();
+      gantt.querySelector<HTMLElement>('[data-row-id="jo-1001-10"]')?.focus();
+      await user.keyboard('{ArrowRight}m{ArrowRight}{Enter}');
+      await screen.findByRole('button', { name: /^My draft/ });
+
+      hold = true;
+      await router.navigate({ href: planningHref('board', { ...range, order }) });
+      await user.click(await screen.findByRole('button', { name: /^My draft/ }));
+      const draft = await screen.findByRole('dialog', { name: /^My draft/ });
+      await waitFor(() => expect(draft.contains(document.activeElement)).toBe(true));
+      chunks.resolve();
+      const board = await findBoard();
+      await waitFor(() => expect(block(board, '1003.10')).toBeTruthy());
+      expect(detailsOpen()).toBe(false);
+      expect(draft.contains(document.activeElement)).toBe(true);
+
+      await user.keyboard('{Escape}');
+      const details = await findDetails();
+      expect(within(details).getByRole('heading', { level: 2 }).textContent).toBe(title);
+      await waitFor(() => expect(details.contains(document.activeElement)).toBe(true));
+      expect(router.state.location.search.order).toBe(order);
+    },
+  );
 
   it('looks up the linked order again after clearing a filter with no matches', async () => {
     const user = userEvent.setup();
