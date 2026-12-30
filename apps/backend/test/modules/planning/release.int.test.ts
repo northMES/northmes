@@ -235,7 +235,7 @@ describe('planningReleaseProductionOrder', () => {
     }}`;
     expect((await client.send(rates, { id })).errors).toBeUndefined();
     const gantt = `query ($id:ID!){planningGanttJobs(orderIds:[$id],first:10){
-      eligibleEquipmentIds operation{piecesPerCycle}
+      eligibleEquipmentIds operation{piecesPerCycle} cycleTimeEntryValue cycleTimeEntryUnit
     }}`;
     for (const key of ['core.routing:read', 'core.equipment:read']) {
       const { authorization } = await signIn(testApp.app, db.ownerUrl, [
@@ -254,7 +254,16 @@ describe('planningReleaseProductionOrder', () => {
         code: 'FORBIDDEN',
       });
       expect(await reader.send(gantt.replace('eligibleEquipmentIds', ''), { id })).toMatchObject({
-        data: { planningGanttJobs: [{ operation: { piecesPerCycle: '1.000000' } }, {}] },
+        data: {
+          planningGanttJobs: [
+            {
+              operation: { piecesPerCycle: '1.000000' },
+              cycleTimeEntryValue: 420,
+              cycleTimeEntryUnit: 'PIECES_PER_HOUR',
+            },
+            {},
+          ],
+        },
       });
     }
     const before = await client.send<{
