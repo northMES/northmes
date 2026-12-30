@@ -73,20 +73,20 @@ export async function migrate(ownerUrl: string, modules: readonly InstalledModul
               begin
                 execute $1;
                 for pass in 1..2 loop
-                  set local search_path = pg_catalog;
+                  set local search_path = pg_catalog, pg_temp;
                   if exists (
                     select 1 from pg_catalog.pg_trigger t
                     join pg_catalog.pg_class c on c.oid = t.tgrelid
                     join pg_catalog.pg_proc p on p.oid = t.tgfoid
                     where t.tgdeferrable and not t.tgisinternal
-                      and (c.relowner = current_user::regrole or p.proowner = current_user::regrole)
+                      and (c.relowner = current_user::pg_catalog.regrole or p.proowner = current_user::pg_catalog.regrole)
                   ) then
                     raise exception 'Plugin migrations cannot use deferrable constraint triggers';
                   end if;
                   if exists (
                     select 1 from pg_catalog.pg_constraint k
                     join pg_catalog.pg_class c on c.oid = k.conrelid
-                    where k.condeferrable and k.contype = 'x' and c.relowner = current_user::regrole
+                    where k.condeferrable and k.contype = 'x' and c.relowner = current_user::pg_catalog.regrole
                   ) then
                     raise exception 'Plugin migrations cannot use deferrable exclusion constraints';
                   end if;
@@ -96,7 +96,7 @@ export async function migrate(ownerUrl: string, modules: readonly InstalledModul
                     cross join lateral pg_catalog.generate_subscripts(k.conkey, 1) as pos(i)
                     join pg_catalog.pg_attribute child on child.attrelid = k.conrelid and child.attnum = k.conkey[i]
                     join pg_catalog.pg_attribute parent on parent.attrelid = k.confrelid and parent.attnum = k.confkey[i]
-                    where k.condeferrable and k.contype = 'f' and c.relowner = current_user::regrole
+                    where k.condeferrable and k.contype = 'f' and c.relowner = current_user::pg_catalog.regrole
                       and child.atttypid <> parent.atttypid
                   ) then
                     raise exception 'Deferrable plugin foreign keys require matching column types';
