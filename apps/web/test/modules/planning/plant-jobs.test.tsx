@@ -54,6 +54,83 @@ it('sends 2,000 machines and 2,000 articles with the page query and cursor under
   expect(hex(variables.articlePacked)).toBe(article.join('').replaceAll('-', ''));
 });
 
+it.each([
+  ['article', 'after'],
+  ['equipment', 'before'],
+] as const)(
+  'starts on page one when the shared %s filter is forbidden, ignoring %s',
+  async (removed, direction) => {
+    const canReadArticle = removed === 'equipment';
+    const access = viewer(
+      [
+        'planning.productionOrder:read',
+        canReadArticle ? 'core.article:read' : 'core.equipment:read',
+      ],
+      [],
+    );
+    const api = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => access,
+      PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+      TimelineMachines: () => ({
+        coreEquipmentList: { edges: [], pageInfo: { hasNextPage: false } },
+      }),
+      PlantJobPage: () => ({
+        machineCounts: [],
+        articleCounts: [],
+        statusCounts: [],
+        planningJobOrders: {
+          totalCount: 0,
+          pageInfo: { hasNextPage: false, hasPreviousPage: false },
+          edges: [],
+        },
+      }),
+    });
+    const article = crypto.randomUUID();
+    const base = {
+      source: 'plant',
+      view: 'table',
+      q: 'Saw',
+      sort: '-job',
+      status: 'planned,paused',
+    };
+    const router = renderShellAt(
+      planningLinks.board(
+        { plant: 'plant-a' },
+        {
+          ...base,
+          article,
+          equipment: 'none',
+          late: '1',
+          page: '3',
+          [direction]: 'stale',
+        },
+      ).href,
+      shellModules,
+      api,
+    );
+    await waitFor(() =>
+      expect(api.seen.find((r) => r.operationName === 'PlantJobPage')?.variables).toMatchObject({
+        after: null,
+        before: null,
+        equipmentIds: canReadArticle ? null : ['none'],
+        articleIds: canReadArticle ? [article] : null,
+        statuses: ['planned', 'paused'],
+        search: 'Saw',
+        late: true,
+      }),
+    );
+    await screen.findByText('No job orders match these filters');
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        ...base,
+        late: 1,
+        ...(canReadArticle ? { article } : { equipment: 'none' }),
+      }),
+    );
+  },
+);
+
 it('ADR0091 identifies unavailable machine counts without reporting zero or losing the chip', async () => {
   const access = viewer(['planning.productionOrder:read', 'core.equipment:read'], []);
   const api = fakeApi({
