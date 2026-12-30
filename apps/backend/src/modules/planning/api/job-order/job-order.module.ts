@@ -7,6 +7,7 @@ import { ProductionOrderServiceModule } from '../../core/production-order-servic
 import { BreakSoftLock } from './mutations/break-soft-lock.mutation.ts';
 import { CommitScheduleChanges } from './mutations/commit-schedule-changes.mutation.ts';
 import { ReplaceDraft } from './mutations/replace-draft.mutation.ts';
+import { SetOperationLocked } from './mutations/set-operation-locked.mutation.ts';
 import { DraftQueryResolver } from './queries/draft.query.resolver.ts';
 import { GanttJobQueryResolver } from './queries/gantt-job.query.resolver.ts';
 import { ganttRowList } from './queries/gantt-row.list.ts';
@@ -21,6 +22,7 @@ import { JobOrderQueryResolver } from './queries/job-order.query.resolver.ts';
     DraftService,
     DraftQueryResolver,
     ReplaceDraft,
+    SetOperationLocked,
     CommitScheduleChanges,
     JobOrderService,
     JobOrderQueryResolver,
