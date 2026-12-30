@@ -127,6 +127,20 @@ async function serve(controller: Type, runner: FakeRunner): Promise<string> {
 }
 
 describe('toRestRoutes', () => {
+  it('ADR0046 reads the host correlation id for each call and ignores the caller header', async () => {
+    const runner = new FakeRunner();
+    let id = '01900000-0000-7000-8000-000000000001';
+    const url = await serve(toRestRoutes([gaugeOperations], { correlationId: () => id }), runner);
+    const headers = { 'x-northmes-correlation-id': '01900000-0000-7000-8000-000000000003' };
+    const first = await fetch(`${url}/api/v1/tools/gauges`, { headers });
+    expect(first.headers.get('x-northmes-correlation-id')).toBe(id);
+    expect(runner.calls[0]?.correlationId).toBe(id);
+    id = '01900000-0000-7000-8000-000000000002';
+    const second = await fetch(`${url}/api/v1/tools/gauges`, { headers });
+    expect(second.headers.get('x-northmes-correlation-id')).toBe(id);
+    expect(runner.calls[1]?.correlationId).toBe(id);
+  });
+
   it('ADR0073-W4 a list query is served at GET /api/v1/<module>/<path> and hands the runner its query parameters as input, typed by the contract', async () => {
     const runner = new FakeRunner();
     runner.answer = {
@@ -327,6 +341,7 @@ describe('toRestRoutes', () => {
       detail: 'Unexpected error.',
     });
     expect(body.correlationId).toEqual(expect.any(String));
+    expect(response.headers.get('x-northmes-correlation-id')).toBe(body.correlationId);
     expect(JSON.stringify(body)).not.toContain('core.gauge');
   });
 
@@ -342,15 +357,18 @@ describe('toRestRoutes', () => {
       }
     }
     const runner = new FakeRunner();
-    const controller = toRestRoutes([gaugeOperations]);
+    const id = '01900000-0000-7000-8000-000000000004';
+    const controller = toRestRoutes([gaugeOperations], { correlationId: () => id });
     UseGuards(RefuseAll)(controller);
     const url = await serve(controller, runner);
 
     const response = await fetch(`${url}/api/v1/tools/gauges`);
 
     expect(response.status).toBe(401);
+    expect(response.headers.get('x-northmes-correlation-id')).toBe(id);
     expect(response.headers.get('content-type')).toMatch(/^application\/problem\+json/);
     expect(await response.json()).toMatchObject({
+      correlationId: id,
       status: 401,
       code: 'core.unauthenticated',
       detail: 'Send a credential of the public API',
