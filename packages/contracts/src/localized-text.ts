@@ -18,7 +18,7 @@ function isLanguageTag(tag: string): boolean {
 }
 
 /** A BCP 47 tag in its canonical form, such as en-GB for EN-gb. */
-const locale = z
+export const dataLanguage = z
   .string()
   .trim()
   .refine(isLanguageTag, 'Choose a language.')
@@ -30,7 +30,7 @@ const locale = z
  */
 export const translation = z.object({
   field: z.string().regex(/^[a-z][a-zA-Z0-9]*$/),
-  locale,
+  locale: dataLanguage,
   text: z
     .string()
     .trim()
@@ -74,21 +74,26 @@ export interface LocalizedText {
   readonly translations: readonly Translation[];
 }
 
+/** Use the chosen translation's language for `lang`, or the company language for the stored name. */
+export function resolveLocalizedValue(
+  { name, translations: stored }: LocalizedText,
+  requested: string,
+  companyLanguage: string | null,
+  field = 'name',
+) {
+  const own = stored.filter((each) => each.field === field);
+  const [tag] = Intl.getCanonicalLocales(requested);
+  const base = tag?.split('-')[0];
+  const match = own.find((each) => each.locale === tag) ?? own.find((each) => each.locale === base);
+  return match
+    ? { text: match.text, lang: match.locale }
+    : { text: name, lang: companyLanguage ?? undefined };
+}
+
 /**
  * The text of `field` for a requested locale (ADR 0053): the translation into exactly that tag,
  * then into its base language, then the stored value, `name`.
  */
-export function resolveLocalized(
-  { name, translations: stored }: LocalizedText,
-  requested: string,
-  field = 'name',
-): string {
-  const own = stored.filter((each) => each.field === field);
-  const [tag] = Intl.getCanonicalLocales(requested);
-  const base = tag?.split('-')[0];
-  return (
-    own.find((each) => each.locale === tag)?.text ??
-    own.find((each) => each.locale === base)?.text ??
-    name
-  );
+export function resolveLocalized(value: LocalizedText, requested: string, field = 'name'): string {
+  return resolveLocalizedValue(value, requested, null, field).text;
 }
