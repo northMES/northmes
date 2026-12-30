@@ -508,9 +508,11 @@ export class JobOrderService {
       directions.get(field) === 'DESC' ? '-infinity' : 'infinity';
     const articles = args.search?.trim() ? searchablePlantArticles() : undefined;
     const filtered = (tx: Transaction<PlanningDatabase>) => {
+      // Keep both correlated lookups on the order primary key. Before ANALYZE
+      // the scope index can otherwise scan every plant order for each job.
       let jobs = jobsAt(tx, plantId, draft).select([
         'display_number',
-        sql<string>`(select number from planning.production_order po where po.id=production_order_id and po.scope_id=${plantId})`.as(
+        sql<string>`(select number from planning.production_order po where po.id=production_order_id and po.scope_id::text=${plantId})`.as(
           'order_number',
         ),
       ]);
@@ -549,7 +551,7 @@ export class JobOrderService {
         .leftJoin(articles.as('article'), (join) =>
           join.on(sql<boolean>`article.id = (
             select po.article_id from planning.production_order po
-            where po.id=placed."productionOrderId" and po.scope_id=${plantId}
+            where po.id=placed."productionOrderId" and po.scope_id::text=${plantId}
           )`),
         )
         .select(['article.code as article_code', 'article.name as article_name']);
