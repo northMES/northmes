@@ -19,8 +19,8 @@ import { userEvent } from '@testing-library/user-event';
 import { useContext, useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { type ShellModule, shellModules } from '../src/modules.ts';
 import { useBoardRefresh } from '../src/modules/planning/use-board-refresh.ts';
+import { type ShellModule, shellModules } from '../src/modules.ts';
 import { CoreCompanies } from '../src/shell/companies.graphql.ts';
 import { usePlantFormats } from '../src/shell/use-plant-formats.ts';
 import { ConfirmDialog } from '../src/ui/components/confirm-dialog/index.ts';
@@ -1033,69 +1033,97 @@ describe('the shell', () => {
     },
   );
 
-  it.each(['original', 'replacement'])('E06-S13 defers board recovery until identity verification (%s)', async (result) => {
-    const refresh = vi.fn();
-    const reconcile = vi.fn();
-    const loaded = new Set(['job']);
-    function Board() {
-      const {data,refetch,error} = useQuery(pingQuery);
-      useBoardRefresh('before',loaded, () => {
-        refresh();
-        void refetch().catch(() => {});
-      },undefined,undefined,reconcile);
-      return <p>{error ? 'Board error' : data?.ping}</p>;
-    }
-    const board = {...quality,module:defineWebModule({
-      id:'quality',version:'0.4.0',
-      routes: parent => createRoute({getParentRoute:() => parent,path:'quality',component:Board}),
-    })};
-    let attempts = 0;
-    let polls = 0;
-    let rows = 0;
-    const verify = Promise.withResolvers<void>();
-    const api = fakeApi({
-      CoreCompanies: () => {
-        const directory = companies();
-        const plant = directory.coreCompanies[0]?.plants[0];
-        if (plant && attempts > 1 && result === 'replacement') plant.id = 'replacement';
-        return directory;
-      },
-      Ping: () => ({ping: ++rows === 1 ? 'Initial rows' : 'Fresh rows'}),
-      PlanningBoardChanges: () => ({planningBoardChanges:{cursor:'after',changedJobOrderIds:[],outsideProductionOrderIds:[]}}),
-    });
-    vi.useFakeTimers();
-    try {
-      renderShellAt('/plant-a/quality',[board],{fetch:async(url,init) => {
-        if (!init?.body) {
-          if (++attempts === 2) return modulesFor({slug:'plant-a',id:'replacement'});
-          if (attempts === 3) {
-            await verify.promise;
-            if (result === 'replacement') return modulesFor({slug:'plant-a',id:'replacement'});
-          }
-        }
-        if (String(init?.body).includes('PlanningBoardChanges') && ++polls === 1) return new Response(null,{status:503});
-        return api.fetch(url,init);
-      }});
-      const tick = async (ms:number) => act(async () => {await vi.advanceTimersByTimeAsync(ms);});
-      await tick(100);
-      expect(screen.getByText('Initial rows')).toBeDefined();
-      window.dispatchEvent(new Event('online'));
-      await tick(100);
-      expect(screen.getByText(/Editing is paused/)).toBeDefined();
-      await tick(2500);
-      expect(attempts).toBe(3);
-      expect(refresh).not.toHaveBeenCalled();
-      expect(reconcile).not.toHaveBeenCalled();
-      verify.resolve();
-      await tick(2000);
-      expect(screen.getByText('Fresh rows')).toBeDefined();
-      expect(rows).toBe(2);
-      expect(refresh).toHaveBeenCalledTimes(result === 'original' ? 1 : 0);
-      expect(reconcile).toHaveBeenCalledTimes(result === 'original' ? 1 : 0);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+  it.each(['original', 'replacement'])(
+    'E06-S13 defers board recovery until identity verification (%s)',
+    async (result) => {
+      const refresh = vi.fn();
+      const reconcile = vi.fn();
+      const loaded = new Set(['job']);
+      function Board() {
+        const { data, refetch, error } = useQuery(pingQuery);
+        useBoardRefresh(
+          'before',
+          loaded,
+          () => {
+            refresh();
+            void refetch().catch(() => {});
+          },
+          undefined,
+          undefined,
+          reconcile,
+        );
+        return <p>{error ? 'Board error' : data?.ping}</p>;
+      }
+      const board = {
+        ...quality,
+        module: defineWebModule({
+          id: 'quality',
+          version: '0.4.0',
+          routes: (parent) =>
+            createRoute({ getParentRoute: () => parent, path: 'quality', component: Board }),
+        }),
+      };
+      let attempts = 0;
+      let polls = 0;
+      let rows = 0;
+      const verify = Promise.withResolvers<void>();
+      const api = fakeApi({
+        CoreCompanies: () => {
+          const directory = companies();
+          const plant = directory.coreCompanies[0]?.plants[0];
+          if (plant && attempts > 1 && result === 'replacement') plant.id = 'replacement';
+          return directory;
+        },
+        Ping: () => ({ ping: ++rows === 1 ? 'Initial rows' : 'Fresh rows' }),
+        PlanningBoardChanges: () => ({
+          planningBoardChanges: {
+            cursor: 'after',
+            changedJobOrderIds: [],
+            outsideProductionOrderIds: [],
+          },
+        }),
+      });
+      vi.useFakeTimers();
+      try {
+        renderShellAt('/plant-a/quality', [board], {
+          fetch: async (url, init) => {
+            if (!init?.body) {
+              if (++attempts === 2) return modulesFor({ slug: 'plant-a', id: 'replacement' });
+              if (attempts === 3) {
+                await verify.promise;
+                if (result === 'replacement')
+                  return modulesFor({ slug: 'plant-a', id: 'replacement' });
+              }
+            }
+            if (String(init?.body).includes('PlanningBoardChanges') && ++polls === 1)
+              return new Response(null, { status: 503 });
+            return api.fetch(url, init);
+          },
+        });
+        const tick = async (ms: number) =>
+          act(async () => {
+            await vi.advanceTimersByTimeAsync(ms);
+          });
+        await tick(100);
+        expect(screen.getByText('Initial rows')).toBeDefined();
+        window.dispatchEvent(new Event('online'));
+        await tick(100);
+        expect(screen.getByText(/Editing is paused/)).toBeDefined();
+        await tick(2500);
+        expect(attempts).toBe(3);
+        expect(refresh).not.toHaveBeenCalled();
+        expect(reconcile).not.toHaveBeenCalled();
+        verify.resolve();
+        await tick(2000);
+        expect(screen.getByText('Fresh rows')).toBeDefined();
+        expect(rows).toBe(2);
+        expect(refresh).toHaveBeenCalledTimes(result === 'original' ? 1 : 0);
+        expect(reconcile).toHaveBeenCalledTimes(result === 'original' ? 1 : 0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it.each(['browser', 'board'])(
     'E06-S13 rejects a different company’s plant and recovers a failed directory refresh on %s reconnect',
