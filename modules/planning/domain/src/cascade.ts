@@ -290,7 +290,7 @@ export function cascade(
   let reason: MoveReason = 'moved';
   let snappedTo: PlacedMove['snappedTo'];
   const ownRelease = releaseForPlacement(order, movedOperation.id, context, equipment);
-  if (cascadeOn && ownRelease?.atMs === null) {
+  if (ownRelease === null || (cascadeOn && ownRelease?.atMs === null)) {
     return {
       moves: [],
       conflicts: [],
@@ -361,6 +361,14 @@ export function cascade(
       if (row.placement === undefined) continue;
       const release = releaseForPlacement(working, operation.id, ctx, row.equipment);
       if (release === undefined) break successors;
+      if (release === null) {
+        return {
+          moves: [],
+          conflicts: [],
+          stop: { row: row.displayNumber, jobOrderId: row.id, reason: 'horizon' },
+          order,
+        };
+      }
       if (cascadeOn && release.atMs === null) {
         stop = { row: row.displayNumber, jobOrderId: row.id, reason: 'horizon' };
         break;

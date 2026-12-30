@@ -99,13 +99,14 @@ function completedBy({ row, pieces, laid }: Run, atMs: number): number {
 /**
  * The release point of an operation from its predecessor's rows at their positions: the latest end
  * over the rows, or, with a send-ahead quantity, the first instant at which the rows together have
- * produced it, with the row that completes it. Undefined while a predecessor row is unplaced.
+ * produced it, with the row that completes it. Undefined while a predecessor row is unplaced,
+ * null when the calendar cannot establish its completion.
  */
 function releasePoint(
   rows: readonly PlanJobOrder[],
   sendAheadQuantity: number,
   context: PlanContext,
-): { readonly row: PlanJobOrder; readonly pointMs: number } | undefined {
+): { readonly row: PlanJobOrder; readonly pointMs: number } | null | undefined {
   if (rows.length === 0 || rows.some((row) => row.placement === undefined)) return undefined;
   if (sendAheadQuantity <= 0) {
     let latest: { row: PlanJobOrder; pointMs: number } | undefined;
@@ -124,9 +125,10 @@ function releasePoint(
   for (const row of rows) {
     const pieces = Math.min(Math.floor(row.quantity), sendAheadQuantity);
     if (pieces <= 0 || !row.placement) continue;
+    if (row.placement.runStartMs < (context.coverageFromMs ?? -Infinity)) return null;
     const windows = availabilityOn(context, row.equipment);
     const laid = addWork(windows, row.placement.runStartMs, runSecondsFor(pieces, row.rates));
-    if (!laid) return undefined;
+    if (!laid) return null;
     runs.push({ row, pieces, laid });
     low = Math.min(low, laid.startMs);
     high = Math.max(high, laid.endMs);
@@ -164,7 +166,7 @@ export function releaseOf(
   equipment?: string,
 ): Release | undefined {
   const release = releaseForPlacement(order, operationId, context, equipment);
-  return release?.atMs === null ? undefined : release;
+  return release == null || release.atMs === null ? undefined : release;
 }
 
 /** Share send-ahead work only while analysing one order at its current placements. */
@@ -194,13 +196,14 @@ function leadWindows(context: PlanContext, equipment: string | undefined, fromMs
   return availabilityOn(context, equipment);
 }
 
-/** Keep the predecessor for conflict reporting when working lead exceeds the horizon. */
+/** A missing release point (null) cannot support a move, even with Cascade off.
+ * A known point with lead beyond the horizon still supports a manual conflict. */
 export function releaseForPlacement(
   order: PlanOrder,
   operationId: string,
   context: PlanContext,
   equipment?: string,
-): Release | { readonly fromRow: string; readonly atMs: null } | undefined {
+): Release | { readonly fromRow: string; readonly atMs: null } | null | undefined {
   const pair = predecessorOf(order, operationId);
   if (pair === undefined) return undefined;
   const { operation, predecessor } = pair;
@@ -209,7 +212,7 @@ export function releaseForPlacement(
     predecessor.sendAheadQuantity,
     context,
   );
-  if (point === undefined) return undefined;
+  if (point == null) return point;
   const later = equipment ?? rowsOfOperation(order, operation)[0]?.equipment;
   const atMs = leadForward(
     operation.leadTimeS,

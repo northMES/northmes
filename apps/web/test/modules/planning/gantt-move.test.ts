@@ -93,6 +93,19 @@ it('counts two working days from the predecessor in 2026 before the long shutdow
   expect(draft.changes[0]?.to.setupStartMs).toBe(request.setupStartMs);
 });
 
+it.each([true, false])(
+  'refuses a move when piece seven falls beyond coverage (cascade %s)',
+  (cascade) => {
+    const snapshot = successorPlan(7);
+    const request = move(Date.UTC(2026, 0, 1, 0, 30), 'jo-1003-20', 'MILL1');
+    const preview = previewOf(snapshot, request, cascade);
+    const { draft, result } = moveInDraft(snapshot, emptyDraft, request, { cascade });
+    expect(preview?.refused).toBe('UNAVAILABLE');
+    expect(result.stop).toEqual({ row: '1003.20', jobOrderId: 'jo-1003-20', reason: 'horizon' });
+    expect(draft).toEqual(emptyDraft);
+  },
+);
+
 it('ADR0089 previews and drafts a one-minute adjustment to a job three years ahead', () => {
   const past = Date.UTC(2023, 10, 2);
   const snapshot = { ...committed, nowMs: past, fenceMs: past };
