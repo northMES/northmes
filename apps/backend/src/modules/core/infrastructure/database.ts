@@ -283,6 +283,24 @@ export interface CoreDatabase {
     code: string;
     name: string;
   };
+  'core.operation_tool': {
+    id: string;
+    version: Generated<number>;
+    company_id: string;
+    scope_id: string;
+    scope_span: string;
+    ref_span: string;
+    routing_operation_id: string;
+    tool_id: string;
+    pieces_per_cycle: string | null;
+  };
+  'core.operation_tool_detail': CoreDatabase['core.operation_tool'] & {
+    code: string;
+    name: string;
+    archived: boolean;
+    article_number: string;
+    operation_number: number;
+  };
   'core.operation_equipment': {
     id: string;
     version: Generated<number>;

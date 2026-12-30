@@ -86,6 +86,7 @@ export {
 } from './role.ts';
 export {
   addOperationEquipment,
+  addOperationTool,
   createRoutingOperation,
   updateRoutingOperation,
 } from './routing-operation.ts';

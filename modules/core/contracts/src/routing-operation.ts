@@ -32,6 +32,22 @@ export const addOperationEquipment = defineCommandContract({
   }),
 });
 
+const toolOverride = positiveCount
+  .describe('Pieces per cycle as decimal text. Omit to inherit.')
+  .optional();
+export const addOperationTool = defineCommandContract({
+  name: 'core.addOperationTool',
+  description:
+    'Allow a tool for an operation at this plant. Needs core.routing:manage at the company and routing, article and tool read access.',
+  target: 'new',
+  permission: 'core.routing:manage',
+  fields: z.object({
+    routingOperationId: z.uuid().describe('Operation of an assigned article.'),
+    toolId: z.uuid().describe('Active plant or company tool.'),
+    piecesPerCycle: toolOverride,
+  }),
+});
+
 const operation = z.object({
   name: z.string().trim().min(1).max(200).describe('The operation name.'),
   cycleTime: cycleTime.describe('The entered time per cycle or production rate.'),

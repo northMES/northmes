@@ -28,6 +28,39 @@ export function assignedOperations(
     );
 }
 
+export function operationTools(tx: Transaction<CoreDatabase>, plant: string, articleId?: string) {
+  return tx
+    .selectFrom('core.operation_tool_detail')
+    .where('scope_id', '=', plant)
+    .where('routing_operation_id', 'in', assignedOperations(tx, plant, articleId).select('id'))
+    .select([
+      'id',
+      'version',
+      'routing_operation_id as routingOperationId',
+      'tool_id as toolId',
+      'pieces_per_cycle as piecesPerCycle',
+      'code',
+      'name',
+      'archived',
+      'article_number as articleNumber',
+      'operation_number as operationNumber',
+    ]);
+}
+
+/** Current, active choices inside the caller's scoped placement transaction. */
+export function toolsForPlanning<DB>(
+  transaction: Transaction<DB>,
+  plant: string,
+  ids: readonly string[],
+) {
+  if (!ids.length) return Promise.resolve([]);
+  return operationTools(transaction as unknown as Transaction<CoreDatabase>, plant)
+    .where('archived', '=', false)
+    .where('routing_operation_id', 'in', ids)
+    .orderBy('code')
+    .execute();
+}
+
 export const operationColumns = [
   'id',
   'version',

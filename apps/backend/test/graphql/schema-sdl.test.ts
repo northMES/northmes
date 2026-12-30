@@ -81,6 +81,7 @@ describe('schemaSdl', () => {
       'coreEquipmentList',
       'coreIntegrationTokens',
       'coreOperationEquipment',
+      'coreOperationTools',
       'corePermissionCatalog',
       'corePlantRoleAssignments',
       'coreRole',
@@ -109,6 +110,7 @@ describe('schemaSdl', () => {
     ]);
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {})).toEqual([
       'coreAddOperationEquipment',
+      'coreAddOperationTool',
       'coreArchiveArticle',
       'coreArchiveArticleGroup',
       'coreArchiveEquipment',
