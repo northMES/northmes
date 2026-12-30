@@ -1,4 +1,4 @@
--- migration: expand
+-- migration: contract
 create table core.calendar_deviation_equipment (
   id uuid primary key default uuidv7(),
   scope_id uuid not null,
