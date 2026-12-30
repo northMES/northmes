@@ -4,13 +4,13 @@ import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { devUsers } from '../../scripts/stack/seed.mjs';
 import { checkA11y as checkObserver } from '../a11y.ts';
-import { newGroup, newMachine } from '../equipment.ts';
+import { newGroup, newMachine, routeOperation } from '../equipment.ts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
 
 // A separate worker starts with no plant calendar, independent of the other planning specs.
 test.use({ plugins: [], actionTimeout: 10000 });
 
-test('#72 keep machine overtime separate from a plant holiday after reload', async ({
+test('#72 keep machine overtime separate from a plant holiday and correct a shared closure', async ({
   page,
   browser,
   baseURL,
@@ -118,4 +118,165 @@ test('#72 keep machine overtime separate from a plant holiday after reload', asy
   await page.reload();
   await expect(holiday).toBeVisible();
   await expect(extra).toHaveCount(0);
+
+  const second = uniqueCode('MILL');
+  await newMachine(page, plant, { code: second, name: 'Mill', group: `Turning (${group})` });
+  await page.goto(coreLinks.settings.calendars({ plant }, { source: 'plant' }).href);
+  await page.getByLabel('Machine', { exact: true }).selectOption({ label: `${machine}, Lathe` });
+  await page.getByRole('button', { name: 'Add machine' }).press('Enter');
+  const next = page.getByLabel('Machine 2', { exact: true });
+  await expect(next).toBeFocused();
+  await checkA11y('Choosing another machine');
+  await next.selectOption({ label: `${second}, Mill` });
+  await page.getByLabel('Start in plant time').fill('2030-01-09T08:00');
+  await page.getByLabel('End in plant time').fill('2030-01-09T10:00');
+  const reason = 'Repair\nCheck bearings';
+  await page.getByLabel('Reason').fill(reason);
+  await page.getByRole('button', { name: 'Add exception' }).press('Enter');
+  const original = page
+    .getByRole('row')
+    .filter({ hasText: 'Repair' })
+    .filter({ hasText: 'Closure' });
+  await expect(original).toContainText(machine);
+  await page.reload();
+  await expect(original).toContainText(second);
+  await expect(original).toContainText(machine);
+  await checkA11y('Saved closure on two machines');
+  await original.getByRole('button', { name: /Copy/ }).press('Enter');
+  await expect(page.getByLabel('Kind')).toBeFocused();
+  await expect(page.getByLabel('Reason')).toHaveValue(reason);
+  await page.getByLabel('Kind').selectOption({ label: 'Overtime' });
+  await checkA11y('Correcting a closure on two machines');
+  const create = await routeOperation(page, 'CoreCreateCalendarDeviation');
+  create('forbidden');
+  await page.getByRole('button', { name: 'Add exception' }).press('Enter');
+  await expect(page.getByText(/Could not confirm the exception/)).toBeVisible();
+  await expect(original.getByRole('button', { name: /Remove/ })).toBeDisabled();
+  await expect(page.getByLabel('Reason')).toHaveValue(reason);
+  await checkA11y('Failed correction keeps the draft and the original');
+  create('pass');
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (!request.url().endsWith('/graphql') || request.method() !== 'POST') return;
+    const operation = request.postDataJSON().operationName;
+    if (['CoreCreateCalendarDeviation', 'CoreDeleteCalendarDeviation'].includes(operation))
+      writes.push(operation);
+  });
+  const list = await routeOperation(page, 'CoreCalendarDeviations');
+  list('fail');
+  await page.getByRole('button', { name: 'Add exception' }).press('Enter');
+  const retry = page.getByRole('button', { name: 'Retry list refresh' });
+  const notice = page.getByRole('main').getByRole('alert');
+  await expect(notice).toContainText('Added exception');
+  await expect(page.getByRole('button', { name: 'Add exception' })).toHaveCount(0);
+  await expect(original).toHaveCount(0);
+  await checkA11y('Confirmed addition before list refresh');
+  list('hold');
+  await retry.press('Enter');
+  try {
+    await expect(page.getByText(/Refreshing the list/)).toBeVisible();
+    await checkA11y('Refreshing the confirmed addition');
+  } finally {
+    list('pass');
+  }
+  const replacement = page
+    .getByRole('row')
+    .filter({ hasText: 'Repair' })
+    .filter({ hasText: 'Overtime' });
+  await expect(replacement).toContainText(machine);
+  await expect(replacement).toContainText(second);
+  await expect(original).toContainText('Original');
+  await expect(replacement.getByRole('button', { name: /Remove Added Overtime/ })).toBeVisible();
+  await checkA11y('Closure and overtime before separate removal');
+  await original.getByRole('button', { name: /Remove Original Closure/ }).press('Enter');
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toContainText(machine);
+  await expect(confirm).toContainText(second);
+  await expect(confirm).toContainText('Original Closure');
+  await expect(confirm).toHaveCSS('opacity', '1');
+  await checkA11y('Remove a closure for both machines');
+  list('fail');
+  await confirm.getByRole('button', { name: 'Remove exception' }).press('Enter');
+  await expect(notice).toContainText('Removed exception');
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Remove/ })).toHaveCount(0);
+  await checkA11y('Confirmed removal before list refresh');
+  list('pass');
+  await retry.press('Enter');
+  await expect(replacement).toBeVisible();
+  await expect(original).toHaveCount(0);
+  expect(writes).toEqual(['CoreCreateCalendarDeviation', 'CoreDeleteCalendarDeviation']);
+  await checkA11y('Corrected overtime after removal');
+});
+
+test('#72 review all 100 machines and a 500-character reason by keyboard before removal on a small screen', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  const reason = `Repair\n${'X'.repeat(493)}`;
+  const id = '019a0000-0000-7000-8000-000000000001';
+  const equipmentIds = Array.from(
+    { length: 100 },
+    (_, i) => `019a0000-0000-7001-8000-${String(i + 1).padStart(12, '0')}`,
+  );
+  await page.route('**/graphql', async (route) => {
+    if (route.request().postDataJSON().operationName !== 'CoreCalendarDeviations')
+      return route.fallback();
+    await route.fulfill({
+      json: {
+        data: {
+          coreViewer: { plantPermissions: ['core.calendar:manage'] },
+          coreCalendars: [{ isDefault: true, timeZone: 'Europe/Stockholm' }],
+          coreCalendarDeviations: [
+            {
+              id,
+              kind: 'nonWorking',
+              reason,
+              equipmentIds,
+              startsLocal: '2030-01-09T08:00',
+              endsLocal: '2030-01-09T10:00',
+            },
+          ],
+        },
+      },
+    });
+  });
+  await signIn(coreLinks.settings.calendars({ plant }, { source: 'plant' }).href);
+  const trigger = page.getByRole('button', { name: /Remove Closure: Repair/ });
+  await expect(trigger).toBeEnabled();
+  await checkA11y('Small screen exception for 100 machines');
+  await trigger.press('Enter');
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toHaveCSS('opacity', '1');
+  const cancel = dialog.getByRole('button', { name: 'Cancel' });
+  const remove = dialog.getByRole('button', { name: 'Remove exception' });
+  await expect(cancel).toBeFocused();
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await expect(remove).toBeInViewport({ ratio: 1 });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Shift+Tab');
+  const details = dialog.getByRole('region', { name: 'Exception details' });
+  await expect(details).toBeFocused();
+  await expect(details).toContainText(reason);
+  await expect(details.getByRole('listitem')).toHaveCount(100);
+  expect(await details.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const last = details.getByText('019a0000-0000-7001-8000-000000000100');
+  await expect(last).not.toBeInViewport();
+  await checkA11y('Small screen keyboard review of the full reason');
+  await page.keyboard.press('End');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await expect(remove).toBeInViewport({ ratio: 1 });
+  await checkA11y('Small screen keyboard review of the last machine');
+  await page.keyboard.press('Tab');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(remove).toBeFocused();
+  await expect(remove).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Shift+Tab');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(trigger).toBeFocused();
 });
