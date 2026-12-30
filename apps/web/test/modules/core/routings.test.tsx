@@ -325,6 +325,7 @@ describe('#68 persisted plant routings', () => {
     expect(screen.queryByText(/You need permission to read tools/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('button', { name: 'Edit T8' });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operation 10 Saw' }));
   });
   it.each([true, false])('#68 checks plant assignment permission, granted: %s', async (granted) => {
     renderCoreAt(

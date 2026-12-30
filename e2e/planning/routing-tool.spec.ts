@@ -34,8 +34,9 @@ test('E06-S06 keeps the routing visible while permissions load and retries a fai
   await expect(main.getByText(/You need permission to read tools/)).toHaveCount(0);
   await checkA11y('Routing permissions failed');
   fail = false;
-  await main.getByRole('button', { name: 'Try again' }).click();
+  await main.getByRole('button', { name: 'Try again' }).press('Enter');
   await expect(add).toBeVisible();
+  await expect(main.getByRole('heading', { name: /^Operation 10 / })).toBeFocused();
   await checkA11y('Routing permissions restored');
 });
 
