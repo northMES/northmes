@@ -287,6 +287,10 @@ Call `planningBoardChanges { cursor changedJobOrderIds }` before loading the boa
 
 Each call reads up to 100 published plan revisions, reservation changes and, for readers with `core.calendar:read`, calendar changes. An empty list means no jobs changed. Refresh the listed jobs for up to 200 distinct IDs. A null list means reload the board, including its order list. Creating or releasing an order, changing its deadline or changing calendar availability requests this full refresh. Keep the previous cursor until the refresh succeeds.
 
+For a fully loaded board, pass `from` (inclusive) and `to` (exclusive) together and select `outsideProductionOrderIds`. Both arguments are `String` values. Use ISO 8601 instants with `Z` or an explicit offset, up to millisecond precision, such as `2030-01-07T08:10:00+01:00`. Include every retained time chunk in that interval. The field lists the production orders only when every changed job is placed outside the interval. Otherwise it returns null. An unfamiliar job ID alone tells you nothing about whether the job moved into the range.
+
+You can advance the cursor without refreshing the board when the list is nonempty, the same range is still loaded and neither the jobs nor their orders are loaded. Keep checking My draft for reservation transfers. Refresh as usual during loads, with private edits, on reservation expiry or after reconnecting. The job table and order Gantt omit the range.
+
 On `planning.board.unknown_cursor`, call `planningBoardChanges` without `after` to capture a new cursor, then reload the whole board. Changes between the two cursors may be missing. For a network failure, retry with the previous cursor.
 
 ## Planning rules

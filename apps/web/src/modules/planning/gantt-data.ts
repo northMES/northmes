@@ -539,6 +539,12 @@ export interface GanttDataSource {
   /** Plant board: align dates before loading placements, then join their orders with unplaced work. */
   readonly loadBoardFrame?: () => Promise<GanttRowsPage>;
   readonly loadBoard?: (orderIds: readonly string[]) => Promise<GanttRowsPage>;
+  readonly watchBoardRange?: (
+    fromMs: number,
+    toMs: number,
+    jobs: readonly GanttJobOrder[],
+    orders: readonly GanttOrder[],
+  ) => () => void;
   readonly load: (input: GanttLoadInput) => Promise<GanttSnapshot>;
   /** A page of the row list; a page without a cursor fails above `ganttMaxOrders`. */
   readonly loadRows: (
