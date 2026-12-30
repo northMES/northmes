@@ -3,7 +3,7 @@
 import { BadRequestException, HttpStatus, NotFoundException } from '@nestjs/common';
 import type { changeOrderMaterial } from '@northmes/planning-contracts';
 import { DomainError } from '@northmes/sdk/errors';
-import type { Selectable, Transaction } from 'kysely';
+import { type Selectable, sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import {
   lockArticleForPlanning,
@@ -68,9 +68,11 @@ export const changeOrderMaterialHandler = {
   ) {
     if (!plantId || plantId !== target.scope_id)
       throw new NotFoundException('Choose an operation at this plant.');
+    // Sample after the operation lock: a waiting transaction may predate the last edit.
+    // Keep microseconds across the driver round trip by reading the instant as text.
     const order = await tx
       .selectFrom('planning.production_order')
-      .select('status')
+      .select(['status', sql<string>`clock_timestamp()::text`.as('changed_at')])
       .where('id', '=', target.production_order_id)
       .where('scope_id', '=', plantId)
       .executeTakeFirstOrThrow();
@@ -93,7 +95,7 @@ export const changeOrderMaterialHandler = {
       });
     }
     const actor = requestScope('planning.productionOrder:update').principal.userId;
-    const now = new Date();
+    const now = sql<Date>`${order.changed_at}::timestamptz`;
     if (materialId) {
       const line = await tx
         .updateTable('planning.production_order_material')
