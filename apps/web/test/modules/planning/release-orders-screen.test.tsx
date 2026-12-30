@@ -392,6 +392,7 @@ describe('ReleaseOrdersScreen', () => {
             input.quantity === '12.5' &&
             input.deadlineDate === '2028-02-29' &&
             input.deadlineTime === undefined &&
+            input.priority === undefined &&
             input.number === undefined &&
             Boolean(input.id),
         },
@@ -421,6 +422,13 @@ describe('ReleaseOrdersScreen', () => {
     await user.selectOptions(select, articleId);
     await user.type(screen.getByLabelText('Quantity'), '12.5');
     await user.type(screen.getByLabelText('Deadline date'), '2028-02-29');
+    const priority = screen.getByLabelText(/^Priority/);
+    for (const invalid of ['0', '1.5', '10000', '1e2']) {
+      await user.type(priority, invalid);
+      await user.click(screen.getByRole('button', { name: 'Create order' }));
+      screen.getByText('Enter a whole number from 1 to 9999 for priority, or leave it empty.');
+      await user.clear(priority);
+    }
     await user.click(screen.getByRole('button', { name: 'Create order' }));
     await screen.findByText('Routing removed.');
     expect(sessionStorage.getItem('northmes.stock-order:planner:plant')).toBeNull();

@@ -87,7 +87,7 @@ test('#1068 retry the same ID after a request never reached the plant', async ({
   await expect(page.getByRole('button', { name: 'New stock order' })).toBeVisible();
 });
 
-test('ADR0096 a stock order keeps its plant date and midnight edit across release and reload', async ({
+test('ADR0096 a stock order keeps its priority and midnight edit across release and reload', async ({
   page,
   signIn,
   checkA11y,
@@ -97,9 +97,20 @@ test('ADR0096 a stock order keeps its plant date and midnight edit across releas
   await page.getByLabel('Article', { exact: true }).selectOption({ label: 'BR-140, Wall bracket' });
   await page.getByLabel('Quantity', { exact: true }).fill('12.5');
   await page.getByLabel('Deadline date', { exact: true }).fill('2028-02-29');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel(/^Deadline time/)).toBeFocused();
+  await page.keyboard.press('Tab');
+  const priority = page.getByLabel(/^Priority/);
+  await expect(priority).toBeFocused();
+  await page.keyboard.type('0');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toContainText('Enter a whole number from 1 to 9999');
+  await checkA11y('Invalid stock order priority');
+  await priority.press('Backspace');
+  await page.keyboard.type('17');
   await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
   await checkA11y('Stock order from an assigned article');
-  await page.getByRole('button', { name: 'Create order' }).click();
+  await page.keyboard.press('Enter');
   const row = page.getByRole('row').filter({ hasText: '2028-02-29 Start of day, 00:00 (default)' });
   await expect(row).toHaveCount(1);
   const number = await row.getByRole('cell').first().innerText();
@@ -117,14 +128,17 @@ test('ADR0096 a stock order keeps its plant date and midnight edit across releas
   await expect(saved).toContainText('Released');
   await expect(saved).toContainText('2028-02-29 00:00');
   await checkA11y('Reloaded stock order with saved operations');
-  await saved.getByRole('link', { name: number }).click();
+  await saved.getByRole('link', { name: number }).press('Enter');
   await expect(page.getByRole('heading', { name: `Order ${number}`, exact: true })).toBeVisible();
   await expect(page.getByText('2028-02-29 00:00')).toBeVisible();
+  await expect(page.getByText('Priority', { exact: true })).toBeVisible();
+  await expect(page.getByText('17', { exact: true })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Released jobs' })).toContainText(`${number}.`);
   await expect(page.getByText(/Showing fixture/)).toHaveCount(0);
   await checkA11y('Saved production order details');
   await expect(page.getByText('Unknown', { exact: true })).toBeVisible();
   await page.reload();
+  await expect(page.getByText('17', { exact: true })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Released jobs' })).toContainText(`${number}.`);
   await page.getByRole('link', { name: 'Back to Release orders' }).click();
   await expect(saved).toContainText('Released');
