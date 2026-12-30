@@ -243,7 +243,7 @@ describe('planningReleaseProductionOrder', () => {
     }
     const query = `query($orderId:ID!,$parents:Boolean!,$after:String,$search:String){
       planningOrderLinks(orderId:$orderId,parents:$parents,first:1,after:$after,search:$search){
-        edges{node{number}} pageInfo{endCursor hasNextPage}
+        totalCount edges{node{number}} pageInfo{endCursor hasNextPage}
       }
     }`;
     const page = (orderId: string, parents = false, after?: string, search?: string) =>
@@ -254,18 +254,28 @@ describe('planningReleaseProductionOrder', () => {
         search,
       });
     const result = await page(root);
-    const expected = (number: string, hasNextPage: boolean) => ({
-      data: { planningOrderLinks: { edges: [{ node: { number } }], pageInfo: { hasNextPage } } },
+    const expected = (number: string, hasNextPage: boolean, totalCount: number) => ({
+      data: {
+        planningOrderLinks: {
+          totalCount,
+          edges: [{ node: { number } }],
+          pageInfo: { hasNextPage },
+        },
+      },
     });
-    expect(result).toMatchObject(expected('A2', true));
+    expect(result).toMatchObject(expected('A2', true, 2));
     expect(
       await page(root, false, result.data?.planningOrderLinks.pageInfo.endCursor),
-    ).toMatchObject(expected('A3', false));
-    expect(await page(root, true, undefined, 'A')).toMatchObject(expected('A5', false));
-    expect(await page(first, true, undefined, 'A')).toMatchObject(expected('A3', true));
+    ).toMatchObject(expected('A3', false, 2));
+    expect(await page(root, false, undefined, 'A3')).toMatchObject(expected('A3', false, 1));
+    expect(await page(root, true)).toMatchObject(expected('A5', true, 2));
+    expect(await page(root, true, undefined, 'A')).toMatchObject(expected('A5', false, 1));
+    expect(await page(first, true, undefined, 'A')).toMatchObject(expected('A3', true, 2));
     for (const id of [hidden, randomUUID()]) {
       expect(await page(id, true)).toMatchObject({
-        data: { planningOrderLinks: { edges: [], pageInfo: { hasNextPage: false } } },
+        data: {
+          planningOrderLinks: { totalCount: 0, edges: [], pageInfo: { hasNextPage: false } },
+        },
       });
     }
   });
