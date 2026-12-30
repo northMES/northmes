@@ -10,5 +10,25 @@ export {
 } from './operation-tools.graphql.gen.ts';
 export type ToolAssignment = CoreOperationToolsQuery['coreOperationTools']['edges'][number]['node'];
 if (false) {
-  gql`query CoreOperationTools($articleId:ID,$toolId:ID,$after:String){coreOperationTools(articleId:$articleId,toolId:$toolId,first:100,after:$after){pageInfo{hasNextPage endCursor} edges{node{id version routingOperationId toolId articleNumber operationNumber code name archived piecesPerCycle}}}}`;
+  gql`
+    query CoreOperationTools($articleId: ID, $toolId: ID, $after: String) {
+      coreOperationTools(articleId: $articleId, toolId: $toolId, first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        edges {
+          node {
+            id
+            version
+            routingOperationId
+            toolId
+            articleNumber
+            operationNumber
+            code
+            name
+            archived
+            piecesPerCycle
+          }
+        }
+      }
+    }
+  `;
 }

@@ -12,7 +12,21 @@ test('E06-S06 manage a tool on a live operation and follow its usage', async ({
   await signIn(coreLinks.tools.new({ plant }).href);
   await page.getByLabel('Code').fill(code);
   await page.getByLabel('Name', { exact: true }).fill('Mould');
+  const usages = Promise.withResolvers<void>();
+  const choices = Promise.withResolvers<void>();
+  await page.route('**/graphql', async (route) => {
+    const { operationName } = route.request().postDataJSON();
+    if (operationName === 'CoreOperationTools') await usages.promise;
+    if (operationName === 'CoreTools') await choices.promise;
+    return route.fallback();
+  });
   await page.getByRole('button', { name: 'Save tool' }).click();
+  try {
+    await expect(page.getByText('Loading operations…')).toBeVisible();
+    await checkA11y('Loading tool assignments');
+  } finally {
+    usages.resolve();
+  }
   await expect(page.getByText('No operations use this tool at this plant.')).toBeVisible();
   await checkA11y('Tool without assignments');
   const routing = coreLinks.routings.routing({ plant, articleNumber: 'BR-140' }).href;
@@ -22,6 +36,13 @@ test('E06-S06 manage a tool on a live operation and follow its usage', async ({
   await checkA11y('Routing before tool assignment');
   await add.press('Enter');
   const dialog = page.getByRole('dialog');
+  try {
+    await expect(dialog.getByText('Loading tools…')).toBeVisible();
+    await expect(dialog).toHaveCSS('opacity', '1');
+    await checkA11y('Loading tools for an operation');
+  } finally {
+    choices.resolve();
+  }
   await dialog.getByLabel('Tool', { exact: true }).selectOption({ label: `${code}, Mould` });
   await expect(dialog).toHaveCSS('opacity', '1');
   await checkA11y('Add tool to operation');

@@ -9,5 +9,9 @@ export {
 } from './remove-operation-tool.graphql.gen.ts';
 
 if (false) {
-  gql`mutation CoreRemoveOperationTool($input:CoreRemoveOperationToolInput!){coreRemoveOperationTool(input:$input){id version}}`;
+  gql`
+    mutation CoreRemoveOperationTool($input: CoreRemoveOperationToolInput!) {
+      coreRemoveOperationTool(input: $input) { id version }
+    }
+  `;
 }

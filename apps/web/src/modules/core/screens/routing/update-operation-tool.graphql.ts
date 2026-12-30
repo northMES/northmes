@@ -9,5 +9,9 @@ export {
 } from './update-operation-tool.graphql.gen.ts';
 
 if (false) {
-  gql`mutation CoreUpdateOperationTool($input:CoreUpdateOperationToolInput!){coreUpdateOperationTool(input:$input){id version}}`;
+  gql`
+    mutation CoreUpdateOperationTool($input: CoreUpdateOperationToolInput!) {
+      coreUpdateOperationTool(input: $input) { id version }
+    }
+  `;
 }

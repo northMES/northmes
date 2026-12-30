@@ -9,5 +9,9 @@ export {
 } from './add-operation-tool.graphql.gen.ts';
 
 if (false) {
-  gql`mutation CoreAddOperationTool($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){id version}}`;
+  gql`
+    mutation CoreAddOperationTool($input: CoreAddOperationToolInput!) {
+      coreAddOperationTool(input: $input) { id version }
+    }
+  `;
 }
