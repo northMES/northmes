@@ -34,14 +34,10 @@ minimumReleaseAgeExclude:
   - zod@4.6.6
   # GHSA-27r3-jxmh-p828 (denial of service via trailing bytes after a compressed body), fixed in 2.4.0.
   - body-parser@2.4.0
-  # GHSA-27r3-jxmh-p828: body-parser 2.4.0 requires qs 6.16.1.
-  - qs@6.16.1
   # GHSA-q7qp-rjg7-q26m (denial of service via a pending fileFilter after request teardown), fixed in 2.5.0.
   - multer@2.5.0
   # GHSA-834v-8h66-3h79 (host code execution through an unsanitized import alias), fixed in 21.0.4.
   - happy-dom@21.0.4
-  # GHSA-xjj6-f33q-929c (denial of service via excessive content-encodings), fixed in 8.12.2.
-  - undici@8.12.2
 
 catalog:
   '@apollo/client': 4.3.1
@@ -91,7 +87,7 @@ catalog:
   '@ui-sdk/core': 0.1.0-beta.10
   '@ui-sdk/react': 0.1.0-beta.10
   '@vitejs/plugin-react': 6.1.1
-  '@vitest/coverage-v8': 5.0.1
+  '@vitest/coverage-v8': 5.0.5
   better-auth: 1.7.16
   class-variance-authority: 0.7.1
   cn: 0.4.0
@@ -116,14 +112,14 @@ catalog:
   reflect-metadata: 0.2.2
   rolldown: 1.2.10
   rxjs: 7.8.2
-  semver: 7.8.5
+  semver: 7.8.6
   tailwindcss: 4.3.3
   temporal-polyfill: 1.0.5
   turbo: 2.11.2
   typescript: 6.0.3
   uuid: 14.0.2
   vite: 8.3.7
-  vitest: 5.0.1
+  vitest: 5.0.5
   ws: 8.23.0
   yaml: 2.9.1
   zod: 4.6.6
@@ -152,9 +148,8 @@ overrides:
   'multer@>=2.0.0 <2.5.0': 2.5.0
   # GHSA-xjj6-f33q-929c: testcontainers pulls in undici 8.
   'undici@>=8.0.0 <8.12.2': 8.12.2
-  # GHSA-97r2-qh9m-474h, GHSA-wp97-x4hv-qvhp and GHSA-7rv5-mrxv-xcr9:
-  # @tanstack/router-core pulls in seroval.
-  'seroval@>=1.0.0 <1.6.8': 1.6.8
+  # GHSA-f86p-h4j2-7qgj and GHSA-9wx9-5pv9-3349: @tanstack/router-core pulls in seroval.
+  'seroval@>=1.0.0 <1.6.11': 1.6.11
   # GHSA-37g9-w4hg-h9qr (memory exhaustion via unbounded automatic pong responses), fixed in 8.23.0:
   # @nestjs/graphql 14.0.2 pins ws 8.21.3 exactly, and graphql-ws takes it as its peer.
   'ws@>=8.0.0 <8.23.0': 8.23.0
