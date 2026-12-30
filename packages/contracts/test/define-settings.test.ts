@@ -31,6 +31,13 @@ describe('E06-S08 settings definitions', () => {
     expect(settings.parse({ limit: 0 })).toEqual({ limit: 0 });
   });
 
+  it('keeps fields optional when the defaults dictionary can omit them', () => {
+    const defaults: Record<string, number> = {};
+    const result = resolveSettings(settings, defaults, {}, {});
+    expect(result.values).not.toHaveProperty('hour');
+    expectTypeOf(result.values.hour).toEqualTypeOf<number | undefined>();
+  });
+
   it('resolves only declared and defined fields with their winning scope', () => {
     const defaults = { enabled: true, limit: 5, hour: 9, extra: true };
     const company = { enabled: true, limit: 0, days: ['Friday'], other: 1 };
