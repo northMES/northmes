@@ -6,8 +6,7 @@ import { matchesOrderFilter } from '../../gantt-search.ts';
 import { operationLinks } from '../../operation-links.ts';
 import type { TimeRange, TimeScale } from '../../timeline/time-scale.ts';
 import { remPx } from '../../use-grid-size.ts';
-import { startsBeforeRelease } from '../gantt/gantt-block-states.ts';
-import { type GanttLink, GanttLinks } from '../gantt/gantt-links.tsx';
+import { type GanttLink, GanttLinks, startsBeforeRelease } from '../gantt/index.ts';
 import { type BoardCellItem, labelStarts, outsideLabelWidth } from './board-cells.ts';
 
 export interface LinkLane {
