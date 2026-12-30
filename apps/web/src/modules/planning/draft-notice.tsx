@@ -9,6 +9,10 @@ import type { GanttDraft } from './gantt-draft.ts';
 import type { DraftHistory } from './planning-draft.tsx';
 
 const reasons = new Map([
+  ['FROZEN', 'Inside the frozen window'],
+  ['PAST', 'Starts in the past'],
+  ['OVERLAP', 'Machine overlap'],
+  ['PRECEDENCE', 'Operation sequence conflict'],
   ['planning.job_order.machine_unavailable', 'Machine unavailable'],
   ['planning.job_order.not_planned', 'Job is no longer planned'],
   ['planning.job_order.invalid_rates', 'Check operation rates and the planning factor'],
@@ -39,9 +43,12 @@ function failure(error: unknown, draft: GanttDraft) {
     if (Array.isArray(details.conflicts)) {
       const conflicts = details.conflicts.flatMap((item) => {
         if (typeof item?.jobOrderId !== 'string') return [];
-        const reason = reasons.get(item.reason) ?? item.kind;
+        const reason = reasons.get(item.reason) ?? reasons.get(item.kind) ?? item.kind;
         if (typeof reason !== 'string') return [];
-        const other = typeof item.otherId === 'string' ? ` with ${label(item.otherId)}` : '';
+        const other =
+          typeof item.otherId === 'string'
+            ? ` with ${labels.get(item.otherId) ?? (typeof item.otherDisplayNumber === 'string' ? item.otherDisplayNumber : 'another job')}`
+            : '';
         return [`${label(item.jobOrderId)}: ${reason}${other}`];
       });
       if (conflicts.length) return `${message}. ${conflicts.join('; ')}.`;
