@@ -421,7 +421,7 @@ function MaterialAction(props: Action) {
       <DialogTrigger render={<Button variant="outline" aria-label={title} />}>
         {line ? verb : 'Add material'}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>

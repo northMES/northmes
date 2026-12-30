@@ -74,7 +74,8 @@ test('edit and retire an operation material on the live order', async ({
     .getByLabel('Source warehouse')
     .selectOption({ label: 'MAT-A, Materials' }, { timeout: 5000 });
   await form.getByLabel('Total quantity').fill('2.000001');
-  await form.getByLabel('Note').fill('Keep dry\nStack flat');
+  const note = 'Keep dry\nStack flat\n'.repeat(49).trim();
+  await form.getByLabel('Note').fill(note);
   await checkA11y('Add a material total');
   await form.getByRole('button', { name: 'Save material' }).click();
   await expect(list).toContainText('2.000001 total from MAT-A');
@@ -113,7 +114,13 @@ test('edit and retire an operation material on the live order', async ({
   await checkA11y('Saved material');
   await list.getByRole('button', { name: /Edit PN-305/ }).click();
   await expect(form.getByLabel('Source warehouse')).toHaveValue(/.+/);
-  await expect(form.getByLabel('Note')).toHaveValue('Keep dry\nStack flat');
+  await expect(form.getByLabel('Note')).toHaveValue(note);
+  await expect(form).toHaveCSS('opacity', '1');
+  await expect(form).toBeInViewport({ ratio: 1 });
+  const save = form.getByRole('button', { name: 'Save material' });
+  await save.scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await checkA11y('Edit a long material note');
   await form.getByLabel(/Find a warehouse/).fill('missing');
   await expect(form).toContainText('No matching warehouses.');
   await expect(form.getByLabel('Source warehouse')).toHaveValue(/.+/);
