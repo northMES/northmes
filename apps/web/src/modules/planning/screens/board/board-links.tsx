@@ -190,10 +190,7 @@ export function BoardLinks({
           <g key={id} transform={`translate(${x} ${y})`}>
             <rect
               width={width}
-              y={-0.6 * rem}
-              height={1.2 * rem}
-              rx={rem / 2}
-              className="fill-card stroke-foreground"
+              className="h-5 -translate-y-1/2 fill-card stroke-foreground [rx:var(--radius)] [transform-box:fill-box]"
             />
             <text
               x={width / 2}
