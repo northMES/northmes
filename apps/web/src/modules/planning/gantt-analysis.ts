@@ -107,7 +107,24 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
  * and the machines. Machines inherit the plant calendar unless they have an override.
  */
 export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): PlanContext {
-  return contextForHorizon(base, horizonOf(base, boundedRange(range)));
+  const context = contextForHorizon(base, horizonOf(base, boundedRange(range)));
+  // A distant edit can depend on a lead that finished years earlier. Never
+  // join the two calendars across the gap, where shifts are unknown.
+  const history = new Map<number, ReturnType<typeof windowsForRange>>();
+  return {
+    ...context,
+    leadHistory(equipment, fromMs) {
+      let windows = history.get(fromMs);
+      if (!windows) {
+        windows = windowsForRange(base.calendar, base.plant.timeZone, {
+          fromMs,
+          toMs: fromMs + 28 * day,
+        });
+        history.set(fromMs, windows);
+      }
+      return windows(equipment);
+    },
+  };
 }
 
 function contextForHorizon(base: GanttSnapshotBase, horizon: AnalysisRange): PlanContext {

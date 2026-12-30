@@ -24,6 +24,75 @@ const nowMs = committed.nowMs;
 const move = (setupStartMs: number, jobOrderId = 'jo-1001-10', equipment = 'CNC1') =>
   ({ jobOrderId, setupStartMs, equipment, source: 'pointer' }) as const;
 
+function successorPlan(sendAheadQuantity: number) {
+  const order = committed.productionOrders.find((each) => each.number === '1003');
+  if (!order) throw new Error('Missing order 1003');
+  const nowMs = Date.UTC(2026, 0, 1);
+  const week = Array.from({ length: 7 }, (_, i) => ({
+    isoWeekday: i + 1,
+    start: '00:00',
+    end: '00:00',
+    breaks: [],
+  }));
+  const saved = sendAheadQuantity ? Date.UTC(2027, 2, 1, 1) : Date.UTC(2029, 0, 2);
+  return {
+    ...committed,
+    nowMs,
+    fenceMs: nowMs,
+    plant: { ...committed.plant, timeZone: 'UTC' },
+    settings: { ...committed.settings, leadTimeBasis: 'working' as const },
+    calendar: {
+      name: 'Continuous',
+      versions: [{ effectiveFrom: '2025-01-01', cycleAnchor: '2025-01-06', weeks: [week] }],
+      deviations: [
+        {
+          kind: 'nonWorking' as const,
+          equipment: [sendAheadQuantity ? 'CNC1' : 'MILL1'],
+          startsLocal: sendAheadQuantity ? '2026-01-01T01:00' : '2027-12-01T00:00',
+          endsLocal: sendAheadQuantity ? '2027-03-01T00:00' : '2029-01-01T00:00',
+        },
+      ],
+    },
+    productionOrders: [
+      {
+        ...order,
+        deadlineMs: saved + 60 * minute,
+        operations: order.operations.map((op) => ({
+          ...op,
+          sendAheadQuantity: op.sequence === 10 ? sendAheadQuantity : 0,
+          leadTimeS: op.sequence === 20 && !sendAheadQuantity ? 172800 : 0,
+        })),
+        jobOrders: order.jobOrders.map((row) => {
+          const first = row.equipment === 'CNC1';
+          const start = first ? nowMs : saved;
+          const quantity = first ? sendAheadQuantity || 6 : 1;
+          const cycleSeconds = first ? 600 : 60;
+          const endMs =
+            first && sendAheadQuantity
+              ? Date.UTC(2027, 2, 1, 0, 10)
+              : start + quantity * cycleSeconds * 1000;
+          return {
+            ...row,
+            quantity,
+            rates: { ...row.rates, cycleSeconds },
+            plannedRunS: quantity * cycleSeconds,
+            placement: { setupStartMs: start, runStartMs: start, endMs, segments: [] },
+          };
+        }),
+      },
+    ],
+  };
+}
+
+it('counts two working days from the predecessor in 2026 before the long shutdown', () => {
+  const snapshot = successorPlan(0);
+  const request = move(Date.UTC(2029, 0, 2, 0, 1), 'jo-1003-20', 'MILL1');
+  const preview = previewOf(snapshot, request, true);
+  const { draft } = moveInDraft(snapshot, emptyDraft, request);
+  expect(preview?.span.setupStartMs).toBe(request.setupStartMs);
+  expect(draft.changes[0]?.to.setupStartMs).toBe(request.setupStartMs);
+});
+
 it('ADR0089 previews and drafts a one-minute adjustment to a job three years ahead', () => {
   const past = Date.UTC(2023, 10, 2);
   const snapshot = { ...committed, nowMs: past, fenceMs: past };

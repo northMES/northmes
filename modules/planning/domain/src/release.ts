@@ -184,6 +184,16 @@ export function releasesForOrder(order: PlanOrder, context: PlanContext) {
   };
 }
 
+function leadWindows(context: PlanContext, equipment: string | undefined, fromMs: number): Windows {
+  if (
+    context.settings.leadTimeBasis === 'working' &&
+    fromMs < (context.coverageFromMs ?? -Infinity)
+  ) {
+    return equipment ? (context.leadHistory?.(equipment, fromMs) ?? []) : [];
+  }
+  return availabilityOn(context, equipment);
+}
+
 /** Keep the predecessor for conflict reporting when working lead exceeds the horizon. */
 export function releaseForPlacement(
   order: PlanOrder,
@@ -204,7 +214,7 @@ export function releaseForPlacement(
   const atMs = leadForward(
     operation.leadTimeS,
     point.pointMs,
-    availabilityOn(context, later),
+    leadWindows(context, later, point.pointMs),
     context,
   );
   if (atMs === null) return { fromRow: point.row.displayNumber, atMs: null };
@@ -236,7 +246,6 @@ export function lastPieceMinEnd(
 ): number | undefined {
   const pair = predecessorOf(order, row.operationId);
   if (pair === undefined) return undefined;
-  const windows = availabilityOn(context, row.equipment);
   const predecessorRows = rowsOfOperation(order, pair.predecessor);
   if (
     predecessorRows.length === 0 ||
@@ -245,6 +254,7 @@ export function lastPieceMinEnd(
     return undefined;
   }
   const latestEndMs = Math.max(...predecessorRows.map((each) => each.placement?.endMs ?? 0));
+  const windows = leadWindows(context, row.equipment, latestEndMs);
   const afterLead = leadForward(pair.operation.leadTimeS, latestEndMs, windows, context);
   if (afterLead === null) return undefined;
   return addWork(windows, afterLead, oneCycleSeconds(row.rates))?.endMs;
