@@ -529,19 +529,23 @@ export function plantTimeline(
       }
       async function readBatch(
         ids: string[],
-        mode: 'estimate' | 'wide' | 'split' = 'estimate',
+        mode: 'estimate' | 'wide' | 'split' | 'tools' = 'estimate',
       ): Promise<void> {
         if (revision !== generation) throw new Error('Superseded order page.');
         // The reader pays for the requested bound even if many orders share
         // a routing. Widen only this request if either list overflows.
         const split = mode === 'split';
+        // A tool overflow alone does not justify maximum job and machine reads
+        // at every subdivision. Allow one 100-operation order plus five per sibling.
+        const bound = mode === 'tools' ? 100 + (ids.length - 1) * 5 : initial;
         const showAssignments = !split && allowed;
         const estimate =
           mode === 'estimate' && assignmentsPerOrder !== undefined
             ? assignmentsPerOrder * ids.length + spare * 3
-            : initial * 3;
-        const assignmentLimit = showAssignments ? Math.min(initial * 3, estimate) : 1;
-        const toolLimit = split ? maxTools : Math.min(maxTools, initial * toolBound);
+            : bound * 3;
+        const assignmentLimit = showAssignments ? Math.min(bound * 3, estimate) : 1;
+        const toolLimit =
+          split || mode === 'tools' ? maxTools : Math.min(maxTools, initial * toolBound);
         try {
           // The largest job and assignment selections exceed the cost limit together.
           let overrides: readonly Assignment[] | undefined;
@@ -562,7 +566,7 @@ export function plantTimeline(
               context: { queryDeduplication: false },
               variables: {
                 orderIds: ids,
-                jobLimit: split ? 2000 : Math.max(initial, recentJobs),
+                jobLimit: split ? 2000 : mode === 'tools' ? bound : Math.max(initial, recentJobs),
                 assignmentLimit,
                 showAssignments,
                 showTools: includeTools,
@@ -575,7 +579,7 @@ export function plantTimeline(
             // but omit choices so moves that need an unreadable rate stay blocked.
             if (
               revision !== generation ||
-              !split ||
+              (!split && mode !== 'tools') ||
               ids.length !== 1 ||
               !showTools ||
               !isPlanningRefusal(error, 'planning.board.range_too_large')
@@ -655,15 +659,21 @@ export function plantTimeline(
             initial = ids.length * 5;
             return readBatch(ids, 'wide');
           }
-          if (field !== 'planningGanttTools' && showAssignments && assignmentLimit < initial * 3)
+          if (field !== 'planningGanttTools' && showAssignments && assignmentLimit < bound * 3)
             return readBatch(ids, 'wide');
           if (ids.length === 1) {
             if (split) throw error;
             return readBatch(ids, 'split');
           }
           const middle = Math.ceil(ids.length / 2);
-          await readBatch(ids.slice(0, middle), 'split');
-          await readBatch(ids.slice(middle), 'split');
+          const next =
+            showTools &&
+            toolLimit === maxTools &&
+            (field === 'planningGanttTools' || (!split && field === undefined))
+              ? 'tools'
+              : 'split';
+          await readBatch(ids.slice(0, middle), next);
+          await readBatch(ids.slice(middle), next);
         }
       }
       await readBatch(orderIds);
