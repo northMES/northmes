@@ -265,6 +265,8 @@ A plant that selects `planningFactorSource: "factor"` can inherit the company's 
 
 ## Plant calendars
 
+Before first setup, query `{ coreCalendarTimeZones }` with `core.calendar:read` and the plant header. The list contains time zone names that both PostgreSQL and Temporal recognise. Choose a production day start that occurs exactly once each day in that zone. The server checks clock changes for the next ten years.
+
 With `core.calendar:read` and the plant header set, query `coreCalendars { id name isDefault timeZone productionDayStart revision versions { id version effectiveFrom cycleAnchor weekRule weeksJson frozen } }`. The first calendar is the plant default. A plant without a calendar returns an empty list.
 
 Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. For example, these variables set up a Saturday night shift with a break across midnight:
