@@ -21,6 +21,8 @@ import type { BoardOrder } from './board.graphql.ts';
 import { PlanningCreateProductionOrder } from './create-stock-order.graphql.ts';
 import { StockArticles } from './stock-articles.graphql.ts';
 
+const priorityError = 'Enter a whole number from 1 to 9999 for priority, or leave it empty.';
+
 function StockOrderForm({
   id,
   saving,
@@ -55,12 +57,18 @@ function StockOrderForm({
     if (saving || loading) return;
     const time = form.get('deadlineTime');
     const number = form.get('number');
+    const priority = String(form.get('priority') ?? '');
+    if (priority !== '' && !/^[1-9]\d{0,3}$/.test(priority.trim())) {
+      setFailure(priorityError);
+      return;
+    }
     const parsed = createProductionOrder.input.safeParse({
       id,
       articleId: form.get('articleId'),
       quantity: form.get('quantity'),
       deadlineDate: form.get('deadlineDate'),
       ...(time ? { deadlineTime: time } : {}),
+      ...(priority ? { priority: Number(priority) } : {}),
       ...(number ? { number } : {}),
     });
     if (!parsed.success) {
@@ -173,13 +181,26 @@ function StockOrderForm({
           disabled={saving}
         />
       </div>
-      <TextField
-        name="number"
-        label="Order number"
-        optional
-        placeholder={`PO-${id.slice(-12).toUpperCase()}`}
-        disabled={saving}
-      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          name="priority"
+          label="Priority"
+          inputMode="numeric"
+          optional
+          hint="For equal deadlines, lower numbers come first. Blank comes last."
+          disabled={saving}
+          onChange={() => {
+            if (failure === priorityError) setFailure('');
+          }}
+        />
+        <TextField
+          name="number"
+          label="Order number"
+          optional
+          placeholder={`PO-${id.slice(-12).toUpperCase()}`}
+          disabled={saving}
+        />
+      </div>
       {failure && (
         <p role="alert" className="text-sm text-destructive">
           {failure}

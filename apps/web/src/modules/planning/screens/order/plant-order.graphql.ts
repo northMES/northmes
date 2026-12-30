@@ -11,7 +11,7 @@ if (false) {
   gql`
     query PlantOrderDetails($id:ID!, $after:String, $before:String) {
       planningProductionOrder(id:$id) {
-        id number quantity stockUnit deadlineDate deadlineTime status routingSnapshotStatus
+        id number quantity stockUnit deadlineDate deadlineTime priority status routingSnapshotStatus
         lateFacts { delayS }
         article { id code name }
       }
