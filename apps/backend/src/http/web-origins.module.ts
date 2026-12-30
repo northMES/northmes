@@ -32,10 +32,10 @@ export type NodeMiddleware = (
 
 /**
  * The headers a web origin may read from an answer: the bearer plugin's session token, the jwt
- * plugin's JWT (ADR 0010), and the seconds a rate-limited request waits. The web sends its
+ * plugin's JWT (ADR 0010), the retry delay and the request's correlation id. The web sends its
  * requests without cookies, so the rule never allows credentials.
  */
-const exposedHeaders = 'set-auth-token, set-auth-jwt, x-retry-after';
+const exposedHeaders = 'set-auth-token, set-auth-jwt, x-retry-after, x-northmes-correlation-id';
 
 /** The headers a web origin may send. */
 const allowedHeaders = 'authorization, content-type, x-northmes-plant';

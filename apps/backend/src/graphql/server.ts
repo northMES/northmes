@@ -51,8 +51,8 @@ function stackOf(error: unknown): string {
   return lines.join('\ncaused by: ').replace(URL_CREDENTIAL, '//$1:***@');
 }
 
-/** The correlation id that maskWithCorrelationId gave each masked error, for yogaLogger's line. */
-const correlationIds = new WeakMap<object, string>();
+/** Yoga logs every replaced error. A copied domain refusal needs no log line. */
+const correlationIds = new WeakMap<object, string | null>();
 
 /** The log line of a masked error, which names the id the client got. */
 function logMasked(error: unknown, correlationId: string): void {
@@ -72,20 +72,23 @@ function maskWithCorrelationId(error: unknown, message: string): Error {
   const masked = maskError(error, message, false);
   if (!(masked instanceof GraphQLError)) return masked;
   const requestId = currentCorrelationId();
-  if (masked === error) {
-    // Keep the filter's error identity so Yoga does not log a domain refusal as a crash.
-    if (requestId && masked.extensions.errorCode) masked.extensions.correlationId = requestId;
-    return masked;
-  }
+  const refusal = masked === error;
+  if (refusal && (!requestId || !masked.extensions.errorCode)) return masked;
   const correlationId = requestId ?? randomUUID();
-  if (typeof error === 'object' && error !== null) correlationIds.set(error, correlationId);
-  else logMasked(error, correlationId);
+  if (typeof error === 'object' && error !== null) {
+    correlationIds.set(error, refusal ? null : correlationId);
+  } else logMasked(error, correlationId);
+  // GraphQL can reuse the resolver's extensions across concurrent requests.
   return new GraphQLError(masked.message, {
     nodes: masked.nodes,
     source: masked.source,
     positions: masked.positions,
     path: masked.path,
-    extensions: { ...masked.extensions, errorCode: 'core.internal', correlationId },
+    extensions: {
+      ...masked.extensions,
+      errorCode: refusal ? masked.extensions.errorCode : 'core.internal',
+      correlationId,
+    },
   });
 }
 
@@ -108,6 +111,7 @@ const yogaLogger: YogaLogger = {
     const [error] = args;
     const correlationId =
       typeof error === 'object' && error !== null ? correlationIds.get(error) : undefined;
+    if (correlationId === null) return;
     if (correlationId === undefined) logger.error(lineOf(args));
     else logMasked(error, correlationId);
   },
