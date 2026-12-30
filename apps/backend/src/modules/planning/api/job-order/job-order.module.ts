@@ -9,6 +9,7 @@ import { CommitScheduleChanges } from './mutations/commit-schedule-changes.mutat
 import { ReplaceDraft } from './mutations/replace-draft.mutation.ts';
 import { SetOperationLocked } from './mutations/set-operation-locked.mutation.ts';
 import { DraftQueryResolver } from './queries/draft.query.resolver.ts';
+import { FrozenRatesQueryResolver } from './queries/frozen-rates.query.resolver.ts';
 import { GanttJobQueryResolver } from './queries/gantt-job.query.resolver.ts';
 import { ganttRowList } from './queries/gantt-row.list.ts';
 import { GanttRowQueryResolver } from './queries/gantt-row.query.resolver.ts';
@@ -21,6 +22,7 @@ import { JobOrderQueryResolver } from './queries/job-order.query.resolver.ts';
     BreakSoftLock,
     DraftService,
     DraftQueryResolver,
+    FrozenRatesQueryResolver,
     ReplaceDraft,
     SetOperationLocked,
     CommitScheduleChanges,

@@ -17,7 +17,7 @@ if (false) {
         id version productionOrderId displayNumber name sequence quantity status equipmentId cycleTime
         plannedRunS plannedSetupS
         softLock { mine holderId reservationId expiresAt }
-        frozenRates { cycleTimeEntry { value unit } cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }
+        frozenRates { cycleTimeEntryValue cycleTimeEntryUnit cycleSeconds piecesPerCycle cyclesPerPiece planningFactor retoolSeconds fixedSeconds }
         sourceOperationId
         cycleTimeEntryValue cycleTimeEntryUnit
         operation { id version isLocked quantity piecesPerCycle cyclesPerPiece oeeTargetRatio sendAheadQuantity retoolTimeS fixedTimeS leadTimeS }

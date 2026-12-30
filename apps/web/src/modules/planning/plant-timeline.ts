@@ -251,6 +251,7 @@ function timelineRow(
   const effectiveRates = frozen
     ? {
         ...frozen,
+        cycleTimeEntry: { value: frozen.cycleTimeEntryValue, unit: frozen.cycleTimeEntryUnit },
         piecesPerCycle: Number(frozen.piecesPerCycle),
         cyclesPerPiece: Number(frozen.cyclesPerPiece),
       }
