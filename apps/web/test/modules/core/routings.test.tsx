@@ -216,9 +216,24 @@ describe('#68 persisted plant routings', () => {
     await waitFor(() => expect(spoken()).toBe('Loading tools…'));
     await waitFor(() => expect(spoken()).toBe('Tools loaded.'));
   });
-  it.each(['987 654 321 098,654321', '987654321098.654321'])(
+  it.each([
+    [
+      '987 654 321 098,654321',
+      'spaceComma',
+      '123\u00a0456\u00a0789\u00a0012,123456',
+      '987 654 321 098,654321',
+    ],
+    [
+      '987654321098.654321',
+      'spaceComma',
+      '123\u00a0456\u00a0789\u00a0012,123456',
+      '987 654 321 098,654321',
+    ],
+    ['987,654,321,098.654321', 'commaPoint', '123,456,789,012.123456', '987,654,321,098.654321'],
+    ['987.654.321.098,654321', 'pointComma', '123.456.789.012,123456', '987.654.321.098,654321'],
+  ] as const)(
     'E06-S06 edits an exact six-place tool override using %s',
-    async (entry) => {
+    async (entry, numberFormat, initial, saved) => {
       const snapshot = (piecesPerCycle: string) => [
         register,
         operations,
@@ -251,15 +266,18 @@ describe('#68 persisted plant routings', () => {
           },
           ...snapshot('987654321098.654321'),
         ],
-        { routingsSource: null },
+        {
+          routingsSource: null,
+          presentation: { numberFormat, dateFormat: 'iso', hourCycle: 'h23' },
+        },
       );
       await userEvent.click(await screen.findByRole('button', { name: 'Edit T8' }));
       const count = await screen.findByRole('textbox', { name: 'Pieces per cycle' });
-      expect((count as HTMLInputElement).value).toBe('123\u00a0456\u00a0789\u00a0012,123456');
+      expect((count as HTMLInputElement).value).toBe(initial);
       await userEvent.clear(count);
       await userEvent.type(count, entry);
       await userEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
-      await screen.findByText('987 654 321 098,654321 pieces per cycle');
+      await screen.findByText(`${saved} pieces per cycle`);
       await waitFor(() => expect(spoken()).toBe('Tool assignment saved.'));
     },
   );

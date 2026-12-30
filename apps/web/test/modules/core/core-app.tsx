@@ -3,6 +3,7 @@
 import { ApolloLink } from '@apollo/client/link';
 import { MockLink } from '@apollo/client/testing';
 import { MockedProvider } from '@apollo/client/testing/react';
+import type { Presentation } from '@northmes/contracts/format';
 import { coreLinks } from '@northmes/core-contracts';
 import {
   ContributionsProvider,
@@ -46,7 +47,13 @@ export const plant = 'plant-a';
  * company's settings, as the shell gives it (#876), unless the page reads at the plant, as Users
  * does for a reader who reads users only there (ADR 0092).
  */
-function PlantStub({ readsAtPlant }: { readonly readsAtPlant: boolean }) {
+function PlantStub({
+  readsAtPlant,
+  presentation,
+}: {
+  readonly readsAtPlant: boolean;
+  readonly presentation: Presentation | undefined;
+}) {
   const { plant } = useParams({ strict: false });
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const company =
@@ -55,6 +62,7 @@ function PlantStub({ readsAtPlant }: { readonly readsAtPlant: boolean }) {
     <ShellProvider
       value={{
         plant,
+        ...(presentation && { presentation }),
         home: { label: 'Articles', href: coreLinks.articles({ plant }).href },
         ...company,
       }}
@@ -82,6 +90,7 @@ export function renderCoreAt(
   {
     contributions = [],
     dataLanguage,
+    presentation,
     hold,
     plantSettingsSource = g1PlantSettingsSource,
     customersSource = g1CustomersSource,
@@ -91,6 +100,7 @@ export function renderCoreAt(
   }: {
     readonly contributions?: readonly SlotContribution[];
     readonly dataLanguage?: string;
+    readonly presentation?: Presentation;
     readonly hold?: ApolloLink;
     readonly plantSettingsSource?: PlantSettingsSource;
     readonly customersSource?: CustomersSource | null;
@@ -103,7 +113,7 @@ export function renderCoreAt(
     routeTree: createShellRoutes({
       modules: [coreModule],
       companyScoped,
-      plantComponent: () => <PlantStub readsAtPlant={readsAtPlant} />,
+      plantComponent: () => <PlantStub readsAtPlant={readsAtPlant} presentation={presentation} />,
     }),
     history: createMemoryHistory({ initialEntries: [href] }),
   });
