@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { g1Expected } from '@northmes/planning-domain';
 import { describe, expect, it } from 'vitest';
-import { analyzeGantt } from '../../../src/modules/planning/gantt-analysis.ts';
+import { analyzeGantt, planContextOf } from '../../../src/modules/planning/gantt-analysis.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { chainOf as chainView } from '../../../src/modules/planning/screens/gantt/gantt-chain.ts';
 
@@ -13,6 +13,47 @@ import { chainOf as chainView } from '../../../src/modules/planning/screens/gant
  * fixture's prose details are not compared.
  */
 const ms = (instant: string) => Date.parse(instant);
+
+it('CAL11 shares each of three calendars across 40 machines for one plan horizon', () => {
+  const versions = (start: string) => [
+    {
+      effectiveFrom: '2027-01-01',
+      cycleAnchor: '2027-01-04',
+      weeks: [[{ isoWeekday: 1, start, end: '16:00', breaks: [] }]],
+    },
+  ];
+  const early = versions('06:00');
+  const late = versions('08:00');
+  const equipment = Array.from({ length: 40 }, (_, i) => ({
+    code: `M${i}`,
+    name: `M${i}`,
+    group: 'M',
+    isPlannable: true,
+    calendar: `C${i % 3}`,
+  }));
+  const machineVersions = new Map(
+    equipment.flatMap(({ code }, i) =>
+      i % 3 ? [[code, i % 3 === 1 ? early : late] as const] : [],
+    ),
+  );
+  const nowMs = ms('2027-03-01T00:00Z');
+  const base = {
+    ...g1Snapshot(),
+    nowMs,
+    fenceMs: nowMs,
+    productionOrders: [],
+    equipment,
+    calendar: { name: 'C0', versions: versions('07:00'), machineVersions },
+  };
+  const { availability } = planContextOf(base, { fromMs: nowMs, toMs: nowMs + 56 * 86400000 });
+  expect(new Set(Object.values(availability)).size).toBe(3);
+  expect(availability.M0?.[0]?.fromMs).toBe(ms('2027-03-01T06:00Z'));
+  expect(availability.M1?.[0]?.fromMs).toBe(ms('2027-03-01T05:00Z'));
+  expect(availability.M2?.[0]?.fromMs).toBe(ms('2027-03-01T07:00Z'));
+  expect(availability.M39).toHaveLength(12);
+  const shorter = planContextOf(base, { fromMs: nowMs, toMs: nowMs });
+  expect(shorter.availability.M39).toHaveLength(4);
+});
 
 it('includes the Stockholm spring production day only when its clamped start is in range', () => {
   const snapshot = g1Snapshot();

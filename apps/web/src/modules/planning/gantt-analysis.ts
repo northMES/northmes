@@ -8,7 +8,6 @@
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
 import {
   addWork,
-  availabilityOf,
   constraintsOf,
   criticalChain,
   type ConstraintLine as DomainConstraintLine,
@@ -33,7 +32,7 @@ import type {
   JobOrderAnalysis,
   OrderAnalysis,
 } from './gantt-data.ts';
-import { workingCalendarOf } from './timeline/availability-shading.ts';
+import { windowsForRange } from './timeline/availability-shading.ts';
 
 /** A snapshot before its analysis. */
 export type GanttSnapshotBase = Omit<GanttSnapshot, 'analysis'>;
@@ -83,15 +82,11 @@ function horizonOf(base: GanttSnapshotBase, range: AnalysisRange): AnalysisRange
  */
 export function planContextOf(base: GanttSnapshotBase, range: AnalysisRange): PlanContext {
   const horizon = horizonOf(base, range);
+  const windowsOf = windowsForRange(base.calendar, base.plant.timeZone, horizon);
   const availability: Record<string, Windows> = {};
   const equipment: Record<string, PlanEquipment> = {};
   for (const machine of base.equipment) {
-    availability[machine.code] = availabilityOf(
-      workingCalendarOf(base.calendar, base.plant.timeZone, machine.code),
-      machine.code,
-      horizon.fromMs,
-      horizon.toMs,
-    );
+    availability[machine.code] = windowsOf(machine.code);
     equipment[machine.code] = { isPlannable: machine.isPlannable, calendar: machine.calendar };
   }
   return {

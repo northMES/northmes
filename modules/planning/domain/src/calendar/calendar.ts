@@ -5,7 +5,13 @@
 // machines. availabilityOf expands it to the half-open millisecond windows of one machine over a
 // range, with Temporal at the edges only.
 import { Temporal } from 'temporal-polyfill';
-import { clipWindows, subtractWindows, unionWindows, type Window } from './windows.ts';
+import {
+  clipWindows,
+  subtractWindows,
+  unionWindows,
+  type Window,
+  type Windows,
+} from './windows.ts';
 
 /** A span on the wall clock, "06:00" to "15:00"; an end at or before the start is on the next date. */
 export interface ClockSpan {
@@ -123,8 +129,7 @@ export function resolveWallClock(
 
 /** A plant-local "2026-11-09T00:00" as an instant through the clamp rule. */
 export function resolveLocalDateTime(timeZone: string, local: string): number {
-  const plain = Temporal.PlainDateTime.from(local);
-  return resolveWallClock(timeZone, plain.toPlainDate(), plain.toPlainTime());
+  return localInstant((date, time) => resolveWallClock(timeZone, date, time), local);
 }
 
 /** ADR 0027: only date-only orders take their deadline time from the plan snapshot. */
@@ -146,23 +151,55 @@ function clockOf(clock: string): Temporal.PlainTime {
   return Temporal.PlainTime.from(clock);
 }
 
+type Resolve = (date: Temporal.PlainDate, time: Temporal.PlainTime) => number;
+
+function localInstant(resolve: Resolve, local: string): number {
+  const plain = Temporal.PlainDateTime.from(local);
+  return resolve(plain.toPlainDate(), plain.toPlainTime());
+}
+
+/** Cache the instant of local midnight only when the next 24 hours have one offset.
+ * A missing midnight (even a skipped date) fails the round trip. An overlap at
+ * midnight starts at its first occurrence, so the rollback is still ahead. */
+function calendarClock(timeZone: string): Resolve {
+  const midnight = clockOf('00:00');
+  const starts = new Map<string, number | null>();
+  return (date, time) => {
+    const key = date.toString();
+    let start = starts.get(key);
+    if (start === undefined) {
+      const local = date.toPlainDateTime(midnight);
+      const first = local.toZonedDateTime(timeZone, { disambiguation: 'earlier' });
+      const next = first.getTimeZoneTransition('next');
+      start =
+        first.toPlainDateTime().equals(local) &&
+        (!next || next.epochMilliseconds >= first.epochMilliseconds + 86_400_000)
+          ? first.epochMilliseconds
+          : null;
+      starts.set(key, start);
+    }
+    if (start === null) return resolveWallClock(timeZone, date, time);
+    return start + ((time.hour * 60 + time.minute) * 60 + time.second) * 1000 + time.millisecond;
+  };
+}
+
 /**
  * A clock span of a shift as a window on a date: the end lies on the next date when it is at or
  * before the start, as a night shift's does.
  */
-function spanOn(timeZone: string, date: Temporal.PlainDate, span: ClockSpan): Window {
+function spanOn(resolve: Resolve, date: Temporal.PlainDate, span: ClockSpan): Window {
   const start = clockOf(span.start);
   const end = clockOf(span.end);
   const endDate = Temporal.PlainTime.compare(end, start) <= 0 ? date.add({ days: 1 }) : date;
   return {
-    fromMs: resolveWallClock(timeZone, date, start),
-    toMs: resolveWallClock(timeZone, endDate, end),
+    fromMs: resolve(date, start),
+    toMs: resolve(endDate, end),
   };
 }
 
 /** A break of a shift as a window: a break that starts before the shift lies on the next date. */
 function breakOn(
-  timeZone: string,
+  resolve: Resolve,
   date: Temporal.PlainDate,
   shift: Shift,
   pause: ClockSpan,
@@ -175,15 +212,15 @@ function breakOn(
   const endDate =
     Temporal.PlainTime.compare(end, start) <= 0 ? startDate.add({ days: 1 }) : startDate;
   return {
-    fromMs: resolveWallClock(timeZone, startDate, start),
-    toMs: resolveWallClock(timeZone, endDate, end),
+    fromMs: resolve(startDate, start),
+    toMs: resolve(endDate, end),
   };
 }
 
-function deviationWindow(timeZone: string, deviation: CalendarDeviation): Window {
+function deviationWindow(resolve: Resolve, deviation: CalendarDeviation): Window {
   return {
-    fromMs: resolveLocalDateTime(timeZone, deviation.startsLocal),
-    toMs: resolveLocalDateTime(timeZone, deviation.endsLocal),
+    fromMs: localInstant(resolve, deviation.startsLocal),
+    toMs: localInstant(resolve, deviation.endsLocal),
   };
 }
 
@@ -201,7 +238,72 @@ export function availabilityOf(
   fromMs: number,
   toMs: number,
 ): Window[] {
-  if (toMs <= fromMs) return [];
+  return [...expandCalendar(calendar, fromMs, toMs)(equipment)];
+}
+
+/** Create one reader per snapshot and horizon. Reuse the same versions array for machines
+ * on the same calendar. They share its windows unless a machine deviation applies. */
+export function expandCalendar(
+  calendar: WorkingCalendar,
+  fromMs: number,
+  toMs: number,
+  machineVersions?: ReadonlyMap<string, readonly CalendarVersion[]>,
+): (equipment?: string) => Windows {
+  if (toMs <= fromMs) return () => [];
+  const resolve = calendarClock(calendar.timeZone);
+  const plant: CalendarDeviation[] = [];
+  const machines = new Map<string, CalendarDeviation[]>();
+  for (const deviation of calendar.deviations) {
+    if (!deviation.equipment?.length) {
+      plant.push(deviation);
+      continue;
+    }
+    for (const code of deviation.equipment) {
+      const list = machines.get(code) ?? [];
+      list.push(deviation);
+      machines.set(code, list);
+    }
+  }
+  const resolved = new Map<CalendarDeviation, Window>();
+  function apply(base: Windows, deviations: CalendarDeviation[]): Windows {
+    const overtime: Window[] = [];
+    const closed: Window[] = [];
+    for (const deviation of deviations) {
+      const span = resolved.get(deviation) ?? deviationWindow(resolve, deviation);
+      resolved.set(deviation, span);
+      (deviation.kind === 'overtime' ? overtime : closed).push(span);
+    }
+    return clipWindows(subtractWindows(unionWindows(base, overtime), closed), fromMs, toMs);
+  }
+  // The snapshot holds one versions array per calendar, shared by its machines.
+  const bases = new Map<readonly CalendarVersion[] | undefined, Windows>();
+  const adjusted = new Map<string, Windows>();
+  return (equipment) => {
+    const override = equipment === undefined ? undefined : machineVersions?.get(equipment);
+    const versions = override ?? ('versions' in calendar ? calendar.versions : undefined);
+    let base = bases.get(versions);
+    if (!base) {
+      const pattern = override
+        ? { timeZone: calendar.timeZone, versions: override, deviations: plant }
+        : calendar;
+      base = apply(shiftWindows(pattern, fromMs, toMs, resolve), plant);
+      bases.set(versions, base);
+    }
+    if (equipment === undefined) return base;
+    const deviations = machines.get(equipment);
+    if (!deviations) return base;
+    const windows = adjusted.get(equipment) ?? apply(base, deviations);
+    adjusted.set(equipment, windows);
+    return windows;
+  };
+}
+
+function shiftWindows(
+  calendar: WorkingCalendar,
+  fromMs: number,
+  toMs: number,
+  resolve: Resolve,
+): Windows {
   const { timeZone } = calendar;
   const firstDate = Temporal.Instant.fromEpochMilliseconds(fromMs)
     .toZonedDateTimeISO(timeZone)
@@ -218,24 +320,9 @@ export function availabilityOf(
     date = date.add({ days: 1 })
   ) {
     for (const shift of shiftsOn(calendar, date)) {
-      open.push(spanOn(timeZone, date, shift));
-      for (const pause of shift.breaks) closed.push(breakOn(timeZone, date, shift, pause));
+      open.push(spanOn(resolve, date, shift));
+      for (const pause of shift.breaks) closed.push(breakOn(resolve, date, shift, pause));
     }
   }
-  let windows = subtractWindows(open, closed);
-  const scoped = (scope: 'plant' | 'equipment', kind: CalendarDeviation['kind']): Window[] =>
-    calendar.deviations
-      .filter(
-        (deviation) =>
-          deviation.kind === kind &&
-          (scope === 'plant'
-            ? deviation.equipment === undefined || deviation.equipment.length === 0
-            : equipment !== undefined && deviation.equipment?.includes(equipment) === true),
-      )
-      .map((deviation) => deviationWindow(timeZone, deviation));
-  windows = unionWindows(windows, scoped('plant', 'overtime'));
-  windows = subtractWindows(windows, scoped('plant', 'nonWorking'));
-  windows = unionWindows(windows, scoped('equipment', 'overtime'));
-  windows = subtractWindows(windows, scoped('equipment', 'nonWorking'));
-  return clipWindows(windows, fromMs, toMs);
+  return subtractWindows(open, closed);
 }
