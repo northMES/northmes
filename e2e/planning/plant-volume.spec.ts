@@ -87,7 +87,7 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
   await expect(table.getByText(/My draft/)).toHaveCount(0);
   await expect(page.getByText(/include your draft/)).toHaveCount(0);
   await expect(table.getByRole('link', { name: /^Move / })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Machine' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Machine', exact: true })).toHaveCount(0);
   await checkA11y('Read-only plant job list');
   await page.route('**/graphql', async (route) => {
     const request = route.request().postDataJSON();
@@ -202,6 +202,12 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   const table = page.getByRole('table', { name: 'Job orders' });
   const links = table.getByRole('link');
   await expect(page.getByText(/5000 matching jobs/)).toBeVisible();
+  const machineFilter = page.getByRole('button', { name: 'Machine', exact: true });
+  await machineFilter.press('Enter');
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Not placed 5000' })).toBeVisible();
+  await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
+  await checkA11y('Machine counts across every page of the plant job list');
+  await page.keyboard.press('Escape');
   await expect(table.locator('tbody tr')).toHaveCount(25);
   const first = await links.first().innerText();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
@@ -236,7 +242,9 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
     'ascending',
   );
   await expect(links.first()).toHaveText('VOL-1000.10');
-  await page.getByRole('combobox', { name: 'Machine', exact: true }).selectOption('none');
+  await machineFilter.press('Enter');
+  await page.getByRole('menuitemcheckbox', { name: 'Not placed 4' }).click();
+  await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/equipment=none/);
   await checkA11y('Search and sort the saved plant job table');
   for (const [label, field, key] of [

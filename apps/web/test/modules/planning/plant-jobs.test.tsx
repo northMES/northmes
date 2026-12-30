@@ -1,12 +1,47 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
+
+it('ADR0091 identifies unavailable machine counts without reporting zero or losing the chip', async () => {
+  const access = viewer(['planning.productionOrder:read', 'core.equipment:read'], []);
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    PlantJobPage: () => ({
+      machineCounts: null,
+      statusCounts: [{ value: 'planned', count: 1 }],
+      planningJobOrders: {
+        totalCount: 0,
+        pageInfo: { hasNextPage: false, hasPreviousPage: false },
+        edges: [],
+      },
+    }),
+  });
+  const router = renderShellAt(
+    planningLinks.jobOrders({ plant: 'plant-a' }, { source: 'plant', late: '1', equipment: 'none' })
+      .href,
+    shellModules,
+    api,
+  );
+  await screen.findByText('No job orders match these filters', {}, { timeout: 15000 });
+  expect(screen.queryByText(/Machine counts unavailable/)).toBeTruthy();
+  expect(screen.queryByText('0')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Machine, 1 selected' }));
+  expect(
+    screen.getByRole('menuitemcheckbox', { name: 'Not placed' }).getAttribute('aria-checked'),
+  ).toBe('true');
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(screen.getByRole('button', { name: 'Remove the machine filter' }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant', late: 1 }));
+});
 
 it('ADR0091 shows the saved delay and offers Move only for the current draft placement', async () => {
   const access = viewer(
@@ -71,4 +106,101 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
   expect(row.getByText('Mon 7 Jan 08:10')).toBeTruthy();
   expect(row.getByText('Late by 1 h')).toBeTruthy();
   expect(row.getByRole('button', { name: 'Late facts for LIVE.1' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Article' })).toBeNull();
+});
+
+it('ADR0091 edits a shared plant table link and clears only the menus', async () => {
+  const access = viewer(['planning.productionOrder:read', 'core.article:read'], []);
+  const article = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    PlantJobPage: () => ({
+      statusCounts: [
+        { value: 'planned', count: 47 },
+        { value: 'finished', count: 3 },
+      ],
+      articleCounts: [
+        { value: article, code: 'Plate', count: 50 },
+        { value: second, code: 'Tube', count: 14 },
+      ],
+      planningJobOrders: {
+        totalCount: 0,
+        pageInfo: { hasNextPage: false, hasPreviousPage: false },
+        edges: [],
+      },
+    }),
+  });
+  const base = { source: 'plant', view: 'table', q: 'Saw', late: 1, sort: '-job' };
+  const router = renderShellAt(
+    planningLinks.board(
+      { plant: 'plant-a' },
+      { ...base, late: '1', article, status: 'planned', page: '2', after: 'abc' },
+    ).href,
+    shellModules,
+    api,
+  );
+  await screen.findByText('No jobs on this page');
+  expect(screen.queryByRole('button', { name: 'Machine' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Status, 1 selected' }));
+  await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Finished 3' }));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ ...base, article, status: 'planned,finished' }),
+  );
+  expect(
+    api.seen.filter((r) => r.operationName === 'PlantJobPage').at(-1)?.variables,
+  ).toMatchObject({ statuses: ['planned', 'finished'], articleIds: [article], after: null });
+  await userEvent.click(screen.getByRole('button', { name: 'Remove the status filter' }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ ...base, article }));
+  await userEvent.click(screen.getByRole('button', { name: 'Article, 1 selected' }));
+  await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Tube 14' }));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ ...base, article: `${article},${second}` }),
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  await waitFor(() => expect(router.state.location.search).toEqual(base));
+  expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search job orders' }));
+});
+
+it('ADR0091 names machines without group access and combines a placement with Not placed', async () => {
+  const access = viewer(['planning.productionOrder:read', 'core.equipment:read'], []);
+  const machine = crypto.randomUUID();
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    TimelineMachines: ({ groups }) => ({
+      coreEquipmentList: {
+        pageInfo: { hasNextPage: false },
+        edges: groups === false ? [{ node: { id: machine, name: 'Bench', code: 'M1' } }] : [],
+      },
+    }),
+    PlantJobPage: () => ({
+      statusCounts: [],
+      machineCounts: [
+        { value: machine, count: 26 },
+        { value: 'none', count: 4 },
+      ],
+      planningJobOrders: {
+        totalCount: 0,
+        pageInfo: { hasNextPage: false, hasPreviousPage: false },
+        edges: [],
+      },
+    }),
+  });
+  const router = renderShellAt(
+    planningLinks.jobOrders({ plant: 'plant-a' }, { source: 'plant', equipment: 'none' }).href,
+    shellModules,
+    api,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Machine, 1 selected' }));
+  await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Bench (M1) 26' }));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ source: 'plant', equipment: `${machine},none` }),
+  );
 });

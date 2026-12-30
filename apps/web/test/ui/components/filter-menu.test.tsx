@@ -14,6 +14,25 @@ const groups = [
 ];
 
 describe('FilterMenu', () => {
+  it('allows removal but disables more choices at the selection limit', async () => {
+    const onChange = vi.fn();
+    render(
+      <FilterMenu
+        label="Machine"
+        heading="Choose machines"
+        options={groups}
+        selected={['co', 'ho']}
+        maxSelected={2}
+        onChange={onChange}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Machine, 2 selected' }));
+    expect(
+      screen.getByRole('menuitemcheckbox', { name: 'Shafts 40' }).getAttribute('aria-disabled'),
+    ).toBe('true');
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Hoses 21' }));
+    expect(onChange).toHaveBeenCalledWith(['co']);
+  });
   it('E06-S03 a filter menu button is named by its label, then how many values are picked', () => {
     render(
       <FilterMenu

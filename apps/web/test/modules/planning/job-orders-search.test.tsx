@@ -9,18 +9,53 @@ import {
 } from '../../../src/modules/planning/job-orders-search.ts';
 
 describe('jobOrdersSearch (ADR 0091, URL keys)', () => {
+  it('ADR0091 drops only an oversized field and counts Not placed toward the 2,000 choices', () => {
+    const ids = Array.from({ length: 2000 }, () => crypto.randomUUID());
+    const valid = { source: 'plant', late: 1, status: ['planned'] };
+    const raw = { ...valid, article: ids.join(','), equipment: ['none', ...ids].join(',') };
+    expect(plantJobsSearch(raw).equipment?.length).toBeUndefined();
+    expect(plantJobsSearch(raw)).toEqual({ ...valid, article: ids });
+    const equipment = ['none', ...ids.slice(1)];
+    expect(
+      plantJobsSearch({
+        ...raw,
+        article: [...ids, crypto.randomUUID()],
+        equipment: [...equipment, 'none'],
+      }),
+    ).toEqual({ ...valid, equipment });
+  });
   it('ADR0091 keeps saved filters and rejects conflicting page cursors', () => {
     const article = crypto.randomUUID();
     const filters = {
       source: 'plant',
-      equipment: 'none',
-      article,
-      status: 'paused',
+      equipment: ['none'],
+      article: [article],
+      status: ['paused'],
       late: 1,
       sort: '-start',
       q: '1003',
     };
     expect(plantJobsSearch({ ...filters, page: 3, after: 'abc', before: 'def' })).toEqual(filters);
+    const machine = crypto.randomUUID();
+    expect(
+      plantJobsSearch({
+        equipment: machine.toUpperCase(),
+        article: article.toUpperCase(),
+        sort: 'start',
+      }),
+    ).toEqual({ source: 'plant', equipment: [machine], article: [article] });
+    expect(
+      plantJobsSearch({
+        equipment: `none,${machine},none`,
+        article: `bad,${article}`,
+        status: 'paused,finished,bad',
+      }),
+    ).toEqual({
+      source: 'plant',
+      equipment: ['none', machine],
+      article: [article],
+      status: ['paused', 'finished'],
+    });
     expect(plantJobsSearch({ ...filters, page: '3', after: 'abc' })).toEqual({
       ...filters,
       page: 3,
