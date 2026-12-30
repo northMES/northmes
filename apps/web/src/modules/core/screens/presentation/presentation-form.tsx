@@ -12,6 +12,7 @@ import { FormActions } from '../../../../ui/components/form-actions/index.ts';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { hasErrorCode, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
 import { buttonVariants } from '../../../../ui/primitives/button.tsx';
@@ -52,6 +53,7 @@ export function PresentationForm({ companyId, place, initial, save, reload }: Pr
     setFailure('');
     setConflict(false);
     setStatus(message);
+    if (message) announce(message);
   }
 
   async function reloadFormats(editor: SettingsEditor) {
@@ -63,7 +65,11 @@ export function PresentationForm({ companyId, place, initial, save, reload }: Pr
       editor.reset();
     } catch (error) {
       if (isForbidden(error)) setRevoked(true);
-      else setFailure('Could not reload formats. Your entries are kept. Try again.');
+      else {
+        const message = 'Could not reload formats. Your entries are kept. Try again.';
+        setFailure(message);
+        announce(message);
+      }
     } finally {
       setReloading(false);
     }
@@ -165,11 +171,7 @@ export function PresentationForm({ companyId, place, initial, save, reload }: Pr
                 ]}
               />
             )}
-            {conflict && (
-              <p role="alert" className="text-sm text-destructive">
-                {failure}
-              </p>
-            )}
+            {conflict && failure && <p className="text-sm text-destructive">{failure}</p>}
             <fieldset className="grid min-w-0 gap-4" disabled={busy}>
               <legend className="sr-only">Formats for {place}</legend>
               <FormSection
@@ -207,7 +209,7 @@ export function PresentationForm({ companyId, place, initial, save, reload }: Pr
                 />
               </FormSection>
             </fieldset>
-            <p role="status">{status}</p>
+            {status && <p>{status}</p>}
             {!conflict && (
               <FormActions
                 saveLabel="Save formats"
