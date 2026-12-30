@@ -427,6 +427,7 @@ function usePlantClient(
   plant: string,
   id: string | undefined,
   locked: boolean,
+  companiesClient: ApolloClient,
   auth: Required<NorthmesClientAuth>,
   apiUrl: string,
   fetch: typeof globalThis.fetch,
@@ -458,6 +459,7 @@ function usePlantClient(
       plant,
       id,
       client,
+      guard,
       setStatus: (next: typeof status) => {
         if (next === status) return;
         status = next;
@@ -472,7 +474,20 @@ function usePlantClient(
   } else if (scope.id !== id) {
     setScope({ ...scope, id });
   }
-  const { setStatus, client } = scope;
+  const { setStatus, client, guard } = scope;
+  // Company settings under this plant use the shared, plant-free client.
+  // Guard its writes for this visit, leaving directory retries independent.
+  useLayoutEffect(() => {
+    const link = companiesClient.link;
+    companiesClient.setLink(
+      ApolloLink.split(
+        (operation) => operation.operationType === 'mutation',
+        guard.concat(link),
+        link,
+      ),
+    );
+    return () => companiesClient.setLink(link);
+  }, [companiesClient, guard]);
   useLayoutEffect(() => {
     setStatus(locked ? 'paused' : 'active');
     return () => setStatus('retired');
@@ -573,7 +588,7 @@ function PlantLayout({
     fetch,
   );
   const locked = mismatch || (!!current && !found);
-  const client = usePlantClient(plant, current?.id, locked, auth, apiUrl, fetch);
+  const client = usePlantClient(plant, current?.id, locked, companiesClient, auth, apiUrl, fetch);
   const {
     data: viewer,
     error: viewerError,
