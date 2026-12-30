@@ -123,6 +123,10 @@ export function PlantOrder({ id }: { readonly id: string }) {
               </dd>
             </div>
             <div>
+              <dt className="text-muted-foreground">Priority</dt>
+              <dd>{order.priority ?? 'No priority'}</dd>
+            </div>
+            <div>
               <dt className="text-muted-foreground">Status</dt>
               <dd>{order.status === 'released' ? 'Released' : 'Planned'}</dd>
             </div>

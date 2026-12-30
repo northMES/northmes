@@ -16,7 +16,7 @@ import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { type DraftScope, draftRows, draftScope } from './draft.service.ts';
-import { lateFactsForOrders, orderTimings } from './late-facts.ts';
+import { deadlines, lateFactsForOrders, orderTimings } from './late-facts.ts';
 import { recordColumns } from './production-order.service.ts';
 
 // A calendar quarter may include a fall clock change. Allow one extra day.
@@ -25,6 +25,15 @@ const maxJobs = 5000;
 const jobLimit = z.number().int().min(1).max(maxJobs);
 const ganttMaxOrders = 1250;
 const ganttOrderIds = z.array(z.uuid()).min(1).max(100);
+
+function checkGanttSize(count: number) {
+  if (count > ganttMaxOrders)
+    throw new DomainError({
+      code: 'planning.gantt.too_many_orders',
+      status: HttpStatus.BAD_REQUEST,
+      message: 'Narrow the order search to 1,250 orders or fewer.',
+    });
+}
 
 const jobFilters = z.object({
   withMyDraft: z.boolean().optional(),
@@ -186,37 +195,79 @@ export class JobOrderService {
     const plant = scope.plantId;
     if (!plant) throw new BadRequestException('Choose a plant.');
     return readIn(scope, async () => {
-      const page = await ganttRowList.page(
-        this.db,
-        (tx) =>
-          tx
-            .selectFrom('planning.production_order')
-            .select(recordColumns)
-            .where('scope_id', '=', plant)
-            .$if(ids.length > 0, (q) => q.where('id', 'in', ids))
-            .$if(requireJob, (q) =>
-              q.where(
-                'id',
-                'in',
-                tx
-                  .selectFrom('planning.job_order_detail')
-                  // Deduplicate once. Before autoanalyze a semi-join can scan all jobs per order.
-                  .distinct()
-                  .select('production_order_id')
-                  .where('scope_id', '=', plant)
-                  .where('status', '!=', 'cancelled'),
-              ),
+      const filtered = (tx: Transaction<PlanningDatabase>) =>
+        tx
+          .selectFrom('planning.production_order')
+          .select(recordColumns)
+          .where('scope_id', '=', plant)
+          .$if(ids.length > 0, (q) => q.where('id', 'in', ids))
+          .$if(requireJob, (q) =>
+            q.where(
+              'id',
+              'in',
+              tx
+                .selectFrom('planning.job_order_detail')
+                // Deduplicate once. Before autoanalyze a semi-join can scan all jobs per order.
+                .distinct()
+                .select('production_order_id')
+                .where('scope_id', '=', plant)
+                .where('status', '!=', 'cancelled'),
             ),
-        args,
-      );
+          );
+      const directions = new Map(args.orderBy?.map(({ field, direction }) => [field, direction]));
+      if (directions.has('DEADLINE') || directions.has('PRIORITY')) {
+        return this.db.transaction(async (tx) => {
+          // Resolve only the matching orders, before the list kit applies a cursor or a limit.
+          const listed = ganttRowList.listed(filtered, args);
+          const candidates = await listed(tx)
+            .clearSelect()
+            .select([
+              'id',
+              'priority',
+              sql<string | null>`to_char(deadline_date,'YYYY-MM-DD')`.as('date'),
+              sql<string | null>`to_char(deadline_time,'HH24:MI')`.as('time'),
+            ])
+            .limit(ganttMaxOrders + 1)
+            .execute();
+          checkGanttSize(candidates.length);
+          const rules =
+            directions.has('DEADLINE') && candidates.length
+              ? await deadlines(tx, { plantId: plant, companyId: scope.companyId })
+              : undefined;
+          const missingDate = directions.get('DEADLINE') === 'DESC' ? '-infinity' : 'infinity';
+          const missingPriority = directions.get('PRIORITY') === 'DESC' ? 0 : 10000;
+          const dates = candidates.map(
+            ({ date, time }) => rules?.resolve(date, time)?.toISOString() ?? missingDate,
+          );
+          type Keys = { order_id: string; deadline_key: Date; priority_key: number };
+          type Derived = PlanningDatabase & { keys: Keys };
+          const same: ScopedDatabase<Derived> = {
+            transaction: (fn) => fn(tx.$extendTables<{ keys: Keys }>()),
+          };
+          const page = await ganttRowList.page(
+            same,
+            (t) =>
+              t
+                .selectFrom('planning.production_order')
+                .innerJoin(
+                  sql<Keys>`(select * from unnest(
+                  ${candidates.map((o) => o.id)}::uuid[], ${dates}::timestamptz[],
+                  ${candidates.map((o) => o.priority ?? missingPriority)}::integer[]
+                ) as k(order_id, deadline_key, priority_key))`.as('keys'),
+                  'keys.order_id',
+                  'id',
+                )
+                .select(recordColumns)
+                .where('scope_id', '=', plant),
+            args,
+          );
+          return { ...page, count: async () => candidates.length };
+        }, 'repeatable read');
+      }
+      const page = await ganttRowList.page(this.db, filtered, args);
       if (args.after != null || args.before != null) return page;
       const count = await page.count();
-      if (count > ganttMaxOrders)
-        throw new DomainError({
-          code: 'planning.gantt.too_many_orders',
-          status: HttpStatus.BAD_REQUEST,
-          message: 'Narrow the order search to 1,250 orders or fewer.',
-        });
+      checkGanttSize(count);
       return { ...page, count: async () => count };
     });
   }
@@ -427,7 +478,12 @@ export class JobOrderService {
         .distinct()
         .select('productionOrderId')
         .$asScalar();
-      const ordersWithTiming = await orderTimings(tx, { plantId, companyId }, candidates, late);
+      const { timings: ordersWithTiming, rules } = await orderTimings(
+        tx,
+        { plantId, companyId },
+        candidates,
+        late,
+      );
       const ids = ordersWithTiming.map(({ id }) => id);
       // The kit normally opens another transaction for totalCount. Keep both reads
       // on the snapshot that supplied the deadlines and complete order ends.
@@ -464,7 +520,7 @@ export class JobOrderService {
         .where('scope_id', '=', plantId)
         .where('id', 'in', visible)
         .execute();
-      const facts = await lateFactsForOrders(tx, { plantId, companyId }, visible);
+      const facts = await lateFactsForOrders(tx, { plantId, companyId }, visible, rules);
       const byId = new Map(visible.map((id, i) => [id, facts[i]]));
       const saved = new Map(
         orders.map((order) => [order.id, { ...order, savedFacts: byId.get(order.id) }]),

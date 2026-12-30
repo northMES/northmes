@@ -42,7 +42,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await page.goto(planningLinks.release({ plant }).href);
   // Put LIVE-42 beyond the first 20 orders. The board must still find its unplaced
   // job, and the Gantt must restore the private move before that page is loaded.
-  for (let index = 0; index < 20; index++) {
+  for (let index = 0; index <= 20; index++) {
     await page.getByRole('button', { name: 'New stock order' }).click();
     const form = page.getByRole('dialog');
     await form
@@ -50,7 +50,11 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
       .selectOption({ label: `${code}, Mounting plate` });
     await form.getByLabel('Quantity', { exact: true }).fill('1');
     await form.getByLabel('Deadline date', { exact: true }).fill(deadline);
-    await form.getByLabel('Order number', { exact: false }).fill(`EARLY-${index}`);
+    // This order would sort onto page two by number alone.
+    if (index === 20) await form.getByLabel(/^Priority/).fill('1');
+    await form
+      .getByLabel('Order number', { exact: false })
+      .fill(index === 20 ? 'Z-FIRST' : `EARLY-${index}`);
     await form.getByRole('button', { name: 'Create order' }).click();
     await expect(form).toBeHidden();
   }
@@ -65,6 +69,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await monday.click();
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const filter = page.getByRole('searchbox', { name: 'Filter orders' });
+  await expect(page.getByRole('button', { name: 'Actions for order Z-FIRST' })).toBeVisible();
+  await checkA11y('Priority order on the first Gantt page');
   await filter.fill('LIVE-42');
   await expect(page.getByText('LIVE-42', { exact: true }).first()).toBeVisible();
   await checkA11y('Persisted order on the Gantt');
