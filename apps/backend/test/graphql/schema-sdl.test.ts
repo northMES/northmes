@@ -154,6 +154,7 @@ describe('schemaSdl', () => {
       'planningReleaseProductionOrder',
       'planningReplaceDraft',
       'planningSaveSettings',
+      'planningSetOperationLocked',
       'planningSetProductionOrderDeadline',
     ]);
     expect(sdl.endsWith('}\n')).toBe(true);
