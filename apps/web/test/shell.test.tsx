@@ -32,6 +32,7 @@ import {
   linksIn,
   modulesFor,
   renderShellAt,
+  settingsModule,
   setViewport,
   viewer,
 } from './settings-fixtures.tsx';
@@ -770,15 +771,16 @@ describe('the shell', () => {
     },
   );
 
-  it.each(['mismatch', 'retirement'])(
+  it.each(['mismatch', 'retirement', 'company settings mismatch'])(
     'E06-S13 cancels dispatched saves on %s even if fetch returns success later',
     async (cause) => {
       opened.mockClear();
-      const api = fakeApi({ CoreCompanies: companies, Ping: () => ({ ping: 'original' }) });
+      const api = fakeApi({ CoreCompanies: companies, CoreViewer: () => viewer([], []), Ping: () => ({ ping: 'original' }) });
       const dispatched = Promise.withResolvers<AbortSignal | undefined | null>();
       const late = Promise.withResolvers<Response>();
       let changed = false;
-      const router = renderShellAt('/plant-a/quality', [quality], {
+      const company = cause === 'company settings mismatch';
+      const router = renderShellAt(company ? '/plant-a/settings/checks/rules' : '/plant-a/quality', [quality, settingsModule('checks','Checks',20,PingScreen)], {
         fetch: async (url, init) => {
           if (String(init?.body).includes('SaveFactor')) {
             dispatched.resolve(init?.signal);
@@ -789,6 +791,7 @@ describe('the shell', () => {
         },
       });
       await screen.findByText('The API answered original');
+      expect(api.seen.find(r => r.operationName === 'Ping')?.plant).toBe(company ? null : 'plant-a');
       const client = opened.mock.calls[0]?.[0];
       if (!client) throw new Error('Missing plant client');
       const announceSuccess = vi.fn();
@@ -807,7 +810,7 @@ describe('the shell', () => {
           () => 'cancelled',
         );
       const signal = await dispatched.promise;
-      if (cause === 'mismatch') {
+      if (cause !== 'retirement') {
         changed = true;
         window.dispatchEvent(new Event('online'));
         await screen.findByRole('button', { name: 'Retry plant formats' });

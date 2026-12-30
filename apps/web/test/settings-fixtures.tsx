@@ -218,7 +218,7 @@ export const equipment: ShellModule = {
  * A module with one plant settings entry and one company settings entry, so that two of them
  * show how the settings navigation groups the entries of the modules other than core.
  */
-export function settingsModule(id: string, label: string, order: number): ShellModule {
+export function settingsModule(id: string, label: string, order: number, rules = page(`${label} rules`)): ShellModule {
   return {
     label,
     order,
@@ -251,7 +251,7 @@ export function settingsModule(id: string, label: string, order: number): ShellM
           createRoute({
             getParentRoute: () => moduleRoute,
             path: 'rules',
-            component: page(`${label} rules`),
+            component: rules,
           }),
         ]);
       },
