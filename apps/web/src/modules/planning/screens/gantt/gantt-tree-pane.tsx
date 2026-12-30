@@ -28,13 +28,13 @@ import { type ReactNode, useMemo } from 'react';
 import type { ColumnChoice } from '../../../../ui/components/columns-menu/index.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button } from '../../../../ui/primitives/button.tsx';
+import { BoardArticle, boardArticleText } from '../../components/board-article/index.ts';
 import {
   ColumnResizer,
   type ColumnWidthChange,
   keyedWidth,
   widthWithin,
 } from '../../components/column-resizer/index.ts';
-import { BoardArticle } from '../board/board-article.tsx';
 import { useGanttView } from './gantt-context.ts';
 import { GanttRowMenu } from './gantt-row-menu.tsx';
 import {
@@ -676,7 +676,9 @@ export function GanttRowHeader({
       )}
       <span
         className="flex min-w-0 items-center gap-1.5 whitespace-nowrap"
-        title={original.kind === 'order' ? `${original.order.article}, ${subtext}` : subtext}
+        title={
+          original.kind === 'order' ? `${boardArticleText(original.order)}, ${subtext}` : subtext
+        }
       >
         {original.kind === 'order' && original.order.parentOrder && <span aria-hidden>↳</span>}
         <span

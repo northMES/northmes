@@ -5,6 +5,7 @@ import type { JobOrderSpan } from '@northmes/planning-domain';
 import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useId } from 'react';
+import { BoardArticle } from '../../components/board-article/index.ts';
 import {
   ColumnResizer,
   type ColumnWidthChange,
@@ -23,7 +24,6 @@ import {
   TimeCellShading,
   timeHeaderHeightRem,
 } from '../gantt/gantt-time-area.tsx';
-import { BoardArticle } from './board-article.tsx';
 import { BoardBlock } from './board-block.tsx';
 import { type BoardCellItem, labelStarts } from './board-cells.ts';
 import { BoardCluster } from './board-cluster.tsx';

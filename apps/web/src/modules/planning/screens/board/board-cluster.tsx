@@ -11,10 +11,10 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '../../../../ui/primitives/popover.tsx';
+import { BoardArticle } from '../../components/board-article/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { useGanttView } from '../gantt/gantt-context.ts';
 import type { JobOrderRow } from '../gantt/gantt-rows.ts';
-import { BoardArticle } from './board-article.tsx';
 import { type BoardBlockState, boardBlockStates } from './board-block-states.ts';
 
 /**

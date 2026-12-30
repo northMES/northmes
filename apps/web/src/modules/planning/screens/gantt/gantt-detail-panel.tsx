@@ -30,6 +30,7 @@ import {
   SheetTitle,
 } from '../../../../ui/primitives/sheet.tsx';
 import { shownFields } from '../../board-fields.ts';
+import { BoardArticle } from '../../components/board-article/index.ts';
 import { bindingSentence } from '../../gantt-analysis.ts';
 import type { ConstraintLine, GanttSnapshot } from '../../gantt-data.ts';
 import { orderNumbersText } from '../../gantt-draft.ts';
@@ -40,7 +41,6 @@ import { useMoveOf } from '../../move-store.ts';
 import { PlantDraftContext } from '../../planning-draft.tsx';
 import { reservationText } from '../../reservation-text.ts';
 import { amountText, quantityWithUnit, signedQuantity, whenText } from '../../stock-facts.ts';
-import { BoardArticle } from '../board/board-article.tsx';
 import { durationsOf, releaseText } from './gantt-block-states.ts';
 import type { ChainView } from './gantt-chain.ts';
 import { useGanttView } from './gantt-context.ts';

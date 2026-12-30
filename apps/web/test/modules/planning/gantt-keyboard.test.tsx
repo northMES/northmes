@@ -35,25 +35,27 @@ it.each([
   { articleName: { text: 'Drive shaft', locale: 'en' }, expected: 'AX-1 Drive shaft' },
   { articleName: { text: 'Drivaxel' }, expected: 'AX-1 Drivaxel' },
   { articleName: undefined, expected: 'AX-1' },
-])('shows $expected in the Gantt order title before the quantity and deadline', async ({
-  articleName,
-  expected,
-}) => {
-  const snapshot = g1Snapshot();
-  renderGanttRoute(
-    { zoom: 'week', from: '2026-11-02' },
-    sourceOf({
-      ...snapshot,
-      productionOrders: snapshot.productionOrders.map((order) => ({
-        ...order,
-        article: 'AX-1',
-        articleName,
-      })),
-    }),
-  );
-  const row = rowOf(await findGantt(), 'po-1001');
-  expect(within(row).getByTitle(`${expected}, 600 pcs, deadline Fri 6 Nov, Planned`)).toBeTruthy();
-});
+])(
+  'shows $expected in the Gantt order title before the quantity and deadline',
+  async ({ articleName, expected }) => {
+    const snapshot = g1Snapshot();
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02' },
+      sourceOf({
+        ...snapshot,
+        productionOrders: snapshot.productionOrders.map((order) => ({
+          ...order,
+          article: 'AX-1',
+          articleName,
+        })),
+      }),
+    );
+    const row = rowOf(await findGantt(), 'po-1001');
+    expect(
+      within(row).getByTitle(`${expected}, 600 pcs, deadline Fri 6 Nov, Planned`),
+    ).toBeTruthy();
+  },
+);
 
 it.each([true, false])(
   'ADR0053 names the Gantt time target in the stored language, placed: %s',

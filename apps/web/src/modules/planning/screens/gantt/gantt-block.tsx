@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../ui/primitives/tooltip.tsx';
 import { blockDensity, blockLines } from '../../board-fields.ts';
+import { BoardArticle } from '../../components/board-article/index.ts';
 import { useMoveOf } from '../../move-store.ts';
 import {
   autoscrollStep,
@@ -23,7 +24,6 @@ import {
   visibleAreaOf,
 } from '../../timeline/autoscroll.ts';
 import { isCoarseLevel, type TimeScale } from '../../timeline/time-scale.ts';
-import { BoardArticle } from '../board/board-article.tsx';
 import { blockFacts, blockStates } from './gantt-block-states.ts';
 import { type GanttViewContext, useGanttView } from './gantt-context.ts';
 import { GanttHoverCard, GanttHoverFields, hoverFields } from './gantt-hover-card.tsx';

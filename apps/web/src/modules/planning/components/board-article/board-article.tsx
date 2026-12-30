@@ -3,6 +3,10 @@
 import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import type { GanttOrder } from '../../gantt-data.ts';
 
+export function boardArticleText(order: GanttOrder): string {
+  return order.articleName ? `${order.article} ${order.articleName.text}` : order.article;
+}
+
 export function BoardArticle({
   order,
   truncateName,

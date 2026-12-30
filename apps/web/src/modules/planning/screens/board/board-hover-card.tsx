@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
 import { shownFields } from '../../board-fields.ts';
+import { BoardArticle } from '../../components/board-article/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { reservationText } from '../../reservation-text.ts';
 import type { HoverField } from '../gantt/gantt-hover-card.tsx';
 import { type JobOrderRow, quantityText, statusLabel } from '../gantt/gantt-rows.ts';
-import { BoardArticle } from './board-article.tsx';
 import type { BoardBlockState } from './board-block-states.ts';
 
 /** The badge words of a state in the hover card and in Details (design D3, Badge). */
