@@ -334,7 +334,8 @@ describe('the shell', () => {
     let verified = false;
     const api = fakeApi({
       CoreCompanies: companies,
-      CoreViewer: () => viewer(verified ? ['core.audit:read', 'core.tool:update'] : ['core.tool:read'], []),
+      CoreViewer: () =>
+        viewer(verified ? ['core.audit:read', 'core.tool:update'] : ['core.tool:read'], []),
     });
     renderShellAt('/plant-a/articles', [...shellModules, audit], {
       fetch: async (url, init) => {
@@ -343,8 +344,10 @@ describe('the shell', () => {
       },
     });
     await screen.findByText('Loading plant formats…');
-    await waitFor(() => expect(api.seen.some(r => r.operationName === 'CoreCompanies')).toBe(true));
-    expect(api.seen.some(r => r.operationName === 'CoreViewer')).toBe(false);
+    await waitFor(() =>
+      expect(api.seen.some((r) => r.operationName === 'CoreCompanies')).toBe(true),
+    );
+    expect(api.seen.some((r) => r.operationName === 'CoreViewer')).toBe(false);
     verified = true;
     modules.resolve();
     await screen.findByRole('link', { name: 'Audit log' });

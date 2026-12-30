@@ -444,8 +444,8 @@ function usePlantClient(
   apiUrl: string,
   fetch: typeof globalThis.fetch,
 ) {
-  // Start the viewer in parallel with verification. Bind this first client to
-  // the verified ID, then replace its entire cache if the address changes owner.
+  // Bind the first client to the verified ID, then replace its entire cache
+  // if the address changes owner.
   function open() {
     let status: 'active' | 'paused' | 'retired' = 'active';
     const client = createNorthmesClient({
@@ -579,7 +579,7 @@ function PlantLayout({
     data: viewer,
     error: viewerError,
     refetch: refetchViewer,
-  } = useQuery(CoreViewer, { client, skip: !gated });
+  } = useQuery(CoreViewer, { client, skip: !gated || !current });
   const permissions = useMemo(
     () =>
       locked || viewer === undefined ? undefined : new Set(viewer.coreViewer.plantPermissions),
@@ -688,9 +688,10 @@ function PlantLayout({
       href: settingsTarget,
       loading: failed === undefined && ((gated && viewer === undefined) || loaded === undefined),
       failed,
-      retry: () => Promise.allSettled([refetchViewer(), refetchCompanies()]),
+      retry: () =>
+        Promise.allSettled(current ? [refetchViewer(), refetchCompanies()] : [refetchCompanies()]),
     }),
-    [settingsTarget, failed, gated, viewer, loaded, refetchViewer, refetchCompanies],
+    [settingsTarget, failed, gated, viewer, loaded, current, refetchViewer, refetchCompanies],
   );
   // The shell state of a page of the company's settings: the plant's, with its company.
   const companyShell = useMemo(
@@ -755,7 +756,7 @@ function PlantLayout({
   // state, once the user's companies say which company the plant is in (ADR 0066). Until then, or
   // until the permissions say where it reads, it shows its loading state under its entry's name, or
   // the failed read with Try again.
-  const waiting = readsAt === undefined ? viewerFailed : companiesFailed;
+  const waiting = companiesFailed ?? (readsAt === undefined ? viewerFailed : undefined);
   // Gate the outlet itself: plugins need not know about the host's pending context.
   // Keep the outlet in the same position if a refresh fails during an edit.
   const outlet = (
@@ -804,7 +805,7 @@ function PlantLayout({
                 status: 'error',
                 title: 'Could not load settings',
                 error: waiting,
-                onRetry: () => (readsAt === undefined ? refetchViewer() : refetchCompanies()),
+                onRetry: () => (companiesFailed ? refetchCompanies() : refetchViewer()),
               }
         }
       >
