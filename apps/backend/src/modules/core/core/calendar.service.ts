@@ -36,6 +36,7 @@ export async function readCalendars(
   tx: Transaction<CoreDatabase>,
   versionId?: string,
   machine?: { scope_id: string; calendar_id: string | null },
+  workload?: { plantId: string; calendarIds: string[]; onLimit: () => never },
 ) {
   let query = tx
     .selectFrom('core.calendar as c')
@@ -73,6 +74,14 @@ export async function readCalendars(
     .orderBy('s.position')
     .orderBy('b.position');
   if (versionId) query = query.where('v.id', '=', versionId);
+  if (workload) {
+    query = query.where('c.scope_id', '=', workload.plantId).limit(10001);
+    query = workload.calendarIds.length
+      ? query.where(({ eb, or }) =>
+          or([eb('c.is_default', '=', true), eb('c.id', 'in', workload.calendarIds)]),
+        )
+      : query.where('c.is_default', '=', true);
+  }
   if (machine) {
     query = query.where('c.scope_id', '=', machine.scope_id);
     query = machine.calendar_id
@@ -82,7 +91,9 @@ export async function readCalendars(
   const calendars = new Map<string, CalendarRecord>();
   const versions = new Map<string, CalendarVersionRecord>();
   const shifts = new Map<string, CalendarShift>();
-  for (const row of await query.execute()) {
+  const rows = await query.execute();
+  if (workload && rows.length > 10000) workload.onLimit();
+  for (const row of rows) {
     let calendar = calendars.get(row.id);
     if (!calendar) {
       if (!row.time_zone || !row.production_day_start) throw new Error('Missing plant clock');
@@ -184,6 +195,66 @@ export async function calendarForPlanning<DB>(
     calendar.deviations = await machineDeviations(tx, plantId, equipmentId, machine.code);
   }
   return { calendar, code: machine.code, companyId: machine.company_id, now: machine.now };
+}
+
+/** Read the default and selected machine calendars in the caller's planning snapshot. */
+export async function workloadCalendars<DB>(
+  transaction: Transaction<DB>,
+  plantId: string,
+  ids: readonly string[] | null | undefined,
+  onLimit: () => never,
+) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  let query = tx
+    .selectFrom('core.equipment')
+    .where('scope_id', '=', plantId)
+    .where('archived_at', 'is', null)
+    .where('is_plannable', '=', true)
+    .select(['id', 'code', 'calendar_id as calendarId']);
+  if (ids) query = query.where('id', 'in', ids);
+  const machines = await query.limit(501).execute();
+  if (machines.length > 500) onLimit();
+  if (!machines.length) return { machines, calendars: [] };
+  const calendarIds = [...new Set(machines.flatMap((m) => (m.calendarId ? [m.calendarId] : [])))];
+  const calendars = await readCalendars(tx, undefined, undefined, {
+    plantId,
+    calendarIds,
+    onLimit,
+  });
+  return { machines, calendars };
+}
+
+/** ADR 0025 rule 8. The caller includes the parts of jobs outside the report. */
+export async function workloadDeviations<DB>(
+  transaction: Transaction<DB>,
+  plantId: string,
+  timeZone: string,
+  fromMs: number,
+  toMs: number,
+) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  return (
+    await deviationsAt(tx, plantId)
+      .where(
+        'd.starts_local',
+        '<',
+        sql<string>`(${new Date(toMs).toISOString()}::timestamptz at time zone ${timeZone}) + interval '1 day'`,
+      )
+      .where(
+        'd.ends_local',
+        '>',
+        sql<string>`(${new Date(fromMs).toISOString()}::timestamptz at time zone ${timeZone}) - interval '1 day'`,
+      )
+      .limit(deviationLimit + 1)
+      .execute()
+  )
+    .filter((row) => row.all || row.equipmentIds.length > 0)
+    .map(({ kind, startsLocal, endsLocal, all, equipmentIds }) => ({
+      kind,
+      startsLocal,
+      endsLocal,
+      ...(!all && { equipment: equipmentIds }),
+    }));
 }
 
 @Injectable()

@@ -28,6 +28,8 @@ export {
   type CalendarVersionRecord,
   calendarForPlanning,
   deadlineClock,
+  workloadCalendars,
+  workloadDeviations,
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
 export {

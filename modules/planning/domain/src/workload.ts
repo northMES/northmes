@@ -4,6 +4,7 @@
 // calendar, the seconds loaded by job orders with their setup and run split, the free time, the
 // utilization and the overload. The browser computes it over the loaded range, the draft included;
 // the server computes the plant-wide table with the same function.
+import { formatPlantTime } from '@northmes/contracts/format';
 import { Temporal } from 'temporal-polyfill';
 import {
   resolveLocalDateTime,
@@ -18,12 +19,15 @@ import {
   type Windows,
   workBetween,
 } from './calendar/windows.ts';
-import {
-  availabilityOn,
-  compareCodeUnits,
-  type PlanContext,
-  type PlanJobOrder,
-} from './plan-context.ts';
+import { compareCodeUnits, type PlanContext, type PlanJobOrder } from './plan-context.ts';
+
+type WorkloadJob = Pick<
+  PlanJobOrder,
+  'id' | 'displayNumber' | 'equipment' | 'placement' | 'plannedSetupS' | 'plannedRunS'
+>;
+type WorkloadPlan = Pick<PlanContext, 'availability'> & {
+  readonly orders: readonly { readonly jobOrders: readonly WorkloadJob[] }[];
+};
 
 /** One cell of the workload lane: a production day, a shift, an ISO week or a month, [fromMs, toMs). */
 export interface Bucket {
@@ -272,13 +276,63 @@ function withOvertime(
 }
 
 /**
+ * Keep the production-day gap containing a wholly closed placement's setup.
+ * The lane keeps complete edge shifts, the API clips them to its requested range.
+ * Check the count before allocating the machine by bucket product.
+ */
+export function shiftWorkload(
+  context: WorkloadPlan,
+  calendar: WorkingCalendar,
+  productionDayStart: string,
+  range: Window,
+  options: { wholeShifts?: boolean; checkCount?: (count: number) => void } = {},
+): WorkloadBucket[] {
+  const { timeZone } = calendar;
+  const margin = options.wholeShifts ? 2 * 86_400_000 : 0;
+  const fromMs = range.fromMs - margin;
+  const toMs = range.toMs + margin;
+  const shifts = shiftBuckets(calendar, fromMs, toMs);
+  const starts: number[] = [];
+  for (const order of context.orders) {
+    for (const row of order.jobOrders) {
+      if (!row.placement || !row.equipment) continue;
+      const windows = context.availability[row.equipment];
+      if (!windows) continue;
+      const { setupStartMs, endMs } = row.placement;
+      if (setupStartMs < fromMs || setupStartMs >= toMs) continue;
+      if (workBetween(windows, setupStartMs, endMs) === 0) starts.push(setupStartMs);
+    }
+  }
+  const dates = starts.length
+    ? productionDayBuckets({ timeZone, productionDayStart, fromMs, toMs })
+    : [];
+  const gaps = dates.flatMap((date) =>
+    subtractWindows([date], shifts)
+      .filter(({ fromMs, toMs }) => starts.some((start) => start >= fromMs && start < toMs))
+      .map(({ fromMs, toMs }) => ({
+        fromMs,
+        toMs,
+        label: `${localDateOf(fromMs, timeZone).toString()} ${formatPlantTime(fromMs, timeZone)} to ${formatPlantTime(toMs, timeZone)} closed`,
+      })),
+  );
+  const buckets = [...shifts, ...gaps]
+    .filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs)
+    .sort((a, b) => a.fromMs - b.fromMs);
+  options.checkCount?.(buckets.length);
+  const cells = workload(context, buckets);
+  if (!gaps.length) return cells;
+  const closed = new Set(gaps.map((gap) => gap.fromMs));
+  return cells.filter((cell) => !closed.has(cell.fromMs) || cell.overloadS > 0);
+}
+
+/**
  * The working segments of a placed row on its machine: its setup, then its run, as committed,
  * each capped at its planned seconds, so open time a calendar change added inside the span never
  * inflates the load. `closedS` is the planned work the span no longer holds, anchored where the
  * last laid segment ends, or at the setup start of a row with no open time at all.
  */
 function partsOf(
-  row: PlanJobOrder,
+  row: WorkloadJob,
   windows: Windows,
 ): { setup: Windows; run: Windows; closedS: number; anchorMs: number; laid: boolean } | undefined {
   const span = row.placement;
@@ -319,31 +373,38 @@ function closedTimeIn(parts: { anchorMs: number; laid: boolean }, bucket: Bucket
  * as a permille integer (null when closed) and the overload, with one item per job order that
  * loads the bucket. Machines by code, buckets in their order.
  */
-export function workload(context: PlanContext, buckets: readonly Bucket[]): WorkloadBucket[] {
+export function workload(
+  context: PlanContext | WorkloadPlan,
+  buckets: readonly Bucket[],
+): WorkloadBucket[] {
   const machines = Object.keys(context.availability).sort(compareCodeUnits);
   const result: WorkloadBucket[] = [];
-  const rowsOn = new Map<string, PlanJobOrder[]>();
+  const rowsOn = new Map<string, WorkloadJob[]>();
   for (const order of context.orders) {
     for (const row of order.jobOrders) {
       if (row.equipment === undefined || row.placement === undefined) continue;
-      rowsOn.set(row.equipment, [...(rowsOn.get(row.equipment) ?? []), row]);
+      const rows = rowsOn.get(row.equipment);
+      if (rows) rows.push(row);
+      else rowsOn.set(row.equipment, [row]);
     }
   }
+  const partsByJob = new Map<WorkloadJob, ReturnType<typeof partsOf>>();
+  for (const rows of rowsOn.values())
+    rows.sort(
+      (a, b) => compareCodeUnits(a.displayNumber, b.displayNumber) || compareCodeUnits(a.id, b.id),
+    );
   for (const bucket of buckets) {
     for (const equipment of machines) {
-      const windows = availabilityOn(context, equipment);
+      const windows = context.availability[equipment] ?? [];
       const availableS = workBetween(windows, bucket.fromMs, bucket.toMs);
       let setupS = 0;
       let runS = 0;
       let closedS = 0;
       const items: WorkloadItem[] = [];
-      const rows = (rowsOn.get(equipment) ?? []).sort(
-        (a, b) =>
-          compareCodeUnits(a.displayNumber, b.displayNumber) || compareCodeUnits(a.id, b.id),
-      );
-      for (const row of rows) {
-        const parts = partsOf(row, windows);
+      for (const row of rowsOn.get(equipment) ?? []) {
+        const parts = partsByJob.get(row) ?? partsOf(row, windows);
         if (parts === undefined) continue;
+        partsByJob.set(row, parts);
         const rowSetup = workBetween(parts.setup, bucket.fromMs, bucket.toMs);
         const rowRun = workBetween(parts.run, bucket.fromMs, bucket.toMs);
         if (parts.closedS > 0 && closedTimeIn(parts, bucket)) closedS += parts.closedS;

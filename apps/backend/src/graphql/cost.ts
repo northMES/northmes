@@ -119,7 +119,12 @@ function costOf(
       cost += item;
       continue;
     }
-    const unsliced = named.name === 'CalendarDeviation' ? 500 : walk.defaultListSize;
+    const unsliced =
+      named.name === 'CalendarDeviation'
+        ? 500
+        : named.name === 'WorkloadBucket'
+          ? 5000
+          : walk.defaultListSize;
     const size = name === sizedField && slice !== undefined ? slice : (ownSlice ?? unsliced);
     cost += size * item;
   }

@@ -5,9 +5,11 @@ import {
   givenArticle,
   givenCompany,
   hostFactory,
+  signIn,
   signInAt,
   statementsDuring,
 } from '@northmes/backend/testing';
+import { g1Expected, g1PlanContext } from '@northmes/planning-domain';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -26,6 +28,7 @@ describe('E07-S09 timeline job details', () => {
     const {
       company,
       plants: [plant],
+      slugs: [slug],
     } = await givenCompany(db.ownerUrl);
     if (!plant) throw new Error('Missing plant');
     const article = await givenArticle(db.ownerUrl, { plants: [plant], code: 'A', name: 'Plate' });
@@ -84,12 +87,344 @@ describe('E07-S09 timeline job details', () => {
     const headers = await signInAt(app.app, db.ownerUrl, plant);
     return {
       client: gqlClient(await app.app.getUrl(), { headers }),
+      slug,
       plant,
       order,
       context,
       machine,
     };
   }
+
+  const workload = `query($plant:ID,$ids:[ID!],$from:DateTime!="2030-01-07T05:00:00Z",$to:DateTime!,$bucket:String!="productionDay"){
+    planningWorkload(plantId:$plant,from:$from,to:$to,bucket:$bucket,equipmentIds:$ids){
+      equipmentId equipment label from to availableS loadedS setupS runS freeS utilizationPermille overloadS
+    }
+  }`;
+  const week = { to: '2030-01-14T05:00:00Z' };
+
+  it('GT5 checks each workload permission and refuses another plant or an oversized range', async () => {
+    const { client, plant, slug } = await fixture();
+    const reads = ['planning.productionOrder:read', 'core.calendar:read', 'core.equipment:read'];
+    for (const missing of reads) {
+      const { authorization } = await signIn(app.app, db.ownerUrl, [
+        { scopeId: plant, permissions: reads.filter((key) => key !== missing) },
+      ]);
+      const reader = gqlClient(await app.app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': String(slug) },
+      });
+      expect((await reader.send(workload, week)).errors?.[0]?.extensions?.errorCode).toBe(
+        'core.forbidden',
+      );
+    }
+    expect(
+      (await client.send(workload, { ...week, plant: randomUUID() })).errors?.[0]?.extensions?.code,
+    ).toBe('FORBIDDEN');
+    for (const args of [
+      { to: '2031-01-01T00:00:00Z' },
+      { to: '2030-01-07T05:00:00Z' },
+      { ...week, ids: ['bad'] },
+      { ...week, bucket: 'day' },
+    ])
+      expect((await client.send(workload, args)).errors?.[0]?.extensions?.code).toBe(
+        'BAD_USER_INPUT',
+      );
+  });
+
+  it('GT5 matches the G1 browser oracle for all three machines and counts idle capacity', async () => {
+    const { client, context, plant, machine } = await fixture();
+    const plan = g1PlanContext();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `with c as (
+        insert into core.calendar(scope_id,name,is_default) values ($1,'A1',true) returning id
+      ), v as (
+        insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+        select $1,id,'2026-11-02',1,'anchored' from c returning id
+      ), s as (
+        insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+        select $1,id,0,n,n,'06:00','15:00' from v,generate_series(1,5) n returning id,version_id
+      ) insert into core.calendar_break(scope_id,version_id,shift_id,position,start_time,end_time)
+        select $1,version_id,id,n,a,b from s cross join
+        (values(1,time '08:30',time '08:45'),(2,time '11:00',time '11:30')) pauses(n,a,b)`,
+        [plant],
+      );
+      for (const code of Object.keys(plan.availability)) {
+        await tx.query(
+          `insert into core.equipment(company_id,scope_id,scope_span,code,name,equipment_group_id)
+          select company_id,scope_id,scope_span,$2,$2,equipment_group_id from core.equipment where id=$1`,
+          [machine, code],
+        );
+      }
+      for (const row of plan.orders.flatMap((order) => order.jobOrders)) {
+        const span = row.placement;
+        if (!span) continue;
+        await tx.query(
+          `insert into planning.job_order(
+          scope_id,production_order_operation_id,quantity,equipment_id,setup_start_at,run_start_at,end_at,
+          cycle_time_entry_value,cycle_time_entry_unit,cycle_time_s,pieces_per_cycle,cycles_per_piece,retool_time_s,fixed_time_s,planning_factor,planned_run_s)
+          select $1,op.id,1,m.id,$3,$4,$5,1,'SECOND',1,1,1,$6,0,1,$7
+          from planning.production_order_operation op join core.equipment m on m.scope_id=op.scope_id
+          where op.scope_id=$1 and op.display_number='A' and m.code=$2`,
+          [
+            plant,
+            row.equipment,
+            new Date(span.setupStartMs),
+            new Date(span.runStartMs),
+            new Date(span.endMs),
+            row.plannedSetupS,
+            row.plannedRunS,
+          ],
+        );
+      }
+    });
+    const args = { plant, from: '2026-11-02T05:00:00Z', to: '2026-11-09T05:00:00Z' };
+    const result = await client.send<{ planningWorkload: { equipment: string; label: string }[] }>(
+      workload,
+      args,
+    );
+    expect(result.errors).toBeUndefined();
+    const rows = result.data?.planningWorkload ?? [];
+    expect(rows).toHaveLength(28);
+    for (const { productionDay, items: _, ...expected } of g1Expected.GT5_workload_week45)
+      expect(
+        rows.find((r) => r.equipment === expected.equipment && r.label === productionDay),
+      ).toMatchObject(expected);
+    expect(rows[3]).toMatchObject({
+      equipmentId: machine,
+      freeS: 29700,
+      loadedS: 0,
+      from: '2026-11-02T05:00:00.000Z',
+      to: '2026-11-03T05:00:00.000Z',
+    });
+    expect(rows.at(-1)).toMatchObject({ availableS: 0, utilizationPermille: null });
+    for (const ids of [[], [randomUUID()]])
+      expect(await client.send(workload, { ...args, ids })).toMatchObject({
+        data: { planningWorkload: [] },
+      });
+  });
+
+  async function nightShift() {
+    const { client, context, plant, machine } = await fixture();
+    const dayMachine = randomUUID();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `with c as (
+        insert into core.calendar(scope_id,name,is_default) values ($1,'Default',true),($1,'Night',false) returning id,is_default
+      ), v as (
+        insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+        select $1,id,'2030-01-07',1,'anchored' from c returning id,calendar_id
+      ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+        select $1,v.id,0,1,1,case when c.is_default then time '12:00' else time '22:00' end,
+          case when c.is_default then time '17:00' else time '05:00' end
+        from v join c on v.calendar_id=c.id`,
+        [plant],
+      );
+      await tx.query(
+        `update core.equipment set calendar_id=(select id from core.calendar where scope_id=$1 and name='Night') where id=$2`,
+        [plant, machine],
+      );
+      await tx.query(
+        `insert into core.equipment(id,company_id,scope_id,scope_span,code,name,equipment_group_id)
+        select $2,company_id,scope_id,scope_span,'D','Day',equipment_group_id from core.equipment where id=$1`,
+        [machine, dayMachine],
+      );
+      await tx.query(
+        `update planning.job_order set setup_start_at='2030-01-08T01:00Z',
+        run_start_at='2030-01-08T01:04Z', end_at='2030-01-08T01:08Z'
+        where production_order_operation_id in
+        (select id from planning.production_order_operation where scope_id=$1 and display_number='B')`,
+        [plant],
+      );
+    });
+    return { client, context, plant, dayMachine };
+  }
+
+  it('GT5 offers machine selection when two machines exceed the calendar row limit', async () => {
+    const { client, context, plant, dayMachine } = await nightShift();
+    await db.command(context, (tx) =>
+      tx.query(
+        `with versions as (
+          insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+          select $1,id,date '2030-01-07'+7*n,20,'anchored'
+          from core.calendar cross join generate_series(1,100) n
+          where scope_id=$1 and name='Night' returning id
+        ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+          select $1,id,w,d,d,'22:00','05:00'
+          from versions cross join generate_series(0,19) w cross join generate_series(1,5) d`,
+        [plant],
+      ),
+    );
+    expect((await client.send(workload, week)).errors?.[0]?.extensions?.errorCode).toBe(
+      'planning.workload_limit',
+    );
+    expect(
+      await client.send(workload, { ids: [dayMachine], to: '2030-01-08T05:00:00Z' }),
+    ).toMatchObject({ data: { planningWorkload: [{ equipment: 'D', availableS: 18000 }] } });
+  });
+
+  it('GT5 groups shifts by machine calendar and keeps the previous evening’s night shift', async () => {
+    const { client } = await nightShift();
+    expect(
+      await client.send(workload, {
+        bucket: 'shift',
+        from: '2030-01-08T00:00:00Z',
+        to: '2030-01-08T05:00:00Z',
+      }),
+    ).toMatchObject({
+      data: {
+        planningWorkload: [
+          {
+            equipment: 'S',
+            label: '2030-01-07 22:00 to 05:00',
+            availableS: 14400,
+            loadedS: 480,
+            overloadS: 0,
+          },
+        ],
+      },
+    });
+  });
+
+  it('GT5 retains overload for a wholly closed placement even without a shift in the range', async () => {
+    const { client } = await nightShift();
+    expect(
+      await client.send(workload, { bucket: 'shift', to: '2030-01-07T10:00:00Z' }),
+    ).toMatchObject({
+      data: {
+        planningWorkload: [
+          {
+            equipment: 'S',
+            label: '2030-01-07 06:00 to 11:00 closed',
+            availableS: 0,
+            loadedS: 0,
+            overloadS: 480,
+          },
+        ],
+      },
+    });
+  });
+
+  it('GT5 counts only the run remaining in a clipped machine overtime shift', async () => {
+    const { client, context, plant, machine } = await fixture();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `with c as (
+          insert into core.calendar(scope_id,name,is_default) values ($1,'Default',true) returning id
+        ), v as (
+          insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+          select $1,id,'2030-01-07',1,'anchored' from c returning id
+        ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+          select $1,id,0,1,1,'12:00','16:00' from v`,
+        [plant],
+      );
+      await tx.query(
+        `with d as (
+          insert into core.calendar_deviation(scope_id,kind,starts_local,ends_local,applies_to_all,reason)
+          values ($1,'overtime','2030-01-07 09:00','2030-01-07 09:08',false,'Emergency order') returning id
+        ) insert into core.calendar_deviation_equipment(scope_id,deviation_id,equipment_id)
+          select $1,id,$2 from d`,
+        [plant, machine],
+      );
+    });
+    for (const bucket of ['shift', 'productionDay', 'isoWeek', 'month']) {
+      expect(
+        await client.send(workload, {
+          bucket,
+          ids: [machine],
+          from: '2030-01-07T08:05:00Z',
+          to: '2030-01-07T08:07:00Z',
+        }),
+      ).toMatchObject({
+        data: {
+          planningWorkload: [
+            {
+              equipmentId: machine,
+              availableS: 120,
+              loadedS: 240,
+              setupS: 0,
+              runS: 240,
+              freeS: 0,
+              utilizationPermille: 2000,
+              overloadS: 120,
+            },
+          ],
+        },
+      });
+    }
+  });
+
+  it('GT5 refuses a partial plant and uses the selected machine calendar when narrowed', async () => {
+    const { client, context, plant, machine } = await fixture();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `with c as (
+        insert into core.calendar(scope_id,name,is_default) values ($1,'Default',true),($1,'Short',false) returning id,is_default
+      ), v as (
+        insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+        select $1,id,'2030-01-07',1,'anchored' from c returning id,calendar_id
+      ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+        select $1,v.id,0,1,1,'09:00',case when c.is_default then time '17:00' else time '10:00' end
+        from v join c on v.calendar_id=c.id`,
+        [plant],
+      );
+      await tx.query(
+        `update core.equipment set calendar_id=(select id from core.calendar where scope_id=$1 and name='Short') where id=$2`,
+        [plant, machine],
+      );
+      await tx.query(
+        `insert into core.equipment(company_id,scope_id,scope_span,code,name,equipment_group_id)
+        select company_id,scope_id,scope_span,'M'||n,'Machine '||n,equipment_group_id
+        from core.equipment, generate_series(1,500) n where id=$1`,
+        [machine],
+      );
+    });
+    expect((await client.send(workload, week)).errors?.[0]?.extensions?.errorCode).toBe(
+      'planning.workload_limit',
+    );
+    expect(
+      await client.send(workload, { ids: [machine], to: '2030-01-08T05:00:00Z' }),
+    ).toMatchObject({
+      data: {
+        planningWorkload: [{ equipmentId: machine, availableS: 3600, loadedS: 960, freeS: 2640 }],
+      },
+    });
+  });
+
+  it('GT5 historical machine deviations do not consume the shared calendar expansion budget', async () => {
+    const { context, plant, client, machine } = await fixture();
+    await db.command(context, async (tx) => {
+      await tx.query(
+        `with c as (
+        insert into core.calendar(scope_id,name,is_default) values ($1,'Default',true) returning id
+      ), v as (
+        insert into core.calendar_version(scope_id,calendar_id,effective_from,cycle_weeks,week_rule)
+        select $1,id,'2030-01-07',1,'anchored' from c returning id
+      ) insert into core.calendar_shift(scope_id,version_id,week_index,iso_weekday,position,start_time,end_time)
+        select $1,id,0,1,1,'09:00','17:00' from v`,
+        [plant],
+      );
+      await tx.query(
+        `insert into core.equipment(company_id,scope_id,scope_span,code,name,equipment_group_id)
+        select company_id,scope_id,scope_span,'M'||n,'Machine '||n,equipment_group_id
+        from core.equipment, generate_series(1,120) n where id=$1`,
+        [machine],
+      );
+      await tx.query(
+        `with d as (
+        insert into core.calendar_deviation(scope_id,kind,starts_local,ends_local,applies_to_all,reason)
+        select $1,'nonWorking','2029-01-01 09:00','2029-01-01 10:00',false,code from core.equipment where scope_id=$1 returning id,reason
+      ) insert into core.calendar_deviation_equipment(scope_id,deviation_id,equipment_id)
+        select $1,d.id,m.id from d join core.equipment m on m.code=d.reason where m.scope_id=$1`,
+        [plant],
+      );
+    });
+    const result = await client.send<{ planningWorkload: unknown[] }>(workload, {
+      bucket: 'month',
+      to: '2030-04-07T05:00:00Z',
+    });
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.planningWorkload).toHaveLength(484);
+  });
 
   it('limits board results to selected machines and excludes jobs touching either boundary', async () => {
     const { client, machine } = await fixture();
