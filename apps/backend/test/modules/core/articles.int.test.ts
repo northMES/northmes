@@ -442,7 +442,7 @@ describe('coreArticles', () => {
       [plant],
     );
 
-    const list = await client.send('{ coreArticles { edges { node { code } } } }');
+    const list = await client.send('{ coreArticles { edges { node { code nameTranslation(locale:"en"){text} } } } }');
     const one = await client.send('query One($id: ID!) { coreArticle(id: $id) { code } }', {
       id: row?.id,
     });
