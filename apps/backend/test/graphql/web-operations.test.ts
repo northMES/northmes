@@ -51,9 +51,10 @@ describe('the web operations under the request limits (B4)', () => {
         })
       );
     }
+    // An overflow on the first batch raises the estimate for all later reads.
     const batch = (first: number) =>
       charge('rows', { first, showArticle: true }) +
-      charge('jobs', { jobLimit: first * 4, assignmentLimit: first * 12, showAssignments: true });
+      charge('jobs', { jobLimit: first * 5, assignmentLimit: first * 15, showAssignments: true });
     const open =
       50 * charge('unplaced', { first: 100 }) +
       12 * batch(100) +
@@ -61,10 +62,10 @@ describe('the web operations under the request limits (B4)', () => {
       charge('frame', {}) +
       charge('machines', {});
     // Five opening chunks twice and four additional chunks while scrolling.
-    const retry = charge('jobs', { jobLimit: 500, assignmentLimit: 1500, showAssignments: true });
+    const initial = charge('jobs', { jobLimit: 400, assignmentLimit: 1200, showAssignments: true });
     const chunk = charge('chunk', { jobLimit: 50 }) + charge('chunk', { jobLimit: 250 });
     const dense = charge('chunk', { jobLimit: 5000 });
-    expect(2 * open + 14 * chunk + dense + 60 * charge('board-changes', {}) + retry).toBeLessThan(
+    expect(2 * open + 14 * chunk + dense + 60 * charge('board-changes', {}) + initial).toBeLessThan(
       graphqlLimits.rateBudget,
     );
   });
