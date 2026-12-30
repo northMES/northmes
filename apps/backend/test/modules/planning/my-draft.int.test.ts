@@ -202,6 +202,79 @@ describe('E07-S03 planner drafts', () => {
       data: { planningSetOperationLocked: { version: 3, isLocked: false } },
     });
   });
+  it("allows only one winner when a hard lock races another planner's first move", async () => {
+    const { client, planner, operationId, orderId, first, plant } = await plan();
+    const other = await planner();
+    const { pending } = await db.command(
+      {
+        principal: { type: 'system', id: 'fixture' },
+        scopes: [plant],
+        reason: 'Queue both writers',
+      },
+      async (tx) => {
+        await tx.query(
+          'select revision from planning.plant_plan_state where scope_id=$1 for update',
+          [plant],
+        );
+        const pending = Promise.all([
+          client.send(setLock, lockInput(operationId)),
+          other.send(replace, input(0, first)),
+        ]);
+        // The second writer can wait on the first writer or directly on the fixture.
+        const deadline = Date.now() + 5000;
+        while (true) {
+          const waiting = await tx.query(`select pid from pg_stat_activity
+            where datname=current_database() and cardinality(pg_blocking_pids(pid))>0`);
+          if (waiting.rowCount === 2) break;
+          if (Date.now() > deadline) throw new Error('Both writers did not reach the plant lock');
+          await tx.query('select pg_stat_clear_snapshot()');
+        }
+        return { pending };
+      },
+    );
+    const [lock, move] = await pending;
+    const locked = !lock.errors;
+    if (locked) {
+      expect(move.errors?.[0]?.extensions).toMatchObject({
+        errorCode: 'planning.job_order.pinned',
+      });
+    } else {
+      expect(lock.errors?.[0]?.extensions).toMatchObject({ errorCode: 'planning.order_locked' });
+      expect(move.errors).toBeUndefined();
+    }
+    expect(await other.send(read)).toMatchObject({
+      data: {
+        planningMyDraft: locked
+          ? { version: 0, changes: [] }
+          : {
+              version: 1,
+              changes: [{ ...first, status: 'OK' }],
+            },
+      },
+    });
+    expect(
+      await other.send(
+        `query($id:ID!){planningJobOrders(productionOrderId:$id,first:1){
+      edges{node{id operation{version isLocked} softLock{mine}}}
+    }}`,
+        { id: orderId },
+      ),
+    ).toMatchObject({
+      data: {
+        planningJobOrders: {
+          edges: [
+            {
+              node: {
+                id: first.jobOrderId,
+                operation: { version: locked ? 2 : 1, isLocked: locked },
+                softLock: locked ? null : { mine: true },
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
   it('serializes competing hard locks and publishes only committed changes', async () => {
     const { client, planner, operationId, orderId, first, plant } = await plan();
     const other = await planner();
@@ -263,6 +336,9 @@ describe('E07-S03 planner drafts', () => {
       (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions,
     ).toMatchObject({ errorCode: 'planning.schedule_conflict' });
     expect((await client.send(setLock, lockInput(operationId, false, 4))).errors).toBeUndefined();
+    expect(await client.send(read)).toMatchObject({
+      data: { planningMyDraft: { version: 1, changes: [{ ...first, status: 'OK' }] } },
+    });
     expect(await client.send(save, { input: { version: 1 } })).toMatchObject({
       data: { planningCommitScheduleChanges: { changes: [] } },
     });
