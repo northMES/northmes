@@ -212,6 +212,36 @@ it('E06-S08 custom controls show the latest inherited clock after clearing a pla
   expect(screen.getByRole('button').textContent).toBe('12h (company)');
 });
 
+it('E06-S08 an undefined custom selection clears the override without copying the company value', async () => {
+  const save = vi.fn().mockResolvedValue(4);
+  render(
+    <SettingsForm {...props} plant={{ clock: '24h' }} save={save}>
+      {(editor) => (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              editor.change('clock', undefined);
+              editor.setReason('Inherit');
+            }}
+          >
+            Clear
+          </button>
+          <button type="button" disabled={!editor.changed} onClick={() => void editor.submit()}>
+            Apply
+          </button>
+        </>
+      )}
+    </SettingsForm>,
+  );
+  fireEvent.click(screen.getByText('Clear'));
+  fireEvent.click(screen.getByText('Apply'));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0][0].changes).toBe('{"clock":null}');
+  fireEvent.click(screen.getByText('Clear'));
+  expect(screen.getByText('Apply')).toHaveProperty('disabled', true);
+});
+
 it('E06-S08 a newer version leaves a dirty draft visible and blocks stale saves until the user reloads', () => {
   const save = vi.fn();
   const view = render(<SettingsForm {...props} save={save} />);

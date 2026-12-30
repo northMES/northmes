@@ -29,6 +29,7 @@ export interface SettingsEditor {
   readonly busy: boolean;
   readonly reason: string;
   readonly error?: { field?: string; message: string };
+  /** Pass null or undefined to clear this scope's override. */
   change(name: string, value: unknown): void;
   setReason(reason: string): void;
   reset(): void;
@@ -118,7 +119,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
     isCompany ? {} : own,
   );
 
-  function change(name: string, value: unknown) {
+  function change(name: string, value: unknown = null) {
     if (!Object.hasOwn(definition.shape, name)) return;
     setDraft((current) => {
       const previous = current.changes[name];
