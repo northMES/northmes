@@ -18,7 +18,7 @@ import {
   type TestApp,
   useTestDatabase,
 } from '@northmes/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /** The context of a fixture write at `plant`. */
 function fixtureAt(plant: string): CommandContext {
@@ -855,9 +855,29 @@ describe('planningReleaseProductionOrder', () => {
     expect(
       (await change({ ...input, id: second.id, materialId })).errors?.[0]?.extensions?.code,
     ).toBe('NOT_FOUND');
-    expect(
-      await change({ ...input, materialId, expectedVersion: 2, quantity: '3', note: undefined }),
-    ).toMatchObject({ data: { planningChangeOrderMaterial: { version: 3 } } });
+    // A replacement can reach an API host whose clock runs behind the first host.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() - 60_000);
+      expect(
+        await change({ ...input, materialId, expectedVersion: 2, quantity: '3', note: undefined }),
+      ).toMatchObject({ data: { planningChangeOrderMaterial: { version: 3 } } });
+    } finally {
+      vi.useRealTimers();
+    }
+    await db.command({ ...fixtureAt(plant), userId }, async (tx) => {
+      const history = await tx.query(
+        `select previous.created_at <= previous.retired_at as chronological,
+                previous.retired_at = replacement.created_at as same_edit,
+                replacement.created_at = op.materials_changed_at as same_revision
+           from planning.production_order_material previous
+           join planning.production_order_material replacement on replacement.supersedes_id = previous.id
+           join planning.production_order_operation op on op.id = replacement.production_order_operation_id
+          where previous.id = $1`,
+        [materialId],
+      );
+      expect(history.rows).toEqual([{ chronological: true, same_edit: true, same_revision: true }]);
+    });
     const edited = await read();
     expect(materialNodes(edited)).toMatchObject([
       { lines: [{ quantity: '3.000000', note: null }] },
