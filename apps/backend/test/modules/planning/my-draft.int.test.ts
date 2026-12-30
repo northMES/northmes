@@ -179,7 +179,14 @@ describe('E07-S03 planner drafts', () => {
     await withClient({ connectionString: db.authUrl }, async (auth) => {
       await auth.query('update auth.user set name=email where id=$1', [user.userId]);
       await check(client, null);
-      await auth.query('update auth.user set name=$2 where id=$1', [user.userId, 'Planner A']);
+      await auth.query('update auth.user set name=$2 where id=$1', [user.userId, '  ']);
+      await check(client, null);
+      await auth.query('update auth.user set name=$2, banned=true where id=$1', [
+        user.userId,
+        'Planner A',
+      ]);
+      await check(client, null);
+      await auth.query('update auth.user set banned=false where id=$1', [user.userId]);
     });
     await check(client, 'Planner A');
     await queryAsCore(
@@ -188,6 +195,12 @@ describe('E07-S03 planner drafts', () => {
       [user.userId, plant],
     );
     await check(client, null);
+    await queryAsCore(
+      db.ownerUrl,
+      'update core.role_assignment set scope_id=company_id where user_id=$1 and scope_id=$2',
+      [user.userId, sibling],
+    );
+    await check(client, 'Planner A');
   });
 
   it('refuses a transfer that waited for the plant revision past expiry', async () => {
