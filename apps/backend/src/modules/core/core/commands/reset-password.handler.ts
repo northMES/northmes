@@ -44,8 +44,8 @@ export const resetPasswordHandler = {
     input: z.output<typeof resetPassword.input>,
     context: CoreContext,
   ): Promise<PasswordResetRecord> {
-    const { id } = input;
     const user = await userOfCompany(context, input);
+    const { id } = user;
     if (currentPrincipal()?.userId === id) {
       throw new DomainError({
         code: 'core.cannot_reset_own_password',

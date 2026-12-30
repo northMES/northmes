@@ -629,6 +629,12 @@ describe('coreCreateUser, coreBlockUser and coreUnblockUser', () => {
     });
 
     expect(refusals(self)).toEqual([{ code: 'PRECONDITION', errorCode: 'core.cannot_block_self' }]);
+    const upper = await admin.client.send(blockMutation, {
+      input: { id: admin.userId.toUpperCase() },
+    });
+    expect(refusals(upper)).toEqual([
+      { code: 'PRECONDITION', errorCode: 'core.cannot_block_self' },
+    ]);
     expect(elsewhere.errors?.map(({ extensions }) => extensions?.code)).toEqual(['NOT_FOUND']);
   });
 });
@@ -822,6 +828,20 @@ describe('coreResetPassword', () => {
     expect(await signInStatus(companyAdmin.email, companyAdmin.password)).toBe(200);
     expect(ofReader.errors).toBeUndefined();
     expect(ofReader.data?.coreResetPassword.temporaryPassword).toMatch(/^\S{16,}$/);
+  });
+
+  it('E05-S08 coreResetPassword refuses uppercase and mixed-case spellings of your own id', async () => {
+    const { admin } = await company();
+    for (const id of [
+      admin.userId.toUpperCase(),
+      admin.userId.replace(/[a-f]/, (c) => c.toUpperCase()),
+    ]) {
+      const answer = await admin.client.send(resetMutation, { input: { id } });
+      expect(refusals(answer)).toEqual([
+        { code: 'PRECONDITION', errorCode: 'core.cannot_reset_own_password' },
+      ]);
+    }
+    expect(await signInStatus(admin.email, admin.password)).toBe(200);
   });
 
   it('E05-S08 coreResetPassword refuses your own password, a blocked user and a user who also belongs to a company where you cannot reset passwords', async () => {
