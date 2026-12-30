@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-
-import { saveSettings } from '@northmes/planning-contracts';
+import { planningDefaults, planningSettings, saveSettings } from '@northmes/planning-contracts';
+import { type SettingsEditor, SettingsForm } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
 import { Lock } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { FormActions } from '../../../../ui/components/form-actions/index.ts';
@@ -35,7 +35,6 @@ import { BoardFieldsListCard, type BoardFieldsListText } from './board-fields-li
 import { BoardFieldsPreview } from './board-fields-preview.tsx';
 import {
   type BoardSettings,
-  boardChanges,
   boardSettings,
   type OwnLists,
   useBoardSettings,
@@ -84,36 +83,28 @@ function BoardFieldsForm({
   const store = useBoardFieldsStore();
   const [saved, setSaved] = useState(initial);
   const { company } = saved;
-  const [own, setOwn] = useState<OwnLists>(initial.own);
-  const [pending, setPending] = useState<'save' | 'reload'>();
+  const [reloading, setReloading] = useState(false);
   const [failure, setFailure] = useState('');
   const [conflict, setConflict] = useState(false);
-  const [reasonError, setReasonError] = useState('');
-  const reasonInput = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState('');
-  const [reason, setReason] = useState('');
   const example = api ? undefined : snapshot;
   const catalog = useMemo(() => boardFieldCatalog(example), [example]);
   const optionOf = (id: string) => boardFieldOption(id, catalog);
   const plantName = api
     ? plant
     : (snapshot.plants?.find((each) => each.slug === localPlantSlug(plant))?.name ?? plant);
-  const changes = boardChanges(saved.own, own);
-  const dirty = changes !== undefined;
   function reset(next: BoardSettings) {
     setSaved(next);
-    setOwn(next.own);
-    setReason('');
     setConflict(false);
     setFailure('');
-    setReasonError('');
     setStatus('');
   }
-  async function reload() {
-    if (!api || pending) return;
-    setPending('reload');
+  async function reload(editor: SettingsEditor) {
+    if (!api || reloading || editor.busy) return;
+    setReloading(true);
     try {
       reset(await api.reload());
+      editor.reset();
       announce('Board fields reloaded.');
       document.querySelector<HTMLElement>('main h1')?.focus();
     } catch {
@@ -121,31 +112,46 @@ function BoardFieldsForm({
       setFailure(message);
       announce(message);
     } finally {
-      setPending(undefined);
+      setReloading(false);
     }
   }
-  async function save() {
-    if (!dirty || pending) return;
+  async function save(editor: SettingsEditor, own: OwnLists) {
+    if (!editor.changed || editor.busy || reloading || conflict) return;
     setStatus('');
     setFailure('');
-    if (api && !reason.trim()) {
-      setReasonError('Enter a reason for the change.');
-      reasonInput.current?.focus();
+    if (api) {
+      await editor.submit();
       return;
     }
-    setReasonError('');
-    if (!api) {
-      store.save(plant, own);
-      setSaved({ ...saved, own });
-    } else {
-      if (!saveSettings.fields.shape.changes.safeParse(changes).success) {
-        setFailure('The changes exceed 4096 characters. Remove fields or save one list at a time.');
-        return;
-      }
-      setPending('save');
-      try {
-        reset(await api.save(saved.version, changes, reason.trim()));
-      } catch (error) {
+    store.save(plant, own);
+    editor.reset();
+    editor.setReason(editor.reason);
+    setSaved({ ...saved, own, version: saved.version + 1 });
+    setStatus('Board fields saved.');
+  }
+  return (
+    <SettingsForm
+      settingsKey="planning.settings"
+      scope="plant"
+      scopeKey={plant}
+      definition={planningSettings}
+      command={saveSettings}
+      defaults={planningDefaults}
+      company={{ boardBlockFields: [...company.block], boardHoverFields: [...company.hover] }}
+      plant={{
+        ...(saved.own.block && { boardBlockFields: [...saved.own.block] }),
+        ...(saved.own.hover && { boardHoverFields: [...saved.own.hover] }),
+      }}
+      version={saved.version}
+      companyVersion={saved.companyVersion}
+      save={async (input) => {
+        if (!api) throw new Error('Preview changes stay local');
+        const next = await api.save(input);
+        reset(next);
+        setStatus('Board fields saved.');
+        return next.version;
+      }}
+      onSaveError={(error) => {
         if (hasErrorCode(error, 'core.version_conflict')) setConflict(true);
         else
           setFailure(
@@ -153,94 +159,129 @@ function BoardFieldsForm({
               ? 'You cannot change board fields at this plant.'
               : 'Could not save board fields. Your changes are kept. Try again.',
           );
-        return;
-      } finally {
-        setPending(undefined);
-      }
-    }
-    setStatus('Board fields saved.');
-  }
-  const errors = failure ? [{ message: failure }] : [];
-  // The sample job illustrates layout only. It must not supply unavailable plant values.
-  const available = (id: string) => !catalog.plant || catalog.core.some((field) => field.id === id);
-  const shown: BoardFieldLists = {
-    block: (own.block ?? company.block).filter(available),
-    hover: (own.hover ?? company.hover).filter(available),
-  };
-  const setCount = [own.block, own.hover].filter((list) => list !== null).length;
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
       }}
     >
-      <UnsavedChangesGuard when={dirty || Boolean(api && reason)} />
-      {conflict ? (
-        <ConflictSummary noun="board field list" errors={errors} onReload={reload} />
-      ) : (
-        <ErrorSummary heading="Board fields not saved" errors={errors} />
-      )}
-      <p className="max-w-[55rem] text-sm text-muted-foreground">
-        {plantName} takes each list from the company unless you set it here.{' '}
-        {setCount === 0
-          ? 'Both lists use the company value.'
-          : `${setCount} ${setCount === 1 ? 'list is' : 'lists are'} set for ${plantName}.`}{' '}
-        A changed list applies to the board and Gantt after you save.
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {api
-          ? 'The preview uses a sample job. Plant orders do not supply customer, priority, CustomData or module fields yet. Saved entries stay in the lists but are skipped on the plan.'
-          : `Showing fixture ${snapshot.fixture}. Example changes last until you reload this tab.`}
-      </p>
-      <fieldset disabled={Boolean(pending)} className="flex min-w-0 flex-col gap-4">
-        <BoardFieldsListCard
-          text={blockText}
-          plantName={plantName}
-          companyIds={company.block}
-          ownIds={own.block}
-          optionOf={optionOf}
-          catalog={catalog}
-          onChange={(block) => setOwn((current) => ({ ...current, block }))}
-        />
-        <BoardFieldsListCard
-          text={hoverText}
-          plantName={plantName}
-          companyIds={company.hover}
-          ownIds={own.hover}
-          optionOf={optionOf}
-          catalog={catalog}
-          onChange={(hover) => setOwn((current) => ({ ...current, hover }))}
-        />
-        <BoardFieldsPreview snapshot={snapshot} lists={shown} saved={!dirty} />
-        <FormSection title="Reason for change">
-          <TextareaField
-            ref={reasonInput}
-            label="Reason"
-            optional={!api}
-            error={reasonError || undefined}
-            maxLength={500}
-            value={reason}
-            onChange={(event) => {
-              setReason(event.target.value);
-              if (event.target.value.trim()) setReasonError('');
+      {(editor) => {
+        const { reason, changed: dirty, busy, error } = editor;
+        const own: OwnLists = {
+          block: (editor.own.boardBlockFields as string[] | undefined) ?? null,
+          hover: (editor.own.boardHoverFields as string[] | undefined) ?? null,
+        };
+        const message =
+          failure ||
+          (error && error.field !== 'reason'
+            ? error.field === 'changes'
+              ? 'The changes exceed 4096 characters. Remove fields or save one list at a time.'
+              : error.message
+            : undefined);
+        const errors = message ? [{ message }] : [];
+        // The sample job illustrates layout only. It must not supply unavailable plant values.
+        const available = (id: string) =>
+          !catalog.plant || catalog.core.some((field) => field.id === id);
+        const shown: BoardFieldLists = {
+          block: (own.block ?? company.block).filter(available),
+          hover: (own.hover ?? company.hover).filter(available),
+        };
+        const setCount = [own.block, own.hover].filter((list) => list !== null).length;
+        return (
+          <form
+            noValidate
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save(editor, own);
             }}
-            hint="Do not enter personal data. Up to 500 characters."
-          />
-        </FormSection>
-        <p role="status" className="text-sm text-muted-foreground">
-          {!dirty && status}
-        </p>
-        <FormActions
-          saveLabel="Save board fields"
-          saving={pending === 'save'}
-          onCancel={() => reset(saved)}
-          dirty={dirty}
-          note="Nothing moves on the plan; only what blocks and hover cards show changes."
-        />
-      </fieldset>
-    </form>
+          >
+            <UnsavedChangesGuard when={dirty || Boolean(api && reason)} />
+            {conflict ? (
+              <ConflictSummary
+                noun="board field list"
+                errors={errors}
+                onReload={() => reload(editor)}
+              />
+            ) : (
+              <ErrorSummary heading="Board fields not saved" errors={errors} />
+            )}
+            <p className="max-w-[55rem] text-sm text-muted-foreground">
+              {plantName} takes each list from the company unless you set it here.{' '}
+              {setCount === 0
+                ? 'Both lists use the company value.'
+                : `${setCount} ${setCount === 1 ? 'list is' : 'lists are'} set for ${plantName}.`}{' '}
+              A changed list applies to the board and Gantt after you save.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {api
+                ? 'The preview uses a sample job. Plant orders do not supply customer, priority, CustomData or module fields yet. Saved entries stay in the lists but are skipped on the plan.'
+                : `Showing fixture ${snapshot.fixture}. Example changes last until you reload this tab.`}
+            </p>
+            <fieldset disabled={busy || reloading} className="flex min-w-0 flex-col gap-4">
+              <BoardFieldsListCard
+                text={blockText}
+                plantName={plantName}
+                companyIds={company.block}
+                ownIds={own.block}
+                optionOf={optionOf}
+                catalog={catalog}
+                onChange={(block) => editor.change('boardBlockFields', block)}
+              />
+              <BoardFieldsListCard
+                text={hoverText}
+                plantName={plantName}
+                companyIds={company.hover}
+                ownIds={own.hover}
+                optionOf={optionOf}
+                catalog={catalog}
+                onChange={(hover) => editor.change('boardHoverFields', hover)}
+              />
+              <BoardFieldsPreview snapshot={snapshot} lists={shown} saved={!dirty} />
+              <FormSection title="Reason for change">
+                <BoardReason editor={editor} optional={!api} />
+              </FormSection>
+              <p role="status" className="text-sm text-muted-foreground">
+                {!dirty && status}
+              </p>
+              <FormActions
+                saveLabel="Save board fields"
+                saving={busy}
+                onCancel={() => {
+                  if (busy || reloading) return;
+                  editor.reset();
+                  reset(saved);
+                }}
+                dirty={dirty}
+                note="Nothing moves on the plan; only what blocks and hover cards show changes."
+              />
+            </fieldset>
+          </form>
+        );
+      }}
+    </SettingsForm>
+  );
+}
+
+function BoardReason({ editor, optional }: { editor: SettingsEditor; optional: boolean }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const { reason, error, busy } = editor;
+  useEffect(() => {
+    if (error?.field === 'reason' && !busy) input.current?.focus();
+  }, [error, busy]);
+  return (
+    <TextareaField
+      ref={input}
+      label="Reason"
+      optional={optional}
+      error={
+        error?.field === 'reason'
+          ? reason.trim()
+            ? 'Enter a reason of up to 500 characters.'
+            : 'Enter a reason for the change.'
+          : undefined
+      }
+      maxLength={500}
+      value={reason}
+      onChange={(event) => editor.setReason(event.target.value)}
+      hint="Do not enter personal data. Up to 500 characters."
+    />
   );
 }
 
@@ -311,7 +352,7 @@ function FieldsPage({ api }: { readonly api?: ReturnType<typeof useBoardSettings
           initial={
             api?.query.data
               ? boardSettings(api.query.data.planningSettings)
-              : { company, own: saved, version: 0 }
+              : { company, own: saved, version: 0, companyVersion: 0 }
           }
         />
       )}
