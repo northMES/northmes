@@ -7,7 +7,14 @@ import type { z } from 'zod';
 import { usePresentation } from '../../presentation.tsx';
 
 function numberText(value: number, presentation: Presentation) {
-  return formatNumber(value, presentation, { decimals: 20 });
+  const text = formatNumber(value, presentation, { decimals: 20 });
+  if (parseNumber(text, presentation) === value) return text;
+
+  // Tiny fractions can exceed the display precision. Expand the shortest
+  // round-trip digits because the input parser accepts only plain decimals.
+  const [digits, places] = Math.abs(value).toExponential().split('e-');
+  const separator = presentation.numberFormat === 'commaPoint' ? '.' : ',';
+  return `${value < 0 ? '-' : ''}0${separator}${'0'.repeat(Number(places) - 1)}${digits.replace('.', '')}`;
 }
 
 function inputSchema(field: z.ZodType) {

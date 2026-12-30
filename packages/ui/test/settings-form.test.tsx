@@ -574,6 +574,29 @@ it('E06-S08 a decimal entered as 1,234 keeps its meaning when the presentation c
   expect(screen.getByLabelText('Factor')).toHaveProperty('value', '1.234');
 });
 
+it('E06-S08 keeps tiny settings distinct from an explicit change to zero', async () => {
+  const save = vi.fn().mockResolvedValue(4);
+  const rules = defineSettings({
+    hours: z.number().meta({ label: 'Hours', description: 'Time window.' }),
+  });
+  render(
+    <SettingsForm
+      {...props}
+      definition={rules}
+      defaults={{}}
+      company={{}}
+      plant={{ hours: 1e-21 }}
+      save={save}
+    />,
+  );
+  const hours = screen.getByLabelText('Hours');
+  expect(hours).toHaveProperty('value', '0,000000000000000000001');
+  fireEvent.change(hours, { target: { value: '0' } });
+  submit('Remove window');
+  await screen.findByText('Settings saved.');
+  expect(save.mock.calls[0][0].changes).toBe('{"hours":0}');
+});
+
 it('E06-S08 displays and parses a planning factor with the selected number format', async () => {
   const save = vi.fn().mockResolvedValue(4);
   const rules = defineSettings({
