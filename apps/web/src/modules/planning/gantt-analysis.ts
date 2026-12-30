@@ -320,7 +320,7 @@ export function analyzeGantt(
     };
     for (const row of order.jobOrders) {
       const rowFloat = float.rows[row.id];
-      const release = releaseOf(order, row.operationId, context);
+      const release = releaseOf(order, row.operationId, context, row.equipment);
       jobOrders[row.id] = {
         ...(rowFloat !== undefined && { float: rowFloat }),
         ...(release !== undefined && { release }),

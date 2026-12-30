@@ -263,8 +263,8 @@ export function floatOf(order: PlanOrder, context: PlanContext): FloatResult {
     const operation = operations[index];
     if (operation === undefined) continue;
     const successor = operations[index + 1];
-    const release = releaseOf(order, operation.id, context);
     for (const row of rowsOfOperation(order, operation)) {
+      const release = releaseOf(order, operation.id, context, row.equipment);
       const placement = row.placement;
       const latestEndMs = latestEnds.get(row.id);
       const latestStartMs = latestStarts.get(row.id);

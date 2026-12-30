@@ -121,8 +121,9 @@ export function releaseOf(
   order: PlanOrder,
   operationId: string,
   context: PlanContext,
+  equipment?: string,
 ): Release | undefined {
-  const release = releaseForPlacement(order, operationId, context);
+  const release = releaseForPlacement(order, operationId, context, equipment);
   return release?.atMs === null ? undefined : release;
 }
 

@@ -144,7 +144,8 @@ export function constraintsOf(
     );
   }
 
-  const release = operation === undefined ? undefined : releaseOf(order, operation.id, context);
+  const release =
+    operation === undefined ? undefined : releaseOf(order, operation.id, context, row.equipment);
   if (release !== undefined && operation !== undefined) {
     const pair = predecessorOf(order, operation.id);
     const sendAheadQuantity = pair?.predecessor.sendAheadQuantity ?? 0;

@@ -110,6 +110,41 @@ it('E08-S05 draws a working hour from the send-ahead point across the night with
   expect(board.querySelector('[data-lead]')?.getAttribute('d')).toBe('M10 20 L330 20');
 });
 
+it('E08-S05 split jobs wait for working lead time on their own machine', () => {
+  const snapshot = g1Snapshot({
+    ...g1,
+    settings: { ...g1.settings, leadTimeBasis: 'working' },
+    calendar: {
+      ...g1.calendar,
+      deviations: [
+        {
+          equipment: ['MILL1'],
+          kind: 'nonWorking',
+          reason: 'Mill service',
+          startsLocal: '2026-11-04T08:00',
+          endsLocal: '2026-11-04T09:00',
+        },
+      ],
+    },
+    productionOrders: g1.productionOrders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.flatMap((job) =>
+        job.id === 'jo-1001-20'
+          ? [
+              { ...job, quantity: 300 },
+              { ...job, id: 'split', equipment: 'MILL1', quantity: 300 },
+            ]
+          : [job],
+      ),
+    })),
+  });
+  const board = draw('2026-11-04T07:00Z', '2026-11-04T10:00Z', 360, snapshot);
+  // CNC2 takes a 15-minute break. The mill closes for the whole first hour.
+  expect(
+    [...board.querySelectorAll('[data-lead]')].map((path) => path.getAttribute('d')).sort(),
+  ).toEqual(['M0 20 L150 20', 'M0 20 L240 20']);
+});
+
 it('E08-S05 omits the lead label when both candidate lanes have a block in the gap', () => {
   const snapshot = g1Snapshot();
   // 1003.10 begins as 1001.10 ends. Put another job on CNC 2 until 1001.20 starts.
