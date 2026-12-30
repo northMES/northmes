@@ -40,6 +40,26 @@ it('uses the plant date and clock without a label in the same zone even at a clo
   expect(getByRole('time').textContent).toBe('25.10.2026 2:30 am');
 });
 
+it('omits the zone label when the browser uses an alias for the plant zone', () => {
+  vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Asia/Calcutta');
+  const { getByRole } = render(
+    <PresentationProvider value={{ ...plant, timeZone: 'Asia/Kolkata' }}>
+      <DateTimeText value="2026-10-25T00:30:00Z" />
+    </PresentationProvider>,
+  );
+  expect(getByRole('time').textContent).toBe('25.10.2026 6:00 am');
+});
+
+it('labels different zones even when their offsets currently match', () => {
+  vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Africa/Lagos');
+  const { getByRole } = render(
+    <PresentationProvider value={plant}>
+      <DateTimeText value="2026-10-25T23:05:00Z" />
+    </PresentationProvider>,
+  );
+  expect(getByRole('time').textContent).toBe('26.10.2026 12:05 am CET');
+});
+
 it('labels plant time for a browser in another zone and keeps the original instant', () => {
   vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('UTC');
   const { getByRole } = render(
