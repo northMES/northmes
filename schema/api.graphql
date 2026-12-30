@@ -420,6 +420,17 @@ input CoreArchiveArticleInput {
   id: ID!
 }
 
+"""The input of coreArchiveCustomer."""
+input CoreArchiveCustomerInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
 """The input of coreArchiveEquipmentGroup."""
 input CoreArchiveEquipmentGroupInput {
   """
@@ -613,6 +624,25 @@ input CoreCreateCalendarVersionInput {
   JSON array of weeks. Each week lists shifts with isoWeekday (1 to 7), start, end, optional label and breaks with start and end. Times are HH:mm.
   """
   weeksJson: String!
+}
+
+"""The input of coreCreateCustomer."""
+input CoreCreateCustomerInput {
+  """The code, unique among the rows the scope sees, at most 32 characters."""
+  code: String!
+
+  """
+  The company of a command sent from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+  """
+  companyId: String
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """The name, at most 200 characters."""
+  name: String!
 }
 
 """The input of coreCreateEquipmentGroup."""
@@ -919,6 +949,17 @@ input CoreRestoreArticleInput {
   id: ID!
 }
 
+"""The input of coreRestoreCustomer."""
+input CoreRestoreCustomerInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
 """The input of coreRestoreEquipmentGroup."""
 input CoreRestoreEquipmentGroupInput {
   """
@@ -1123,6 +1164,23 @@ input CoreUpdateCalendarVersionInput {
   JSON array of weeks. Each week lists shifts with isoWeekday (1 to 7), start, end, optional label and breaks with start and end. Times are HH:mm.
   """
   weeksJson: String!
+}
+
+"""The input of coreUpdateCustomer."""
+input CoreUpdateCustomerInput {
+  """The code, unique among the rows the scope sees, at most 32 characters."""
+  code: String!
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """The name, at most 200 characters."""
+  name: String!
 }
 
 """The input of coreUpdateEquipmentGroup."""
@@ -1380,6 +1438,9 @@ type CreatedUser {
 A customer of the company, a buyer of its products, identified by its customer number.
 """
 type Customer {
+  """When the company archived the customer, or null while active."""
+  archivedAt: DateTime
+
   """The customer number, unique within the company."""
   code: String!
 
@@ -2400,6 +2461,14 @@ type Mutation {
   ): ArticleGroup!
 
   """
+  Archives a customer: lists hide it, and it keeps its code. Needs core.customer:archive where it sits; an archived customer is refused with core.archived.
+  """
+  coreArchiveCustomer(
+    """The input of the command core.archiveCustomer."""
+    input: CoreArchiveCustomerInput!
+  ): Customer!
+
+  """
   Archives a machine: lists hide it, and it keeps its code. Needs core.equipment:archive where it sits; an archived machine is refused with core.archived.
   """
   coreArchiveEquipment(
@@ -2468,6 +2537,14 @@ type Mutation {
     """The input of the command core.createCalendarVersion."""
     input: CoreCreateCalendarVersionInput!
   ): CalendarVersion!
+
+  """
+  Creates a customer for every plant of the company. Needs core.customer:create at the company.
+  """
+  coreCreateCustomer(
+    """The input of the command core.createCustomer."""
+    input: CoreCreateCustomerInput!
+  ): Customer!
 
   """
   Creates a machine at the request's plant. Needs core.equipment:create there; a code that another machine the scope sees uses is refused with core.code_taken.
@@ -2580,6 +2657,14 @@ type Mutation {
   ): ArticleGroup!
 
   """
+  Restores an archived customer. Needs core.customer:archive where it sits; one that is not archived is refused with core.not_archived.
+  """
+  coreRestoreCustomer(
+    """The input of the command core.restoreCustomer."""
+    input: CoreRestoreCustomerInput!
+  ): Customer!
+
+  """
   Restores an archived machine. Needs core.equipment:archive where it sits; one that is not archived is refused with core.not_archived.
   """
   coreRestoreEquipment(
@@ -2674,6 +2759,14 @@ type Mutation {
     """The input of the command core.updateCalendarVersion."""
     input: CoreUpdateCalendarVersionInput!
   ): CalendarVersion!
+
+  """
+  Changes a customer number and name. Needs core.customer:update at the company.
+  """
+  coreUpdateCustomer(
+    """The input of the command core.updateCustomer."""
+    input: CoreUpdateCustomerInput!
+  ): Customer!
 
   """
   Changes a machine: its code, its name and the other fields the input sends. Needs core.equipment:update where it sits; an archived machine is refused with core.archived.
@@ -3755,6 +3848,25 @@ type Query {
   coreCompanies: [Company!]!
 
   """
+  A customer by id, including archived customers. Needs core.customer:read.
+  """
+  coreCustomer(
+    """The request plant's company, if supplied."""
+    companyId: ID
+
+    """The customer id."""
+    id: ID!
+  ): Customer
+
+  """
+  A customer by number, including archived customers. Needs core.customer:read.
+  """
+  coreCustomerByCode(
+    """The customer number."""
+    code: String!
+  ): Customer
+
+  """
   One page of the company's customers, with search, orderBy and paging. Needs core.customer:read.
   """
   coreCustomers(
@@ -3769,9 +3881,17 @@ type Query {
     before: String
 
     """
+    The company of a request from company settings, which names no plant. At a plant it may be left out, or must be the plant's company.
+    """
+    companyId: ID
+
+    """
     How many items to read forward, from 1 to 100. Ignored when last or before is given.
     """
     first: Int = 25
+
+    """Lists archived items too. Archived items are hidden by default."""
+    includeArchived: Boolean = false
 
     """
     How many items to read backward, from 1 to 100, 25 when only before is given.

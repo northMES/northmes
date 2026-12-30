@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { randomUUID } from 'node:crypto';
 import {
   givenCompany,
   hostFactory,
@@ -7,8 +8,16 @@ import {
   signIn,
   signInAt,
 } from '@northmes/backend/testing';
-import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
+import { customerRegister } from '@northmes/core-contracts';
+import {
+  createTestApp,
+  gqlClient,
+  masterDataContract,
+  type TestApp,
+  useTestDatabase,
+} from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { givenMasterDataPlace } from '../../fixtures/master-data-place.ts';
 
 const listCustomers = `query {
   coreCustomers { totalCount edges { node { code name version } } }
@@ -24,6 +33,11 @@ const principal = { type: 'user', id: 'e06-s07-customers' } as const;
 describe('customers', () => {
   const db = useTestDatabase();
   let testApp: TestApp | undefined;
+
+  masterDataContract(customerRegister, {
+    story: 'E06-S07',
+    given: () => givenMasterDataPlace(testApp, db.ownerUrl, 'core.customer:read'),
+  });
 
   beforeAll(async () => {
     testApp = await createTestApp({ modules: ['core'], hostFactory, database: db });
@@ -55,6 +69,103 @@ describe('customers', () => {
     return gqlClient(await app().getUrl(), { headers: await signInAt(app(), db.ownerUrl, plant) });
   }
 
+  it('#69 only company grants allow writes, and archive keeps the number and old links', async () => {
+    const place = await givenCompany(db.ownerUrl);
+    const plant = await plantUser(place);
+    const { authorization } = await signIn(app(), db.ownerUrl, [
+      {
+        scopeId: place.company,
+        permissions: ['read', 'create', 'update', 'archive'].map(
+          (action) => `core.customer:${action}`,
+        ),
+      },
+    ]);
+    const company = gqlClient(await app().getUrl(), {
+      headers: { authorization, 'x-northmes-plant': place.slugs[0] ?? '' },
+    });
+    const id = randomUUID();
+    const fields = { code: 'A-1', name: 'Pumps' };
+    async function write(action: string, input: object, version: number) {
+      const field = `core${action}Customer`;
+      const send = (client: typeof plant): Promise<Answer> =>
+        client.send(
+          `mutation($input: Core${action}CustomerInput!) { ${field}(input:$input) { id version code name archivedAt } }`,
+          { input },
+        );
+      expect((await send(plant)).errors?.[0]?.extensions).toMatchObject({
+        errorCode: 'core.forbidden',
+      });
+      const saved = await send(company);
+      expect(saved.errors).toBeUndefined();
+      expect(saved.data?.[field]).toMatchObject({
+        id,
+        version,
+        archivedAt: action === 'Archive' ? expect.any(String) : null,
+      });
+      return send;
+    }
+    await write('Create', { id, ...fields }, 1);
+    const update = await write('Update', { id, ...fields, name: 'Valves', expectedVersion: 1 }, 2);
+    expect((await update(company)).errors?.[0]?.extensions).toMatchObject({
+      errorCode: 'core.version_conflict',
+    });
+    await write('Archive', { id, expectedVersion: 2 }, 3);
+    const archivedEdit: Answer = await company.send(
+      `mutation { coreUpdateCustomer(input:{id:"${id}",expectedVersion:3,code:"B-2",name:"Changed"}) {id} }`,
+    );
+    expect(archivedEdit.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.archived' });
+    const other = await plantUser(await givenCompany(db.ownerUrl));
+    expect(
+      await other.send(
+        `query { coreCustomer(id:"${id}") {id} coreCustomerByCode(code:"A-1") {id} }`,
+      ),
+    ).toMatchObject({
+      errors: undefined,
+      data: { coreCustomer: null, coreCustomerByCode: null },
+    });
+    expect(await plant.send(listCustomers)).toMatchObject({
+      data: { coreCustomers: { totalCount: 0 } },
+    });
+    expect(
+      await plant.send(
+        `query { coreCustomers(includeArchived:true) {totalCount} coreCustomerByCode(code:"a-1"){id name} coreCustomer(id:"${id}") {version} }`,
+      ),
+    ).toMatchObject({
+      data: {
+        coreCustomers: { totalCount: 1 },
+        coreCustomerByCode: { id, name: 'Valves' },
+        coreCustomer: { version: 3 },
+      },
+    });
+    const duplicate: Answer = await company.send(
+      `mutation { coreCreateCustomer(input:{id:"${randomUUID()}",code:"a-1",name:"Taken"}) {id} }`,
+    );
+    expect(duplicate.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.code_taken' });
+    await write('Restore', { id, expectedVersion: 3 }, 4);
+    expect(await plant.send(listCustomers)).toMatchObject({
+      data: { coreCustomers: { edges: [{ node: { name: 'Valves', version: 4 } }] } },
+    });
+  });
+
+  it('#69 a customer lookup validates its IDs and cannot switch company at a plant', async () => {
+    const place = await givenCompany(db.ownerUrl);
+    const client = await plantUser(place);
+    const id = randomUUID();
+    const query = `query($id:ID!, $companyId:ID) { coreCustomer(id:$id,companyId:$companyId) {id} }`;
+    for (const field of ['id', 'companyId']) {
+      const bad = await client.send(query, { id, companyId: place.company, [field]: 'invalid' });
+      expect(bad.errors?.[0]?.extensions).toMatchObject({
+        code: 'BAD_USER_INPUT',
+        fieldErrors: [{ path: [field] }],
+      });
+    }
+    const other = await client.send(query, { id, companyId: randomUUID() });
+    expect(other.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.forbidden' });
+    const missing = await client.send(query, { id, companyId: place.company });
+    expect(missing.errors).toBeUndefined();
+    expect(missing.data).toEqual({ coreCustomer: null });
+  });
+
   it('E06-S07 a customer has no address fields: it holds a number and a name, on the table and in the API', async () => {
     const columns = await queryAsCore<{ column_name: string }>(
       db.ownerUrl,
@@ -62,11 +173,22 @@ describe('customers', () => {
         where table_schema = 'core' and table_name = 'customer' order by column_name`,
     );
     const answer: Answer = await (await plantUser(await givenCompany(db.ownerUrl))).send(
-      `query { __type(name: "Customer") { fields { name } } }`,
+      `query {
+        __type(name: "Customer") { fields { name } }
+        create: __type(name: "CoreCreateCustomerInput") { inputFields { name } }
+        update: __type(name: "CoreUpdateCustomerInput") { inputFields { name } }
+      }`,
     );
     const type = answer.data?.__type as { fields: { name: string }[] } | null;
+    const inputs = (key: string) =>
+      (answer.data?.[key] as { inputFields: { name: string }[] } | undefined)?.inputFields
+        .map((field) => field.name)
+        .sort();
+    expect(inputs('create')).toEqual(['code', 'companyId', 'id', 'name']);
+    expect(inputs('update')).toEqual(['code', 'expectedVersion', 'id', 'name']);
 
     expect(columns.map(({ column_name }) => column_name)).toEqual([
+      'archived_at',
       'code',
       'code_key',
       'company_id',
@@ -74,10 +196,13 @@ describe('customers', () => {
       'id',
       'name',
       'scope_id',
+      'scope_span',
+      'translations',
       'updated_at',
       'version',
     ]);
     expect(type?.fields.map(({ name }) => name).sort()).toEqual([
+      'archivedAt',
       'code',
       'id',
       'name',
@@ -171,6 +296,13 @@ describe('customers', () => {
       code: 'FORBIDDEN',
       errorCode: 'core.forbidden',
     });
+    for (const field of [
+      `coreCustomer(id:"${randomUUID()}")`,
+      'coreCustomerByCode(code:"C-100")',
+    ]) {
+      const denied: Answer = await reader.send(`query { ${field} { name } }`);
+      expect(denied.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.forbidden' });
+    }
   });
 
   it("E06-S07 another company's customers are hidden, from the list and from nm_app's reads", async () => {

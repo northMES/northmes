@@ -44,6 +44,8 @@ describe('createTestApp', () => {
       'coreCalendarTimeZones',
       'coreCalendars',
       'coreCompanies',
+      'coreCustomer',
+      'coreCustomerByCode',
       'coreCustomers',
       'coreDashboardTabs',
       'coreDataLanguageSettings',

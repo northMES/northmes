@@ -108,7 +108,12 @@ export const shellModules: readonly ShellModule[] = [
           { label: 'Article groups', icon: 'Tags', link: coreLinks.articleGroups },
           { label: 'Routings', icon: 'Route', link: coreLinks.routings },
           { label: 'Tools', icon: 'Hammer', link: coreLinks.tools, permission: 'core.tool:read' },
-          { label: 'Customers', icon: 'Building2', link: coreLinks.customers },
+          {
+            label: 'Customers',
+            icon: 'Building2',
+            link: coreLinks.customers,
+            permission: 'core.customer:read',
+          },
         ],
       },
       // The plant's own page (design #767) reads the fixture G1 until the plant API (#419) gives it

@@ -38,7 +38,11 @@ export const coreLinks = defineCoreLinks(
     /** The customers register under Master data (design #728): the list and each customer's page, by customer number. */
     customers: {
       path: 'customers',
-      children: { customer: { path: '$customerId' } },
+      children: {
+        // Keep every single segment available to existing links by customer number.
+        new: { path: 'add/new' },
+        customer: { path: '$customerId', children: { edit: { path: 'edit' } } },
+      },
     },
     /** The tools register under Master data (design #729): the list and each tool's page by id. */
     tools: {

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -422,14 +421,13 @@ export function NewCustomerOrderScreen() {
       status: 'empty',
       icon: Building2,
       title: 'No customers yet',
-      description:
-        'A customer order needs a customer, and the company has none. Customers come from the ERP; the first import brings them.',
+      description: 'This preview has no sample customers to choose from.',
       action: (
         <Link
-          to={coreLinks.customers({ plant }).href}
+          to={planningLinks.customerOrders({ plant }).href}
           className={buttonVariants({ variant: 'outline' })}
         >
-          Go to customers
+          Back to customer orders
         </Link>
       ),
     };

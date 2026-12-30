@@ -9,7 +9,7 @@ export const corePermissions = {
   'core.article': ['read', 'create', 'update', 'archive', 'assign'],
   'core.articleGroup': ['read', 'create', 'update', 'archive'],
   'core.calendar': ['read', 'manage'],
-  'core.customer': ['read'],
+  'core.customer': ['read', 'create', 'update', 'archive'],
   'core.dashboardTab': ['manage'],
   'core.equipment': ['read', 'create', 'update', 'archive'],
   'core.equipmentGroup': ['read', 'create', 'update', 'archive'],
@@ -24,7 +24,7 @@ export const corePermissions = {
 
 /**
  * The permissions that the API checks only at the company: assigning articles to plants (ADR 0073),
- * changing article groups, which are the company's register, creating and revoking integration
+ * changing article groups and customers, creating and revoking integration
  * tokens (ADR 0073), editing roles, creating users, blocking them and resetting their passwords.
  * Plant admin holds every installed permission but these.
  */
@@ -33,6 +33,9 @@ export const companyPermissions: readonly string[] = [
   'core.articleGroup:archive',
   'core.articleGroup:create',
   'core.articleGroup:update',
+  'core.customer:archive',
+  'core.customer:create',
+  'core.customer:update',
   'core.integration:manage',
   'core.role:manage',
   'core.routing:manage',

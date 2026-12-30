@@ -23,6 +23,10 @@ export const customerSortIds = [
 export type CustomerSortId = (typeof customerSortIds)[number];
 
 export interface CustomerListSearch {
+  readonly archived?: 1;
+  readonly page?: number;
+  readonly after?: string;
+  readonly before?: string;
   readonly q?: string;
   readonly source?: readonly CustomerOwner[];
   /** 1 keeps the customers with a late line. */
@@ -92,6 +96,10 @@ export function customerListSearch(raw: Record<string, unknown>): CustomerListSe
       .object({
         q: text,
         source: owners,
+        archived: flag,
+        page: z.coerce.number().int().min(2).optional().catch(undefined),
+        after: z.string().min(1).optional().catch(undefined),
+        before: z.string().min(1).optional().catch(undefined),
         late: flag,
         unsupplied: flag,
         sort,

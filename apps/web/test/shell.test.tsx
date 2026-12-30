@@ -12,6 +12,7 @@ import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import type { NavIconName } from '../src/ui/lib/nav-icon-names.ts';
 import { Button } from '../src/ui/primitives/button.tsx';
 import {
+  companies,
   fakeApi,
   focusedName,
   linksIn,
@@ -246,10 +247,13 @@ describe('the shell', () => {
   });
 
   it("E04-S02 #728 the web's sidebar has Dashboard, Articles, Article groups, Routings, Tools and Customers in the Core group before the timeline pages and the order lists and Stock in the Planning group", async () => {
-    const { fetch } = fakeApi({ CoreViewer: () => viewer(['core.tool:read'], []) });
+    const { fetch } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(['core.tool:read', 'core.customer:read'], []),
+    });
     renderShellAt('/plant-a/articles', shellModules, { fetch });
 
-    await screen.findByRole('link', { name: 'Tools' });
+    await screen.findByRole('link', { name: 'Customers' });
     const groups = await sidebarGroups();
     expect(groups.map(groupLabel)).toEqual(['Core', 'Planning']);
     expect(groups.map(linksIn)).toEqual([

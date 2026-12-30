@@ -47,7 +47,14 @@ export {
   setEquipmentCalendar,
   updateCalendarVersion,
 } from './calendar.ts';
-export { customer, customerList } from './customer-queries.ts';
+export {
+  createCustomer,
+  customer,
+  customerFields,
+  customerList,
+  customerRegister,
+  updateCustomer,
+} from './customer-queries.ts';
 export {
   type DashboardWidget,
   type DashboardWidgetSize,

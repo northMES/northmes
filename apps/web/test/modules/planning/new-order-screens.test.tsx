@@ -371,6 +371,9 @@ describe('New customer order (#768, NC1 to NC7)', () => {
 
     renderAt(planningLinks.customerOrders.new({ plant }, { preview: 'empty' }).href);
     expect(await screen.findByText('No customers yet')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to customer orders' }).getAttribute('href')).toBe(
+      '/plant-a/planning/customer-orders',
+    );
     cleanup();
 
     renderAt(planningLinks.customerOrders.new({ plant }, { preview: 'error' }).href);

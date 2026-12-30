@@ -18,6 +18,11 @@ export class Customer {
   @Field(() => Int, { description: 'Grows by one with every change to the customer.' })
   version!: number;
   @Field(() => GraphQLISODateTime, {
+    nullable: true,
+    description: 'When the company archived the customer, or null while active.',
+  })
+  archivedAt!: Date | null;
+  @Field(() => GraphQLISODateTime, {
     description: 'When the customer last changed, its creation included.',
   })
   updatedAt!: Date;

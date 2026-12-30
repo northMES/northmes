@@ -11,6 +11,14 @@ Roles are given at a place: at the company, where they apply at every plant of t
 
 Each plant has a short name in its address, its slug, such as `plant-a` in `https://<NORTHMES_HOST>/plant-a`. The slug is unique in the installation. Every page at a plant sits below it, such as `/plant-a/articles`.
 
+## Customers
+
+Open **Master data** > **Customers** at any plant. Search by customer number or name. To add a customer, choose **New customer**, enter its number and name, then choose **Save customer**. Numbers are unique within the company. For example, `C-12` and `c-12` count as the same number.
+
+Open a number to **Edit** or **Archive** the customer. Changes apply to every plant. Archiving hides the customer and reserves its number. To bring it back, select **Show archived**, open its number and choose **Restore**. These changes require [permissions at the company](/use/users-and-roles).
+
+If someone archives the customer while you edit it, keep the form open. After a company admin restores the customer, choose **Reload customer**. If the saved number and name are unchanged, you can save your entries. Otherwise, reload shows the latest saved values so you can make your changes again.
+
 ## Settings
 
 The **Settings** button (the gear in the top bar) opens the settings of the plant you are at, on the first settings page you may open. Every settings page sits under the plant's settings, such as `/plant-a/settings/machines`, and `/plant-a/settings` itself opens the first page you may open. On a settings page the sidebar collapses to its icons, and the settings navigation sits beside the page:
