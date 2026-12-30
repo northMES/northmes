@@ -61,7 +61,8 @@ it('resolves cycle and zero setup overrides for the destination without changing
       {
         equipmentId: 'new',
         cycleTime: 120,
-        cycleTimeEntry: { value: 120, unit: 'SECOND' },
+        cycleTimeEntryValue: 30,
+        cycleTimeEntryUnit: 'PIECES_PER_HOUR',
         retoolTime: 0,
         piecesPerCycle: '2',
       },
@@ -78,7 +79,11 @@ it('resolves cycle and zero setup overrides for the destination without changing
   expect(step.allowedEquipment).toEqual(['N']);
   expect(step.leadTimeS).toBe(120);
   expect(row.plannedRunS).toBe(150);
-  expect(row.machineTimes.get('N')).toMatchObject({ plannedRunS: 1200, plannedSetupS: 0 });
+  expect(row.machineTimes.get('N')).toMatchObject({
+    plannedRunS: 1200,
+    plannedSetupS: 0,
+    rates: { cycleTimeEntry: { value: 30, unit: 'PIECES_PER_HOUR' } },
+  });
 });
 
 function savedTimeline(
