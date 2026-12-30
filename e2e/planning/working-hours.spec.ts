@@ -116,14 +116,15 @@ test('maintain shifts and breaks without rewriting a frozen calendar', async ({
   await choose.selectOption({ label: `${machine}, Mill` });
   await calendar.selectOption({ label: 'Nights' });
   await assign.press('Enter');
-  await expect(page.getByText('Current calendar: Nights')).toBeVisible();
+  const main = page.getByRole('main');
+  await expect(main.getByText('Current calendar: Nights')).toBeVisible();
   await page.reload();
   await choose.selectOption({ label: `${machine}, Mill` });
-  await expect(page.getByText('Current calendar: Nights')).toBeVisible();
+  await expect(main.getByText('Current calendar: Nights')).toBeVisible();
   await checkA11y('Assigned machine calendar');
   await calendar.selectOption({ value: '' });
   await assign.click();
-  await expect(page.getByText(`Current calendar: Plant default (${name})`)).toBeVisible();
+  await expect(main.getByText(`Current calendar: Plant default (${name})`)).toBeVisible();
   await page.getByRole('button', { name: 'New calendar' }).click();
   await page.getByLabel('Calendar name').fill('Lost response');
   await date.fill('2020-01-06');

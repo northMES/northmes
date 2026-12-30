@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { CalendarMachines } from '../../../src/modules/core/screens/calendars/calendar-machines.graphql.ts';
 import { WorkingHours } from '../../../src/modules/core/screens/calendars/working-hours.graphql.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { forbiddenError } from './access-fixtures.ts';
 import { plant, renderCoreAt } from './core-app.tsx';
 
@@ -23,35 +24,53 @@ it('CA1 refuses direct calendar access without calendar read permission', async 
   expect(screen.queryByRole('button', { name: 'New calendar' })).toBeNull();
 });
 
-it('CA1 shows read-only shifts and assignments without offering calendar or machine changes', async () => {
-  renderCoreAt(url, [
-    {
-      request,
-      result: {
-        data: {
-          coreViewer: { plantPermissions: ['core.calendar:read', 'core.equipment:read'] },
-          coreCalendars: [
-            {
-              id: 'plant',
-              name: 'Days',
-              isDefault: true,
-              timeZone: 'UTC',
-              productionDayStart: '06:00',
-              versions: [
-                {
-                  id: 'version',
-                  effectiveFrom: '2099-01-05',
-                  version: 2,
-                  frozen: false,
-                  weekRule: 'anchored',
-                  weeksJson: '[[{"isoWeekday":1,"start":"08:00","end":"16:00","breaks":[]}]]',
-                },
-              ],
-            },
-          ],
-        },
+function hours(...plantPermissions: string[]) {
+  return {
+    request,
+    result: {
+      data: {
+        coreViewer: { plantPermissions: ['core.calendar:read', ...plantPermissions] },
+        coreCalendars: [
+          {
+            id: 'plant',
+            name: 'Days',
+            isDefault: true,
+            timeZone: 'UTC',
+            productionDayStart: '06:00',
+            versions: [
+              {
+                id: 'version',
+                effectiveFrom: '2099-01-05',
+                version: 2,
+                frozen: false,
+                weekRule: 'anchored',
+                weeksJson: '[[{"isoWeekday":1,"start":"08:00","end":"16:00","breaks":[]}]]',
+              },
+            ],
+          },
+        ],
       },
     },
+  };
+}
+
+async function announced(message: string) {
+  await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
+}
+
+it('CA1 announces a machine load failure and keeps the recovery instructions visible', async () => {
+  renderCoreAt(url, [
+    hours('core.equipment:read'),
+    { request: { query: CalendarMachines }, error: new Error('offline') },
+  ]);
+  const message = 'Could not load machine calendars. Reload the page to try again.';
+  await announced(message);
+  expect(screen.getByText(message, { selector: 'p' }).closest('[role="alert"]')).toBeNull();
+});
+
+it('CA1 announces loading and the read-only assignment without offering changes', async () => {
+  renderCoreAt(url, [
+    hours('core.equipment:read'),
     {
       request: { query: CalendarMachines },
       result: {
@@ -67,8 +86,16 @@ it('CA1 shows read-only shifts and assignments without offering calendar or mach
     },
   ]);
   const user = userEvent.setup();
-  await user.selectOptions(await screen.findByLabelText('Machine'), 'mill');
-  expect(await screen.findByText('Current calendar: Plant default (Days)')).toBeTruthy();
+  await announced('Loading machines…');
+  const select = await screen.findByLabelText('Machine');
+  select.focus();
+  await user.selectOptions(select, 'mill');
+  const message = 'Current calendar: Plant default (Days)';
+  await announced(message);
+  const group = within(screen.getByRole('group', { name: 'Machine calendar' }));
+  expect(group.getByText(message)).toBeTruthy();
+  expect(group.queryByRole('status')).toBeNull();
+  expect(document.activeElement).toBe(select);
   expect(screen.getByText(/08:00 to 16:00/)).toBeTruthy();
   expect(
     screen.queryByRole('button', { name: /New calendar|New version|Edit version|Save assignment/ }),

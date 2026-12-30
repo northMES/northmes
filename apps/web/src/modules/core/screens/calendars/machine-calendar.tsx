@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useMutation } from '@apollo/client/react';
 import { setEquipmentCalendar } from '@northmes/core-contracts';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { Field, FieldLabel } from '../../../../ui/primitives/field.tsx';
@@ -31,6 +31,11 @@ export function MachineCalendar(props: Props) {
   );
 }
 
+function MachineStatus({ children }: { children: string }) {
+  useEffect(() => announce(children), [children]);
+  return <p>{children}</p>;
+}
+
 function Assignment({
   calendars,
   canAssign,
@@ -49,15 +54,22 @@ function Assignment({
   const [failure, setFailure] = useState('');
   const machines = data?.coreEquipmentList;
   if (error || pageError)
-    return <p role="alert">Could not load machine calendars. Reload the page to try again.</p>;
+    return (
+      <MachineStatus>Could not load machine calendars. Reload the page to try again.</MachineStatus>
+    );
   if (!machines || machines.pageInfo.hasNextPage || loading)
-    return <p role="status">Loading machines…</p>;
-  if (!machines.edges.length) return <p>Add a machine to assign a different calendar.</p>;
+    return <MachineStatus>Loading machines…</MachineStatus>;
+  if (!machines.edges.length)
+    return <MachineStatus>Add a machine to assign a different calendar.</MachineStatus>;
   const machine = machines.edges.find(({ node }) => node.id === id)?.node;
   const defaultLabel = `Plant default (${calendars.find((c) => c.isDefault)?.name})`;
   const current = machine?.calendarId
     ? calendars.find((c) => c.id === machine.calendarId)?.name
     : defaultLabel;
+  function showFailure(message: string) {
+    setFailure(message);
+    announce(message);
+  }
   async function save(form: HTMLFormElement) {
     if (busy || !machine || !canAssign || !current) return;
     const calendarId = String(new FormData(form).get('calendar'));
@@ -66,7 +78,7 @@ function Assignment({
       expectedVersion: machine.version,
       ...(calendarId && { calendarId }),
     });
-    if (!input.success) return setFailure('Choose a machine and calendar.');
+    if (!input.success) return showFailure('Choose a machine and calendar.');
     setBusy(true);
     setFailure('');
     try {
@@ -74,7 +86,7 @@ function Assignment({
       announce('Machine calendar saved.');
       reload();
     } catch {
-      setFailure(
+      showFailure(
         'Could not save this assignment. Reload the page to check the latest machine settings.',
       );
     } finally {
@@ -109,7 +121,9 @@ function Assignment({
           </NativeSelect>
         </Field>
         {machine && (
-          <p role="status">Current calendar: {current ?? 'Unavailable. Reload the page.'}</p>
+          <MachineStatus
+            key={id}
+          >{`Current calendar: ${current ?? 'Unavailable. Reload the page.'}`}</MachineStatus>
         )}
         {machine && canAssign && current && (
           <>
@@ -136,7 +150,7 @@ function Assignment({
             </Button>
           </>
         )}
-        {failure && <p role="alert">{failure}</p>}
+        {failure && <p>{failure}</p>}
       </fieldset>
     </form>
   );
