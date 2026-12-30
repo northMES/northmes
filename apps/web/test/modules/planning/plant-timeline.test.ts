@@ -556,6 +556,19 @@ it.each([
   },
 );
 
+it('E07-S01 requests deadline, priority and number on every Gantt page and filtered search', async () => {
+  const { timeline, selections } = savedTimeline();
+  await timeline.loadRows({}, { first: 100 });
+  await timeline.loadRows({}, { first: 100, after: 'next' });
+  await timeline.loadRows({ search: 'ABC' }, { first: 100 });
+  const orderBy = [{ field: 'DEADLINE' }, { field: 'PRIORITY' }, { field: 'NUMBER' }];
+  expect(selections.filter((s) => s.showArticle !== undefined)).toMatchObject([
+    { first: 20, orderBy },
+    { first: 20, after: 'next', orderBy },
+    { first: 20, search: 'ABC', orderBy },
+  ]);
+});
+
 it('keeps board orders separate from Gantt rows even at the same page size', async () => {
   const { timeline, selections } = savedTimeline(false);
   await timeline.loadRows({}, { first: 100 }, { fullPages: true });
@@ -571,6 +584,8 @@ it('keeps board orders separate from Gantt rows even at the same page size', asy
     { withJobsOnly: true },
     { withJobsOnly: true, search: 'ABC' },
   ]);
+  expect(selections[2]).not.toHaveProperty('orderBy');
+  expect(selections[3]).not.toHaveProperty('orderBy');
 });
 
 it('can load a page with 1200 assignments without exceeding the single request limit', async () => {
