@@ -5,6 +5,8 @@ create table core.operation_tool (
   id uuid primary key default uuidv7(),
   scope_id uuid not null,
   version integer not null default 1,
+  created_by uuid not null references auth."user" (id) on delete restrict,
+  updated_by uuid not null references auth."user" (id) on delete restrict,
   company_id uuid not null,
   scope_span int8range not null,
   ref_span int8range not null,
@@ -23,6 +25,24 @@ create unique index operation_tool_active_key
   on core.operation_tool (scope_id, routing_operation_id, tool_id)
   where archived_at is null;
 create index operation_tool_usage_idx on core.operation_tool (scope_id, tool_id);
+
+-- ScopedDatabase sets the signed-in user for the transaction. A scope span
+-- cascade alone does not change who last edited the assignment.
+create function core.operation_tool_provenance() returns trigger
+  language plpgsql
+as $$
+begin
+  new.updated_by := nullif(current_setting('northmes.user_id', true), '')::uuid;
+  if tg_op = 'INSERT' then
+    new.created_by := new.updated_by;
+  else
+    new.created_by := old.created_by;
+  end if;
+  return new;
+end;
+$$;
+create trigger provenance before insert or update of pieces_per_cycle, archived_at, created_by, updated_by
+  on core.operation_tool for each row execute function core.operation_tool_provenance();
 
 -- Every update bumps version, also one that plain SQL makes (ADR 0006).
 create function core.operation_tool_bump_version() returns trigger

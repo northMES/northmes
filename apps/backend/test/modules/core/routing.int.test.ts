@@ -319,6 +319,89 @@ describe('company routing operations', () => {
     expect(await choices(0)).toEqual([]);
   });
 
+  it('E06-S06 keeps the tool assignment creator and records each editor and remover', async () => {
+    const { companyAdmin, plantA, company, input } = await setup();
+    if (!app) throw new Error('Missing app');
+    const host = app.app;
+    const id = randomUUID();
+    const toolId = randomUUID();
+    const readScope = {
+      principal: { type: 'system', id: 'test' } as const,
+      scopes: [plantA, company],
+      writeScopes: [],
+      reason: 'Read tool assignment provenance',
+    };
+    const slug = await db.command(
+      readScope,
+      async (tx) =>
+        (await tx.query<{ slug: string }>('select slug from core.plant where id = $1', [plantA]))
+          .rows[0]?.slug,
+    );
+    if (!slug) throw new Error('Missing plant');
+    async function manager() {
+      const { userId, authorization } = await signIn(host, db.ownerUrl, [
+        {
+          scopeId: company,
+          permissions: [
+            'core.routing:manage',
+            'core.routing:read',
+            'core.tool:read',
+            'core.article:read',
+          ],
+        },
+      ]);
+      return {
+        userId,
+        client: gqlClient(await host.getUrl(), {
+          headers: { authorization, 'x-northmes-plant': slug },
+        }),
+      };
+    }
+    const provenance = () =>
+      db.command(
+        readScope,
+        async (tx) =>
+          (
+            await tx.query('select created_by, updated_by from core.operation_tool where id = $1', [
+              id,
+            ])
+          ).rows[0],
+      );
+    const creator = await manager();
+    const editor = await manager();
+    const remover = await manager();
+    expect(await companyAdmin.send(create, { input })).toMatchObject({
+      data: { coreCreateRoutingOperation: { id: input.id } },
+    });
+    expect(
+      await companyAdmin.send(
+        `mutation($input:CoreCreateToolInput!){coreCreateTool(input:$input){id}}`,
+        { input: { id: toolId, code: 'T8', name: 'Die', scope: 'plant' } },
+      ),
+    ).toMatchObject({ data: { coreCreateTool: { id: toolId } } });
+    expect(
+      await creator.client.send(
+        `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){id}}`,
+        { input: { id, toolId, routingOperationId: input.id } },
+      ),
+    ).toMatchObject({ data: { coreAddOperationTool: { id } } });
+    expect(await provenance()).toEqual({ created_by: creator.userId, updated_by: creator.userId });
+    expect(
+      await editor.client.send(
+        `mutation($input:CoreUpdateOperationToolInput!){coreUpdateOperationTool(input:$input){id}}`,
+        { input: { id, expectedVersion: 1, piecesPerCycle: '7.25' } },
+      ),
+    ).toMatchObject({ data: { coreUpdateOperationTool: { id } } });
+    expect(await provenance()).toEqual({ created_by: creator.userId, updated_by: editor.userId });
+    expect(
+      await remover.client.send(
+        `mutation($input:CoreRemoveOperationToolInput!){coreRemoveOperationTool(input:$input){id}}`,
+        { input: { id, expectedVersion: 2 } },
+      ),
+    ).toMatchObject({ data: { coreRemoveOperationTool: { id } } });
+    expect(await provenance()).toEqual({ created_by: creator.userId, updated_by: remover.userId });
+  });
+
   it('E06-S06 versions tool overrides and allows removal after archive', async () => {
     const { companyAdmin, plantAdminA, plantAdminB, input, plantA, company } = await setup(true);
     const choices = planningChoices(plantA, company, input.id);

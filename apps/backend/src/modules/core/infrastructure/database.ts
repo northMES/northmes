@@ -286,6 +286,8 @@ export interface CoreDatabase {
   'core.operation_tool': {
     id: string;
     version: Generated<number>;
+    created_by: Generated<string>;
+    updated_by: Generated<string>;
     archived_at: Date | null;
     company_id: string;
     scope_id: string;
