@@ -770,6 +770,59 @@ describe('the shell', () => {
     },
   );
 
+  it.each(['mismatch', 'retirement'])('E06-S13 cancels dispatched saves on %s even if fetch returns success later', async (cause) => {
+    opened.mockClear();
+    const api = fakeApi({ CoreCompanies: companies, Ping: () => ({ping:'original'}) });
+    const dispatched = Promise.withResolvers<AbortSignal | undefined | null>();
+    const late = Promise.withResolvers<Response>();
+    let changed = false;
+    const router = renderShellAt('/plant-a/quality', [quality], {
+      fetch: async (url, init) => {
+        if (String(init?.body).includes('SaveFactor')) {
+          dispatched.resolve(init?.signal);
+          return late.promise;
+        }
+        if (changed && !init?.body) return modulesFor({id:'other', slug:'plant-a'});
+        return api.fetch(url, init);
+      },
+    });
+    await screen.findByText('The API answered original');
+    const client = opened.mock.calls[0]?.[0];
+    if (!client) throw new Error('Missing plant client');
+    const announceSuccess = vi.fn();
+    const update = vi.fn();
+    const saved = client.mutate({
+      mutation: gql`mutation SaveFactor { saveFactor }`,
+      update,
+    }).then(async () => {
+      announceSuccess('Settings saved.');
+      await router.navigate({href:'/plant-a/quality?saved=true'});
+      return 'saved';
+    }, () => 'cancelled');
+    const signal = await dispatched.promise;
+    if (cause === 'mismatch') {
+      changed = true;
+      window.dispatchEvent(new Event('online'));
+      await screen.findByRole('button', {name:'Retry plant formats'});
+      changed = false;
+      await userEvent.setup().click(screen.getByRole('button', {name:'Retry plant formats'}));
+      await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
+    } else {
+      await act(() => router.navigate({href:'/plant-b/quality'}));
+      await screen.findByText('The API answered original');
+    }
+    const href = router.state.location.href;
+    await act(async () => {
+      late.resolve(Response.json({data:{saveFactor:true}}));
+      await saved;
+    });
+    expect(announceSuccess).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe(href);
+    expect(update).not.toHaveBeenCalled();
+    expect(signal?.aborted).toBe(true);
+    expect(await saved).toBe('cancelled');
+  });
+
   it.each(['replacement', 'original'])(
     'E06-S13 a draft and cached permissions belong to the verified plant at a reused address (%s)',
     async (outcome) => {
