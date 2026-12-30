@@ -164,7 +164,13 @@ export async function calendarForPlanning<DB>(
   const tx = transaction as unknown as Transaction<CoreDatabase>;
   const machine = await tx
     .selectFrom('core.equipment')
-    .select(['scope_id', 'company_id', 'calendar_id', sql<Date>`core.clock_now()`.as('now')])
+    .select([
+      'scope_id',
+      'company_id',
+      'calendar_id',
+      'code',
+      sql<Date>`core.clock_now()`.as('now'),
+    ])
     .where('id', '=', equipmentId)
     .where('scope_id', '=', plantId)
     .where('archived_at', 'is', null)
@@ -172,7 +178,7 @@ export async function calendarForPlanning<DB>(
     .executeTakeFirst();
   if (!machine) return;
   const [calendar] = await readCalendars(tx, undefined, machine);
-  return { calendar, companyId: machine.company_id, now: machine.now };
+  return { calendar, companyId: machine.company_id, machineCode: machine.code, now: machine.now };
 }
 
 @Injectable()

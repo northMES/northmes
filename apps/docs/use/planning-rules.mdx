@@ -37,11 +37,21 @@ Open **Release orders** and choose **Plant order Gantt** to see orders or **Plan
 3. Wait for the draft to sync. Reopen either plant view to continue. Open **My draft** and choose **Save changes** to apply all moves together. If the plan changed, review the affected jobs. Confirm an allowed conflict only after checking the new times and entering a reason.
 4. Open **Saved times for revision** to check each job's setup start, run start and end in plant time.
 
+Focus a job on the board or Gantt, or open **Details**, to see who reserved the order and when, in plant time. If the name is unavailable, you see **Another planner**.
+
+To transfer a reservation, open the job menu with **Shift+F10** on the board or choose **Actions** on the order row in the Gantt. If you have transfer permission, choose **Break soft lock**, check the holder and time, and enter a reason. The previous holder keeps their private moves.
+
 If Save reports a machine overlap or an operation sequence conflict, check both job numbers. The other job can belong to the saved plan outside your draft. To fix the conflict, close **My draft** and adjust the move. To accept it, explain why in **Reason** and choose **Save changes** again.
 
 A saved job keeps its recorded duration. Moving it again uses the machine's current overrides, even if you only change the start time. Check the end time and any moves to later operations before saving.
 
+On the board, click a job or focus it and press **Space** to see how its order's operations follow each other. If two machines share an operation, both jobs link to the next operation. A dashed segment shows the lead time from the job that determines when the next operation can start. Press **Enter** on a job to read the **Before** and **After** entries in **Details**, even when a machine group is collapsed or the lead time label has no room.
+
 In **Plant job orders**, choose **Deadline** or **Order end** to sort jobs across all pages by their order's dates. To see the longest delays first, choose **Saved plan** twice. Jobs with no value for the selected column come last in either direction. Sorting uses saved placements, so moving a job in your draft leaves the list in the same order.
+
+If a setup start passes before autosave reaches the server, the draft stays editable. Move the named job to now or later, undo the move or discard that change. Your other edits stay local until the draft syncs. Wait for it to sync before leaving the page.
+
+If the start passes after the draft syncs, **Save changes** asks you to confirm the `PAST` conflict with a reason. For a stale job, **Reapply to latest job** keeps the machine and start and recalculates the duration. Check the new end time before confirming.
 
 If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves again. **Reload draft** replaces local edits with the server copy.
 
@@ -58,6 +68,12 @@ You need permission to lock operations. Finish or discard your move before locki
 ## Share the job table
 
 Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The table keeps its search and filters when you share the link. Timeline dates and zoom levels do not limit the list.
+
+## Check why an order is late
+
+Open **Plant job orders** and select **Late only**. In the **Saved plan** column, expand **Late facts** for a job. Compare the order deadline with the latest planned end among jobs that have not been cancelled. The delay includes time outside working shifts.
+
+The details show which deadline rule applied, when the server read the plan and whether scheduling fell back to planning forward. A move in **My draft** changes the proposed placement. It affects the saved delay only after you save the draft.
 
 ## Try the example
 

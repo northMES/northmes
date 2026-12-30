@@ -537,6 +537,129 @@ it('rebases a stale move only on explicit request, keeping the proposed machine 
   expect(session.get().canUndo).toBe(false);
 });
 
+const past = new CombinedGraphQLErrors({
+  errors: [
+    {
+      message: 'Choose a setup start at or after now.',
+      extensions: { errorCode: 'planning.job_order.past', details: { jobOrderId: row.jobOrderId } },
+    },
+  ],
+});
+
+it('ADR0089 keeps an expired autosave editable and blocks Save until undo syncs', async () => {
+  const writes: string[] = [];
+  const stale = {
+    ...row,
+    jobOrderId: 'jo-1001-10',
+    productionOrderId: 'po-1001',
+    displayNumber: '1001.10',
+    status: 'STALE',
+  };
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [row, stale] }),
+    replace: async ({ moves }) => {
+      writes.push(moves);
+      if (writes.length === 1) throw past;
+      return { ...restored, version: 4 };
+    },
+    commit: async () => ({ version: 5 }),
+  });
+  await session.load();
+  const next = moveInDraft(
+    plan,
+    session.view(plan),
+    {
+      jobOrderId: row.jobOrderId,
+      setupStartMs: Date.UTC(2026, 10, 4, 9),
+    },
+    { cascade: false },
+  ).draft;
+  await session.set(next, plan);
+  await session.load();
+  expect(session.get().draft.changes[0]?.to.setupStartMs).toBe(Date.UTC(2026, 10, 4, 9));
+  expect(await session.save()).toBe(false);
+  await session.rebase(stale.jobOrderId, plan);
+  expect(session.get().phase).toBe('refused');
+  await session.retry();
+  expect(writes).toHaveLength(1);
+  expect(session.step('undo')).toBe(true);
+  expect(JSON.parse(writes[1] ?? '[]')).toMatchObject([
+    { setupStartAt: row.setupStartAt },
+    { jobOrderId: stale.jobOrderId, baseVersion: stale.baseVersion },
+  ]);
+});
+
+it('ADR0089 sends a queued correction at the unchanged version after a past refusal', async () => {
+  const pending = Promise.withResolvers<typeof restored>();
+  const writes: { version: number; moves: string }[] = [];
+  const session = createServerDraft({
+    read: async () => restored,
+    replace: async (input) => {
+      writes.push(input);
+      return writes.length === 1 ? pending.promise : { ...restored, version: 4, changes: [] };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  const next = moveInDraft(
+    plan,
+    session.view(plan),
+    {
+      jobOrderId: row.jobOrderId,
+      setupStartMs: Date.UTC(2026, 10, 4, 9),
+    },
+    { cascade: false },
+  ).draft;
+  const writing = session.set(next, plan);
+  await session.clear();
+  pending.reject(past);
+  await writing;
+  expect(writes[1]).toEqual({ version: 3, moves: '[]' });
+  expect(session.get()).toMatchObject({ phase: 'ready', draft: { changes: [] } });
+});
+
+it('ADR0089 keeps a queued edit to another job until the elapsed change is discarded', async () => {
+  const pending = Promise.withResolvers<typeof restored>();
+  const writes: string[] = [];
+  const other = {
+    ...row,
+    jobOrderId: 'jo-1001-10',
+    displayNumber: '1001.10',
+    productionOrderId: 'po-1001',
+  };
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [] }),
+    replace: async ({ moves }) => {
+      writes.push(moves);
+      return writes.length === 1 ? pending.promise : { ...restored, version: 4, changes: [other] };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  const move = (jobOrderId: string, hour: number) =>
+    moveInDraft(
+      plan,
+      session.view(plan),
+      { jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, hour) },
+      { cascade: false },
+    ).draft;
+  const writing = session.set(move(row.jobOrderId, 9), plan);
+  await session.set(move(other.jobOrderId, 11), plan);
+  pending.reject(past);
+  await writing;
+  await session.load();
+  expect(writes).toHaveLength(1);
+  const draft = session.view(plan);
+  expect(draft.changes).toHaveLength(2);
+  await session.set(
+    { ...draft, changes: draft.changes.filter((change) => change.jobOrderId !== row.jobOrderId) },
+    plan,
+  );
+  expect(JSON.parse(writes[1] ?? '[]')).toMatchObject([
+    { jobOrderId: other.jobOrderId, setupStartAt: '2026-11-04T11:00:00.000Z' },
+  ]);
+});
+
 it('DR2 a refused write preserves local work, blocks Save and reloads explicitly', async () => {
   const session = createServerDraft({
     read: async () => restored,

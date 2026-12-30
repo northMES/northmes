@@ -269,9 +269,9 @@ export function createServerDraft(api: Transport, plant = '') {
     if (state.phase === 'writing') return publish('writing');
     if (version === undefined) return;
     publish('writing');
-    try {
-      for (;;) {
-        const sent = current();
+    for (;;) {
+      const sent = current();
+      try {
         const saved = await api.replace({ version, moves: movesOf(sent) });
         version = saved.version;
         const acknowledged = restored(saved, sent);
@@ -282,9 +282,23 @@ export function createServerDraft(api: Transport, plant = '') {
         history.accept(plant, acknowledged, false);
         publish('ready');
         return;
+      } catch (error) {
+        const past = detailsOf(error, 'planning.job_order.past');
+        if (!past) return publish('failed', error, true);
+        // A refused replacement leaves the version intact. Send a queued correction
+        // or removal, but keep unrelated edits local until the planner fixes the move.
+        if (current() !== sent) {
+          const before = sent.changes.find((row) => row.jobOrderId === past.jobOrderId);
+          const after = current().changes.find((row) => row.jobOrderId === past.jobOrderId);
+          if (
+            !after ||
+            after.equipmentId !== before?.equipmentId ||
+            after.to.setupStartMs !== before?.to.setupStartMs
+          )
+            continue;
+        }
+        return publish('refused', error);
       }
-    } catch (error) {
-      publish('failed', error, true);
     }
   }
   return {
@@ -328,6 +342,8 @@ export function createServerDraft(api: Transport, plant = '') {
     },
     async rebase(jobOrderId: string, plan: GanttSnapshot) {
       if (state.phase !== 'ready' && state.phase !== 'refused') return;
+      // Reapply replaces undo history. Keep it until the elapsed move is corrected.
+      if (hasErrorCode(state.error, 'planning.job_order.past')) return;
       const draft = current();
       const row = draft.changes.find((change) => change.jobOrderId === jobOrderId);
       if (row?.status !== 'STALE') return;
@@ -404,6 +420,7 @@ export function createServerDraft(api: Transport, plant = '') {
       if (
         version === undefined ||
         !current().changes.length ||
+        hasErrorCode(state.error, 'planning.job_order.past') ||
         (state.phase !== 'ready' && state.phase !== 'refused')
       )
         return false;

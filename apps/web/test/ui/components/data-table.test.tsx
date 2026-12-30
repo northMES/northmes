@@ -73,6 +73,32 @@ function bodyRows(): string[][] {
 }
 
 describe('DataTable', () => {
+  it('keeps focus on a row action when its details and column content change', () => {
+    const view = (open: boolean) =>
+      table({
+        columns: [
+          ...columns,
+          {
+            id: 'details',
+            header: 'Details',
+            cell: (article) => (
+              <button type="button" aria-expanded={open && article.id === 'a1'}>
+                {article.code} details
+              </button>
+            ),
+          },
+        ],
+        rowDetails: (article) => (open && article.id === 'a1' ? 'Saved details' : null),
+      });
+    const { rerender } = render(view(false));
+    const button = screen.getByRole('button', { name: 'AX-20411 details' });
+    button.focus();
+    rerender(view(true));
+    expect(screen.getByRole('cell', { name: 'Saved details' }).getAttribute('colspan')).toBe('4');
+    expect(document.activeElement).toBe(button);
+    rerender(view(false));
+    expect(document.activeElement).toBe(button);
+  });
   it('E06-S03 a data table is a table named by its label, with a header per column and a row per item in the order the server sent', () => {
     render(table());
 
