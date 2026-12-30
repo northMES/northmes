@@ -448,7 +448,11 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await checkA11y('Plant Gantt with saved hover order');
   const board = planningLinks.board({ plant }, { source: 'plant' }).href;
   await page.goto(board);
-  await expect(scheduled.getByText('120 pcs', { exact: true })).toBeVisible();
+  // At week zoom this one-hour job displays its first field beside the block.
+  const outside = page.locator('[data-outside-label]').filter({ hasText: 'LIVE-42.10' });
+  await expect(outside).toHaveText('LIVE-42.10 120 pcs');
+  await expect(outside).toBeInViewport({ ratio: 1 });
+  expect(await outside.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
   await scheduled.focus();
   await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
   await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
@@ -485,9 +489,9 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(transfer).toBeHidden();
   await page.goto(board);
   await expect(scheduled).toHaveAccessibleName(heldBy);
-  const articleLabel = scheduled.locator('[id$="-article"]');
-  await expect(articleLabel).toContainText(code);
-  await expect.poll(async () => (await articleLabel.boundingBox())?.width ?? 0).toBeGreaterThan(1);
+  await expect(outside).toHaveText(`LIVE-42.10 ${code}`);
+  await expect(outside).toBeInViewport({ ratio: 1 });
+  expect(await outside.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
   await scheduled.focus();
   const heldCard = page.getByRole('tooltip');
   await expect(heldCard.getByText('Soft lock', { exact: true })).toBeVisible();
