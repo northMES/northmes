@@ -8,8 +8,11 @@ import {
   signIn,
   statementsDuring,
 } from '@northmes/backend/testing';
+import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { toolsForPlanning } from '../../../src/modules/core/public-api.ts';
+import { runAs } from '../../../src/principal.ts';
 import { givenMasterDataPlace } from '../../fixtures/master-data-place.ts';
 
 const create = `mutation ($input: CoreCreateRoutingOperationInput!) {
@@ -201,7 +204,20 @@ describe('company routing operations', () => {
   });
 
   it('E06-S06 versions tool overrides and allows removal after archive', async () => {
-    const { companyAdmin, plantAdminA, plantAdminB, input } = await setup(true);
+    const { companyAdmin, plantAdminA, plantAdminB, input, plantA, company } = await setup(true);
+    if (!app) throw new Error('Missing app');
+    const scoped = app.app.get<ScopedDatabase<unknown>>(DATABASE);
+    const choices = () =>
+      runAs(
+        {
+          userId: randomUUID(),
+          plantId: plantA,
+          readScopes: [company, plantA],
+          writeScopes: [],
+          scopes: new Map(),
+        },
+        () => scoped.transaction((tx) => toolsForPlanning(tx, plantA, [input.id])),
+      );
     const toolId = randomUUID();
     const id = randomUUID();
     const add = `mutation($input:CoreAddOperationToolInput!){coreAddOperationTool(input:$input){piecesPerCycle}}`;
@@ -234,6 +250,9 @@ describe('company routing operations', () => {
     ).toMatchObject({
       data: { coreUpdateOperationTool: { version: 2, piecesPerCycle: '7.250000' } },
     });
+    expect(await choices()).toEqual([
+      { routingOperationId: input.id, toolId, piecesPerCycle: '7.250000' },
+    ]);
     expect(await companyAdmin.send(remove, { input: { id, expectedVersion: 1 } })).toMatchObject({
       errors: [{ extensions: { errorCode: 'core.version_conflict' } }],
     });
@@ -246,6 +265,7 @@ describe('company routing operations', () => {
         { input: { id: toolId, expectedVersion: 1 } },
       ),
     ).toMatchObject({ data: { coreArchiveTool: { id: toolId } } });
+    expect(await choices()).toEqual([]);
     expect(
       await companyAdmin.send(edit, { input: { id, expectedVersion: 3, piecesPerCycle: '1' } }),
     ).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] });
