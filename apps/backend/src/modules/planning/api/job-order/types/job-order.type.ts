@@ -6,6 +6,12 @@ import { FrozenRates } from './frozen-rates.type.ts';
 
 @ObjectType({ description: 'A quantity of one released production order operation.' })
 export class JobOrder {
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'OK, STALE, LOCK_LOST, STARTED or ROW_GONE for an applied private placement. Null for saved placement.',
+  })
+  draftStatus?: string | null;
   @Field(() => FrozenRates, {
     nullable: true,
     description: 'Rates saved on the job, or null before placement.',

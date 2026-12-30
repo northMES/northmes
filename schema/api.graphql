@@ -1982,6 +1982,11 @@ type JobOrder {
   displayNumber: String!
 
   """
+  OK, STALE, LOCK_LOST, STARTED or ROW_GONE for an applied private placement. Null for saved placement.
+  """
+  draftStatus: String
+
+  """
   Eligible machine IDs for the timeline. Needs core.routing:read and core.equipment:read.
   """
   eligibleEquipmentIds: [ID!]!
@@ -3840,6 +3845,11 @@ type Query {
 
     """Only jobs with this status, including finished or cancelled."""
     status: String
+
+    """
+    Apply your private placements before filtering and paging. Needs planning.jobOrder:lock. Order timing stays saved.
+    """
+    withMyDraft: Boolean! = false
   ): JobOrderConnection!
 
   """
