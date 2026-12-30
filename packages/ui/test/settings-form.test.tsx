@@ -77,6 +77,30 @@ const props = {
   version: 3,
 } as const;
 
+it('E06-S08 built-in settings controls and actions follow the station target size', () => {
+  const rules = defineSettings({
+    ...definition.shape,
+    enabled: z.boolean().meta({ label: 'Enabled', description: 'Enable rules.' }),
+  });
+  const form = { ...props, definition: rules, plant: { enabled: true }, save: vi.fn() };
+  const view = render(<SettingsForm {...form} />);
+  screen.getByRole('form').style.setProperty('--nm-target-min', '44px');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Enabled' }));
+  view.rerender(<SettingsForm {...form} version={4} />);
+  const actions = screen.getAllByRole('button');
+  expect(actions).toHaveLength(3);
+  for (const control of [
+    screen.getByRole('checkbox'),
+    screen.getByRole('combobox'),
+    screen.getByLabelText('Reason'),
+    ...actions,
+  ]) {
+    const style = getComputedStyle(control);
+    expect(style.minWidth).toBe('44px');
+    expect(style.minHeight).toBe('44px');
+  }
+});
+
 it('E06-S08 labels render from a schema built with a second Zod copy', () => {
   expect(remote.z.ZodEnum).not.toBe(z.ZodEnum);
   render(<SettingsForm {...props} save={vi.fn()} />);

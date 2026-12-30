@@ -6,6 +6,11 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { usePresentation } from '../../presentation.tsx';
 
+const targetSize = {
+  minWidth: 'var(--nm-target-min, 24px)',
+  minHeight: 'var(--nm-target-min, 24px)',
+};
+
 function numberText(value: number, presentation: Presentation) {
   const text = formatNumber(value, presentation, { decimals: 20 });
   if (parseNumber(text, presentation) === value) return text;
@@ -277,6 +282,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
         <div role="alert">
           Settings changed while you were editing. Review your draft before reloading.
           <button
+            style={targetSize}
             type="button"
             onClick={() => {
               reset();
@@ -305,6 +311,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
           const control = {
             id,
             name,
+            style: targetSize,
             'aria-invalid': invalid,
             'aria-describedby': `${hintId}${invalid ? ` ${errorId}` : ''}`,
           };
@@ -369,6 +376,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
               </p>
               {sources[name] === scope && (
                 <button
+                  style={targetSize}
                   type="button"
                   onClick={() => {
                     change(name, null);
@@ -384,13 +392,14 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
         <label htmlFor={reasonId}>Reason</label>
         <textarea
           id={reasonId}
+          style={targetSize}
           required
           aria-invalid={!conflict && error?.target === reasonId}
           aria-describedby={!conflict && error?.target === reasonId ? errorId : undefined}
           value={reason}
           onChange={(event) => editReason(event.target.value)}
         />
-        <button type="submit" disabled={!dirty || conflict}>
+        <button type="submit" style={targetSize} disabled={!dirty || conflict}>
           Save settings
         </button>
       </fieldset>
