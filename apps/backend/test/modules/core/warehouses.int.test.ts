@@ -3,6 +3,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { givenCompany, hostFactory, signIn, signInAt } from '@northmes/backend/testing';
 import { warehouses } from '@northmes/core-contracts';
+import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import {
   createTestApp,
   gqlClient,
@@ -10,7 +11,16 @@ import {
   type TestApp,
   useTestDatabase,
 } from '@northmes/testing';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PrincipalService } from '../../../src/modules/core/core/access/principal.service.ts';
+import {
+  activeWarehouseIdsForPlanning,
+  lockWarehouseForPlanning,
+  readIn,
+  requestScope,
+} from '../../../src/modules/core/public-api.ts';
+import { runAs } from '../../../src/principal.ts';
 import { givenMasterDataPlace } from '../../fixtures/master-data-place.ts';
 
 const create = `mutation ($input: CoreCreateWarehouseInput!) {
@@ -56,6 +66,64 @@ describe('company warehouses', () => {
     };
     return { ...place, input };
   }
+
+  it('planning sees only requested active warehouses mapped to the plant', async () => {
+    const { companySettings, input, plantA, plantB, company } = await given();
+    const { userId } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: company, permissions: ['core.warehouse:read'] },
+    ]);
+    const principal = await app.app.get(PrincipalService).forUser(userId);
+    const database: ScopedDatabase<unknown> = app.app.get(DATABASE);
+    const lookup = (plant: string, ids: string[]) =>
+      runAs(principal, () =>
+        readIn(requestScope('core.warehouse:read', company), () =>
+          database.transaction((tx) => activeWarehouseIdsForPlanning(tx, plant, ids)),
+        ),
+      );
+    expect((await companySettings.send(create, { input })).errors).toBeUndefined();
+    expect(await lookup(plantA, [input.id])).toEqual([input.id]);
+    expect(await lookup(plantB, [input.id])).toEqual([]);
+    expect(await lookup(plantA, [randomUUIDv7()])).toEqual([]);
+    expect(await lookup(plantA, [])).toEqual([]);
+    expect(
+      (await companySettings.send(archive, { input: { id: input.id, expectedVersion: 1 } })).errors,
+    ).toBeUndefined();
+    expect(await lookup(plantA, [input.id])).toEqual([]);
+  });
+
+  it('holds a shared mapping lock through commit without company write scope', async () => {
+    const { companySettings, input, plantA, company } = await given();
+    expect((await companySettings.send(create, { input })).errors).toBeUndefined();
+    const { userId } = await signIn(app.app, db.ownerUrl, [
+      { scopeId: company, permissions: ['core.warehouse:read'] },
+    ]);
+    const principal = await app.app.get(PrincipalService).forUser(userId);
+    const database: ScopedDatabase<unknown> = app.app.get(DATABASE);
+    const { pending } = await runAs(principal, () => {
+      const { principal: reader } = requestScope('core.warehouse:read', company);
+      return runAs({ ...reader, writeScopes: [plantA] }, () =>
+        database.transaction(async (tx) => {
+          expect(await lockWarehouseForPlanning(tx, plantA, input.id)).toBe(true);
+          const pending = companySettings.send(archive, {
+            input: { id: input.id, expectedVersion: 1 },
+          });
+          const deadline = Date.now() + 3000;
+          while (
+            !(
+              await sql`select 1 from pg_stat_activity where datname=current_database()
+          and pg_backend_pid()=any(pg_blocking_pids(pid))`.execute(tx)
+            ).rows.length
+          ) {
+            if (Date.now() > deadline)
+              throw new Error('Warehouse archive did not wait for the planning transaction');
+            await sql`select pg_stat_clear_snapshot()`.execute(tx);
+          }
+          return { pending };
+        }),
+      );
+    });
+    expect((await pending).data?.coreArchiveWarehouse).toEqual({ version: 2 });
+  });
 
   it('E06-S07 a writer in two companies cannot mix their plants or replay a create id across companies', async () => {
     const first = await givenCompany(db.ownerUrl);

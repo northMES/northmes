@@ -4,13 +4,45 @@ import { HttpStatus } from '@nestjs/common';
 import { warehouses } from '@northmes/core-contracts';
 import { DomainError } from '@northmes/sdk/errors';
 import { masterDataService } from '@northmes/sdk/master-data';
-import type { Transaction } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import { currentPrincipal } from '../../../principal.ts';
 import { warehouseList } from '../api/warehouse/queries/warehouse.list.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { can } from './access/access.ts';
 import { masterDataAccess } from './access/master-data-access.ts';
 import { forbidden } from './access/request-scope.ts';
+
+/** The caller checks warehouse read permission before validating references. */
+export async function activeWarehouseIdsForPlanning<DB>(
+  transaction: Transaction<DB>,
+  plantId: string,
+  ids: readonly string[],
+): Promise<readonly string[]> {
+  if (!ids.length) return [];
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  const rows = await tx
+    .selectFrom('core.warehouse')
+    .select('id')
+    .where('plant_id', '=', plantId)
+    .where('archived_at', 'is', null)
+    .where('id', 'in', ids)
+    .execute();
+  return rows.map(({ id }) => id);
+}
+
+/** Lock only visible references. Recheck in a fresh statement after any writer commits. */
+export async function lockWarehouseForPlanning<DB>(
+  tx: Transaction<DB>,
+  plantId: string,
+  id: string,
+) {
+  const [visible] = await activeWarehouseIdsForPlanning(tx, plantId, [id]);
+  if (!visible) return false;
+  await sql`select pg_advisory_xact_lock_shared(hashtextextended(${`core.warehouse:${visible}`}, 0))`.execute(
+    tx,
+  );
+  return (await activeWarehouseIdsForPlanning(tx, plantId, [visible])).length === 1;
+}
 
 /** The bus checks company permission. A plant request may only name that plant. */
 async function mapping(

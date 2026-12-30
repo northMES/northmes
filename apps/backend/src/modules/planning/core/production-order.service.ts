@@ -7,7 +7,11 @@ import { DomainError } from '@northmes/sdk/errors';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
-import { readIn, requestScope } from '../../core/public-api.ts';
+import { materialCodes, readIn, requestScope } from '../../core/public-api.ts';
+import {
+  type OperationMaterialsArgs,
+  operationMaterialsList,
+} from '../api/production-order/queries/operation-materials.list.ts';
 import {
   type OrderLinkArgs,
   orderLinkList,
@@ -20,6 +24,22 @@ import type { PlanningDatabase } from '../infrastructure/database.ts';
 import type { DraftTx } from './draft.service.ts';
 import { lateFactsForOrders } from './late-facts.ts';
 import { operationWaits } from './operation-waits.ts';
+
+export function materialLimit() {
+  return new DomainError({
+    code: 'planning.material_limit',
+    status: HttpStatus.BAD_REQUEST,
+    message:
+      'Choose a limit of 1 to 100 lines that includes all active materials on each operation.',
+  });
+}
+
+export function materialScope() {
+  const scope = requestScope('planning.productionOrder:read');
+  requestScope('core.article:read');
+  requestScope('core.warehouse:read');
+  return scope;
+}
 
 /** Where a production order stands. */
 export type ProductionOrderStatus = 'planned' | 'released';
@@ -109,6 +129,95 @@ export class ProductionOrderService {
         },
         args,
       ),
+    );
+  }
+
+  async materials(orderId: string, args: OperationMaterialsArgs) {
+    const scope = materialScope();
+    const { plantId } = scope;
+    if (!plantId || !z.uuid().safeParse(orderId).success)
+      throw new BadRequestException('Choose a plant and a valid order.');
+    return readIn(scope, () =>
+      operationMaterialsList.page(
+        this.db,
+        (tx) =>
+          tx
+            .selectFrom('planning.production_order_operation')
+            .select([
+              'id',
+              'version',
+              'display_number as displayNumber',
+              'production_order_id as orderId',
+            ])
+            .select(
+              sql<boolean>`status in ('registered','planned') and not exists (
+            select 1 from planning.job_order j where j.production_order_operation_id=production_order_operation.id and j.status <> 'planned'
+          )`.as('editable'),
+            )
+            .where('scope_id', '=', plantId)
+            .where(
+              'production_order_id',
+              '=',
+              tx
+                .selectFrom('planning.production_order')
+                .select('id')
+                .where('id', '=', orderId)
+                .where('scope_id', '=', plantId)
+                .where('status', '=', 'released'),
+            ),
+        args,
+      ),
+    );
+  }
+
+  async materialLines(operations: readonly { id: string; version: number }[], first: number) {
+    const scope = materialScope();
+    const { plantId } = scope;
+    if (!plantId || !z.int().min(1).max(100).safeParse(first).success) throw materialLimit();
+    return readIn(scope, () =>
+      this.db.transaction(async (tx) => {
+        const { rows } = await sql<{
+          id: string;
+          version: number;
+          lines: {
+            id: string;
+            articleId: string;
+            sourceWarehouseId: string;
+            quantity: string;
+            note: string | null;
+          }[];
+        }>`select op.id,op.version, array(
+        select jsonb_build_object('id',m.id,'articleId',m.article_id,
+          'sourceWarehouseId',m.source_warehouse_id,'quantity',m.quantity::text,'note',m.note)
+        from planning.production_order_material m
+        where m.production_order_operation_id=op.id and m.retired_at is null
+        order by m.id limit ${first + 1}
+      ) as lines from planning.production_order_operation op
+      where op.scope_id=${plantId} and op.id=any(${operations.map((op) => op.id)}::uuid[])`.execute(
+          tx,
+        );
+        if (rows.some((row) => row.lines.length > first)) throw materialLimit();
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const { articles, warehouses } = await materialCodes(
+          tx,
+          plantId,
+          rows.flatMap((row) => row.lines),
+        );
+        return operations.map((operation) => {
+          const row = byId.get(operation.id);
+          if (!row || row.version !== operation.version)
+            throw new DomainError({
+              code: 'core.version_conflict',
+              status: HttpStatus.CONFLICT,
+              message: 'Reload the changed operation.',
+            });
+          return row.lines.map((line) => ({
+            ...line,
+            articleCode: articles.get(line.articleId) ?? null,
+            warehouseCode: warehouses.get(line.sourceWarehouseId) ?? null,
+          }));
+        });
+      }),
     );
   }
 

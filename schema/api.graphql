@@ -2490,6 +2490,15 @@ type MachineAvailability {
   windows: [AvailabilityWindow!]!
 }
 
+"""The version of a released operation after a material change."""
+type MaterialRevision {
+  """Released operation ID."""
+  id: ID!
+
+  """Operation version required for the next change."""
+  version: Int!
+}
+
 """
 The writes of the NorthMES API. Each mutation sends one command, which checks its permission and its input before it changes anything.
 """
@@ -2915,6 +2924,14 @@ type Mutation {
   ): ScheduleDraft!
 
   """
+  Change materials before the operation starts. Use the released operation ID and version. Needs planning.productionOrder:update and read access to orders, articles and warehouses.
+  """
+  planningChangeOrderMaterial(
+    """The input of the command planning.changeOrderMaterial."""
+    input: PlanningChangeOrderMaterialInput!
+  ): MaterialRevision!
+
+  """
   Commit all moves and splits together. Needs planning.jobOrder:schedule, planning.jobOrder:lock and planning.productionOrder:read.
   """
   planningCommitScheduleChanges(
@@ -3073,6 +3090,67 @@ input OperationEquipmentOrderBy {
 enum OperationEquipmentSortField {
   """Sorts by code."""
   CODE
+}
+
+"""The active materials on one released operation."""
+type OperationMaterials {
+  """Operation number on the order."""
+  displayNumber: String!
+
+  """Whether the operation and its jobs are still unstarted."""
+  editable: Boolean!
+
+  """Released operation ID."""
+  id: ID!
+
+  """Active lines in creation order."""
+  lines(
+    """Maximum lines per operation, 1 to 100. Refuses larger results."""
+    first: Int! = 100
+  ): [OrderMaterial!]!
+
+  """Operation version required for the next change."""
+  version: Int!
+}
+
+"""
+One page of the OperationMaterials list, with keyset paging over opaque cursors.
+"""
+type OperationMaterialsConnection {
+  """The items of the page in the list's order."""
+  edges: [OperationMaterialsEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One OperationMaterials of a page, with its cursor."""
+type OperationMaterialsEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The OperationMaterials."""
+  node: OperationMaterials!
+}
+
+"""One entry of the OperationMaterials list's orderBy."""
+input OperationMaterialsOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: OperationMaterialsSortField!
+}
+
+"""The fields the OperationMaterials list sorts by."""
+enum OperationMaterialsSortField {
+  """Sorts by sequence."""
+  SEQUENCE
 }
 
 """Working time saved for one released operation."""
@@ -3278,6 +3356,30 @@ enum OrderLinkSortField {
   NUMBER
 }
 
+"""A consumed article on a released operation."""
+type OrderMaterial {
+  """Article code when visible."""
+  articleCode: String
+
+  """Consumed article ID."""
+  articleId: ID!
+
+  """Material line ID."""
+  id: ID!
+
+  """Material instructions."""
+  note: String
+
+  """Total quantity for the order with six decimal places."""
+  quantity: String!
+
+  """Source warehouse ID."""
+  sourceWarehouseId: ID!
+
+  """Warehouse code while mapped to the plant."""
+  warehouseCode: String
+}
+
 """Current reservation of the whole production order."""
 type OrderReservation {
   """When another planner can take the order."""
@@ -3405,6 +3507,35 @@ input PlanningBreakSoftLockInput {
 
   """Last draft version seen by this tab, zero initially."""
   version: Int!
+}
+
+"""The input of planningChangeOrderMaterial."""
+input PlanningChangeOrderMaterialInput {
+  """Assigned article consumed by the operation."""
+  articleId: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Active line to edit or retire. Omit to add."""
+  materialId: String
+
+  """Optional material instructions. Omit to clear."""
+  note: String
+
+  """Total for the order, in stock units, with up to six decimal places."""
+  quantity: String
+
+  """Retire this line without deleting its history."""
+  retire: Boolean
+
+  """Active warehouse mapped to the plant."""
+  sourceWarehouseId: String
 }
 
 """The input of planningCommitScheduleChanges."""
@@ -4826,6 +4957,42 @@ type Query {
     """
     search: String
   ): OrderLinkConnection!
+
+  """
+  Materials by released operation. Needs planning.productionOrder:read, core.article:read and core.warehouse:read.
+  """
+  planningOrderMaterials(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OperationMaterialsOrderBy!]
+
+    """Production order ID."""
+    orderId: ID!
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): OperationMaterialsConnection!
 
   """
   One order at the request plant, or null if absent. Needs planning.productionOrder:read.

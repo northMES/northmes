@@ -20,6 +20,9 @@ export interface OrderPageSearch {
   readonly page?: number;
   readonly after?: string;
   readonly before?: string;
+  readonly materialPage?: number;
+  readonly materialAfter?: string;
+  readonly materialBefore?: string;
   readonly tab?: 'history';
 }
 
@@ -27,7 +30,20 @@ export interface OrderPageSearch {
 export function orderPageSearch(raw: Record<string, unknown>): OrderPageSearch {
   if (raw.source === 'plant') {
     const parsed = paging.safeParse(raw);
-    return { source: 'plant', ...(parsed.success && parsed.data) };
+    const materials = paging.safeParse({
+      page: raw.materialPage,
+      after: raw.materialAfter,
+      before: raw.materialBefore,
+    });
+    return {
+      source: 'plant',
+      ...(parsed.success && parsed.data),
+      ...(materials.success && {
+        materialPage: materials.data.page,
+        ...(materials.data.after && { materialAfter: materials.data.after }),
+        ...(materials.data.before && { materialBefore: materials.data.before }),
+      }),
+    };
   }
   return raw.tab === 'history' ? { tab: 'history' } : {};
 }

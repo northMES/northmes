@@ -1,14 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Args, Context, Extensions, ID, Query, Resolver } from '@nestjs/graphql';
+import {
+  Args,
+  Context,
+  Extensions,
+  ID,
+  Int,
+  Parent,
+  Query,
+  ResolveField,
+  Resolver,
+} from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import {
   type ProductionOrderRecord,
   ProductionOrderService,
 } from '../../../core/production-order.service.ts';
 import { OrderLateDetails } from '../types/order-late-details.type.ts';
+import { OperationMaterials, OrderMaterial } from '../types/order-material.type.ts';
 import { ProductionOrder } from '../types/production-order.type.ts';
+import { type OperationMaterialsArgs, operationMaterialsList } from './operation-materials.list.ts';
 import { type OrderLinkArgs, orderLinkList } from './order-link.list.ts';
 import { type ProductionOrderArgs, productionOrderList } from './production-order.list.ts';
 
@@ -58,6 +70,17 @@ export class ProductionOrderQueryResolver {
     }).load(id.toLowerCase());
   }
 
+  @Query(() => operationMaterialsList.Connection, {
+    description:
+      'Materials by released operation. Needs planning.productionOrder:read, core.article:read and core.warehouse:read.',
+  })
+  planningOrderMaterials(
+    @Args('orderId', { type: () => ID, description: 'Production order ID.' }) orderId: string,
+    @Args({ type: () => operationMaterialsList.Args }) args: OperationMaterialsArgs,
+  ) {
+    return this.orders.materials(orderId, args);
+  }
+
   @Query(() => ProductionOrder, {
     nullable: true,
     description:
@@ -85,5 +108,28 @@ export class ProductionOrderQueryResolver {
   })
   planningProductionOrders(): Promise<ProductionOrderRecord[]> {
     return this.orders.list();
+  }
+}
+
+@Resolver(() => OperationMaterials)
+export class MaterialLinesResolver {
+  constructor(@Inject(ProductionOrderService) private readonly orders: ProductionOrderService) {}
+
+  @ResolveField(() => [OrderMaterial], { description: 'Active lines in creation order.' })
+  lines(
+    @Parent() operation: OperationMaterials & { orderId: string },
+    @Context() context: RequestContext,
+    @Args('first', {
+      type: () => Int,
+      defaultValue: 100,
+      description: 'Maximum lines per operation, 1 to 100. Refuses larger results.',
+    })
+    first: number,
+  ) {
+    return loaderFor(
+      context,
+      `planning.materials:${operation.orderId}:${first}`,
+      (operations: readonly OperationMaterials[]) => this.orders.materialLines(operations, first),
+    ).load(operation);
   }
 }

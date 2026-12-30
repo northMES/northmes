@@ -8,11 +8,22 @@ import { shellModules } from '../../../src/modules.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
+const paper = crypto.randomUUID();
+const stores = crypto.randomUUID();
+const replacement = crypto.randomUUID();
+const lineId = crypto.randomUUID();
 const href = planningLinks.orders.order(
   { plant: 'plant-a', orderId: crypto.randomUUID() },
   { source: 'plant' },
 ).href;
-function open(path: string, errorCode?: string, delayS: number | null = null, editable = false) {
+function open(
+  path: string,
+  errorCode?: string,
+  delayS: number | null = null,
+  permissions: string[] = ['planning.productionOrder:read'],
+  writes?: unknown[],
+  paged = false,
+) {
   const api = fakeApi({
     CoreCompanies: companies,
     CoreViewer: () => viewer(['planning.productionOrder:read'], []),
@@ -49,14 +60,82 @@ function open(path: string, errorCode?: string, delayS: number | null = null, ed
           { headers: { 'content-type': 'application/graphql-response+json' } },
         );
       }
+      if (operationName === 'MaterialChoices') {
+        const page = {
+          edges: [{ node: { id: replacement, code: 'BOX', name: 'Box' } }],
+          pageInfo: { hasNextPage: true },
+        };
+        const empty = { edges: [], pageInfo: { hasNextPage: false } };
+        return Response.json({
+          data: {
+            coreArticles: variables.article ? empty : page,
+            coreWarehouses: variables.warehouse ? empty : page,
+          },
+        });
+      }
+      if (operationName === 'ChangeOrderMaterial') {
+        writes?.push(variables.input);
+        return Response.json({ data: { planningChangeOrderMaterial: { id: 'step', version: 3 } } });
+      }
+      if (operationName === 'OrderMaterials' && writes?.length && !paged)
+        return new Response('Unavailable', { status: 500 });
+      if (operationName === 'OrderMaterials')
+        return new Response(
+          JSON.stringify({
+            data: {
+              planningOrderMaterials: {
+                pageInfo: {
+                  endCursor: 'materials-end',
+                  startCursor: 'materials-start',
+                  hasNextPage: paged && !variables.after,
+                  hasPreviousPage: !!variables.after,
+                },
+                edges: (variables.after === 'materials-end'
+                  ? [
+                      {
+                        id: 'later',
+                        version: 4,
+                        displayNumber: 'LIVE.1010',
+                        editable: true,
+                        lines: [],
+                      },
+                    ]
+                  : [
+                      {
+                        id: 'step',
+                        version: 2,
+                        displayNumber: 'LIVE.10',
+                        editable: true,
+                        lines: [
+                          {
+                            id: lineId,
+                            articleId: paper,
+                            articleCode: 'PAPER',
+                            sourceWarehouseId: stores,
+                            warehouseCode: 'STORES',
+                            quantity: '2.000001',
+                            note: 'Keep dry\nStack flat',
+                          },
+                        ],
+                      },
+                      {
+                        id: 'started',
+                        version: 2,
+                        displayNumber: 'LIVE.20',
+                        editable: false,
+                        lines: [],
+                      },
+                    ]
+                ).map((node) => ({ node })),
+              },
+            },
+          }),
+          { headers: { 'content-type': 'application/graphql-response+json' } },
+        );
       if (operationName !== 'PlantOrderDetails') return api.fetch(url, init);
       const second = variables.after === 'cursor-one';
       const data = {
-        coreViewer: {
-          plantPermissions: editable
-            ? ['planning.productionOrder:read', 'planning.productionOrder:update']
-            : ['planning.productionOrder:read'],
-        },
+        coreViewer: { plantPermissions: permissions },
         planningProductionOrder: {
           version: 3,
           parentOrder: { id: 'parent', number: 'ROOT' },
@@ -127,7 +206,7 @@ it('DR7 a reader can follow parent and child links but cannot change them', asyn
   expect(screen.queryByRole('button', { name: 'Unlink parent' })).toBeNull();
 });
 it('DR7 distinguishes identical parent numbers on separate pages and keeps the label on return', async () => {
-  open(href, undefined, null, true);
+  open(href, undefined, null, ['planning.productionOrder:read', 'planning.productionOrder:update']);
   const user = userEvent.setup();
   const first = 'NEW (019a0000-0000-7000-8000-000000000001)';
   const second = 'NEW (019a0000-0000-7000-8000-000000000002)';
@@ -139,7 +218,7 @@ it('DR7 distinguishes identical parent numbers on separate pages and keeps the l
   await screen.findByRole('option', { name: first });
 });
 it('DR7 pages children independently of jobs and searches new parents by number', async () => {
-  open(href, undefined, null, true);
+  open(href, undefined, null, ['planning.productionOrder:read', 'planning.productionOrder:update']);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Next children' }));
   await screen.findByRole('link', { name: 'NEXT (NEXT)' });
@@ -156,6 +235,103 @@ it('DR7 pages children independently of jobs and searches new parents by number'
   );
   expect(screen.queryByRole('option', { name: /^NEW / })).toBeNull();
 });
+it('shows total material to readers and only allows changes before work starts', async () => {
+  const permissions = ['planning.productionOrder:read', 'core.article:read', 'core.warehouse:read'];
+  open(href, undefined, null, permissions);
+  await screen.findByText(/PAPER.*2\.000001.*STORES/);
+  expect(screen.queryByRole('button', { name: /Add material/ })).toBeNull();
+  cleanup();
+  open(href, undefined, null, [...permissions, 'planning.productionOrder:update']);
+  await screen.findByRole('button', { name: 'Add material to LIVE.10' });
+  expect(screen.queryByRole('button', { name: 'Add material to LIVE.20' })).toBeNull();
+});
+it('pages material operations independently and keeps the edited page and focus after saving', async () => {
+  const user = userEvent.setup();
+  const writes: unknown[] = [];
+  open(
+    href,
+    undefined,
+    null,
+    [
+      'core.article:read',
+      'core.warehouse:read',
+      'planning.productionOrder:read',
+      'planning.productionOrder:update',
+    ],
+    writes,
+    true,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Next children' }));
+  await screen.findByRole('link', { name: 'NEXT (NEXT)' });
+  await user.click(await screen.findByRole('button', { name: 'Next material operations' }));
+  const heading = await screen.findByRole('heading', { name: 'Operation LIVE.1010' });
+  expect(document.activeElement).toBe(heading);
+  screen.getByText('LIVE.1');
+  await user.click(screen.getByRole('button', { name: 'Next jobs' }));
+  await screen.findByText('LIVE.26');
+  screen.getByRole('link', { name: 'NEXT (NEXT)' });
+  await screen.findByRole('heading', { name: 'Operation LIVE.1010' });
+  await user.click(screen.getByRole('button', { name: 'Add material to LIVE.1010' }));
+  await screen.findAllByRole('option', { name: 'BOX, Box' });
+  await user.selectOptions(screen.getByLabelText('Material article'), replacement);
+  await user.selectOptions(screen.getByLabelText('Source warehouse'), replacement);
+  await user.type(screen.getByLabelText('Total quantity'), '5');
+  await user.click(screen.getByRole('button', { name: 'Save material' }));
+  await screen.findByText('Material operations, page 2');
+  expect(writes).toMatchObject([{ id: 'later', expectedVersion: 4, quantity: '5' }]);
+  expect(document.activeElement).toBe(
+    await screen.findByRole('heading', { name: 'Operation LIVE.1010' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Previous material operations' }));
+  await screen.findByText('Material operations, page 1');
+  screen.getByText('LIVE.26');
+  screen.getByRole('link', { name: 'NEXT (NEXT)' });
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operation LIVE.10' }));
+});
+it('keeps off-page references and multiline notes, and reports a saved edit when refresh fails', async () => {
+  const user = userEvent.setup();
+  const writes: unknown[] = [];
+  open(
+    href,
+    undefined,
+    null,
+    [
+      'core.article:read',
+      'core.warehouse:read',
+      'planning.productionOrder:read',
+      'planning.productionOrder:update',
+    ],
+    writes,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Edit PAPER on LIVE.10' }));
+  await screen.findAllByRole('option', { name: 'BOX, Box' });
+  const article = screen.getByLabelText<HTMLSelectElement>('Material article');
+  const warehouse = screen.getByLabelText<HTMLSelectElement>('Source warehouse');
+  expect(article.value).toBe(paper);
+  expect(warehouse.value).toBe(stores);
+  expect(screen.getByLabelText<HTMLTextAreaElement>(/^Note/).value).toBe('Keep dry\nStack flat');
+  await user.selectOptions(article, replacement);
+  await user.type(screen.getByLabelText(/^Find an article/), 'x');
+  await user.type(screen.getByLabelText(/^Find a warehouse/), 'x');
+  await screen.findByText('No matching warehouses.');
+  expect(article.value).toBe(replacement);
+  expect(warehouse.value).toBe(stores);
+  await user.click(screen.getByRole('button', { name: 'Save material' }));
+  await screen.findByText(/Material saved.*could not refresh/i);
+  await user.click(screen.getByRole('button', { name: 'Next jobs' }));
+  await screen.findByText('LIVE.26');
+  screen.getByText(/Material saved.*could not refresh/i);
+  expect(screen.queryByRole('button', { name: 'Save material' })).toBeNull();
+  expect(writes).toMatchObject([
+    {
+      materialId: lineId,
+      articleId: replacement,
+      sourceWarehouseId: stores,
+      note: 'Keep dry\nStack flat',
+    },
+  ]);
+});
+
 it('keeps the released jobs page when reopening a copied link', async () => {
   const user = userEvent.setup();
   const router = open(href);

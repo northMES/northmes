@@ -15,7 +15,7 @@ Each company has the default roles of its modules. A default role cannot be edit
 |---|---|---|
 | Company admin | Core | Every installed permission. |
 | Plant admin | Core | Every installed permission except `core.settings:manage` and the company-only permissions in the table below. |
-| Planner | Planning | Read articles, routings, calendars, machines, machine groups and tools. Create and read production orders, set or clear deadlines, release orders, reserve them in a private draft and save the schedule. |
+| Planner | Planning | Read articles, warehouses, routings, calendars, machines, machine groups and tools. Create and read production orders, set or clear deadlines, release orders, change operation materials, reserve orders in a private draft and save the schedule. |
 | Viewer | Planning | Read articles and read production orders. |
 
 ## Permissions
@@ -72,7 +72,7 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `planning.jobOrder:lock` | Edit a private draft and reserve its production orders | At the plant or the company |
 | `planning.jobOrder:schedule` | Save the draft to the plant schedule | At the plant or the company |
 | `planning.jobOrder:breakLock` | Transfer another planner's reservation with a reason. The Planner role excludes this permission. | At the plant or the company |
-| `planning.productionOrder:update` | Set or clear a deadline or parent order. Links also require `planning.productionOrder:read`. | At the plant or the company |
+| `planning.productionOrder:update` | Set or clear a deadline or parent order. Change [operation materials](/use/planning-rules#record-materials-for-a-released-order) with read access to orders, articles and warehouses. Links also require `planning.productionOrder:read`. | At the plant or the company |
 | `planning.settings:manage` | Read and change planning rules and board fields | At the plant for overrides, at the company for inherited values |
 
 A change to someone's roles, or to a role they hold, applies from their next action.

@@ -79,8 +79,24 @@ export interface PlanningDatabase {
     version: Generated<number>;
     revision: Generated<string>;
   };
+  'planning.production_order_material': {
+    created_by: string;
+    created_at: Generated<Date>;
+    retired_by: string | null;
+    supersedes_id: string | null;
+    id: Generated<string>;
+    version: Generated<number>;
+    scope_id: string;
+    production_order_operation_id: string;
+    article_id: string;
+    source_warehouse_id: string;
+    quantity: string;
+    note: string | null;
+    retired_at: Date | null;
+  };
   'planning.production_order_operation': {
     is_locked: Generated<boolean>;
+    materials_changed_at: Date | null;
     id: Generated<string>;
     scope_id: string;
     production_order_id: string;

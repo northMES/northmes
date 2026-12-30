@@ -24,6 +24,16 @@ If a request times out, retry with the same ID and scope. For articles and roles
 
 If an article changes while an upsert waits to write, the server can return `core.version_conflict`. Read the current article and check its status and assignments before submitting the change again.
 
+## Production order materials
+
+`planningOrderMaterials(orderId: ID!)` returns a connection of released operations in sequence order, with the operation ID breaking ties. It requires `planning.productionOrder:read`, `core.article:read` and `core.warehouse:read` at the request plant. A line's `quantity` is decimal text for the whole order.
+
+Read operations from `edges { node { id version displayNumber lines { id quantity } } }`. Request `pageInfo { hasNextPage endCursor hasPreviousPage startCursor }` and pass `endCursor` as `after` for the next page or `startCursor` as `before` for the previous page. Pages default to 25 operations. Use `first` for forward paging or `last` for backward paging, from 1 to 100. Adding, editing or retiring a line keeps the operation in the same position.
+
+`lines(first: 100)` returns all active lines for one operation. The default and maximum are 100. A smaller requested limit that cannot fit all the lines returns `planning.material_limit`. Omit `lines` to read only operation details. A page of 100 operations with `pageInfo` and the default line limit costs 10,202. Each alias counts separately.
+
+`planningChangeOrderMaterial` also requires `planning.productionOrder:update`. Send the operation's `id` and `expectedVersion` on every change. To add a line, send `articleId`, `sourceWarehouseId`, a positive `quantity` with up to 12 whole digits and six decimal places, and an optional `note`. To replace a line, include its `materialId`. Omit the note to clear it. To retire a line, send `materialId` and `retire: true` without the material fields. Read the operation again after saving to get current line IDs and the next version.
+
 ## Production order deadlines
 
 On **Release orders**, select **Edit** beside a deadline. Use the plant's local date and time. Leave the time blank to follow the effective rule. The plant override takes precedence over the company rule. The default is start of day (00:00). End of shift depends on the plant calendar. Enter `00:00` to keep midnight even if the rule changes. **Clear deadline** removes both values.
@@ -566,7 +576,7 @@ Every request must stay within these limits. Each refusal names the limit, so th
 The API prices an operation before it runs any field:
 
 - each object costs 1, and a scalar field costs nothing;
-- a list multiplies the cost of one item by the number of items it may return: `first` or `last` for a connection's edges, else 25.
+- a list multiplies the cost of one item by the number of items it may return: the connection's `first` or `last` for its edges, the list's own limit when declared, otherwise 25.
 
 `Role.holders` and `User.roleAssignments` return unpaged lists. Nesting either field inside itself or the other exceeds the operation limit, even through a fragment. Read the second list in a separate request. Sibling lists still count toward the normal cost limit.
 

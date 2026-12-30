@@ -38,6 +38,7 @@ export {
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
 export { planningMachineCodes } from './core/equipment.service.ts';
+export { materialCodes } from './core/material-references.ts';
 export {
   assignmentsForPlanning,
   routingForRelease,
@@ -50,3 +51,7 @@ export {
   staleSettings,
 } from './core/settings.ts';
 export { reservationHolderName } from './core/user.service.ts';
+export {
+  activeWarehouseIdsForPlanning,
+  lockWarehouseForPlanning,
+} from './core/warehouse.service.ts';
