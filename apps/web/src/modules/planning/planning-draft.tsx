@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { formatPlantTime } from '@northmes/contracts/format';
 import { useShell } from '@northmes/web-sdk';
 import {
   createContext,
@@ -149,6 +150,7 @@ export interface DraftHistory {
  */
 export function usePlanningDraft(
   plan?: GanttSnapshot,
+  ready = true,
 ): readonly [GanttDraft, (draft: GanttDraft) => void, DraftHistory] {
   const [local] = useState(createDraftStore);
   const live = useContext(PlantDraftContext);
@@ -167,10 +169,11 @@ export function usePlanningDraft(
   );
   const phase = session?.get().phase ?? 'ready';
   const canEdit =
-    !live ||
-    (live.connected &&
-      !!session &&
-      (phase === 'ready' || phase === 'writing' || phase === 'refused'));
+    ready &&
+    (!live ||
+      (live.connected &&
+        !!session &&
+        (phase === 'ready' || phase === 'writing' || phase === 'refused')));
   const setDraft = useCallback(
     (next: GanttDraft) => {
       if (!canEdit) return;
@@ -201,11 +204,15 @@ export function usePlanningDraft(
           ...(plan && { timeZone: plan.plant.timeZone }),
           phase,
           error: session?.get().error,
+          // The drawer explains missing permission separately from a pending refresh.
           canSave: !!session && live.canSave,
           save: async (reason?: string) => {
-            if (!canEdit || !live.canSave || !(await session?.save(reason))) return false;
+            if (!canEdit || !live.canSave || !session || !(await session.save(reason)))
+              return false;
+            const count = session.get().confirmation?.placements.length ?? draft.changes.length;
+            const time = plan ? ` at ${formatPlantTime(Date.now(), plan.plant.timeZone)}` : '';
             live.refresh();
-            announce('Changes saved to the plan.');
+            announce(`${count === 1 ? '1 change' : `${count} changes`} saved${time}.`);
             return true;
           },
           retry: () => void session?.retry(),

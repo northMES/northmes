@@ -10,6 +10,77 @@ import { renderGanttRoute } from './gantt-fixtures.tsx';
 afterEach(cleanup);
 
 describe('ADR0089 the time chunks of the planning board (Loading by time chunk, M-104)', () => {
+  it('#1116 prefetched chunks do not count against the current board selection', async () => {
+    const page = await g1DataSource.loadRows({}, { first: 100 });
+    const requests: string[][] = [];
+    const prefetched: string[] = [];
+    const distant = Promise.withResolvers<void>();
+    const sample = (
+      await g1DataSource.loadChunk('2026-11-02T00:00:00Z', '2026-11-09T00:00:00Z', {})
+    ).jobOrders[0];
+    if (!sample) throw new Error('Missing fixture placement.');
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02' },
+      {
+        ...g1DataSource,
+        loadBoardFrame: async () => ({ ...page, orders: [] }),
+        loadBoard: async (ids) => {
+          requests.push([...ids]);
+          return page;
+        },
+        loadChunk: async (from, to, filter, options) => {
+          prefetched.push(from);
+          const chunk = await g1DataSource.loadChunk(from, to, filter, options);
+          // The last date requested is the prefetch after the buffer.
+          if (from === prefetched.toSorted().at(-1)) await distant.promise;
+          const start = Date.parse(from);
+          return {
+            jobOrders: [
+              ...chunk.jobOrders,
+              {
+                ...sample,
+                id: `job-${from}`,
+                orderId: from,
+                placement: {
+                  setupStartMs: start,
+                  runStartMs: start,
+                  endMs: start + 60000,
+                  segments: [],
+                },
+              },
+            ],
+          };
+        },
+      },
+      'board',
+    );
+    try {
+      await waitFor(() =>
+        expect(document.querySelector('[data-job-order="1003.10"]')).not.toBeNull(),
+      );
+    } finally {
+      distant.resolve();
+    }
+    expect(requests.flat()).toContain('po-1003');
+    expect(requests.flat()).not.toContain(prefetched.sort()[0]);
+  });
+  it('#1116 explains an oversized unplaced selection even when the time chunks fit', async () => {
+    renderGanttRoute(
+      { zoom: 'week', from: '2026-11-02' },
+      {
+        ...g1DataSource,
+        loadBoardFrame: () => g1DataSource.loadRows({}, { first: 100 }),
+        loadBoard: async () => {
+          throw new PlanningRefusal('planning.board.range_too_large');
+        },
+      },
+      'board',
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Too many jobs for the board' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the job table' })).toBeTruthy();
+  });
   it('ADR0089 a chunk the source refuses with planning.board.range_too_large shows the band that says to narrow the filter or zoom in, and says so politely', async () => {
     const refusingW45: GanttDataSource = {
       ...g1DataSource,
