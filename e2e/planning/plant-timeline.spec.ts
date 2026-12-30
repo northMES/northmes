@@ -178,8 +178,31 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
     );
     await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
     await open.click();
+    // Capture the announcement even if the following live refresh replaces it.
+    const announcements = await page.locator('#announcer-polite').evaluateHandle((region) => {
+      const messages: string[] = [];
+      const observer = new MutationObserver(() => messages.push(region.textContent ?? ''));
+      observer.observe(region, { childList: true });
+      return { messages, observer };
+    });
+    const stockholm = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Stockholm',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const before = stockholm.format(Date.now());
     await save.click();
     await expect(drawer).toBeHidden();
+    const after = stockholm.format(Date.now());
+    await expect
+      .poll(() =>
+        announcements.evaluate(({ messages }) =>
+          messages.find((text) => text.startsWith('1 change saved')),
+        ),
+      )
+      .toMatch(new RegExp(`^1 change saved at (${before}|${after})\\.$`));
+    await announcements.evaluate(({ observer }) => observer.disconnect());
+    await announcements.dispose();
     await page.getByText(/Saved times for revision/).click();
     await expect(page.getByText(/LIVE-42\.10: setup .*run .*end /)).toBeVisible();
     await checkA11y('Server-confirmed placement times');

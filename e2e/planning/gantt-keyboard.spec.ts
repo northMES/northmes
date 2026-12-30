@@ -22,21 +22,26 @@ test.describe('keyboard move mode on the order Gantt', () => {
     await signIn(ganttHref({ zoom: 'week', from: '2026-11-02' }));
     const gantt = page.getByRole('treegrid', { name: /order Gantt/ });
     await expect(gantt).toBeVisible();
-    // The blocks come with their time chunks (ADR 0089); the grid is busy until they are in.
+    // Rows load separately from their placements (ADR 0089).
     await expect(gantt).not.toHaveAttribute('aria-busy', 'true');
     const spoken = page.getByRole('status');
+    const block = gantt.locator('[data-block="jo-1001-10"]');
+    await expect(block).toBeVisible();
 
-    // Collapse order 1001 and expand it again from the keyboard, then walk into its first job
-    // order row, directly under it (plan 18, Rows and the tree).
-    await page.getByRole('button', { name: 'Collapse order 1001' }).click();
+    // Clicking the sticky toggle can scroll the timeline before the click (#1139).
+    // Keep focus on the order row for both keys.
     const orderRow = gantt.locator('[data-row-id="po-1001"]');
+    await expect(orderRow.getByRole('button', { name: 'Collapse order 1001' })).toBeVisible();
     await orderRow.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(orderRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(orderRow).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(orderRow).toHaveAttribute('aria-expanded', 'true');
+    await expect(block).toBeInViewport();
     await page.keyboard.press('ArrowDown');
     await expect(gantt.locator('[data-row-id="jo-1001-10"]')).toBeFocused();
     await page.keyboard.press('ArrowRight');
-    const block = gantt.locator('[data-block="jo-1001-10"]');
     await expect(block).toBeFocused();
 
     await page.keyboard.press('m');
