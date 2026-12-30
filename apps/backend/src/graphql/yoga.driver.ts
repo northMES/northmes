@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { randomUUIDv7 } from 'node:crypto';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { Inject, Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
@@ -8,7 +7,6 @@ import { AbstractGraphQLDriver, type GqlModuleOptions } from '@nestjs/graphql';
 import type { ExecutionArgs } from 'graphql';
 import { useServer } from 'graphql-ws/use/ws';
 import { WebSocketServer } from 'ws';
-import { withCorrelationId } from '../correlation.ts';
 import { PrincipalResolver } from '../principal.ts';
 import { noPrincipal, type ResolvePrincipal } from './principal.ts';
 import { createGraphqlServer, GRAPHQL_PATH, type GraphqlServer } from './server.ts';
@@ -63,14 +61,8 @@ export class YogaDriver extends AbstractGraphQLDriver<GqlModuleOptions> {
 
   /** Serves a request to GRAPHQL_PATH, or hands it on while the schema is not built yet. */
   handle(request: IncomingMessage, response: ServerResponse, next: () => void): void {
-    const server = this.#server;
-    if (!server) {
-      next();
-      return;
-    }
-    const correlationId = randomUUIDv7();
-    response.setHeader('x-northmes-correlation-id', correlationId);
-    void withCorrelationId(correlationId, () => server(request, response));
+    if (this.#server) void this.#server(request, response);
+    else next();
   }
 
   /** Serves graphql-ws on the upgrade of GRAPHQL_PATH, through the same server as HTTP. */
