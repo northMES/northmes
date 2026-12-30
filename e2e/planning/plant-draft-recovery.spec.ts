@@ -56,6 +56,9 @@ async function move(page: Page, order: string, start: string) {
   await dialog.getByLabel(/^Start, plant time/).fill(start);
   await dialog.getByRole('button', { name: 'Move', exact: true }).press('Enter');
   await expect(job).toBeFocused();
+}
+
+async function openDraft(page: Page) {
   await page.getByRole('button', { name: 'My draft, 1 change' }).press('Enter');
   const drawer = page.getByRole('dialog', { name: /My draft/ });
   await expect(drawer).toContainText('Ready to save');
@@ -81,7 +84,8 @@ test('DR2 a STALE row can be rebased and saved', async ({
   const context = await browser.newContext({ baseURL });
   try {
     const planner = await openPlanner(context, href);
-    const drawer = await move(planner, order, `${from} 08:00`);
+    await move(planner, order, `${from} 08:00`);
+    const drawer = await openDraft(planner);
     await page.reload();
     await block(page, order).press('Shift+F10');
     await page.getByRole('menuitem', { name: 'Break soft lock' }).press('Enter');
@@ -90,6 +94,7 @@ test('DR2 a STALE row can be rebased and saved', async ({
     await transfer.getByRole('button', { name: 'Transfer reservation' }).press('Enter');
     await expect(transfer).toBeHidden();
     await move(page, order, `${from} 10:00`);
+    await openDraft(page);
     await save(page);
     await expect(block(page, order)).toHaveAccessibleName(/10:00 to Tue .* 11:00/);
     await checkA11y('Placement after taking over the reservation');
@@ -130,10 +135,13 @@ test('DR2 a confirmed conflict saves with its reason', async ({
   try {
     const planner = await openPlanner(context, href);
     await move(planner, first, `${from} 10:00`);
+    await openDraft(planner);
     await save(planner);
     const interval = /Bench, Tue .* 10:00 to Tue .* 11:00/;
     await expect(block(page, first)).toHaveAccessibleName(interval, { timeout: 10000 });
-    const drawer = await move(page, second, `${from} 10:00`);
+    await move(page, second, `${from} 10:00`);
+    await checkA11y('Board with a private move overlapping a committed job');
+    const drawer = await openDraft(page);
     const submit = drawer.getByRole('button', { name: 'Save changes' });
     await expect(drawer).toHaveCSS('opacity', '1');
     await checkA11y('Private move overlapping a committed job');
