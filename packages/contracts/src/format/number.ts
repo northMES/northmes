@@ -74,7 +74,7 @@ export function parseDecimal(text: string, p: Presentation): string {
 
 export function parseQuantity(text: string, p: Presentation): string {
   const value = parseDecimal(text, p);
-  if (!/^-?0*\d{1,12}(?:\.\d{1,6})?$/.test(value)) {
+  if (!/^-?\d{1,12}(?:\.\d{1,6})?$/.test(value)) {
     throw new RangeError('Enter up to 12 integer digits and 6 decimal places.');
   }
   return value;

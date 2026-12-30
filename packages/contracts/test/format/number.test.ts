@@ -80,7 +80,7 @@ it('E04-S07 preserves exact decimal digits and refuses quantities outside numeri
     '-9007199254740993.100',
   );
   expect(parseQuantity('999 999 999 999,999999', DEFAULT_PRESENTATION)).toBe('999999999999.999999');
-  for (const text of ['1000000000000', '0,0000001', '1 23', '1,2.3']) {
+  for (const text of ['1000000000000', '0000000000001', '0,0000001', '1 23', '1,2.3']) {
     expect(() => parseQuantity(text, DEFAULT_PRESENTATION)).toThrow(RangeError);
   }
 });
