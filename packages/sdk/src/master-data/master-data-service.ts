@@ -188,16 +188,23 @@ export function masterDataService<
   const { module, entity, label, permission } = definition;
   const { table, access, list } = options;
   const register = `${module}.${entity}`;
-  const atCompany = definition.scopes.includes('company' as never);
+  const mixed = definition.scopes.length === 2;
+  const companyOnly = !mixed && definition.scopes[0] === 'company';
   const Label = capitalized(label);
   const filterFields = Object.keys(definition.list.filters ?? {});
   if (filterFields.length > 0 && !options.filter) {
     throw new Error(`Register ${register}: its list declares filter fields, so it needs a filter`);
   }
 
+  /** Apply the fixed scope to reads and to both command target lookups. */
+  function rowsOf(tx: Transaction<RegisterDb>) {
+    const rows = tx.selectFrom(table);
+    return companyOnly ? rows.whereRef('scope_id', '=', 'company_id') : rows;
+  }
+
   /** The rows of the table as the service hands them out, which row-level security limits. */
   function select(tx: Transaction<RegisterDb>) {
-    return tx.selectFrom(table).select([
+    return rowsOf(tx).select([
       'id',
       'code',
       'name',
@@ -205,7 +212,7 @@ export function masterDataService<
       'version',
       'archived_at as archivedAt',
       'updated_at as updatedAt',
-      ...(atCompany
+      ...(mixed
         ? [
             sql<MasterDataScope>`case when scope_id = company_id then 'company' else 'plant' end`.as(
               'scope',
@@ -283,6 +290,7 @@ export function masterDataService<
   ): Promise<{ readonly companyId: string; readonly scopeId: string } | undefined> {
     const companyId = await access.requestCompany(input, context);
     if (!companyId) return undefined;
+    if (companyOnly) return { companyId, scopeId: companyId };
     const level = (input as { readonly scope?: MasterDataScope }).scope ?? 'plant';
     if (level === 'company') return { companyId, scopeId: companyId };
     if (!context.plantId) {
@@ -302,15 +310,13 @@ export function masterDataService<
     entity,
     scopeOf: async (id: string, { tx }: Pick<HandlerContext, 'tx'>) =>
       (
-        await (tx as Transaction<RegisterDb>)
-          .selectFrom(table)
+        await rowsOf(tx as Transaction<RegisterDb>)
           .select('scope_id')
           .where('id', '=', id)
           .executeTakeFirst()
       )?.scope_id,
     load: (id: string, { tx }: Pick<HandlerContext, 'tx'>): Promise<MasterDataRow | undefined> =>
-      (tx as Transaction<RegisterDb>)
-        .selectFrom(table)
+      rowsOf(tx as Transaction<RegisterDb>)
         .selectAll()
         .where('id', '=', id)
         .forUpdate()
@@ -365,7 +371,11 @@ export function masterDataService<
         .returning('id')
         .executeTakeFirst();
       if (created) noteCreated();
-      const row = await select(tx).where('id', '=', input.id).executeTakeFirst();
+      const byId = select(tx).where('id', '=', input.id);
+      const row = await (companyOnly
+        ? byId.where('company_id', '=', place.companyId)
+        : byId
+      ).executeTakeFirst();
       // The id is taken where the principal cannot read.
       if (!row) throw new NotFoundException(`${Label} ${input.id} was not found`);
       return row as Row;

@@ -14,8 +14,11 @@ type ObjectSchema = z.ZodObject<z.core.$ZodShape, z.core.$ZodObjectConfig>;
 /** Where a register's row sits (ADR 0007): at the company's node, or at one plant's. */
 export type MasterDataScope = 'company' | 'plant';
 
-/** The scopes a register allows: company and plant, or plant only. */
-export type MasterDataScopes = readonly ['company', 'plant'] | readonly ['plant'];
+/** Only a register that allows both scopes has a scope selector. */
+export type MasterDataScopes =
+  | readonly ['company', 'plant']
+  | readonly ['plant']
+  | readonly ['company'];
 
 /** The message of a text over its limit: the field, the allowed range and the length typed. */
 function tooLong(label: string, max: number) {
@@ -121,10 +124,12 @@ export interface MasterDataOptions<
 /** The fields create and update take: the kit's and the register's own. */
 type FieldsOf<Own extends ObjectSchema> = z.ZodObject<typeof kitFields.shape & Own['shape']>;
 
-/** What a create of a company and plant register takes besides its fields. */
+/** Company settings name the company even when the scope is fixed. */
 type CreateShape<Scopes extends MasterDataScopes> = Scopes extends readonly ['plant']
   ? Record<never, never>
-  : { scope: typeof scopeLevel; companyId: typeof settingsCompanyId };
+  : Scopes extends readonly ['company']
+    ? { companyId: typeof settingsCompanyId }
+    : { scope: typeof scopeLevel; companyId: typeof settingsCompanyId };
 
 /** What a row answers besides its own output fields: the kit's, and its scope if it allows both. */
 type NodeShape<Scopes extends MasterDataScopes> = {
@@ -143,7 +148,9 @@ type NodeShape<Scopes extends MasterDataScopes> = {
   version: typeof version;
   archivedAt: z.ZodNullable<typeof timestamp>;
   updatedAt: typeof timestamp;
-} & (Scopes extends readonly ['plant'] ? Record<never, never> : { scope: typeof scopeLevel });
+} & (Scopes extends readonly ['company', 'plant']
+  ? { scope: typeof scopeLevel }
+  : Record<never, never>);
 
 /** The entity in kebab case, such as equipment-group for EquipmentGroup. */
 function kebab(entity: string): string {
@@ -182,41 +189,50 @@ export function defineMasterData<
       throw new Error(`Register ${register}: field ${field} is the kit's own`);
     }
   }
-  const atCompany = scopes.includes('company' as never);
+  const atCompany = scopes[0] === 'company';
+  const mixed = scopes.length === 2;
+  const companyOnly = atCompany && !mixed;
   const a = `${options.article ?? 'a'} ${label}`;
-  const where = atCompany ? "at the company or at the request's plant" : "at the request's plant";
+  const where = mixed
+    ? "at the company or at the request's plant"
+    : companyOnly
+      ? 'at the company'
+      : "at the request's plant";
 
   const fields = kitFields.extend(options.fields.shape) as FieldsOf<Own>;
-  const createShape = (
-    atCompany ? { scope: scopeLevel, companyId: settingsCompanyId } : {}
-  ) as CreateShape<Scopes>;
+  const createShape = {
+    ...(mixed ? { scope: scopeLevel } : {}),
+    ...(atCompany ? { companyId: settingsCompanyId } : {}),
+  } as CreateShape<Scopes>;
+  // Refuse an explicit scope instead of silently stripping it on a company write.
+  const createFields = fields.extend(createShape);
 
   const create = defineCommandContract({
     name: `${module}.create${entity}`,
     description: `Creates ${a} ${where}. Needs ${permission}:create there; a code that another ${label} the scope sees uses is refused with core.code_taken.`,
     target: 'new',
-    fields: fields.extend(createShape),
+    fields: companyOnly ? createFields.strict() : createFields,
     permission: `${permission}:create`,
   });
   const update = defineCommandContract({
     name: `${module}.update${entity}`,
     description: `Changes ${a}: its code, its name and the other fields the input sends. Needs ${permission}:update where it sits; an archived ${label} is refused with core.archived.`,
     target: 'existing',
-    fields,
+    fields: companyOnly ? fields.strict() : fields,
     permission: `${permission}:update`,
   });
   const archive = defineCommandContract({
     name: `${module}.archive${entity}`,
     description: `Archives ${a}: lists hide it, and it keeps its code. Needs ${permission}:archive where it sits; an archived ${label} is refused with core.archived.`,
     target: 'existing',
-    fields: z.object({}),
+    fields: companyOnly ? z.strictObject({}) : z.object({}),
     permission: `${permission}:archive`,
   });
   const restore = defineCommandContract({
     name: `${module}.restore${entity}`,
     description: `Restores an archived ${label}. Needs ${permission}:archive where it sits; one that is not archived is refused with core.not_archived.`,
     target: 'existing',
-    fields: z.object({}),
+    fields: companyOnly ? z.strictObject({}) : z.object({}),
     permission: `${permission}:archive`,
   });
 
@@ -230,7 +246,7 @@ export function defineMasterData<
     version,
     archivedAt: timestamp.nullable(),
     updatedAt: timestamp,
-    ...(atCompany ? { scope: scopeLevel } : {}),
+    ...(mixed ? { scope: scopeLevel } : {}),
   } as NodeShape<Scopes>;
   const node = z
     .object({ ...nodeShape, ...options.output })
