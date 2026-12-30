@@ -11,6 +11,14 @@ export const workloadSql = `
       select company_id,scope_id,scope_span,'M'||lpad(n::text,3,'0'),'Saw '||n,id from grp,generate_series(1,501) n;
 `;
 
+// The seed already created operation 10. Release all 101 through the ordinary command.
+export const longRoutingSql = `
+  insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+    select r.scope_id,r.id,n*10,'Assembly',60,'SECOND'
+    from core.routing r join core.article a on a.id=r.article_id
+    cross join generate_series(2,101) n where a.code='BR-140';
+`;
+
 // Fill Plant A to the board limit and add an unreleased order outside that limit.
 export const volumeSql = `
   insert into planning.production_order(scope_id, article_id, number, quantity)

@@ -261,6 +261,10 @@ With your own Postgres, restore the server with your provider's tools instead, f
 
 When upgrading from single-segment plant addresses, stop all old application instances before migrating. NorthMES assigns existing companies stable slugs and allows different companies to use the same plant slug. Open **Your plants** to copy the new links. Update integrations that send a plant header to use `companySlug/plantSlug`.
 
+<Warning>
+The release that adds production order materials includes database migrations for material history and locks on article assignments and warehouse mappings. Take a backup before upgrading. To [go back to the previous version](#go-back-to-the-previous-version), restore that backup. Changing the image alone cannot roll back these migrations. Restoring discards all writes since the backup, including new orders and material changes.
+</Warning>
+
 <Steps>
   <Step title="Read the release notes">
     They give the new `NORTHMES_VERSION` line, and say whether the release adds database migrations.

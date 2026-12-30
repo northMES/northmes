@@ -15,6 +15,7 @@ import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
 import { OrderLinks } from './order-links.tsx';
+import { OrderMaterialList } from './order-material-list.tsx';
 import { PlantOrderDetails, type PlantOrderDetailsQuery } from './plant-order.graphql.ts';
 
 type Job = PlantOrderDetailsQuery['planningJobOrders']['edges'][number]['node'];
@@ -58,7 +59,7 @@ const columns = (unit: string): readonly DataTableColumn<Job>[] => [
 
 export function PlantOrder({ id }: { readonly id: string }) {
   const { plant } = useShell();
-  const { page = 1, after, before } = orderPageSearch(useSearch({ strict: false }));
+  const { page = 1, after, before, ...orderSearch } = orderPageSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const {
     data: current,
@@ -71,7 +72,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
     fetchPolicy: 'no-cache',
     errorPolicy: 'all',
   });
-  // Keep the link lists mounted while only the jobs cursor changes.
+  // Keep links and material recovery mounted while only the jobs cursor changes.
   const data =
     current ??
     (loading && previousData?.planningProductionOrder?.id === id ? previousData : undefined);
@@ -83,6 +84,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
   const unit = order?.stockUnit ? ` ${unitOf(order.stockUnit).symbol}` : '';
   const delay = order?.lateFacts?.delayS;
   const jobs = data?.planningJobOrders;
+  const permissions = data?.coreViewer?.plantPermissions ?? [];
   const rule = data?.planningDeadlineRule;
   const inherited = rule
     ? `${rule.value === 'startOfDay' ? 'Start of day, 00:00' : 'End of shift'} (${rule.source})`
@@ -156,9 +158,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
             <OrderLinks
               key={order.version}
               order={order}
-              editable={data.coreViewer.plantPermissions.includes(
-                'planning.productionOrder:update',
-              )}
+              editable={permissions.includes('planning.productionOrder:update')}
               reload={() => refetch()}
             />
           )}
@@ -185,6 +185,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
                       void navigate({
                         to: '.',
                         search: {
+                          ...orderSearch,
                           source: 'plant',
                           ...(page > 2 &&
                             previous &&
@@ -205,7 +206,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
                       if (next)
                         void navigate({
                           to: '.',
-                          search: { source: 'plant', page: page + 1, after: next },
+                          search: { ...orderSearch, source: 'plant', page: page + 1, after: next },
                         });
                     }}
                   >
@@ -215,6 +216,16 @@ export function PlantOrder({ id }: { readonly id: string }) {
               )}
             </>
           )}
+          {order.routingSnapshotStatus === 'recorded' &&
+            ['planning.productionOrder:read', 'core.article:read', 'core.warehouse:read'].every(
+              (key) => permissions.includes(key),
+            ) && (
+              <OrderMaterialList
+                key={id}
+                orderId={id}
+                writable={permissions.includes('planning.productionOrder:update')}
+              />
+            )}
         </div>
       )}
     </PageFrame>

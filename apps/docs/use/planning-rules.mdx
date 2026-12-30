@@ -32,6 +32,18 @@ Open **Settings** at the plant and choose **Board fields**. You need `planning.s
 
 The board always shows an active reservation holder on the hover card, even when the hover list is empty. If your changes exceed 4096 characters after JSON encoding, remove fields or save one list at a time. If someone else saved planning settings first, copy any edits you want to keep before choosing **Reload board field list**.
 
+## Record materials for a released order
+
+Open **Release orders** and select the order number. **Materials** shows 25 operations per page in release sequence. Use **Next material operations** or **Previous material operations** to move between pages. The jobs table has separate controls. Reloading or copying the order link keeps both page positions.
+
+For operations with more than 25 lines, choose **Show materials**. Use **Next materials** or **Previous materials** under that operation to see more. Saving a change or reloading the order closes these lists.
+
+Find the operation that consumes the article. Choose **Add material**, then select an article assigned to the plant and a source warehouse mapped to that plant. You can page through the article and warehouse matches separately. Enter the total for the whole order in the article's stock unit. For example, if 12 pieces each need 0.25 kg, enter `3`. You can use up to six decimal places. Keep personal data out of the optional note.
+
+Choose **Save material**. You can edit or retire a line before work starts. Retirement removes the line from the list and keeps its history. If someone else changed the operation, reload the order before trying again. Material changes leave jobs, private drafts, stock balances and the ERP unchanged.
+
+Searching the article or warehouse list keeps your selection until you choose a replacement. Notes can span several lines. If the screen confirms the save but cannot refresh, choose **Retry** to reload the list. You do not need to submit the change again.
+
 ## Schedule a released order
 
 On the order Gantt, press **M** on a focused block to move it. If the hover card is open, press **Escape** once to close the card and again to cancel the move.

@@ -24,6 +24,7 @@ export const planningRoles = {
     'core.equipmentGroup:read',
     'core.routing:read',
     'core.tool:read',
+    'core.warehouse:read',
     'planning.jobOrder:lock',
     'planning.jobOrder:schedule',
     'planning.productionOrder:create',

@@ -101,6 +101,7 @@ describe('the roles of a company and the permission catalog', () => {
       'core.equipmentGroup:read',
       'core.routing:read',
       'core.tool:read',
+      'core.warehouse:read',
       'planning.jobOrder:lock',
       'planning.jobOrder:schedule',
       'planning.productionOrder:create',

@@ -11,13 +11,14 @@ import {
 } from '@northmes/backend/testing';
 import {
   type CommandContext,
+  type CommandTransaction,
   createTestApp,
   given,
   gqlClient,
   type TestApp,
   useTestDatabase,
 } from '@northmes/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /** The context of a fixture write at `plant`. */
 function fixtureAt(plant: string): CommandContext {
@@ -29,6 +30,14 @@ const releaseMutation = `mutation ($input: PlanningReleaseProductionOrderInput!)
 }`;
 
 const ordersQuery = '{ planningProductionOrders { id status version } }';
+
+type MaterialNode = { id: string; displayNumber: string; lines: { id: string }[] };
+function materialNodes(result: { data?: unknown }) {
+  const data = result.data as
+    | { planningOrderMaterials: { edges: { node: MaterialNode }[] } }
+    | undefined;
+  return data?.planningOrderMaterials.edges.map((edge) => edge.node) ?? [];
+}
 
 describe('planningReleaseProductionOrder', () => {
   const db = useTestDatabase();
@@ -399,6 +408,520 @@ describe('planningReleaseProductionOrder', () => {
         { id: parent, parentOrderId: null, version: 1 },
       ]),
     });
+  });
+
+  it('pages operations and refuses oversized lines without loading unselected lines', async () => {
+    const plant = given.plant();
+    const orderId = await writeOrder(plant, 'M41');
+    const client = await clientAt(plant);
+    expect(
+      (await client.send(releaseMutation, { input: { id: orderId, expectedVersion: 1 } })).errors,
+    ).toBeUndefined();
+    const read = (first: number, selection: string) =>
+      client.send(
+        `query($orderId:ID!){planningOrderMaterials(orderId:$orderId,first:${first}){pageInfo{hasNextPage} edges{node{${selection}}}}}`,
+        { orderId },
+      );
+    expect((await read(1, 'displayNumber')).data?.planningOrderMaterials).toEqual({
+      pageInfo: { hasNextPage: true },
+      edges: [{ node: { displayNumber: 'M41.10' } }],
+    });
+    expect((await read(101, 'id')).errors?.length).toBe(1);
+    expect((await read(0, 'id')).errors?.length).toBe(1);
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.production_order_material
+      (scope_id,production_order_operation_id,article_id,source_warehouse_id,quantity,created_by)
+      select scope_id,id,uuidv7(),uuidv7(),1,uuidv7() from planning.production_order_operation
+      cross join generate_series(1,101) where production_order_id=$1 and sequence=10`,
+        [orderId],
+      ),
+    );
+    expect(materialNodes(await read(2, 'id'))).toHaveLength(2);
+    expect((await read(2, 'lines{id}')).errors?.[0]?.extensions?.errorCode).toBe(
+      'planning.material_limit',
+    );
+    for (const size of [101, 0]) {
+      const result = await read(2, `lines(first:${size}){id}`);
+      expect(result.errors?.map((error) => error.extensions?.errorCode)).toEqual([
+        'planning.material_limit',
+        'planning.material_limit',
+      ]);
+    }
+  });
+
+  async function materialFixture(longRouting = false) {
+    if (!testApp) throw new Error('Missing app');
+    const {
+      company,
+      plants: [plant, other],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl, { plants: 2 });
+    if (!plant || !other || !slug) throw new Error('Missing plants');
+    const orderId = await writeOrder(plant, 'M40');
+    if (longRouting)
+      await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, (tx) =>
+        tx.query(
+          `insert into core.routing_operation(scope_id,routing_id,operation_number,name,cycle_time_entry_value,cycle_time_entry_unit)
+       select scope_id,id,n*10,'Cut',60,'SECOND' from core.routing cross join generate_series(3,101) n
+       where article_id=(select article_id from planning.production_order where id=$1)`,
+          [orderId],
+        ),
+      );
+    const { userId, authorization: writer } = await signIn(testApp.app, db.ownerUrl, [
+      {
+        scopeId: plant,
+        permissions: [
+          'planning.productionOrder:read',
+          'planning.productionOrder:release',
+          'planning.productionOrder:update',
+          'core.article:read',
+          'core.warehouse:read',
+        ],
+      },
+    ]);
+    const client = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization: writer, 'x-northmes-plant': slug },
+    });
+    const articleId = await givenArticle(db.ownerUrl, {
+      code: 'RAW',
+      name: 'Board',
+      plants: [plant],
+    });
+    const unassigned = await givenArticle(db.ownerUrl, {
+      code: 'OTHER',
+      name: 'Other',
+      plants: [other],
+    });
+    const sourceWarehouseId = randomUUID();
+    const sibling = randomUUID();
+    await db.command({ ...fixtureAt(plant), scopes: [company, plant, other] }, (tx) =>
+      tx.query(
+        `insert into core.warehouse(id,company_id,scope_id,scope_span,plant_id,code,name)
+       select w.id,s.id,s.id,s.span,w.plant,w.code,'Stores' from core.scope s cross join
+       (values ($2::uuid,$3::uuid,'A'),($4::uuid,$5::uuid,'B')) w(id,plant,code) where s.id=$1`,
+        [company, sourceWarehouseId, plant, sibling, other],
+      ),
+    );
+    expect(
+      (await client.send(releaseMutation, { input: { id: orderId, expectedVersion: 1 } })).errors,
+    ).toBeUndefined();
+    const query = `query($orderId:ID!,$after:String){planningOrderMaterials(orderId:$orderId,first:100,after:$after){pageInfo{endCursor hasNextPage hasPreviousPage} edges{node{id version displayNumber editable lines{id articleId sourceWarehouseId quantity note}}}}}`;
+    const mutation = `mutation($input:PlanningChangeOrderMaterialInput!){planningChangeOrderMaterial(input:$input){id version}}`;
+    const read = (after?: string) => client.send(query, { orderId, after });
+    const initial = await read();
+    expect(initial.errors).toBeUndefined();
+    await db.command({ ...fixtureAt(plant), userId }, (tx) =>
+      tx.query('insert into planning.draft(scope_id,owner_user_id) values($1,$2)', [plant, userId]),
+    );
+    const outside = await clientAt(other);
+    expect((await outside.send(query, { orderId })).data?.planningOrderMaterials).toMatchObject({
+      edges: [],
+    });
+    const [operation, second] = materialNodes(initial);
+    if (!operation || !second) throw new Error('Missing operation');
+    const id = operation.id;
+    const input = {
+      id,
+      expectedVersion: 1,
+      articleId,
+      sourceWarehouseId,
+      quantity: '2.000001',
+      note: '  Cut  ',
+    };
+    return {
+      input,
+      mutation,
+      query,
+      read,
+      initial,
+      client,
+      userId,
+      plant,
+      company,
+      other,
+      orderId,
+      slug,
+      second,
+      outside,
+      unassigned,
+      sibling,
+    };
+  }
+
+  it('keeps the 101st released operation editable across cursor reads and changes', async () => {
+    const { initial, read, input, client, mutation } = await materialFixture(true);
+    expect(materialNodes(initial).map((node) => node.displayNumber)).toEqual(
+      Array.from({ length: 100 }, (_, i) => `M40.${(i + 1) * 10}`),
+    );
+    if (!initial.data) throw new Error('Missing first material page');
+    const { pageInfo } = initial.data.planningOrderMaterials as {
+      pageInfo: { endCursor: string; hasNextPage: boolean };
+    };
+    expect(pageInfo.hasNextPage).toBe(true);
+    expect(pageInfo.endCursor).toBeTruthy();
+    const tail = await read(pageInfo.endCursor);
+    expect(tail.data?.planningOrderMaterials).toMatchObject({
+      pageInfo: { hasNextPage: false, hasPreviousPage: true },
+      edges: [{ node: { displayNumber: 'M40.1010', editable: true, lines: [] } }],
+    });
+    const id = materialNodes(tail)[0]?.id;
+    expect((await client.send(mutation, { input: { ...input, id } })).errors).toBeUndefined();
+    expect(materialNodes(await read(pageInfo.endCursor))).toMatchObject([
+      { id, version: 2, lines: [{ quantity: '2.000001' }] },
+    ]);
+    expect(materialNodes(await read())).toEqual(materialNodes(initial));
+    expect((await read('bad cursor')).errors?.[0]?.extensions?.errorCode).toBe(
+      'core.list.invalid_cursor',
+    );
+  });
+
+  const linesQuery = `query($operationId:ID!, $first:Int, $after:String, $before:String) {
+    planningOrderMaterialLines(operationId:$operationId, first:$first, after:$after, before:$before) {
+      totalCount
+      pageInfo { endCursor startCursor hasNextPage hasPreviousPage }
+      edges { node { id articleCode warehouseCode quantity note } }
+    }
+  }`;
+
+  it('#1196 adds, pages and retires the 101st active line on one operation', async () => {
+    const { input, mutation, client, plant, outside, second, orderId } = await materialFixture();
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.production_order_material
+      (scope_id,production_order_operation_id,article_id,source_warehouse_id,quantity,created_by)
+      select $1,$2,$3,$4,1,uuidv7() from generate_series(1,100)`,
+        [plant, input.id, input.articleId, input.sourceWarehouseId],
+      ),
+    );
+    expect(await client.send(mutation, { input })).toMatchObject({
+      data: { planningChangeOrderMaterial: { version: 2 } },
+    });
+    const operationId = input.id;
+    const summary = await client.send(
+      'query($orderId:ID!){planningOrderMaterials(orderId:$orderId){edges{node{id hasMaterials lines(first:25,preview:true){id}}}}}',
+      { orderId },
+    );
+    expect(summary.data?.planningOrderMaterials).toMatchObject({
+      edges: [
+        { node: { id: operationId, hasMaterials: true, lines: null } },
+        { node: { id: second.id, hasMaterials: false, lines: [] } },
+      ],
+    });
+    const page = async (args: object) => {
+      const result = await client.send(linesQuery, { operationId, ...args });
+      expect(result.errors).toBeUndefined();
+      return result.data?.planningOrderMaterialLines as {
+        pageInfo: { endCursor: string; startCursor: string };
+        edges: { node: { id: string } }[];
+      };
+    };
+    const first = await page({ first: 100 });
+    expect(first).toMatchObject({ totalCount: 101 });
+    expect(first.edges).toHaveLength(100);
+    expect(first.pageInfo).toMatchObject({ hasNextPage: true, hasPreviousPage: false });
+    const after = first.pageInfo.endCursor;
+    const tail = await page({ after });
+    expect(tail).toMatchObject({
+      pageInfo: { hasNextPage: false, hasPreviousPage: true },
+      edges: [
+        { node: { articleCode: 'RAW', warehouseCode: 'A', quantity: '2.000001', note: 'Cut' } },
+      ],
+    });
+    expect((await page({ before: tail.pageInfo.startCursor })).edges).toEqual(
+      first.edges.slice(-25),
+    );
+    expect((await page({ operationId: second.id })).edges).toEqual([]);
+    expect((await outside.send(linesQuery, { operationId })).data).toEqual({
+      planningOrderMaterialLines: { edges: [], pageInfo: expect.any(Object), totalCount: 0 },
+    });
+    for (const size of [0, 101]) {
+      expect(
+        (await client.send(linesQuery, { operationId, first: size })).errors?.[0]?.extensions
+          ?.errorCode,
+      ).toBe('core.list.bad_argument');
+    }
+    const materialId = tail.edges[0]?.node.id;
+    expect(
+      await client.send(mutation, {
+        input: { id: operationId, materialId, retire: true, expectedVersion: 2 },
+      }),
+    ).toMatchObject({ data: { planningChangeOrderMaterial: { version: 3 } } });
+    expect(await page({ after })).toMatchObject({ edges: [], totalCount: 100 });
+  });
+
+  const reads = ['planning.productionOrder:read', 'core.article:read', 'core.warehouse:read'];
+  it.each(reads)(
+    '#1196 denies both material queries and current and stale writes without %s',
+    async (missing) => {
+      if (!testApp) throw new Error('Missing app');
+      const { input, mutation, query, orderId, client, plant, slug } = await materialFixture();
+      const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+        {
+          scopeId: plant,
+          permissions: [
+            'planning.productionOrder:update',
+            ...reads.filter((permission) => permission !== missing),
+          ],
+        },
+      ]);
+      const denied = gqlClient(await testApp.app.getUrl(), {
+        headers: { authorization, 'x-northmes-plant': slug },
+      });
+      const forbidden = { code: 'FORBIDDEN', errorCode: 'core.forbidden' };
+      expect((await denied.send(mutation, { input })).errors?.[0]?.extensions).toMatchObject(
+        forbidden,
+      );
+      expect((await client.send(mutation, { input })).errors).toBeUndefined();
+      expect((await denied.send(mutation, { input })).errors?.[0]?.extensions).toMatchObject(
+        forbidden,
+      );
+      expect((await denied.send(query, { orderId })).errors?.[0]?.extensions).toMatchObject(
+        forbidden,
+      );
+      expect(
+        (await denied.send(linesQuery, { operationId: input.id })).errors?.[0]?.extensions,
+      ).toMatchObject(forbidden);
+    },
+  );
+
+  // Hold the blocker until PostgreSQL confirms the wait, or the competing write finishes early.
+  async function waitForBlockedWriter(
+    tx: CommandTransaction,
+    write: Promise<unknown>,
+    blocker?: number,
+  ) {
+    let finished = false;
+    const done = () => {
+      finished = true;
+    };
+    void write.then(done, done);
+    const deadline = Date.now() + 5000;
+    while (!finished && Date.now() < deadline) {
+      await tx.query('select pg_stat_clear_snapshot()');
+      const result = await tx.query<{ pid: number }>(
+        `select pid from pg_stat_activity where datname=current_database()
+         and coalesce($1::int,pg_backend_pid())=any(pg_blocking_pids(pid))`,
+        [blocker ?? null],
+      );
+      if (result.rows[0]) return result.rows[0].pid;
+    }
+    throw new Error(finished ? 'Writer finished without waiting' : 'Missing database wait');
+  }
+
+  it.each(['archive', 'unassignment'])(
+    '#1196 holds the article against %s while a material change waits for the warehouse',
+    async (kind) => {
+      const { input, mutation, client, read, plant, company } = await materialFixture();
+      const scope = { ...fixtureAt(plant), scopes: [company, plant] };
+      const { save, change } = await db.command(scope, async (tx) => {
+        await tx.query('update core.warehouse set archived_at=now() where id=$1', [
+          input.sourceWarehouseId,
+        ]);
+        const save = client.send(mutation, { input });
+        const material = await waitForBlockedWriter(tx, save);
+        const change = db.command(scope, (writer) =>
+          writer.query(
+            kind === 'archive'
+              ? 'update core.article set archived_at=now() where id=$1'
+              : 'delete from core.article_plant where article_id=$1',
+            [input.articleId],
+          ),
+        );
+        await waitForBlockedWriter(tx, change, material);
+        await tx.query('update core.warehouse set archived_at=null where id=$1', [
+          input.sourceWarehouseId,
+        ]);
+        return { save, change };
+      });
+      expect((await change).rowCount).toBe(1);
+      expect((await save).errors).toBeUndefined();
+      expect(materialNodes(await read())[0]).toMatchObject({
+        version: 2,
+        lines: [{ articleId: input.articleId }],
+      });
+    },
+  );
+
+  it.each([
+    'warehouse remap',
+    'warehouse archive',
+    'article archive',
+    'plant unassignment',
+    'removal of all plants',
+  ])('waits for a concurrent %s and validates the committed reference', async (kind) => {
+    const { input, mutation, client, read, plant, company, other } = await materialFixture();
+    const scope = { ...fixtureAt(plant), scopes: [company, plant, other] };
+    if (kind === 'removal of all plants') {
+      await db.command(scope, async (tx) => {
+        await tx.query('delete from core.article_plant where article_id=$1', [input.articleId]);
+        await tx.query('update core.article set all_plants=true, edit_scope_id=$2 where id=$1', [
+          input.articleId,
+          company,
+        ]);
+      });
+    }
+    const { pending } = await db.command(scope, async (tx) => {
+      if (kind === 'article archive')
+        await tx.query('update core.article set archived_at=now() where id=$1', [input.articleId]);
+      else if (kind === 'plant unassignment')
+        await tx.query('delete from core.article_plant where article_id=$1', [input.articleId]);
+      else if (kind === 'removal of all plants')
+        await tx.query('update core.article set all_plants=false where id=$1', [input.articleId]);
+      else if (kind === 'warehouse archive')
+        await tx.query('update core.warehouse set archived_at=now() where id=$1', [
+          input.sourceWarehouseId,
+        ]);
+      else
+        await tx.query('update core.warehouse set plant_id=$2 where id=$1', [
+          input.sourceWarehouseId,
+          other,
+        ]);
+      const pending = client.send(mutation, { input });
+      await waitForBlockedWriter(tx, pending);
+      return { pending };
+    });
+    const error = (await pending).errors?.[0]?.extensions;
+    if (kind.startsWith('warehouse')) expect(error?.code).toBe('BAD_USER_INPUT');
+    else expect(error?.errorCode).toBe('core.article_not_assigned');
+    expect(materialNodes(await read())).toMatchObject([{ version: 1, lines: [] }, { lines: [] }]);
+  });
+
+  it('keeps material totals on the released operation and rejects stale, unauthorized and started changes', async () => {
+    if (!testApp) throw new Error('Missing app');
+    const {
+      input,
+      mutation,
+      query,
+      read,
+      initial,
+      client,
+      userId,
+      plant,
+      company,
+      orderId,
+      slug,
+      second,
+      outside,
+      unassigned,
+      sibling,
+    } = await materialFixture();
+    const { id, articleId, sourceWarehouseId } = input;
+    const change = (fields: object) => client.send(mutation, { input: fields });
+    const { authorization: reader } = await signIn(testApp.app, db.ownerUrl, [
+      {
+        scopeId: plant,
+        permissions: ['planning.productionOrder:read', 'core.article:read', 'core.warehouse:read'],
+      },
+    ]);
+    const readOnly = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization: reader, 'x-northmes-plant': slug },
+    });
+    expect((await readOnly.send(query, { orderId })).data).toEqual(initial.data);
+    expect((await readOnly.send(mutation, { input })).errors?.[0]?.extensions?.code).toBe(
+      'FORBIDDEN',
+    );
+    expect((await outside.send(mutation, { input })).errors?.[0]?.extensions?.code).toBe(
+      'NOT_FOUND',
+    );
+    for (const invalid of [
+      { sourceWarehouseId: sibling },
+      { articleId: unassigned },
+      { quantity: '0' },
+      { quantity: '1.0000001' },
+    ]) {
+      expect((await change({ ...input, ...invalid })).errors?.length).toBe(1);
+    }
+    expect(await change(input)).toMatchObject({
+      data: { planningChangeOrderMaterial: { id, version: 2 } },
+    });
+    expect((await change(input)).errors?.[0]?.extensions?.errorCode).toBe('core.version_conflict');
+    await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, (tx) =>
+      tx.query('update core.warehouse set archived_at=now() where id=$1', [sourceWarehouseId]),
+    );
+    expect((await change({ ...input, expectedVersion: 2 })).errors?.length).toBe(1);
+    await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, (tx) =>
+      tx.query('update core.warehouse set archived_at=null where id=$1', [sourceWarehouseId]),
+    );
+    const saved = await read();
+    expect(materialNodes(saved)).toMatchObject([
+      {
+        displayNumber: 'M40.10',
+        lines: [{ articleId, sourceWarehouseId, quantity: '2.000001', note: 'Cut' }],
+      },
+      { lines: [] },
+    ]);
+    const materialId = materialNodes(saved)[0]?.lines[0]?.id;
+    expect(
+      (await change({ ...input, id: second.id, materialId })).errors?.[0]?.extensions?.code,
+    ).toBe('NOT_FOUND');
+    // A replacement can reach an API host whose clock runs behind the first host.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() - 60_000);
+      expect(
+        await change({ ...input, materialId, expectedVersion: 2, quantity: '3', note: undefined }),
+      ).toMatchObject({ data: { planningChangeOrderMaterial: { version: 3 } } });
+    } finally {
+      vi.useRealTimers();
+    }
+    await db.command({ ...fixtureAt(plant), userId }, async (tx) => {
+      const history = await tx.query(
+        `select previous.created_at <= previous.retired_at as chronological,
+                previous.retired_at = replacement.created_at as same_edit,
+                replacement.created_at = op.materials_changed_at as same_revision
+           from planning.production_order_material previous
+           join planning.production_order_material replacement on replacement.supersedes_id = previous.id
+           join planning.production_order_operation op on op.id = replacement.production_order_operation_id
+          where previous.id = $1`,
+        [materialId],
+      );
+      expect(history.rows).toEqual([{ chronological: true, same_edit: true, same_revision: true }]);
+    });
+    const edited = await read();
+    expect(materialNodes(edited)).toMatchObject([
+      { lines: [{ quantity: '3.000000', note: null }] },
+      { lines: [] },
+    ]);
+    const replacement = materialNodes(edited)[0]?.lines[0]?.id;
+    expect(replacement).not.toBe(materialId);
+    expect(
+      (await change({ id, materialId, expectedVersion: 3, retire: true })).errors?.[0]?.extensions
+        ?.code,
+    ).toBe('NOT_FOUND');
+    expect(
+      await change({ id, materialId: replacement, expectedVersion: 3, retire: true }),
+    ).toMatchObject({
+      data: { planningChangeOrderMaterial: { version: 4 } },
+    });
+    expect(materialNodes(await read())).toMatchObject([{ lines: [] }, { lines: [] }]);
+    await db.command({ ...fixtureAt(plant), userId }, async (tx) => {
+      expect((await tx.query('select version from planning.draft')).rows).toEqual([{ version: 1 }]);
+      expect((await tx.query('select revision from planning.plant_plan_state')).rows).toEqual([
+        { revision: '1' },
+      ]);
+      expect(
+        (
+          await tx.query(
+            'select quantity, note, supersedes_id, retired_at is not null and retired_by=created_by as retired from planning.production_order_material order by quantity',
+          )
+        ).rows,
+      ).toEqual([
+        { quantity: '2.000001', note: 'Cut', supersedes_id: null, retired: true },
+        { quantity: '3.000000', note: null, supersedes_id: materialId, retired: true },
+      ]);
+      expect((await tx.query('select version from planning.job_order')).rows).toEqual([
+        { version: 1 },
+        { version: 1 },
+      ]);
+      await tx.query(
+        "insert into planning.job_order(scope_id,production_order_operation_id,quantity,status) values($1,$2,1,'active')",
+        [plant, id],
+      );
+    });
+    expect(
+      (await change({ ...input, expectedVersion: 4 })).errors?.[0]?.extensions?.errorCode,
+    ).toBe('planning.material_started');
   });
 
   it('refuses release without a routing and leaves the order available for setup', async () => {

@@ -9,6 +9,12 @@ import {
 } from '../../../core/production-order.service.ts';
 import { OrderLateDetails } from '../types/order-late-details.type.ts';
 import { ProductionOrder } from '../types/production-order.type.ts';
+import {
+  type OperationMaterialsArgs,
+  type OrderMaterialArgs,
+  operationMaterialsList,
+  orderMaterialList,
+} from './operation-materials.list.ts';
 import { type OrderLinkArgs, orderLinkList } from './order-link.list.ts';
 import { type ProductionOrderArgs, productionOrderList } from './production-order.list.ts';
 
@@ -56,6 +62,29 @@ export class ProductionOrderQueryResolver {
           : new Error('Late details unavailable.');
       });
     }).load(id.toLowerCase());
+  }
+
+  @Query(() => operationMaterialsList.Connection, {
+    description:
+      'Materials by released operation. Needs planning.productionOrder:read, core.article:read and core.warehouse:read.',
+  })
+  planningOrderMaterials(
+    @Args('orderId', { type: () => ID, description: 'Production order ID.' }) orderId: string,
+    @Args({ type: () => operationMaterialsList.Args }) args: OperationMaterialsArgs,
+  ) {
+    return this.orders.materials(orderId, args);
+  }
+
+  @Query(() => orderMaterialList.Connection, {
+    description:
+      'Active material lines on a released operation. Needs planning.productionOrder:read, core.article:read and core.warehouse:read.',
+  })
+  planningOrderMaterialLines(
+    @Args('operationId', { type: () => ID, description: 'Released operation ID.' })
+    operationId: string,
+    @Args({ type: () => orderMaterialList.Args }) args: OrderMaterialArgs,
+  ) {
+    return this.orders.materialLinePage(operationId, args);
   }
 
   @Query(() => ProductionOrder, {

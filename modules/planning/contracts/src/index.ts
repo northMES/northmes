@@ -3,6 +3,7 @@
 // The contracts of the planning module (ADR 0012, ADR 0062): plain data that manifests, validators,
 // plugins and the module screens in apps/web read without Nest or React.
 
+export { changeOrderMaterial } from './change-order-material.ts';
 export { createProductionOrder } from './create-production-order.ts';
 export {
   breakSoftLock,

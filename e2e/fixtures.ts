@@ -88,7 +88,7 @@ function firstCompanyAdmin(env: NodeJS.ProcessEnv) {
 
 interface WorkerOptions {
   readonly firstPlant: boolean;
-  readonly volumeOrders: boolean | 'quiet-week' | 'workload';
+  readonly volumeOrders: boolean | 'quiet-week' | 'workload' | 'long-routing';
   /**
    * The example plugins under examples/ that the worker's server loads, by id, such as
    * example-sidebar-page. The worker builds each with pnpm plugin:build and lists it in a
@@ -206,13 +206,17 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
       await asSuperuser(env, `create database ${database} template ${template}`);
       await asSuperuser(env, `grant create on database ${database} to nm_owner`);
       if (volumeOrders) {
-        const { volumeSql, quietWeekSql, workloadSql } = await import('./planning/volume.ts');
+        const { volumeSql, quietWeekSql, workloadSql, longRoutingSql } = await import(
+          './planning/volume.ts'
+        );
         const sql =
           volumeOrders === 'workload'
             ? workloadSql
             : volumeOrders === 'quiet-week'
               ? quietWeekSql
-              : volumeSql;
+              : volumeOrders === 'long-routing'
+                ? longRoutingSql
+                : volumeSql;
         await asSuperuser(env, sql, database);
       }
 

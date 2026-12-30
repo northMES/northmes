@@ -332,6 +332,17 @@ describe('the web operations under the request limits (B4)', () => {
     ).toBe(11000);
     const board = `planningBoard(from:"2030-01-01T00:00:00Z",to:"2030-01-02T00:00:00Z"){id}`;
     expect(cost(`{a:${board} b:${board}}`)).toBe(10000);
+    const materials = 'planningOrderMaterials(orderId:"id",first:100)';
+    expect(cost(`{${materials}{edges{node{id}}}}`)).toBe(201);
+    const pageWithLines = `${materials}{edges{node{lines{id}}}}`;
+    expect(cost(`{a:${pageWithLines} b:${pageWithLines}}`)).toBe(20402);
+    expect(cost(`{${materials}{edges{node{a:lines{id} b:lines{note}}}}}`)).toBe(20201);
+    expect(
+      cost('{planningOrderMaterials(orderId:"id",first:3){edges{node{lines(first:4){note}}}}}'),
+    ).toBe(19);
+    expect(
+      cost('{planningOrderMaterials(orderId:"id",before:"cursor"){edges{node{lines{id}}}}}'),
+    ).toBe(2551);
     const jobs = `planningGanttJobs(orderIds:["id"],first:$n){id}`;
     expect(cost(`query($n:Int){${jobs}}`, { n: 80 })).toBe(80);
     expect(cost(`query($n:Int){${jobs}}`)).toBe(5000);
