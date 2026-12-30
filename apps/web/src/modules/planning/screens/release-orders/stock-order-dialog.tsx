@@ -68,11 +68,13 @@ function StockOrderForm({
 
   const articleMessage = error
     ? 'Could not load articles.'
-    : loading || options.length
-      ? undefined
-      : search
-        ? 'No matching articles. Change the search.'
-        : 'Assign an article to this plant and add a routing operation first.';
+    : loading
+      ? 'Loading articles…'
+      : options.length
+        ? undefined
+        : search
+          ? 'No matching articles. Change the search.'
+          : 'Assign an article to this plant and add a routing operation first.';
   useReadFeedback(articleMessage);
 
   function fail(message: string) {
@@ -160,10 +162,8 @@ function StockOrderForm({
             Try again
           </Button>
         </div>
-      ) : loading ? (
-        <p aria-busy="true">Loading articles…</p>
-      ) : options.length === 0 ? (
-        <p>{articleMessage}</p>
+      ) : articleMessage ? (
+        <p aria-busy={loading || undefined}>{articleMessage}</p>
       ) : (
         <SelectField
           key={search}

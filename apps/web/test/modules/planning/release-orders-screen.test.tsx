@@ -474,6 +474,21 @@ describe('ReleaseOrdersScreen', () => {
     },
   );
 
+  it('#1226 announces article loading while the stock order dialog waits for its choices', async () => {
+    renderBoard([
+      pageQuery(connection([]), {}, [
+        'core.article:read',
+        'core.routing:read',
+        'planning.productionOrder:create',
+      ]),
+      { request: { query: StockArticles, variables: { search: '' } }, delay: Infinity },
+    ]);
+    await userEvent.click(await screen.findByRole('button', { name: 'New stock order' }));
+    const loading = within(screen.getByRole('dialog')).getByText('Loading articles…');
+    expect(loading.closest('[role="status"], [aria-live]')).toBeNull();
+    await waitFor(() => expect(spoken()).toBe('Loading articles…'));
+  });
+
   it('creates the first stock order using just an article, quantity and deadline date', async () => {
     const user = userEvent.setup();
     const coreViewer = {
