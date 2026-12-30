@@ -68,6 +68,7 @@ export async function preparePlacement(
   tx: Transaction<PlanningDatabase>,
   plantId: string,
   move: PlacementMove,
+  action: 'move' | 'review' = 'review',
 ) {
   const { jobOrderId, equipmentId, baseVersion } = move;
   const start = Date.parse(move.setupStartAt);
@@ -160,6 +161,9 @@ export async function preparePlacement(
       'The machine has insufficient working time in the next two years.',
     );
   const now = machine.now.getTime();
+  // ADR 0089: a start that passed in the draft needs confirmation at Save.
+  if (action === 'move' && times.setupStartAt.getTime() < now)
+    throw refusal(jobOrderId, 'planning.job_order.past', 'Choose a setup start at or after now.');
   const until = now + (values.frozenHours ?? 0) * 3600000;
   const frozenWindow = [job.setup_start_at, times.setupStartAt].some(
     (date) => date !== null && date.getTime() >= now && date.getTime() < until,
