@@ -1,18 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Field, Float, ObjectType } from '@nestjs/graphql';
-import { OperationTimes } from './operation-times.type.ts';
+import { Field, ObjectType } from '@nestjs/graphql';
+import { OperationTiming } from './operation-timing.type.ts';
 import { OrderLateFacts } from './order-late-facts.type.ts';
-
-@ObjectType({ description: 'Saved run and wait in working seconds for one operation.' })
-class OperationTiming extends OperationTimes {
-  @Field(() => Float, {
-    nullable: true,
-    description:
-      'Working seconds from earliest allowed setup to saved setup, summed across jobs. Null when unknown.',
-  })
-  waitWorkingS!: number | null;
-}
 
 @ObjectType({ description: 'One consistent snapshot of a saved order and its operation timings.' })
 export class OrderLateDetails {

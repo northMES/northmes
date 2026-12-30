@@ -547,7 +547,7 @@ describe('E07-S09 committed order facts', () => {
       facts{asOf confirmedConflictKinds} operations{sequence waitWorkingS plannedRunS}
     }`;
     const { result, byClient } = await statementsDuring(app.app, () =>
-      client.send(`{a:${read} b:${read}}`),
+      client.send(`{a:${read} b:${read.replace(order, order.toUpperCase())}}`),
     );
     const detail = {
       facts: { asOf: expect.any(String), confirmedConflictKinds: [] },

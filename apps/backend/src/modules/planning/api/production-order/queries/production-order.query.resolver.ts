@@ -35,7 +35,7 @@ export class ProductionOrderQueryResolver {
           ? result.reason
           : new Error('Late details unavailable.');
       });
-    }).load(id);
+    }).load(id.toLowerCase());
   }
 
   @Query(() => ProductionOrder, {
