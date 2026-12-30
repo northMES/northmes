@@ -6,6 +6,10 @@ import { type ReactNode, useEffect, useId, useState } from 'react';
 import type { z } from 'zod';
 import { usePresentation } from '../../presentation.tsx';
 
+function numberText(value: number, presentation: Presentation) {
+  return formatNumber(value, presentation, { decimals: 20 });
+}
+
 function inputSchema(field: z.ZodType) {
   return field.type === 'optional' ? ((field as z.ZodOptional).unwrap() as z.ZodType) : field;
 }
@@ -122,7 +126,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
       const stored = saved.own[name];
       const original =
         typeof stored === 'number' && typeof value === 'string'
-          ? formatNumber(stored, format, { decimals: 20 })
+          ? numberText(stored, format)
           : (stored ?? null);
       if (
         original === value ||
@@ -321,7 +325,7 @@ function Editor<S extends z.ZodObject, C extends z.ZodObject>({
                   inputMode="decimal"
                   value={
                     typeof value === 'number'
-                      ? formatNumber(value, presentation)
+                      ? numberText(value, presentation)
                       : String(value ?? '')
                   }
                   onChange={(event) => change(name, event.target.value)}
