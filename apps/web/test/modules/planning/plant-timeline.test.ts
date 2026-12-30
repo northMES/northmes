@@ -58,7 +58,8 @@ it('resolves cycle and zero setup overrides for the destination without changing
       {
         equipmentId: 'new',
         cycleTime: 120,
-        cycleTimeEntry: { value: 120, unit: 'SECOND' },
+        cycleTimeEntryValue: 30,
+        cycleTimeEntryUnit: 'PIECES_PER_HOUR',
         retoolTime: 0,
         piecesPerCycle: '2',
       },
@@ -75,7 +76,11 @@ it('resolves cycle and zero setup overrides for the destination without changing
   expect(step.allowedEquipment).toEqual(['N']);
   expect(step.leadTimeS).toBe(120);
   expect(row.plannedRunS).toBe(150);
-  expect(row.machineTimes.get('N')).toMatchObject({ plannedRunS: 1200, plannedSetupS: 0 });
+  expect(row.machineTimes.get('N')).toMatchObject({
+    plannedRunS: 1200,
+    plannedSetupS: 0,
+    rates: { cycleTimeEntry: { value: 30, unit: 'PIECES_PER_HOUR' } },
+  });
 });
 
 function savedTimeline(
@@ -344,6 +349,7 @@ it('#1116 loads only unplaced, visible and draft orders and reuses their metadat
     'plant',
     {
       coreViewer: { plantPermissions: [] },
+      coreCalendarDeviations: [],
       coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
       planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
     } as unknown as Parameters<typeof plantTimeline>[2],
@@ -403,6 +409,7 @@ it('#1116 a reconnect starts fresh even while an older unplaced page is stuck', 
     'plant',
     {
       coreViewer: { plantPermissions: [] },
+      coreCalendarDeviations: [],
       coreCalendars: [{ id: 'c', isDefault: true, timeZone: 'UTC', versions: [] }],
       planningTimelineSettings: { deadlineRule: 'startOfDay', leadTimeBasis: 'elapsed' },
     } as unknown as Parameters<typeof plantTimeline>[2],
