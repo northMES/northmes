@@ -221,6 +221,42 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(scheduled).toBeVisible();
   await expect(open).toHaveCount(0);
   await checkA11y('Committed job after reload');
+  const actions = page.getByRole('button', { name: 'Actions for LIVE-42.10' });
+  const changeLock = async (label: 'Lock' | 'Unlock') => {
+    await scheduled.press('Enter');
+    await actions.press('Enter');
+    if (label === 'Unlock') {
+      await expect(page.getByRole('menuitem', { name: 'Move', exact: true })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    }
+    await page.getByRole('menuitem', { name: label, exact: true }).press('Enter');
+    const confirmation = page.getByRole('alertdialog');
+    await expect(confirmation).toContainText('LIVE-42.10');
+    await expect(confirmation).toHaveCSS('opacity', '1');
+    await checkA11y(`${label} a released operation`);
+    await confirmation.getByRole('button', { name: `${label} operation` }).press('Enter');
+    await expect(confirmation).toBeHidden();
+    await expect(actions).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(actions).toBeHidden();
+    await page.reload();
+    await expect(scheduled).toBeVisible();
+  };
+  await changeLock('Lock');
+  await expect(scheduled).toHaveAccessibleName(/locked/i);
+  await checkA11y('Hard lock after reload');
+  const lockedBoard = page.url();
+  await page.goto(jobsUrl);
+  await page.getByRole('searchbox', { name: 'Search job orders' }).fill('LIVE-42');
+  await expect(listedJob).toContainText('Hard lock');
+  await expect(listedJob.getByRole('link', { name: 'Move LIVE-42.10' })).toHaveCount(0);
+  await checkA11y('Hard lock in the job list');
+  await page.goto(lockedBoard);
+  await expect(scheduled).toHaveAccessibleName(/locked/i);
+  await changeLock('Unlock');
+  await expect(scheduled).not.toHaveAccessibleName(/locked/i);
   await scheduled.press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Open order' }).click();
   await expect(page.getByRole('heading', { name: 'Order LIVE-42', exact: true })).toBeVisible();

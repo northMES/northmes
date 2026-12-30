@@ -21,7 +21,7 @@ if (false) {
         sourceOperationId
         cycleTimeEntry { value unit }
         retoolTimeEntry { value unit } fixedTimeEntry { value unit } leadTimeEntry { value unit }
-        operation { id quantity piecesPerCycle cyclesPerPiece oeeTargetRatio sendAheadQuantity }
+        operation { id version isLocked quantity piecesPerCycle cyclesPerPiece oeeTargetRatio sendAheadQuantity }
       }
     }
   `;

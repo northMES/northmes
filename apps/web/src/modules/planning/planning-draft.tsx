@@ -106,6 +106,11 @@ export const PlantDraftContext = createContext<
       session: ServerDraft | undefined;
       connected: boolean;
       canSave: boolean;
+      setOperationLocked?: (input: {
+        operationId: string;
+        expectedVersion: number;
+        locked: boolean;
+      }) => Promise<void>;
       requestTransfer?: (target: ReservationTarget) => void;
       refresh: () => void;
     }
