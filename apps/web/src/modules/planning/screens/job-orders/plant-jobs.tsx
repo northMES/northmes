@@ -52,7 +52,8 @@ function filterFields(
   const fields: ListFilterField[] = [];
   if (equipment) {
     const counts = new Map(result?.machineCounts?.map((c) => [c.value, c.count]));
-    const choices = new Set([...counts.keys(), ...(view.equipment ?? [])]);
+    const options = result?.machineCounts === null && machines ? machines.keys() : counts.keys();
+    const choices = new Set([...options, ...(view.equipment ?? [])]);
     choices.delete('none');
     const values = [...choices]
       .map((value) => {
