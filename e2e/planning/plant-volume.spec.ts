@@ -163,6 +163,23 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   });
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
   await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  // The new calendar publishes asynchronously. Start the measured load with
+  // its cursor so the setup event cannot restart the board halfway through.
+  let awaitingCalendar = true;
+  await page.route('**/graphql', async (route) => {
+    if (awaitingCalendar && route.request().postDataJSON().operationName === 'TimelineFrame') {
+      await expect
+        .poll(async () => {
+          const reply = await route.fetch({
+            postData: { query: '{ planningBoardChanges(after:"start") { changedJobOrderIds } }' },
+          });
+          return (await reply.json()).data?.planningBoardChanges?.changedJobOrderIds;
+        })
+        .toBeNull();
+      awaitingCalendar = false;
+    }
+    return route.fallback();
+  });
   const start = Date.now();
   const firstBatch = page.waitForResponse(
     (response) =>
