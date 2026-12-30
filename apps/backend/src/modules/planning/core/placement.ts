@@ -19,6 +19,11 @@ import {
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { loadSettings } from './settings.service.ts';
 
+interface DraftPlacement {
+  equipmentId: string;
+  setupStartAt: Date;
+}
+
 interface PlacementMove {
   jobOrderId: string;
   equipmentId: string;
@@ -72,7 +77,7 @@ export async function preparePlacement(
   tx: Transaction<PlanningDatabase>,
   plantId: string,
   move: PlacementMove,
-  action: 'move' | 'review' = 'review',
+  action: 'review' | { previous: DraftPlacement | undefined } = 'review',
 ) {
   const { jobOrderId, equipmentId, baseVersion } = move;
   const start = Date.parse(move.setupStartAt);
@@ -166,8 +171,13 @@ export async function preparePlacement(
       'The machine has insufficient working time in the next two years.',
     );
   const now = machine.now.getTime();
-  // ADR 0089: a start that passed in the draft needs confirmation at Save.
-  if (action === 'move' && times.setupStartAt.getTime() < now)
+  // ADR 0089: only the same placement under today's calendar can wait for confirmation at Save.
+  if (
+    action !== 'review' &&
+    times.setupStartAt.getTime() < now &&
+    (action.previous?.equipmentId !== equipmentId ||
+      action.previous.setupStartAt.getTime() !== times.setupStartAt.getTime())
+  )
     throw refusal(jobOrderId, 'planning.job_order.past', 'Choose a setup start at or after now.');
   const until = now + (values.frozenHours ?? 0) * 3600000;
   const frozenWindow = [job.setup_start_at, times.setupStartAt].some(

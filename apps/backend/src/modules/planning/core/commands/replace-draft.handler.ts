@@ -69,7 +69,6 @@ export async function writeDraft(
   const { draft, idle } = await beginEdit(tx, scope);
   const reserved = new Set<string>();
   const prior = new Map(previous.map((row) => [row.jobOrderId, row]));
-  const samePlacement = new Set<string>();
   const retained = new Set<string>();
   for (const move of moves) {
     const row = prior.get(move.jobOrderId);
@@ -79,7 +78,6 @@ export async function writeDraft(
       row.setupStartAt.getTime() !== Date.parse(move.setupStartAt)
     )
       continue;
-    samePlacement.add(move.jobOrderId);
     // Reapply validates the new version and recalculates the duration at the same start.
     if (row.baseVersion !== move.baseVersion) continue;
     // Only try to retake a lost reservation when no other planner still holds it.
@@ -92,12 +90,7 @@ export async function writeDraft(
   let acquiredLock = false;
   for (const move of moves) {
     if (retained.has(move.jobOrderId)) continue;
-    const p = await preparePlacement(
-      tx,
-      plantId,
-      move,
-      samePlacement.has(move.jobOrderId) ? 'review' : 'move',
-    );
+    const p = await preparePlacement(tx, plantId, move, { previous: prior.get(move.jobOrderId) });
     if (!reserved.has(p.productionOrderId)) {
       const acquired = await sql<{
         taken: boolean;
