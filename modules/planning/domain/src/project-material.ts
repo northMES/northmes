@@ -105,23 +105,25 @@ export function projectMaterial(
     if (!mapped.has(row.warehouseId)) continue;
     balances.set(row.articleId, (balances.get(row.articleId) ?? 0n) + stockUnits(row.quantity));
   }
-  const dated = stock.movements
-    .filter((movement) => mapped.has(movement.warehouseId))
-    .map((movement) => {
-      const order =
-        'productionOrderId' in movement ? orders.get(movement.productionOrderId) : undefined;
-      const { dueMs, rows } = dateMovement(movement, order);
-      return {
-        movement,
-        rows,
-        atMs: Math.max(nowMs, dueMs),
-        quantity: stockUnits(movement.quantity),
-      };
-    });
+  const seen = new Set<string>();
+  const dated = [];
+  for (const movement of stock.movements) {
+    if (seen.has(movement.id)) throw new RangeError('Duplicate movement id');
+    seen.add(movement.id);
+    const quantity = stockUnits(movement.quantity);
+    const incoming =
+      movement.kind === 'purchase' || movement.kind === 'output' || movement.kind === 'transferIn';
+    if (incoming ? quantity <= 0n : quantity >= 0n) throw new RangeError('Invalid movement sign');
+    if (!mapped.has(movement.warehouseId)) continue;
+    const order =
+      'productionOrderId' in movement ? orders.get(movement.productionOrderId) : undefined;
+    const { dueMs, rows } = dateMovement(movement, order);
+    dated.push({ movement, rows, atMs: Math.max(nowMs, dueMs), quantity, incoming });
+  }
   dated.sort(
     (a, b) =>
       a.atMs - b.atMs ||
-      Number(b.quantity > 0n) - Number(a.quantity > 0n) ||
+      Number(b.incoming) - Number(a.incoming) ||
       compareCodeUnits(a.movement.id, b.movement.id),
   );
   const warnings: MaterialWarning[] = [];

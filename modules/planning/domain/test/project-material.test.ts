@@ -40,6 +40,37 @@ const child = {
   jobOrders: [job('c', '10', 10, 25)],
 };
 
+it('MW1 rejects repeated movement IDs, including identical rows and ties between different consumers', () => {
+  const other = { ...consumption, productionOrderId: 'other' };
+  const orders = [parent, { ...parent, id: 'other', jobOrders: [job('q', '20', 30, 40)] }];
+  for (const movements of [
+    [consumption, consumption],
+    [other, consumption],
+    [consumption, other],
+  ]) {
+    expect(() => projectMaterial(orders, { ...stock, movements }, 0)).toThrow(
+      'Duplicate movement id',
+    );
+  }
+});
+
+it('MW1 rejects reversed and zero quantities for each movement kind', () => {
+  const reversed: MaterialStock['movements'] = [
+    { ...consumption, quantity: '0.000001' },
+    { ...output, quantity: '-1' },
+    { ...article, id: 'I', kind: 'purchase', erpMs: 1, quantity: '-1' },
+    { ...article, id: 'N', kind: 'transferIn', erpMs: 1, quantity: '-1' },
+    { ...article, id: 'M', kind: 'transferOut', erpMs: 1, quantity: '1' },
+    { ...article, id: 'O', kind: 'customerDemand', erpMs: 1, quantity: '1' },
+  ];
+  for (const movement of reversed) {
+    for (const quantity of [movement.quantity, '0.000000']) {
+      const input = { ...stock, movements: [{ ...movement, quantity }] };
+      expect(() => projectMaterial([parent, child], input, 0)).toThrow('Invalid movement sign');
+    }
+  }
+});
+
 it('MW1 moving setup ahead of child output warns the parent without changing the saved plan', () => {
   const draft = { ...parent, jobOrders: [job('p', '20', 24, 34)] };
   expect(projectMaterial([draft, child], stock, 0).warnings).toEqual([
