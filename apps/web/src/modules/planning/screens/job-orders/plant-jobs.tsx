@@ -159,14 +159,17 @@ export function PlantJobs() {
   const search = useSearch({ strict: false });
   const equipment = permissions.includes('core.equipment:read');
   const article = permissions.includes('core.article:read');
+  const removedFilter =
+    (!equipment && search.equipment != null) || (!article && search.article != null);
   const view = useMemo(
     () =>
       plantJobsSearch({
         ...search,
         ...(!equipment && { equipment: undefined }),
         ...(!article && { article: undefined }),
+        ...(removedFilter && { page: undefined, after: undefined, before: undefined }),
       }),
-    [search, equipment, article],
+    [search, equipment, article, removedFilter],
   );
   const { page = 1, after, before } = view;
   const selections = useMemo(() => selectionVariables(view), [view]);
@@ -190,6 +193,11 @@ export function PlantJobs() {
       }),
     [view, navigate, search.view],
   );
+  useEffect(() => {
+    // Wait for access before replacing a shared link. The first page request
+    // already uses the permitted filters and no cursor.
+    if (cursor !== undefined && removedFilter) show({});
+  }, [cursor, removedFilter, show]);
   const calendar = permissions.includes('core.calendar:read');
   const draft = permissions.includes('planning.jobOrder:lock');
   const [machines, setMachines] = useState<Machines>();

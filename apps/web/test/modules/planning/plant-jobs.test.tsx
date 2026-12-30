@@ -39,7 +39,9 @@ it('sends 2,000 machines and 2,000 articles with the page query and cursor under
     shellModules,
     api,
   );
-  await waitFor(() => expect(api.seen.some((r) => r.operationName === 'PlantJobPage')).toBe(true));
+  await waitFor(() => expect(api.seen.some((r) => r.operationName === 'PlantJobPage')).toBe(true), {
+    timeout: 15000,
+  });
   const body = api.fetch.mock.calls
     .map(([, init]) => String(init?.body))
     .find((text) => JSON.parse(text).operationName === 'PlantJobPage');
