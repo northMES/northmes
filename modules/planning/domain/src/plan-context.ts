@@ -95,6 +95,12 @@ export interface PlanContext {
   readonly settings: PlanSettings;
   /** Start of calendar expansion, including closed time before the first shift. */
   readonly coverageFromMs?: number;
+  /** Exclusive end of calendar expansion, including closed time after the last shift. */
+  readonly coverageToMs?: number;
+  /** Separate bounded shifts for a lead that starts before the loaded horizon. */
+  readonly leadHistory?: (equipment: string, fromMs: number) => Windows;
+  /** Working seconds before coverageFromMs, capped at the job's budget, or null if unknown. */
+  readonly workloadHistory?: (equipment: string, fromMs: number, plannedS: number) => number | null;
   /** Availability per machine code, over the loaded horizon. */
   readonly availability: Readonly<Record<string, Windows>>;
   /** Every loaded order; the rows of every order on a machine are its reservations. */

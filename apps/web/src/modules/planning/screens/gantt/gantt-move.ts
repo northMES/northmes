@@ -121,18 +121,29 @@ export function refusalMessage(displayNumber: string, refused: GanttMoveRefusal)
   return `Cannot move ${displayNumber}: ${why}.`;
 }
 
-const moveContexts = new WeakMap<GanttSnapshot, { toMs: number; context: PlanContext }>();
+const moveContexts = new WeakMap<
+  GanttSnapshot,
+  { fromMs: number; toMs: number; context: PlanContext }
+>();
 
 /**
  * Keep the last preview's calendar for the current snapshot and week (#898). A step back
  * without an explicit start reads the same calendar as the preview.
  */
-export function moveContextOf(applied: GanttSnapshot, startMs?: number): PlanContext {
+export function moveContextOf(
+  applied: GanttSnapshot,
+  startMs?: number,
+  jobOrderId?: string,
+): PlanContext {
   const cached = moveContexts.get(applied);
-  const range = moveRangeOf(applied, startMs ?? applied.nowMs);
-  if (cached && (startMs === undefined || cached.toMs === range.toMs)) return cached.context;
+  const range = moveRangeOf(applied, startMs ?? applied.nowMs, jobOrderId);
+  if (
+    cached &&
+    (startMs === undefined || (cached.fromMs === range.fromMs && cached.toMs === range.toMs))
+  )
+    return cached.context;
   const context = planContextOf(applied, range);
-  moveContexts.set(applied, { toMs: range.toMs, context });
+  moveContexts.set(applied, { ...range, context });
   return context;
 }
 
@@ -249,7 +260,7 @@ export function previewOf(
       refused: 'PAST',
     };
   }
-  const context = moveContextOf(applied, move.setupStartMs);
+  const context = moveContextOf(applied, move.setupStartMs, move.jobOrderId);
   const result = cascade(
     orderWithTool(order, move),
     { jobOrderId: move.jobOrderId, setupStartMs: move.setupStartMs, equipment: move.equipment },

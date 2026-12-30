@@ -90,6 +90,24 @@ function renderBuffer(
 }
 
 describe('useTimeBuffer (ADR 0089, The endless axis)', () => {
+  it('ADR0089 pages by elapsed hours while the buffer shows a long shutdown', () => {
+    const start = Date.UTC(2026, 10, 4, 5);
+    const hour = 3_600_000;
+    const shutdown = { fromMs: start - 35 * 24 * hour, toMs: start + 20 * 24 * hour };
+    const { view } = renderBuffer('2026-11-04', 'hours', {
+      widthPx: 1100,
+      plant: { ...plant, closedOf: () => [shutdown] },
+    });
+    const next = { fromMs: start + 9 * hour, toMs: start + 18 * hour };
+    act(() => {
+      expect(view.result.current.page('later')).toEqual(next);
+    });
+    expect(view.result.current.visible.get()).toEqual(next);
+    act(() => {
+      expect(view.result.current.page('earlier')).toEqual({ fromMs: start, toMs: next.fromMs });
+    });
+  });
+
   it('ADR0089 opens with the URL start at the left edge of the view, one viewport width into the buffer', () => {
     const { view, grid } = renderBuffer('2026-11-04');
 

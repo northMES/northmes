@@ -9,7 +9,7 @@ Every ADR is public and self-contained. It states the names, versions, measured 
 | Area | ADRs |
 |---|---|
 | Release 1 scope | 0055 |
-| Repository, tooling, releases and delivery | 0001, 0004, 0038, 0048, 0049, 0050, 0058, 0063, 0065, 0069, 0079, 0084, 0085, 0086, 0087, 0088, 0093, 0095 |
+| Repository, tooling, releases and delivery | 0001, 0004, 0038, 0048, 0049, 0050, 0058, 0063, 0065, 0069, 0079, 0084, 0085, 0086, 0087, 0088, 0093, 0095, 0098 |
 | Architecture, modules and plugins | 0002, 0003, 0022, 0037, 0057, 0064, 0068, 0070, 0075 |
 | Data and platform | 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012, 0013, 0014, 0017, 0023, 0024, 0054, 0059, 0060, 0066, 0071 |
 | GraphQL, realtime and MCP | 0015, 0016, 0018, 0034, 0070 |
@@ -194,5 +194,6 @@ On 2026-12-18 the index holds 97 ADRs: 52 accepted and 45 proposed, 93 for relea
 | 0095 | [Current head approval for every agent pull request](0095-current-head-approval-for-every-agent-pull-request.md) | proposed | 1 | |
 | 0096 | [Start planning with inherited settings and add detail as needed](0096-start-planning-with-inherited-settings-and-add-detail-as-needed.md) | proposed | 1 | maintainer (the minimum planning path) |
 | 0097 | [Undo and redo by draft action](0097-undo-and-redo-by-draft-action.md) | proposed | 1 | |
+| 0098 | [Backport fixes to supported release lines](0098-backport-fixes-to-supported-release-lines.md) | proposed | later | maintainer (M-112: covered minor lines, fix classes by major, five-year LTS coverage and support end dates) |
 
-Next free number: 0098. Only Krister Johansson sets a status to accepted.
+Next free number: 0099. Only Krister Johansson sets a status to accepted.
