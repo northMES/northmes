@@ -3,9 +3,9 @@
 // The projected balance of an article at a plant (plan 07, Material warnings): the balance of the
 // warehouses mapped to the plant, then every counted planned movement in order of its instant,
 // incoming before outgoing at the same instant, then by id. A consumption that takes the balance
-// below zero marks its job order material short. The planning server's projectMaterial() takes
-// this place; the pages read the same shape from it.
+// below zero marks its job order material short. The preview keeps overdue rows in due-date order.
 
+import { compareCodeUnits, stockQuantity } from '@northmes/planning-domain';
 import type {
   InventoryArticle,
   InventorySnapshot,
@@ -22,9 +22,7 @@ export function roundQuantity(quantity: number): number {
 }
 
 /** Codes compare by code unit, the same in every browser. */
-export function compareCodes(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
+export const compareCodes = compareCodeUnits;
 
 /** The warehouses the plant counts: those mapped to it, by code. */
 export function plantWarehouses(snapshot: InventorySnapshot): InventoryWarehouse[] {
@@ -74,6 +72,13 @@ export interface Projection {
   };
 }
 
+// Preview quantities are numbers. Rounding the largest numeric(18,6) value
+// to a number can produce a thirteen-digit integer before it reaches us.
+function previewUnits(quantity: number) {
+  if (Number.isInteger(quantity)) return BigInt(quantity) * 1_000_000n;
+  return BigInt(quantity.toFixed(6).replace('.', ''));
+}
+
 /** The projected balance of an article over the plant's warehouses, or over those picked. */
 export function projectionOf(
   snapshot: InventorySnapshot,
@@ -81,17 +86,19 @@ export function projectionOf(
   warehouses: readonly string[] = plantWarehouses(snapshot).map((each) => each.code),
 ): Projection {
   const picked = new Set(warehouses);
-  const start = roundQuantity(
-    balancesOf(snapshot, article, warehouses).reduce((sum, row) => sum + row.quantity, 0),
+  let units = balancesOf(snapshot, article, warehouses).reduce(
+    (sum, row) => sum + previewUnits(row.quantity),
+    0n,
   );
-  let balance = start;
+  const start = Number(stockQuantity(units));
   let lowest = { balance: start, atMs: snapshot.stockAsOfMs, dateOnly: false };
   const steps = snapshot.movements
     .filter((movement) => movement.article === article && picked.has(movement.warehouse))
     .sort(compareMovements)
     .map((movement) => {
       if (!movement.counted) return { movement, balance: undefined };
-      balance = roundQuantity(balance + movement.quantity);
+      units += previewUnits(movement.quantity);
+      const balance = Number(stockQuantity(units));
       if (balance < lowest.balance) {
         lowest = { balance, atMs: movement.atMs, dateOnly: movement.dateOnly };
       }
