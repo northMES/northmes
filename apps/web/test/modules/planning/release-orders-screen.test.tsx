@@ -280,6 +280,42 @@ describe('ReleaseOrdersScreen', () => {
     expect(await within(row).findByText('2026-10-25 02:30')).toBeTruthy();
   });
 
+  it('E06-S13 keeps 03/04 as 3 April when the plant switches to month first during editing', async () => {
+    const user = userEvent.setup();
+    const item = {
+      ...order('7109', '1', 'planned', bracket),
+      deadlineDate: '2026-02-01',
+      deadlineTime: '14:05',
+    };
+    const input = {
+      id: item.id,
+      expectedVersion: 1,
+      deadlineDate: '2026-04-03',
+      deadlineTime: '14:05',
+    };
+    const { refresh } = renderWithFormats(
+      [
+        pageQuery(connection([item]), {}, ['planning.productionOrder:update']),
+        {
+          request: { query: PlanningSetProductionOrderDeadline, variables: { input } },
+          result: {
+            data: { planningSetProductionOrderDeadline: { ...item, ...input, version: 2 } },
+          },
+        },
+      ],
+      { ...formats, dateFormat: 'dmySlash' },
+    );
+    const row = await rowOf('7109');
+    await user.click(within(row).getByRole('button', { name: /Edit deadline/ }));
+    const date = screen.getByLabelText(/Deadline date/);
+    await user.clear(date);
+    await user.type(date, '03/04/2026');
+    refresh({ ...formats, dateFormat: 'mdySlash' });
+    await within(row).findByText('02/01/2026 2:05 pm');
+    await user.click(screen.getByRole('button', { name: 'Save deadline' }));
+    await within(row).findByText('04/03/2026 2:05 pm');
+  });
+
   it('uses the plant clock for inherited midnight and the plant separators for quantities', async () => {
     const item = {
       ...order('7106', '1234.500000', 'planned', bracket),
