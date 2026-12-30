@@ -5,7 +5,7 @@
 // incoming before outgoing at the same instant, then by id. A consumption that takes the balance
 // below zero marks its job order material short. The preview keeps overdue rows in due-date order.
 
-import { compareCodeUnits, stockQuantity, stockUnits } from '@northmes/planning-domain';
+import { compareCodeUnits, stockQuantity } from '@northmes/planning-domain';
 import type {
   InventoryArticle,
   InventorySnapshot,
@@ -72,6 +72,13 @@ export interface Projection {
   };
 }
 
+// Preview quantities are numbers. Rounding the largest numeric(18,6) value
+// to a number can produce a thirteen-digit integer before it reaches us.
+function previewUnits(quantity: number) {
+  if (Number.isInteger(quantity)) return BigInt(quantity) * 1_000_000n;
+  return BigInt(quantity.toFixed(6).replace('.', ''));
+}
+
 /** The projected balance of an article over the plant's warehouses, or over those picked. */
 export function projectionOf(
   snapshot: InventorySnapshot,
@@ -80,7 +87,7 @@ export function projectionOf(
 ): Projection {
   const picked = new Set(warehouses);
   let units = balancesOf(snapshot, article, warehouses).reduce(
-    (sum, row) => sum + stockUnits(row.quantity.toFixed(6)),
+    (sum, row) => sum + previewUnits(row.quantity),
     0n,
   );
   const start = Number(stockQuantity(units));
@@ -90,7 +97,7 @@ export function projectionOf(
     .sort(compareMovements)
     .map((movement) => {
       if (!movement.counted) return { movement, balance: undefined };
-      units += stockUnits(movement.quantity.toFixed(6));
+      units += previewUnits(movement.quantity);
       const balance = Number(stockQuantity(units));
       if (balance < lowest.balance) {
         lowest = { balance, atMs: movement.atMs, dateOnly: movement.dateOnly };

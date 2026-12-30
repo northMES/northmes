@@ -25,10 +25,19 @@ describe('the projected balance of an article (plan 07, Material warnings; desig
       {
         ...snapshot,
         balances: [{ ...stock, quantity }],
-        movements: [{
-          ...stock, id: 'out', quantity: -quantity, kind: 'transferOut', counted: true,
-          atMs: snapshot.nowMs, dateOnly: false, dateFrom: 'ERP date', reference: 'Transfer',
-        }],
+        movements: [
+          {
+            ...stock,
+            id: 'out',
+            quantity: -quantity,
+            kind: 'transferOut',
+            counted: true,
+            atMs: snapshot.nowMs,
+            dateOnly: false,
+            dateFrom: 'ERP date',
+            reference: 'Transfer',
+          },
+        ],
       },
       stock.article,
     );
