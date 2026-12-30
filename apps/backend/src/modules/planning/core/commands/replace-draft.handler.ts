@@ -10,6 +10,7 @@ import {
   resolvePlanningSettings,
 } from '@northmes/planning-contracts';
 import type { HandlerContext } from '@northmes/sdk/commands';
+import { DomainError } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import type { SettingsDatabase } from '../../../core/public-api.ts';
@@ -90,27 +91,44 @@ export async function writeDraft(
   );
   const reserved = new Set<string>();
   const retained = new Set<string>();
+  const prepared = [];
   for (const move of moves) {
     const row = prior.get(move.jobOrderId);
-    // Reapply validates the new version and recalculates the duration.
-    if (
-      !row ||
-      row.toolId !== move.toolId ||
-      row.equipmentId !== move.equipmentId ||
-      row.baseVersion !== move.baseVersion
-    )
-      continue;
+    const sameTarget =
+      row &&
+      row.toolId === move.toolId &&
+      row.equipmentId === move.equipmentId &&
+      row.baseVersion === move.baseVersion;
     // Only try to retake a lost reservation when no other planner still holds it.
-    if (row.status === 'OK' || (row.status === 'LOCK_LOST' && !row.heldByOther)) continue;
-    if (await matchesDraftStart(tx, plantId, move, row.setupStartAt)) retained.add(move.jobOrderId);
+    if (
+      sameTarget &&
+      row.status !== 'OK' &&
+      (row.status !== 'LOCK_LOST' || row.heldByOther) &&
+      (await matchesDraftStart(tx, plantId, move, row.setupStartAt))
+    ) {
+      retained.add(move.jobOrderId);
+      continue;
+    }
+    try {
+      const placement = await preparePlacement(tx, plantId, move, { previous: row });
+      prepared.push({ move, placement });
+    } catch (error) {
+      // Keep the stored times while the planner fixes another job. Save rechecks every tool.
+      if (
+        !sameTarget ||
+        !(error instanceof DomainError) ||
+        error.code !== 'planning.job_order.tool_unavailable' ||
+        !(await matchesDraftStart(tx, plantId, move, row.setupStartAt))
+      )
+        throw error;
+      retained.add(move.jobOrderId);
+    }
   }
   await sql`delete from planning.draft_change where draft_id=${draft.id} and not(job_order_id=any(${[...retained]}::uuid[]))`.execute(
     tx,
   );
   let acquiredLock = false;
-  for (const move of moves) {
-    if (retained.has(move.jobOrderId)) continue;
-    const p = await preparePlacement(tx, plantId, move, { previous: prior.get(move.jobOrderId) });
+  for (const { move, placement: p } of prepared) {
     if (!reserved.has(p.productionOrderId)) {
       const acquired = await sql<{
         taken: boolean;
