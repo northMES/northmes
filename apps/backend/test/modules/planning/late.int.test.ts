@@ -99,6 +99,7 @@ describe('E07-S09 committed order facts', () => {
     const headers = await signInAt(app.app, db.ownerUrl, plant);
     return {
       client: gqlClient(await app.app.getUrl(), { headers }),
+      company,
       plant,
       order,
       context,
@@ -204,9 +205,10 @@ describe('E07-S09 committed order facts', () => {
   });
 
   it('ADR0091 searches active assigned articles only with article read access', async () => {
-    const { client, context, plant, slug, article, order } = await fixture();
+    const { client, context, company, plant, slug, article, order } = await fixture();
     const part = await givenArticle(db.ownerUrl, {
-      plants: [plant],
+      company,
+      allPlants: true,
       code: 'AX-78',
       name: 'Bracket',
     });
