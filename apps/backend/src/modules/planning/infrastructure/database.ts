@@ -5,6 +5,7 @@ import type { Generated } from 'kysely';
 
 /** planning.production_order, as its migration creates it. */
 export interface ProductionOrderTable {
+  parent_order_id: string | null;
   id: Generated<string>;
   scope_id: string;
   version: Generated<number>;
@@ -17,6 +18,7 @@ export interface ProductionOrderTable {
   stock_unit_verified_at: Date | null;
   deadline_date: Date | null;
   deadline_time: string | null;
+  priority: number | null;
   creation_deadline_date: Date | null;
   creation_deadline_time: string | null;
   status: Generated<'planned' | 'released'>;
@@ -108,7 +110,9 @@ export interface PlanningDatabase {
     status: Generated<string>;
   };
   'planning.job_order': {
+    split_number: number | null;
     planning_version: number | null;
+    planning_actor_id: string | null;
     id: Generated<string>;
     scope_id: string;
     version: Generated<number>;

@@ -53,6 +53,14 @@ Operations appear in number order. Cycle time shows seconds per cycle and the or
 
 With permission to read machines, you can see which active machines may run each operation at this plant. **Inherited** means the machine uses the operation's value. A machine can override each rate separately.
 
+## Assign a tool
+
+Under **Allowed tools**, choose **Add tool**. Select an active [tool](/use/tools) from this plant or its company. The assignment applies only at this plant, even when the company shares both the routing and the tool. You need read access to articles, routings and tools, plus `core.routing:manage` at the company.
+
+Enter **Pieces per cycle** if the tool has its own rate, for example `7,25`. Leave it blank to inherit the machine override or, if there is none, the operation rate. Select **Save assignment**. This records the rate for future use. Planning does not yet apply tool overrides.
+
+Choose **Edit** to replace or clear the override. **Remove** takes the tool off this operation and leaves it in the register.
+
 ## Create an article
 
 <Steps>

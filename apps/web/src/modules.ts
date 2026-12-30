@@ -98,7 +98,7 @@ export const shellModules: readonly ShellModule[] = [
     links: [
       // The dashboard, the plant's landing page (ADR 0078, design shell-454).
       { label: 'Dashboard', icon: 'LayoutDashboard', link: coreLinks.dashboard },
-      // Master data holds the registers as they are built (D2 PL5). Tools and customers
+      // Master data holds the registers as they are built (D2 PL5). Customers
       // read the fixture G1 until they have their API (designs #728 and #729).
       {
         label: 'Master data',
@@ -107,7 +107,7 @@ export const shellModules: readonly ShellModule[] = [
           { label: 'Articles', icon: 'Package', link: coreLinks.articles },
           { label: 'Article groups', icon: 'Tags', link: coreLinks.articleGroups },
           { label: 'Routings', icon: 'Route', link: coreLinks.routings },
-          { label: 'Tools', icon: 'Hammer', link: coreLinks.tools },
+          { label: 'Tools', icon: 'Hammer', link: coreLinks.tools, permission: 'core.tool:read' },
           { label: 'Customers', icon: 'Building2', link: coreLinks.customers },
         ],
       },
@@ -124,9 +124,7 @@ export const shellModules: readonly ShellModule[] = [
       },
       // Plant settings (ADR 0066; design shell-313, #688 and #729): the machines and the
       // equipment groups read the API; Machines shows to a holder of core.equipment:read, Equipment
-      // groups to a holder of core.equipmentGroup:read. The calendars read the fixture G1 until their page reads core's
-      // API; until then they show to a user who administers the plant's roles there, the plant
-      // admin and the company admin.
+      // groups to a holder of core.equipmentGroup:read. Calendars includes the plant's saved exceptions.
       {
         label: 'Machines',
         icon: 'Drill',
@@ -145,7 +143,7 @@ export const shellModules: readonly ShellModule[] = [
         label: 'Calendars',
         icon: 'CalendarDays',
         link: coreLinks.settings.calendars,
-        permission: 'core.roleAssignment:manage',
+        permission: 'core.calendar:read',
         area: 'settings',
       },
     ],

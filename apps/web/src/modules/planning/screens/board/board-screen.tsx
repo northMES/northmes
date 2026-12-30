@@ -325,8 +325,9 @@ export function BoardScreen() {
         ids.add(job.orderId);
     }
     for (const change of savedDraft.changes) ids.add(change.orderId);
+    for (const split of savedDraft.splits ?? []) ids.add(split.orderId);
     return [...ids].sort().join(',');
-  }, [chunks.jobOrders, savedDraft.changes, keep, range, search.order]);
+  }, [chunks.jobOrders, savedDraft.changes, savedDraft.splits, keep, range, search.order]);
   const loadSelected = useCallback(() => {
     if (!source.loadBoard) throw new Error('Missing plant board source.');
     return source.loadBoard(selection ? selection.split(',') : []);
@@ -398,7 +399,7 @@ export function BoardScreen() {
       committed?.versionsMatch === true);
   const [draft, setDraft, history] = usePlanningDraft(committed, ready);
   const showDraft =
-    draft.changes.length > 0 ||
+    draftChangeCount(draft) > 0 ||
     history.server?.phase === 'failed' ||
     history.undo !== undefined ||
     history.redo !== undefined;
@@ -616,6 +617,8 @@ export function BoardScreen() {
       linkedOrder.current = undefined;
       return;
     }
+    // Keep the link pending while My draft owns focus, including for a missing order.
+    if (draftOpen) return;
     // The filter can request a jump in this same render. Wait for its destination before
     // deciding whether the linked order is in view.
     if (!buffer.isSettled()) return;
@@ -655,6 +658,7 @@ export function BoardScreen() {
   }, [
     model,
     allRows,
+    draftOpen,
     search.order,
     buffer.settled,
     buffer.isSettled,
@@ -1183,6 +1187,7 @@ export function BoardScreen() {
                 {...(preview !== undefined && { preview })}
                 {...(notAllowed !== undefined && { notAllowed })}
                 selectedOrderId={search.order}
+                orderFilter={query}
                 onSelectOrder={selectOrder}
                 onOpenDetails={openDetails}
                 onBlockMenu={(jobOrderId, anchor) => {
@@ -1229,7 +1234,8 @@ export function BoardScreen() {
               }}
             />
             <MoveDialog
-              open={moveDialogOpen && canMove}
+              open={moveDialogOpen}
+              canMove={canMove}
               row={moveDialogRow}
               snapshot={snapshot}
               machineName={view.machineName}
@@ -1251,6 +1257,7 @@ export function BoardScreen() {
             />
             <GanttDetailDrawer
               row={detailRow}
+              showAllLinks
               missingOrder={showMissing}
               chain={undefined}
               onClose={() => {

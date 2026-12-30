@@ -5,6 +5,7 @@ import { Args, ID, Query, Resolver } from '@nestjs/graphql';
 import { RoutingService } from '../../../core/routing.service.ts';
 import { RoutingOperation } from '../types/routing-operation.type.ts';
 import { type EquipmentArgs, operationEquipmentList } from './operation-equipment.list.ts';
+import { operationToolList, type ToolArgs } from './operation-tool.list.ts';
 import { type RegisterArgs, routingList } from './routing.list.ts';
 import { type RoutingArgs, routingOperationList } from './routing-operation.list.ts';
 
@@ -55,6 +56,28 @@ export class RoutingQueryResolver {
     @Args({ type: () => operationEquipmentList.Args }) args: EquipmentArgs,
   ) {
     return this.routings.machines({ operationId: id }, args);
+  }
+
+  @Query(() => operationToolList.Connection, {
+    description:
+      'Tool assignments including archived tools at this plant. Supply either articleId or toolId. Needs core.routing:read, core.article:read and core.tool:read.',
+  })
+  coreOperationTools(
+    @Args({ type: () => operationToolList.Args }) args: ToolArgs,
+    @Args('articleId', {
+      type: () => ID,
+      nullable: true,
+      description: 'Read the tools of this routing.',
+    })
+    articleId?: string | null,
+    @Args('toolId', {
+      type: () => ID,
+      nullable: true,
+      description: 'Read the operations using this tool.',
+    })
+    toolId?: string | null,
+  ) {
+    return this.routings.tools(args, articleId, toolId);
   }
 
   @Query(() => routingOperationList.Connection, {

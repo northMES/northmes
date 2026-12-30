@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { announce } from '../../ui/lib/announce.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
-import { draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import { type DraftSplit, draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { ServerDraft } from './server-draft.ts';
 
 interface DraftSnapshot {
@@ -97,6 +97,7 @@ export interface ReservationTarget {
   readonly productionOrderId: string;
   readonly number: string;
   readonly expectedHolderId: string;
+  readonly reservation: string;
   readonly expectedReservationId: string;
   readonly anchor: HTMLElement;
 }
@@ -140,7 +141,7 @@ export interface DraftHistory {
     retryWrite?: boolean;
     confirmation?: ReturnType<ServerDraft['get']>['confirmation'];
     timeZone?: string;
-    rebase?: (id: string) => void;
+    rebase?: (id: string, reviewed?: DraftSplit) => void;
     reload: () => void;
   };
   readonly undo: (() => void) | undefined;
@@ -214,7 +215,9 @@ export function usePlanningDraft(
           save: async (reason?: string) => {
             if (!canEdit || !live.canSave || !session || !(await session.save(reason)))
               return false;
-            const count = session.get().confirmation?.placements.length ?? draft.changes.length;
+            const count = draft.splits?.length
+              ? draftChangeCount(draft)
+              : (session.get().confirmation?.placements.length ?? draft.changes.length);
             const time = plan ? ` at ${formatPlantTime(Date.now(), plan.plant.timeZone)}` : '';
             live.refresh();
             announce(`${count === 1 ? '1 change' : `${count} changes`} saved${time}.`);
@@ -225,7 +228,10 @@ export function usePlanningDraft(
           ...(canEdit &&
             phase !== 'writing' &&
             plan &&
-            session && { rebase: (id: string) => void session.rebase(id, plan) }),
+            session && {
+              rebase: (id: string, reviewed?: DraftSplit) =>
+                void session.rebase(id, plan, reviewed),
+            }),
           reload: () => {
             void session?.load(true);
             live.refresh();

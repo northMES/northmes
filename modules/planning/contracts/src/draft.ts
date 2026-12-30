@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { defineCommandContract, defineEventContract } from '@northmes/contracts';
 import { z } from 'zod';
+import { createProductionOrder } from './create-production-order.ts';
 
 const version = z
   .int32()
@@ -18,6 +19,16 @@ export const draftMoves = z
   )
   .max(5000)
   .refine((rows) => new Set(rows.map((row) => row.jobOrderId.toLowerCase())).size === rows.length);
+export const draftSplits = z
+  .array(
+    z.strictObject({
+      jobOrderId: z.uuid(),
+      baseVersion: z.int32().positive(),
+      newJobOrderId: z.uuid(),
+      quantity: createProductionOrder.fields.shape.quantity,
+    }),
+  )
+  .max(5000);
 export const breakSoftLock = defineCommandContract({
   name: 'planning.breakSoftLock',
   target: 'none',
@@ -42,6 +53,13 @@ export const replaceDraft = defineCommandContract({
     'Replace your own draft at this plant and reserve its orders. Needs planning.jobOrder:lock.',
   fields: z.object({
     version,
+    splits: z
+      .string()
+      .max(1000000)
+      .describe(
+        'JSON array of jobOrderId, baseVersion, newJobOrderId and decimal quantity. Omit to keep splits or send [] to clear them.',
+      )
+      .optional(),
     moves: z
       .string()
       .max(1000000)
@@ -55,6 +73,17 @@ export const draftChanged = defineEventContract({
   entity: 'planning.draft',
   version: 1,
   data: z.object({ plantId: z.uuid() }),
+});
+export const jobSplit = defineEventContract({
+  name: 'planning.job_order.split',
+  entity: 'planning.job_order',
+  version: 1,
+  data: z.object({
+    productionOrderId: z.uuid(),
+    newJobOrderId: z.uuid(),
+    quantity: createProductionOrder.fields.shape.quantity,
+    remainingQuantity: createProductionOrder.fields.shape.quantity,
+  }),
 });
 export const jobScheduled = defineEventContract({
   name: 'planning.job_order.scheduled',
@@ -85,9 +114,15 @@ export const commitScheduleChanges = defineCommandContract({
   target: 'none',
   permission: 'planning.jobOrder:schedule',
   description:
-    'Commit all moves in the current draft together. Needs planning.jobOrder:schedule and planning.jobOrder:lock.',
+    'Commit all moves and splits together. Needs planning.jobOrder:schedule, planning.jobOrder:lock and planning.productionOrder:read.',
   fields: z.object({
     version,
+    expectedSplitCount: z
+      .int32()
+      .nonnegative()
+      .max(5000)
+      .describe('Number of splits reviewed at this draft version. Omit only for zero splits.')
+      .optional(),
     review: z
       .string()
       .regex(/^[0-9a-f]{64}$/)
@@ -105,6 +140,7 @@ export const commitScheduleChanges = defineCommandContract({
   payload: z.object({
     plantId: z.uuid(),
     source: z.literal('draft'),
+    splits: draftSplits,
     moves: z
       .array(
         draftMoves.element.extend({

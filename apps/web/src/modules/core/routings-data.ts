@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
+import type { ToolAssignment } from './operation-tools.graphql.ts';
 import type { CoreRoutingEquipmentQuery } from './routing-equipment.graphql.ts';
 import type { CoreRoutingOperationsQuery } from './routing-operations.graphql.ts';
 import type { CoreRoutingsQuery } from './routings.graphql.ts';
@@ -18,6 +20,7 @@ export interface PlantRoutings {
   readonly detail?: {
     readonly operations: readonly MeasuredOperation[];
     readonly machines: readonly Assignment[] | 'forbidden';
+    readonly tools: readonly ToolAssignment[] | 'forbidden';
   };
 }
 

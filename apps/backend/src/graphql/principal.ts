@@ -3,6 +3,7 @@
 import { toGraphQLError } from '@northmes/sdk/errors';
 import type { RequestContext } from '@northmes/sdk/graphql';
 import { isAsyncIterable, type Plugin } from 'graphql-yoga';
+import { endRequestCorrelation } from '../correlation.ts';
 import { type Principal, runAs } from '../principal.ts';
 
 /** What the server adds to the context of every request. */
@@ -64,6 +65,8 @@ export const runAsPrincipalPlugin: Plugin<ServerContext> = {
 /** The events of a subscription, each pulled as the request's principal and with no loaders. */
 function eventsAs<T>(context: ServerContext, events: AsyncIterable<T>): AsyncIterableIterator<T> {
   const iterator = events[Symbol.asyncIterator]();
+  // Setup failures belong to the HTTP request. The stream's events have their own ids.
+  endRequestCorrelation();
   return {
     next: () => {
       context.loaders.clear();

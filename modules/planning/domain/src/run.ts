@@ -25,7 +25,7 @@ import {
   type PlanOrder,
   rowsOfOperation,
 } from './plan-context.ts';
-import { releaseOf } from './release.ts';
+import { releaseForPlacement } from './release.ts';
 
 /**
  * A retool the run saves (ADR 0083 rule 4): the row that runs without it, after another order's
@@ -278,6 +278,15 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
   const moves: PlacedMove[] = [];
   const conflicts: Conflict[] = [];
   const stops: CascadeStop[] = [];
+  const horizonStops = new Set<string>();
+  function recordStop(stop: CascadeStop) {
+    // A cascade can reach a job before the run visits that job in operation sequence.
+    if (stop.reason === 'horizon') {
+      if (horizonStops.has(stop.jobOrderId)) return;
+      horizonStops.add(stop.jobOrderId);
+    }
+    stops.push(stop);
+  }
   const savedSetups: SavedSetup[] = [];
 
   for (let index = 1; index < working.length; index += 1) {
@@ -302,7 +311,7 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
         // stop; a row placed into the window moves and the break is reported.
         const currentStart = current.placement?.setupStartMs;
         if (currentStart !== undefined && currentStart >= ctx.nowMs && currentStart < ctx.fenceMs) {
-          stops.push({
+          recordStop({
             row: current.displayNumber,
             jobOrderId: current.id,
             reason: 'frozenWindow',
@@ -323,7 +332,7 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
             { cascade: true, runSetupS: fixedS },
           );
           if (result.refused !== undefined || result.moves.length === 0) {
-            if (result.stop !== undefined) stops.push(result.stop);
+            if (result.stop !== undefined) recordStop(result.stop);
             continue;
           }
           const [own, ...successors] = result.moves;
@@ -340,15 +349,16 @@ export function combineIntoRun(orders: readonly PlanOrder[], context: PlanContex
           }
           moves.push(...successors);
           conflicts.push(...result.conflicts);
-          if (result.stop !== undefined) stops.push(result.stop);
+          if (result.stop !== undefined) recordStop(result.stop);
           order = result.order;
           after = order.jobOrders.find((each) => each.id === current.id);
         } else {
-          const release = releaseOf(order, operation.id, ctx);
+          const release = releaseForPlacement(order, operation.id, ctx, current.equipment);
           if (release === undefined) continue;
-          const placed = placeUnderRelease(order, current, release, ctx);
+          const placed =
+            release.atMs === null ? null : placeUnderRelease(order, current, release, ctx);
           if (placed === null || current.equipment === undefined) {
-            stops.push({ row: current.displayNumber, jobOrderId: current.id, reason: 'horizon' });
+            recordStop({ row: current.displayNumber, jobOrderId: current.id, reason: 'horizon' });
             continue;
           }
           const span = current.placement;

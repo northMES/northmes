@@ -6,8 +6,10 @@ import {
   applyDraft,
   cascadeFromHere,
   combineInDraft,
+  discardChange,
   draftChangeCount,
   draftConflicts,
+  draftRowIds,
   emptyDraft,
   moveBack,
   moveInDraft,
@@ -22,6 +24,225 @@ const thu = (hour: number, minute = 0) => Date.UTC(2026, 10, 5, hour, minute);
 
 describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in the draft)', () => {
   const committed = g1Snapshot();
+
+  it('TC6 flags a split when a closure shifts only the run start and keeps successor precedence', () => {
+    const split = {
+      jobOrderId: 'jo-1004-10',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1004',
+      displayNumber: '1004.10',
+      quantity: '600',
+    };
+    const draft = { ...emptyDraft, splits: [split] };
+    // CNC1 starts setup at 06:00 local and starts the run at 06:30.
+    const review = (minute: string) => {
+      const snapshot = {
+        ...committed,
+        calendar: {
+          ...committed.calendar,
+          deviations: [
+            {
+              kind: 'nonWorking' as const,
+              equipment: ['CNC1'],
+              startsLocal: `2026-11-05T06:${minute}`,
+              endsLocal: '2026-11-05T06:50',
+            },
+          ],
+        },
+      };
+      return draftConflicts(applyDraft(snapshot, draft), draft);
+    };
+    const precedence = { code: 'PRECEDENCE', rows: ['1004.10', '1004.20'] };
+    expect(review('30')).toMatchObject([precedence]);
+    expect(review('10')).toMatchObject([
+      {
+        code: 'CLOSED_TIME',
+        draftRow: split.jobOrderId,
+        text: expect.stringContaining('Reschedule'),
+      },
+      precedence,
+    ]);
+  });
+
+  it('E07-S05 reports the unplaced split sibling before both saved and rescheduled successors', () => {
+    const split = {
+      jobOrderId: 'jo-1003-10',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.10',
+      quantity: '300',
+    };
+    const splitOnly = { ...emptyDraft, splits: [split] };
+    const { draft } = moveInDraft(
+      committed,
+      splitOnly,
+      { jobOrderId: 'jo-1003-20', setupStartMs: wed(9, 16) },
+      { cascade: false },
+    );
+    expect(draft.changes[0]?.to.setupStartMs).toBe(wed(9, 16));
+    for (const pending of [splitOnly, draft]) {
+      const applied = applyDraft(committed, pending);
+      expect(draftConflicts(applied, pending)).toMatchObject([
+        {
+          code: 'PRECEDENCE',
+          rows: ['1003.10', '1003.20'],
+          text: expect.stringContaining('unplaced'),
+        },
+      ]);
+      expect(applied.analysis.jobOrders['jo-1003-20']?.release).toBeUndefined();
+      expect(
+        applied.productionOrders.flatMap((order) => order.jobOrders).map((job) => job.id),
+      ).not.toContain(split.newJobOrderId);
+    }
+    const evicted = {
+      ...committed,
+      productionOrders: committed.productionOrders.map((order) => ({
+        ...order,
+        jobOrders: order.jobOrders.map((job) => {
+          if (job.id !== split.jobOrderId) return job;
+          const { placement, ...source } = job;
+          return { ...source, awaitingPlacement: true as const };
+        }),
+      })),
+    };
+    expect(draftConflicts(applyDraft(evicted, splitOnly), splitOnly)).toMatchObject([
+      { code: 'PRECEDENCE', rows: ['1003.10', '1003.20'] },
+    ]);
+  });
+
+  it('E07-S05 keeps precedence after eviction whichever split sibling appears first', () => {
+    const source = {
+      jobOrderId: 'jo-1003-10',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.10',
+      quantity: '100',
+    };
+    const sibling = {
+      ...source,
+      jobOrderId: 'jo-1003-10-2',
+      newJobOrderId: crypto.randomUUID(),
+      displayNumber: '1003.10.2',
+    };
+    const draft = { ...emptyDraft, splits: [source, sibling] };
+    for (const evictedFirst of [true, false]) {
+      const snapshot = {
+        ...committed,
+        productionOrders: committed.productionOrders.map((order) => ({
+          ...order,
+          jobOrders: order.jobOrders.flatMap((job) => {
+            if (job.id !== source.jobOrderId) return [job];
+            const { placement, ...saved } = job;
+            const { equipment, ...rest } = saved;
+            const evicted = { ...saved, quantity: 300, awaitingPlacement: true as const };
+            const unplaced = {
+              ...rest,
+              id: sibling.jobOrderId,
+              displayNumber: sibling.displayNumber,
+              quantity: 300,
+            };
+            return evictedFirst ? [evicted, unplaced] : [unplaced, evicted];
+          }),
+        })),
+      };
+      expect(draftConflicts(applyDraft(snapshot, draft), draft)).toMatchObject([
+        { code: 'PRECEDENCE', draftRow: source.jobOrderId, rows: ['1003.10', '1003.20'] },
+      ]);
+    }
+  });
+
+  it('E07-S05 reports LAST_PIECE when a split makes the successor finish too soon', () => {
+    const split = {
+      jobOrderId: 'jo-1004-20',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1004',
+      displayNumber: '1004.20',
+      quantity: '1199',
+    };
+    const draft = { ...emptyDraft, splits: [split] };
+    expect(draftConflicts(applyDraft(committed, draft), draft)).toMatchObject([
+      { code: 'LAST_PIECE', rows: ['1004.10', '1004.20'], draftRow: split.jobOrderId },
+    ]);
+  });
+
+  it('TC6 reviews a move against the shortened run across a break without shortening the saved bar', () => {
+    // 300 pieces at 24 seconds from 07:00 UTC, with a 07:30 to 07:45 break.
+    const split = {
+      jobOrderId: 'jo-1003-10',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.10',
+      quantity: '300',
+    };
+    function overlapsAt(minute: number) {
+      const { draft } = moveInDraft(
+        committed,
+        { ...emptyDraft, splits: [split] },
+        { jobOrderId: 'jo-1005-10', setupStartMs: wed(9, minute) },
+        { cascade: false },
+      );
+      expect(draft.changes[0]?.to.setupStartMs).toBe(wed(9, minute));
+      const applied = applyDraft(committed, draft);
+      const source = applied.productionOrders
+        .flatMap((order) => order.jobOrders)
+        .find((job) => job.id === split.jobOrderId);
+      expect(source?.placement?.endMs).toBe(wed(11, 45));
+      expect(source?.quantity).toBe(600);
+      return draftConflicts(applied, draft)
+        .filter((line) => line.code === 'OVERLAP')
+        .map((line) => line.rows);
+    }
+    expect(overlapsAt(14)).toContainEqual(['1003.10', '1005.10']);
+    expect(overlapsAt(15)).toEqual([['1004.10', '1005.10']]);
+  });
+
+  it('E07-S03 refuses the whole cascade when its successor is waiting to split', () => {
+    const split = {
+      jobOrderId: 'jo-1003-20',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.20',
+      quantity: '10',
+    };
+    const before = { ...emptyDraft, splits: [split] };
+    const { draft, result } = moveInDraft(committed, before, {
+      jobOrderId: 'jo-1003-10',
+      setupStartMs: wed(9),
+    });
+    expect(result.refused).toBe('SPLIT_PENDING');
+    expect(draft).toEqual(before);
+  });
+
+  it('E07-S03 keeps a pending split through an unrelated cascade and lets the planner discard it alone', () => {
+    const split = {
+      jobOrderId: 'jo-1001-20',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 4,
+      orderId: 'po-1001',
+      displayNumber: '1001.20',
+      quantity: '12.5',
+    };
+    const { draft } = moveInDraft(
+      committed,
+      { ...emptyDraft, splits: [split] },
+      {
+        jobOrderId: 'jo-1003-10',
+        setupStartMs: wed(8),
+      },
+    );
+    expect(draftChangeCount(draft)).toBe(3);
+    expect(draftRowIds(draft).has(split.jobOrderId)).toBe(true);
+    expect(discardChange(draft, 'jo-1003-10').splits).toEqual([split]);
+    const without = discardChange(draft, split.jobOrderId);
+    expect(draftChangeCount(without)).toBe(2);
+    expect(draftRowIds(without).has(split.jobOrderId)).toBe(false);
+  });
 
   it.each([true, false])(
     '#1108 uses current machine rates before cascading, same machine: %s',
@@ -232,6 +453,30 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     expect(cascaded.changes.map((change) => change.displayNumber)).toEqual(['1003.10', '1003.20']);
     expect(cascaded.changes[1]?.from).toMatchObject({ setupStartMs: wed(11, 45) });
     expect(draftConflicts(applyDraft(committed, cascaded), cascaded)).toEqual([]);
+  });
+
+  it('E08-S08 Move back keeps a pending split on the successor of a moved job', () => {
+    const split = {
+      jobOrderId: 'jo-1003-20',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.20',
+      quantity: '10',
+    };
+    const { draft } = moveInDraft(
+      committed,
+      emptyDraft,
+      { jobOrderId: 'jo-1003-10', setupStartMs: wed(8) },
+      { cascade: false },
+    );
+    const both = { ...draft, splits: [split] };
+    const applied = applyDraft(committed, both);
+    const [conflict] = draftConflicts(applied, both);
+    if (!conflict) throw new Error('Missing lead time conflict');
+    const splitOnly = { ...emptyDraft, splits: [split] };
+    expect(moveBack(both, conflict)).toEqual(splitOnly);
+    expect(draftConflicts(applied, splitOnly)).toEqual([]);
   });
 
   it('Move back discards the draft change of the row that caused the conflict', () => {

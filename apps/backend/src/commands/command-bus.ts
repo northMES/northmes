@@ -13,6 +13,7 @@ import type {
 import type { ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError, toDomainError } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
+import { currentCorrelationId } from '../correlation.ts';
 import { can, inCompanies } from '../modules/core/core/access/access.ts';
 import { currentPrincipal, type Principal, runAs } from '../principal.ts';
 
@@ -237,8 +238,8 @@ function checkVersion<Input, Result, Target extends TargetRow | undefined>(
 }
 
 /**
- * Writes one event to core.event in the command's transaction, with the acting user and the
- * command's name as its context (ADR 0014). The data must match the event's contract; a mismatch
+ * Writes one event to core.event in the command's transaction, with the acting user, command
+ * and request ID when available (ADR 0014). The data must match the event's contract; a mismatch
  * is a bug in the handler and rolls the command back. The sequencer gives it its position after
  * the command commits.
  */
@@ -251,7 +252,11 @@ async function publishEvent(
   data: unknown,
 ): Promise<void> {
   const parsed = event.data.parse(data);
-  const context = { actor: principal?.userId ?? null, command };
+  const context = {
+    actor: principal?.userId ?? null,
+    command,
+    correlation_id: currentCorrelationId(),
+  };
   await sql`insert into core.event
       (id, event, schema_version, entity_type, entity_id, entity_version, scope_id, data, context)
     values (uuidv7(), ${event.name}, ${event.version}, ${event.entity}, ${entity.id},

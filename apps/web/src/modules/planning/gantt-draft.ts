@@ -28,15 +28,22 @@ import {
 } from './gantt-analysis.ts';
 import type { ConstraintCode, GanttOrder, GanttSnapshot } from './gantt-data.ts';
 
-/** One draft change: a job order from its committed span to its draft span (plan 07, Drafts). */
-export interface DraftChange {
-  readonly baseVersion?: number;
-  readonly equipmentId?: string;
+export interface DraftStatus {
   readonly status?: string;
+  readonly operationLocked?: boolean;
+  readonly changedByName?: string | null;
+  readonly holderName?: string | null;
+  readonly takenAt?: string | null;
   readonly expiresAt?: string | null;
   readonly holderId?: string | null;
   readonly heldByOther?: boolean;
   readonly holderIsMe?: boolean;
+}
+
+/** One draft change: a job order from its committed span to its draft span (plan 07, Drafts). */
+export interface DraftChange extends DraftStatus {
+  readonly baseVersion?: number;
+  readonly equipmentId?: string;
   readonly jobOrderId: string;
   readonly displayNumber: string;
   readonly orderId: string;
@@ -52,7 +59,22 @@ export interface DraftChange {
   readonly runS?: number;
 }
 
+export interface DraftSplit extends DraftStatus {
+  readonly review?: {
+    readonly version: number;
+    readonly quantity: string;
+    readonly remaining: string | undefined;
+  };
+  readonly jobOrderId: string;
+  readonly newJobOrderId: string;
+  readonly baseVersion: number;
+  readonly displayNumber: string;
+  readonly orderId: string;
+  readonly quantity: string;
+}
+
 export interface GanttDraft {
+  readonly splits?: readonly DraftSplit[];
   readonly changes: readonly DraftChange[];
   /** The runs the planner combined in this draft (ADR 0083). */
   readonly runs: readonly Run[];
@@ -64,7 +86,7 @@ export const emptyDraft: GanttDraft = { changes: [], runs: [] };
  * The code of a draft conflict: a broken constraint line, or `PAST` for a draft row whose setup
  * start passed while it waited, which Save lists for a confirmation with a reason (ADR 0089).
  */
-export type DraftConflictCode = ConstraintCode | 'PAST';
+export type DraftConflictCode = ConstraintCode | 'PAST' | 'PRECEDENCE';
 
 /** A conflict the draft creates, as the My draft list shows it, with the rows its actions act on. */
 export interface DraftConflict {
@@ -72,7 +94,7 @@ export interface DraftConflict {
   readonly orderId: string;
   /** The two rows, the earlier first, by display number. */
   readonly rows: readonly [string, string];
-  /** The draft row the conflict comes from, which Move back discards. */
+  /** The move or split that caused the conflict. Only moves support Move back. */
   readonly draftRow: string;
   /** The later row of a precedence break, whose order Cascade from here walks. */
   readonly laterRow: string;
@@ -81,9 +103,9 @@ export interface DraftConflict {
   readonly text: string;
 }
 
-/** The snapshot's rows that the draft moved, by job order id. */
+/** The source jobs of pending moves and splits. */
 export function draftRowIds(draft: GanttDraft): ReadonlySet<string> {
-  return new Set(draft.changes.map((change) => change.jobOrderId));
+  return new Set([...draft.changes, ...(draft.splits ?? [])].map((change) => change.jobOrderId));
 }
 
 /**
@@ -99,7 +121,18 @@ export function applyDraft(
     toMs: committed.fenceMs,
   },
 ): GanttSnapshot {
-  if (draft.changes.length === 0 && draft.runs.length === 0) return committed;
+  const pendingSplits = new Set(draft.splits?.map((split) => split.jobOrderId));
+  const splitQuantities = pendingSplits.size
+    ? new Map(draft.splits?.map((split) => [split.jobOrderId, split.quantity]))
+    : undefined;
+  if (draft.changes.length === 0 && draft.runs.length === 0) {
+    if (!splitQuantities) return committed;
+    return {
+      ...committed,
+      pendingSplits,
+      analysis: analyzeGantt(committed, range, undefined, splitQuantities),
+    };
+  }
   const context = planContextOf(committed, {
     fromMs: range.fromMs,
     toMs: draft.changes.reduce((end, change) => Math.max(end, change.to.endMs), range.toMs),
@@ -128,7 +161,11 @@ export function applyDraft(
     }),
   }));
   const base: GanttSnapshotBase = { ...committed, productionOrders, runs: draft.runs };
-  return { ...base, analysis: analyzeGantt(base, range, new Set(byRow.keys())) };
+  return {
+    ...base,
+    pendingSplits,
+    analysis: analyzeGantt(base, range, new Set(byRow.keys()), splitQuantities),
+  };
 }
 
 /** The draft with the moves of a cascade or a run added; a row already in the draft keeps its committed origin. */
@@ -177,7 +214,7 @@ function withMoves(
   }
   // A cascade that leaves every row in place must not replace the redo stack.
   if (changes.every((change, index) => change === draft.changes[index])) return draft;
-  return { changes, runs: draft.runs };
+  return { ...draft, changes };
 }
 
 /**
@@ -190,7 +227,12 @@ export function moveInDraft(
   draft: GanttDraft,
   move: Move,
   options: CascadeOptions = {},
-): { readonly draft: GanttDraft; readonly result: CascadeResult } {
+): {
+  readonly draft: GanttDraft;
+  readonly result: Omit<CascadeResult, 'refused'> & {
+    readonly refused?: MoveRefusal | 'SPLIT_PENDING';
+  };
+} {
   const applied = applyDraft(committed, draft);
   const order = applied.productionOrders.find((each) =>
     each.jobOrders.some((row) => row.id === move.jobOrderId),
@@ -200,6 +242,8 @@ export function moveInDraft(
   }
   const context = planContextOf(applied, moveRangeOf(applied, move.setupStartMs));
   const result = cascade(order, move, context, options);
+  if (result.moves.some((m) => applied.pendingSplits?.has(m.jobOrderId)))
+    return { draft, result: { moves: [], conflicts: [], order, refused: 'SPLIT_PENDING' } };
   if (result.refused !== undefined || result.moves.length === 0) return { draft, result };
   return { draft: withMoves(draft, () => order.id, result.moves), result };
 }
@@ -240,7 +284,8 @@ export function conflictText(
  * (ADR 0089, Time before now).
  */
 export function draftConflicts(applied: GanttSnapshot, draft: GanttDraft): DraftConflict[] {
-  const draftIds = draftRowIds(draft);
+  const moveIds = new Set(draft.changes.map((change) => change.jobOrderId));
+  const splitIds = new Set(draft.splits?.map((split) => split.jobOrderId));
   const conflicts: DraftConflict[] = draft.changes
     .filter((change) => change.to.setupStartMs < applied.nowMs)
     .map((change) => ({
@@ -257,6 +302,19 @@ export function draftConflicts(applied: GanttSnapshot, draft: GanttDraft): Draft
       const lines = applied.analysis.jobOrders[row.id]?.constraints ?? [];
       for (const line of lines) {
         if (line.holds || line.code === undefined) continue;
+        if (line.splitSourceId !== undefined) {
+          const split = draft.splits?.find((item) => item.jobOrderId === line.splitSourceId);
+          if (split)
+            conflicts.push({
+              code: line.code,
+              orderId: order.id,
+              rows: [split.displayNumber, row.displayNumber],
+              draftRow: split.jobOrderId,
+              laterRow: row.id,
+              text: line.text,
+            });
+          continue;
+        }
         if (
           !['LEAD_TIME', 'SEND_AHEAD', 'LAST_PIECE', 'OVERLAP', 'CLOSED_TIME'].includes(line.code)
         )
@@ -269,7 +327,11 @@ export function draftConflicts(applied: GanttSnapshot, draft: GanttDraft): Draft
                 .flatMap((each) => each.jobOrders)
                 .find((each) => each.displayNumber === other);
         const involved = [row.id, otherRow?.id].filter((id): id is string => id !== undefined);
-        const draftRow = involved.find((id) => draftIds.has(id));
+        // A shorter successor can finish before its predecessor's last piece.
+        // Prefer a move when one of the two jobs can still be moved back.
+        const draftRow =
+          involved.find((id) => moveIds.has(id)) ??
+          (line.code === 'LAST_PIECE' && splitIds.has(row.id) ? row.id : undefined);
         if (draftRow === undefined) continue;
         const pair: [string, string] =
           line.code === 'OVERLAP'
@@ -316,7 +378,7 @@ export function cascadeFromHere(
   committed: GanttSnapshot,
   draft: GanttDraft,
   conflict: DraftConflict,
-): { readonly draft: GanttDraft; readonly refused?: MoveRefusal } {
+): { readonly draft: GanttDraft; readonly refused?: MoveRefusal | 'SPLIT_PENDING' } {
   const applied = applyDraft(committed, draft);
   const order = applied.productionOrders.find((each) => each.id === conflict.orderId);
   const earlier = order?.jobOrders.find((row) => row.displayNumber === conflict.rows[0]);
@@ -345,6 +407,8 @@ export function cascadeFromHere(
       span.endMs !== move.to.endMs
     );
   });
+  if (moved.some((m) => applied.pendingSplits?.has(m.jobOrderId)))
+    return { draft, refused: 'SPLIT_PENDING' };
   return { draft: withMoves(draft, () => order.id, moved) };
 }
 
@@ -353,7 +417,9 @@ export function cascadeFromHere(
  * the conflict; for a row a run placed, the run and its moves go (ADR 0083 rule 7).
  */
 export function moveBack(draft: GanttDraft, conflict: DraftConflict): GanttDraft {
-  const runId = draft.changes.find((change) => change.jobOrderId === conflict.draftRow)?.runId;
+  const move = draft.changes.find((change) => change.jobOrderId === conflict.draftRow);
+  if (!move) return draft;
+  const { runId } = move;
   return runId === undefined
     ? discardChange(draft, conflict.draftRow)
     : splitRunInDraft(draft, runId);
@@ -361,16 +427,23 @@ export function moveBack(draft: GanttDraft, conflict: DraftConflict): GanttDraft
 
 /** The draft without one row's change. */
 export function discardChange(draft: GanttDraft, jobOrderId: string): GanttDraft {
+  if (draft.splits?.some((split) => split.jobOrderId === jobOrderId)) {
+    return { ...draft, splits: draft.splits.filter((split) => split.jobOrderId !== jobOrderId) };
+  }
   if (!draft.changes.some((change) => change.jobOrderId === jobOrderId)) return draft;
   return {
+    ...draft,
     changes: draft.changes.filter((change) => change.jobOrderId !== jobOrderId),
-    runs: draft.runs,
   };
 }
 
 /** The changes the My draft list counts: a run is one change, its moves are inside it (plan 18, Runs). */
 export function draftChangeCount(draft: GanttDraft): number {
-  return draft.changes.filter((change) => change.runId === undefined).length + draft.runs.length;
+  return (
+    draft.changes.filter((change) => change.runId === undefined).length +
+    draft.runs.length +
+    (draft.splits?.length ?? 0)
+  );
 }
 
 /**

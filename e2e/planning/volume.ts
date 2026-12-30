@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 
+export const workloadSql = `
+  with grp as (
+    insert into core.equipment_group(company_id,scope_id,scope_span,code,name,color,color_from)
+      select company_id,id,span,'G','Saws','palette-1','set' from core.scope
+      where id=(select scope_id from planning.production_order where number='DEV-1001')
+      returning id,scope_id,scope_span,company_id
+  ) insert into core.equipment(company_id,scope_id,scope_span,code,name,equipment_group_id)
+      select company_id,scope_id,scope_span,'M'||lpad(n::text,3,'0'),'Saw '||n,id from grp,generate_series(1,501) n;
+`;
+
 // Fill Plant A to the board limit and add an unreleased order outside that limit.
 export const volumeSql = `
   insert into planning.production_order(scope_id, article_id, number, quantity)

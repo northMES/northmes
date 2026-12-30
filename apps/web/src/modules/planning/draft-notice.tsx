@@ -7,6 +7,7 @@ import { detailsOf, hasErrorCode, refusalMessage } from '../../ui/lib/graphql-er
 import { Button } from '../../ui/primitives/button.tsx';
 import type { GanttDraft } from './gantt-draft.ts';
 import type { DraftHistory } from './planning-draft.tsx';
+import { canRenewAfterRefusal } from './server-draft.ts';
 
 const reasons = new Map([
   ['FROZEN', 'Inside the frozen window'],
@@ -25,9 +26,16 @@ const reasons = new Map([
 ]);
 
 function failure(error: unknown, draft: GanttDraft) {
+  if (error === 'split-review-changed')
+    return 'The job changed again or is unavailable. Reload the draft and review the split again.';
   if (error === 'reapply-unavailable')
     return 'The job is no longer available for this move. Reload the draft to check its status.';
-  const labels = new Map(draft.changes.map((change) => [change.jobOrderId, change.displayNumber]));
+  const labels = new Map(
+    [...draft.changes, ...(draft.splits ?? [])].map((change) => [
+      change.jobOrderId,
+      change.displayNumber,
+    ]),
+  );
   const label = (id: string) => labels.get(id) ?? id;
   if (hasErrorCode(error, 'planning.draft_stale'))
     return 'Your draft changed in another tab. Reload it before making more changes.';
@@ -78,7 +86,8 @@ export function DraftNotice({
   readonly history: DraftHistory;
 }) {
   const { server } = history;
-  const expiry = draft.changes.reduce(
+  const rows = [...draft.changes, ...(draft.splits ?? [])];
+  const expiry = rows.reduce(
     (first, row) =>
       row.expiresAt && row.status === 'OK' ? Math.min(first, Date.parse(row.expiresAt)) : first,
     Infinity,
@@ -101,12 +110,26 @@ export function DraftNotice({
   }, [expiry]);
   if (!server) return null;
   if (server.paused) return <DraftMessage text="Live updates paused. Reconnecting…" />;
+  const past = detailsOf(server.error, 'planning.job_order.past');
+  if (past) {
+    const job = draft.changes.find((row) => row.jobOrderId === past.jobOrderId);
+    return (
+      <DraftMessage
+        text={`Draft not synced. The setup start for ${job?.displayNumber ?? 'this job'} has passed. Move it to now or later, undo it or discard the change.`}
+      />
+    );
+  }
   if (server.phase === 'failed' || server.phase === 'refused')
     return (
       <div className="text-sm">
         <DraftMessage
           text={`${server.phase === 'failed' ? 'Draft not synced.' : 'Plan not saved.'} ${failure(server.error, draft)}`}
         />
+        {server.phase === 'refused' && canRenewAfterRefusal(draft, server.error) && (
+          <Button variant="outline" onClick={server.retry}>
+            Extend lock
+          </Button>
+        )}
         {server.phase === 'failed' &&
           server.retryWrite &&
           !hasErrorCode(server.error, 'planning.draft_stale') && (
@@ -123,15 +146,14 @@ export function DraftNotice({
   if (server.phase === 'writing') return <DraftMessage text="Saving draft…" />;
   if (server.phase === 'loading') return <DraftMessage text="Loading draft…" />;
   if (server.phase === 'saving') return <DraftMessage text="Saving changes…" />;
-  const transfer = draft.changes.some((change) => change.heldByOther) && (
+  const transfer = rows.some((change) => change.heldByOther) && (
     <p>
-      Another planner holds a reservation. Wait for its release or discard the affected moves before
-      saving.
+      Another planner holds a reservation. Wait for its release or discard the affected changes
+      before saving.
     </p>
   );
   const expired =
-    expiry <= now ||
-    draft.changes.some((change) => change.status === 'LOCK_LOST' && !change.heldByOther);
+    expiry <= now || rows.some((change) => change.status === 'LOCK_LOST' && !change.heldByOther);
   if (expiry - now <= 60000 || expired)
     return (
       <div className="text-sm">

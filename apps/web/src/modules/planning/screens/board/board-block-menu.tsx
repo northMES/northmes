@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { planningLinks } from '@northmes/planning-contracts';
 import { useNavigate } from '@tanstack/react-router';
 import { useContext, useEffect, useId, useRef } from 'react';
@@ -10,6 +11,7 @@ import {
 } from '../../../../ui/primitives/dropdown-menu.tsx';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { PlantDraftContext } from '../../planning-draft.tsx';
+import { reservationText } from '../../reservation-text.ts';
 import { moveRefusalOf, refusalMessage } from '../gantt/gantt-move.ts';
 
 /**
@@ -101,6 +103,7 @@ export function BlockMenu({
                 productionOrderId: order.id,
                 number: order.number,
                 expectedHolderId: row.holderId,
+                reservation: reservationText(row, snapshot.plant.timeZone),
                 expectedReservationId: row.reservationId,
                 anchor: menu.anchor,
               });

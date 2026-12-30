@@ -44,7 +44,11 @@ function sessionFor(client: ApolloClient, plant: string) {
         return data?.planningGanttJobs.find((job) => job.id === jobOrderId);
       },
       async read() {
-        const { data } = await client.query({ query: PlanningMyDraft, fetchPolicy: 'no-cache' });
+        const { data } = await client.query({
+          query: PlanningMyDraft,
+          context: { queryDeduplication: false },
+          fetchPolicy: 'no-cache',
+        });
         if (!data) throw new Error('Missing draft.');
         return data.planningMyDraft;
       },
@@ -130,8 +134,8 @@ function TransferDialog({
         <DialogHeader>
           <DialogTitle>Break soft lock on {target.number}</DialogTitle>
           <DialogDescription>
-            This reserves the entire order for you. The other planner keeps their private moves but
-            loses the reservation.
+            Reserved by {target.reservation}. This reserves the entire order for you. The other
+            planner keeps their private moves but loses the reservation.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -204,7 +208,7 @@ export function PlantDraft({
       const jobs = session.takeTransfers();
       if (!jobs.length) return;
       announce(
-        `Another planner took the reservation for ${jobs.join(', ')}. ${jobs.length === 1 ? 'Your move is' : 'Your moves are'} still in My draft.`,
+        `Another planner took the reservation for ${jobs.join(', ')}. ${jobs.length === 1 ? 'Your change is' : 'Your changes are'} still in My draft.`,
         'assertive',
       );
     };
@@ -219,12 +223,10 @@ export function PlantDraft({
   const live = useBoardRefresh(
     initialCursor,
     loadedJobIds,
-    () => {
-      refresh();
-      void session?.load();
-    },
+    refresh,
     reservations,
     isPartial,
+    () => void session?.load(),
   );
   const connected = live && !refreshingFrame;
   async function setOperationLocked(input: PlanningSetOperationLockedMutationVariables['input']) {

@@ -259,6 +259,18 @@ interface CalendarSpan extends CalendarRow {
 
 export interface CoreDatabase {
   'core.calendar': CalendarRow & { name: string; is_default: boolean };
+  'core.calendar_deviation': CalendarRow & {
+    kind: 'overtime' | 'nonWorking';
+    starts_local: string;
+    ends_local: string;
+    reason: string;
+    applies_to_all: boolean;
+  };
+  'core.calendar_deviation_equipment': CalendarRow & {
+    deviation_id: string;
+    equipment_id: string;
+    applies_to_all: Generated<boolean>;
+  };
   'core.calendar_version': CalendarRow & {
     calendar_id: string;
     effective_from: string;
@@ -282,6 +294,27 @@ export interface CoreDatabase {
   'core.active_operation_equipment': CoreDatabase['core.operation_equipment'] & {
     code: string;
     name: string;
+  };
+  'core.operation_tool': {
+    id: string;
+    version: Generated<number>;
+    created_by: Generated<string>;
+    updated_by: Generated<string>;
+    archived_at: Date | null;
+    company_id: string;
+    scope_id: string;
+    scope_span: string;
+    ref_span: string;
+    routing_operation_id: string;
+    tool_id: string;
+    pieces_per_cycle: string | null;
+  };
+  'core.operation_tool_detail': CoreDatabase['core.operation_tool'] & {
+    code: string;
+    name: string;
+    archived: boolean;
+    article_number: string;
+    operation_number: number;
   };
   'core.operation_equipment': {
     id: string;
@@ -334,6 +367,7 @@ export interface CoreDatabase {
   'core.customer': CustomerTable;
   'core.equipment': EquipmentTable;
   'core.equipment_group': EquipmentGroupTable;
+  'core.tool': MasterDataTable;
   'core.scope': ScopeTable;
   'core.company': CompanyTable;
   'core.plant': PlantTable;

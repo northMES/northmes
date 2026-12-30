@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { describe, expect, it } from 'vitest';
 import {
+  availabilityOf,
   cascade,
   g1,
   g1Expected,
@@ -12,6 +13,7 @@ import {
   type PlanOrder,
   productionDayBuckets,
   shiftBuckets,
+  shiftWorkload,
   type WorkloadBucket,
   weeklyCalendar,
   workload,
@@ -282,6 +284,117 @@ describe('workload (plan 18, Workload)', () => {
       });
     },
   );
+
+  it('keeps overtime and the next shift adjacent at 02:30 in the Stockholm spring gap', () => {
+    const sunday = {
+      timeZone: 'Europe/Stockholm',
+      shifts: [{ isoWeekday: 7, start: '02:30', end: '05:00', breaks: [] }],
+      deviations: [
+        {
+          kind: 'overtime' as const,
+          startsLocal: '2027-03-28T01:00',
+          endsLocal: '2027-03-28T02:30',
+        },
+      ],
+    };
+    const fromMs = Date.parse('2027-03-28T00:00Z');
+    const transition = Date.parse('2027-03-28T01:00Z');
+    const toMs = Date.parse('2027-03-28T03:00Z');
+    const availability = { CNC1: availabilityOf(sunday, 'CNC1', fromMs, toMs) };
+    const buckets = shiftBuckets(sunday, fromMs, toMs);
+    expect(workload({ ...context, availability }, buckets)).toMatchObject([
+      { fromMs, toMs: transition, availableS: 3600 },
+      { fromMs: transition, toMs, availableS: 7200 },
+    ]);
+    const productionDays = productionDayBuckets({
+      timeZone: sunday.timeZone,
+      productionDayStart: '02:30',
+      fromMs,
+      toMs,
+    });
+    expect(workload({ ...context, availability }, productionDays)).toMatchObject([
+      { label: '2027-03-27', toMs: transition, availableS: 3600 },
+      { label: '2027-03-28', fromMs: transition, availableS: 7200 },
+    ]);
+  });
+
+  it('GT5 charges the shift limits only for each machine’s own cells and job pairs', () => {
+    const range = { fromMs: Date.UTC(2026, 10, 4), toMs: Date.UTC(2026, 10, 5) };
+    const pattern = {
+      ...calendar,
+      deviations: [
+        {
+          kind: 'overtime' as const,
+          startsLocal: '2026-11-04T16:00',
+          endsLocal: '2026-11-04T18:00',
+          equipment: ['CNC1'],
+        },
+      ],
+    };
+    const availability = Object.fromEntries(
+      ['CNC1', 'CNC2', 'MILL1'].map((code) => [
+        code,
+        availabilityOf(pattern, code, range.fromMs, range.toMs),
+      ]),
+    );
+    const jobOrders = context.orders.flatMap((order) =>
+      order.jobOrders.filter((job) => job.displayNumber === '1003.10'),
+    );
+    let cells = 0;
+    let pairs = 0;
+    shiftWorkload({ availability, orders: [{ jobOrders }] }, pattern, '06:00', range, {
+      checkCount(buckets, machines, jobs) {
+        cells += buckets * machines;
+        pairs += buckets * jobs;
+      },
+    });
+    expect({ cells, pairs }).toEqual({ cells: 4, pairs: 2 });
+  });
+
+  it('counts overlapping shifts and overtime once, keeping the overtime outside shifts', () => {
+    const wednesday = {
+      timeZone,
+      shifts: [
+        ...calendar.shifts.filter((shift) => shift.isoWeekday !== 3),
+        { isoWeekday: 3, start: '06:00', end: '12:00', breaks: [] },
+        { isoWeekday: 3, start: '11:00', end: '15:00', breaks: [] },
+      ],
+      deviations: [
+        {
+          kind: 'overtime' as const,
+          startsLocal: '2026-11-04T15:30',
+          endsLocal: '2026-11-04T17:00',
+          equipment: ['CNC1'],
+        },
+        {
+          kind: 'overtime' as const,
+          startsLocal: '2026-11-04T10:00',
+          endsLocal: '2026-11-04T16:00',
+          equipment: [],
+        },
+      ],
+    };
+    const shifts = shiftBuckets(wednesday, Date.UTC(2026, 10, 4), Date.UTC(2026, 10, 5));
+    expect(shifts.map((bucket) => bucket.label)).toEqual([
+      '2026-11-04 06:00 to 12:00',
+      '2026-11-04 12:00 to 15:00',
+      '2026-11-04 15:00 to 16:00 overtime',
+      '2026-11-04 16:00 to 17:00 overtime',
+    ]);
+    const availability = {
+      CNC1: availabilityOf(wednesday, 'CNC1', week45.fromMs, week45.toMs),
+      CNC2: availabilityOf(wednesday, 'CNC2', week45.fromMs, week45.toMs),
+    };
+    const cells = workload({ ...context, availability }, shifts);
+    expect(totalsOf(cells.filter((cell) => cell.equipment === 'CNC1'))).toEqual({
+      availableS: 11 * 3600,
+      loadedS: 21_600,
+      setupS: 0,
+    });
+    expect(
+      cells.filter((cell) => cell.equipment === 'CNC2').map((cell) => cell.availableS),
+    ).toEqual([21_600, 10_800, 3600, 0]);
+  });
 
   it('buckets by shift and by ISO week sum to the same totals as buckets by production day', () => {
     const byDay = workload(

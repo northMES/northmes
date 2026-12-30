@@ -34,7 +34,7 @@ function resolveDeadline(
 
 type Scope = { plantId: string; companyId: string };
 
-async function deadlines(tx: Transaction<PlanningDatabase>, scope: Scope) {
+export async function deadlines(tx: Transaction<PlanningDatabase>, scope: Scope) {
   const { company, plant } = await loadSettings(
     tx as unknown as Transaction<SettingsDatabase>,
     scope,
@@ -43,24 +43,35 @@ async function deadlines(tx: Transaction<PlanningDatabase>, scope: Scope) {
     values: { deadlineRule },
   } = resolvePlanningSettings(company.overrides, plant.overrides);
   const clock = await deadlineClock(tx, scope.plantId, deadlineRule === 'endOfShift');
-  return { clock, deadlineRule };
+  // Keep the cache on this plant's snapshot. A closed day resolves to null,
+  // and explicit midnight is distinct from a date that uses the shift end.
+  const resolved = new Map<string, Date | null>();
+  function resolve(date: string | null, time: string | null) {
+    if (!date) return null;
+    const key = `${date}T${time ?? ''}`;
+    const cached = resolved.get(key);
+    if (cached !== undefined) return cached;
+    const value = resolveDeadline(clock, deadlineRule, date, time);
+    resolved.set(key, value);
+    return value;
+  }
+  return { clock, deadlineRule, resolve };
 }
 
-function orderEnds(tx: Transaction<PlanningDatabase>, plantId: string) {
+// MAX alone would make a partially placed order look complete.
+const plannedEnd =
+  sql<Date | null>`case when bool_and(j.end_at is not null) filter (where j.status is distinct from 'cancelled')
+  then max(j.end_at) filter (where j.status <> 'cancelled') end`.as('plannedEndAt');
+
+function orderDeadlines(tx: Transaction<PlanningDatabase>, plantId: string) {
   return tx
     .selectFrom('planning.production_order as po')
-    .leftJoin('planning.production_order_operation as op', 'op.production_order_id', 'po.id')
-    .leftJoin('planning.job_order as j', 'j.production_order_operation_id', 'op.id')
     .where('po.scope_id', '=', plantId)
     .select([
       'po.id',
       sql<string | null>`to_char(po.deadline_date,'YYYY-MM-DD')`.as('date'),
       sql<string | null>`to_char(po.deadline_time,'HH24:MI')`.as('time'),
-      // MAX alone would make a partially placed order look complete.
-      sql<Date | null>`case when bool_and(j.end_at is not null) filter (where j.status is distinct from 'cancelled')
-        then max(j.end_at) filter (where j.status <> 'cancelled') end`.as('plannedEndAt'),
-    ])
-    .groupBy('po.id');
+    ]);
 }
 
 function timing(deadlineAt: Date | null, plannedEndAt: Date | null) {
@@ -82,8 +93,10 @@ export async function orderTimings(
   ids: Expression<string>,
   late: boolean | null | undefined,
 ) {
-  const orders = await orderEnds(tx, scope.plantId)
-    .where('po.id', 'in', ids)
+  // Bound the matching orders before reading their complete schedules. Joining
+  // both at once can rescan the plant for each match before autoanalyze.
+  const orders = await orderDeadlines(tx, scope.plantId)
+    .where(sql<boolean>`po.id = any(array(${ids})::uuid[])`)
     .$if(late != null, (q) => q.where('po.deadline_date', 'is not', null))
     .limit(5001)
     .execute();
@@ -93,14 +106,24 @@ export async function orderTimings(
       status: HttpStatus.BAD_REQUEST,
       message: 'Narrow the job list to 5,000 production orders or fewer.',
     });
-  if (!orders.length) return [];
-  const { clock, deadlineRule } = await deadlines(tx, scope);
-  return orders
-    .map(({ id, date, time, plannedEndAt }) => ({
+  if (!orders.length) return { timings: [], rules: undefined };
+  const ends = await tx
+    .selectFrom('planning.production_order_operation as op')
+    .leftJoin('planning.job_order as j', 'j.production_order_operation_id', 'op.id')
+    .where('op.scope_id', '=', scope.plantId)
+    .where(sql<boolean>`op.production_order_id = any(${orders.map(({ id }) => id)}::uuid[])`)
+    .groupBy('op.production_order_id')
+    .select(['op.production_order_id', plannedEnd])
+    .execute();
+  const byOrder = new Map(ends.map((row) => [row.production_order_id, row.plannedEndAt]));
+  const rules = await deadlines(tx, scope);
+  const timings = orders
+    .map(({ id, date, time }) => ({
       id,
-      ...timing(resolveDeadline(clock, deadlineRule, date, time), plannedEndAt),
+      ...timing(rules.resolve(date, time), byOrder.get(id) ?? null),
     }))
     .filter((order) => late == null || order.late === late);
+  return { timings, rules };
 }
 
 /** Evaluate whole orders, including jobs outside the requested time chunk. */
@@ -108,11 +131,16 @@ export async function lateFactsForOrders(
   tx: Transaction<PlanningDatabase>,
   scope: Scope,
   ids: readonly string[],
+  rules?: Awaited<ReturnType<typeof deadlines>>,
 ) {
-  const { clock, deadlineRule } = await deadlines(tx, scope);
-  const orders = await orderEnds(tx, scope.plantId)
+  const { clock, deadlineRule, resolve } = rules ?? (await deadlines(tx, scope));
+  const orders = await orderDeadlines(tx, scope.plantId)
+    .leftJoin('planning.production_order_operation as op', 'op.production_order_id', 'po.id')
+    .leftJoin('planning.job_order as j', 'j.production_order_operation_id', 'op.id')
+    .groupBy('po.id')
     .where('po.id', 'in', ids)
     .select([
+      plannedEnd,
       sql<boolean>`exists (select 1 from planning.soft_lock l
         where l.production_order_id=po.id and l.scope_id=po.scope_id and l.expires_at>${clock.asOf.toISOString()})`.as(
         'softLocked',
@@ -128,7 +156,7 @@ export async function lateFactsForOrders(
     .execute();
   const facts = new Map(
     orders.map(({ id, date, time, plannedEndAt, softLocked, fixedJobOrderIds, jobs }) => {
-      const deadlineAt = resolveDeadline(clock, deadlineRule, date, time);
+      const deadlineAt = resolve(date, time);
       return [
         id,
         {

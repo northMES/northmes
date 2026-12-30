@@ -7,6 +7,11 @@ export class OrderReservation {
   @Field(() => ID, { description: 'Identity of this reservation, stable across renewals.' })
   reservationId!: string;
   @Field(() => ID, { description: 'User holding the reservation.' }) holderId!: string;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Plant holder display name, when available. Needs planning.jobOrder:lock.',
+  })
+  holderName!: string | null;
   @Field(() => Boolean, { description: 'Whether this reservation belongs to the current user.' })
   mine!: boolean;
   @Field(() => GraphQLISODateTime, { description: 'When the current holder reserved the order.' })

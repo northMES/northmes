@@ -90,6 +90,8 @@ export interface PlanContext {
   /** The end of the frozen window, now plus frozenHours. */
   readonly fenceMs: number;
   readonly settings: PlanSettings;
+  /** Start of calendar expansion, including closed time before the first shift. */
+  readonly coverageFromMs?: number;
   /** Availability per machine code, over the loaded horizon. */
   readonly availability: Readonly<Record<string, Windows>>;
   /** Every loaded order; the rows of every order on a machine are its reservations. */

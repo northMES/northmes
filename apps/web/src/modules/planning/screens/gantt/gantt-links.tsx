@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import type { ReactNode } from 'react';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 import { startsBeforeRelease } from './gantt-block-states.ts';
@@ -121,7 +122,9 @@ export function GanttLinks({
   links,
   width,
   height,
+  children,
 }: {
+  readonly children?: ReactNode;
   readonly links: readonly GanttLink[];
   readonly width: number;
   readonly height: number;
@@ -187,6 +190,7 @@ export function GanttLinks({
           <polygon points={arrow(link)} fill="currentColor" />
         </g>
       ))}
+      {children}
     </svg>
   );
 }

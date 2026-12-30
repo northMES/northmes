@@ -41,7 +41,9 @@ export {
   type CalendarShift,
   calendarChanged,
   calendarWeeks,
+  createCalendarDeviation,
   createCalendarVersion,
+  deleteCalendarDeviation,
   setEquipmentCalendar,
   updateCalendarVersion,
 } from './calendar.ts';
@@ -86,7 +88,11 @@ export {
 } from './role.ts';
 export {
   addOperationEquipment,
+  addOperationTool,
   createRoutingOperation,
+  removeOperationTool,
+  updateOperationTool,
   updateRoutingOperation,
 } from './routing-operation.ts';
+export { tools } from './tool.ts';
 export { blockUser, createUser, resetPassword, unblockUser, username } from './user.ts';

@@ -21,7 +21,7 @@ import {
   reservationsOn,
   rowsOfOperation,
 } from './plan-context.ts';
-import { leadBackward, type Release, releaseOf } from './release.ts';
+import { leadBackward, type Release, releasesForOrder } from './release.ts';
 
 export type BindingConstraintKind =
   | 'started'
@@ -77,11 +77,15 @@ function boundStart(row: PlanJobOrder, context: PlanContext): number | undefined
 }
 
 /** The start of a row whose run starts at an instant: the retool laid backward from it. */
-function setupStartFor(row: PlanJobOrder, runStartMs: number, windows: Windows): number {
+function setupStartFor(
+  row: PlanJobOrder,
+  runStartMs: number,
+  windows: Windows,
+): number | undefined {
   // Without retool the setup starts with the run: zero work laid backward from the start of a
   // window would land at the end of the window before it.
   if (row.plannedSetupS <= 0) return runStartMs;
-  return subtractWork(windows, runStartMs, row.plannedSetupS)?.startMs ?? runStartMs;
+  return subtractWork(windows, runStartMs, row.plannedSetupS)?.startMs;
 }
 
 /** The run start of a row whose setup starts at an instant: the retool laid forward from it. */
@@ -195,13 +199,44 @@ function bindingOf(
   return { kind: 'free' };
 }
 
+/** The forward bound is independent of the deadline and the backward float pass. */
+export function earliestStartOf(
+  order: PlanOrder,
+  row: PlanJobOrder,
+  releaseMs: number | undefined,
+  context: PlanContext,
+  coverageFromMs = context.coverageFromMs,
+): number | undefined {
+  if (row.status !== 'planned' && row.actualStartMs !== undefined) return row.actualStartMs;
+  const windows = availabilityOn(context, row.equipment);
+  if (!windows.length) return;
+  let bound = context.fenceMs;
+  if (order.earliestStartMs != null) bound = Math.max(bound, order.earliestStartMs);
+  if (releaseMs !== undefined) {
+    const runBound = nextWorkingInstant(windows, releaseMs) ?? releaseMs;
+    const releaseBound = context.settings.retoolOverlapsLeadTime
+      ? setupStartFor(row, runBound, windows)
+      : releaseMs;
+    // When the calendar covers the fence, running out of earlier work means
+    // setup can start at the fence. A clipped calendar cannot establish that.
+    if (releaseBound === undefined) {
+      if ((coverageFromMs ?? windows[0]?.fromMs ?? Infinity) > bound) return;
+    } else bound = Math.max(bound, releaseBound);
+  }
+  return nextWorkingInstant(windows, bound) ?? bound;
+}
+
 /**
  * The float of every placed row of an order: earliest start, wait, latest start and end, total and
  * free float, the binding constraint and whether the row is critical, with the order's slack. A row
  * whose predecessor is unplaced, or whose latest end cannot be laid within the horizon, has no
  * entry, and the result never guesses from partial data.
  */
-export function floatOf(order: PlanOrder, context: PlanContext): FloatResult {
+export function floatOf(
+  order: PlanOrder,
+  context: PlanContext,
+  releaseFor = releasesForOrder(order, context),
+): FloatResult {
   const operations = operationsInSequence(order);
   const rows: Record<string, RowFloat> = {};
   const latestEnds = new Map<string, number>();
@@ -263,7 +298,6 @@ export function floatOf(order: PlanOrder, context: PlanContext): FloatResult {
     const operation = operations[index];
     if (operation === undefined) continue;
     const successor = operations[index + 1];
-    const release = releaseOf(order, operation.id, context);
     for (const row of rowsOfOperation(order, operation)) {
       const placement = row.placement;
       const latestEndMs = latestEnds.get(row.id);
@@ -271,25 +305,13 @@ export function floatOf(order: PlanOrder, context: PlanContext): FloatResult {
       if (placement === undefined || latestEndMs === undefined || latestStartMs === undefined) {
         continue;
       }
+      const release = releaseFor(row);
       if (index > 0 && release === undefined) continue;
       const windows = availabilityOn(context, row.equipment);
       const s = placement.setupStartMs;
 
-      let earliestStartMs: number;
-      if (row.status !== 'planned' && row.actualStartMs !== undefined) {
-        earliestStartMs = row.actualStartMs;
-      } else {
-        let bound = context.fenceMs;
-        if (order.earliestStartMs != null) bound = Math.max(bound, order.earliestStartMs);
-        if (release !== undefined) {
-          const runBound = nextWorkingInstant(windows, release.atMs) ?? release.atMs;
-          const releaseBound = context.settings.retoolOverlapsLeadTime
-            ? setupStartFor(row, runBound, windows)
-            : release.atMs;
-          bound = Math.max(bound, releaseBound);
-        }
-        earliestStartMs = nextWorkingInstant(windows, bound) ?? bound;
-      }
+      const earliestStartMs = earliestStartOf(order, row, release?.atMs, context);
+      if (earliestStartMs === undefined) continue;
       const waitWorkingS = workBetween(windows, earliestStartMs, s);
       const totalFloatWorkingS =
         s <= latestStartMs

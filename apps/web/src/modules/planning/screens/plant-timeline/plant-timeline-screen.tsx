@@ -225,7 +225,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
     );
   }
   return (
-    <BoardChangeProvider value={timeline.changes.publish}>
+    <BoardChangeProvider value={timeline.changes}>
       <PlantDraft
         refreshingFrame={loading}
         initialCursor={data.planningBoardChanges.cursor}

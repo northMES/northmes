@@ -70,7 +70,7 @@ function sliceOf(
 /**
  * The cost of a selection set on `type`: each object costs 1, a scalar nothing, and a list the
  * cost of one item times its size. A connection's edges take the size of the connection field's
- * first or last (`slice`); any other list its own first or last, or the default list size.
+ * first or last (`slice`). Fixed-size lists can override the default when they have no slice.
  */
 function costOf(
   selectionSet: SelectionSetNode | undefined,
@@ -97,18 +97,59 @@ function costOf(
       continue;
     }
     const name = selection.name.value;
+    // Every invocation expands the pattern, even when the caller only reads revision.
+    // Reserve half the operation budget for that work. The response can contain 50,000
+    // windows across 100 machines, so charge each selection, including aliased endpoints.
+    if (type === walk.schema.getQueryType() && name === 'coreAvailability') cost += 10_000;
+    if (type?.name === 'AvailabilityWindow') {
+      // Unaliased client metadata merges into one response key, even across fragments.
+      if (name === '__typename' && !selection.alias) continue;
+      // The response repeats each key for every window. The base cost covers
+      // 16 characters, then the machines multiplier charges for each extra byte.
+      cost += 15 + Math.max(0, (selection.alias?.value.length ?? 0) - 16);
+      continue;
+    }
     const field = fieldsOf(type)[name];
     if (name.startsWith('__') || !field) continue;
+    // Each selection reads the server time zone catalogue and checks it against Temporal.
+    if (type?.name === 'Query' && name === 'coreCalendarTimeZones') {
+      cost += 1000;
+      continue;
+    }
+    // A deviation can return 100 UUIDs. Charge one unit per ten IDs (about 400 bytes)
+    // for each selection, including aliases, even though individual scalars are free.
+    if (type?.name === 'CalendarDeviation' && name === 'equipmentIds') {
+      cost += 10;
+      continue;
+    }
     const named = getNamedType(field.type);
     if (!isCompositeType(named)) continue;
     const ownSlice = sliceOf(selection, field, walk);
-    const item = 1 + costOf(selection.selectionSet, named, walk, ownSlice, seen);
+    // Some resolvers do bounded work independent of the selected child fields.
+    // Charge each occurrence, including aliases, before execution and rate limiting.
+    const extra = field.extensions?.additionalCost;
+    const children = costOf(selection.selectionSet, named, walk, ownSlice, seen);
+    const item = 1 + (typeof extra === 'number' && extra > 0 ? extra : 0) + children;
+    if (type?.name === 'CalendarAvailability' && name === 'machines') {
+      cost += 100 * item;
+      continue;
+    }
+    if (type?.name === 'MachineAvailability' && name === 'windows') {
+      // 60 units per machine for the list, plus 15 per endpoint or metadata alias.
+      cost += 60 + children;
+      continue;
+    }
     if (!isListType(getNullableType(field.type))) {
       cost += item;
       continue;
     }
-    const size =
-      name === sizedField && slice !== undefined ? slice : (ownSlice ?? walk.defaultListSize);
+    const unsliced =
+      named.name === 'CalendarDeviation'
+        ? 500
+        : named.name === 'WorkloadBucket'
+          ? 5000
+          : walk.defaultListSize;
+    const size = name === sizedField && slice !== undefined ? slice : (ownSlice ?? unsliced);
     cost += size * item;
   }
   return cost;

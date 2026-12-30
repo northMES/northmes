@@ -10,6 +10,7 @@ export {
   type CalendarVersion,
   type ClockSpan,
   deadlineMs,
+  expandCalendar,
   resolveLocalDateTime,
   resolveWallClock,
   type Shift,
@@ -98,6 +99,7 @@ export {
 export {
   type BindingConstraint,
   type BindingConstraintKind,
+  earliestStartOf,
   type FloatResult,
   floatOf,
   lastRowOf,
@@ -120,7 +122,18 @@ export {
   reservationsOn,
   rowsOfOperation,
 } from './plan-context.ts';
-export { lastPieceMinEnd, type Release, releaseOf } from './release.ts';
+export {
+  type MaterialMovement,
+  type MaterialOrder,
+  type MaterialStep,
+  type MaterialStock,
+  type MaterialWarning,
+  materialTiming,
+  projectMaterial,
+  stockQuantity,
+  stockUnits,
+} from './project-material.ts';
+export { lastPieceMinEnd, type Release, releaseOf, releasesForOrder } from './release.ts';
 export { releaseBy } from './release-by.ts';
 export {
   combineIntoRun,
@@ -139,6 +152,8 @@ export {
   monthBuckets,
   productionDayBuckets,
   shiftBuckets,
+  shiftBucketsByEquipment,
+  shiftWorkload,
   type WorkloadBucket,
   type WorkloadItem,
   workload,

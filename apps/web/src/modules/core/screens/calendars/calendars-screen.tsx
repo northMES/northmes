@@ -3,11 +3,9 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useSearch } from '@tanstack/react-router';
-import { Plus } from 'lucide-react';
 import { useMemo } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
-import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   type PlantCalendar,
   PlantSettingsForbidden,
@@ -23,6 +21,8 @@ import { plantSettingsActionReason } from '../../plant-settings-reasons.ts';
 import { calendarPageSearch } from '../../plant-settings-search.ts';
 import { usePlantSettings } from '../../plant-settings-source-context.ts';
 import { plantSettingsForbiddenState } from '../../plant-settings-states.ts';
+import { PlantExceptions } from './plant-exceptions.tsx';
+import { PlantHours } from './plant-hours.tsx';
 
 /**
  * The list's columns. They need the snapshot only for the machines' names, so the loading state
@@ -76,6 +76,13 @@ function columnsOf(
 export function CalendarsScreen() {
   const { plant } = useShell();
   const search = calendarPageSearch(useSearch({ strict: false }));
+  if (search.view === 'hours') return <PlantHours key={plant} />;
+  return search.source === 'plant' ? <PlantExceptions key={plant} /> : <ExampleCalendars />;
+}
+
+function ExampleCalendars() {
+  const { plant } = useShell();
+  const search = calendarPageSearch(useSearch({ strict: false }));
   const { snapshot, error, retry } = usePlantSettings(search.preview);
   const columns = useMemo(() => columnsOf(snapshot, plant), [snapshot, plant]);
   const forbidden = snapshot === undefined && error instanceof PlantSettingsForbidden;
@@ -98,10 +105,20 @@ export function CalendarsScreen() {
       title="Calendars"
       actions={
         forbidden ? undefined : (
-          <Button disabled>
-            <Plus aria-hidden />
-            New calendar
-          </Button>
+          <div className="flex items-center gap-2">
+            <Link
+              className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-sm text-link underline"
+              to={coreLinks.settings.calendars({ plant }, { source: 'plant' }).href}
+            >
+              Plant exceptions
+            </Link>
+            <Link
+              className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-sm text-link underline"
+              to={coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href}
+            >
+              Plant working hours
+            </Link>
+          </div>
         )
       }
       toolbar={

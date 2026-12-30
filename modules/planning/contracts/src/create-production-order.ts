@@ -26,5 +26,13 @@ export const createProductionOrder = defineCommandContract({
       .describe('Positive quantity in stock units, as decimal text.'),
     deadlineDate: setProductionOrderDeadline.fields.shape.deadlineDate.unwrap(),
     deadlineTime: setProductionOrderDeadline.fields.shape.deadlineTime,
+    priority: z
+      .int32()
+      .min(1)
+      .max(9999)
+      .describe(
+        'Priority from 1 to 9999. For equal deadlines, lower numbers come first and unassigned orders come last.',
+      )
+      .optional(),
   }),
 });

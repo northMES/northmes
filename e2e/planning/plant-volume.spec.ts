@@ -3,8 +3,98 @@
 import { planningLinks } from '@northmes/planning-contracts';
 import { devUsers } from '../../scripts/stack/seed.mjs';
 import { expect, plant, test } from '../fixtures.ts';
+import { includeFirstCalendarChange } from './calendar-frame.ts';
 
 test.use({ volumeOrders: true });
+
+test('#77 page through release orders and find an order beyond the first page', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  const secondPage = Promise.withResolvers<void>();
+  await page.route('**/graphql', async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.operationName === 'PlanningBoard') {
+      await (body.variables.after ? secondPage : gate).promise;
+    }
+    return route.fallback();
+  });
+  await signIn(planningLinks.release({ plant }).href, devUsers.viewer);
+  try {
+    await expect(page.getByRole('table', { name: 'Production orders' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    await checkA11y('Loading release orders', { busy: true });
+  } finally {
+    gate.resolve();
+  }
+  await expect(page.getByText('Rows 1 to 25 of 1251')).toBeVisible();
+  await checkA11y('All plant production orders');
+  const search = page.getByRole('searchbox', { name: 'Search by order number' });
+  await search.fill('VOL-');
+  await expect(page.getByRole('link', { name: 'DEV-1001', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'VOL-0001', exact: true })).toBeVisible();
+  await checkA11y('Release orders first page');
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  const previous = page.getByRole('button', { name: 'Previous', exact: true });
+  await next.press('Enter');
+  try {
+    await expect(next).toBeDisabled();
+    await expect(previous).toBeDisabled();
+    await expect(next).toBeFocused();
+    await checkA11y('Release orders while paging', { busy: true });
+  } finally {
+    secondPage.resolve();
+  }
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  await expect(next).toBeEnabled();
+  await expect(next).toBeFocused();
+  await checkA11y('Release orders second page');
+  const second = page.url();
+  await page.reload();
+  await expect(search).toHaveValue('VOL-');
+  await expect(page.getByText(/^Rows 26 to 50 of /)).toBeVisible();
+  await checkA11y('Reloaded release orders second page');
+  await next.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0051', exact: true })).toBeVisible();
+  await checkA11y('Release orders third page');
+  await previous.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('before')).toBeTruthy();
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  await checkA11y('Release orders opened with a backward cursor');
+  await next.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0051', exact: true })).toBeVisible();
+  await page.goto(second);
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  await checkA11y('Shared release orders second page');
+  await previous.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0001', exact: true })).toBeVisible();
+  await expect(next).toBeFocused();
+  await next.press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-0026', exact: true })).toBeVisible();
+  await search.fill('VOL-1000');
+  await expect(page.getByText('Rows 1 to 1 of 1')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'VOL-1000', exact: true })).toBeVisible();
+  await expect(search).toBeFocused();
+  expect(new URL(page.url()).search).toBe('?q=VOL-1000');
+  await checkA11y('Single matching production order');
+  await page.goto(
+    planningLinks.release({ plant }, { q: 'VOL-1000', page: '2', after: 'expired' }).href,
+  );
+  await expect(
+    page.getByRole('heading', { name: 'This page of results is out of date' }),
+  ).toBeVisible();
+  await checkA11y('Release orders with a stale cursor');
+  await page.getByRole('button', { name: 'Go to the first page' }).press('Enter');
+  await expect(page.getByRole('link', { name: 'VOL-1000', exact: true })).toBeVisible();
+  await expect(search).toBeFocused();
+  await checkA11y('Release orders after cursor recovery');
+});
 
 test('#1112 retry access by keyboard and hear the filtered count', async ({
   page,
@@ -84,7 +174,9 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
   await page.getByRole('button', { name: 'Try again' }).press('Enter');
   const table = page.getByRole('table', { name: 'Job orders' });
   await expect(table.locator('tbody tr')).toHaveCount(25);
-  await expect(table.getByRole('columnheader', { name: 'Proposed placement' })).toHaveCount(0);
+  await expect(table.getByText(/My draft/)).toHaveCount(0);
+  await expect(page.getByText(/include your draft/)).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Workload' })).toHaveCount(0);
   await expect(table.getByRole('link', { name: /^Move / })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Machine' })).toHaveCount(0);
   await checkA11y('Read-only plant job list');
@@ -139,6 +231,7 @@ test('#94 a shared board table link keeps the saved job search through sorting a
 
 test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the reader budget', async ({
   page,
+  stack,
   signIn,
   checkA11y,
 }) => {
@@ -147,8 +240,22 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   page.on('response', (response) => {
     if (response.status() === 429) limited.push(response.url());
   });
+  const jobLimits: number[] = [];
+  const assignmentLimits: number[] = [];
+  const combinedReads: boolean[] = [];
+  page.on('request', (request) => {
+    if (!request.url().endsWith('/graphql')) return;
+    const { operationName, variables } = request.postDataJSON();
+    if (operationName === 'TimelineJobs') {
+      jobLimits.push(variables.jobLimit);
+      combinedReads.push(variables.showAssignments);
+    }
+    if (operationName === 'TimelineJobs' || operationName === 'TimelineAssignments')
+      assignmentLimits.push(variables.assignmentLimit);
+  });
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
   await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await includeFirstCalendarChange(page, stack.firstCalendarPublished);
   const start = Date.now();
   const firstBatch = page.waitForResponse(
     (response) =>
@@ -159,24 +266,32 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const row = page.getByRole('row', { name: /^Not placed/ });
   await expect(row.getByRole('gridcell')).toHaveCount(5000, { timeout: 60000 });
+  // Count every attempt, including split reads and retries, even across a rate window.
+  expect(jobLimits).toHaveLength(13);
+  expect(jobLimits.reduce((sum, limit) => sum + limit, 0)).toBe(5000);
+  expect(assignmentLimits).toHaveLength(13);
+  expect(assignmentLimits.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(2500);
   console.log(`5,000 persisted jobs loaded in ${Date.now() - start} ms`);
   // Inject only the change notifications. The row, job and chunk requests
   // still run against the same plant and the same reader budget.
   const { id, productionOrderId } = (await (await firstBatch).json()).data.planningGanttJobs[0];
   let event = false;
+  let revision = 0;
   const batches: string[][] = [];
   await page.route('**/graphql', async (route) => {
     const { operationName, variables } = route.request().postDataJSON();
     if (operationName === 'TimelineJobs') batches.push(variables.orderIds);
-    if (operationName === 'PlanningBoardChanges' && event) {
+    if (operationName === 'PlanningBoardChanges') {
+      const changedJobOrderIds = event ? [id] : [];
+      if (event) revision++;
       event = false;
       return route.fulfill({
         json: {
           data: {
             planningBoardChanges: {
               __typename: 'PlanningBoardChange',
-              cursor: variables.after,
-              changedJobOrderIds: [id],
+              cursor: revision ? `revision-${revision}` : variables.after,
+              changedJobOrderIds,
             },
           },
         },
@@ -195,6 +310,12 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
     expect(batches).toHaveLength(n);
     expect(batches[n - 1]).toEqual([productionOrderId]);
   }
+  expect(jobLimits).toHaveLength(16);
+  expect(combinedReads.every(Boolean)).toBe(true);
+  expect(jobLimits.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(5300);
+  expect(assignmentLimits).toHaveLength(16);
+  expect(assignmentLimits.slice(-3)).toEqual([1, 1, 1]);
+  expect(assignmentLimits.reduce((sum, limit) => sum + limit, 0)).toBeLessThanOrEqual(2503);
   expect(limited).toEqual([]);
   await checkA11y('Full plant board with 5,000 unplaced jobs');
   await page.getByRole('link', { name: 'Plant job orders' }).click();

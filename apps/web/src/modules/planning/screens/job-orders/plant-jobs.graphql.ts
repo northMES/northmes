@@ -11,20 +11,17 @@ if (false) {
   gql`
     query PlantJobPage($after:String,$before:String,$search:String,$late:Boolean,$status:String,$machine:ID,$articleId:ID,$sort:[JobOrderOrderBy!],$article:Boolean!,$calendar:Boolean!,$draft:Boolean!) {
       coreCalendars @include(if:$calendar) { isDefault timeZone }
-      planningMyDraft @include(if:$draft) {
-        changes { jobOrderId equipmentId setupStartAt endAt status }
-      }
-      planningJobOrders(after:$after,before:$before,search:$search,late:$late,status:$status,equipmentId:$machine,articleId:$articleId,orderBy:$sort){
+      planningJobOrders(withMyDraft:$draft,after:$after,before:$before,search:$search,late:$late,status:$status,equipmentId:$machine,articleId:$articleId,orderBy:$sort){
         totalCount
         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
         edges { node {
-          id displayNumber name sequence status quantity equipmentId setupStartAt endAt productionOrderId
+          id displayNumber name sequence status quantity equipmentId setupStartAt endAt productionOrderId draftStatus draftSplitQuantity
           softLock { mine expiresAt }
           operation { isLocked }
           productionOrder {
             number stockUnit deadlineDate deadlineTime
             article @include(if:$article) { id code name }
-            lateFacts { deadlineAt deadlineRule plannedEndAt delayS }
+            lateFacts { deadlineAt plannedEndAt delayS }
           }
         } }
       }

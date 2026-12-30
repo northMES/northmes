@@ -15,7 +15,7 @@ Each company has the default roles of its modules. A default role cannot be edit
 |---|---|---|
 | Company admin | Core | Every installed permission. |
 | Plant admin | Core | Every installed permission except the company-level ones in the table below. |
-| Planner | Planning | Read articles, routings, calendars, machines and machine groups. Create and read production orders, set or clear deadlines, release orders, reserve them in a private draft and save the schedule. |
+| Planner | Planning | Read articles, routings, calendars, machines, machine groups and tools. Create and read production orders, set or clear deadlines, release orders, reserve them in a private draft and save the schedule. |
 | Viewer | Planning | Read articles and read production orders. |
 
 ## Permissions
@@ -37,7 +37,7 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `core.calendar:read` | Read shifts, breaks and calendar versions | At the plant or the company |
 | `core.routing:read` | Read operations for articles assigned to the plant | At the plant or the company |
 | `core.routing:assignEquipment` | Allow a local machine to run an operation and set its rate overrides | At the plant or the company |
-| `core.routing:manage` | Add and edit operations shared by all plants that use the article | Company only |
+| `core.routing:manage` | Add and edit shared operations and manage their tool assignments at the current plant | Company only |
 | `core.customer:read` | Read customers | At the plant or the company |
 | `core.dashboardTab:manage` | Change the company's and the plant's shared dashboard tabs | At the plant or the company |
 | `core.equipment:read` | Read machines | At the plant, or at the company for every plant's |
@@ -52,6 +52,10 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `core.role:read` | Read roles | At the plant or the company |
 | `core.role:manage` | Create and change custom roles | Company only |
 | `core.roleAssignment:manage` | Give and remove roles | At the place of the role |
+| `core.tool:read` | Read tools | At the plant or the company |
+| `core.tool:create` | Create tools | At the plant for its own tools, at the company for the company's |
+| `core.tool:update` | Change tools | At the place of the tool: the plant or the company |
+| `core.tool:archive` | Archive and restore tools | At the place of the tool: the plant or the company |
 | `core.user:read` | Read users | At the plant or the company |
 | `core.user:create` | Create users | Company only |
 | `core.user:block` | Block and unblock users | Company only |
@@ -62,7 +66,7 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `planning.jobOrder:lock` | Edit a private draft and reserve its production orders | At the plant or the company |
 | `planning.jobOrder:schedule` | Save the draft to the plant schedule | At the plant or the company |
 | `planning.jobOrder:breakLock` | Transfer another planner's reservation with a reason. The Planner role excludes this permission. | At the plant or the company |
-| `planning.productionOrder:update` | Set or clear a production order deadline | At the plant or the company |
+| `planning.productionOrder:update` | Set or clear a deadline or parent order. Links also require `planning.productionOrder:read`. | At the plant or the company |
 | `planning.settings:manage` | Read and change planning rules and board fields | At the plant for overrides, at the company for inherited values |
 
 A change to someone's roles, or to a role they hold, applies from their next action.

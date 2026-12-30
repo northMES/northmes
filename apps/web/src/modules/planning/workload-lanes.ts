@@ -8,7 +8,7 @@ import {
   isoWeekBuckets,
   monthBuckets,
   type PlanContext,
-  shiftBuckets,
+  shiftWorkload,
   type WorkloadBucket,
   workload,
 } from '@northmes/planning-domain';
@@ -47,26 +47,17 @@ function laneContextOf(snapshot: GanttSnapshot, range: TimeRange): PlanContext {
 }
 
 /**
- * The buckets of a kind that overlap a range, each over its whole span: a shift, a week or a month
- * the range edge cuts keeps its values, and the lane draws only the part in the range.
+ * A week or month the range edge cuts keeps its values. The lane draws only the part in the range.
  */
-function bucketsOf(
-  kind: 'shift' | 'isoWeek' | 'month',
-  snapshot: GanttSnapshot,
-  range: TimeRange,
-): Bucket[] {
+function bucketsOf(kind: 'isoWeek' | 'month', snapshot: GanttSnapshot, range: TimeRange): Bucket[] {
   const { timeZone } = snapshot.plant;
-  // A day on each side holds every shift that overlaps the range whole; a week, every week; 31
-  // days, every month.
-  const margin = kind === 'shift' ? day : kind === 'isoWeek' ? 7 * day : 31 * day;
+  const margin = kind === 'isoWeek' ? 7 * day : 31 * day;
   const fromMs = range.fromMs - margin;
   const toMs = range.toMs + margin;
   const all =
-    kind === 'shift'
-      ? shiftBuckets(workingCalendarOf(snapshot.calendar, timeZone), fromMs, toMs)
-      : kind === 'isoWeek'
-        ? isoWeekBuckets({ timeZone, fromMs, toMs })
-        : monthBuckets({ timeZone, fromMs, toMs });
+    kind === 'isoWeek'
+      ? isoWeekBuckets({ timeZone, fromMs, toMs })
+      : monthBuckets({ timeZone, fromMs, toMs });
   return all.filter((bucket) => bucket.toMs > range.fromMs && bucket.fromMs < range.toMs);
 }
 
@@ -92,7 +83,21 @@ export function workloadOf(
 ): readonly WorkloadBucket[] {
   const kind = bucketKindOf(zoom);
   if (kind === 'productionDay') return snapshot.analysis.workload;
-  return workload(laneContextOf(snapshot, range), bucketsOf(kind, snapshot, range));
+  const context = laneContextOf(snapshot, range);
+  if (kind !== 'shift') return workload(context, bucketsOf(kind, snapshot, range));
+
+  const calendars = Map.groupBy(Object.entries(context.availability), ([code]) =>
+    snapshot.calendar.machineVersions?.get(code),
+  );
+  return [...calendars.values()].flatMap((machines) => {
+    const representative = machines[0]?.[0];
+    const { timeZone } = snapshot.plant;
+    const calendar = workingCalendarOf(snapshot.calendar, timeZone, representative);
+    const group = { ...context, availability: Object.fromEntries(machines) };
+    return shiftWorkload(group, calendar, snapshot.plant.productionDayStart, range, {
+      wholeShifts: true,
+    });
+  });
 }
 
 /**
@@ -134,29 +139,28 @@ export function withMovePreview(
       }),
     };
   });
-  // Every machine shares the buckets of the range, so the spans of the first one serve.
-  const spansOfBuckets = new Map<string, Bucket>();
-  for (const bucket of buckets) {
-    const changed = bucket.toMs > changedFromMs && bucket.fromMs < changedToMs;
-    if (changed && !spansOfBuckets.has(bucket.label)) {
-      spansOfBuckets.set(bucket.label, {
-        label: bucket.label,
-        fromMs: bucket.fromMs,
-        toMs: bucket.toMs,
-      });
+  const changed = Map.groupBy(
+    buckets.filter(
+      (cell) =>
+        touched.has(cell.equipment) && cell.toMs > changedFromMs && cell.fromMs < changedToMs,
+    ),
+    (cell) => cell.equipment,
+  );
+  const again = new Map<string, WorkloadBucket>();
+  // A move can touch machines whose overtime starts together but ends at different times.
+  const groups = Map.groupBy(changed, ([, cells]) =>
+    cells.map(({ fromMs, toMs, label }) => `${fromMs}:${toMs}:${label}`).join(','),
+  );
+  for (const machines of groups.values()) {
+    const first = machines[0];
+    if (!first) continue;
+    const spansOfBuckets = first[1].map(({ fromMs, toMs, label }) => ({ fromMs, toMs, label }));
+    const availability = Object.fromEntries(
+      machines.map(([code]) => [code, context.availability[code] ?? []]),
+    );
+    for (const cell of workload({ ...context, orders, availability }, spansOfBuckets)) {
+      again.set(`${cell.equipment} ${cell.fromMs}`, cell);
     }
   }
-  const availability = Object.fromEntries(
-    [...touched].flatMap((code) => {
-      const windows = context.availability[code];
-      return windows === undefined ? [] : [[code, windows]];
-    }),
-  );
-  const again = new Map(
-    workload({ ...context, orders, availability }, [...spansOfBuckets.values()]).map((bucket) => [
-      `${bucket.equipment} ${bucket.label}`,
-      bucket,
-    ]),
-  );
-  return buckets.map((bucket) => again.get(`${bucket.equipment} ${bucket.label}`) ?? bucket);
+  return buckets.map((cell) => again.get(`${cell.equipment} ${cell.fromMs}`) ?? cell);
 }

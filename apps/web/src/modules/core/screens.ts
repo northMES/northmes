@@ -18,6 +18,7 @@ export { EditEquipmentGroupScreen } from './screens/edit-equipment-group/index.t
 export { EditMachineScreen } from './screens/edit-machine/index.ts';
 export { EditRoleScreen } from './screens/edit-role/index.ts';
 export { EditRoutingOperationScreen } from './screens/edit-routing-operation/index.ts';
+export { EditToolScreen } from './screens/edit-tool/index.ts';
 export { EquipmentGroupScreen } from './screens/equipment-group/index.ts';
 export { EquipmentGroupsScreen } from './screens/equipment-groups/index.ts';
 export { MachineScreen } from './screens/machine/index.ts';
@@ -27,6 +28,7 @@ export { NewArticleGroupScreen } from './screens/new-article-group/index.ts';
 export { NewEquipmentGroupScreen } from './screens/new-equipment-group/index.ts';
 export { NewMachineScreen } from './screens/new-machine/index.ts';
 export { NewRoleScreen } from './screens/new-role/index.ts';
+export { NewToolScreen } from './screens/new-tool/index.ts';
 export { NewUserScreen } from './screens/new-user/index.ts';
 export { PlantScreen } from './screens/plant/index.ts';
 export { RoleScreen } from './screens/role/index.ts';

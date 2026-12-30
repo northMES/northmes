@@ -6,8 +6,10 @@ import { formatPlantDateTime } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
+import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -22,8 +24,10 @@ import { machinesAt } from '../../plant-timeline.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
 import { plantDateOf } from '../../timeline/time-scale.ts';
 import { useBoardRefresh } from '../../use-board-refresh.ts';
+import { SavedLateFacts } from './job-orders-late-facts.tsx';
 import { PlantJobAccess } from './plant-job-access.graphql.ts';
 import { PlantJobPage, type PlantJobPageQuery } from './plant-jobs.graphql.ts';
+import { PlantWorkload } from './plant-workload.tsx';
 
 type Job = PlantJobPageQuery['planningJobOrders']['edges'][number]['node'];
 type Machines = Awaited<ReturnType<typeof machinesAt>>;
@@ -41,10 +45,58 @@ const label = (status: string) => status.charAt(0).toUpperCase() + status.slice(
 
 /** Capture the event cursor before reading a page, including jobs outside the board's dates. */
 export function PlantJobs() {
-  const access = useQuery(PlantJobAccess, {
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false });
+  const view = plantJobsSearch(search);
+  const access = useJobAccess();
+  const permissions: readonly string[] = access.data?.coreViewer.plantPermissions ?? [];
+  const cursor = access.data?.planningBoardChanges.cursor;
+  const jobs = <JobList access={access} />;
+  if (
+    cursor === undefined ||
+    !['planning.productionOrder:read', 'core.calendar:read', 'core.equipment:read'].every((key) =>
+      permissions.includes(key),
+    )
+  )
+    return jobs;
+  const change = (week?: string, tab = 'workload') =>
+    void navigate({
+      to: '.',
+      search: {
+        ...view,
+        ...(search.view === 'table' && { view: 'table' }),
+        tab: tab === 'workload' ? 'workload' : undefined,
+        week,
+      },
+    });
+  return (
+    <DetailTabs
+      label="Job orders"
+      value={view.tab ?? 'jobs'}
+      onValueChange={(tab) => change(view.week, tab)}
+      tabs={[
+        { value: 'jobs', label: 'Jobs', content: jobs },
+        {
+          value: 'workload',
+          label: 'Workload',
+          content: view.tab === 'workload' && (
+            <PlantWorkload cursor={cursor} week={view.week} onChange={change} />
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+function useJobAccess() {
+  return useQuery(PlantJobAccess, {
     fetchPolicy: 'no-cache',
     context: { queryDeduplication: false },
   });
+}
+
+function JobList({ access }: { access: ReturnType<typeof useJobAccess> }) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const permissions: readonly string[] = access.data?.coreViewer.plantPermissions ?? [];
   const cursor = access.data?.planningBoardChanges.cursor;
   const { plant } = useShell();
@@ -167,7 +219,6 @@ export function PlantJobs() {
   const zone = result?.coreCalendars?.find((c) => c.isDefault)?.timeZone;
   const canPlan = zone && canReadMachines;
   const columns = useMemo(() => {
-    const changes = new Map(result?.planningMyDraft?.changes.map((m) => [m.jobOrderId, m]));
     const at = (instant: string | null | undefined) =>
       instant ? formatPlantDateTime(Date.parse(instant), zone ?? 'UTC') : '—';
     const machineName = (key: string | null) => {
@@ -227,8 +278,19 @@ export function PlantJobs() {
       {
         id: 'status',
         header: 'Status',
-        cell: (job) =>
-          job.operation?.isLocked ? `${label(job.status)}, Hard lock` : label(job.status),
+        cell: (job) => (
+          <>
+            {label(job.status)}
+            {job.operation?.isLocked && ', Hard lock'}
+            {job.draftStatus && (
+              <strong className="block">
+                My draft
+                {job.draftSplitQuantity && `: split ${job.draftSplitQuantity} into a new job`}
+                {job.draftStatus === 'OK' ? '' : ` (${job.draftStatus})`}
+              </strong>
+            )}
+          </>
+        ),
       },
       { id: 'machine', header: 'Machine', cell: (job) => machineName(job.equipmentId) },
       { id: 'start', header: 'Start', sortable: true, cell: (job) => at(job.setupStartAt) },
@@ -254,7 +316,35 @@ export function PlantJobs() {
         id: 'lateBy',
         header: 'Saved plan',
         sortable: true,
-        cell: (job) => savedPlanLabel(job.productionOrder?.lateFacts?.delayS),
+        cell: (job) => {
+          const delay = job.productionOrder?.lateFacts?.delayS;
+          const text = savedPlanLabel(delay);
+          const open = expanded.has(job.id);
+          if (!job.productionOrder || (!open && (delay == null || delay <= 0))) return text;
+          return (
+            <span className="inline-flex items-center gap-1">
+              <Button
+                variant="ghost"
+                aria-label={`Late facts for ${job.displayNumber}`}
+                className="group/late"
+                aria-expanded={open}
+                aria-controls={open ? `late-${job.id}` : undefined}
+                onClick={() =>
+                  setExpanded((current) => {
+                    const next = new Set(current);
+                    if (next.has(job.id)) next.delete(job.id);
+                    else next.add(job.id);
+                    return next;
+                  })
+                }
+              >
+                <ChevronRight aria-hidden className="size-4 group-aria-expanded/late:rotate-90" />
+                Late facts
+              </Button>
+              {text}
+            </span>
+          );
+        },
       },
       {
         id: 'lock',
@@ -262,34 +352,23 @@ export function PlantJobs() {
         cell: (job) => (job.softLock ? (job.softLock.mine ? 'Mine' : 'Another planner') : '—'),
       },
     ];
-    if (draft)
-      cols.push({
-        id: 'draft',
-        header: 'Proposed placement',
-        cell: (job) => {
-          const proposed = changes.get(job.id);
-          return proposed
-            ? `My draft${proposed.status === 'OK' ? '' : ` (${proposed.status})`}: ${machineName(proposed.equipmentId)}, ${at(proposed.setupStartAt)} to ${at(proposed.endAt)}`
-            : '—';
-        },
-      });
     if (canPlan && draft && permissions.includes('core.routing:read'))
       cols.push({
         id: 'move',
         header: 'Schedule',
         cell: (job) => {
-          const move = changes.get(job.id);
           if (
             !connected ||
             loading ||
             !job.operation ||
             job.operation.isLocked ||
+            job.draftSplitQuantity ||
             job.status !== 'planned' ||
             (job.softLock && !job.softLock.mine) ||
-            (move && move.status !== 'OK')
+            (job.draftStatus && job.draftStatus !== 'OK')
           )
             return '—';
-          const start = move?.setupStartAt ?? job.setupStartAt;
+          const start = job.setupStartAt;
           return (
             <Link
               className="underline"
@@ -311,7 +390,7 @@ export function PlantJobs() {
         },
       });
     return cols;
-  }, [result, zone, machines, plant, canPlan, draft, permissions, connected, loading, show]);
+  }, [zone, machines, plant, canPlan, draft, permissions, connected, loading, show, expanded]);
   const reset = () =>
     void navigate({
       to: '.',
@@ -443,8 +522,9 @@ export function PlantJobs() {
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              {jobs ? `${jobs.totalCount} matching jobs. ` : ''}Times in {zone ?? 'UTC'}. Filters
-              and sorting use saved placements.
+              {jobs ? `${jobs.totalCount} matching jobs. ` : ''}Times in {zone ?? 'UTC'}.
+              {draft &&
+                ' Machine, Start and End include your draft. Order end and lateness use the saved plan.'}
               {!connected ? ' Live updates paused. Reconnecting…' : ''}
             </p>
             {machineError && (
@@ -461,6 +541,19 @@ export function PlantJobs() {
         rows={rows}
         columns={columns}
         getRowId={(job) => job.id}
+        rowDetails={(job) =>
+          expanded.has(job.id) && job.productionOrder ? (
+            <SavedLateFacts
+              key={job.productionOrderId}
+              orderNumber={job.productionOrder.number}
+              zone={zone ?? 'UTC'}
+              job={job.displayNumber}
+              jobId={job.id}
+              orderId={job.productionOrderId}
+              id={`late-${job.id}`}
+            />
+          ) : null
+        }
         loading={!jobs}
         stale={loading && !!jobs}
         sort={{ id, desc }}

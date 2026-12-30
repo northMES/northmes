@@ -228,12 +228,15 @@ test.describe('the design rules from computed style', () => {
     page,
     signIn,
   }) => {
-    await signIn(coreLinks.tools.tool({ plant, toolCode: 'T-311' }).href);
-    await expect(page.getByRole('heading', { level: 1, name: 'Tool T-311' })).toBeVisible();
+    await signIn(coreLinks.tools.new({ plant }).href);
+    await page.getByLabel('Code').fill('T-DE1');
+    await page.getByLabel('Name', { exact: true }).fill('Mould');
+    await page.getByRole('button', { name: 'Save tool' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Tool T-DE1' })).toBeVisible();
     const main = page.getByRole('main');
     const tool = main.getByRole('region', { name: 'Tool', exact: true });
-    const jobOrders = main.getByRole('region', { name: 'Job orders with this tool' });
-    const footnote = main.getByText(/^Showing fixture/);
+    const scope = main.getByRole('region', { name: 'Scope' });
+    const footnote = main.getByText(/^Editing the code or name/);
     await expect(footnote).toBeVisible();
 
     // The gap under a box: the next box's top minus the box's bottom.
@@ -242,8 +245,8 @@ test.describe('the design rules from computed style', () => {
       if (top === null || bottom === null) throw new Error('A box is not laid out');
       return Math.round(bottom.y - (top.y + top.height));
     };
-    expect(await gapUnder(tool, jobOrders), 'between the sections').toBe(16);
-    expect(await gapUnder(jobOrders, footnote), 'under the last section').toBe(16);
+    expect(await gapUnder(tool, scope), 'between the sections').toBe(16);
+    expect(await gapUnder(scope, footnote), 'under the last section').toBe(16);
     const headingRow = tool.locator(':scope > div').first();
     const firstBlock = tool.locator(':scope > dl');
     expect(await gapUnder(headingRow, firstBlock), 'under the heading row').toBe(16);

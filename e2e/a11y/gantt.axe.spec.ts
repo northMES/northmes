@@ -34,10 +34,14 @@ test.describe('the order Gantt', () => {
     await expect(setup).toBeVisible();
     await expect(setup).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
-    await page.getByRole('button', { name: 'Collapse order 1001' }).click();
-    await expect(page.getByRole('button', { name: 'Expand order 1001' })).toBeVisible();
+    // Scrolling the sticky toggle into view can move the time window off 2 November (#1139).
+    const order = gantt.locator('[data-row-id="po-1001"]');
+    await expect(order.getByRole('button', { name: 'Collapse order 1001' })).toBeVisible();
+    await order.press('ArrowLeft');
+    await expect(order.getByRole('button', { name: 'Expand order 1001' })).toBeVisible();
     await checkA11y('a collapsed order');
-    await page.getByRole('button', { name: 'Expand order 1001' }).click();
+    await order.press('ArrowRight');
+    await expect(order).toHaveAttribute('aria-expanded', 'true');
     await expect(setup).toBeVisible();
     await expect(gantt.locator('[data-link="jo-1001-10-jo-1001-20"]')).toHaveCount(1);
     await checkA11y('an expanded order with its links');
