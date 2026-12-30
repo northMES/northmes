@@ -27,7 +27,6 @@ const workflows = [
       'pr gate',
     ),
   },
-  { file: 'risk.yml', jobs: jobs('risk gate', 'risk label') },
   { file: 'supply-chain.yml', jobs: jobs('license gate', 'dependency audit') },
   { file: 'codeql.yml', jobs: jobs('codeql') },
 ];
@@ -45,7 +44,6 @@ const requiredNames = [
   'pr docs',
   'pr tests',
   'pr gate',
-  'risk gate',
   'license gate',
   'dependency audit',
   'codeql',
@@ -104,7 +102,10 @@ describe('check-ruleset', () => {
     const base = ruleset(matching);
     const rules = base.rules.map((rule) =>
       rule.type === 'pull_request'
-        ? { ...review, parameters: { ...review.parameters, required_review_thread_resolution: false } }
+        ? {
+            ...review,
+            parameters: { ...review.parameters, required_review_thread_resolution: false },
+          }
         : rule,
     );
     expect(checkRuleset({ ...base, rules }, workflows)).toEqual([
@@ -194,10 +195,11 @@ describe('check-ruleset', () => {
     expect(problems[1]).toContain('"CodeQL"');
   });
 
-  it('cla, e2e, openapi diff, risk label and pull request may be required or not', () => {
-    const optional = ['cla', 'e2e', 'openapi diff', 'risk label', 'pull request'].map(
-      (context) => ({ context, integration_id: actions }),
-    );
+  it('cla, e2e, openapi diff and pull request may be required or not', () => {
+    const optional = ['cla', 'e2e', 'openapi diff', 'pull request'].map((context) => ({
+      context,
+      integration_id: actions,
+    }));
 
     expect(checkRuleset(ruleset([...matching, ...optional]), workflows)).toEqual([]);
   });

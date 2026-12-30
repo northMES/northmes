@@ -30,16 +30,15 @@ const githubActions = 15368;
 // does not.
 
 /** The workflow files whose jobs the main ruleset requires; test/meta/workflows.test.ts reads it. */
-export const workflowFiles = ['ci.yml', 'pr.yml', 'risk.yml', 'supply-chain.yml', 'codeql.yml'];
+export const workflowFiles = ['ci.yml', 'pr.yml', 'supply-chain.yml', 'codeql.yml'];
 
 /**
  * Jobs the ruleset may require but does not have to. cla joins before the first outside pull
  * request (ADR 0039) and runs on pull requests only, so it needs a merge_group run before it does;
  * e2e joins when #281 lands; openapi diff fails a pull request through pr gate and e2e through gate;
- * risk label only labels the pull request (ADR 0086); pull request only reads the pull request for
- * the other PR jobs, which fail without it (ADR 0093). test/meta/workflows.test.ts reads it.
+ * pull request reads the pull request for the other PR jobs, which fail without it (ADR 0093).
  */
-export const optionalJobs = new Set(['cla', 'e2e', 'openapi diff', 'risk label', 'pull request']);
+export const optionalJobs = new Set(['cla', 'e2e', 'openapi diff', 'pull request']);
 const optional = optionalJobs;
 
 // The ref patterns that name main in a ruleset's condition; main is the default branch.

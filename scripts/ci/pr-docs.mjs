@@ -29,7 +29,7 @@ const docsSite = 'apps/docs/';
 const noneYet = 'none yet';
 
 /**
- * The entries of .github/docs-paths: a pattern in the syntax of .github/risk-paths, then the pages
+ * The entries of .github/docs-paths: a CODEOWNERS-style pattern, then the pages
  * under apps/docs that describe the surface, separated by spaces, or `none yet`. # starts a comment.
  * The surface is the pattern without its leading slash, as a Docs section names it.
  * @param {string} text
@@ -128,7 +128,7 @@ export function checkPrDocs({ body, author, headRef, fromFork, changes, docsPath
 
 // CI checks out the pull request's merge commit, whose first parent is the base branch, so HEAD^1
 // to HEAD is the pull request's change, and .github/docs-paths is the pull request's copy: the file
-// is a risk path, so a change to it waits for the maintainer (ADR 0086). The job passes the pull
+// needs the maintainer's review through CODEOWNERS (ADR 0099). The job passes the pull
 // request through the environment, never inside the run script, so a body cannot inject shell code.
 // A missing PR_FROM_FORK counts as a fork, which grants no exemption.
 if (import.meta.main) {
