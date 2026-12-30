@@ -105,8 +105,8 @@ export function viewerQuery(
   };
 }
 
-/** coreCompanies: Acme AB with Plant A. */
-export function companiesQuery(): MockLink.MockedResponse {
+/** coreCompanies: Acme AB with Plant A and optionally Plant B. */
+export function companiesQuery(includePlantB = false): MockLink.MockedResponse {
   return {
     request: { query: CoreCompanies },
     result: {
@@ -116,7 +116,12 @@ export function companiesQuery(): MockLink.MockedResponse {
             __typename: 'Company',
             id: acme.id,
             name: 'Acme AB',
-            plants: [{ __typename: 'Plant', id: plantA.id, slug: 'plant-a', name: 'Plant A' }],
+            plants: [
+              { __typename: 'Plant', id: plantA.id, slug: 'plant-a', name: 'Plant A' },
+              ...(includePlantB
+                ? [{ __typename: 'Plant', id: plantB.id, slug: 'plant-b', name: 'Plant B' }]
+                : []),
+            ],
           },
         ],
       },

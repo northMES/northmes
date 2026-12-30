@@ -11,7 +11,14 @@ import { CoreRestoreWarehouse } from '../../../src/modules/core/screens/warehous
 import { CoreUpdateWarehouse } from '../../../src/modules/core/screens/warehouses/update-warehouse.graphql.ts';
 import { CoreWarehouses } from '../../../src/modules/core/screens/warehouses/warehouses.graphql.ts';
 import { politeRegionId } from '../../../src/ui/lib/announce.ts';
-import { companiesQuery, companyId, idOf, plantA, settingsViewerQuery } from './access-fixtures.ts';
+import {
+  companiesQuery,
+  companyId,
+  idOf,
+  plantA,
+  plantB,
+  settingsViewerQuery,
+} from './access-fixtures.ts';
 import { holdRequests, renderCoreAt } from './core-app.tsx';
 // Load the lazy route bundle before the first assertion starts its timeout.
 import '../../../src/modules/core/screens.ts';
@@ -65,6 +72,44 @@ it('E06-S07 a company reader sees the filtered mapping without inventory or mana
   expect(within(record).queryByRole('button')).toBeNull();
   expect(screen.queryByRole('button', { name: 'New warehouse' })).toBeNull();
   expect(screen.queryByText('Stock rows')).toBeNull();
+});
+
+it('E06-S07 moving a warehouse out of the filtered plant returns focus to the heading', async () => {
+  const filters = { plantId: plantA.id };
+  const empty = list(row.name, filters);
+  empty.result.data.coreWarehouses.edges = [];
+  empty.result.data.coreWarehouses.totalCount = 0;
+  renderCoreAt(`${href}?plant=plant-a`, [
+    companiesQuery(true),
+    settingsViewerQuery(['core.warehouse:read', 'core.warehouse:update']),
+    list(row.name, filters),
+    {
+      request: {
+        query: CoreUpdateWarehouse,
+        variables: {
+          input: {
+            id: row.id,
+            code: row.code,
+            name: row.name,
+            plantId: plantB.id,
+            expectedVersion: 7,
+          },
+        },
+      },
+      result: { data: { coreUpdateWarehouse: { id: row.id, version: 8 } } },
+    },
+    empty,
+  ]);
+  const user = userEvent.setup();
+  const edit = await screen.findByRole('button', { name: 'Edit, WH-8' });
+  edit.focus();
+  await user.keyboard('{Enter}');
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Plant' }), plantB.id);
+  screen.getByRole('button', { name: 'Save warehouse' }).focus();
+  await user.keyboard('{Enter}');
+  await screen.findByText('No warehouses match these filters');
+  const heading = screen.getByRole('heading', { name: 'Warehouses' });
+  await waitFor(() => expect(document.activeElement === heading).toBe(true));
 });
 
 it('E06-S07 archiving the last row returns focus to the heading and announces the archive', async () => {

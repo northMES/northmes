@@ -3,7 +3,7 @@
 import { useMutation } from '@apollo/client/react';
 import { warehouses } from '@northmes/core-contracts';
 import { useBlocker } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { v7 as uuidv7 } from 'uuid';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
@@ -44,6 +44,7 @@ export function WarehouseForm({
   refresh: () => void;
 }) {
   const [id] = useState(() => row?.id ?? uuidv7());
+  const updated = useRef(false);
   const [create] = useMutation(CoreCreateWarehouse);
   const [update] = useMutation(CoreUpdateWarehouse);
   const form = useZodForm(fields, {
@@ -55,6 +56,8 @@ export function WarehouseForm({
     try {
       if (row) {
         await update({ variables: { input: { id, ...values, expectedVersion: row.version } } });
+        // The refreshed list can filter out the row that opened the dialog.
+        updated.current = true;
       } else {
         const { data } = await create({ variables: { input: { id, ...values, companyId } } });
         const saved = data?.coreCreateWarehouse;
@@ -97,7 +100,9 @@ export function WarehouseForm({
         else close();
       }}
     >
-      <DialogContent>
+      <DialogContent
+        finalFocus={() => (updated.current ? document.querySelector<HTMLElement>('h1') : true)}
+      >
         <DialogTitle>{row ? `Edit warehouse ${row.code}` : 'New warehouse'}</DialogTitle>
         <DialogDescription>
           Use a unique code in this company and choose the plant the warehouse serves.
