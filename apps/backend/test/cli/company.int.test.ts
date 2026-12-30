@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomBytes, randomUUIDv7 } from 'node:crypto';
-import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createTestApp,
+  gqlClient,
+  type TestApp,
+  useTestDatabase,
+  withClient,
+} from '@northmes/testing';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../../src/modules/core/core/access/auth.service.ts';
 import {
   fromBrowser,
@@ -476,6 +482,87 @@ describe('northmes company', () => {
     expect(run.code).toBe(0);
     expect(await adminsOf(company)).toEqual([username]);
     expect(await membershipsOf(user.id, company)).toEqual(['member']);
+  });
+
+  /** Reproduce the block command's separate auth write while it holds the account lock. */
+  async function blockDuringLookup(args: (username: string) => string[]) {
+    const auth = testApp.app.get(AuthService);
+    const username = freshUsername();
+    const { user } = await auth.createUser({
+      username,
+      email: `${username}@example.test`,
+      password: randomBytes(24).toString('hex'),
+    });
+    const run = await withClient({ connectionString: db.appUrl }, async (block) => {
+      await block.query('begin');
+      await block.query(
+        `select pg_advisory_xact_lock(hashtextextended('core.admin-memberships:' || $1::uuid::text, 0))`,
+        [user.id],
+      );
+      const pending = runCli(args(username), env);
+      try {
+        await vi.waitFor(
+          async () => {
+            const waiting = await block.query(
+              `select 1 from pg_locks where pg_backend_pid() = any(pg_blocking_pids(pid))
+               and locktype = 'advisory' and not granted`,
+            );
+            expect(waiting.rows).toHaveLength(1);
+          },
+          { timeout: 10_000 },
+        );
+        await auth.block(user.id, undefined);
+      } finally {
+        await block.query('commit');
+        await pending;
+      }
+      return pending;
+    });
+    expect(run.code).toBe(3);
+    expect(run.log.join('\n')).toContain(`${username} is blocked`);
+    return user.id;
+  }
+
+  it('E05-S14 company create leaves no company or organization when the first admin is blocked after lookup', {
+    timeout: 60_000,
+  }, async () => {
+    const id = randomUUIDv7();
+    await blockDuringLookup((username) => [
+      'company',
+      'create',
+      '--id',
+      id,
+      '--name',
+      'Acme AB',
+      '--admin-username',
+      username,
+      '--admin-email',
+      `${username}@example.test`,
+      '--reason',
+      'New customer',
+    ]);
+    expect(await testApp.app.get(AuthService).organizationBySlug(id)).toBeUndefined();
+    const list = await runCli(['company', 'list', '--json'], env);
+    expect(list.code).toBe(0);
+    expect(JSON.parse(list.out)).not.toContainEqual(expect.objectContaining({ id }));
+  });
+
+  it('E05-S14 add-admin gives no membership or role when the user is blocked after lookup', {
+    timeout: 60_000,
+  }, async () => {
+    const { company } = await givenCompany(db.ownerUrl);
+    const userId = await blockDuringLookup((username) => [
+      'company',
+      'add-admin',
+      '--company',
+      company,
+      '--username',
+      username,
+      '--reason',
+      'Recovery',
+    ]);
+    expect(await membershipsOf(userId, company)).toEqual([]);
+    expect(await adminsOf(company)).toEqual([]);
   });
 
   it('E05-S14 add-admin of a blocked user exits 3', { timeout: 60_000 }, async () => {
