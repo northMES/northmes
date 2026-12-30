@@ -352,6 +352,23 @@ input CoreAddOperationEquipmentInput {
   routingOperationId: ID!
 }
 
+"""The input of coreAddOperationTool."""
+input CoreAddOperationToolInput {
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Pieces per cycle as decimal text. Omit to inherit."""
+  piecesPerCycle: String
+
+  """Operation of an assigned article."""
+  routingOperationId: ID!
+
+  """Active plant or company tool."""
+  toolId: ID!
+}
+
 """The input of coreArchiveArticleGroup."""
 input CoreArchiveArticleGroupInput {
   """
@@ -817,6 +834,17 @@ input CoreDeleteRoleInput {
   id: ID!
 }
 
+"""The input of coreRemoveOperationTool."""
+input CoreRemoveOperationToolInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
 """The input of coreRemoveRoleAssignment."""
 input CoreRemoveRoleAssignmentInput {
   """The id of the role assignment."""
@@ -1120,6 +1148,20 @@ input CoreUpdateEquipmentInput {
   The translations of the name. An update that leaves them out keeps them.
   """
   translations: [TranslationInput!]
+}
+
+"""The input of coreUpdateOperationTool."""
+input CoreUpdateOperationToolInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Pieces per cycle as decimal text. Omit to inherit."""
+  piecesPerCycle: String
 }
 
 """The input of coreUpdateRole."""
@@ -2184,6 +2226,14 @@ type Mutation {
   ): OperationEquipment!
 
   """
+  Allow a tool for an operation at this plant. Needs core.routing:manage at the company and routing, article and tool read access.
+  """
+  coreAddOperationTool(
+    """The input of the command core.addOperationTool."""
+    input: CoreAddOperationToolInput!
+  ): OperationTool!
+
+  """
   Archives an article: lists hide it, it keeps its code, and it cannot be changed until it is restored. Needs core.article:archive.
   """
   coreArchiveArticle(
@@ -2340,6 +2390,14 @@ type Mutation {
   ): Role!
 
   """
+  Remove a tool assignment at this plant, including an archived tool. Needs core.routing:manage at the company and routing, article and tool read access.
+  """
+  coreRemoveOperationTool(
+    """The input of the command core.removeOperationTool."""
+    input: CoreRemoveOperationToolInput!
+  ): OperationTool!
+
+  """
   Takes a role assignment away from its user, from the user's next request on. Needs core.roleAssignment:manage at the assignment's scope, and every permission of the role held by the remover there.
   """
   coreRemoveRoleAssignment(
@@ -2474,6 +2532,14 @@ type Mutation {
     """The input of the command core.updateEquipmentGroup."""
     input: CoreUpdateEquipmentGroupInput!
   ): EquipmentGroup!
+
+  """
+  Replace the pieces per cycle override or omit it to inherit. Needs core.routing:manage at the company and routing, article and tool read access.
+  """
+  coreUpdateOperationTool(
+    """The input of the command core.updateOperationTool."""
+    input: CoreUpdateOperationToolInput!
+  ): OperationTool!
 
   """
   Changes the name and the permissions of a custom role. Needs core.role:manage at the role's company, and each added permission held by the editor wherever the role is assigned.
@@ -2697,6 +2763,85 @@ type OperationTiming {
   Working seconds from earliest allowed setup to saved setup, summed across jobs. Null when unknown.
   """
   waitWorkingS: Float
+}
+
+"""A tool assigned to an operation at the current plant."""
+type OperationTool {
+  """An archived tool cannot be used."""
+  archived: Boolean!
+
+  """Article code."""
+  articleNumber: String!
+
+  """Tool code."""
+  code: String!
+
+  """Assignment id."""
+  id: ID!
+
+  """Tool name."""
+  name: String!
+
+  """Operation number in this routing."""
+  operationNumber: Int!
+
+  """Pieces per cycle override. Null inherits."""
+  piecesPerCycle: String
+
+  """Shared operation id."""
+  routingOperationId: ID!
+
+  """Plant or company tool id."""
+  toolId: ID!
+
+  """Assignment version."""
+  version: Int!
+}
+
+"""
+One page of the OperationTool list, with keyset paging over opaque cursors.
+"""
+type OperationToolConnection {
+  """The items of the page in the list's order."""
+  edges: [OperationToolEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One OperationTool of a page, with its cursor."""
+type OperationToolEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The OperationTool."""
+  node: OperationTool!
+}
+
+"""One entry of the OperationTool list's orderBy."""
+input OperationToolOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: OperationToolSortField!
+}
+
+"""The fields the OperationTool list sorts by."""
+enum OperationToolSortField {
+  """Sorts by article."""
+  ARTICLE
+
+  """Sorts by code."""
+  CODE
+
+  """Sorts by operation."""
+  OPERATION
 }
 
 """One consistent snapshot of a saved order and its operation timings."""
@@ -3576,6 +3721,45 @@ type Query {
     """
     search: String
   ): OperationEquipmentConnection!
+
+  """
+  Tool assignments including archived tools at this plant. Supply either articleId or toolId. Needs core.routing:read, core.article:read and core.tool:read.
+  """
+  coreOperationTools(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """Read the tools of this routing."""
+    articleId: ID
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [OperationToolOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+
+    """Read the operations using this tool."""
+    toolId: ID
+  ): OperationToolConnection!
 
   """
   Every permission of the catalog, installed or not, grouped by module, core first, and by resource. Needs core.role:read.

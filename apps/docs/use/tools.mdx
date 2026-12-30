@@ -21,8 +21,14 @@ Two plants can use the same code for separate tools. A company tool needs a code
 
 Open the tool and select **Edit tool**. Change the code or name and select **Save tool**. The same code rules apply as when you create a tool. The scope stays fixed. A change to a company tool affects every plant in that company. If someone else saved a change first, **Reload** replaces your entries with the saved version.
 
+## Find the operations that use a tool
+
+Open the tool and look under **Operations at this plant**. Select an article number and operation to open the [routing](/use/articles#assign-a-tool). You need permission to read articles and routings. The list covers active articles assigned to this plant.
+
 ## Archive or restore
 
 Select **Archive** on the tool's page and confirm. To bring it back, turn on **Show archived**, open the tool and select **Restore**. Restore an archived tool before editing it.
 
 Editing needs `core.tool:update`. Archiving and restoring need `core.tool:archive`. For a shared tool, you need the permission at the company. See [Users and roles](/use/users-and-roles).
+
+Archiving preserves assignments. You can still see and remove them. Restore the tool before assigning it again or changing an override.

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { ApolloClient } from '@apollo/client';
 import { isForbidden } from '../../ui/lib/graphql-errors.ts';
+import { CoreOperationTools } from './operation-tools.graphql.ts';
 import { CoreRoutingEquipment } from './routing-equipment.graphql.ts';
 import { CoreRoutingOperations } from './routing-operations.graphql.ts';
 import { CoreRoutings } from './routings.graphql.ts';
@@ -49,7 +50,7 @@ export function routingsApi(client: ApolloClient, slug: string): RoutingsSource 
         };
         const articleId = routings[0]?.articleId;
         if (!detail || !articleId) return snapshot;
-        const [operations, machines] = await Promise.all([
+        const [operations, machines, tools] = await Promise.all([
           all(
             async (cursor) =>
               (
@@ -73,8 +74,21 @@ export function routingsApi(client: ApolloClient, slug: string): RoutingsSource 
             if (isForbidden(error)) return 'forbidden' as const;
             throw error;
           }),
+          all(
+            async (cursor) =>
+              (
+                await client.query({
+                  query: CoreOperationTools,
+                  variables: { articleId, after: cursor },
+                  fetchPolicy: 'no-cache',
+                })
+              ).data?.coreOperationTools,
+          ).catch((error: unknown) => {
+            if (isForbidden(error)) return 'forbidden' as const;
+            throw error;
+          }),
         ]);
-        return { ...snapshot, detail: { operations, machines } };
+        return { ...snapshot, detail: { operations, machines, tools } };
       } catch (error) {
         if (isForbidden(error)) throw new RoutingsForbidden();
         throw error;

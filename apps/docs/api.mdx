@@ -60,6 +60,16 @@ On `OperationEquipment`, select `cycleTimeEntryValue` and `cycleTimeEntryUnit` t
 
 Archiving a machine hides its assignments. If you add a new default while the previous default is archived, restoring the old machine brings back its rate overrides but leaves the new machine as default. Without a replacement, restoring the machine also restores its default status.
 
+## Tools for an operation
+
+`coreOperationTools` pages through assignments at the current plant. Pass exactly one filter: `articleId` for all operations on a routing, or `toolId` for the uses of a tool. Match `routingOperationId` to the operation's `id`. The list includes archived tools marked `archived: true` and only shows operations of active articles assigned to this plant. You need `core.routing:read`, `core.article:read` and `core.tool:read`.
+
+Changes also require `core.routing:manage` at the company:
+
+- `coreAddOperationTool`: supply a new assignment `id`, `routingOperationId` and an active `toolId`. The same tool can appear once per operation per plant.
+- `coreUpdateOperationTool`: supply the assignment `id` and `expectedVersion`. Both add and update accept `piecesPerCycle` as positive decimal text with up to 12 whole and six fractional digits. Omit it or send `null` to inherit. On update this clears any previous override.
+- `coreRemoveOperationTool`: supply the assignment `id` and `expectedVersion`. Returns the removed assignment. You can remove an archived tool from an operation. Removal reserves the assignment ID permanently. To assign the same tool again, use a new ID.
+
 ## Release a production order
 
 On **Release orders**, select **New stock order**. Choose an article with a routing, enter the quantity in stock units and enter the plant date. The article list requires `core.routing:read` and `core.article:read`. Choose **Release** on the saved row when the order is ready.
