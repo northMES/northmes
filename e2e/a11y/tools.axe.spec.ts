@@ -45,11 +45,14 @@ test.describe('the tools pages', () => {
 
     await page.goto(detail);
     await page.getByRole('link', { name: 'Edit tool' }).click();
+    await page.getByLabel('Code', { exact: true }).fill('T-313');
     await page.getByLabel('Name', { exact: true }).fill('New mould');
     await checkA11y('the edit form');
     const edit = page.url();
     await page.getByRole('button', { name: 'Save tool' }).click();
     await expect(page.getByText('New mould').first()).toBeVisible();
+    await expect(page).toHaveURL(detail);
+    await expect(page.getByRole('heading', { level: 1, name: 'Tool T-313' })).toBeVisible();
     await page.goto(detail);
     await page.getByRole('button', { name: 'Archive', exact: true }).click();
     // The dialog fades in; axe reads its text against the page until it has (#867).
@@ -152,17 +155,17 @@ test.describe('the tools pages', () => {
     await checkA11y('an archived tool');
     await page.goto(tools);
     await expect(page.getByRole('link', { name: 'T-312', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'T-311', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'T-313', exact: true })).toHaveCount(0);
     await page.getByRole('checkbox', { name: 'Show archived' }).check();
     await expect(page.getByText('Archived', { exact: true })).toBeVisible();
     await checkA11y('tools with archives');
-    await page.getByRole('link', { name: 'T-311', exact: true }).click();
+    await page.getByRole('link', { name: 'T-313', exact: true }).click();
     await page.getByRole('button', { name: 'Restore', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toHaveCSS('opacity', '1');
     await checkA11y('the restore dialog');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Restore tool' }).click();
     await expect(page.getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
     await page.goto(tools);
-    await expect(page.getByRole('link', { name: 'T-311', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'T-313', exact: true })).toBeVisible();
   });
 });

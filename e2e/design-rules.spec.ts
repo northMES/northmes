@@ -236,7 +236,7 @@ test.describe('the design rules from computed style', () => {
     const main = page.getByRole('main');
     const tool = main.getByRole('region', { name: 'Tool', exact: true });
     const scope = main.getByRole('region', { name: 'Scope' });
-    const footnote = main.getByText(/^The code and scope/);
+    const footnote = main.getByText(/^Editing the code or name/);
     await expect(footnote).toBeVisible();
 
     // The gap under a box: the next box's top minus the box's bottom.

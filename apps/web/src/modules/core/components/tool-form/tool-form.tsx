@@ -32,8 +32,8 @@ export interface ToolFormProps {
   readonly onSave: (values: ToolValues) => Promise<void>;
   /** Where Cancel leads. */
   readonly cancelHref: string;
-  /** The tool the form changes; none on the new tool page. */
-  readonly toolId?: string;
+  /** Existing tools keep their scope when the code changes. */
+  readonly companyTool?: boolean;
   /** The scopes a new tool may take; none on an existing tool, whose scope stays. */
   readonly scopes?: readonly ScopeChoice[];
   /**
@@ -51,7 +51,7 @@ export function ToolForm({
   form,
   onSave,
   cancelHref,
-  toolId,
+  companyTool = false,
   scopes,
   notes = [],
   conflict,
@@ -61,7 +61,6 @@ export function ToolForm({
   const { isDirty, isSubmitting } = form.formState;
   const errors = summaryErrors(form.formState.errors);
   const fieldCount = errors.filter(({ name }) => name !== undefined).length;
-  const isNew = toolId === undefined;
   const scope = form.watch('scope');
   return (
     <form noValidate onSubmit={form.handleSubmit(onSave)} className="flex flex-col gap-4">
@@ -88,13 +87,11 @@ export function ToolForm({
           <TextField
             label="Code"
             autoComplete="off"
-            readOnly={!isNew || !editable}
+            readOnly={!editable}
             hint={
-              !isNew
-                ? 'The code identifies the tool. It cannot change.'
-                : scope === 'company'
-                  ? 'Use 1 to 32 characters. The code must be free across the whole company.'
-                  : 'Use 1 to 32 characters. The code must be free at this plant.'
+              companyTool || scope === 'company'
+                ? 'Use 1 to 32 characters. The code must be free across the whole company.'
+                : 'Use 1 to 32 characters. The code must be free at this plant.'
             }
             {...fieldProps(form, 'code')}
           />

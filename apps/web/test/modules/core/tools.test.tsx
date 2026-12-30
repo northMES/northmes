@@ -145,9 +145,13 @@ describe('Tools', () => {
       {
         request: {
           query: CoreUpdateTool,
-          variables: { input: { ...input, code: 'DIE', name: 'Small mould B', expectedVersion: 2 } },
+          variables: {
+            input: { ...input, code: 'DIE', name: 'Small mould B', expectedVersion: 2 },
+          },
         },
-        result: { data: { coreUpdateTool: { ...newer, code:'DIE', name: 'Small mould B', version: 3 } } },
+        result: {
+          data: { coreUpdateTool: { ...newer, code: 'DIE', name: 'Small mould B', version: 3 } },
+        },
       },
     ]);
     await user.type(await screen.findByRole('textbox', { name: 'Name' }), ' A');

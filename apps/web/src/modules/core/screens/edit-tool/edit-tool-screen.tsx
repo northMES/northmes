@@ -115,7 +115,7 @@ function Editor({ tool, companyName }: EditorProps) {
       form={form}
       onSave={save}
       cancelHref={toolPage}
-      toolId={tool.id}
+      companyTool={company}
       notes={notes}
       conflict={conflict ? { onReload } : undefined}
       editable={!archived && allowed}

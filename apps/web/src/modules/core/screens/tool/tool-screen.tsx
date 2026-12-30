@@ -102,7 +102,7 @@ export function ToolScreen() {
             </p>
           </PageSection>
           <p className="text-xs text-muted-foreground">
-            The code and scope stay the same when you edit a tool.
+            Editing the code or name keeps the same scope and page address.
           </p>
         </>
       )}
