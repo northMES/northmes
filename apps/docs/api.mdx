@@ -126,7 +126,9 @@ The server refuses more than 100 non-cancelled jobs with `planning.job_order_lim
 
 ## Find jobs across a plant
 
-Open **Release orders → Plant job orders** to see open jobs across all dates. You can inspect released jobs before setting up a calendar or assigning machines. Search by job number, order number or operation name. Select an article code to filter by that article. Choose **Not placed** under **Machine** to find jobs that need scheduling. Select a job number to open its order.
+Open **Release orders → Plant job orders** to see open jobs across all dates. You can inspect released jobs before setting up a calendar or assigning machines. Select an article code to filter by that article. Choose **Not placed** under **Machine** to find jobs that need scheduling. Select a job number to open its order.
+
+`search` matches any part of the job number, production order number or operation name, ignoring case. With `core.article:read` at the plant it also matches the number or name of an active article assigned to that plant or to **All plants**. The server applies the same search to rows, `totalCount` and filter counts before paging.
 
 **Late only** compares the complete saved order with its deadline. A job can match because another job in its order ends late. Orders with unknown lateness stay out of this filter. **My draft** marks private moves in the table. **Move** opens the selected job on the plant board, where you can review and save your changes.
 

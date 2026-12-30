@@ -11,6 +11,7 @@ import {
   readIn,
   requestScope,
   reservationHolderName,
+  searchablePlantArticles,
   workloadClock,
 } from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
@@ -505,6 +506,7 @@ export class JobOrderService {
     // The list kit needs a non-null cursor key, even when crossing into unplaced jobs.
     const missing = (field: (typeof orderBy)[number]['field']) =>
       directions.get(field) === 'DESC' ? '-infinity' : 'infinity';
+    const articles = args.search?.trim() ? searchablePlantArticles() : undefined;
     const filtered = (tx: Transaction<PlanningDatabase>) => {
       let jobs = jobsAt(tx, plantId, draft).select([
         'display_number',
@@ -524,7 +526,7 @@ export class JobOrderService {
         ))`);
       let placements = tx
         .selectFrom(jobs.as('placed'))
-        .selectAll()
+        .selectAll('placed')
         .select(
           sql<Date>`coalesce("setupStartAt", ${missing('START')}::timestamptz)`.as('start_key'),
         );
@@ -537,7 +539,20 @@ export class JobOrderService {
           ]),
         );
       }
-      return placements;
+      // Missing or unreadable articles must still allow job and order matches.
+      if (!articles)
+        return placements.select([
+          sql<null>`null::text`.as('article_code'),
+          sql<null>`null::text`.as('article_name'),
+        ]);
+      return placements
+        .leftJoin(articles.as('article'), (join) =>
+          join.on(sql<boolean>`article.id = (
+            select po.article_id from planning.production_order po
+            where po.id=placed."productionOrderId" and po.scope_id=${plantId}
+          )`),
+        )
+        .select(['article.code as article_code', 'article.name as article_name']);
     };
     return { filtered, plantId, companyId, late, orderBy, directions, sortTiming, missing };
   }
@@ -572,7 +587,7 @@ export class JobOrderService {
   ) {
     const parsed = facetField.safeParse(field);
     if (!parsed.success) throw new BadRequestException('Choose a job filter.');
-    const { filtered, plantId, companyId, late } = this.selection(filter, {}, parsed.data);
+    const { filtered, plantId, companyId, late } = this.selection(filter, { search }, parsed.data);
     const snapshot = tx.$extendTables<Derived>();
     const listed = jobOrderList.listed(
       (t: Transaction<PlanningDatabase & Derived>) =>

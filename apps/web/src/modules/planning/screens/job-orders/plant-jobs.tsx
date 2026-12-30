@@ -413,13 +413,16 @@ function JobList({
         cell: (job) => {
           const article = job.productionOrder?.article;
           return article ? (
-            <Button
-              variant="link"
-              aria-label={`Filter by article ${article.code}`}
-              onClick={() => show({ article: article.id })}
-            >
-              {article.code}
-            </Button>
+            <>
+              <Button
+                variant="link"
+                aria-label={`Filter by article ${article.code}`}
+                onClick={() => show({ article: article.id })}
+              >
+                {article.code}
+              </Button>
+              <span>{article.name}</span>
+            </>
           ) : (
             'Unavailable'
           );

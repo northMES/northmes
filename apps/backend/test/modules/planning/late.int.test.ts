@@ -506,6 +506,21 @@ describe('E07-S09 committed order facts', () => {
     ).toMatchObject({
       data: { planningJobOrderFacets: [{ value: article, count: 5000, code: 'A' }] },
     });
+    expect(
+      await client.send(`{
+        jobs:planningJobOrders(first:1,search:"pLaT"){totalCount edges{node{displayNumber}} pageInfo{hasNextPage}}
+        articles:planningJobOrderFacets(field:"article",search:"pLaT"){value count}
+      }`),
+    ).toMatchObject({
+      data: {
+        jobs: {
+          totalCount: 5000,
+          edges: [{ node: { displayNumber: 'A' } }],
+          pageInfo: { hasNextPage: true },
+        },
+        articles: [{ value: article, count: 5000 }],
+      },
+    });
   });
 
   it('#94 sorts complete orders before paging and includes deadline-free orders unless filtering by late', async () => {

@@ -21,6 +21,7 @@ export {
   type ArticleRecord,
   ArticleService,
   requireArticleAssigned,
+  searchablePlantArticles,
 } from './core/article.service.ts';
 export { ArticleServiceModule } from './core/article-service.module.ts';
 export {
