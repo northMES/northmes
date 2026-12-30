@@ -502,18 +502,23 @@ describe('E07-S09 committed order facts', () => {
   });
 
   it('ADR0091 counts every matching job for an article before the first page loads', async () => {
-    const { client, article } = await fixture(4997);
+    const { client, article, machine } = await fixture(4997);
     expect(
       await client.send('{planningJobOrderFacets(field:"article"){value count code}}'),
     ).toMatchObject({
       data: { planningJobOrderFacets: [{ value: article, count: 5000, code: 'A' }] },
     });
-    expect(
-      await client.send(`{
+    const start = performance.now();
+    const result = await client.send(`{
         jobs:planningJobOrders(first:1,search:"pLaT"){totalCount edges{node{displayNumber}} pageInfo{hasNextPage}}
         articles:planningJobOrderFacets(field:"article",search:"pLaT"){value count}
-      }`),
-    ).toMatchObject({
+        machines:planningJobOrderFacets(field:"equipment",search:"pLaT"){value count}
+        statuses:planningJobOrderFacets(field:"status",search:"pLaT"){value count}
+      }`);
+    console.log(
+      `5,000 jobs, article search and three GraphQL facets: ${Math.round(performance.now() - start)} ms`,
+    );
+    expect(result).toMatchObject({
       data: {
         jobs: {
           totalCount: 5000,
@@ -521,6 +526,11 @@ describe('E07-S09 committed order facts', () => {
           pageInfo: { hasNextPage: true },
         },
         articles: [{ value: article, count: 5000 }],
+        machines: expect.arrayContaining([
+          { value: machine, count: 3 },
+          { value: 'none', count: 4997 },
+        ]),
+        statuses: [{ value: 'planned', count: 5000 }],
       },
     });
   });

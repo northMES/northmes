@@ -116,6 +116,32 @@ describe('saved delay after a bulk release', () => {
             // Keep the bulk insert and page in one transaction so autoanalyze cannot mask a bad plan.
             await seed(tx, plant, article, userId, orders);
             const service = new JobOrderService({ transaction: (fn) => fn(tx) });
+            {
+              const search = 'pLaT';
+              const filter = { withMyDraft: true };
+              const before = await reads(tx);
+              const started = performance.now();
+              const page = await service.list(filter, { first: 25, search });
+              const total = await page.count();
+              const facets = await service.facets(
+                ['equipment', 'article', 'status'].map((field) => ({ field, filter, search })),
+              );
+              const elapsed = Math.round(performance.now() - started);
+              const visits = (await reads(tx)) - before;
+              console.log(
+                `${orders} orders, article search, page, total and three facets: ${elapsed} ms, ${visits} planning row visits`,
+              );
+              expect(total).toBe(5000);
+              expect(page.edges).toHaveLength(25);
+              expect(page.edges[0]?.node.displayNumber).toBe(orders === 5000 ? '0101.1' : '0001.1');
+              expect(facets).toMatchObject([
+                [{ count: 5000 }],
+                [{ value: article, count: 5000 }],
+                [{ value: 'planned', count: 5000 }],
+              ]);
+              expect(visits).toBeGreaterThanOrEqual(5000);
+              expect(visits).toBeLessThan(250_000);
+            }
             const start = performance.now();
             const initial = await reads(tx);
             const counts = await service.facets(
