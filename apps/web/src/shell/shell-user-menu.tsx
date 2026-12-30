@@ -107,7 +107,7 @@ interface ShellUserMenuProps {
 export function ShellUserMenu({ user, onSignOut }: ShellUserMenuProps) {
   const { isMobile, state } = useSidebar();
   return (
-    <SidebarMenu className="group-data-[collapsible=icon]:items-center">
+    <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -120,7 +120,7 @@ export function ShellUserMenu({ user, onSignOut }: ShellUserMenuProps) {
             }
           >
             <Identity user={user} />
-            <ChevronsUpDown aria-hidden className="ml-auto" />
+            <ChevronsUpDown aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             side={isMobile ? 'top' : state === 'collapsed' ? 'right' : 'top'}

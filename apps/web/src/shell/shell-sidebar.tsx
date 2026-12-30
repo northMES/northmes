@@ -112,7 +112,7 @@ export function ShellSidebar({
   return (
     <Sidebar id={id} collapsible="icon">
       <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col">
-        <SidebarHeader className="h-14 flex-row items-center">
+        <SidebarHeader className="h-14 shrink-0 flex-row items-center">
           {/* The plant switcher is the first item of the sidebar (ADR 0067). */}
           <div className="flex min-w-0 flex-1">
             <ShellPlantSwitcher companies={companies} plant={plant} />
@@ -137,10 +137,7 @@ export function ShellSidebar({
             return (
               <SidebarGroup key={module.id}>
                 <SidebarGroupLabel id={labelId}>{label}</SidebarGroupLabel>
-                <SidebarMenu
-                  aria-labelledby={labelId}
-                  className="group-data-[collapsible=icon]:items-center"
-                >
+                <SidebarMenu aria-labelledby={labelId}>
                   {sidebarItems(each).map((item) => {
                     if (!isMenuGroup(item)) return shown(item) && entry(item);
                     const entries = item.links.filter(shown);
@@ -164,7 +161,7 @@ export function ShellSidebar({
             );
           })}
         </SidebarContent>
-        <SidebarFooter className="flex-row items-center">
+        <SidebarFooter className="h-14 shrink-0 flex-row items-center">
           {/* One footer row (D2 Sheet): the user button, then Help in the 320 px sheet. */}
           <div className="min-w-0 flex-1">
             <ShellUserMenu user={user} onSignOut={onSignOut} />

@@ -74,8 +74,42 @@
   }
 }
 
-/* Closed time sits above the grey veil for the past (ADR 0089). */
 @layer components {
+  /* The 32 px avatar sets the column for the smaller nav icons and trailing chevrons.
+     The rail clips the text but keeps it in the accessible name. */
+  .sidebar-row {
+    display: grid;
+    grid-template-columns: calc(8 * var(--spacing)) minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: calc(8 * var(--spacing));
+    align-items: center;
+    gap: calc(2 * var(--spacing));
+    padding-inline: calc(2 * var(--spacing));
+    min-height: var(--nm-target-min);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .sidebar-row > svg {
+    justify-self: center;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sidebar-row > :not(:first-child) {
+      transition: opacity 150ms ease-out;
+    }
+  }
+
+  [data-collapsible="icon"] .sidebar-row > :not(:first-child) {
+    opacity: 0;
+  }
+
+  [data-mobile="true"] .sidebar-row,
+  [data-mobile="true"] [data-sidebar="menu-sub-button"] {
+    min-height: var(--nm-target-min-station);
+  }
+
+  /* Closed time sits above the grey veil for the past (ADR 0089). */
   .gantt-past {
     background: color-mix(in oklab, var(--muted-foreground) 10%, transparent);
   }
