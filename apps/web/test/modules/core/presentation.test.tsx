@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { CorePresentationSettings } from '../../../src/modules/core/screens/presentation/presentation-settings.graphql.ts';
@@ -36,6 +36,20 @@ const read = {
   result: { data: { corePresentationSettings: saved } },
 };
 const reason = 'Match the work instructions';
+
+it('E06-S13 links a reason refused by the command contract to the formats field', async () => {
+  renderCoreAt(coreLinks.settings.plantFormats({ plant }).href, [
+    viewerQuery(permission), companiesQuery(), read,
+  ]);
+  await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Clock' }), '2:05 pm');
+  const why = screen.getByRole('textbox', { name: 'Reason' });
+  fireEvent.change(why, { target: { value: 'x'.repeat(501) } });
+  await userEvent.click(screen.getByRole('button', { name: 'Save formats' }));
+  const summary = await screen.findByRole('group', { name: 'Formats not saved' });
+  await userEvent.click(within(summary).getByRole('link', { name: /500/ }));
+  expect(document.activeElement).toBe(why);
+  expect(why.getAttribute('aria-invalid')).toBe('true');
+});
 
 it('E06-S13 a forbidden conflict reload closes the editor and offers a way back to Settings', async () => {
   const user = userEvent.setup();
