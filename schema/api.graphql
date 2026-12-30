@@ -337,6 +337,9 @@ type CalendarVersion {
 
 """The business that uses NorthMES and owns its plants and master data."""
 type Company {
+  """BCP 47 language tag for untranslated master data, null when unset."""
+  dataLanguage: String
+
   """The company's id, the id of its node in the scope tree."""
   id: ID!
 
@@ -976,6 +979,21 @@ input CoreSaveDashboardTabInput {
   layout: String!
 }
 
+"""The input of coreSaveDataLanguage."""
+input CoreSaveDataLanguageInput {
+  """The company that owns the master data."""
+  companyId: ID!
+
+  """BCP 47 tag. Omit or send null to clear."""
+  dataLanguage: String
+
+  """Why the data language changed."""
+  reason: String!
+
+  """Current settings version, initially zero."""
+  version: Int!
+}
+
 """The input of coreSetArticlePlants."""
 input CoreSetArticlePlantsInput {
   """
@@ -1556,6 +1574,15 @@ enum DashboardWidgetType {
 
   """One value, one of the four demo types."""
   VALUE
+}
+
+"""The language of untranslated master data and its settings version."""
+type DataLanguageSettings {
+  """The company data language, null when unset."""
+  dataLanguage: String
+
+  """Current settings version, initially zero."""
+  version: Int!
 }
 
 """
@@ -2575,6 +2602,14 @@ type Mutation {
     """The input of the command core.saveDashboardTab."""
     input: CoreSaveDashboardTabInput!
   ): DashboardTab!
+
+  """
+  Set or clear the data language. Needs core.settings:manage at the company.
+  """
+  coreSaveDataLanguage(
+    """The input of the command core.saveDataLanguage."""
+    input: CoreSaveDataLanguageInput!
+  ): DataLanguageSettings!
 
   """
   Replaces the plants of an article: a list of plants, All plants, or neither for an article that only company views show. Needs core.article:assign at the company.
@@ -3740,6 +3775,14 @@ type Query {
   The dashboard's tabs at the request's plant: the company's, then the plant's, then the signed-in user's own, each in its order. Needs no permission beyond opening the plant.
   """
   coreDashboardTabs: [DashboardTab!]!
+
+  """
+  The company data language and version. Needs core.settings:manage at the company.
+  """
+  coreDataLanguageSettings(
+    """The company that owns the master data."""
+    companyId: ID!
+  ): DataLanguageSettings!
 
   """
   The machine with this id among those the request reads, or null. Needs core.equipment:read.

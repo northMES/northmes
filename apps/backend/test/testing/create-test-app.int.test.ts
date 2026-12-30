@@ -46,6 +46,7 @@ describe('createTestApp', () => {
       'coreCompanies',
       'coreCustomers',
       'coreDashboardTabs',
+      'coreDataLanguageSettings',
       'coreEquipment',
       'coreEquipmentGroup',
       'coreEquipmentGroups',
