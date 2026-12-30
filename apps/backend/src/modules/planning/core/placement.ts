@@ -35,6 +35,10 @@ function refusal(
   return new DomainError({ code, status, message, details: { jobOrderId } });
 }
 
+function pinned(id: string) {
+  return refusal(id, 'planning.job_order.pinned', 'Unlock the operation before moving this job.');
+}
+
 function stale(id: string) {
   return refusal(
     id,
@@ -91,6 +95,7 @@ export async function preparePlacement(
     .where('j.id', '=', move.jobOrderId)
     .executeTakeFirst();
   if (!job) throw new NotFoundException('Job order not found.');
+  if (job.is_locked) throw pinned(jobOrderId);
   if (job.jobStatus !== 'planned')
     throw refusal(jobOrderId, 'planning.job_order.not_planned', 'Only planned jobs can move.');
   if (baseVersion > job.jobVersion || baseVersion < (job.planningVersion ?? job.jobVersion))
@@ -191,6 +196,9 @@ export async function persistPlacement(
       cycles_per_piece=${rates.cyclesPerPiece},retool_time_s=${rates.retoolSeconds},
       fixed_time_s=${rates.fixedSeconds},planning_factor=${rates.planningFactor},planned_run_s=${rates.plannedRunS}
     where id=${jobOrderId} and scope_id=${plantId} and version=${baseVersion} and status='planned'
+      and exists (select 1 from planning.production_order_operation op
+        where op.id=job_order.production_order_operation_id and op.scope_id=job_order.scope_id
+          and not op.is_locked for update)
       and (equipment_id,setup_start_at,run_start_at,end_at) is distinct from
           (${equipmentId}::uuid,${setupStartAt}::timestamptz,${runStartAt}::timestamptz,${endAt}::timestamptz)
     returning production_order_operation_id`.execute(tx);
@@ -207,14 +215,20 @@ export async function persistPlacement(
     return true;
   }
   const current = await tx
-    .selectFrom('planning.job_order')
-    .select('id')
-    .where('id', '=', jobOrderId)
-    .where('scope_id', '=', plantId)
-    .where('version', '=', baseVersion)
-    .where('status', '=', 'planned')
+    .selectFrom('planning.job_order as j')
+    .innerJoin(
+      'planning.production_order_operation as op',
+      'op.id',
+      'j.production_order_operation_id',
+    )
+    .select('op.is_locked')
+    .where('j.id', '=', jobOrderId)
+    .where('j.scope_id', '=', plantId)
+    .where('j.version', '=', baseVersion)
+    .where('j.status', '=', 'planned')
     .forUpdate()
     .executeTakeFirst();
   if (!current) throw stale(jobOrderId);
+  if (current.is_locked) throw pinned(jobOrderId);
   return false;
 }
