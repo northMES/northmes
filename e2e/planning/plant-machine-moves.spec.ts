@@ -97,12 +97,7 @@ async function placeJob(page: Page, code: string) {
   await expect(source).toBeFocused();
   await save(page);
   await page.reload();
-  await expect(source).toHaveAccessibleName(/Lathe 1, Tue .* 08:00 to Tue .* 12:00/);
-  // The saved placement can arrive before the private draft enables move input.
-  await source.press('Shift+F10');
-  await expect(page.getByRole('menuitem', { name: 'Move', exact: true })).toBeEnabled();
-  await page.keyboard.press('Escape');
-  await expect(source).toBeFocused();
+  await expectMoveReady(page, source);
   return {
     job,
     source,
@@ -110,6 +105,15 @@ async function placeJob(page: Page, code: string) {
     target: machine(second),
     moved: machine(second).locator(block),
   };
+}
+
+async function expectMoveReady(page: Page, source: Locator) {
+  await expect(source).toHaveAccessibleName(/Lathe 1, Tue .* 08:00 to Tue .* 12:00/);
+  // The saved placement can arrive before the private draft enables move input.
+  await source.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Move', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(source).toBeFocused();
 }
 
 async function center(locator: Locator) {
@@ -157,12 +161,14 @@ test('#90 a refused drop leaves the saved job on Lathe 1 and a valid drop saves 
   await expect(saved).not.toContainText(/Mine|Another planner|My draft/);
   await checkA11y('No reservation after a refused plant drop');
   await page.goto(board);
-  await expect(source).toHaveAccessibleName(/Lathe 1, Tue .* 08:00 to Tue .* 12:00/);
+  await expectMoveReady(page, source);
   await expect(page.getByRole('button', { name: /My draft, / })).toHaveCount(0);
   await drag();
   await page.mouse.up();
   await expect(moved).toBeFocused();
   await expect(moved).toHaveAttribute('data-states', /draft/);
+  await moved.hover();
+  await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
   await checkA11y('Allowed plant drop in my draft');
   await save(page);
   await page.reload();
