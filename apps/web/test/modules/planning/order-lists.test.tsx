@@ -66,6 +66,7 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
       '/plant-a/planning/order-gantt?zoom=week&from=2026-11-03&order=po-1001',
     );
     expect(rowOf('data-order', '1004').textContent).toContain('Stock order');
+    expect(rowOf('data-order', '1004').textContent).toContain('1\u00a0200 pcs');
     expect(rowOf('data-order', '1003').textContent).toContain('Late 15 h 15 min');
     expect(screen.getByRole('link', { name: 'New production order' }).getAttribute('href')).toBe(
       '/plant-a/planning/orders/new',
@@ -126,7 +127,7 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
 
     // G1 has two Bracket L orders of 600 pcs each.
     const group = await screen.findByRole('button', { name: /^Bracket L/ });
-    expect(group.textContent).toBe('Bracket L 2 orders, 1200 pcs');
+    expect(group.textContent).toBe('Bracket L 2 orders, 1\u00a0200 pcs');
     expect(router.state.location.search).toEqual({ group: 'article' });
     expect(screen.getByRole('button', { name: 'Group by: Article' })).toBeTruthy();
     expect(statusLine()).toContain('groups sorted by article');
