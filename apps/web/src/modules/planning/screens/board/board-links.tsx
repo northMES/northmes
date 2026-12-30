@@ -157,7 +157,9 @@ export function BoardLinks({
     if (!before || !after) continue;
     const source = before.lane;
     const target = after.lane;
-    const x1 = release ? scale.x(release.pointMs) : before.end;
+    // A send-ahead point inside the job keeps its time even when the target is wider.
+    const x1 =
+      release && release.pointMs !== from.placement?.endMs ? scale.x(release.pointMs) : before.end;
     const x2 = release ? scale.x(release.atMs) : x1;
     const x3 = after.start;
     const y1 = source.centerRem * rem;
