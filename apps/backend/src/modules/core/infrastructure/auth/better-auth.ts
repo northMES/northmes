@@ -4,7 +4,7 @@ import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Secrets, type ServerEnv, secretsConfig } from '@northmes/sdk/config';
 import { betterAuth } from 'better-auth';
-import { PostgresDialect } from 'kysely';
+import { Kysely, PostgresDialect, sql } from 'kysely';
 import type { Pool } from 'pg';
 import { rolePool } from '../../../../db/pool.ts';
 import { WEB_ORIGINS } from '../../../../http/web-origins.module.ts';
@@ -30,6 +30,7 @@ export type Auth = ReturnType<typeof createAuth>;
 @Injectable()
 export class BetterAuth implements OnApplicationShutdown {
   #pool?: Pool;
+  #db?: Kysely<unknown>;
   #auth?: Auth;
 
   constructor(
@@ -47,6 +48,7 @@ export class BetterAuth implements OnApplicationShutdown {
         this.secrets.NORTHMES_DB_AUTH_PASSWORD ?? '',
       );
       this.#pool = pool;
+      this.#db = new Kysely({ dialect: new PostgresDialect({ pool }) });
       this.#auth = createAuth({
         dialect: new PostgresDialect({ pool }),
         baseURL: this.config.get('NORTHMES_PUBLIC_ORIGIN', { infer: true }),
@@ -55,6 +57,56 @@ export class BetterAuth implements OnApplicationShutdown {
       });
     }
     return this.#auth;
+  }
+
+  /** Lock the user first, even when two resets both need to create the credential account. */
+  async setPassword(userId: string, hash: string, temporary: boolean): Promise<void> {
+    if (!this.#db) throw new Error('Better Auth has not initialized its pool');
+    await this.#db.transaction().execute(async (tx) => {
+      await sql`update auth."user" set "mustChangePassword" = ${temporary}, "updatedAt" = now()
+                 where id = ${userId}`.execute(tx);
+      const { rows } = await sql`
+        update auth.account set password = ${hash}, "updatedAt" = now()
+         where "userId" = ${userId} and "providerId" = 'credential'
+         returning id`.execute(tx);
+      if (rows.length === 0) {
+        await sql`
+          insert into auth.account ("userId", "accountId", "providerId", password, "updatedAt")
+          values (${userId}, ${userId}, 'credential', ${hash}, now())`.execute(tx);
+      }
+      if (temporary) {
+        await sql`delete from auth.session where "userId" = ${userId}`.execute(tx);
+      }
+    });
+  }
+
+  /** Lock in the same order as a reset, then replace only the credential the caller verified. */
+  async replaceTemporaryPassword(
+    userId: string,
+    sessionId: string,
+    verifiedHash: string,
+    newHash: string,
+  ): Promise<boolean> {
+    if (!this.#db) throw new Error('Better Auth has not initialized its pool');
+    return this.#db.transaction().execute(async (tx) => {
+      const user = await sql`
+        select id from auth."user" where id = ${userId} and "mustChangePassword"
+         for update`.execute(tx);
+      if (user.rows.length === 0) return false;
+      const { rows } = await sql`
+        update auth.account set password = ${newHash}, "updatedAt" = now()
+         where "userId" = ${userId} and "providerId" = 'credential'
+           and password = ${verifiedHash}
+           and exists (select 1 from auth.session where id = ${sessionId} and "userId" = ${userId})
+         returning id`.execute(tx);
+      if (rows.length === 0) return false;
+      await sql`update auth."user" set "mustChangePassword" = false, "updatedAt" = now()
+                 where id = ${userId}`.execute(tx);
+      await sql`delete from auth.session where "userId" = ${userId} and id <> ${sessionId}`.execute(
+        tx,
+      );
+      return true;
+    });
   }
 
   async onApplicationShutdown(): Promise<void> {

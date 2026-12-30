@@ -96,7 +96,7 @@ export class YogaDriver extends AbstractGraphQLDriver<GqlModuleOptions> {
     // the listener answers each other path itself. It closes the socket once the answer is written,
     // as ws does when it refuses a handshake.
     httpServer.on('upgrade', (request, socket, head) => {
-      if (new URL(request.url ?? '/', 'http://localhost').pathname !== GRAPHQL_PATH) {
+      if (URL.parse(request.url ?? '/', 'http://localhost')?.pathname !== GRAPHQL_PATH) {
         socket.once('finish', () => socket.destroy());
         socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
         return;

@@ -29,6 +29,8 @@ const sizedField = 'edges';
 interface CostWalk {
   readonly schema: GraphQLSchema;
   readonly fragments: ReadonlyMap<string, FragmentDefinitionNode>;
+  readonly fragmentCosts: Map<string, number>;
+  nestedUnboundedList: boolean;
   readonly variables: Readonly<Record<string, unknown>>;
   readonly defaults: ReadonlyMap<string, ValueNode>;
   readonly defaultListSize: number;
@@ -77,7 +79,7 @@ function costOf(
   type: GraphQLNamedType | undefined,
   walk: CostWalk,
   slice: number | undefined,
-  seen: ReadonlySet<string>,
+  insideUnboundedList = false,
 ): number {
   if (!selectionSet) return 0;
   let cost = 0;
@@ -85,15 +87,24 @@ function costOf(
     if (selection.kind === Kind.INLINE_FRAGMENT) {
       const condition = selection.typeCondition?.name.value;
       const inner = condition ? walk.schema.getType(condition) : type;
-      cost += costOf(selection.selectionSet, inner ?? undefined, walk, slice, seen);
+      cost += costOf(selection.selectionSet, inner ?? undefined, walk, slice, insideUnboundedList);
       continue;
     }
     if (selection.kind === Kind.FRAGMENT_SPREAD) {
       const name = selection.name.value;
       const fragment = walk.fragments.get(name);
-      if (!fragment || seen.has(name)) continue;
-      const inner = walk.schema.getType(fragment.typeCondition.name.value) ?? undefined;
-      cost += costOf(fragment.selectionSet, inner, walk, slice, new Set([...seen, name]));
+      if (!fragment) continue;
+      // The fragment fixes its type, but edges inherit the enclosing connection's page size.
+      const key = `${name}:${slice}:${insideUnboundedList}`;
+      let price = walk.fragmentCosts.get(key);
+      if (price === undefined) {
+        // Break cycles even if a caller passes an unvalidated document.
+        walk.fragmentCosts.set(key, 0);
+        const inner = walk.schema.getType(fragment.typeCondition.name.value) ?? undefined;
+        price = costOf(fragment.selectionSet, inner, walk, slice, insideUnboundedList);
+        walk.fragmentCosts.set(key, price);
+      }
+      cost += price;
       continue;
     }
     const name = selection.name.value;
@@ -128,10 +139,21 @@ function costOf(
     const named = getNamedType(field.type);
     if (!isCompositeType(named)) continue;
     const ownSlice = sliceOf(selection, field, walk);
+    const unbounded = field.extensions?.unboundedList === true;
+    if (unbounded && insideUnboundedList) {
+      walk.nestedUnboundedList = true;
+      return 0;
+    }
     // Some resolvers do bounded work independent of the selected child fields.
     // Charge each occurrence, including aliases, before execution and rate limiting.
     const extra = field.extensions?.additionalCost;
-    const children = costOf(selection.selectionSet, named, walk, ownSlice, seen);
+    const children = costOf(
+      selection.selectionSet,
+      named,
+      walk,
+      ownSlice,
+      insideUnboundedList || unbounded,
+    );
     const item = 1 + (typeof extra === 'number' && extra > 0 ? extra : 0) + children;
     if (type?.name === 'CalendarAvailability' && name === 'machines') {
       cost += 100 * item;
@@ -183,6 +205,8 @@ export function operationCost(
   const walk: CostWalk = {
     schema,
     fragments,
+    fragmentCosts: new Map(),
+    nestedUnboundedList: false,
     variables: options.variables ?? {},
     defaults: new Map(
       operation.variableDefinitions?.flatMap(({ variable, defaultValue }) =>
@@ -192,5 +216,7 @@ export function operationCost(
     defaultListSize: options.defaultListSize,
   };
   const root = schema.getRootType(operation.operation) ?? undefined;
-  return costOf(operation.selectionSet, root, walk, undefined, new Set());
+  const cost = costOf(operation.selectionSet, root, walk, undefined);
+  // No page size bounds this product. Refuse it even under a zero-sized parent page.
+  return walk.nestedUnboundedList ? Number.MAX_SAFE_INTEGER : cost;
 }

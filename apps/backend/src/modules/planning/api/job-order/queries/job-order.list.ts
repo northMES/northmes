@@ -18,6 +18,6 @@ export const jobOrderList = defineList({
     NUMBER: { column: 'display_number', type: 'text' },
   },
   defaultOrderBy: [{ field: 'SEQUENCE' }],
-  search: ['display_number', 'name', 'order_number'],
+  search: ['display_number', 'name', 'order_number', 'article_code', 'article_name'],
 });
 export type JobOrderArgs = Parameters<typeof jobOrderList.page>[2];

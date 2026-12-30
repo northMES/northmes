@@ -20,6 +20,7 @@ import type { z } from 'zod';
 import { currentPrincipal } from '../../../principal.ts';
 import { type ArticleListArgs, articleList } from '../api/article/queries/article.list.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
+import { can } from './access/access.ts';
 import { type RequestScope, readIn, requestScope } from './access/request-scope.ts';
 import { type ArticleGroupRef, type ArticleRecord, selectArticles } from './article-record.ts';
 import { ArchiveArticleCommand } from './commands/archive-article.handler.ts';
@@ -86,11 +87,26 @@ export type FindArticlesInput = z.output<typeof findArticles.input>;
 
 /** The articles a plant may pick: those assigned to it or to All plants (ADR 0073). */
 function assignedTo(query: ArticleQuery, plantId: string): ArticleQuery {
-  return query.where(
-    sql<SqlBool>`(core.article.all_plants or exists (
+  return query.where(plantAssignment(plantId));
+}
+
+function plantAssignment(plantId: string) {
+  return sql<SqlBool>`(core.article.all_plants or exists (
       select 1 from core.article_plant ap
-       where ap.article_id = core.article.id and ap.plant_id = ${plantId}))`,
-  );
+       where ap.article_id = core.article.id and ap.plant_id = ${plantId}))`;
+}
+
+/** Searchable article fields for a plant list, read in the caller's statement and snapshot. */
+export function searchablePlantArticles() {
+  const principal = currentPrincipal();
+  if (!principal?.plantId || !can(principal, 'core.article:read', principal.plantId)) {
+    return undefined;
+  }
+  const { companyId } = requestScope('core.article:read');
+  return sql<{ id: string; code: string; name: string }>`(
+    select id, code, name from core.article
+    where company_id = ${companyId} and archived_at is null and ${plantAssignment(principal.plantId)}
+  )`;
 }
 
 /** The articles assigned to no plant and not to All plants, which only company views show. */

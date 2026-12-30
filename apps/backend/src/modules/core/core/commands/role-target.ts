@@ -20,7 +20,10 @@ export type RoleRow = Selectable<RoleTable> & { readonly scope_id: string };
  * core.role, which a plant admin who assigns the role does not pass.
  */
 export async function lockRole(tx: Transaction<CoreDatabase>, id: string): Promise<void> {
-  await sql`select pg_advisory_xact_lock(hashtextextended(${`core.role:${id}`}, 0))`.execute(tx);
+  // Use the same key for every spelling of the role's UUID.
+  await sql`select pg_advisory_xact_lock(hashtextextended('core.role:' || ${id}::uuid::text, 0))`.execute(
+    tx,
+  );
 }
 
 /**

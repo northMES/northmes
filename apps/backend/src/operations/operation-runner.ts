@@ -15,6 +15,7 @@ import {
 } from '@northmes/sdk/operations';
 import { readOnly } from '../db/scoped-database.ts';
 import { can } from '../modules/core/core/access/access.ts';
+import { companyOf } from '../modules/core/core/access/request-scope.ts';
 import { type Principal, PrincipalResolver, runAs } from '../principal.ts';
 import type { DiscoveredOperation } from './discover-operations.ts';
 
@@ -67,7 +68,7 @@ function refusal(
 /**
  * The permission gate of the runner's step 3 (ADR 0073): the principal must hold the permission at
  * the request's plant, or at the company it acts at without one. An operation whose scope is plant
- * needs a plant. The command bus and the service check again where the row is.
+ * needs a plant. Company operations always check the company, even on a plant request.
  */
 function authorizeAs(principal: Principal): OperationPorts['authorize'] {
   return (permission: string, scope: OperationScope) => {
@@ -79,7 +80,10 @@ function authorizeAs(principal: Principal): OperationPorts['authorize'] {
         `${permission} runs at a plant, and the request names none`,
       );
     }
-    const at = plantId ?? companyId;
+    const at =
+      scope === 'company' && plantId !== undefined
+        ? companyOf(principal, plantId)
+        : (plantId ?? companyId);
     if (at === undefined) {
       throw refusal(
         HttpStatus.FORBIDDEN,
@@ -87,11 +91,15 @@ function authorizeAs(principal: Principal): OperationPorts['authorize'] {
         `The request names no plant and no company, so it cannot use ${permission}`,
       );
     }
-    if (!can(principal, permission, at)) {
+    const atCompany = scope === 'company' || plantId === undefined;
+    if (
+      (atCompany && principal.scopes.get(at)?.parentId !== null) ||
+      !can(principal, permission, at)
+    ) {
       throw refusal(
         HttpStatus.FORBIDDEN,
         'core.forbidden',
-        `You need ${permission} at ${plantId ? 'plant' : 'company'} ${at}`,
+        `You need ${permission} at ${atCompany ? 'company' : 'plant'} ${at}`,
       );
     }
   };

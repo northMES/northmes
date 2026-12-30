@@ -208,6 +208,61 @@ it('#1184 narrows an oversized shared Late only view by machine before any page 
   await screen.findByText(/Filter counts available again/, { selector: '#announcer-polite' });
 });
 
+it('ADR0091 shows the matching article name beside its number after a plant search', async () => {
+  const access = viewer(['planning.productionOrder:read', 'core.article:read'], []);
+  const api = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    PlantJobPage: ({ search, article, after }) => {
+      const match = search === 'AcKe' && article && after === null;
+      return {
+        planningJobOrders: {
+          totalCount: match ? 1 : 0,
+          pageInfo: { hasNextPage: false, hasPreviousPage: false },
+          edges: match
+            ? [
+                {
+                  node: {
+                    id: 'job',
+                    displayNumber: 'LIVE.1',
+                    name: 'Saw',
+                    sequence: 1,
+                    quantity: '3',
+                    productionOrderId: crypto.randomUUID(),
+                    status: 'planned',
+                    equipmentId: null,
+                    setupStartAt: null,
+                    endAt: null,
+                    draftStatus: null,
+                    softLock: null,
+                    productionOrder: {
+                      stockUnit: null,
+                      lateFacts: { delayS: null },
+                      article: { id: crypto.randomUUID(), code: 'AX-78', name: 'Bracket' },
+                    },
+                  },
+                },
+              ]
+            : [],
+        },
+      };
+    },
+  });
+  const router = renderShellAt(
+    planningLinks.jobOrders({ plant: 'plant-a' }, { source: 'plant', page: '2', after: 'abc' })
+      .href,
+    shellModules,
+    api,
+  );
+  await screen.findByText('No jobs on this page');
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search job orders' }), 'AcKe');
+  const row = within(await screen.findByRole('row', { name: /LIVE\.1/ }));
+  expect(router.state.location.search).toEqual({ source: 'plant', q: 'AcKe' });
+  expect(row.getByRole('button', { name: 'Filter by article AX-78' })).toBeTruthy();
+  expect(row.getByText('Bracket')).toBeTruthy();
+});
+
 it('ADR0091 splits setup starts at Stockholm midnight before a default calendar exists', async () => {
   const access = viewer(['planning.productionOrder:read', 'core.calendar:read'], []);
   const api = fakeApi({

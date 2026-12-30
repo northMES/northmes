@@ -89,7 +89,7 @@ function removalFailure(
   }
   if (hasErrorCode(error, 'core.last_admin')) {
     return new Error(
-      `You cannot remove ${role} at ${place} from ${person.name}, the last ${role} of ${companyName}. Give ${role} at ${place} to another person first.`,
+      `You cannot remove ${role} at ${place} from ${person.name}, the last ${role} of ${place}. Give ${role} at ${place} to another person first.`,
     );
   }
   if (hasErrorCode(error, 'core.forbidden')) {

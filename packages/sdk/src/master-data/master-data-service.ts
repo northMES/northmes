@@ -196,6 +196,7 @@ export function masterDataService<
   const { module, entity, label, permission } = definition;
   const { table, access, list } = options;
   const register = `${module}.${entity}`;
+  const read = `${permission}:read`;
   const mixed = definition.scopes.length === 2;
   const companyOnly = !mixed && definition.scopes[0] === 'company';
   const Label = capitalized(label);
@@ -391,12 +392,13 @@ export function masterDataService<
         .returning('id')
         .executeTakeFirst();
       if (created) noteCreated();
-      const byId = select(tx).where('id', '=', input.id);
-      const row = await (companyOnly
-        ? byId.where('company_id', '=', place.companyId)
-        : byId
-      ).executeTakeFirst();
-      // The id is taken where the principal cannot read.
+      else context.require(read, context.plantId ?? place.companyId);
+      // A retry can return only a row at the scope the bus authorized.
+      const row = await select(tx)
+        .where('id', '=', input.id)
+        .where('company_id', '=', place.companyId)
+        .where('scope_id', '=', place.scopeId)
+        .executeTakeFirst();
       if (!row) throw new NotFoundException(`${Label} ${input.id} was not found`);
       if (created) await publishChange(context, row, place.scopeId);
       return row as Row;
@@ -457,8 +459,6 @@ export function masterDataService<
       return afterUpdate(context, id);
     },
   });
-
-  const read = `${permission}:read`;
 
   @Injectable()
   class Service implements MasterDataService<Row> {

@@ -30,5 +30,7 @@ export function returnPathOf({ redirect }: SignInSearch, origin: string): string
   if (redirect === undefined || !redirect.startsWith('/')) return '/';
   const url = URL.parse(redirect, origin);
   if (url === null || url.origin !== origin || url.pathname === signInPath) return '/';
+  // Removing dot segments can leave a network path when we strip the origin.
+  if (url.pathname.startsWith('//')) return '/';
   return `${url.pathname}${url.search}${url.hash}`;
 }

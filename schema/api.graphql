@@ -2447,7 +2447,7 @@ type Mutation {
   ): Tool!
 
   """
-  Gives a user a role of the company at the company or at one of its plants. Needs core.roleAssignment:manage at that scope, and every permission of the role held by the assigner there.
+  Gives a user a role at the company or one of its plants. Every call needs core.roleAssignment:manage and every permission of the role at that scope. A retry returns the stored assignment only if the company, scope, user and role match. It also needs core.user:read and core.role:read at the request's plant or, without a plant, at the company.
   """
   coreAssignRole(
     """The input of the command core.assignRole."""
@@ -2463,7 +2463,7 @@ type Mutation {
   ): User!
 
   """
-  Creates an article of the company, assigned to the plants or to All plants that the input names, else to the request's plant. Needs core.article:create; a code that another article of the company uses is refused with core.code_taken.
+  Creates an article of the company, assigned to the plants or to All plants that the input names, else to the request's plant. Needs core.article:create at the proposed edit scope. Returning the stored article on retry also needs core.article:create at its current edit scope and core.article:read at the request's plant or, without a plant, at the company. A code that another article of the company uses is refused with core.code_taken.
   """
   coreCreateArticle(
     """The input of the command core.createArticle."""
@@ -2525,7 +2525,7 @@ type Mutation {
   ): Plant!
 
   """
-  Creates a custom role of the company. Needs core.role:manage at the company; a name that another role of the company has is refused with core.role_name_taken.
+  Creates a custom role of the company. Needs core.role:manage at the company. A retry returns the stored role only for the same company and also needs core.role:read at the request's plant or, without a plant, at the company. A name that another role of the company has is refused with core.role_name_taken.
   """
   coreCreateRole(
     """The input of the command core.createRole."""

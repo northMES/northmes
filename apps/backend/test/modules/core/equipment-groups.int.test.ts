@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUIDv7 } from 'node:crypto';
-import { hostFactory } from '@northmes/backend/testing';
+import { givenCompany, hostFactory, signIn } from '@northmes/backend/testing';
 import { equipmentGroups } from '@northmes/core-contracts';
 import {
   createTestApp,
   type GqlClient,
+  gqlClient,
   type MasterDataPlace,
   masterDataContract,
   type TestApp,
@@ -49,6 +50,51 @@ describe('equipment groups', () => {
   }
 
   masterDataContract(equipmentGroups, { story: 'E06-S04', given: givenPlace });
+
+  it('E06-S04 returning an existing group on retry needs read permission', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const { plants, slugs } = await givenCompany(db.ownerUrl);
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plants[0] ?? '', permissions: ['core.equipmentGroup:create'] },
+    ]);
+    const client = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slugs[0] ?? '' },
+    });
+    const input = { id: randomUUIDv7(), code: 'ASM', name: 'Assembly', scope: 'plant' };
+    const first = await client.send(createGroup, { input });
+    expect(first.data?.coreCreateEquipmentGroup).toMatchObject({ id: input.id });
+    const retry = await client.send(createGroup, { input });
+    expect(retry.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.forbidden' });
+  });
+
+  it('E06-S04 a company group retry at a plant accepts read permission at that plant', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const { company, plants, slugs } = await givenCompany(db.ownerUrl);
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: company, permissions: ['core.equipmentGroup:create'] },
+      { scopeId: plants[0] ?? '', permissions: ['core.equipmentGroup:read'] },
+    ]);
+    const client = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slugs[0] ?? '' },
+    });
+    const input = { id: randomUUIDv7(), code: 'ASM', name: 'Assembly', scope: 'company' };
+    const first = await client.send(createGroup, { input });
+    expect(first.data?.coreCreateEquipmentGroup).toMatchObject({ id: input.id, scope: 'company' });
+    const retry = await client.send(createGroup, { input });
+    expect(retry.data).toEqual(first.data);
+  });
+
+  it('E06-S04 a plant create retry cannot return a company group', async () => {
+    const { companyAdmin, plantAdminA } = await givenPlace();
+    const input = { id: randomUUIDv7(), code: 'ASM', name: 'Assembly' };
+    const first = await companyAdmin.send(createGroup, { input: { ...input, scope: 'company' } });
+    expect(first.data?.coreCreateEquipmentGroup).toMatchObject({ id: input.id, scope: 'company' });
+    const allowed = await companyAdmin.send(createGroup, { input: { ...input, scope: 'company' } });
+    expect(allowed.data).toEqual(first.data);
+
+    const retry = await plantAdminA.send(createGroup, { input: { ...input, scope: 'plant' } });
+    expect(retry.errors?.[0]?.extensions).toMatchObject({ code: 'NOT_FOUND' });
+  });
 
   /** Creates group `code` at `scope` as `client`, with `color` when one is given. */
   async function create(

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Context, Parent, ResolveField, Resolver } from '@nestjs/graphql';
+import { Context, Extensions, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import type { RoleRecord } from '../../../core/role.service.ts';
 import {
@@ -16,7 +16,8 @@ import { Role } from '../types/role.type.ts';
 export class RoleFieldResolver {
   constructor(@Inject(RoleAssignmentService) private readonly assignments: RoleAssignmentService) {}
 
-  /** The holders of every role in an answer are read in one query. */
+  /** Batching shares the read, but nesting this full list repeats every holder in the response. */
+  @Extensions({ unboundedList: true })
   @ResolveField(() => [RoleAssignment], {
     description:
       'Who holds the role where the request runs, those at the company first, then by name: at a plant, at its company and the plant, never at another plant; in company settings, at the company and every plant of it.',
