@@ -428,7 +428,9 @@ describe('ReleaseOrdersScreen', () => {
       await user.type(priority, invalid);
       await user.click(screen.getByRole('button', { name: 'Create order' }));
       const message = 'Enter a whole number from 1 to 9999 for priority, or leave it empty.';
-      const inline = screen.getByText(message, { selector: 'form p' });
+      expect(priority.getAttribute('aria-invalid')).toBe('true');
+      const inline = within(screen.getByRole('dialog')).getByText(message);
+      expect(priority.getAttribute('aria-describedby')?.split(' ')).toContain(inline.id);
       expect(inline.closest('[role="alert"], [aria-live]')).toBeNull();
       if (invalid === '0') {
         const spoken = () => document.getElementById(politeRegionId)?.textContent;
@@ -438,6 +440,7 @@ describe('ReleaseOrdersScreen', () => {
         await waitFor(() => expect(spoken()).toBe(message));
       }
       await user.clear(priority);
+      expect(priority.hasAttribute('aria-invalid')).toBe(false);
     }
     await user.click(screen.getByRole('button', { name: 'Create order' }));
     await screen.findByText('Routing removed.');
