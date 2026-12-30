@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Context, Parent, ResolveField, Resolver } from '@nestjs/graphql';
+import { Context, ID, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
-import { Article, type ArticleRecord, ArticleService } from '../../../../core/public-api.ts';
+import {
+  Article,
+  type ArticleRecord,
+  ArticleService,
+  requestScope,
+} from '../../../../core/public-api.ts';
 import {
   type ProductionOrderRecord,
   ProductionOrderService,
@@ -19,15 +24,26 @@ export class ProductionOrderFieldResolver {
     @Inject(ProductionOrderService) private readonly orders: ProductionOrderService,
   ) {}
 
+  @ResolveField(() => ID, {
+    nullable: true,
+    description: 'Linked parent ID at this plant, if any. Needs planning.productionOrder:read.',
+  })
+  parentOrderId(@Parent() order: ProductionOrderRecord) {
+    requestScope('planning.productionOrder:read');
+    return order.parentOrderId;
+  }
+
   @ResolveField(() => ProductionOrder, {
     nullable: true,
-    description: 'The manually linked parent, including when outside this page.',
+    description:
+      'The manually linked parent, even outside this page. Needs planning.productionOrder:read.',
   })
   parentOrder(@Parent() order: ProductionOrderRecord, @Context() context: RequestContext) {
-    if (!order.parentOrderId) return null;
+    const id = this.parentOrderId(order);
+    if (!id) return null;
     return loaderFor(context, 'planning.parentOrder', (ids: readonly string[]) =>
       this.orders.byIds(ids),
-    ).load(order.parentOrderId);
+    ).load(id);
   }
 
   @ResolveField(() => OrderLateFacts, {

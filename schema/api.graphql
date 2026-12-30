@@ -3045,10 +3045,14 @@ type ProductionOrder {
   """The order number."""
   number: String!
 
-  """The manually linked parent, including when outside this page."""
+  """
+  The manually linked parent, even outside this page. Needs planning.productionOrder:read.
+  """
   parentOrder: ProductionOrder
 
-  """Manually linked parent at this plant, if any."""
+  """
+  Linked parent ID at this plant, if any. Needs planning.productionOrder:read.
+  """
   parentOrderId: ID
 
   """
