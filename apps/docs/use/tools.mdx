@@ -1,0 +1,24 @@
+---
+title: Tools
+description: Register a tool or mould for one plant or for every plant in a company.
+---
+
+Open **Master data → Tools** at `/<plant>/tools`. You need `core.tool:read` at the plant or its company. The list shows the plant's own tools and the tools shared by the company.
+
+Search by code or name. Use **Scope** to see only the plant's tools or only shared tools. The address keeps the search, scope and **Show archived** setting. Select a code to open the tool.
+
+## Create a tool
+
+Select **New tool**, enter a code and name, then choose the scope and select **Save tool**. You can choose only places where you hold `core.tool:create`. The plant is the default when available.
+
+Two plants can use the same code for separate tools. A company tool needs a code that no plant in the company uses. Archived tools keep their codes.
+
+## Change a name
+
+Open the tool and select **Edit tool**. The code and scope stay fixed. A change to a company tool affects every plant in that company. If someone else saved a change first, **Reload** replaces your entries with the saved version.
+
+## Archive or restore
+
+Select **Archive** on the tool's page and confirm. To bring it back, turn on **Show archived**, open the tool and select **Restore**. Restore an archived tool before editing it.
+
+Editing needs `core.tool:update`. Archiving and restoring need `core.tool:archive`. For a shared tool, you need the permission at the company. See [Users and roles](/use/users-and-roles).

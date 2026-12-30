@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import type { MockLink } from '@apollo/client/testing';
 import { coreLinks } from '@northmes/core-contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { GraphQLError } from 'graphql';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ToolsSource } from '../../../src/modules/core/tools-data.ts';
-import { g1ToolsSnapshot } from '../../../src/modules/core/tools-data-g1.ts';
-import { plant, renderCoreAt } from './core-app.tsx';
+import { CoreUpdateTool } from '../../../src/modules/core/screens/edit-tool/update-tool.graphql.ts';
+import { CoreCreateTool } from '../../../src/modules/core/screens/new-tool/create-tool.graphql.ts';
+import { CoreTool } from '../../../src/modules/core/tool.graphql.ts';
+import { CoreTools } from '../../../src/modules/core/tools.graphql.ts';
+import { companiesQuery, viewerQuery } from './access-fixtures.ts';
+import { answeredAfter, lastChanged, plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(cleanup);
 
@@ -23,202 +28,235 @@ function bodyRows(table: HTMLElement): string[][] {
 function statusLine(): string {
   return document.querySelector('[data-list-status]')?.textContent ?? '';
 }
+/** The textbox named label. */
+function field(label: string): HTMLInputElement {
+  return screen.getByRole('textbox', { name: label }) as HTMLInputElement;
+}
+/** A fictional id made from a code and a kind digit, so each row's id is stable across tests. */
+function idOf(code: string, kind: string): string {
+  const digits = [...code].map((char) => char.charCodeAt(0).toString(16)).join('');
+  return `019a0000-0000-700${kind}-8000-${digits.padStart(12, '0').slice(-12)}`;
+}
 
-/** An href with a search. */
-function withSearch(href: string, search: Record<string, string>): string {
-  return `${href}?${new URLSearchParams(search).toString()}`;
+type Tool = ReturnType<typeof tool>;
+function tool(
+  code: string,
+  name: string,
+  {
+    scope = 'plant',
+    version = 1,
+    archivedAt = null,
+  }: {
+    scope?: 'company' | 'plant';
+    version?: number;
+    archivedAt?: string | null;
+  } = {},
+) {
+  return {
+    __typename: 'Tool' as const,
+    id: idOf(code, '0'),
+    code,
+    name,
+    scope,
+    version,
+    archivedAt,
+    updatedAt: lastChanged,
+  };
+}
+/** A connection page of `nodes`, with the cursor of the next page when there is one. */
+function connection(typename: string, nodes: readonly { __typename: string }[], next?: string) {
+  return {
+    __typename: `${typename}Connection`,
+    totalCount: nodes.length,
+    pageInfo: { __typename: 'PageInfo', hasNextPage: next !== undefined, endCursor: next ?? null },
+    edges: nodes.map((node) => ({ __typename: `${typename}Edge`, node })),
+  };
+}
+
+/**
+ * coreTools, with or without the archived ones, answered with these tools: the first
+ * page, or with `after` and `next` the page after that cursor and the cursor of the page after it.
+ */
+function toolsQuery(
+  tools: readonly Tool[],
+  includeArchived = false,
+  { after, next }: { after?: string; next?: string } = {},
+): MockLink.MockedResponse {
+  return {
+    request: {
+      query: CoreTools,
+      variables: after === undefined ? { includeArchived } : { includeArchived, after },
+    },
+    result: { data: { coreTools: connection('Tool', tools, next) } },
+  };
+}
+
+const asm = tool('ASM', 'Assembly die');
+const heat = tool('HEAT', 'Heat treatment', { scope: 'company' });
+const mach = tool('MACH', 'Mould');
+/** Every tool permission at the plant, and at the company with company. */
+function admin(company = false): MockLink.MockedResponse {
+  const all = ['read', 'create', 'update', 'archive'].map((action) => `core.tool:${action}`);
+  return viewerQuery(all, company ? all : []);
 }
 
 const tools = coreLinks.tools({ plant }).href;
+const newTool = coreLinks.tools.new({ plant }).href;
 
-describe('the tools register (design #729, TO1 to TO8)', () => {
-  it('#729 TO1 lists the tools of the company and the plant with the operations that allow each, and the one the import created', async () => {
-    renderCoreAt(tools, []);
-    const table = await screen.findByRole('table', { name: 'Tools of Acme AB and Plant A' });
+function toolQuery(found: Tool): MockLink.MockedResponse {
+  return {
+    request: { query: CoreTool, variables: { id: found.id } },
+    result: { data: { coreTool: found } },
+  };
+}
 
-    expect(bodyRows(table).map((row) => row.slice(0, 6))).toEqual([
-      [
-        'T-118',
-        'Soft jaws 40',
-        'Acme AB',
-        '3',
-        'Bracket L 10, Gear blank 32 10, Hub 12 10',
-        'From the ERP',
-      ],
-      ['T-204', 'Form tool BR-L', 'Acme AB', '1', 'Bracket L 10', 'From the ERP'],
-      ['T-311', 'Fixture BR-L 2-up', 'Plant A', '1', 'Bracket L 20', 'From the ERP'],
-      ['T-312', 'Fixture HP 1-up', 'Plant A', '1', 'Housing P 10', 'From the ERP'],
-      ['T-415', 'Collet 12', 'Acme AB', '1', 'Shaft 8 10', 'From the ERP'],
-      [
-        'T-905',
-        'T-905Created by the importHub 12 operation 20 names it. Give it a name.',
-        'Plant A',
-        '1',
-        'Hub 12 20',
-        'Code from the ERP',
-      ],
+describe('Tools', () => {
+  it('#729 a plant admin opening the edit URL of a company tool sees a read-only form', async () => {
+    renderCoreAt(coreLinks.tools.tool.edit({ plant, toolId: heat.id }).href, [
+      companiesQuery(),
+      admin(),
+      toolQuery(heat),
     ]);
-    expect(statusLine()).toBe(
-      '6 tools, 1 created by the import. Sorted by code. Used in counts the routing operations that allow the tool.',
-    );
-    expect(screen.getByRole('note').textContent).toBe(
-      'The import created 1 tool it did not know: T-905.An operation from the ERP named a tool code that NorthMES did not have, so the import created it with the code as its name.',
-    );
-    expect(within(table).getByRole('link', { name: 'T-311' }).getAttribute('href')).toBe(
-      coreLinks.tools.tool({ plant, toolCode: 'T-311' }).href,
-    );
-    expect(screen.getByRole('button', { name: 'New tool' }).hasAttribute('disabled')).toBe(true);
-    expect(
-      within(table).getByRole('button', { name: 'Edit, T-905' }).hasAttribute('disabled'),
-    ).toBe(true);
+    await screen.findByText(/a change to a company tool needs the permission at the company/);
+    expect(field('Name').readOnly).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save tool' })).toBeNull();
   });
 
-  it("#729 TO1 lists only the company's tools and the open plant's own", async () => {
-    renderCoreAt(coreLinks.tools({ plant: 'plant-b' }).href, []);
-    const table = await screen.findByRole('table', { name: 'Tools of Acme AB and Plant B' });
-    expect(bodyRows(table).map((row) => row[0])).toEqual(['T-118', 'T-204', 'T-415']);
-
-    cleanup();
-    renderCoreAt(coreLinks.tools.tool({ plant: 'plant-b', toolCode: 'T-311' }).href, []);
-    await screen.findByRole('heading', {
-      level: 2,
-      name: 'This tool does not exist or you cannot see it',
-    });
+  it('#729 a conflicting edit keeps the draft until Reload and saves against the newer version', async () => {
+    const user = userEvent.setup();
+    const newer = { ...mach, name: 'Small mould', version: 2 };
+    const input = { id: mach.id, code: 'MACH', name: 'Mould A', expectedVersion: 1 };
+    renderCoreAt(coreLinks.tools.tool.edit({ plant, toolId: mach.id }).href, [
+      companiesQuery(),
+      admin(),
+      toolQuery(mach),
+      {
+        request: { query: CoreUpdateTool, variables: { input } },
+        result: {
+          errors: [
+            new GraphQLError('Conflict', {
+              extensions: { code: 'CONFLICT', errorCode: 'core.version_conflict' },
+            }),
+          ],
+        },
+      },
+      toolQuery(newer),
+      {
+        request: {
+          query: CoreUpdateTool,
+          variables: { input: { ...input, name: 'Small mould B', expectedVersion: 2 } },
+        },
+        result: { data: { coreUpdateTool: { ...newer, name: 'Small mould B', version: 3 } } },
+      },
+    ]);
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), ' A');
+    await user.click(screen.getByRole('button', { name: 'Save tool' }));
+    const reload = await screen.findByRole('button', { name: /Reload/ });
+    expect(field('Name').value).toBe('Mould A');
+    await user.click(reload);
+    await waitFor(() => expect(field('Name').value).toBe('Small mould'));
+    await user.type(field('Name'), ' B');
+    await user.click(screen.getByRole('button', { name: 'Save tool' }));
+    await screen.findByRole('heading', { level: 1, name: 'Tool MACH' });
+    expect(screen.getByText('Small mould B', { selector: 'dd' })).toBeTruthy();
   });
 
-  it('#729 TO1 filters by Scope and Source through their menus, with a chip and Clear filters', async () => {
-    const router = renderCoreAt(tools, []);
-    const table = await screen.findByRole('table', { name: 'Tools of Acme AB and Plant A' });
+  it('#729 TO1 offers Edit only on the tools the user may change, and New tool only to a holder of core.tool:create', async () => {
+    renderCoreAt(
+      tools,
+      [
+        viewerQuery(['core.tool:read', 'core.tool:update']),
+        toolsQuery([asm, heat]),
+        companiesQuery(),
+      ],
+      { hold: answeredAfter('CoreViewer', 'CoreTools') },
+    );
+    const table = await screen.findByRole('table', { name: 'Tools of Plant A' });
+
+    await waitFor(() => expect(bodyRows(table)).toHaveLength(2));
+    expect(within(table).getByRole('link', { name: 'Edit ASM' })).toBeTruthy();
+    expect(within(table).queryByRole('link', { name: 'Edit HEAT' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'New tool' })).toBeNull();
+  });
+
+  it('#729 TO1 reads every page of the tools, past the first', async () => {
+    renderCoreAt(tools, [
+      toolsQuery([asm, heat], false, { next: 'page-2' }),
+      toolsQuery([mach], false, { after: 'page-2' }),
+      companiesQuery(),
+      admin(),
+    ]);
+    const table = await screen.findByRole('table', { name: 'Tools of Plant A' });
+    await waitFor(() =>
+      expect(bodyRows(table).map((row) => row[0])).toEqual(['ASM', 'HEAT', 'MACH']),
+    );
+  });
+
+  it('#729 TO1 filters by Scope through its menu and from the URL, with a chip and Clear filters that gives focus back to Search', async () => {
+    const router = renderCoreAt(tools, [toolsQuery([asm, heat, mach]), companiesQuery(), admin()]);
+    const table = await screen.findByRole('table', { name: 'Tools of Plant A' });
+    await waitFor(() => expect(bodyRows(table)).toHaveLength(3));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Scope' }));
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Acme AB/ }));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'company' }));
+    expect(bodyRows(table).map((row) => row[0])).toEqual(['HEAT']);
+    expect(statusLine()).toMatch(/^1 tool\./);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the scope filter' }));
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
 
     await userEvent.click(screen.getByRole('button', { name: 'Scope' }));
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Plant A/ }));
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'plant' }));
-    expect(bodyRows(table).map((row) => row[0])).toEqual(['T-311', 'T-312', 'T-905']);
-    expect(screen.getByRole('button', { name: 'Remove the scope filter' })).toBeTruthy();
-
+    await waitFor(() => expect(bodyRows(table).map((row) => row[0])).toEqual(['ASM', 'MACH']));
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(router.state.location.search).toEqual({}));
-    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search tools' }));
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'));
   });
 
-  it('#729 TO1 keeps a tool no routing operation allows with Not used only', async () => {
-    const snapshot = g1ToolsSnapshot();
-    const toolsSource: ToolsSource = {
-      load: async () => ({
-        ...snapshot,
-        tools: [
-          ...snapshot.tools,
-          {
-            code: 'T-990',
-            name: 'Spare collet',
-            scope: { kind: 'company', name: 'Acme AB' },
-            source: 'erp',
-            importedAtMs: snapshot.nowMs,
-            uses: [],
-            jobOrders: [],
-          },
-        ],
-      }),
-    };
-    renderCoreAt(withSearch(tools, { unused: '1' }), [], { toolsSource });
-    const table = await screen.findByRole('table', { name: 'Tools of Acme AB and Plant A' });
-    expect(bodyRows(table).map((row) => [row[0], row[4]])).toEqual([['T-990', 'None']]);
-  });
-
-  it('#729 TO1 filters by scope and source from the URL', async () => {
-    renderCoreAt(withSearch(tools, { scope: 'plant' }), []);
-    const table = await screen.findByRole('table', { name: 'Tools of Acme AB and Plant A' });
-    expect(bodyRows(table).map((row) => row[0])).toEqual(['T-311', 'T-312', 'T-905']);
-
-    cleanup();
-    renderCoreAt(withSearch(tools, { source: 'import' }), []);
-    const imported = await screen.findByRole('table', { name: 'Tools of Acme AB and Plant A' });
-    expect(bodyRows(imported).map((row) => row[0])).toEqual(['T-905']);
-
-    cleanup();
-    const unused = renderCoreAt(tools, []);
-    await screen.findByRole('table', { name: 'Tools of Acme AB and Plant A' });
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Not used only' }));
-    await waitFor(() => expect(unused.state.location.search).toEqual({ unused: 1 }));
-    await screen.findByRole('heading', { level: 2, name: 'No tools match these filters' });
-  });
-
-  it('#729 TO5 to TO8 show the loading, empty, failed and no-access states', async () => {
-    renderCoreAt(withSearch(tools, { preview: 'loading' }), []);
-    expect(
-      (
-        await screen.findByRole('table', { name: 'Tools of the company and the plant' })
-      ).getAttribute('aria-busy'),
-    ).toBe('true');
-
-    cleanup();
-    renderCoreAt(withSearch(tools, { preview: 'empty' }), []);
-    await screen.findByRole('heading', { level: 2, name: 'No tools yet' });
-
-    cleanup();
-    renderCoreAt(withSearch(tools, { preview: 'error' }), []);
-    await screen.findByRole('heading', { level: 2, name: 'Could not load tools' });
-
-    cleanup();
-    renderCoreAt(withSearch(tools, { preview: 'forbidden' }), []);
-    await screen.findByRole('heading', {
-      level: 2,
-      name: 'You need the permission to read master data',
-    });
-  });
-});
-
-describe("a tool's page (design #729, TO4)", () => {
-  it('#729 TO4 says where T-311 comes from and the routing operations that allow it, with its override', async () => {
-    renderCoreAt(coreLinks.tools.tool({ plant, toolCode: 'T-311' }).href, []);
-    await screen.findByRole('heading', { level: 1, name: 'Tool T-311' });
-
-    expect(screen.getByText('Fixture BR-L 2-up', { selector: 'span' })).toBeTruthy();
-    expect(screen.getByText('From the ERP. Imported Thu 8 Oct 06:40.')).toBeTruthy();
-    const operations = screen.getByRole('table', { name: 'Routing operations that allow T-311' });
-    expect(bodyRows(operations)).toEqual([
-      ['Bracket L20-1001', '20 Mill', '2 instead of 1', 'CNC 2 (default), Mill 1', '1001, 1005'],
+  it('#729 New tool puts a taken code on Code and keeps the entries', async () => {
+    const user = userEvent.setup();
+    renderCoreAt(newTool, [
+      companiesQuery(),
+      admin(true),
+      {
+        request: {
+          query: CoreCreateTool,
+          variables: () => true,
+        },
+        result: {
+          errors: [
+            new GraphQLError('Code taken', {
+              extensions: {
+                code: 'BAD_REQUEST',
+                errorCode: 'core.code_taken',
+                fieldErrors: [{ path: ['code'], code: 'core.code_taken', message: 'taken' }],
+              },
+            }),
+          ],
+        },
+      } as MockLink.MockedResponse,
     ]);
-    expect(within(operations).getByRole('link', { name: 'Bracket L' }).getAttribute('href')).toBe(
-      coreLinks.routings.routing({ plant, articleNumber: '20-1001' }).href,
-    );
-    expect(screen.getByText(/^No job order uses T-311 in W45\./)).toBeTruthy();
-  });
+    await user.type(await screen.findByRole('textbox', { name: 'Code' }), 'HEAT');
+    await user.type(field('Name'), 'Heat');
+    await user.click(screen.getByRole('button', { name: 'Save tool' }));
 
-  it('#729 TO4 says the import created T-905 with its code as its name', async () => {
-    renderCoreAt(coreLinks.tools.tool({ plant, toolCode: 'T-905' }).href, []);
-    await screen.findByRole('heading', { level: 1, name: 'Tool T-905' });
     expect(
-      screen.getByText(
-        'Created by the import Mon 2 Nov 06:40 for Hub 12 operation 20, with its code as its name.',
-      ),
-    ).toBeTruthy();
+      (await screen.findAllByText('Code HEAT is already in use here. Choose another code.')).length,
+    ).toBeGreaterThan(0);
+    expect(field('Code').value).toBe('HEAT');
   });
-
-  it("#729 TO4 names the tool in the h1 while it loads, and shows the page's failed and no-access states", async () => {
-    const t311 = coreLinks.tools.tool({ plant, toolCode: 'T-311' }).href;
-    renderCoreAt(withSearch(t311, { preview: 'loading' }), []);
-    await screen.findByRole('heading', { level: 1, name: 'Tool T-311' });
-
-    cleanup();
-    renderCoreAt(withSearch(t311, { preview: 'error' }), []);
-    await screen.findByRole('heading', { level: 2, name: 'Could not load the tool' });
-
-    cleanup();
-    renderCoreAt(withSearch(t311, { preview: 'forbidden' }), []);
-    await screen.findByRole('heading', {
-      level: 2,
-      name: 'You need the permission to read master data',
-    });
-  });
-
-  it('#729 TO4 says a tool does not exist, with the way back to Tools', async () => {
-    renderCoreAt(coreLinks.tools.tool({ plant, toolCode: 'T-000' }).href, []);
-    await screen.findByRole('heading', {
-      level: 2,
-      name: 'This tool does not exist or you cannot see it',
-    });
-    expect(screen.getByRole('link', { name: 'Back to Tools' }).getAttribute('href')).toBe(tools);
+  it('#729 searches by tool name and code with the scope in the URL', async () => {
+    renderCoreAt(coreLinks.tools({ plant }, { scope: 'plant', q: 'mould' }).href, [
+      toolsQuery([asm, heat, mach]),
+      companiesQuery(),
+      admin(),
+    ]);
+    const table = await screen.findByRole('table', { name: 'Tools of Plant A' });
+    await waitFor(() => expect(bodyRows(table).map((row) => row[0])).toEqual(['MACH']));
+    await userEvent.clear(screen.getByRole('searchbox'));
+    await userEvent.type(screen.getByRole('searchbox'), 'asm');
+    await waitFor(() => expect(bodyRows(table).map((row) => row[0])).toEqual(['ASM']));
   });
 });

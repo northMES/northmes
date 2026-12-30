@@ -13,11 +13,11 @@ export const corePermissions = {
   'core.dashboardTab': ['manage'],
   'core.equipment': ['read', 'create', 'update', 'archive'],
   'core.equipmentGroup': ['read', 'create', 'update', 'archive'],
-  'core.tool': ['read', 'create', 'update', 'archive'],
   'core.integration': ['manage'],
   'core.role': ['read', 'manage'],
   'core.roleAssignment': ['manage'],
   'core.routing': ['read', 'manage', 'assignEquipment'],
+  'core.tool': ['read', 'create', 'update', 'archive'],
   'core.user': ['read', 'create', 'block', 'resetPassword'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 

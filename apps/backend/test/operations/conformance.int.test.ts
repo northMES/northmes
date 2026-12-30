@@ -222,13 +222,14 @@ for (const register of [equipmentGroups, tools] as const) {
       return { company, plant, headers };
     }
 
-    /** An input that fits operation `key` at this plant, with a group written as core's owner. */
+    /** An input that fits operation `key` at this plant, with a row written as core's owner. */
     async function inputFor(key: string, { company, plant }: { company: string; plant: string }) {
       const id = randomUUIDv7();
       await queryAsCore(
         db.ownerUrl,
         isTool
-          ? `insert into core.tool (id, company_id, scope_id, scope_span, code, name, archived_at) values ($1,$2,$3,(select span from core.scope where id = $3),$4,'Mould',$5)`
+          ? `insert into core.tool (id, company_id, scope_id, scope_span, code, name, archived_at)
+             values ($1, $2, $3, (select span from core.scope where id = $3), $4, 'Mould', $5)`
           : `insert into core.equipment_group
          (id, company_id, scope_id, scope_span, code, name, color, color_from, archived_at)
        values ($1, $2, $3, (select span from core.scope where id = $3), $4, 'Assembly',
