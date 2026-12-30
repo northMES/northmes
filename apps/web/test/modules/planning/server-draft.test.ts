@@ -168,6 +168,35 @@ const namedConflicts = {
   ],
 };
 
+it.each(['ready', 'failed', 'refused'] as const)(
+  'removes names when a refresh loses permission on a %s draft',
+  async (phase) => {
+    const denied = new CombinedGraphQLErrors({
+      errors: [{ message: 'Denied', extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
+    });
+    const failure = new Error('Pending work');
+    const session = createServerDraft({
+      read: vi.fn().mockResolvedValueOnce(namedConflicts).mockRejectedValueOnce(denied),
+      replace: async () => { throw failure; },
+      commit: async () => { throw failure; },
+    });
+    await session.load();
+    if (phase === 'failed') await session.set(session.view(plan), plan);
+    if (phase === 'refused') await session.save();
+    expect(session.get().phase).toBe(phase);
+    await session.load();
+    expect(session.get()).toMatchObject({
+      phase: phase === 'ready' ? 'failed' : phase,
+      error: phase === 'ready' ? denied : failure,
+      retryWrite: phase === 'failed',
+      draft: {
+        changes: [{ jobOrderId: row.jobOrderId, holderName: null }],
+        splits: [{ quantity: '1.25', changedByName: null }],
+      },
+    });
+  },
+);
+
 it.each(['undo', 'redo'] as const)(
   'keeps revoked names hidden through %s and a failed autosave',
   async (direction) => {
