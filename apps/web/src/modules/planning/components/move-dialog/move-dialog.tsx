@@ -79,7 +79,9 @@ function firstMinuteFrom(ms: number): number {
 }
 
 function focusMachine(group: HTMLDivElement | null) {
-  if (group) (group.querySelector<HTMLElement>('[role="radio"]') ?? group).focus();
+  if (!group) return;
+  const checked = group.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+  (checked ?? group.querySelector<HTMLElement>('[role="radio"]') ?? group).focus();
 }
 
 /**
@@ -120,9 +122,19 @@ function MoveForm({
   const allowed = row.operation.allowedEquipment;
   const machines = useRef<HTMLDivElement>(null);
   const machineRemoved = !allowed.includes(equipment);
+  const wasRemoved = useRef(false);
   useEffect(() => {
-    if (machineRemoved) focusMachine(machines.current);
-  }, [machineRemoved]);
+    // Another refresh can remove the focused alternative before the planner selects it.
+    // Keep focus on Start or any other control the planner has moved to.
+    const active = document.activeElement;
+    if (
+      (machineRemoved && !wasRemoved.current) ||
+      (wasRemoved.current && (active === document.body || active === machines.current))
+    ) {
+      focusMachine(machines.current);
+    }
+    wasRemoved.current = machineRemoved;
+  }, [allowed, machineRemoved]);
   const previews = useMemo(
     () =>
       new Map(
