@@ -33,7 +33,12 @@ test('#72 keep machine overtime separate from a plant holiday after reload', asy
       await pending.promise;
     await route.fallback();
   });
-  await page.getByRole('link', { name: 'Plant exceptions' }).click();
+  const exceptions = page.getByRole('link', { name: 'Plant exceptions' });
+  await expect(exceptions).toBeVisible();
+  const target = await exceptions.boundingBox();
+  expect(target?.height).toBeGreaterThanOrEqual(24);
+  expect(target?.width).toBeGreaterThanOrEqual(24);
+  await exceptions.click();
   try {
     await expect(page.getByRole('heading', { name: 'Plant exceptions' })).toBeVisible();
     await expect(page.locator('main [aria-busy="true"]').first()).toBeVisible();
@@ -48,7 +53,7 @@ test('#72 keep machine overtime separate from a plant holiday after reload', asy
   await page.getByLabel('Machine', { exact: true }).selectOption({ label: 'Whole plant' });
   await page.getByLabel('Reason').fill('Plant holiday');
   await page.getByRole('button', { name: 'Add exception' }).click();
-  await expect(page.getByText('End must be later than start.')).toBeVisible();
+  await expect(page.getByRole('main').getByText('End must be later than start.')).toBeVisible();
   await checkA11y('Calendar exception with reversed dates');
   const add = async (reason: string, overtime: boolean) => {
     await page.getByLabel('Start in plant time').fill('2030-01-07T00:00');
