@@ -61,15 +61,40 @@ function open(
         );
       }
       if (operationName === 'MaterialChoices') {
-        const page = {
-          edges: [{ node: { id: replacement, code: 'BOX', name: 'Box' } }],
-          pageInfo: { hasNextPage: true },
-        };
-        const empty = { edges: [], pageInfo: { hasNextPage: false } };
+        function page(
+          search: string,
+          after: string | null,
+          cursor: string,
+          id: string,
+          code: string,
+        ) {
+          if (after === cursor)
+            return {
+              edges: [{ node: { id, code, name: 'Later' } }],
+              pageInfo: { hasNextPage: false, endCursor: 'last' },
+            };
+          if (search) return { edges: [], pageInfo: { hasNextPage: false, endCursor: null } };
+          return {
+            edges: [{ node: { id: replacement, code: 'BOX', name: 'Box' } }],
+            pageInfo: { hasNextPage: true, endCursor: cursor },
+          };
+        }
         return Response.json({
           data: {
-            coreArticles: variables.article ? empty : page,
-            coreWarehouses: variables.warehouse ? empty : page,
+            coreArticles: page(
+              variables.article,
+              variables.articleAfter,
+              'articles',
+              paper,
+              'PAPER',
+            ),
+            coreWarehouses: page(
+              variables.warehouse,
+              variables.warehouseAfter,
+              'warehouses',
+              stores,
+              'STORES',
+            ),
           },
         });
       }
@@ -287,6 +312,37 @@ it('pages material operations independently and keeps the edited page and focus 
   screen.getByText('LIVE.26');
   screen.getByRole('link', { name: 'NEXT (NEXT)' });
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operation LIVE.10' }));
+});
+it('#1196 pages material choices independently and keeps both selections when searches reset', async () => {
+  const user = userEvent.setup();
+  const writes: unknown[] = [];
+  open(
+    href,
+    undefined,
+    null,
+    [
+      'core.article:read',
+      'core.warehouse:read',
+      'planning.productionOrder:read',
+      'planning.productionOrder:update',
+    ],
+    writes,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Add material to LIVE.10' }));
+  await user.click(await screen.findByRole('button', { name: 'Next articles' }));
+  await screen.findByRole('option', { name: 'PAPER, Later' });
+  await user.click(screen.getByRole('button', { name: 'Next warehouses' }));
+  await screen.findByRole('option', { name: 'STORES, Later' });
+  await user.selectOptions(screen.getByLabelText('Material article'), paper);
+  await user.type(screen.getByLabelText(/^Find an article/), 'x');
+  await screen.findByText('No matching articles.');
+  await user.selectOptions(screen.getByLabelText('Source warehouse'), stores);
+  await user.click(screen.getByRole('button', { name: 'Previous warehouses' }));
+  await screen.findByRole('option', { name: 'BOX, Box' });
+  await user.type(screen.getByLabelText('Total quantity'), '5');
+  await user.click(screen.getByRole('button', { name: 'Save material' }));
+  await screen.findByText(/Material saved.*could not refresh/i);
+  expect(writes).toMatchObject([{ articleId: paper, sourceWarehouseId: stores }]);
 });
 it('keeps off-page references and multiline notes, and reports a saved edit when refresh fails', async () => {
   const user = userEvent.setup();
