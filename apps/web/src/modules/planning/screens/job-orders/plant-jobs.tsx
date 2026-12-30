@@ -423,7 +423,7 @@ function JobList({
             ? 'Not placed'
             : field === 'equipment'
               ? machineName(machines, id)
-              : formatPlantDate(Date.parse(first.setupStartAt), zone ?? 'UTC'),
+              : `${formatPlantDate(Date.parse(first.setupStartAt), zone ?? 'UTC')} ${id.slice(0, 4)}`,
         rows: items,
         count: jobOrderCountText(first?.groupCount ?? items.length),
         expanded: !closed.has(key),
