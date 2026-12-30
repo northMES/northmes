@@ -7,7 +7,7 @@ import type { TypedDocumentNode as DocumentNode } from '@apollo/client';
 export type WorkloadClockQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type WorkloadClockQuery = { readonly coreCalendars: ReadonlyArray<{ readonly __typename: 'Calendar', readonly isDefault: boolean, readonly timeZone: string, readonly productionDayStart: string }> };
+export type WorkloadClockQuery = { readonly planningWorkloadClock: { readonly __typename: 'WorkloadClock', readonly timeZone: string, readonly productionDayStart: string } | null };
 
 
-export const WorkloadClockDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"WorkloadClock"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"coreCalendars"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"isDefault"}},{"kind":"Field","name":{"kind":"Name","value":"timeZone"}},{"kind":"Field","name":{"kind":"Name","value":"productionDayStart"}}]}}]}}]} as unknown as DocumentNode<WorkloadClockQuery, WorkloadClockQueryVariables>;
+export const WorkloadClockDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"WorkloadClock"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"planningWorkloadClock"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"timeZone"}},{"kind":"Field","name":{"kind":"Name","value":"productionDayStart"}}]}}]}}]} as unknown as DocumentNode<WorkloadClockQuery, WorkloadClockQueryVariables>;

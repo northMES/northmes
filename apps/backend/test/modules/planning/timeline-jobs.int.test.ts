@@ -246,7 +246,14 @@ describe('E07-S09 timeline job details', () => {
   it('GT5 reads only the request plant clock and returns null without a default calendar', async () => {
     const { client } = await nightShift();
     const other = await fixture();
-    const { result, statements } = await statementsDuring(app.app, () => client.send(workloadClock));
+    await db.command(other.context, (tx) =>
+      tx.query(`insert into core.calendar(scope_id,name,is_default) values ($1,'Night',false)`, [
+        other.plant,
+      ]),
+    );
+    const { result, statements } = await statementsDuring(app.app, () =>
+      client.send(workloadClock),
+    );
     expect(result.errors).toBeUndefined();
     expect(result.data).toEqual({
       planningWorkloadClock: { timeZone: 'Europe/Stockholm', productionDayStart: '06:00' },

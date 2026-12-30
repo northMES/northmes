@@ -7,7 +7,7 @@ export { WorkloadClockDocument as WorkloadClock } from './workload-clock.graphql
 if (false) {
   gql`
     query WorkloadClock {
-      coreCalendars { isDefault timeZone productionDayStart }
+      planningWorkloadClock { timeZone productionDayStart }
     }
   `;
 }

@@ -4307,6 +4307,11 @@ type Query {
     """Exclusive end instant."""
     to: DateTime!
   ): [WorkloadBucket!]!
+
+  """
+  Clock of the request plant, null without a default calendar. Needs planning.productionOrder:read, core.calendar:read and core.equipment:read.
+  """
+  planningWorkloadClock: WorkloadClock
 }
 
 """A named set of permissions of a company, which users hold at a scope."""
@@ -4898,4 +4903,13 @@ type WorkloadBucket {
 
   """Load per thousand working seconds, null when closed."""
   utilizationPermille: Float
+}
+
+"""Plant clock for the boundaries of a workload request."""
+type WorkloadClock {
+  """Local start of a production day in HH:mm."""
+  productionDayStart: String!
+
+  """IANA time zone of the plant."""
+  timeZone: String!
 }

@@ -11,6 +11,7 @@ import {
   readIn,
   requestScope,
   reservationHolderName,
+  workloadClock,
 } from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
@@ -372,11 +373,27 @@ export class JobOrderService {
     return ids.map((id) => grouped.get(id) ?? []);
   }
 
-  async workload(input: unknown) {
+  private workloadScope() {
     const scope = requestScope('planning.productionOrder:read');
     requestScope('core.calendar:read');
     requestScope('core.equipment:read');
     const plant = scope.plantId;
+    if (!plant)
+      throw new DomainError({
+        code: 'core.forbidden',
+        status: HttpStatus.FORBIDDEN,
+        message: 'Choose the request plant.',
+      });
+    return { scope, plant };
+  }
+
+  workloadClock() {
+    const { scope, plant } = this.workloadScope();
+    return readIn(scope, () => this.db.transaction((tx) => workloadClock(tx, plant)));
+  }
+
+  async workload(input: unknown) {
+    const { scope, plant } = this.workloadScope();
     const parsed = chunkInput
       .omit({ first: true })
       .extend({
@@ -387,7 +404,7 @@ export class JobOrderService {
     if (!parsed.success)
       throw new BadRequestException('Choose a valid workload range, bucket and machines.');
     const { from, to, plantId } = parsed.data;
-    if (!plant || (plantId && plantId !== plant))
+    if (plantId && plantId !== plant)
       throw new DomainError({
         code: 'core.forbidden',
         status: HttpStatus.FORBIDDEN,

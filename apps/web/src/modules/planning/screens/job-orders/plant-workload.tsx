@@ -67,7 +67,7 @@ export function PlantWorkload({
   onChange: (week?: string) => void;
 }) {
   const clock = useQuery(WorkloadClock, { fetchPolicy: 'no-cache' });
-  const calendar = clock.data?.coreCalendars.find((c) => c.isDefault);
+  const calendar = clock.data?.planningWorkloadClock;
   const range = calendar && productionWeek(calendar.timeZone, calendar.productionDayStart, week);
   // An absent cursor stack means the whole plant. A page is always small
   // enough to offer individual machines even when its jobs exceed the limit.

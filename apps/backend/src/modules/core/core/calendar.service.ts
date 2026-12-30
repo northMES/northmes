@@ -197,6 +197,20 @@ export async function calendarForPlanning<DB>(
   return { calendar, code: machine.code, companyId: machine.company_id, now: machine.now };
 }
 
+/** The unique default calendar confirms working hours without loading any shift patterns. */
+export async function workloadClock<DB>(transaction: Transaction<DB>, plantId: string) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  const clock = await tx
+    .selectFrom('core.calendar as c')
+    .innerJoin('core.plant as p', 'p.id', 'c.scope_id')
+    .where('c.scope_id', '=', plantId)
+    .where('c.is_default', '=', true)
+    .select(['p.time_zone', 'p.production_day_start'])
+    .executeTakeFirst();
+  if (!clock?.time_zone || !clock.production_day_start) return null;
+  return { timeZone: clock.time_zone, productionDayStart: clock.production_day_start.slice(0, 5) };
+}
+
 /** Read the default and selected machine calendars in the caller's planning snapshot. */
 export async function workloadCalendars<DB>(
   transaction: Transaction<DB>,
