@@ -11,6 +11,7 @@ import {
   useTestDatabase,
 } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { correlationId } from '../../fixtures/graphql/correlation-id.ts';
 
 const fields = 'id code name version archivedAt';
 
@@ -275,7 +276,7 @@ describe('coreArchiveArticle and coreRestoreArticle', () => {
           message: `You need core.article:archive at the scope of Article ${article.id}`,
           locations: [{ line: 2, column: 3 }],
           path: [mutation],
-          extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' },
+          extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden', correlationId },
         },
       ],
     });
