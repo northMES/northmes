@@ -238,6 +238,7 @@ describe('E07-S08 planning settings', () => {
     } = await givenCompany(db.ownerUrl);
     if (!plant || !slug) throw new Error('Missing plant');
     const manager = await at(plant, slug);
+    const reader = await at(plant, slug, 'planning.productionOrder:read');
     const context = {
       principal: { type: 'system' as const, id: 'fixture' },
       scopes: [plant, company],
@@ -246,7 +247,7 @@ describe('E07-S08 planning settings', () => {
     await db.command(context, async (tx) => {
       await tx.query(
         `insert into core.settings_change(scope_id,module_id,version,actor_id,reason,overrides)
-       values ($1,'planning',1,$2,'Newer version','{"futureLimit":20}')`,
+       values ($1,'planning',1,$2,'Newer version','{"futureLimit":20,"deadlineRule":"endOfShift"}')`,
         [company, manager.userId],
       );
       await tx.query(
@@ -256,15 +257,23 @@ describe('E07-S08 planning settings', () => {
       );
     });
     expect(await manager.read()).toMatchObject({ data: { planningSettings: { plantVersion: 1 } } });
-    expect(await manager.save({ frozenHours: 2 }, false, 1)).toMatchObject({
+    expect((await reader.deadline()).data).toEqual({
+      planningDeadlineRule: { value: 'endOfShift', source: 'company' },
+    });
+    expect(
+      await manager.save({ frozenHours: 0, retoolOverlapsLeadTime: false }, false, 1),
+    ).toMatchObject({
       data: { planningSaveSettings: { plantVersion: 2 } },
+    });
+    expect((await reader.timeline()).data).toMatchObject({
+      planningTimelineSettings: { frozenHours: 0, retoolOverlapsLeadTime: false },
     });
     const { rows } = await db.command(context, (tx) =>
       tx.query('select overrides,requires_company_keys from core.settings_change where version=2'),
     );
     expect(rows).toEqual([
       {
-        overrides: { futureRule: { delay: 3 }, frozenHours: 2 },
+        overrides: { futureRule: { delay: 3 }, frozenHours: 0, retoolOverlapsLeadTime: false },
         requires_company_keys: ['futureLimit'],
       },
     ]);

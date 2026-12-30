@@ -16,6 +16,20 @@ describe('E07-S08 planning settings', () => {
     }
   });
 
+  it('inherits through unset plant fields and excludes undeclared rules', () => {
+    const company = { frozenHours: 0, timeZone: 'UTC' };
+    const { values, sources } = resolvePlanningSettings(company, {
+      frozenHours: undefined,
+      boardBlockFields: [],
+    });
+    expect(values.frozenHours).toBe(0);
+    expect(sources.frozenHours).toBe('company');
+    expect(values.boardBlockFields).toEqual([]);
+    expect(sources.boardBlockFields).toBe('plant');
+    expect(values).not.toHaveProperty('timeZone');
+    expect(sources).not.toHaveProperty('timeZone');
+  });
+
   it('uses the recorded defaults and leaves the frozen window and factor unset', () => {
     expect(resolvePlanningSettings({}, {}).values).toEqual({
       boardBlockFields: ['article', 'quantity', 'end'],
