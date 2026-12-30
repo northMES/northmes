@@ -318,6 +318,48 @@ it('ADR0089 sends a queued correction at the unchanged version after a past refu
   expect(session.get()).toMatchObject({ phase: 'ready', draft: { changes: [] } });
 });
 
+it('ADR0089 keeps a queued edit to another job until the elapsed change is discarded', async () => {
+  const pending = Promise.withResolvers<typeof restored>();
+  const writes: string[] = [];
+  const other = {
+    ...row,
+    jobOrderId: 'jo-1001-10',
+    displayNumber: '1001.10',
+    productionOrderId: 'po-1001',
+  };
+  const session = createServerDraft({
+    read: async () => ({ ...restored, changes: [] }),
+    replace: async ({ moves }) => {
+      writes.push(moves);
+      return writes.length === 1 ? pending.promise : { ...restored, version: 4, changes: [other] };
+    },
+    commit: async () => restored,
+  });
+  await session.load();
+  const move = (jobOrderId: string, hour: number) =>
+    moveInDraft(
+      plan,
+      session.view(plan),
+      { jobOrderId, setupStartMs: Date.UTC(2026, 10, 4, hour) },
+      { cascade: false },
+    ).draft;
+  const writing = session.set(move(row.jobOrderId, 9), plan);
+  await session.set(move(other.jobOrderId, 11), plan);
+  pending.reject(past);
+  await writing;
+  await session.load();
+  expect(writes).toHaveLength(1);
+  const draft = session.view(plan);
+  expect(draft.changes).toHaveLength(2);
+  await session.set(
+    { ...draft, changes: draft.changes.filter((change) => change.jobOrderId !== row.jobOrderId) },
+    plan,
+  );
+  expect(JSON.parse(writes[1] ?? '[]')).toMatchObject([
+    { jobOrderId: other.jobOrderId, setupStartAt: '2026-11-04T11:00:00.000Z' },
+  ]);
+});
+
 it('DR2 a refused write preserves local work, blocks Save and reloads explicitly', async () => {
   const session = createServerDraft({
     read: async () => restored,

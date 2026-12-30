@@ -82,9 +82,12 @@ function drawer(errorCode: string, canSave = true, writing = false) {
 }
 
 it('ADR0089 names the elapsed move and explains how to correct it before Save', async () => {
-  drawer('planning.job_order.past');
+  const save = drawer('planning.job_order.past');
   const button = await screen.findByRole('button', { name: 'Save changes' });
-  expect(button.hasAttribute('disabled')).toBe(true);
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  await userEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog').textContent).not.toContain('Ready to save');
   expect(screen.getByRole('dialog').textContent).toContain(
     'Draft not synced. The setup start for 42.10 has passed. Move it to now or later, undo it or discard the change.',
   );
