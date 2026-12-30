@@ -105,7 +105,7 @@ describe('E07-S03 planner drafts', () => {
         routingOperationId: op.id,
         isDefault: true,
       });
-    async function release() {
+    async function release(number?: string) {
       const orderId = randomUUID();
       expect(
         (
@@ -114,6 +114,7 @@ describe('E07-S03 planner drafts', () => {
             {
               input: {
                 id: orderId,
+                number,
                 articleId: article,
                 quantity: '10',
                 deadlineDate: '2030-01-08',
@@ -636,14 +637,18 @@ describe('E07-S03 planner drafts', () => {
   it('rejects confirmation when the reviewed overlap disappeared', async () => {
     const { client, first, planner, release } = await plan();
     const other = await planner();
-    const competing = (await release()).first;
+    const competing = (await release('PRESS-42')).first;
     expect((await other.send(replace, input(0, competing))).errors).toBeUndefined();
     expect((await other.send(save, { input: { version: 1 } })).errors).toBeUndefined();
     expect((await client.send(replace, input(0, first))).errors).toBeUndefined();
     const refusal = (await client.send(save, { input: { version: 1 } })).errors?.[0]?.extensions;
     expect(refusal).toMatchObject({
       errorCode: 'planning.confirm_conflicts',
-      details: { conflicts: [{ kind: 'OVERLAP' }] },
+      details: {
+        conflicts: [
+          { kind: 'OVERLAP', otherId: competing.jobOrderId, otherDisplayNumber: 'PRESS-42.1' },
+        ],
+      },
     });
     if (!refusal) throw new Error('Expected schedule conflicts');
     const { review } = refusal.details as { review: string };
