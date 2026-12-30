@@ -450,6 +450,8 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await page.goto(board);
   // At week zoom this one-hour job displays its first field beside the block.
   const outside = page.locator('[data-outside-label]').filter({ hasText: 'LIVE-42.10' });
+  const jobName = new RegExp(`^LIVE-42\\.10 ${code}\\s*, 120 pcs`);
+  await expect(scheduled).toHaveAccessibleName(jobName);
   await expect(outside).toHaveText('LIVE-42.10 120 pcs');
   await expect(outside).toBeInViewport({ ratio: 1 });
   expect(await outside.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
@@ -489,6 +491,7 @@ test('DR1 place a released stock order, restore the plant draft and save it to t
   await expect(transfer).toBeHidden();
   await page.goto(board);
   await expect(scheduled).toHaveAccessibleName(heldBy);
+  await expect(scheduled).toHaveAccessibleName(jobName);
   await expect(outside).toHaveText(`LIVE-42.10 ${code}`);
   await expect(outside).toBeInViewport({ ratio: 1 });
   expect(await outside.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
