@@ -49,7 +49,7 @@ async function rowsWithEntered() {
 }
 
 describe('ADR0089 the plan of the loaded rows and chunks', () => {
-  it('lists unplaced siblings by split number through .10 even when IDs sort backwards', () => {
+  it('E07-S01 lists unplaced siblings by split number through .10 even when IDs sort backwards', () => {
     const snapshot = g1Snapshot();
     const order = snapshot.productionOrders.find((row) => row.number === '1003');
     const source = order?.jobOrders.find((row) => row.displayNumber === '1003.10');

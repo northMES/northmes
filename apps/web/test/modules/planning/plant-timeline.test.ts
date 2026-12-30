@@ -102,7 +102,7 @@ function savedJob() {
   };
 }
 
-it('rounds one remaining piece up to two cycles using the exact frozen counts', () => {
+it('TC6 rounds one remaining piece up to two cycles using the exact frozen counts', () => {
   const job = savedJob();
   job.frozenRates.cyclesPerPiece = '100000000000.000001';
   job.frozenRates.piecesPerCycle = '100000000000';
@@ -162,7 +162,7 @@ it('rounds one remaining piece up to two cycles using the exact frozen counts', 
   expect(overlapsAt(42)).toBe(false);
 });
 
-it('keeps the operation number separate from the job suffix regardless of sibling order', () => {
+it('E07-S01 keeps the operation number separate from the job suffix regardless of sibling order', () => {
   for (const displayNumber of ['JOB-42.10.2', 'JOB-42.10', 'JOB-42.10.3']) {
     const { row, step } = releasedJob(
       { ...savedJob(), equipmentId: null, displayNumber, assignments: [] } as unknown as Parameters<

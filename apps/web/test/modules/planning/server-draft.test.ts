@@ -36,7 +36,7 @@ const row = {
 };
 const restored = { __typename: 'ScheduleDraft' as const, version: 3, changes: [row], splits: [] };
 
-it('restores a split outside the loaded page, renews it and saves without a move', async () => {
+it('E07-S03 restores a split outside the loaded page, renews it and saves without a move', async () => {
   const input = {
     jobOrderId: row.jobOrderId,
     baseVersion: 12,
@@ -75,7 +75,7 @@ it('restores a split outside the loaded page, renews it and saves without a move
   expect(session.get().confirmation?.placements[0]?.displayNumber).toBe('1003.10');
 });
 
-it('keeps a queued split when autosave refuses a changed past move', async () => {
+it('E07-S03 keeps a queued split when autosave refuses a changed past move', async () => {
   const pending = Promise.withResolvers<typeof restored>();
   const input = {
     jobOrderId: 'jo-1001-10',
@@ -119,7 +119,7 @@ it('keeps a queued split when autosave refuses a changed past move', async () =>
   expect(session.get()).toMatchObject({ phase: 'ready', draft: { splits: [split] } });
 });
 
-it('announces a reservation transfer for a draft containing only a split', async () => {
+it('E07-S04 announces a reservation transfer for a draft containing only a split', async () => {
   const split = {
     ...row,
     __typename: 'DraftSplit' as const,
