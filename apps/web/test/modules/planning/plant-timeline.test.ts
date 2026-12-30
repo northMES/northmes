@@ -1004,7 +1004,7 @@ it.each([
       if (density === 'outlier') return start === 0 ? 3 : 1;
       return density;
     }
-    const total = count === 21 || oversized || density === 'uniformly dense' ? 100 : 1250;
+    const total = count === 21 || oversized ? 100 : 1250;
     const reads: string[][] = [];
     const limits: unknown[] = [];
     const pages: number[] = [];
@@ -1177,14 +1177,22 @@ it.each([
     }
     const rows = await board();
     if (density === 'uniformly dense') {
-      expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(400);
+      expect(rows.flatMap((order) => order.jobOrders)).toHaveLength(5000);
       expect(rows.at(-1)?.jobOrders.at(-1)?.tools).toHaveLength(13);
-      expect(reads.map((ids) => ids.length)).toEqual([
-        100,
-        100,
-        100,
-        ...Array(2).fill([50, 25, 13, 7, 6, 12, 6, 6, 25, 13, 7, 6, 12, 6, 6]).flat(),
+      const request = (jobLimit: number, toolLimit: number) => ({
+        jobLimit, toolLimit, assignmentLimit: jobLimit * 3, showAssignments: true, showTools: true,
+      });
+      const half = request(200, 2600);
+      expect(limits).toEqual([
+        request(400, 400), request(400, 1600), request(400, 5000),
+        request(345, 1035), request(220, 660), request(160, 480), request(130, 390),
+        request(24, 312), request(48, 624), request(100, 1300),
+        ...Array(24).fill(half),
       ]);
+      timeline.invalidate(null);
+      limits.length = 0;
+      expect((await board()).at(-1)?.jobOrders.at(-1)?.tools).toHaveLength(13);
+      expect(limits).toEqual(Array(25).fill(half));
       return;
     }
     if (oversized) {
