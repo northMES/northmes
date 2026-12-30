@@ -18,6 +18,7 @@ function drawer(
   retry = vi.fn(),
   identity = {},
   conflicts: DraftConflict[] = [],
+  rebase = vi.fn(),
 ) {
   const save = vi.fn(async () => true);
   render(
@@ -67,7 +68,7 @@ function drawer(
         canEdit: true,
         server: {
           phase: writing ? 'writing' : errorCode ? 'refused' : 'ready',
-          rebase: vi.fn(),
+          rebase,
           canSave,
           save,
           reload: vi.fn(),
@@ -178,10 +179,49 @@ it('E08-S08 shows how much will split into an unplaced job and prevents saving s
   expect(line.textContent).toContain('Split 12.5 from 42.20 into a new unplaced job');
   expect(line.textContent).toContain('STALE');
   expect(line.textContent).toContain('Job changed since you drafted it');
+  expect(line.textContent).toContain('Load the order on the board or Gantt');
+  expect(screen.queryByRole('button', { name: /Reapply split/ })).toBeNull();
   const button = screen.getByRole('button', { name: 'Save changes' });
   expect(button.getAttribute('aria-disabled')).toBe('true');
   await userEvent.click(button);
   expect(save).not.toHaveBeenCalled();
+});
+
+const review = { version: 7, quantity: '12.500001', remaining: '0.000001' };
+
+it('#95 shows both quantities before explicitly reapplying the reviewed split', async () => {
+  const rebase = vi.fn();
+  const save = drawer('', true, false, 'STALE', false, vi.fn(), { review }, [], rebase);
+  const line = await screen.findByRole('list', { name: 'Job splits' });
+  expect(line.textContent).toContain(
+    'Planned quantity: 12.500001. Remaining after split: 0.000001.',
+  );
+  expect(rebase).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Reapply split of 42.20' }));
+  expect(rebase).toHaveBeenCalledWith(
+    's',
+    expect.objectContaining({ review, newJobOrderId: 'new' }),
+  );
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('#95 explains why a split that leaves nothing cannot be reapplied', async () => {
+  drawer('', true, false, 'STALE', false, vi.fn(), { review: { version: 7, quantity: '12.5' } });
+  expect((await screen.findByRole('list', { name: 'Job splits' })).textContent).toContain(
+    'Planned quantity: 12.5. Discard this split and choose a smaller quantity.',
+  );
+  expect(screen.queryByRole('button', { name: /Reapply split/ })).toBeNull();
+});
+
+it.each([
+  ['autosave', '', true, true],
+  ['elapsed move', 'planning.job_order.past', false, true],
+  ['missing permission', '', false, false],
+] as const)('#95 disables split reapply during %s', async (_, code, writing, canSave) => {
+  drawer(code, canSave, writing, 'STALE', false, vi.fn(), { review });
+  expect(
+    (await screen.findByRole('button', { name: /Reapply split/ })).hasAttribute('disabled'),
+  ).toBe(true);
 });
 
 it('offers Extend lock alongside the conflict review after a transfer expires', async () => {

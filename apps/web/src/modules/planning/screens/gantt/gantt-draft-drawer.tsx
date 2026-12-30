@@ -20,6 +20,7 @@ import type { Run } from '../../gantt-data.ts';
 import {
   type DraftChange,
   type DraftConflict,
+  type DraftSplit,
   type DraftStatus,
   draftChangeCount,
   type GanttDraft,
@@ -143,6 +144,40 @@ function conflictDetail(row: DraftStatus, timeZone: string) {
   return row.takenAt
     ? `Reserved by ${holder} since ${formatPlantDateTime(Date.parse(row.takenAt), timeZone, { zoneLabel: true })}`
     : `Reserved by ${holder}`;
+}
+
+function SplitReview({
+  split,
+  rebase,
+}: {
+  readonly split: DraftSplit;
+  readonly rebase: ((id: string, reviewed: DraftSplit) => void) | undefined;
+}) {
+  const { review } = split;
+  if (split.status !== 'STALE' || split.operationLocked || split.heldByOther) return null;
+  if (!review)
+    return <p>Load the order on the board or Gantt to review the latest planned quantity.</p>;
+  return (
+    <>
+      <p>
+        Planned quantity: {review.quantity}.{' '}
+        {review.remaining
+          ? `Remaining after split: ${review.remaining}.`
+          : 'Discard this split and choose a smaller quantity.'}
+      </p>
+      {review.remaining && (
+        <Button
+          key={review.version}
+          variant="outline"
+          disabled={!rebase}
+          aria-label={`Reapply split of ${split.displayNumber}`}
+          onClick={() => rebase?.(split.jobOrderId, split)}
+        >
+          Reapply split
+        </Button>
+      )}
+    </>
+  );
 }
 
 function ChangeLine({
@@ -382,6 +417,14 @@ export function GanttDraftDrawer({
                       </Button>
                     </div>
                     {conflictDetail(split, timeZone)}
+                    <SplitReview
+                      split={split}
+                      rebase={
+                        history.canEdit && server?.canSave && !past && server.phase !== 'writing'
+                          ? server.rebase
+                          : undefined
+                      }
+                    />
                   </li>
                 ))}
               </ul>
@@ -442,7 +485,8 @@ export function GanttDraftDrawer({
                   : !server.canSave
                     ? 'You need permission to schedule job orders.'
                     : blocked
-                      ? (reservationReason ?? 'Discard the unavailable jobs before saving.')
+                      ? (reservationReason ??
+                        'Resolve or discard unavailable changes before saving.')
                       : confirm
                         ? 'Enter a reason of 3 to 500 characters.'
                         : 'Wait for the draft to sync or resolve the conflict.'}
