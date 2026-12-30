@@ -98,7 +98,11 @@ function FixtureJobs() {
   const view = useMemo(() => jobOrdersSearch(search), [search]);
   const navigate = useNavigate();
   const show = (next: JobOrdersSearch) =>
-    navigate({ to: '.', search: urlSearchOf(next), replace: true });
+    navigate({
+      to: '.',
+      search: { ...urlSearchOf(next), ...(search.view === 'table' && { view: 'table' }) },
+      replace: true,
+    });
   const { snapshot, error, retry } = usePlanningSnapshot();
   const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
