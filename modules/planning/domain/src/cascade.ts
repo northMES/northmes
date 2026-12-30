@@ -372,36 +372,45 @@ export function cascade(
         (a.placement?.setupStartMs ?? Number.POSITIVE_INFINITY) -
           (b.placement?.setupStartMs ?? Number.POSITIVE_INFINITY) || compareRows(a, b),
     );
-    for (const row of rows) {
-      if (row.placement === undefined) continue;
-      const release = releaseForPlacement(working, operation.id, ctx, row.equipment);
+    for (const current of rows) {
+      if (current.placement === undefined) continue;
+      const release = releaseForPlacement(working, operation.id, ctx, current.equipment);
       if (release === undefined) break successors;
-      const minEndMs = release?.atMs == null ? undefined : lastPieceForPlacement(working, row, ctx);
-      if (release === null || minEndMs === null) return horizonStop(order, row);
+      if (release === null) return horizonStop(order, current);
       if (cascadeOn && release.atMs === null) {
-        stop = { row: row.displayNumber, jobOrderId: row.id, reason: 'horizon' };
+        stop = { row: current.displayNumber, jobOrderId: current.id, reason: 'horizon' };
         break;
       }
-      const current = working.jobOrders.find((each) => each.id === row.id) ?? row;
+      const fixed = fixedReason(operation, current, ctx);
+      const nextTimes = current.equipment
+        ? current.machineTimes?.get(current.equipment)
+        : undefined;
+      const successor = nextTimes ? { ...current, ...nextTimes } : current;
+      // A release violation already requires a move. Otherwise the saved cycle
+      // decides whether the existing placement can stay.
+      const mustMove =
+        cascadeOn &&
+        fixed === undefined &&
+        release.atMs !== null &&
+        !satisfiesRelease(current.placement, release, ctx);
+      const minEndMs =
+        release.atMs === null
+          ? undefined
+          : lastPieceForPlacement(working, mustMove ? successor : current, ctx);
+      if (minEndMs === null) return horizonStop(order, current);
       const broken = ruleConflict(working, current, release, minEndMs, ctx);
       if (broken === undefined) continue;
       if (!cascadeOn || release.atMs === null) {
         conflicts.push(broken);
         continue;
       }
-      const fixed = fixedReason(operation, current, ctx);
       if (fixed !== undefined) {
         conflicts.push(broken);
         stop = { row: current.displayNumber, jobOrderId: current.id, reason: fixed };
         break;
       }
-      const nextTimes = current.equipment
-        ? current.machineTimes?.get(current.equipment)
-        : undefined;
-      const successor = { ...current, ...nextTimes };
-      const successorMinEndMs = nextTimes
-        ? lastPieceForPlacement(working, successor, ctx)
-        : minEndMs;
+      const successorMinEndMs =
+        nextTimes && !mustMove ? lastPieceForPlacement(working, successor, ctx) : minEndMs;
       if (successorMinEndMs === null) return horizonStop(order, current);
       const placed = placeWithBound(successor, release, successorMinEndMs, ctx);
       if (placed === null || current.equipment === undefined) {
