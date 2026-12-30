@@ -6,6 +6,7 @@
 // fields slot (`slot:connector.erpChange`). The board and the order Gantt read the lists through
 // effectiveBoardFields and draw them with blockLines and shownFields.
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import { maxBlockFields } from '@northmes/planning-contracts';
 import type {
   GanttJobOrder,
   GanttOperation,
@@ -18,10 +19,12 @@ import type {
 export interface BoardFieldLists {
   readonly block: readonly string[];
   readonly hover: readonly string[];
+  /** The original example board has its own fixed card until a preview overrides it. */
+  readonly exampleCard?: boolean;
 }
 
 /** A block shows at most this many fields, so a full block never needs a third line (#762). */
-export const maxBlockFields = 4;
+export { maxBlockFields };
 
 /** The company's lists and each plant's own, by plant slug; a plant without a list uses the company's. */
 export interface BoardFieldSettings {

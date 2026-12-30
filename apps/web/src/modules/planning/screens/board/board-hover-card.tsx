@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import { shownFields } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { HoverField } from '../gantt/gantt-hover-card.tsx';
 import { type JobOrderRow, quantityText, statusLabel } from '../gantt/gantt-rows.ts';
@@ -97,12 +98,18 @@ export function BoardHoverCard({
   snapshot,
   machine,
   states,
+  hoverIds,
 }: {
+  readonly hoverIds: readonly string[] | undefined;
   readonly row: JobOrderRow;
   readonly snapshot: GanttSnapshot;
   readonly machine: string;
   readonly states: readonly BoardBlockState[];
 }) {
+  const fields =
+    hoverIds === undefined
+      ? boardHoverFields(row, snapshot, machine)
+      : shownFields(hoverIds, row, snapshot, () => machine);
   return (
     <div className="grid w-72 gap-1.5 text-data">
       <p className="font-mono text-sm font-semibold">
@@ -121,7 +128,7 @@ export function BoardHoverCard({
         </ul>
       )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-        {boardHoverFields(row, snapshot, machine).map((field) => (
+        {fields.map((field) => (
           <div key={field.id} className="contents">
             <dt className="opacity-80">{field.label}</dt>
             <dd className="font-mono text-xs">{field.value}</dd>

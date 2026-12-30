@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
+import { planningSettings } from '@northmes/planning-contracts';
 import { cn } from 'cn';
 import { useId, useState } from 'react';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
@@ -56,9 +58,24 @@ export function BoardFieldsPicker({
     setQuery('');
     then();
   };
+  // Keep chosen keys in the picker when the user searches for another field.
+  const keys = new Set([...chosen, ...added, `erp:${query}`]);
+  const custom: BoardFieldOption[] = [];
+  for (const id of keys) {
+    if (!id.startsWith('erp:') || catalog.erp.some((option) => option.id === id)) continue;
+    if (!planningSettings.safeParse({ boardHoverFields: [id] }).success) continue;
+    custom.push({
+      id,
+      label: id.slice(4),
+      source: 'erp',
+      sourceLabel: 'CustomData',
+      description: 'Shown on orders that supply this key.',
+    });
+  }
   const groups = [
     { key: 'core', title: 'NorthMES fields', options: catalog.core },
     { key: 'erp', title: 'ERP fields, found in the imported orders', options: catalog.erp },
+    { key: 'custom', title: 'CustomData keys', options: custom },
     { key: 'module', title: 'Module fields', options: catalog.module },
   ];
   const text = query.trim().toLowerCase();
@@ -83,7 +100,7 @@ export function BoardFieldsPicker({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             The fields go to the end of the list; move them afterwards. Fields already in the list
-            are marked Added.
+            are marked Added. To add a CustomData key, type its exact name in Search fields.
             {room !== undefined && ` The list takes ${room} more.`}
           </DialogDescription>
         </DialogHeader>

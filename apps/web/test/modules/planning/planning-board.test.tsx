@@ -3,10 +3,11 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createG1BoardFieldsStore } from '../../../src/modules/planning/board-fields-store.ts';
 import type { GanttDataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1DataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
-import { detailsOpen, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
+import { detailsOpen, findDetails, plant, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -401,6 +402,23 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     const board = await findBoard();
 
     expect(board.querySelector('[tabindex="0"]')?.getAttribute('data-job-order')).toBe('1003.10');
+  });
+
+  it('E08-S02 shows the selected CustomData on focus and in Details', async () => {
+    const store = createG1BoardFieldsStore();
+    store.save(plant, { hover: ['erp:DRAWING_REV', 'machine'] });
+    renderGanttRoute({ zoom: 'day', from: '2026-11-03' }, undefined, 'board', store);
+    const board = await findBoard();
+    const block = board.querySelector<HTMLElement>('[data-job-order="1001.10"]');
+    if (!block) throw new Error('Missing 1001.10');
+    block.focus();
+    const card = await screen.findByRole('tooltip');
+    expect(Array.from(card.querySelectorAll('dt'), (term) => term.textContent)).toEqual([
+      'DRAWING_REV',
+      'Machine',
+    ]);
+    await userEvent.dblClick(block);
+    expect(within(await findDetails()).getByText('DRAWING_REV')).toBeTruthy();
   });
 
   it('IN1 opens the hover card on hover and on focus with the job order, its states and its fields', async () => {

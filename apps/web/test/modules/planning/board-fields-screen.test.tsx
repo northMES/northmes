@@ -8,6 +8,15 @@ import {
   type BoardFieldsStore,
   createG1BoardFieldsStore,
 } from '../../../src/modules/planning/board-fields-store.ts';
+import { shellModules } from '../../../src/modules.ts';
+import {
+  companies,
+  fakeApi,
+  forbidden,
+  Refusal,
+  renderShellAt,
+  viewer,
+} from '../../settings-fixtures.tsx';
 import { findGantt, plant, renderPlanningAt } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
@@ -37,6 +46,122 @@ function fieldNames(list: HTMLElement): string[] {
 }
 
 describe('the board fields page in plant settings (plan 07, Board settings; #762)', () => {
+  it('E08-S02 hides the editor and navigation entry from an order reader', async () => {
+    const { fetch } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(['planning.productionOrder:read', 'core.roleAssignment:manage'], []),
+      PlanningSettings: forbidden,
+    });
+    renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
+    expect(
+      await screen.findByText('You need the permission to change board fields at this plant'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Board fields' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save board fields' })).toBeNull();
+  });
+
+  it('E08-S02 reloads after a conflict and clears only the plant hover override at the new version', async () => {
+    const settings = (plantVersion: number, value: string | null) => ({
+      __typename: 'PlanningSettings',
+      plantVersion,
+      rules: [
+        {
+          __typename: 'PlanningRule',
+          key: 'boardHoverFields',
+          value: value ?? '["end"]',
+          companyValue: '["end"]',
+          source: value === null ? 'company' : 'plant',
+        },
+      ],
+    });
+    let reads = 0;
+    const { fetch, seen } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(['planning.settings:manage'], []),
+      PlanningSettings: () => ({
+        planningSettings: ++reads === 1 ? settings(2, '["quantity"]') : settings(3, '["machine"]'),
+      }),
+      PlanningSaveSettings: ({ input }) =>
+        (input as { version: number }).version === 2
+          ? new Refusal({
+              message: 'Changed',
+              extensions: { code: 'CONFLICT', errorCode: 'core.version_conflict' },
+            })
+          : { planningSaveSettings: settings(4, null) },
+    });
+    renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
+    const hover = await findList('Hover fields');
+    const clear = async () => {
+      await userEvent.click(within(hover).getByRole('radio', { name: 'Use the company value' }));
+      await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Restore defaults');
+      await userEvent.click(screen.getByRole('button', { name: 'Save board fields' }));
+    };
+    await clear();
+    await userEvent.click(await screen.findByRole('button', { name: 'Reload board field list' }));
+    await waitFor(() => expect(fieldNames(hover)).toEqual(['Machine']));
+    await clear();
+    expect(await screen.findByText('Board fields saved.')).toBeTruthy();
+    expect(
+      seen.filter((r) => r.operationName === 'PlanningSaveSettings').at(-1)?.variables,
+    ).toMatchObject({
+      input: { version: 3, changes: '{"boardHoverFields":null}' },
+    });
+  });
+  it('E08-S02 adds a CustomData key before the first matching order arrives', async () => {
+    renderBoardFields();
+    const block = await findList('Block fields');
+    await userEvent.click(within(block).getByRole('radio', { name: 'Set for Plant A' }));
+    await userEvent.click(within(block).getByRole('button', { name: 'Add block field' }));
+    const picker = within(await screen.findByRole('dialog'));
+    await userEvent.type(picker.getByRole('searchbox'), 'LOT_CODE');
+    await userEvent.click(await picker.findByRole('checkbox', { name: /LOT_CODE/ }));
+    await userEvent.click(picker.getByRole('button', { name: 'Add 1 field' }));
+    expect(fieldNames(block)).toEqual(['Article', 'Quantity', 'End', 'LOT_CODE']);
+  });
+  it('E08-S02 keeps plant edits and the reason on a refused save and sends only the changed list', async () => {
+    const { fetch, seen } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(['planning.settings:manage'], []),
+      PlanningSettings: () => ({
+        planningSettings: {
+          __typename: 'PlanningSettings',
+          plantVersion: 7,
+          rules: [
+            {
+              __typename: 'PlanningRule',
+              key: 'boardBlockFields',
+              value: '["machine","erp:PACKING"]',
+              companyValue: '["machine","erp:PACKING"]',
+              source: 'company',
+            },
+          ],
+        },
+      }),
+      PlanningSaveSettings: forbidden,
+    });
+    renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
+    const block = await findList('Block fields');
+    await userEvent.click(within(block).getByRole('radio', { name: `Set for ${plant}` }));
+    expect(fieldNames(block)).toEqual(['Machine', 'PACKING']);
+    const save = screen.getByRole('button', { name: 'Save board fields' });
+    await userEvent.click(save);
+    expect(await screen.findByText('Enter a reason for the change.')).toBeTruthy();
+    const reason = screen.getByRole('textbox', { name: /Reason/ });
+    expect(document.activeElement).toBe(reason);
+    await userEvent.type(reason, 'Shift handover');
+    await userEvent.click(save);
+    expect(await screen.findByText('You cannot change board fields at this plant.')).toBeTruthy();
+    expect((reason as HTMLTextAreaElement).value).toBe('Shift handover');
+    expect(fieldNames(block)).toEqual(['Machine', 'PACKING']);
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toEqual({
+      input: {
+        company: false,
+        version: 7,
+        reason: 'Shift handover',
+        changes: '{"boardBlockFields":["machine","erp:PACKING"]}',
+      },
+    });
+  });
   it('#762 shows both lists with the company value, which Plant A uses until it sets its own', async () => {
     renderBoardFields();
 
