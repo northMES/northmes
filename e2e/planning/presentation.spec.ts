@@ -5,7 +5,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, plantB, test } from '../fixtures.ts';
 
 // A separate worker database keeps the company-wide format change out of other specs.
-test.use({ plugins: [], locale: 'en-US' });
+test.use({ plugins: [], locale: 'en-US', timezoneId: 'America/New_York' });
 
 test('E06-S13 live order deadlines follow the company and plant across a same-document switch', async ({
   page,
@@ -35,8 +35,9 @@ test('E06-S13 live order deadlines follow the company and plant across a same-do
   const order = page
     .getByRole('row')
     .filter({ has: page.getByRole('link', { name: '1001', exact: true }) });
-  await expect(order).toContainText('06.11.2026 3:00 pm');
-  await expect(order).toContainText('05.11.2026 10:45 am');
+  await expect(order).toContainText(/06\.11\.2026 3:00 pm (CET|GMT\+1)/);
+  await expect(order).toContainText(/05\.11\.2026 10:45 am (CET|GMT\+1)/);
+  await expect(page.getByText(/ERP data as of/)).toContainText(/6:40 am (CET|GMT\+1)/);
   await checkA11y('Plant A production order dates');
   await page.getByRole('button', { name: /Plant A, switch plant/ }).click();
   await page.getByRole('menuitem', { name: 'Plant B' }).click();
