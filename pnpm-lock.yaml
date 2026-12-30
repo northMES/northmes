@@ -1019,6 +1019,13 @@ importers:
         version: 4.6.6
 
   packages/web-sdk:
+    dependencies:
+      '@northmes/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@northmes/ui':
+        specifier: workspace:*
+        version: link:../ui
     devDependencies:
       '@apollo/client':
         specifier: 4.3.1
