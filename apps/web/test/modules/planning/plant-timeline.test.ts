@@ -925,8 +925,7 @@ it.each([
           )
             throw new PlanningRefusal('planning.board.range_too_large');
           if (variables.showTools && (variables.toolLimit ?? 0) < operations * tools) {
-            if (!oversized)
-              throw new PlanningRefusal('planning.board.range_too_large');
+            if (!oversized) throw new PlanningRefusal('planning.board.range_too_large');
             throw new CombinedGraphQLErrors({
               errors: [
                 {
@@ -1035,18 +1034,18 @@ it.each([
         showTools: true,
       });
       const group = [
-        ...[345, 220, 160, 130, 115, 105].map((n) => request(n, n * 5)),
+        ...[345, 220, 160, 130, 115, 105].map((n) => request(n, n * 3)),
         request(100, 5000),
         { ...request(100, 1), showTools: false },
         request(100, 5000),
-        ...[105, 110, 125, 155, 220].map((n) => request(n, n * 5)),
+        ...[105, 110, 125, 155, 220].map((n) => request(n, n * 3)),
       ];
       expect(limits).toEqual([
         request(400, 400),
         request(500, 500),
         ...(two ? [] : [request(500, 2000), request(500, 5000)]),
         ...group,
-        ...(two ? group : [request(345, 1725)]),
+        ...(two ? group : [request(345, 1035)]),
       ]);
       return;
     }

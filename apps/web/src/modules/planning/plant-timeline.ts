@@ -544,11 +544,11 @@ export function plantTimeline(
             ? assignmentsPerOrder * ids.length + spare * 3
             : bound * 3;
         const assignmentLimit = showAssignments ? Math.min(bound * 3, estimate) : 1;
-        // While isolating an oversized order, reserve five choices per job.
+        // While isolating an oversized order, budget tools like machine assignments.
         // Only a single remaining order needs the full limit before giving up.
         const dividingTools = mode === 'tools' && ids.length > 1;
         const toolLimit = dividingTools
-          ? bound * 5
+          ? bound * 3
           : split || mode === 'tools'
             ? maxTools
             : Math.min(maxTools, initial * toolBound);
@@ -675,8 +675,9 @@ export function plantTimeline(
           const middle = Math.ceil(ids.length / 2);
           const next =
             showTools &&
-            (dividingTools || toolLimit === maxTools) &&
-            (field === 'planningGanttTools' || (!split && field === undefined))
+            ((!split && !dividingTools && field === 'planningGanttJobs') ||
+              ((dividingTools || toolLimit === maxTools) &&
+                (field === 'planningGanttTools' || (!split && field === undefined))))
               ? 'tools'
               : 'split';
           await readBatch(ids.slice(0, middle), next);
