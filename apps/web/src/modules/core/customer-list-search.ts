@@ -7,8 +7,7 @@ import type { CustomerOwner, CustomersPreview } from './customers-data.ts';
 // the search in q, the Source filter as a comma list of owners, With late lines and Late only in
 // late=1, With lines not supplied and Not supplied in unsupplied=1, the list's sort as a column id
 // with a leading minus for descending, a customer's open tab in tab, and preview, the page state
-// the mock source answers with. Defaults stay out, and a key that does not apply falls back on its
-// own.
+// the mock source answers with. Defaults stay out. The page and its cursor fall back together.
 
 /** The sortable columns of the customers list. */
 export const customerSortIds = [
@@ -90,23 +89,24 @@ function defined<View extends object>(view: View): View {
   ) as View;
 }
 
+const cursor = z.string().trim().min(1).optional().catch(undefined);
+const listKeys = z.object({
+  q: text,
+  source: owners,
+  archived: flag,
+  page: z.coerce.number().int().min(2).optional().catch(undefined),
+  after: cursor,
+  before: cursor,
+  late: flag,
+  unsupplied: flag,
+  sort,
+  preview,
+});
+
 export function customerListSearch(raw: Record<string, unknown>): CustomerListSearch {
-  return defined(
-    z
-      .object({
-        q: text,
-        source: owners,
-        archived: flag,
-        page: z.coerce.number().int().min(2).optional().catch(undefined),
-        after: z.string().min(1).optional().catch(undefined),
-        before: z.string().min(1).optional().catch(undefined),
-        late: flag,
-        unsupplied: flag,
-        sort,
-        preview,
-      })
-      .parse(raw),
-  );
+  const { page, after, before, ...filters } = listKeys.parse(raw);
+  if (!page || Boolean(after) === Boolean(before)) return defined(filters);
+  return defined({ ...filters, page, after, before });
 }
 
 export function customerPageSearch(raw: Record<string, unknown>): CustomerPageSearch {
