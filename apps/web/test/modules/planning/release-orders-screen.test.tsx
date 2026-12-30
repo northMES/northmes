@@ -14,6 +14,7 @@ import { PlanningReleaseProductionOrder } from '../../../src/modules/planning/sc
 import { PlanningSetProductionOrderDeadline } from '../../../src/modules/planning/screens/release-orders/set-deadline.graphql.ts';
 import { StockArticles } from '../../../src/modules/planning/screens/release-orders/stock-articles.graphql.ts';
 import { shellModules } from '../../../src/modules.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
@@ -392,6 +393,7 @@ describe('ReleaseOrdersScreen', () => {
             input.quantity === '12.5' &&
             input.deadlineDate === '2028-02-29' &&
             input.deadlineTime === undefined &&
+            input.priority === undefined &&
             input.number === undefined &&
             Boolean(input.id),
         },
@@ -421,6 +423,25 @@ describe('ReleaseOrdersScreen', () => {
     await user.selectOptions(select, articleId);
     await user.type(screen.getByLabelText('Quantity'), '12.5');
     await user.type(screen.getByLabelText('Deadline date'), '2028-02-29');
+    const priority = screen.getByLabelText(/^Priority/);
+    for (const invalid of ['0', '1.5', '10000', '1e2']) {
+      await user.type(priority, invalid);
+      await user.click(screen.getByRole('button', { name: 'Create order' }));
+      const message = 'Enter a whole number from 1 to 9999 for priority, or leave it empty.';
+      expect(priority.getAttribute('aria-invalid')).toBe('true');
+      const inline = within(screen.getByRole('dialog')).getByText(message);
+      expect(priority.getAttribute('aria-describedby')?.split(' ')).toContain(inline.id);
+      expect(inline.closest('[role="alert"], [aria-live]')).toBeNull();
+      if (invalid === '0') {
+        const spoken = () => document.getElementById(politeRegionId)?.textContent;
+        await waitFor(() => expect(spoken()).toBe(message));
+        await user.click(screen.getByRole('button', { name: 'Create order' }));
+        await waitFor(() => expect(spoken()).toBe(''));
+        await waitFor(() => expect(spoken()).toBe(message));
+      }
+      await user.clear(priority);
+      expect(priority.hasAttribute('aria-invalid')).toBe(false);
+    }
     await user.click(screen.getByRole('button', { name: 'Create order' }));
     await screen.findByText('Routing removed.');
     expect(sessionStorage.getItem('northmes.stock-order:planner:plant')).toBeNull();

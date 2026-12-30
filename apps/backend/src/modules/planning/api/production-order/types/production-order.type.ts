@@ -32,6 +32,12 @@ export class ProductionOrder {
       'Explicit plant time (HH:mm). A date without a time follows the plant deadline rule.',
   })
   deadlineTime!: string | null;
+
+  @Field(() => Int, {
+    nullable: true,
+    description: 'For equal deadlines, lower numbers come first and null comes last.',
+  })
+  priority!: number | null;
   @Field(() => String, { description: 'Where the order stands: planned or released.' })
   status!: string;
   @Field(() => String, {
