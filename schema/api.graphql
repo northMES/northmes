@@ -4077,6 +4077,12 @@ type StockUnitCount {
 
 """Effective rules needed to display the plan at the request plant."""
 type TimelineSettings {
+  """Ordered field ids on each job order block."""
+  boardBlockFields: [String!]!
+
+  """Ordered field ids on hover and focus."""
+  boardHoverFields: [String!]!
+
   """Time rule for date-only deadlines."""
   deadlineRule: String!
 
