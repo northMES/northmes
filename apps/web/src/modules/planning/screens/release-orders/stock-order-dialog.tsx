@@ -376,7 +376,13 @@ export function StockOrderDialog({
       >
         <DialogTrigger
           disabled={formatsPending || !listAvailable}
-          render={<Button ref={trigger} loading={lookup.loading} />}
+          render={
+            <Button
+              ref={trigger}
+              loading={lookup.loading}
+              className="forced-colors:text-[ButtonText]"
+            />
+          }
         >
           {pending && !id ? 'Retry stock order' : 'New stock order'}
         </DialogTrigger>
