@@ -271,6 +271,12 @@ export function PlantJobs() {
     expires,
     () => true,
   );
+  const fields = filterFields(view, result, machines, equipment, article);
+  const unavailable = fields
+    .filter((field) => field.countsUnavailable)
+    .map((field) => `${field.label} counts unavailable.`)
+    .join(' ');
+  const lastUnavailable = useRef('');
   const lastResult = useRef<string | undefined>(undefined);
   const wasConnected = useRef(connected);
   useEffect(() => {
@@ -286,9 +292,13 @@ export function PlantJobs() {
           `${jobs.totalCount} matching ${jobs.totalCount === 1 ? 'job' : 'jobs'}. Page ${page}.`,
         );
       lastResult.current = key;
+      if (unavailable !== lastUnavailable.current) {
+        messages.push(unavailable || 'Filter counts available again.');
+        lastUnavailable.current = unavailable;
+      }
     }
     if (messages.length) announce(messages.join(' '));
-  }, [connected, jobs, loading, error, view, page]);
+  }, [connected, jobs, loading, error, view, page, unavailable]);
   const zone = result?.coreCalendars?.find((c) => c.isDefault)?.timeZone;
   const canPlan = zone && equipment && permissions.includes('core.equipmentGroup:read');
   const columns = useMemo(() => {
@@ -519,8 +529,6 @@ export function PlantJobs() {
       ),
     };
   const info = jobs?.pageInfo;
-  const fields = filterFields(view, result, machines, equipment, article);
-  const unavailable = fields.filter((field) => field.countsUnavailable);
   return (
     <PageFrame
       title="Job orders"
@@ -567,9 +575,8 @@ export function PlantJobs() {
               </Button>
             </div>
             {unavailable.length > 0 && (
-              <p role="status" className="text-sm">
-                {unavailable.map((field) => `${field.label} counts unavailable. `)}
-                Narrow the search or another filter to compare at most 5,000 orders.
+              <p className="text-sm">
+                {unavailable} Narrow the search or another filter to compare at most 5,000 orders.
               </p>
             )}
             <p className="text-xs text-muted-foreground">
