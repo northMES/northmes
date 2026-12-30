@@ -13,6 +13,29 @@ describe('E06-S08 SDK settings reader', () => {
   });
   const defaults = { hour: 9 };
   const scope = { companyId: 'company', plantId: 'plant' };
+  it('keeps schema defaults out of sparse company and plant overrides', async () => {
+    const limits = z.object({ limit: z.number().default(1), hour: z.number().default(9) });
+    const result = await readSettings(limits, { limit: 9 }, scope, async () => [
+      { scope_id: 'company', overrides: { limit: 7 } },
+      { scope_id: 'plant', overrides: { limit: undefined } },
+    ]);
+    expect(result).toStrictEqual({
+      values: { limit: 7, hour: 9 },
+      sources: { limit: 'company', hour: 'default' },
+    });
+  });
+
+  it('refines the same transformed value it returns', async () => {
+    const limits = z.object({ limit: z.number().transform((n) => n + 1) })
+      .refine(({ limit }) => limit === 10, 'Expected ten.');
+    const read = (limit: number) => readSettings(limits, {}, scope, async () => [
+      { scope_id: 'company', overrides: { limit } },
+    ]);
+    await expect(read(9)).resolves.toStrictEqual({
+      values: { limit: 10 }, sources: { limit: 'company' },
+    });
+    await expect(read(8)).rejects.toThrow('Expected ten.');
+  });
   const reminders = schema.refine(({ enabled, limit }) => !enabled || limit > 0, {
     message: 'Enabled reminders need a positive limit.',
   });
