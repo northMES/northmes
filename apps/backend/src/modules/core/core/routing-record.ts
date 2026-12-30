@@ -52,18 +52,20 @@ export function operationTools(tx: Transaction<CoreDatabase>, plant: string, art
   ]);
 }
 
-/** Current, active choices inside the caller's scoped placement transaction. */
+/** Active choices in tool code order. The limit applies across all requested operations. */
 export function toolsForPlanning<DB>(
   transaction: Transaction<DB>,
   plant: string,
   ids: readonly string[],
+  limit?: number,
 ) {
   if (!ids.length) return Promise.resolve([]);
-  return assignedTools(transaction as unknown as Transaction<CoreDatabase>, plant)
+  const query = assignedTools(transaction as unknown as Transaction<CoreDatabase>, plant)
     .where('archived', '=', false)
     .where('routing_operation_id', 'in', ids)
     .orderBy('code')
-    .execute();
+    .orderBy('routing_operation_id');
+  return (limit === undefined ? query : query.limit(limit)).execute();
 }
 
 export const operationColumns = [
