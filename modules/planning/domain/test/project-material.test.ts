@@ -48,11 +48,11 @@ it('MW1 moving setup ahead of child output warns the parent without changing the
   expect(projectMaterial([parent, child], stock, 0).warnings).toEqual([]);
 });
 
-it('MW1 charges a confirmed line once at the earlier consuming operation and warns both splits until the last operation finishes', () => {
+it('MW1 charges a confirmed line once at the earlier consuming operation and warns both splits before final output', () => {
   const consuming = {
     ...parent,
     operations: [{ id: '30', sequence: 30 }, ...parent.operations],
-    jobOrders: [job('other', '30', 50, 60), job('a', '20', 40, 45), job('b', '20', 30, 35)],
+    jobOrders: [job('other', '30', 50, 60), job('b', '20', 30, 35), job('a', '20', 40, 45)],
   };
   const supplying = {
     ...child,
@@ -72,6 +72,18 @@ it('MW1 charges a confirmed line once at the earlier consuming operation and war
     { movementId: 'R', articleId: 'bar', atMs: 31, balance: '7.000000' },
   ]);
   expect(result.warnings.map((w) => w.jobOrderId)).toEqual(['a', 'b']);
+});
+
+it('MW1 counts only the confirmed remaining consumption of a started job, at now', () => {
+  const started = {
+    ...parent,
+    jobOrders: [{ ...job('p', '20', 30, 40), status: 'started', quantity: 100 }],
+  };
+  const result = projectMaterial([started], { ...stock, movements: [consumption] }, 35);
+  expect(result.steps).toEqual([
+    { movementId: 'T', articleId: 'bar', atMs: 35, balance: '-3.000000' },
+  ]);
+  expect(result.warnings.map((w) => w.jobOrderId)).toEqual(['p']);
 });
 
 it('MW1 uses ERP dates for incomplete splits and missing orders, keeping unplaced jobs in the warning', () => {

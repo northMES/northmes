@@ -49,13 +49,14 @@ export interface MaterialWarning extends MaterialStep {
   readonly jobOrderId: string;
 }
 
-function units(quantity: string): bigint {
+/** Stock arithmetic uses integer millionths, including for negative movements. */
+export function stockUnits(quantity: string): bigint {
   if (!/^-?\d{1,12}(?:\.\d{1,6})?$/.test(quantity)) throw new RangeError('Invalid stock quantity');
   const [whole, fraction = ''] = quantity.split('.');
   return BigInt(whole + fraction.padEnd(6, '0'));
 }
 
-function decimal(value: bigint): string {
+export function stockQuantity(value: bigint): string {
   const digits = (value < 0n ? -value : value).toString().padStart(7, '0');
   return `${value < 0n ? '-' : ''}${digits.slice(0, -6)}.${digits.slice(-6)}`;
 }
@@ -102,7 +103,7 @@ export function projectMaterial(
   const balances = new Map<string, bigint>();
   for (const row of stock.balances) {
     if (!mapped.has(row.warehouseId)) continue;
-    balances.set(row.articleId, (balances.get(row.articleId) ?? 0n) + units(row.quantity));
+    balances.set(row.articleId, (balances.get(row.articleId) ?? 0n) + stockUnits(row.quantity));
   }
   const dated = stock.movements
     .filter((movement) => mapped.has(movement.warehouseId))
@@ -110,7 +111,12 @@ export function projectMaterial(
       const order =
         'productionOrderId' in movement ? orders.get(movement.productionOrderId) : undefined;
       const { dueMs, rows } = dateMovement(movement, order);
-      return { movement, rows, atMs: Math.max(nowMs, dueMs), quantity: units(movement.quantity) };
+      return {
+        movement,
+        rows,
+        atMs: Math.max(nowMs, dueMs),
+        quantity: stockUnits(movement.quantity),
+      };
     });
   dated.sort(
     (a, b) =>
@@ -123,7 +129,7 @@ export function projectMaterial(
     const { articleId, id } = movement;
     const balance = (balances.get(articleId) ?? 0n) + quantity;
     balances.set(articleId, balance);
-    const step = { movementId: id, articleId, atMs, balance: decimal(balance) };
+    const step = { movementId: id, articleId, atMs, balance: stockQuantity(balance) };
     if (movement.kind === 'consumption' && balance < 0n) {
       for (const row of rows) warnings.push({ ...step, jobOrderId: row.id });
     }

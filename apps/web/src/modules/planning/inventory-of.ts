@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { materialTiming } from '@northmes/planning-domain';
 import { Temporal } from 'temporal-polyfill';
 import type { GanttSnapshot, GanttStock } from './gantt-data.ts';
 import type { InventorySnapshot, PlannedMovement } from './inventory-data.ts';
@@ -8,7 +9,7 @@ import { roundQuantity } from './material-projection.ts';
 // The inventory of a plan (plan 07, Material warnings): the stock a snapshot carries, with the
 // movements the plan itself makes dated as plan 07 says. The stock pages read it, and the order
 // Gantt reads it from the plan with the draft applied, so a move recomputes the warning before
-// Save. The planning server's projectMaterial() takes this place.
+// Save. The preview synthesizes movements because its fixture has no confirmed production rows.
 
 /** The instant a plant date starts, where an ERP date without a time sorts (plan 07). */
 function startOfDay(date: string, timeZone: string): number {
@@ -42,13 +43,9 @@ function derivedMovements(plan: GanttSnapshot, stock: GanttStock): PlannedMoveme
       if (operation === undefined) continue;
       const rows = order.jobOrders.filter((row) => row.operationId === operation.id);
       if (rows.some((row) => row.status !== 'planned')) continue;
-      const placed = rows.every((row) => row.placement !== undefined) && rows.length > 0;
-      const first = placed
-        ? [...rows].sort(
-            (a, b) => (a.placement?.setupStartMs ?? 0) - (b.placement?.setupStartMs ?? 0),
-          )[0]
-        : undefined;
-      const atMs = first?.placement?.setupStartMs ?? deadline;
+      const timing = materialTiming(rows);
+      const first = timing?.first;
+      const atMs = timing?.setupStartMs ?? deadline;
       if (atMs === undefined) continue;
       movements.push({
         id: `consumption-${operation.id}`,
@@ -74,9 +71,9 @@ function derivedMovements(plan: GanttSnapshot, stock: GanttStock): PlannedMoveme
     }
     const last = [...order.operations].sort((a, b) => b.sequence - a.sequence)[0];
     const lastRows = order.jobOrders.filter((row) => row.operationId === last?.id);
-    const placed = lastRows.length > 0 && lastRows.every((row) => row.placement !== undefined);
+    const timing = materialTiming(lastRows);
     const article = numberOf.get(order.article);
-    const atMs = placed ? Math.max(...lastRows.map((row) => row.placement?.endMs ?? 0)) : deadline;
+    const atMs = timing?.endMs ?? deadline;
     if (article === undefined || atMs === undefined) continue;
     movements.push({
       id: `output-${order.number}`,
@@ -85,8 +82,8 @@ function derivedMovements(plan: GanttSnapshot, stock: GanttStock): PlannedMoveme
       warehouse: stock.outputWarehouse,
       quantity: order.quantity,
       atMs,
-      dateOnly: !placed,
-      dateFrom: placed ? `End of ${last?.displayNumber ?? order.number}` : 'Order deadline',
+      dateOnly: !timing,
+      dateFrom: timing ? `End of ${last?.displayNumber ?? order.number}` : 'Order deadline',
       reference: order.number,
       productionOrder: { id: order.id, number: order.number },
       counted: true,

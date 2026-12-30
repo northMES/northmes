@@ -768,6 +768,14 @@ The reason codes above are a plan proposal except `OVERLAP` and `STALE`, which c
 - Pyramid's T and R stock rows are re-dated, never ignored, so material already issued to a started operation is not counted twice ([08-pyramid-connector.md](08-pyramid-connector.md)).
 - Open for the product owner: whether purchase requisitions (A rows) count, and how the send-ahead quantity enters the warning.
 
+### Calling the material projection
+
+Pass `projectMaterial(orders, stock, nowMs)` the committed orders or the same orders with the draft applied. `stock` contains the plant's mapped `warehouseIds`, opening `balances` and one row per confirmed movement. Supply signed quantities as decimal text and `erpMs` as the fallback instant. For a consumption, `operationIds` lists the operations that the line can supply. If several match, the first in sequence consumes the line once ([plan 08, section 11](08-pyramid-connector.md#11-stock-re-dated-t-and-r-rows)). A missing placement on any split of the relevant operation keeps the ERP date.
+
+The result gives the running balance to six decimal places in `steps` and one entry in `warnings` for each affected job and short consumption. For example, with 5 in stock and a consumption of 8 across two jobs, both warnings show the same balance of `-3.000000`. A confirmed output of 10 at the same instant clears both warnings. A started job still counts any remaining confirmed consumption.
+
+The fixture preview shares the operation timing and stock arithmetic. It derives its own production movements, skips material already issued to started jobs, and keeps overdue movements in their original date order. Its purchase requisition switch applies only to the preview.
+
 ## ERP changes on planned orders
 
 The full rules are in [08-pyramid-connector.md](08-pyramid-connector.md) and [ADR 0031](../adr/0031-erp-integration-connector-modules-field-ownership-and-pending-changes.md). The planning side:

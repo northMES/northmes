@@ -3,9 +3,9 @@
 // The projected balance of an article at a plant (plan 07, Material warnings): the balance of the
 // warehouses mapped to the plant, then every counted planned movement in order of its instant,
 // incoming before outgoing at the same instant, then by id. A consumption that takes the balance
-// below zero marks its job order material short. The planning server's projectMaterial() takes
-// this place; the pages read the same shape from it.
+// below zero marks its job order material short. The preview keeps overdue rows in due-date order.
 
+import { compareCodeUnits, stockQuantity, stockUnits } from '@northmes/planning-domain';
 import type {
   InventoryArticle,
   InventorySnapshot,
@@ -22,9 +22,7 @@ export function roundQuantity(quantity: number): number {
 }
 
 /** Codes compare by code unit, the same in every browser. */
-export function compareCodes(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
+export const compareCodes = compareCodeUnits;
 
 /** The warehouses the plant counts: those mapped to it, by code. */
 export function plantWarehouses(snapshot: InventorySnapshot): InventoryWarehouse[] {
@@ -81,17 +79,19 @@ export function projectionOf(
   warehouses: readonly string[] = plantWarehouses(snapshot).map((each) => each.code),
 ): Projection {
   const picked = new Set(warehouses);
-  const start = roundQuantity(
-    balancesOf(snapshot, article, warehouses).reduce((sum, row) => sum + row.quantity, 0),
+  let units = balancesOf(snapshot, article, warehouses).reduce(
+    (sum, row) => sum + stockUnits(row.quantity.toFixed(6)),
+    0n,
   );
-  let balance = start;
+  const start = Number(stockQuantity(units));
   let lowest = { balance: start, atMs: snapshot.stockAsOfMs, dateOnly: false };
   const steps = snapshot.movements
     .filter((movement) => movement.article === article && picked.has(movement.warehouse))
     .sort(compareMovements)
     .map((movement) => {
       if (!movement.counted) return { movement, balance: undefined };
-      balance = roundQuantity(balance + movement.quantity);
+      units += stockUnits(movement.quantity.toFixed(6));
+      const balance = Number(stockQuantity(units));
       if (balance < lowest.balance) {
         lowest = { balance, atMs: movement.atMs, dateOnly: movement.dateOnly };
       }

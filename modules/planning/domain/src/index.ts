@@ -126,7 +126,10 @@ export {
   type MaterialStep,
   type MaterialStock,
   type MaterialWarning,
+  materialTiming,
   projectMaterial,
+  stockQuantity,
+  stockUnits,
 } from './project-material.ts';
 export { lastPieceMinEnd, type Release, releaseOf } from './release.ts';
 export { releaseBy } from './release-by.ts';
