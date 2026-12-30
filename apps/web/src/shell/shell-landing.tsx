@@ -36,6 +36,7 @@ async function settingsOf(
   modules: readonly ShellModule[],
   client: ApolloClient,
   company: ShellCompany,
+  singlePlant: boolean,
 ): Promise<string | undefined> {
   try {
     const { data } = await client.query({
@@ -58,7 +59,7 @@ async function settingsOf(
       ? plantsHref(company.id)
       : undefined;
   } catch (error) {
-    if (isForbidden(error)) return undefined;
+    if (singlePlant || isForbidden(error)) return undefined;
     throw error;
   }
 }
@@ -81,7 +82,7 @@ export async function landingOf(
   const companies = await Promise.all(
     all.map(async (company) => ({
       company,
-      settings: await settingsOf(modules, client, company),
+      settings: await settingsOf(modules, client, company, plants.length === 1),
     })),
   );
   if (

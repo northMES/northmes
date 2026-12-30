@@ -3,11 +3,12 @@
 import { useMutation, useQuery } from '@apollo/client/react';
 import { coreLinks, createPlant } from '@northmes/core-contracts';
 import { Link, useParams } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { v7 as uuidv7 } from 'uuid';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { fieldErrorsOf, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
 import { landingPath } from '../../../../ui/lib/landing-link.ts';
@@ -24,21 +25,35 @@ import { NativeSelect, NativeSelectOption } from '../../../../ui/primitives/nati
 import { CoreCompanies } from '../../companies.graphql.ts';
 import { useCompanyId } from '../../use-places.ts';
 import { CoreViewer } from '../../viewer.graphql.ts';
+import type { CoreCreatePlantInput } from './create-plant.graphql.gen.ts';
 import { CoreCreatePlant } from './create-plant.graphql.ts';
 import { CorePlantTimeZones } from './plant-time-zones.graphql.ts';
 
 export function PlantsScreen() {
   const { companyId = '' } = useParams({ strict: false });
-  return <CompanyPlants companyId={companyId} standalone />;
+  return <CompanyPlants key={companyId} companyId={companyId} standalone />;
 }
 
 export function CompanyPlantsScreen() {
   const companyId = useCompanyId();
-  return <CompanyPlants companyId={companyId ?? ''} standalone={false} />;
+  return <CompanyPlants key={companyId ?? ''} companyId={companyId ?? ''} standalone={false} />;
 }
 
 function CompanyPlants({ companyId, standalone }: { companyId: string; standalone: boolean }) {
+  const [saved, setSaved] = useState('');
+  const [reload, setReload] = useState(false);
   const companies = useQuery(CoreCompanies, { fetchPolicy: 'network-only' });
+  async function created(name: string) {
+    const message = `${name} created.`;
+    setSaved(message);
+    announce(message);
+    try {
+      await companies.refetch();
+    } catch {
+      setReload(true);
+      announce('Reload to see the new plant.');
+    }
+  }
   const company = companies.data?.coreCompanies.find((c) => c.id === companyId);
   const viewer = useQuery(CoreViewer, { variables: { companyId }, skip: !company });
   const allowed = viewer.data?.coreViewer.companyPermissions.includes('core.plant:create');
@@ -55,7 +70,15 @@ function CompanyPlants({ companyId, standalone }: { companyId: string; standalon
             Your plants
           </Link>
         )}
-        {denied ? (
+        {saved && (
+          <p>
+            {saved}
+            {reload && ' Reload to see it.'}
+          </p>
+        )}
+        {reload ? (
+          <Button onClick={() => window.location.reload()}>Reload</Button>
+        ) : denied ? (
           <p>Ask a company admin for permission to create plants.</p>
         ) : error ? (
           <div role="alert">
@@ -85,12 +108,10 @@ function CompanyPlants({ companyId, standalone }: { companyId: string; standalon
               <p>No plants yet.</p>
             )}
             <CreatePlantForm
-              key={company.id}
               companyId={company.id}
               zones={zones.data.corePlantTimeZones}
-              refresh={async () => {
-                await companies.refetch();
-              }}
+              clearSaved={() => setSaved('')}
+              created={created}
             />
           </>
         )}
@@ -99,93 +120,106 @@ function CompanyPlants({ companyId, standalone }: { companyId: string; standalon
   );
 }
 
+const unconfirmed = 'Creation is unconfirmed. Retry with the same details before making changes.';
+
 function CreatePlantForm({
   companyId,
   zones,
-  refresh,
+  clearSaved,
+  created,
 }: {
   companyId: string;
   zones: readonly string[];
-  refresh: () => Promise<void>;
+  clearSaved: () => void;
+  created: (name: string) => Promise<void>;
 }) {
-  const [id, setId] = useState(() => uuidv7());
-  const [saved, setSaved] = useState('');
+  const [pending, setPending] = useState<CoreCreatePlantInput>();
+  const submitting = useRef(false);
   const [create] = useMutation(CoreCreatePlant);
   const form = useZodForm(createPlant.fields, {
     defaultValues: { companyId, name: '', slug: '', timeZone: '', productionDayStart: '' },
   });
   const { errors, submitCount, isSubmitting } = form.formState;
   const submit = form.handleSubmit(async (fields) => {
-    setSaved('');
+    const input = pending ?? { id: uuidv7(), ...fields };
+    function keepForRetry() {
+      setPending(input);
+      announce(unconfirmed);
+    }
+    clearSaved();
+    let name: string;
     try {
-      const { data } = await create({ variables: { input: { id, ...fields } } });
-      if (!data) return;
-      setSaved(`${data.coreCreatePlant.name} created.`);
+      const { data } = await create({ variables: { input } });
+      if (!data) return keepForRetry();
+      name = data.coreCreatePlant.name;
     } catch (error) {
+      const message = refusalMessage(error);
+      if (!message) return keepForRetry();
+      setPending(undefined);
       const issues = fieldErrorsOf(error);
-      setServerErrors(
-        form,
-        issues.length
-          ? issues
-          : [
-              {
-                path: [],
-                message: refusalMessage(error) ?? 'Could not create the plant. Try again.',
-              },
-            ],
-      );
+      setServerErrors(form, issues.length ? issues : [{ path: [], message }]);
       return;
     }
-    setId(uuidv7());
+    await created(name);
+    setPending(undefined);
     form.reset();
-    try {
-      await refresh();
-    } catch {
-      setSaved('Plant created. Reload to see it.');
-    }
   });
   return (
-    <form className="grid gap-4 rounded-lg border p-5" onSubmit={submit}>
+    <form
+      className="grid gap-4 rounded-lg border p-5"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (submitting.current) return;
+        submitting.current = true;
+        try {
+          await submit(event);
+        } finally {
+          submitting.current = false;
+        }
+      }}
+    >
       <h2 className="text-lg font-semibold">New plant</h2>
-      <p role="status">{saved}</p>
+      {pending && <p>{unconfirmed}</p>}
       <ErrorSummary
         heading="Could not create the plant"
         errors={summaryErrors(errors)}
         focusKey={submitCount}
       />
-      <TextField label="Plant name" required maxLength={80} {...fieldProps(form, 'name')} />
-      <TextField
-        label="Slug"
-        hint="This appears in every plant URL. Use lowercase letters, digits and single hyphens."
-        required
-        maxLength={40}
-        {...fieldProps(form, 'slug')}
-      />
-      <Field>
-        <FieldLabel htmlFor={fieldId('timeZone')}>Time zone</FieldLabel>
-        <NativeSelect id={fieldId('timeZone')} required {...form.register('timeZone')}>
-          <NativeSelectOption value="">Choose a time zone</NativeSelectOption>
-          {zones.map((zone) => (
-            <NativeSelectOption key={zone} value={zone}>
-              {zone}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={fieldId('productionDayStart')}>Production day start</FieldLabel>
-        <Input
-          type="time"
+      <fieldset className="grid gap-4" disabled={isSubmitting || !!pending}>
+        <TextField label="Plant name" required maxLength={80} {...fieldProps(form, 'name')} />
+        <TextField
+          label="Slug"
+          hint="This appears in every plant URL. Use lowercase letters, digits and single hyphens."
           required
-          id={fieldId('productionDayStart')}
-          {...form.register('productionDayStart')}
+          maxLength={40}
+          {...fieldProps(form, 'slug')}
         />
-      </Field>
+        <Field>
+          <FieldLabel htmlFor={fieldId('timeZone')}>Time zone</FieldLabel>
+          <NativeSelect id={fieldId('timeZone')} required {...form.register('timeZone')}>
+            <NativeSelectOption value="">Choose a time zone</NativeSelectOption>
+            {zones.map((zone) => (
+              <NativeSelectOption key={zone} value={zone}>
+                {zone}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={fieldId('productionDayStart')}>Production day start</FieldLabel>
+          <Input
+            type="time"
+            required
+            id={fieldId('productionDayStart')}
+            {...form.register('productionDayStart')}
+          />
+        </Field>
+      </fieldset>
       <p className="text-sm">
         Check the local time and zone before saving. The plant clock cannot be changed later.
       </p>
       <Button type="submit" disabled={isSubmitting}>
-        Create plant
+        {pending ? 'Retry creation' : 'Create plant'}
       </Button>
     </form>
   );

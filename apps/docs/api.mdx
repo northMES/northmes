@@ -273,12 +273,25 @@ With `core.calendar:read` and the plant header, query `{ corePlantClock { timeZo
 
 With `core.calendar:read` and the plant header set, query `coreCalendars { id name isDefault timeZone productionDayStart revision versions { id version effectiveFrom cycleAnchor weekRule weeksJson frozen } }`. The first calendar is the plant default. A plant without a calendar returns an empty list.
 
-Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. For example, these variables set up a Saturday night shift with a break across midnight:
+Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. If `corePlantClock` returns a saved clock, these variables set up a Saturday night shift with a break across midnight:
 
 ```json
 {
   "input": {
     "id": "019c2253-7d00-7000-8000-000000000001",
+    "calendarName": "Mill",
+    "effectiveFrom": "2027-08-16",
+    "weeksJson": "[[{\"isoWeekday\":6,\"start\":\"22:00\",\"end\":\"06:00\",\"breaks\":[{\"start\":\"23:50\",\"end\":\"00:10\"}]}]]"
+  }
+}
+```
+
+If `corePlantClock` returns `null`, use this example instead. Creating the first calendar also sets the plant clock:
+
+```json
+{
+  "input": {
+    "id": "019c2253-7d00-7000-8000-000000000002",
     "calendarName": "Mill",
     "timeZone": "Europe/Stockholm",
     "productionDayStart": "06:00",
@@ -288,7 +301,7 @@ Use `coreCreateCalendarVersion` with `core.calendar:manage` at the plant. For ex
 }
 ```
 
-Generate a new version id for each create. The first write fixes the plant time zone and production day start. Choose a start that occurs exactly once each day for the next ten years. For later versions, supply `calendarId`, omit both calendar fields to use the default, or supply `calendarName` to create another calendar.
+Generate a new version id for each create. For later versions, supply `calendarId`, omit both calendar fields to use the default, or supply `calendarName` to create another calendar.
 
 `weeksJson` contains one array per week. Monday is day 1. The cycle starts on the Monday of the effective week. For ISO week parity, set `weekRule` to `isoParity` and supply two weeks, odd then even. A shift uses the version in effect on its start date, even if a new version starts during the shift.
 
