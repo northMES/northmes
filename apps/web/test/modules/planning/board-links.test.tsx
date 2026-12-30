@@ -45,7 +45,9 @@ it('E08-S05 keeps the selected predecessor link when another order shares its cl
       ),
     })),
   });
-  const links = Array.from(board.querySelectorAll('[data-link]'), (g) => g.getAttribute('data-link'));
+  const links = Array.from(board.querySelectorAll('[data-link]'), (g) =>
+    g.getAttribute('data-link'),
+  );
   expect(links).toEqual(['jo-1001-10-jo-1001-20']);
 });
 

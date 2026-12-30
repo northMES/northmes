@@ -111,33 +111,38 @@ export function BoardLinks({
   const links: GanttLink[] = [];
   const labels = new Map<string, { x: number; y: number; width: number; text: string }>();
   const clear = labelSpace(scale.widthPx);
-  const blocks = new Map<string, BoardCellItem>();
+  const cellsByJob = new Map<string, BoardCellItem>();
   const machines = new Set(order.jobOrders.map((job) => job.equipment));
   for (const machine of machines) {
     const lane = machine && lanes.get(machine);
     if (!lane) continue;
     for (const cell of lane.cells) {
-      if (cell.kind === 'block' && cell.row.order.id === orderId) blocks.set(cell.row.id, cell);
+      if (cell.kind === 'block') {
+        if (cell.row.order.id === orderId) cellsByJob.set(cell.row.id, cell);
+      } else {
+        for (const row of cell.rows) {
+          if (row.order.id === orderId) cellsByJob.set(row.id, cell);
+        }
+      }
     }
   }
   const { fromMs, toMs } = scale.range;
-  // Keep loaded placements beyond the buffer, but never invent an endpoint for a cluster,
-  // a filtered block or a machine hidden by a collapsed group.
+  // Keep loaded placements beyond the buffer. Inside it, require a visible block or cluster.
   const endpoints = new Map<string, { lane: LinkLane; start: number; end: number }>();
   const jobs = order.jobOrders.filter((job) => {
     const lane = job.equipment && lanes.get(job.equipment);
     if (!lane || !job.placement) return false;
     const { setupStartMs, runStartMs, endMs } = job.placement;
-    const block = blocks.get(job.id);
-    if (!block && endMs > fromMs && setupStartMs < toMs) return false;
+    const cell = cellsByJob.get(job.id);
+    if (!cell && endMs > fromMs && setupStartMs < toMs) return false;
     endpoints.set(job.id, {
       lane,
       start: snapshot.settings.retoolOverlapsLeadTime
         ? scale.x(runStartMs)
-        : block && setupStartMs >= fromMs
-          ? block.left
+        : cell && setupStartMs >= fromMs
+          ? cell.left
           : scale.x(setupStartMs),
-      end: block && endMs < toMs ? block.left + block.width : scale.x(endMs),
+      end: cell && endMs < toMs ? cell.left + cell.width : scale.x(endMs),
     });
     return true;
   });
