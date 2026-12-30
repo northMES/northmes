@@ -21,7 +21,7 @@ import { PlanningMyDraft } from './my-draft.graphql.ts';
 import { PlantDraftContext, type ReservationTarget } from './planning-draft.tsx';
 import { ReapplyJob } from './reapply-job.graphql.ts';
 import { PlanningReplaceDraft } from './replace-draft.graphql.ts';
-import { createServerDraft, type ServerDraft, transferredJobs } from './server-draft.ts';
+import { createServerDraft, type ServerDraft } from './server-draft.ts';
 import { useBoardRefresh } from './use-board-refresh.ts';
 
 const sessions = new WeakMap<ApolloClient, Map<string, ServerDraft>>();
@@ -196,18 +196,16 @@ export function PlantDraft({
   useEffect(() => {
     const detachAlerts = attachAlerts(session);
     if (!session) return detachAlerts;
-    let previous = session.get().draft;
-    const unsubscribe = session.subscribe(() => {
-      const { phase, draft } = session.get();
-      if (phase !== 'ready') return;
-      const jobs = transferredJobs(previous, draft);
-      previous = draft;
+    const announceTransfers = () => {
+      const jobs = session.takeTransfers();
       if (!jobs.length) return;
       announce(
         `Another planner took the reservation for ${jobs.join(', ')}. ${jobs.length === 1 ? 'Your move is' : 'Your moves are'} still in My draft.`,
         'assertive',
       );
-    });
+    };
+    const unsubscribe = session.subscribe(announceTransfers);
+    announceTransfers();
     void session.load();
     return () => {
       unsubscribe();

@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { applyDraft, moveInDraft } from '../../../src/modules/planning/gantt-draft.ts';
-import { createServerDraft, transferredJobs } from '../../../src/modules/planning/server-draft.ts';
+import { createServerDraft } from '../../../src/modules/planning/server-draft.ts';
 
 const g1 = g1Snapshot();
 const plan = {
@@ -44,12 +44,13 @@ it('announces a retained stale reservation only when the holder changes', async 
     commit: async () => restored,
   });
   await session.load();
-  const before = session.get().draft;
+  expect(session.takeTransfers()).toEqual([]);
   latest = { ...stale, heldByOther: true, holderIsMe: false, holderId: 'other' };
   await session.load();
-  const after = session.get().draft;
-  expect(transferredJobs(before, after)).toEqual(['1003.10']);
-  expect(transferredJobs(after, after)).toEqual([]);
+  // The board detached before the response arrived. Gantt attaches to the same session.
+  expect(session.takeTransfers()).toEqual(['1003.10']);
+  await session.load();
+  expect(session.takeTransfers()).toEqual([]);
 });
 
 it('keeps the committed revision and server times after the draft clears', async () => {

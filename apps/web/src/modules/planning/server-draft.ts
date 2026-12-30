@@ -33,7 +33,7 @@ interface Transport {
 }
 
 /** Reservation ownership is independent of whether the job version is still current. */
-export function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
+function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
   const owned = new Set(previous.changes.filter((row) => row.holderIsMe).map((row) => row.orderId));
   return draft.changes
     .filter((row) => row.heldByOther && owned.has(row.orderId))
@@ -123,6 +123,8 @@ export function createServerDraft(api: Transport, plant = '') {
     confirmation,
   });
   let state = snapshot('loading');
+  // A read can finish after the board unmounts and before Gantt subscribes.
+  let compared = state.draft;
   const publish = (phase: Phase, error?: unknown, retryWrite = false) => {
     state = snapshot(phase, error, retryWrite);
     for (const listener of listeners) listener();
@@ -154,6 +156,12 @@ export function createServerDraft(api: Transport, plant = '') {
   }
   return {
     get: () => state,
+    takeTransfers() {
+      if (state.phase !== 'ready') return [];
+      const jobs = transferredJobs(compared, state.draft);
+      compared = state.draft;
+      return jobs;
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
