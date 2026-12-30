@@ -30,15 +30,12 @@ const ShellContext = createContext<ShellState | null>(null);
 export function ShellProvider({ value, children }: { value: ShellState; children: ReactNode }) {
   const { timeZone, presentation } = value;
   const formats = useMemo(
-    () =>
-      timeZone === undefined && presentation === undefined
-        ? undefined
-        : { ...(presentation ?? DEFAULT_PRESENTATION), timeZone: timeZone ?? 'UTC' },
+    () => ({ ...(presentation ?? DEFAULT_PRESENTATION), timeZone: timeZone ?? 'UTC' }),
     [timeZone, presentation],
   );
   return (
     <ShellContext.Provider value={value}>
-      {formats ? <PresentationProvider value={formats}>{children}</PresentationProvider> : children}
+      <PresentationProvider value={formats}>{children}</PresentationProvider>
     </ShellContext.Provider>
   );
 }

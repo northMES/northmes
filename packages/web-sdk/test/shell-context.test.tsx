@@ -21,11 +21,12 @@ it('keeps unsaved input and focus when formats arrive for the same plant', () =>
   const { getByRole, rerender } = render(
     <ShellProvider value={{ plant: stockholm.plant }}>{field}</ShellProvider>,
   );
-  const input = getByRole<HTMLInputElement>('textbox');
+  const input = getByRole('textbox');
+  if (!(input instanceof HTMLInputElement)) throw new Error('Missing order number input');
   input.focus();
   input.value = 'P-37';
   rerender(<ShellProvider value={stockholm}>{field}</ShellProvider>);
-  expect(getByRole<HTMLInputElement>('textbox').value).toBe('P-37');
+  expect(getByRole('textbox')).toHaveProperty('value', 'P-37');
   expect(document.activeElement).toBe(input);
 });
 
