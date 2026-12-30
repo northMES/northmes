@@ -97,18 +97,26 @@ it('#97 skips a polled revision already applied by Save but still reloads on exp
   const saved = { cursor: 'saved', changedJobOrderIds: ['a'] };
   const board = boardRefresh('frame', async () => saved, apply);
   const expires = new Map([['a', Date.now() + 1500]]);
-  const read = vi.fn().mockResolvedValueOnce(saved).mockResolvedValueOnce(saved)
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(saved)
+    .mockResolvedValueOnce(saved)
     .mockResolvedValueOnce({ cursor: 'saved', changedJobOrderIds: [] })
     .mockRejectedValueOnce(new Error('Offline'))
     .mockResolvedValue({ cursor: 'saved', changedJobOrderIds: [] });
-  const stop = watchBoard(read, () => ({
-    loaded: new Set(['a']), expires,
-    hasApplied: board.hasApplied,
-    refresh(ids, cursor) {
-      board.publish(ids, cursor);
-      void board.refresh();
-    },
-  }), 'frame');
+  const stop = watchBoard(
+    read,
+    () => ({
+      loaded: new Set(['a']),
+      expires,
+      hasApplied: board.hasApplied,
+      refresh(ids, cursor) {
+        board.publish(ids, cursor);
+        void board.refresh();
+      },
+    }),
+    'frame',
+  );
   await board.refresh();
   await vi.advanceTimersByTimeAsync(1300);
   expect(apply.mock.calls).toEqual([[['a']]]);
@@ -182,6 +190,7 @@ it('refreshes a partial board when an unseen job could have entered its range', 
   );
   await vi.advanceTimersByTimeAsync(251);
   expect(refresh).toHaveBeenCalledWith(['incoming'], 'next');
+  await vi.advanceTimersByTimeAsync(1000);
   expect(refresh).toHaveBeenCalledTimes(1);
   stop();
 });

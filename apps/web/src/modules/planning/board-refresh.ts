@@ -47,6 +47,7 @@ export function boardRefresh(
   let cursor = initial;
   let published: Change | undefined;
   return {
+    hasApplied: (revision: string) => cursor === revision,
     publish(changedJobOrderIds: Change['changedJobOrderIds'], cursor: string) {
       published = { changedJobOrderIds, cursor };
     },
@@ -77,6 +78,7 @@ export function watchBoard(
     refresh: (ids: Change['changedJobOrderIds'], cursor: string) => void;
     expires?: Map<string, number> | undefined;
     partial?: boolean;
+    hasApplied?: ((revision: string) => boolean) | undefined;
   },
   initialCursor?: string,
   connectionChanged?: (connected: boolean) => void,
@@ -96,8 +98,9 @@ export function watchBoard(
       connectionChanged?.(false);
     }
     if (change) {
+      const repeated = cursor === change.cursor;
       cursor = change.cursor;
-      const ids = change.changedJobOrderIds;
+      const ids = repeated && change.changedJobOrderIds !== null ? [] : change.changedJobOrderIds;
       const { expires } = current();
       const expired: string[] = [];
       if (expires?.size) {
@@ -111,11 +114,14 @@ export function watchBoard(
       const reconnect = !connected;
       if (reconnect || expired.length || ids?.length !== 0) {
         pending = setTimeout(() => {
-          const { loaded, refresh, partial } = current();
+          const { loaded, refresh, partial, hasApplied } = current();
           if (loaded) {
             if (reconnect || ids === null) refresh(null, change.cursor);
             else {
-              const affected = ids.filter((id) => partial || loaded.has(id));
+              // Save can apply this revision during the debounce. Expiry is independent of it.
+              const affected = hasApplied?.(change.cursor)
+                ? []
+                : ids.filter((id) => partial || loaded.has(id));
               if (affected.length || expired.length)
                 refresh([...new Set([...affected, ...expired])], change.cursor);
             }

@@ -5,9 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { PlanningBoardChanges } from './board-changes.graphql.ts';
 import { type boardRefresh, watchBoard } from './board-refresh.ts';
 
-const BoardChangeContext = createContext<ReturnType<typeof boardRefresh>['publish'] | undefined>(
-  undefined,
-);
+const BoardChangeContext = createContext<ReturnType<typeof boardRefresh> | undefined>(undefined);
 export const BoardChangeProvider = BoardChangeContext.Provider;
 
 export async function readChanges(client: ReturnType<typeof useApolloClient>, after?: string) {
@@ -44,7 +42,7 @@ export function useBoardRefresh(
   isPartial?: () => boolean,
 ) {
   const client = useApolloClient();
-  const publish = useContext(BoardChangeContext);
+  const changes = useContext(BoardChangeContext);
   const [connected, setConnected] = useState(true);
   const current = useRef({ loaded, refresh, expires, isPartial });
   useEffect(() => {
@@ -57,15 +55,16 @@ export function useBoardRefresh(
       (after) => readChanges(client, after),
       () => ({
         ...current.current,
+        hasApplied: changes?.hasApplied,
         partial: current.current.isPartial?.() ?? false,
         refresh(ids, cursor) {
-          publish?.(ids, cursor);
+          changes?.publish(ids, cursor);
           current.current.refresh();
         },
       }),
       initialCursor,
       setConnected,
     );
-  }, [client, enabled, initialCursor, publish]);
+  }, [client, enabled, initialCursor, changes]);
   return connected;
 }
