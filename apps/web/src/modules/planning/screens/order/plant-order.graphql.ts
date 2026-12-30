@@ -10,8 +10,10 @@ export {
 if (false) {
   gql`
     query PlantOrderDetails($id:ID!, $after:String, $before:String) {
+      coreViewer { plantPermissions }
+      planningProductionOrders { id number parentOrderId }
       planningProductionOrder(id:$id) {
-        id number quantity stockUnit deadlineDate deadlineTime status routingSnapshotStatus
+        id number quantity stockUnit deadlineDate deadlineTime status routingSnapshotStatus version parentOrderId
         lateFacts { delayS }
         article { id code name }
       }

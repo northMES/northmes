@@ -23,7 +23,14 @@ function open(path: string, errorCode?: string, delayS: number | null = null) {
       if (operationName !== 'PlantOrderDetails') return api.fetch(url, init);
       const second = variables.after === 'cursor-one';
       const data = {
+        coreViewer: { plantPermissions: ['planning.productionOrder:read'] },
+        planningProductionOrders: [
+          { id: 'parent', number: 'ROOT', parentOrderId: null },
+          { id: 'child', number: 'LEAF', parentOrderId: variables.id },
+        ],
         planningProductionOrder: {
+          version: 3,
+          parentOrderId: 'parent',
           id: variables.id,
           number: 'LIVE',
           stockUnit: 'METRE',
@@ -74,6 +81,20 @@ function open(path: string, errorCode?: string, delayS: number | null = null) {
     },
   });
 }
+it('DR7 a reader can follow parent and child links but cannot change them', async () => {
+  open(href);
+  for (const [number, orderId] of [
+    ['ROOT', 'parent'],
+    ['LEAF', 'child'],
+  ] as const) {
+    const link = await screen.findByRole('link', { name: number });
+    expect(link.getAttribute('href')).toBe(
+      planningLinks.orders.order({ plant: 'plant-a', orderId }, { source: 'plant' }).href,
+    );
+  }
+  expect(screen.queryByRole('combobox', { name: 'Parent order' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Unlink parent' })).toBeNull();
+});
 it('keeps the released jobs page when reopening a copied link', async () => {
   const user = userEvent.setup();
   const router = open(href);

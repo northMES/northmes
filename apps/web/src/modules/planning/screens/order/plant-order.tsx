@@ -12,6 +12,7 @@ import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
+import { OrderLinks } from './order-links.tsx';
 import { PlantOrderDetails, type PlantOrderDetailsQuery } from './plant-order.graphql.ts';
 
 type Job = PlantOrderDetailsQuery['planningJobOrders']['edges'][number]['node'];
@@ -122,6 +123,17 @@ export function PlantOrder({ id }: { readonly id: string }) {
               <dd>{savedPlanLabel(delay)}</dd>
             </div>
           </dl>
+          {data && (
+            <OrderLinks
+              key={order.version}
+              order={order}
+              orders={data.planningProductionOrders}
+              editable={data.coreViewer.plantPermissions.includes(
+                'planning.productionOrder:update',
+              )}
+              reload={() => refetch()}
+            />
+          )}
           {order.routingSnapshotStatus === 'pending' ? (
             <p>Release this order to create its jobs.</p>
           ) : order.routingSnapshotStatus === 'missing' ? (
