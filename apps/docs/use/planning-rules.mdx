@@ -129,6 +129,16 @@ Opening **Late facts** reads a snapshot of the saved order. **As of** shows when
 
 Fixed jobs have started, paused or finished. A planner reservation applies to the order. **Confirmed at save** lists conflicts a planner accepted at the last save of each placed job. Those conflicts may have changed since then.
 
+## Check machine capacity for a week
+
+Open **Plant job orders**, then **Workload**. You need permission to read production orders, machines and calendars. Use **Previous week** or **Next week** to move by seven production days. **This week** returns to the current production week. Each week starts on Monday at the plant's production day start.
+
+Each row shows one machine on one production day. **Loaded** includes setup and run time in the saved plan. **Free** shows unused working time. **Closed** means the machine has no working time that day. Check **Overload** for work above capacity or work that no longer fits after a calendar change.
+
+The table includes idle plannable machines. Job filters and private drafts do not affect it. Choose **Jobs** to return to your filtered list.
+
+If the plant exceeds the workload limit, choose **Browse machines**. Use **Next machines** and **Previous machines** to move through groups of 25. Choose a single **Machine** to narrow the results further. **Whole plant** returns to the full request.
+
 ## Try the example
 
 The example board, Gantt and order pages use sample data. To try a change on those pages, add `?preview=g1` to the Planning rules or Board fields URL. Only this example offers sample ERP keys and module fields such as **ERP change** and **Tool life**. Preview changes last only in the current tab until a reload. They do not update the plant.

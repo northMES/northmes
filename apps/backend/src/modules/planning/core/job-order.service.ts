@@ -11,6 +11,7 @@ import {
   readIn,
   requestScope,
   reservationHolderName,
+  workloadClock,
 } from '../../core/public-api.ts';
 import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-row.list.ts';
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
@@ -18,6 +19,7 @@ import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { type DraftScope, draftRows, draftScope } from './draft.service.ts';
 import { deadlines, lateFactsForOrders, orderTimings } from './late-facts.ts';
 import { recordColumns } from './production-order.service.ts';
+import { savedWorkload } from './saved-workload.ts';
 
 // A calendar quarter may include a fall clock change. Allow one extra day.
 const maxChunkMs = 93 * 86_400_000;
@@ -372,6 +374,56 @@ export class JobOrderService {
         message: 'Increase the job limit or request fewer production orders per page.',
       });
     return ids.map((id) => grouped.get(id) ?? []);
+  }
+
+  private workloadScope() {
+    const scope = requestScope('planning.productionOrder:read');
+    requestScope('core.calendar:read');
+    requestScope('core.equipment:read');
+    const plant = scope.plantId;
+    if (!plant)
+      throw new DomainError({
+        code: 'core.forbidden',
+        status: HttpStatus.FORBIDDEN,
+        message: 'Choose the request plant.',
+      });
+    return { scope, plant };
+  }
+
+  workloadClock() {
+    const { scope, plant } = this.workloadScope();
+    return readIn(scope, () => this.db.transaction((tx) => workloadClock(tx, plant)));
+  }
+
+  async workload(input: unknown) {
+    const { scope, plant } = this.workloadScope();
+    const parsed = chunkInput
+      .omit({ first: true })
+      .extend({
+        plantId: z.uuid().nullish(),
+        bucket: z.enum(['shift', 'productionDay', 'isoWeek', 'month']),
+      })
+      .safeParse(input);
+    if (!parsed.success)
+      throw new BadRequestException('Choose a valid workload range, bucket and machines.');
+    const { from, to, plantId } = parsed.data;
+    if (plantId && plantId.toLowerCase() !== plant.toLowerCase())
+      throw new DomainError({
+        code: 'core.forbidden',
+        status: HttpStatus.FORBIDDEN,
+        message: 'Choose the request plant.',
+      });
+    if (
+      to <= from ||
+      to.getTime() - from.getTime() > maxChunkMs ||
+      from.getUTCFullYear() < 1 ||
+      to.getUTCFullYear() > 9999
+    )
+      throw new BadRequestException('Choose a workload range of up to 93 days.');
+    if (parsed.data.equipmentIds?.length === 0) return [];
+    return readIn(scope, () =>
+      this.db.transaction((tx) => savedWorkload(tx, plant, parsed.data), 'repeatable read'),
+    );
   }
 
   async chunk(input: z.input<typeof chunkInput>) {

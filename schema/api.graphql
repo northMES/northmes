@@ -4385,6 +4385,31 @@ type Query {
     """
     search: String
   ): JobOrderConnection!
+
+  """
+  Saved workload at the request plant, up to 5,000 rows. Needs planning.productionOrder:read, core.calendar:read and core.equipment:read.
+  """
+  planningWorkload(
+    """shift, productionDay, isoWeek or month."""
+    bucket: String!
+
+    """Omit for all machines."""
+    equipmentIds: [ID!]
+
+    """Inclusive start instant."""
+    from: DateTime!
+
+    """Must match the request plant."""
+    plantId: ID
+
+    """Exclusive end instant."""
+    to: DateTime!
+  ): [WorkloadBucket!]!
+
+  """
+  Clock of the request plant, null without a default calendar. Needs planning.productionOrder:read, core.calendar:read and core.equipment:read.
+  """
+  planningWorkloadClock: WorkloadClock
 }
 
 """A named set of permissions of a company, which users hold at a scope."""
@@ -4943,4 +4968,52 @@ type ViewerPlant {
 
   """The plant's scope id."""
   plantId: ID!
+}
+
+"""Saved workload of one machine in a half-open interval."""
+type WorkloadBucket {
+  """Working seconds."""
+  availableS: Float!
+
+  """Machine code."""
+  equipment: String!
+
+  """Machine ID."""
+  equipmentId: ID!
+
+  """Unused working seconds."""
+  freeS: Float!
+
+  """Inclusive start."""
+  from: DateTime!
+
+  """Bucket in plant time."""
+  label: String!
+
+  """Setup and run seconds."""
+  loadedS: Float!
+
+  """Excess seconds including work in closed time."""
+  overloadS: Float!
+
+  """Run seconds."""
+  runS: Float!
+
+  """Setup seconds."""
+  setupS: Float!
+
+  """Exclusive end."""
+  to: DateTime!
+
+  """Load per thousand working seconds, null when closed."""
+  utilizationPermille: Float
+}
+
+"""Plant clock for the boundaries of a workload request."""
+type WorkloadClock {
+  """Local start of a production day in HH:mm."""
+  productionDayStart: String!
+
+  """IANA time zone of the plant."""
+  timeZone: String!
 }

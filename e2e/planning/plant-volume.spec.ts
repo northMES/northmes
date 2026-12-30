@@ -86,6 +86,7 @@ test('#1112 a viewer can retry the saved list without machine or draft access', 
   await expect(table.locator('tbody tr')).toHaveCount(25);
   await expect(table.getByText(/My draft/)).toHaveCount(0);
   await expect(page.getByText(/include your draft/)).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Workload' })).toHaveCount(0);
   await expect(table.getByRole('link', { name: /^Move / })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Machine' })).toHaveCount(0);
   await checkA11y('Read-only plant job list');

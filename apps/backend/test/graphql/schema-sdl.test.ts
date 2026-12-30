@@ -112,6 +112,8 @@ describe('schemaSdl', () => {
       'planningSettings',
       'planningTimelineSettings',
       'planningUnplacedJobOrders',
+      'planningWorkload',
+      'planningWorkloadClock',
     ]);
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {})).toEqual([
       'coreAddOperationEquipment',

@@ -43,6 +43,7 @@ export async function readCalendars(
   machine?:
     | { scope_id: string; calendar_id: string | null }
     | { scope_id: string; calendarIds: string[]; firstDate: string; lastDate: string },
+  workload?: { plantId: string; calendarIds: string[]; onLimit: () => never },
 ) {
   let query = tx
     .selectFrom('core.calendar as c')
@@ -74,6 +75,12 @@ export async function readCalendars(
       'b.end_time as breakEnd',
     ]);
   if (versionId) query = query.where('v.id', '=', versionId);
+  if (workload) {
+    query = query
+      .where('c.scope_id', '=', workload.plantId)
+      .where('c.id', 'in', workload.calendarIds)
+      .limit(10001);
+  }
   if (machine) {
     query = query.where('c.scope_id', '=', machine.scope_id);
     if ('calendarIds' in machine) {
@@ -106,6 +113,7 @@ export async function readCalendars(
   ).execute();
   if (board && rows.length > maxBoardPatternRows)
     throw new BadRequestException('Too many shifts and breaks. Zoom in or choose fewer machines.');
+  if (workload && rows.length > 10000) workload.onLimit();
   const calendars = new Map<string, CalendarRecord>();
   const versions = new Map<string, CalendarVersionRecord>();
   const shifts = new Map<string, CalendarShift>();
@@ -213,6 +221,90 @@ export async function calendarForPlanning<DB>(
     calendar.deviations = await machineDeviations(tx, plantId, equipmentId, machine.code);
   }
   return { calendar, code: machine.code, companyId: machine.company_id, now: machine.now };
+}
+
+/** The unique default calendar confirms working hours without loading any shift patterns. */
+export async function workloadClock<DB>(transaction: Transaction<DB>, plantId: string) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  const clock = await tx
+    .selectFrom('core.calendar as c')
+    .innerJoin('core.plant as p', 'p.id', 'c.scope_id')
+    .where('c.scope_id', '=', plantId)
+    .where('c.is_default', '=', true)
+    .select(['c.id', 'p.time_zone', 'p.production_day_start'])
+    .executeTakeFirst();
+  if (!clock?.time_zone || !clock.production_day_start) return null;
+  return {
+    defaultCalendarId: clock.id,
+    timeZone: clock.time_zone,
+    productionDayStart: clock.production_day_start.slice(0, 5),
+  };
+}
+
+/** Only patterns used by selected machines count toward the workload limit. */
+export async function workloadCalendars<DB>(
+  transaction: Transaction<DB>,
+  plantId: string,
+  ids: readonly string[] | null | undefined,
+  onLimit: () => never,
+) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  let query = tx
+    .selectFrom('core.equipment')
+    .where('scope_id', '=', plantId)
+    .where('archived_at', 'is', null)
+    .where('is_plannable', '=', true)
+    .select(['id', 'code', 'calendar_id as calendarId']);
+  if (ids) query = query.where('id', 'in', ids);
+  const rows = await query.limit(501).execute();
+  if (rows.length > 500) onLimit();
+  if (!rows.length) return { machines: [], calendars: [], clock: null };
+  const clock = await workloadClock(tx, plantId);
+  if (!clock) throw new BadRequestException('Confirm plant working hours.');
+  const machines = rows.map((row) => ({
+    ...row,
+    calendarId: row.calendarId ?? clock.defaultCalendarId,
+  }));
+  const calendarIds = [...new Set(machines.map((m) => m.calendarId))];
+  const calendars = await readCalendars(tx, undefined, undefined, {
+    plantId,
+    calendarIds,
+    onLimit,
+  });
+  return { machines, calendars, clock };
+}
+
+/** ADR 0025 rule 8. The caller includes the parts of jobs outside the report. */
+export async function workloadDeviations<DB>(
+  transaction: Transaction<DB>,
+  plantId: string,
+  timeZone: string,
+  fromMs: number,
+  toMs: number,
+) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  return (
+    await deviationsAt(tx, plantId)
+      .where(
+        'd.starts_local',
+        '<',
+        sql<string>`(${new Date(toMs).toISOString()}::timestamptz at time zone ${timeZone}) + interval '1 day'`,
+      )
+      .where(
+        'd.ends_local',
+        '>',
+        sql<string>`(${new Date(fromMs).toISOString()}::timestamptz at time zone ${timeZone}) - interval '1 day'`,
+      )
+      .limit(deviationLimit + 1)
+      .execute()
+  )
+    .filter((row) => row.all || row.equipmentIds.length > 0)
+    .map(({ kind, startsLocal, endsLocal, all, equipmentIds }) => ({
+      kind,
+      startsLocal,
+      endsLocal,
+      ...(!all && { equipment: equipmentIds }),
+    }));
 }
 
 /** Compare wall times so the day can contain 23 or 25 elapsed hours. */

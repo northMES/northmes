@@ -94,6 +94,12 @@ const plantSortIds = [
   'lateBy',
 ] as const;
 const plantFilters = z.object({
+  tab: z.literal('workload').optional().catch(undefined),
+  week: z.iso
+    .date()
+    .refine((date) => date >= '0002-01-01' && date < '9999-01-01')
+    .optional()
+    .catch(undefined),
   q: searchText,
   late: lateOnlyKey,
   equipment: z

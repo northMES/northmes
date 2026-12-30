@@ -13,6 +13,7 @@ import {
   type PlanOrder,
   productionDayBuckets,
   shiftBuckets,
+  shiftWorkload,
   type WorkloadBucket,
   weeklyCalendar,
   workload,
@@ -315,6 +316,39 @@ describe('workload (plan 18, Workload)', () => {
       { label: '2027-03-27', toMs: transition, availableS: 3600 },
       { label: '2027-03-28', fromMs: transition, availableS: 7200 },
     ]);
+  });
+
+  it('GT5 charges the shift limits only for each machine’s own cells and job pairs', () => {
+    const range = { fromMs: Date.UTC(2026, 10, 4), toMs: Date.UTC(2026, 10, 5) };
+    const pattern = {
+      ...calendar,
+      deviations: [
+        {
+          kind: 'overtime' as const,
+          startsLocal: '2026-11-04T16:00',
+          endsLocal: '2026-11-04T18:00',
+          equipment: ['CNC1'],
+        },
+      ],
+    };
+    const availability = Object.fromEntries(
+      ['CNC1', 'CNC2', 'MILL1'].map((code) => [
+        code,
+        availabilityOf(pattern, code, range.fromMs, range.toMs),
+      ]),
+    );
+    const jobOrders = context.orders.flatMap((order) =>
+      order.jobOrders.filter((job) => job.displayNumber === '1003.10'),
+    );
+    let cells = 0;
+    let pairs = 0;
+    shiftWorkload({ availability, orders: [{ jobOrders }] }, pattern, '06:00', range, {
+      checkCount(buckets, machines, jobs) {
+        cells += buckets * machines;
+        pairs += buckets * jobs;
+      },
+    });
+    expect({ cells, pairs }).toEqual({ cells: 4, pairs: 2 });
   });
 
   it('counts overlapping shifts and overtime once, keeping the overtime outside shifts', () => {

@@ -140,6 +140,32 @@ On a job or Gantt summary, `operation` gives the quantities and ratios copied at
 
 Request `eligibleEquipmentIds` for the machines currently available to assign at the selected plant. `JobOrder.assignments` also includes their rate overrides. Both fields require `core.routing:read` and `core.equipment:read`. Omit them when reading only the saved operation. An archived or non-plannable machine can remain on a saved job even though it no longer appears in these lists.
 
+## Read saved workload
+
+`planningWorkloadClock` and `planningWorkload` require `planning.productionOrder:read`, `core.equipment:read` and `core.calendar:read` at the request plant.
+
+Use the plant clock to calculate the start and end instants of a production week. The query returns the IANA time zone and the local production day start (`HH:mm`) without loading shift patterns. It returns `null` if the plant has no default calendar.
+
+```graphql
+query WorkloadClock {
+  planningWorkloadClock { timeZone productionDayStart }
+}
+```
+
+For `planningWorkload`, `plantId` must match the request plant if supplied. Omit `equipmentIds` for all active plannable machines. An empty list selects none.
+
+```graphql
+query Week {
+  planningWorkload(from: "2026-11-02T05:00:00Z", to: "2026-11-09T05:00:00Z", bucket: "productionDay") {
+    equipmentId equipment label from to availableS loadedS setupS runS freeS utilizationPermille overloadS
+  }
+}
+```
+
+The example covers seven production days starting at 06:00 in Stockholm. Choose `shift`, `productionDay`, `isoWeek` or `month`. The server clips each bucket to the requested interval, including `from` and excluding `to`. Shift buckets follow each machine's calendar. When a saved job falls entirely outside working hours, a closed interval at its setup start carries the overload. `utilizationPermille` is null for a closed bucket. The calculation uses saved placements and calendar exceptions, excluding cancelled jobs and drafts.
+
+Each `planningWorkload` selection costs 5,000 units. Request at most 93 days and 2,000 machine IDs. The server refuses more than 500 matching machines, 5,000 placements, 5,000 result rows or 100,000 placement and bucket pairs. It reads up to 10,000 shift and break rows and expands up to 10,000 days across calendars, including the full span of each overlapping job. On `planning.workload_limit`, split the request by machine or time.
+
 ## Read a board time chunk
 
 For the plant board, collect the `productionOrderId` values from `planningBoard` time chunks, `planningUnplacedJobOrders` and the planner's private draft. Remove duplicates and pass batches of 1 to 100 UUIDs to `planningGanttRows(first: 100, orderIds: ..., withJobsOnly: true)`. The server filters by plant and ID before counting or paging. Omit the call for an empty batch. Omitting `orderIds` or passing `null` reads across the plant.

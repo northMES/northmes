@@ -162,6 +162,18 @@ describe('the web operations under the request limits (B4)', () => {
       expect(cost * Math.ceil(1250 / first)).toBeLessThan(graphqlLimits.rateBudget);
     },
   );
+  it('GT5 opens workload with a single clock object regardless of calendar count', async () => {
+    const schema = buildSchema(await schemaSdl());
+    const clock = webOperations().find(({ file }) => file.endsWith('/workload-clock.graphql.ts'));
+    if (!clock) throw new Error('Missing workload clock');
+    expect(
+      operationCost(schema, parse(clock.source), {
+        variables: {},
+        defaultListSize: graphqlLimits.defaultListSize,
+      }),
+    ).toBe(1);
+  });
+
   it('charges the declared timeline bounds for aliases, variables and omitted limits', async () => {
     const schema = buildSchema(await schemaSdl());
     const cost = (source: string, variables = {}) =>
@@ -171,6 +183,8 @@ describe('the web operations under the request limits (B4)', () => {
       });
     expect(cost('{ coreCalendarDeviations { id } }')).toBe(500);
     expect(cost('{ coreCalendarDeviations(first:25) { equipmentIds } }')).toBe(275);
+    const workload = `planningWorkload(from:"2026-11-02T05:00:00Z",to:"2026-11-09T05:00:00Z",bucket:"productionDay"){loadedS}`;
+    expect(cost(`{a:${workload} b:${workload}}`)).toBe(10000);
     expect(cost('{ a:coreCalendarTimeZones b:coreCalendarTimeZones }')).toBe(2000);
     expect(cost('{ coreCalendarDeviations { a:equipmentIds b:equipmentIds } }')).toBe(10500);
     expect(
