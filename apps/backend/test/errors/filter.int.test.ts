@@ -4,8 +4,9 @@ import { type INestApplication, Logger } from '@nestjs/common';
 import { type GqlEvent, given, gqlClient, useTestDatabase } from '@northmes/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { boot } from '../../src/boot/boot.ts';
+import { currentCorrelationId } from '../../src/correlation.ts';
 import type { InRepoModule } from '../../src/modules.ts';
-import { dispatch } from '../fixtures/commands/dispatch.ts';
+import { dispatch, ReleaseJob } from '../fixtures/commands/dispatch.ts';
 import { dispatcher } from '../fixtures/commands/dispatcher.ts';
 import { BROKEN_CHECK_ERROR, brokenRules } from '../fixtures/commands/failing-validators.ts';
 import { auditRules, releaseLimits } from '../fixtures/commands/validators.ts';
@@ -100,6 +101,24 @@ describe('the exception filter', () => {
       status: 404,
       body: { statusCode: 404, message: 'Not Found' },
     });
+  });
+
+  it('E02-S04 overlapping command handlers each see their own HTTP correlation id', async () => {
+    const booted = await bootFixtures(dispatch, dispatcher);
+    const both = Promise.withResolvers<void>();
+    let started = 0;
+    vi.spyOn(ReleaseJob.command, 'handle').mockImplementation(async ({ id }) => {
+      if (++started === 2) both.resolve();
+      await both.promise;
+      return { id, status: currentCorrelationId() ?? 'missing' };
+    });
+
+    const [first, second] = await Promise.all([release(booted), release(booted, given.plant())]);
+    expect(first.correlationId).not.toBe(second.correlationId);
+    for (const { answer, correlationId } of [first, second]) {
+      expect(answer.data).toMatchObject({ dispatchReleaseJob: { status: correlationId } });
+    }
+    expect(currentCorrelationId()).toBeUndefined();
   });
 
   it('E02-S04 a veto reaches the client with code, errorCode core.command_rejected and details.rejectedBy', async () => {
