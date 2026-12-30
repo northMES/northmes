@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -60,6 +61,7 @@ function StockOrderForm({
     const priority = String(form.get('priority') ?? '');
     if (priority !== '' && !/^[1-9]\d{0,3}$/.test(priority.trim())) {
       setFailure(priorityError);
+      announce(priorityError);
       return;
     }
     const parsed = createProductionOrder.input.safeParse({
@@ -202,7 +204,10 @@ function StockOrderForm({
         />
       </div>
       {failure && (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role={failure === priorityError ? undefined : 'alert'}
+          className="text-sm text-destructive"
+        >
           {failure}
         </p>
       )}
@@ -297,7 +302,7 @@ export function StockOrderDialog({
         <DialogTrigger render={<Button ref={trigger} />}>
           {pending && !id ? 'Retry stock order' : 'New stock order'}
         </DialogTrigger>
-        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[calc(100vh_-_--spacing(8))] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>New stock order</DialogTitle>
             <DialogDescription>
