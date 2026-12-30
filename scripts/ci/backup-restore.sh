@@ -26,6 +26,11 @@ counts() {
     order by 1"
 }
 
+site_curl() {
+  # Route only the connection. Keep the public origin, Host and TLS server name.
+  curl -fsk -o /dev/null --connect-to "localhost:443:$endpoint" "$@"
+}
+
 start_site() {
   # Check the merged configuration before either site tries to bind a runner port.
   docker compose config --format json | jq -e '
@@ -36,8 +41,11 @@ start_site() {
     return 1
   }
   docker compose up -d
+  # The restored container can have a different host port.
+  endpoint="$(docker compose port caddy 443)"
+  printf '%s\n' "$endpoint" | grep -Eq '^127\.0\.0\.1:[1-9][0-9]*$'
   for _ in $(seq 60); do
-    if curl -fsk -o /dev/null https://localhost/sign-in; then return 0; fi
+    if site_curl https://localhost/sign-in; then return 0; fi
     sleep 2
   done
   docker compose logs
@@ -48,6 +56,15 @@ start_site() {
 echo "== install"
 cp -R deploy "$work/site"
 cd "$work/site"
+# Compose 2.24.4+ replaces both production bindings. The backup carries this site file
+# into the restored folder, where start_site checks it again.
+cat > compose.override.yaml <<'YAML'
+services:
+  caddy:
+    ports: !override
+      - target: 443
+        host_ip: 127.0.0.1
+YAML
 sed 's/^NORTHMES_VERSION=.*/NORTHMES_VERSION=ci/' northmes.env.example > .env
 mkdir secrets backups
 for name in $names; do openssl rand -hex 32 > "secrets/$name"; done
@@ -90,7 +107,7 @@ grep -q '^core\.' "$work/counts-after.txt"
 start_site
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root-after.crt"
 cmp "$work/root-before.crt" "$work/root-after.crt"
-curl -fsk -o /dev/null -H 'Origin: https://localhost' -H 'Content-Type: application/json' \
+site_curl -H 'Origin: https://localhost' -H 'Content-Type: application/json' \
   --data "{\"email\":\"admin@example.com\",\"password\":\"$password\"}" \
   https://localhost/api/auth/sign-in/email
 
