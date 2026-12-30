@@ -78,6 +78,7 @@ export interface PlanningDatabase {
     revision: Generated<string>;
   };
   'planning.production_order_operation': {
+    is_locked: Generated<boolean>;
     id: Generated<string>;
     scope_id: string;
     production_order_id: string;
