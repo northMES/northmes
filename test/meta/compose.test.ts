@@ -110,6 +110,32 @@ describe('the Compose bundle (ADR 0080)', () => {
     expect(holders).toEqual(['bootstrap', 'migrate']);
   });
 
+  it('ADR0047 both install guides restrict secret files before writing them', () => {
+    for (const path of ['deploy/README.md', 'apps/docs/install.mdx']) {
+      const guide = read(path);
+      const block = guide
+        .split('```sh')
+        .find((part) => part.split('```')[0]?.includes('openssl rand'));
+      const commands = block
+        ?.split('```')[0]
+        ?.trim()
+        .split('\n')
+        .map((line) => line.trim());
+      if (!commands) throw new Error(`Missing secret generation steps in ${path}`);
+      const write = commands.indexOf('openssl rand -hex 32 > "secrets/$name"');
+      const restrict = commands.indexOf('chmod 600 secrets/*');
+      const transfer = commands.indexOf('sudo chown 1000:1000 secrets/*');
+      expect(commands[0], path).toBe('umask 077');
+      expect(write, path).toBeGreaterThan(0);
+      expect(
+        commands.slice(0, write).filter((line) => /^umask\b/.test(line)),
+        path,
+      ).toEqual(['umask 077']);
+      expect(restrict, path).toBeGreaterThan(write);
+      expect(transfer, path).toBeGreaterThan(restrict);
+    }
+  });
+
   it('reads every secret from a file under secrets/, never from the environment', () => {
     for (const [name, secret] of Object.entries(compose.secrets ?? {})) {
       expect(secret.file, name).toMatch(/^\.\/secrets\/[a-z_]+$/);

@@ -658,7 +658,8 @@ export function withDevScope(prod, all) {
 
 /** @param {string} text */
 function cell(text) {
-  return text.replaceAll('|', '\\|').replace(/\s*\n\s*/g, ' ');
+  // Consume each whitespace run once, including runs without a line break.
+  return text.replaceAll('|', '\\|').replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? ' ' : run));
 }
 
 /**
