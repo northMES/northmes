@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { ShellProvider } from '@northmes/web-sdk';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -38,6 +39,24 @@ it('E08-S08 announces settled remainders and replaces pending speech when availa
   }
 });
 
+it('keeps the original split format when the plant settings refresh during entry', async () => {
+  const add = vi.fn();
+  const editor = (numberFormat: 'commaPoint' | 'pointComma') => (
+    <ShellProvider value={{ plant: 'works/mill', presentation: { numberFormat, dateFormat: 'iso', hourCycle: 'h23' } }}>
+      <SplitJobDialog number="42.10" quantity="3000.000001" onAdd={add} onClose={vi.fn()} />
+    </ShellProvider>
+  );
+  const { rerender } = render(editor('pointComma'));
+  const user = userEvent.setup();
+  const field = screen.getByLabelText('Quantity for new job');
+  await user.type(field, '1.234');
+  rerender(editor('commaPoint'));
+  await user.type(field, ',5');
+  expect(screen.getByText('Remaining on 42.10: 1.765,500001')).toBeTruthy();
+  await user.keyboard('{Enter}');
+  expect(add).toHaveBeenCalledWith('1234.5');
+});
+
 it('TC6 keeps a positive remainder even when two quantities round to the same floating point number', async () => {
   const add = vi.fn();
   render(
@@ -49,7 +68,7 @@ it('TC6 keeps a positive remainder even when two quantities round to the same fl
   await user.type(field, '999999999999.999999');
   expect(submit.hasAttribute('disabled')).toBe(true);
   await user.keyboard('{Backspace}8');
-  expect(screen.getByText('Remaining on 42.10: 0.000001')).toBeTruthy();
+  expect(screen.getByText('Remaining on 42.10: 0,000001')).toBeTruthy();
   await user.keyboard('{Enter}');
   expect(add).toHaveBeenCalledWith('999999999999.999998');
 });
