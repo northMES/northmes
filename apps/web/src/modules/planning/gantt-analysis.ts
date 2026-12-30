@@ -319,7 +319,11 @@ function splitPredecessors(order: GanttOrder, splits: ReadonlyMap<string, string
     const index = operations.findIndex((op) => op.id === row.operationId);
     if (index < 0) continue;
     const next = operations[index + 1];
-    if (next && !blocked.get(next.id)?.placement) blocked.set(next.id, row);
+    if (!next) continue;
+    const current = blocked.get(next.id);
+    // An evicted placement still blocks the successor, unlike an unplaced sibling.
+    if (!current || (!current.placement && (row.placement || !current.awaitingPlacement)))
+      blocked.set(next.id, row);
   }
   return blocked;
 }

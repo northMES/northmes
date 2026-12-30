@@ -112,6 +112,48 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
     ]);
   });
 
+  it('E07-S05 keeps precedence after eviction whichever split sibling appears first', () => {
+    const source = {
+      jobOrderId: 'jo-1003-10',
+      newJobOrderId: crypto.randomUUID(),
+      baseVersion: 1,
+      orderId: 'po-1003',
+      displayNumber: '1003.10',
+      quantity: '100',
+    };
+    const sibling = {
+      ...source,
+      jobOrderId: 'jo-1003-10-2',
+      newJobOrderId: crypto.randomUUID(),
+      displayNumber: '1003.10.2',
+    };
+    const draft = { ...emptyDraft, splits: [source, sibling] };
+    for (const evictedFirst of [true, false]) {
+      const snapshot = {
+        ...committed,
+        productionOrders: committed.productionOrders.map((order) => ({
+          ...order,
+          jobOrders: order.jobOrders.flatMap((job) => {
+            if (job.id !== source.jobOrderId) return [job];
+            const { placement, ...saved } = job;
+            const { equipment, ...rest } = saved;
+            const evicted = { ...saved, quantity: 300, awaitingPlacement: true as const };
+            const unplaced = {
+              ...rest,
+              id: sibling.jobOrderId,
+              displayNumber: sibling.displayNumber,
+              quantity: 300,
+            };
+            return evictedFirst ? [evicted, unplaced] : [unplaced, evicted];
+          }),
+        })),
+      };
+      expect(draftConflicts(applyDraft(snapshot, draft), draft)).toMatchObject([
+        { code: 'PRECEDENCE', draftRow: source.jobOrderId, rows: ['1003.10', '1003.20'] },
+      ]);
+    }
+  });
+
   it('E07-S05 reports LAST_PIECE when a split makes the successor finish too soon', () => {
     const split = {
       jobOrderId: 'jo-1004-20',
