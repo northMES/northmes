@@ -55,6 +55,7 @@ function withJobOrder(
     readonly toMs?: number;
     readonly held?: boolean;
     readonly holderId?: string;
+    readonly holderName?: string;
     readonly reservedByMe?: boolean;
   },
 ): ReturnType<typeof g1Snapshot> {
@@ -71,6 +72,7 @@ function withJobOrder(
           ...(change.equipment !== undefined && { equipment: change.equipment }),
           ...(change.held !== undefined && { held: change.held }),
           ...(change.holderId && { holderId: change.holderId }),
+          ...(change.holderName && { holderName: change.holderName }),
           ...(change.reservedByMe && { reservedByMe: true }),
           placement: {
             setupStartMs,
@@ -430,7 +432,8 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
   });
 
   it.each([
-    [{ held: true, holderId: 'planner-42' }, 'planner-42'],
+    [{ held: true, holderId: 'planner-42', holderName: 'Planner A' }, 'Planner A'],
+    [{ held: true, holderId: 'planner-42' }, 'Another planner'],
     [{ reservedByMe: true }, 'You'],
   ] as const)(
     'E08-S02 shows the reservation %j on focus even with no hover fields',
