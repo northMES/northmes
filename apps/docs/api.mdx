@@ -104,6 +104,8 @@ Use `planningProductionOrderList(first: 25, search: "PO-")` with `planning.produ
 
 On **Release orders**, select **New stock order**. Choose an article with a routing, enter the quantity in stock units and enter the plant date. The article list requires `core.routing:read` and `core.article:read`. Choose **Release** on the saved row when the order is ready.
 
+Use the number and date examples in the form. The form keeps those formats if the connection drops and returns. If you reopen the form after a settings change, check the examples again. For example, a quantity of one thousand can appear as `1,000` or `1.000`. Enter `1000` to avoid grouping separators.
+
 For a stock order, send `planningCreateProductionOrder` a client-generated `id`, an `articleId`, a positive `quantity` as decimal text and a `deadlineDate`. The article must have a routing at the plant. Omit `number` for a number based on the ID. Reuse the same ID and values on retry. The quantity can have up to six decimal places.
 
 **Priority** is optional. Enter a whole number from 1 to 9999 or send it as `priority` when you create the order. The Gantt shows orders with the same deadline in ascending priority order, with blank priorities last. Priority does not schedule jobs. You cannot edit it after creation.
@@ -114,7 +116,7 @@ An identical retry returns the current order, including any later deadline edits
 
 Older orders without a recorded unit return null. If release reports `planning.production_order.stock_unit_unknown`, check the original stock order. Select **Original stock unit** and release again, or send `verifiedStockUnit` with the release command. Release records the unit, who verified it and when. The unit must match the article. If the original record is unavailable, leave the order planned. A confirmation cannot replace an existing unit.
 
-If creation is unconfirmed, keep the same browser tab open. Cancel the form or reload the tab. The page checks the order ID and shows the saved number even when the order is outside the current page or search. Otherwise choose **Retry stock order** and enter the original details. The tab remembers the order ID for this user and plant until confirmation. Closing the tab ends recovery. Check the order list before starting over in another tab.
+If creation is unconfirmed, keep the same browser tab open. Cancel the form or reload the tab. The page checks the order ID and shows the saved number even when the order is outside the current page or search. Otherwise choose **Retry stock order** and enter the original values using the formats shown. The tab remembers only the order ID for this user and plant until confirmation. Closing the tab ends recovery. Check the order list before starting over in another tab.
 
 Creation leaves the order pending release. Send `planningReleaseProductionOrder` its `id` and `expectedVersion` separately so that any installed release validators run. If a validator refuses release, the order stays planned. Check the reason before retrying. You can edit the deadline, but the article and quantity are fixed.
 
