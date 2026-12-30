@@ -7,7 +7,7 @@
 // the session runs the tests before the review.
 
 // Shell syntax that chains, redirects or substitutes, so one allowed word can carry another command.
-const shellSyntax = /[;&|<>`\n$\\]/;
+const shellSyntax = /[;&|<>`\n]/;
 
 // The allowed commands, as their leading words.
 const allowed = [
@@ -36,19 +36,23 @@ export function reviewCommandAllowed(command) {
   if (shellSyntax.test(command)) return refusal('no chaining, redirection or substitution.');
   // Accept literal words and whole quoted arguments. Refuse mixed or unfinished quoting
   // so the guard checks the same option spelling that Git receives.
-  const argument = /[ \t]*(?:"([^"]*)"|'([^']*)'|([a-zA-Z0-9_./:@%+,=^~-]+))(?=[ \t]|$)/y;
+  // Only single quotes make both dollar signs and backslashes literal.
+  const argument = /[ \t]*(?:"([^"$\\]*)"|'([^']*)'|([a-zA-Z0-9_./:@%+,=^~-]+))(?=[ \t]|$)/y;
   const words = [];
   const text = command.trimEnd();
   while (argument.lastIndex < text.length) {
     const match = argument.exec(text);
     if (!match) return refusal('use plain words or quote a whole argument.');
     // Keep Git ancestry such as HEAD~1, but exclude shell tilde expansion.
-    if (match[3] && /(?:^|[=:])~/.test(match[3])) return refusal('quote literal paths with a tilde.');
+    if (match[3] && /(?:^|[=:])~/.test(match[3]))
+      return refusal('quote literal paths with a tilde.');
     words.push(match[1] ?? match[2] ?? match[3]);
   }
   const prefix = allowed.find((leading) => leading.every((word, index) => words[index] === word));
   if (prefix === undefined) {
-    return refusal('git diff, log, show, status, ls-files, rev-parse, merge-base or blame; gh issue view, pr view or pr diff.');
+    return refusal(
+      'git diff, log, show, status, ls-files, rev-parse, merge-base or blame; gh issue view, pr view or pr diff.',
+    );
   }
   const option = words.slice(prefix.length).find((word) => writingOptions.test(word));
   if (option !== undefined) return refusal(`${option} writes a file or runs another program.`);
@@ -68,7 +72,9 @@ if (import.meta.main) {
       process.exitCode = 2;
     }
   } catch (error) {
-    process.stderr.write(`The code-reviewer agent's Bash guard failed, so the command is refused: ${error}\n`);
+    process.stderr.write(
+      `The code-reviewer agent's Bash guard failed, so the command is refused: ${error}\n`,
+    );
     process.exitCode = 2;
   }
 }

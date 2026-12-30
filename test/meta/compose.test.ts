@@ -127,9 +127,10 @@ describe('the Compose bundle (ADR 0080)', () => {
       const transfer = commands.indexOf('sudo chown 1000:1000 secrets/*');
       expect(commands[0], path).toBe('umask 077');
       expect(write, path).toBeGreaterThan(0);
-      expect(commands.slice(0, write).filter((line) => /^umask\b/.test(line)), path).toEqual([
-        'umask 077',
-      ]);
+      expect(
+        commands.slice(0, write).filter((line) => /^umask\b/.test(line)),
+        path,
+      ).toEqual(['umask 077']);
       expect(restrict, path).toBeGreaterThan(write);
       expect(transfer, path).toBeGreaterThan(restrict);
     }
