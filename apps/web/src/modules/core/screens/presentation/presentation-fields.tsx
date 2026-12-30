@@ -17,6 +17,19 @@ import type { CorePresentationSettingsQuery } from './presentation-settings.grap
 export type Formats = CorePresentationSettingsQuery['corePresentationSettings'];
 type Key = keyof Presentation;
 
+const dateOrder = {
+  iso: 'year first (ISO)',
+  dmyDot: 'day first with dots',
+  dmySlash: 'day first with slashes',
+  mdySlash: 'month first with slashes',
+};
+const clockCycle = { h23: '24-hour', h12: '12-hour' };
+const separators = {
+  spaceComma: 'space and comma',
+  commaPoint: 'comma and point',
+  pointComma: 'point and comma',
+};
+
 function example(key: Key, value: string) {
   const formats = {
     ...DEFAULT_PRESENTATION,
@@ -25,11 +38,11 @@ function example(key: Key, value: string) {
   };
   switch (key) {
     case 'dateFormat':
-      return formatPlantDate('2026-10-25', formats);
+      return `${formatPlantDate('2026-10-25', formats)}, ${dateOrder[formats.dateFormat]}`;
     case 'hourCycle':
-      return formatPlantTime('14:05', formats);
+      return `${clockCycle[formats.hourCycle]}, ${formatPlantTime('14:05', formats)}`;
     case 'numberFormat':
-      return formatNumber(1234.5, formats);
+      return `${formatNumber(1234.5, formats)}, ${separators[formats.numberFormat]}`;
   }
 }
 
