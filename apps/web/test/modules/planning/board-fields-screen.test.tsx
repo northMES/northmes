@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -54,6 +54,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
       PlanningSettings: () => ({
         planningSettings: {
           __typename: 'PlanningSettings',
+          companyVersion: 1,
           plantVersion: 1,
           rules: [
             {
@@ -88,6 +89,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     const value = JSON.stringify(hoverIds);
     const settings = {
       __typename: 'PlanningSettings',
+      companyVersion: 1,
       plantVersion: 1,
       rules: [
         {
@@ -148,7 +150,14 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
       CoreViewer: () => viewer(['planning.settings:manage'], []),
       PlanningSettings: () =>
         ++reads === 1
-          ? { planningSettings: { __typename: 'PlanningSettings', plantVersion: 1, rules: [] } }
+          ? {
+              planningSettings: {
+                __typename: 'PlanningSettings',
+                companyVersion: 1,
+                plantVersion: 1,
+                rules: [],
+              },
+            }
           : forbidden(),
       PlanningSaveSettings: () =>
         new Refusal({
@@ -173,6 +182,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
   it('E08-S02 focuses the heading, announces reload and clears only the plant hover override at the new version', async () => {
     const settings = (plantVersion: number, value: string | null) => ({
       __typename: 'PlanningSettings',
+      companyVersion: 1,
       plantVersion,
       rules: [
         {
@@ -269,6 +279,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
       PlanningSettings: () => ({
         planningSettings: {
           __typename: 'PlanningSettings',
+          companyVersion: 1,
           plantVersion: 7,
           rules: [
             {
@@ -292,6 +303,12 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     expect(await screen.findByText('Enter a reason for the change.')).toBeTruthy();
     const reason = screen.getByRole('textbox', { name: /Reason/ });
     expect(document.activeElement).toBe(reason);
+    fireEvent.change(reason, { target: { value: 'x'.repeat(501) } });
+    await userEvent.click(save);
+    expect(await screen.findByText('Enter a reason of up to 500 characters.')).toBeTruthy();
+    expect(document.activeElement).toBe(reason);
+    expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
+    await userEvent.clear(reason);
     await userEvent.type(reason, 'Shift handover');
     await userEvent.click(save);
     expect(await screen.findByText('You cannot change board fields at this plant.')).toBeTruthy();
