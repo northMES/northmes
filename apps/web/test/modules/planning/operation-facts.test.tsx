@@ -132,8 +132,8 @@ it('#86 keeps a failed detail read distinct from no confirmed conflicts', async 
     </MockedProvider>,
   );
   const failure = 'Operation details unavailable. Select Refresh to try again.';
-  await within(screen.getByRole('region')).findByText(failure);
   await announced('A.10: Loading operation times…');
+  await within(screen.getByRole('region')).findByText(failure);
   await announced(`A.10: ${failure}`);
   expect(screen.queryByText('Confirmed at save: None')).toBeNull();
 });
