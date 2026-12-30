@@ -21,6 +21,7 @@ export const corePermissions = {
   'core.settings': ['manage'],
   'core.tool': ['read', 'create', 'update', 'archive'],
   'core.user': ['read', 'create', 'block', 'resetPassword'],
+  'core.warehouse': ['read', 'create', 'update', 'archive'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 /**
@@ -41,6 +42,9 @@ export const companyPermissions: readonly string[] = [
   'core.user:block',
   'core.user:create',
   'core.user:resetPassword',
+  'core.warehouse:archive',
+  'core.warehouse:create',
+  'core.warehouse:update',
 ];
 
 /** The key of core's Company admin role in core.role, `<module>-<role>`. */

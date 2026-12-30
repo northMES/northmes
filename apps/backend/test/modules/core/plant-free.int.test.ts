@@ -16,6 +16,7 @@ const releaseOnePlantFree = [
   'Mutation.coreArchiveEquipment',
   'Mutation.coreArchiveEquipmentGroup',
   'Mutation.coreArchiveTool',
+  'Mutation.coreArchiveWarehouse',
   'Mutation.coreAssignRole',
   'Mutation.coreBlockUser',
   'Mutation.coreCreateArticle',
@@ -26,6 +27,7 @@ const releaseOnePlantFree = [
   'Mutation.coreCreateRole',
   'Mutation.coreCreateTool',
   'Mutation.coreCreateUser',
+  'Mutation.coreCreateWarehouse',
   'Mutation.coreDeleteRole',
   'Mutation.coreRemoveRoleAssignment',
   'Mutation.coreResetPassword',
@@ -34,6 +36,7 @@ const releaseOnePlantFree = [
   'Mutation.coreRestoreEquipment',
   'Mutation.coreRestoreEquipmentGroup',
   'Mutation.coreRestoreTool',
+  'Mutation.coreRestoreWarehouse',
   'Mutation.coreRevokeIntegrationToken',
   'Mutation.coreSaveDataLanguage',
   'Mutation.coreSavePresentationSettings',
@@ -45,6 +48,7 @@ const releaseOnePlantFree = [
   'Mutation.coreUpdateEquipmentGroup',
   'Mutation.coreUpdateRole',
   'Mutation.coreUpdateTool',
+  'Mutation.coreUpdateWarehouse',
   'Mutation.coreUpsertArticle',
   'Query.coreArticle',
   'Query.coreArticleFacets',
@@ -68,6 +72,8 @@ const releaseOnePlantFree = [
   'Query.coreUser',
   'Query.coreUsers',
   'Query.coreViewer',
+  'Query.coreWarehouse',
+  'Query.coreWarehouses',
 ];
 
 describe('operations without x-northmes-plant', () => {

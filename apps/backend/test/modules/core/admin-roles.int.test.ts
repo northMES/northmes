@@ -269,4 +269,7 @@ const companyLevel = [
   'core.user:block',
   'core.user:create',
   'core.user:resetPassword',
+  'core.warehouse:archive',
+  'core.warehouse:create',
+  'core.warehouse:update',
 ];

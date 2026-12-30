@@ -19,6 +19,7 @@ import { RoutingModule } from './api/routing/routing.module.ts';
 import { ToolModule } from './api/tool/tool.module.ts';
 import { UserModule } from './api/user/user.module.ts';
 import { ViewerModule } from './api/viewer/viewer.module.ts';
+import { WarehouseModule } from './api/warehouse/warehouse.module.ts';
 import { AdministrationServiceModule } from './core/administration-service.module.ts';
 import { PresentationServiceModule } from './core/presentation-service.module.ts';
 
@@ -42,6 +43,7 @@ import { PresentationServiceModule } from './core/presentation-service.module.ts
     EquipmentModule,
     EquipmentGroupModule,
     ToolModule,
+    WarehouseModule,
     IntegrationTokenModule,
     PresentationModule,
     PresentationServiceModule,
