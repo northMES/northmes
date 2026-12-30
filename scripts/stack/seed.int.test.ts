@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUIDv7 } from 'node:crypto';
-import { fromBrowser, fromNewClient, hostFactory, queryAsCore } from '@northmes/backend/testing';
+import { fromBrowser, fromNewClient, givenCompany, hostFactory, queryAsCore } from '@northmes/backend/testing';
 import {
   createTestApp,
   gqlClient,
@@ -11,6 +11,22 @@ import {
 } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { devAdmin, devUsers, seed, seedCompany, seedPlants } from './seed.mjs';
+import { demoPlan } from './demo.mjs';
+import { devPlan } from './dev.mjs';
+
+describe('the seeded board address', () => {
+  const db = useTestDatabase();
+  it('E02-S08 prints the stored address after a name collision and reseed', async () => {
+    await givenCompany(db.ownerUrl, { name: 'Demo Works', plants: 1 });
+    const urls = { appUrl: db.appUrl, ownerUrl: db.ownerUrl };
+    await seed(urls);
+    const boardPlant = await seed(urls);
+    const demo = await demoPlan({ PORT: '4567' }, {}, boardPlant);
+    const dev = await devPlan({ server: 41001, web: 41002, boardPlant });
+    expect(demo.boardUrl).toBe('http://127.0.0.1:4567/demo-works-2/plant-a/planning/board');
+    expect(dev.boardUrl).toBe('http://127.0.0.1:41002/demo-works-2/plant-a/planning/board');
+  });
+});
 
 describe('the seed', () => {
   const db = useTestDatabase();
