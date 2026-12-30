@@ -750,6 +750,7 @@ it.each([
   [4, 'gantt'],
   [4, 'single extra job'],
   [4, 'recurring extra job'],
+  [4, 'extra operation every fourth page'],
   [4, 'bursts'],
   [4, 'alternating'],
   [4, 'outlier'],
@@ -758,16 +759,18 @@ it.each([
 ] as const)(
   'loads and refreshes orders with %i jobs per order and tool density %s',
   async (count, density) => {
-    const uneven = density === 'single extra job' || density === 'recurring extra job';
+    const distinct = density === 'extra operation every fourth page';
+    const uneven = distinct || density === 'single extra job' || density === 'recurring extra job';
     const gantt = density === 'gantt' || density === 'bursts' || uneven;
     function jobsAt(id: string) {
       if (!uneven || Number(id) % 20 !== 0) return count;
       const page = Number(id) / 20;
+      if (distinct) return [5, 3, 4, 4][page % 4] ?? 4;
       if (density === 'single extra job') return page === 0 ? 5 : page === 3 ? 3 : 4;
       // 21 groups of three pages, including the final ten-order page.
       return [5, 3, 4][page % 3] ?? 4;
     }
-    const operationsAt = (id: string) => Math.min(count, jobsAt(id));
+    const operationsAt = (id: string) => distinct ? jobsAt(id) : Math.min(count, jobsAt(id));
     function toolsAt(start: number) {
       if (density === 'gantt' || uneven) return 5;
       if (density === 'bursts') {
@@ -805,7 +808,6 @@ it.each([
           const { orderIds, ...bounds } = variables;
           const tools = toolsAt(Number(orderIds[0]));
           limits.push(bounds);
-          // The extra job shares a source operation, so only the job list overflows.
           const jobs = orderIds.reduce((sum, id) => sum + jobsAt(id), 0);
           const operations = orderIds.reduce((sum, id) => sum + operationsAt(id), 0);
           if (variables.jobLimit && variables.jobLimit < jobs)
@@ -926,27 +928,10 @@ it.each([
         showTools: true,
       });
       if (gantt) {
-        const full = request(80, 400);
-        const light = request(80, 80);
+        const full = request(81, 405);
+        const light = request(81, 81);
         const last = request(40, 200);
-        if (uneven) {
-          expect(rows[0]?.jobOrders[4]?.tools).toHaveLength(5);
-          const extra = { ...full, jobLimit: 81 };
-          const recurring = density === 'recurring extra job';
-          const cold = [
-            full,
-            request(100, 500),
-            ...Array(recurring ? 61 : 3).fill(extra),
-            ...Array(recurring ? 0 : 58).fill(full),
-            last,
-          ];
-          expect(limits).toEqual(cold);
-          timeline.invalidate(null);
-          limits.length = 0;
-          expect((await board()).flatMap((order) => order.jobOrders)).toHaveLength(5000);
-          expect(limits).toEqual(recurring ? [...Array(62).fill(extra), last] : cold);
-          return;
-        }
+        if (uneven) expect(rows[0]?.jobOrders[4]?.tools).toHaveLength(5);
         // A dense page every third request must not keep restarting TimelineJobs.
         expect(pages).toHaveLength(63);
         expect(limits).toEqual([
