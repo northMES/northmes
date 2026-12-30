@@ -2443,6 +2443,12 @@ type OperationEquipment {
   """Cycle override as entered."""
   cycleTimeEntry: CycleTimeEntry
 
+  """Cycle override unit as entered."""
+  cycleTimeEntryUnit: CycleTimeUnit
+
+  """Cycle override value as entered."""
+  cycleTimeEntryValue: Float
+
   """Cycles per piece override."""
   cyclesPerPiece: String
 

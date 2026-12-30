@@ -48,6 +48,8 @@ Open **Routings**, select the article and choose **Assign machine** under the op
 
 `coreOperationEquipment(routingOperationId: ID!)` lists active machines at the current plant in machine code order. It needs `core.routing:read` and `core.equipment:read`. A null rate means the machine inherits that value from the operation.
 
+On `OperationEquipment`, select `cycleTimeEntryValue` and `cycleTimeEntryUnit` to read the same override as `cycleTimeEntry { value unit }` at a lower query cost. Both fields are null when the machine inherits the cycle time. Use the entered value and unit for duration calculations to avoid rounding a rate converted to seconds.
+
 `coreRoutingEquipment(articleId: ID!)` pages through the same assignments for all operations of one routing with the same permissions. Match `routingOperationId` to the operation's `id`. Both lists return `machineCode` and `machineName` for active machines.
 
 `coreAddOperationEquipment` also requires `core.routing:assignEquipment`. Supply a new `id`, `routingOperationId` and `equipmentId`. Set `isDefault` on at most one machine per operation at each plant. Supply `cycleTime`, `retoolTime`, `piecesPerCycle` or `cyclesPerPiece` only when the machine needs a different value. A zero retool time overrides the shared setup time.

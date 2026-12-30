@@ -198,10 +198,11 @@ export function releasedJob(
   for (const assignment of job.assignments ?? []) {
     const machine = machines.get(assignment.equipmentId);
     if (!machine?.isPlannable || machine.archivedAt) continue;
+    const { cycleTimeEntryValue: value, cycleTimeEntryUnit: unit } = assignment;
     const effective = {
       ...rates,
       cycleSeconds: assignment.cycleTime ?? rates.cycleSeconds,
-      cycleTimeEntry: assignment.cycleTimeEntry ?? rates.cycleTimeEntry,
+      cycleTimeEntry: value != null && unit != null ? { value, unit } : rates.cycleTimeEntry,
       retoolSeconds: assignment.retoolTime ?? rates.retoolSeconds,
       piecesPerCycle: assignment.piecesPerCycle ?? operation.piecesPerCycle,
       cyclesPerPiece: assignment.cyclesPerPiece ?? operation.cyclesPerPiece,
