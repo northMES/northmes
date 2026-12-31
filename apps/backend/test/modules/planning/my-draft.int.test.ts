@@ -244,8 +244,30 @@ describe('E07-S03 planner drafts', () => {
     ).toBe('planning.schedule_conflict');
     expect((await client.send(tools, { id: orderId })).data).toEqual({ planningGanttTools: [] });
   });
+  async function toolHistory(plant: string) {
+    return db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'read saved tools' },
+      async (tx) =>
+        (
+          await tx.query('select placement_tools from planning.schedule_commit order by revision')
+        ).rows.map((row) => row.placement_tools),
+    );
+  }
+  it('#1391 leaves tool history unknown for commits written by older servers', async () => {
+    const { plant } = await setup();
+    await db.command(
+      { principal: { type: 'system', id: 'fixture' }, scopes: [plant], reason: 'legacy commit' },
+      (tx) =>
+        tx.query(
+          `insert into planning.schedule_commit(scope_id,actor_id,revision,source,job_order_ids,conflicts)
+         values($1,$2,1,'draft',array[$3::uuid],'[]')`,
+          [plant, randomUUID(), randomUUID()],
+        ),
+    );
+    expect(await toolHistory(plant)).toEqual([null]);
+  });
   it('lets a planner correct unavailable tools one at a time and rechecks every tool on Save', async () => {
-    const { client, first, release, assignTool } = await plan();
+    const { client, first, release, assignTool, plant } = await plan();
     const other = (await release()).first;
     const a = await assignTool(8);
     const b = await assignTool(4);
@@ -277,6 +299,7 @@ describe('E07-S03 planner drafts', () => {
         },
       ],
     });
+    expect(await toolHistory(plant)).toEqual([]);
     expect(
       (
         await client.send(
@@ -329,8 +352,9 @@ describe('E07-S03 planner drafts', () => {
       planningMyDraft: { changes: [{ toolId, plannedRunS: 120 }] },
     });
   });
-  it('freezes the tool over the machine, retains omitted choices and clears a tool without changing times', async () => {
-    const { client, first, assignTool, orderId } = await plan();
+  it('#1391 freezes, retains and clears a tool and keeps each selection private to the plant', async () => {
+    const { client, first, assignTool, orderId, plant, sibling } = await plan({ plants: 2 });
+    if (!sibling) throw new Error('Missing sibling plant');
     const { toolId, update } = await assignTool(8);
     const { toolId: inherited } = await assignTool(null);
     await queryAsCore(
@@ -363,6 +387,35 @@ describe('E07-S03 planner drafts', () => {
     expect(await placed()).toMatchObject({ toolId: inherited, plannedRunS: 300 });
     await commit(6, { ...moved, baseVersion: 4, toolId: null });
     expect(await placed()).toMatchObject({ version: 5, toolId: null, plannedRunS: 300 });
+    const { jobOrderId } = first;
+    expect(await toolHistory(plant)).toEqual([
+      [{ jobOrderId, previousToolId: null, selectedToolId: toolId }],
+      [{ jobOrderId, previousToolId: toolId, selectedToolId: toolId }],
+      [{ jobOrderId, previousToolId: toolId, selectedToolId: inherited }],
+      [{ jobOrderId, previousToolId: inherited, selectedToolId: null }],
+    ]);
+    expect(await toolHistory(sibling)).toEqual([]);
+  });
+  it('#1391 records the retained tool on the shortened source only and skips unchanged moves', async () => {
+    const { client, first, plant, assignTool } = await plan();
+    const { toolId } = await assignTool(null);
+    const { jobOrderId } = first;
+    expect((await client.send(replace, input(0, { ...first, toolId }))).errors).toBeUndefined();
+    expect((await client.send(save, { input: { version: 1 } })).errors).toBeUndefined();
+    expect(
+      (await client.send(replace, input(2, { ...first, baseVersion: 2, toolId }))).errors,
+    ).toBeUndefined();
+    expect((await client.send(save, { input: { version: 3 } })).errors).toBeUndefined();
+    const split = { jobOrderId, newJobOrderId: randomUUID(), baseVersion: 2, quantity: '4' };
+    expect((await client.send(edit, splitInput(4, [split]))).errors).toBeUndefined();
+    expect(
+      (await client.send(save, { input: { version: 5, expectedSplitCount: 1 } })).errors,
+    ).toBeUndefined();
+    expect(await toolHistory(plant)).toEqual([
+      [{ jobOrderId, previousToolId: null, selectedToolId: toolId }],
+      [],
+      [{ jobOrderId, previousToolId: toolId, selectedToolId: toolId }],
+    ]);
   });
   it.each(['edit', 'remove', 'archive'])(
     'serializes Save with a concurrent tool %s',
@@ -2291,6 +2344,7 @@ describe('E07-S03 planner drafts', () => {
       (await viewer.send(save, { input: { version: 1, expectedSplitCount: 1 } })).errors?.[0]
         ?.extensions,
     ).toMatchObject({ code: 'FORBIDDEN', errorCode: 'core.forbidden' });
+    expect(await toolHistory(plant)).toEqual([]);
     expect(await viewer.send(`{planningMyDraft{${splitFields}}}`)).toMatchObject({
       data: { planningMyDraft: { version: 1, splits: [{ newJobOrderId: split.newJobOrderId }] } },
     });
