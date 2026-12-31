@@ -10,6 +10,10 @@ import { bootWeb } from '../src/boot/index.ts';
 import { themeStorageKey } from '../src/ui/lib/theme.ts';
 import { expectLogo } from './product-logo.ts';
 
+vi.mock('../src/app.tsx', () => {
+  throw new Error('private module detail');
+});
+
 const indexHtml = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
 
 /** The classic script that index.html's head runs before the first paint. */
@@ -67,6 +71,19 @@ afterEach(() => {
 });
 
 describe('the boot page', () => {
+  it('E04-S02 announces an app import failure and correlates it with a masked diagnostic', async () => {
+    const root = loadIndexHtml();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await import('../src/main.tsx');
+    await within(root).findByRole('heading', { name: 'Could not start NorthMES' });
+    expect(within(root).getByRole('main').hasAttribute('aria-busy')).toBe(false);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Reload'));
+    const id = root.textContent?.match(/Correlation id: ([\da-f-]{36})/)?.[1];
+    expect(id).toBeTruthy();
+    expect(log.mock.calls).toEqual([['web.start_failed', 'app', 'Error', id]]);
+    expect(document.body.textContent).not.toContain('private module detail');
+  });
+
   it('E04-S02 index.html shows Loading NorthMES in a busy main before any script runs, with the skip link first and the polite region outside #root (BO1)', () => {
     const root = loadIndexHtml();
 
