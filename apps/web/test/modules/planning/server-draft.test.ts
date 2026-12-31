@@ -880,6 +880,55 @@ it('#1401 a number learned during autosave reaches subscribers without a second 
   expect(session.get().draft.changes[0]?.displayNumber).toBe('unavailable job 1');
 });
 
+it.each(['undo', 'redo'] as const)(
+  '#1401 keeps learned numbers through %s of an unrelated edit and a discarded and restored split',
+  async (direction) => {
+    const saved = {
+      ...restored,
+      changes: [{ ...row, displayNumber: null }],
+      splits: [
+        {
+          ...row,
+          __typename: 'DraftSplit' as const,
+          jobOrderId: 'jo-1001-10',
+          productionOrderId: 'po-1001',
+          newJobOrderId: 'new',
+          quantity: '4',
+          displayNumber: null,
+        },
+      ],
+    };
+    const session = createServerDraft({
+      read: async () => saved,
+      replace: async ({ splits }) => (splits === '[]' ? { ...saved, splits: [] } : saved),
+      commit: vi.fn(),
+    });
+    const empty = { ...plan, productionOrders: [] };
+    const step = async (action: 'undo' | 'redo') => {
+      expect(session.step(action)).toBe(true);
+      await vi.waitFor(() => expect(session.get().phase).toBe('ready'));
+    };
+    await session.load();
+    const original = session.get().draft;
+    await session.set({ ...original, splits: [] }, empty);
+    await session.set(original, empty);
+    if (direction === 'redo') {
+      await step('undo');
+      await step('undo');
+    }
+    session.rememberJobNumbers(session.get().draft, session.view(plan));
+    await step(direction);
+    expect(session.view(empty).splits).toHaveLength(0);
+    expect(session.view(empty).changes[0]?.displayNumber).toBe('1003.10');
+    await step(direction);
+    expect(session.view(empty).splits[0]?.displayNumber).toBe('1001.10');
+    expect(session.view(empty).changes[0]?.from).toBeUndefined();
+    await session.load(true);
+    expect(session.get()).toMatchObject({ canUndo: false, canRedo: false });
+    expect(session.view(empty).splits[0]?.displayNumber).toBe('1001.10');
+  },
+);
+
 it('names a restored move before its order page loads', async () => {
   const session = createServerDraft({
     read: async () => restored,
