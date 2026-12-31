@@ -78,14 +78,26 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   await checkA11y('Machine focused below overflowing unplaced jobs');
   // Swipe back from the job still in view, even after focus left the strip.
   const beforeSwipe = await scroll();
-  const swipe = (dx: number, dy: number, cancel = false) =>
+  const swipe = (dx: number, dy: number, interruption?: 'cancel' | 'remaining' | 'multiMove') =>
     jobs.last().evaluate(
-      (target, { dx, dy, cancel }) => {
+      (target, { dx, dy, interruption }) => {
         const touch = (clientX: number, clientY: number) =>
           new Touch({ identifier: 1, target, clientX, clientY });
         const start = touch(200, 280);
         target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [start] }));
-        if (cancel) {
+        // A second finger outside the strip does not send its touchstart to this job.
+        const outside = new Touch({
+          identifier: 2,
+          target: document.body,
+          clientX: 80,
+          clientY: 400,
+        });
+        if (interruption === 'multiMove') {
+          target.dispatchEvent(
+            new TouchEvent('touchmove', { bubbles: true, touches: [start, outside] }),
+          );
+        }
+        if (interruption === 'cancel') {
           target.dispatchEvent(
             new TouchEvent('touchcancel', { bubbles: true, changedTouches: [start] }),
           );
@@ -93,15 +105,20 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
         target.dispatchEvent(
           new TouchEvent('touchend', {
             bubbles: true,
+            touches: interruption === 'remaining' ? [outside] : [],
             changedTouches: [touch(200 + dx, 280 + dy)],
           }),
         );
       },
-      { dx, dy, cancel },
+      { dx, dy, interruption },
     );
   await swipe(40, 100);
   await expect(machine).toBeFocused();
-  await swipe(80, 0, true);
+  await swipe(80, 0, 'cancel');
+  await expect(machine).toBeFocused();
+  await swipe(80, 0, 'remaining');
+  await expect(machine).toBeFocused();
+  await swipe(80, 0, 'multiMove');
   await expect(machine).toBeFocused();
   await swipe(80, 0);
   await expect(jobs.nth(count - 2)).toBeFocused();
