@@ -1325,6 +1325,65 @@ it('DR2 a refused write preserves local work, blocks Save and reloads explicitly
   expect(session.get().canUndo).toBe(false);
 });
 
+it.each(['version change', 'forced reload'])(
+  '#1385 keeps surviving job labels and distinguishes a new split after a %s while resetting local edits',
+  async (mode) => {
+    const gone = { ...row, status: 'ROW_GONE', displayNumber: null };
+    const first = { ...gone, jobOrderId: 'first' };
+    const second = { ...gone, jobOrderId: 'second' };
+    const initial = { ...restored, changes: [first, second] };
+    const replacement = {
+      ...restored,
+      version: mode === 'version change' ? 5 : 4,
+      changes: [second],
+      splits: [
+        {
+          ...gone,
+          __typename: 'DraftSplit' as const,
+          jobOrderId: 'third',
+          newJobOrderId: 'new',
+          quantity: '4',
+        },
+      ],
+    };
+    let refreshed = false;
+    const session = createServerDraft(
+      {
+        read: async () => (refreshed ? replacement : initial),
+        replace: async () => ({ ...initial, version: 4 }),
+        commit: vi.fn(),
+      },
+      'plant-a',
+    );
+    await session.load();
+    const { draft } = session.get();
+    await session.set(
+      {
+        ...draft,
+        changes: draft.changes.map((change) => ({ ...change, from: change.to })),
+      },
+      plan,
+    );
+    expect(session.get().canUndo).toBe(true);
+    expect(session.get().draft.changes[1]).toMatchObject({
+      displayNumber: 'unavailable job 2',
+      from: { setupStartMs: Date.parse(row.setupStartAt) },
+    });
+
+    refreshed = true;
+    await session.load(mode === 'forced reload');
+    const current = session.get();
+    expect(current.draft.changes).toMatchObject([
+      { jobOrderId: 'second', displayNumber: 'unavailable job 2' },
+    ]);
+    expect(current.draft.splits).toMatchObject([
+      { jobOrderId: 'third', displayNumber: 'unavailable job 3' },
+    ]);
+    expect(current.draft.changes[0]?.from).toBeUndefined();
+    expect(current.canUndo).toBe(false);
+  },
+);
+
 it('DR1 restores the draft without creating undo history and keeps its base across a plan refresh', async () => {
   const writes: string[] = [];
   const session = createServerDraft({
