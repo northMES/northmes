@@ -103,6 +103,13 @@ function ConflictLine({
   );
 }
 
+function statusLabel(row: DraftStatus) {
+  if (row.status === 'ROW_GONE') return 'Job removed or cancelled';
+  if (row.status === 'LOCK_LOST')
+    return row.heldByOther ? 'Reservation lost' : 'Reservation expired';
+  return row.status && row.status !== 'OK' ? row.status : 'Ready to save';
+}
+
 /** A run of the draft as one line (plan 18, Runs): what it did, with Split run as its action. */
 function RunLine({
   run,
@@ -131,13 +138,6 @@ function RunLine({
       </p>
     </li>
   );
-}
-
-function statusLabel(row: DraftStatus) {
-  if (row.status === 'ROW_GONE') return 'Job removed or cancelled';
-  if (row.status === 'LOCK_LOST')
-    return row.heldByOther ? 'Reservation lost' : 'Reservation expired';
-  return row.status && row.status !== 'OK' ? row.status : 'Ready to save';
 }
 
 function conflictDetail(row: DraftStatus, timeZone: string) {
