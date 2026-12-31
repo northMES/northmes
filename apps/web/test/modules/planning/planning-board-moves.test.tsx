@@ -251,7 +251,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
         within(machines).getByRole('radio', {
           name: named('CNC 1, Current'),
           description: named(
-            'Ends Wed 4 Nov 12:15 Overlaps 1003.10 Gear blank 32, until 12:45, late by 15 h 15 min',
+            'Ends 2026-11-04 12:15 Overlaps 1003.10 Gear blank 32, until 12:45, late by 15 h 15 min',
           ),
         }),
       ).toBeTruthy();
@@ -259,7 +259,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
     await user.click(
       within(machines).getByRole('radio', {
         name: 'CNC 2',
-        description: named('Ends Wed 4 Nov 12:15 Overlaps none'),
+        description: named('Ends 2026-11-04 12:15 Overlaps none'),
       }),
     );
     await user.click(within(dialog).getByRole('button', { name: 'Move' }));
@@ -340,7 +340,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
     expect(start.getAttribute('aria-invalid')).toBe('true');
     expect(
       within(dialog).getByText(
-        'Cannot move 1001.10: it would start before now. Enter a start at or after Mon 2 Nov 09:40.',
+        'Cannot move 1001.10: it would start before now. Enter a start at or after 2026-11-02 09:40.',
       ),
     ).toBeTruthy();
 
@@ -710,7 +710,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
 
     expect(
       within(dialog).getByText(
-        'Cannot move 1001.10: it would start before now. Enter a start at or after Mon 2 Nov 09:41.',
+        'Cannot move 1001.10: it would start before now. Enter a start at or after 2026-11-02 09:41.',
       ),
     ).toBeTruthy();
   });

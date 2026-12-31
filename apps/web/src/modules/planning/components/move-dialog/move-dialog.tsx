@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDateTime, formatPlantTime } from '@northmes/contracts/format';
+import {
+  dateFormatHint,
+  formatDuration,
+  formatPlantDate,
+  formatPlantDateTime,
+  formatPlantTime,
+  type PlantPresentation,
+} from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
@@ -56,6 +64,7 @@ function overlapsOf(
   snapshot: GanttSnapshot,
   preview: MovePreview | undefined,
   equipment: string,
+  formats: PlantPresentation,
 ): string {
   if (
     preview === undefined ||
@@ -64,7 +73,6 @@ function overlapsOf(
   )
     return 'unknown';
   const { setupStartMs, endMs } = preview.span;
-  const timeZone = snapshot.plant.timeZone;
   const names = snapshot.productionOrders.flatMap((order) =>
     order.jobOrders.flatMap((row) => {
       if (row.id === preview.jobOrderId || row.equipment !== equipment) return [];
@@ -73,7 +81,7 @@ function overlapsOf(
       const analysis = snapshot.analysis.orders[order.id];
       const late = analysis?.late ? `, late by ${formatDuration(-analysis.slackElapsedS)}` : '';
       return [
-        `${row.displayNumber} ${order.article}, until ${formatPlantTime(span.endMs, timeZone)}${late}`,
+        `${row.displayNumber} ${order.article}, until ${formatPlantTime(span.endMs, formats)}${late}`,
       ];
     }),
   );
@@ -105,7 +113,9 @@ function MoveForm({
   onMove,
   onCancel,
 }: Omit<MoveDialogProps, 'open' | 'row' | 'finalFocus'> & { readonly row: JobOrderRow }) {
-  const timeZone = snapshot.plant.timeZone;
+  const presentation = usePresentation();
+  // A refresh must not reinterpret a slash date. The example plan supplies its own zone.
+  const [formats] = useState(() => ({ ...presentation, timeZone: snapshot.plant.timeZone }));
   const placement = row.jobOrder.placement;
   const [opened] = useState(row.jobOrder);
   const placementChanged =
@@ -144,8 +154,8 @@ function MoveForm({
     }
   }, [savedTool, unavailable]);
   const [equipment, setEquipment] = useState(current);
-  const [text, setText] = useState(
-    placement === undefined ? '' : startText(placement.setupStartMs, timeZone),
+  const [text, setText] = useState(() =>
+    placement === undefined ? '' : startText(placement.setupStartMs, formats),
   );
   const [submits, setSubmits] = useState(0);
   const [checkedAt, setCheckedAt] = useState(() => moveNowMs(snapshot));
@@ -153,16 +163,16 @@ function MoveForm({
   const [setupStartMs, setSetupStartMs] = useState(placement?.setupStartMs ?? checkedAt);
   // Only typing chooses an instant from wall time. The displayed minute loses
   // seconds and cannot distinguish the two occurrences of a repeated hour.
-  const parsed = startOf(text, timeZone) === undefined ? undefined : setupStartMs;
+  const parsed = startOf(text, formats) === undefined ? undefined : setupStartMs;
   const edit = (next: string) => {
     setText(next);
-    const instant = startOf(next, timeZone);
+    const instant = startOf(next, formats);
     if (instant !== undefined) setSetupStartMs(instant);
   };
   const ids = useId();
   const startId = `${ids}-start`;
   const toolFieldId = `${ids}-tool`;
-  const zone = formatPlantTime(setupStartMs, timeZone, { zoneLabel: true }).split(' ').at(-1);
+  const zone = formatPlantTime(setupStartMs, formats, { zoneName: 'always' }).split(' ').at(-1);
   const startLabel = `Start, plant time (${zone})`;
   const allowed = row.operation.allowedEquipment;
   const machines = useRef<HTMLDivElement>(null);
@@ -210,9 +220,11 @@ function MoveForm({
     placement?.setupStartMs === parsed && equipment === current && toolId === row.jobOrder.toolId;
   const refusal = chosen === undefined ? 'UNAVAILABLE' : chosen.refused;
   const startError = (nowMs: number) => {
-    if (parsed === undefined) return 'Enter a date and time like 2026-11-03 11:30.';
+    if (parsed === undefined) {
+      return `Enter a date and time like ${formatPlantDate('2026-11-03', formats)} ${formatPlantTime('11:30', formats)}.`;
+    }
     if (refusal === 'PAST' || (!unchanged && parsed < nowMs))
-      return `${refusalMessage(row.jobOrder.displayNumber, 'PAST')} Enter a start at or after ${formatPlantDateTime(firstMinuteFrom(nowMs), timeZone)}.`;
+      return `${refusalMessage(row.jobOrder.displayNumber, 'PAST')} Enter a start at or after ${formatPlantDateTime(firstMinuteFrom(nowMs), formats)}.`;
     if (refusal === undefined || (unavailable && refusal === 'TOOL_UNAVAILABLE')) return undefined;
     const message = refusalMessage(row.jobOrder.displayNumber, refusal);
     return refusal === 'UNAVAILABLE' ? `${message} Try another start or machine.` : message;
@@ -245,7 +257,7 @@ function MoveForm({
     }
     const snapped = snappedAt(atMs);
     setSetupStartMs(snapped);
-    setText(startText(snapped, timeZone));
+    setText(startText(snapped, formats));
   };
   return (
     <>
@@ -359,11 +371,11 @@ function MoveForm({
                         preview.refused === 'UNAVAILABLE' ||
                         preview.refused === 'TOOL_UNAVAILABLE'
                           ? 'unknown'
-                          : formatPlantDateTime(preview.span.endMs, timeZone)}
+                          : formatPlantDateTime(preview.span.endMs, formats)}
                       </td>
                       <td id={`${rowId}-overlaps`} className="px-2 py-1.5">
                         <span className="sr-only">Overlaps </span>
-                        {overlapsOf(snapshot, preview, code)}
+                        {overlapsOf(snapshot, preview, code, formats)}
                       </td>
                     </tr>
                   );
@@ -389,9 +401,9 @@ function MoveForm({
             onChange={(event) => edit(event.target.value)}
             className="font-mono"
             {...(showError && { error: fieldError })}
-            hint={`${
+            hint={`${dateFormatHint(formats)} ${formats.hourCycle === 'h12' ? '2:05 pm or 14:05' : 'HH:mm'}. ${
               frozen
-                ? `Starts in the frozen window, which ends at ${formatPlantTime(snapshot.fenceMs, timeZone)}, so Save asks for a reason. `
+                ? `Starts in the frozen window, which ends at ${formatPlantTime(snapshot.fenceMs, formats)}, so Save asks for a reason. `
                 : ''
             }Steps of ${stepText}, the ${presetLabel} snap.`}
           />
