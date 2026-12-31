@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { useCallback, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 /** The D1 themes; the dark variant of theme.css reads data-theme on the html element. */
 export type Theme = 'light' | 'dark';
@@ -71,20 +71,27 @@ export function applyStoredTheme(): void {
   if (theme !== undefined) applyViewerTheme(theme);
 }
 
-/**
- * The theme on screen and the setter of the theme switch: it sets data-theme on the html element
- * and keeps the choice in localStorage, which a blocked storage skips without failing.
- */
+function setTheme(next: Theme): void {
+  applyViewerTheme(next);
+  try {
+    localStorage.setItem(themeStorageKey, next);
+  } catch {
+    // A private window or blocked site data keeps the theme for this page only.
+  }
+}
+
+function displayedTheme(): Theme {
+  const theme = document.documentElement.dataset.theme;
+  return theme === 'light' || theme === 'dark' ? theme : systemTheme();
+}
+
+function observeTheme(notify: () => void): () => void {
+  const observer = new MutationObserver(notify);
+  observer.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
+}
+
+/** Keep the open menu's checked item in sync with the theme on screen. */
 export function useTheme(): readonly [Theme, (theme: Theme) => void] {
-  const [theme, setThemeState] = useState<Theme>(() => storedTheme() ?? systemTheme());
-  const setTheme = useCallback((next: Theme) => {
-    setThemeState(next);
-    applyViewerTheme(next);
-    try {
-      localStorage.setItem(themeStorageKey, next);
-    } catch {
-      // A private window or blocked site data keeps the theme for this page only.
-    }
-  }, []);
-  return [theme, setTheme];
+  return [useSyncExternalStore(observeTheme, displayedTheme), setTheme];
 }
