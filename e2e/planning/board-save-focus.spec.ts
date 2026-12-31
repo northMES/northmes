@@ -326,3 +326,53 @@ test('#1380 placing the last job keeps the step buttons at the end of Not placed
   await expect(next).toBeDisabled();
   await checkA11y('Browsing the remaining unplaced jobs after placing the last job');
 });
+
+test('#1380 the unplaced stepper follows the successor through other planner moves', async ({
+  page,
+  browser,
+  baseURL,
+  newArticle,
+  checkA11y,
+}) => {
+  const orders = Array.from({ length: 5 }, () => uniqueCode('FOLLOW'));
+  const { href, from } = await prepareBoard(page, (await newArticle()).code, orders);
+  const grid = page.getByRole('grid', { name: /board/ });
+  const jobs = grid.getByRole('row', { name: /^Not placed/ }).getByRole('gridcell');
+  const context = await browser.newContext({ baseURL });
+  try {
+    const planner = await openPlanner(context, href);
+    // Keep this test independent of jobs already in the plant.
+    await page.getByRole('searchbox', { name: 'Filter orders' }).fill('FOLLOW');
+    await expect(jobs).toHaveCount(5);
+    const [a, b, c, d, e] = await jobs.evaluateAll((cells) =>
+      cells.map((cell) => cell.getAttribute('data-job-order')?.replace(/\.10$/, '')),
+    );
+    if (!a || !b || !c || !d || !e) throw new Error('Expected five unplaced jobs');
+    await block(page, c).focus();
+    const place = async (order: string, hour: string, remaining: number) => {
+      await move(planner, order, `${from} ${hour}:00`);
+      await openDraft(planner);
+      await save(planner);
+      await expect(jobs).toHaveCount(remaining);
+    };
+    await place(a, '10', 4);
+    await expect(block(page, c)).toBeFocused();
+    await place(c, '11', 3);
+    const next = grid.getByRole('button', { name: 'Next unplaced job' });
+    const previous = grid.getByRole('button', { name: 'Previous unplaced job' });
+    // B, D, E: D took C's position after A left.
+    await expect(previous).toBeEnabled();
+    await expect(next).toBeEnabled();
+    await place(b, '12', 2);
+    // D, E: follow D to the first position without another focus event.
+    await expect(previous).toBeDisabled();
+    await expect(next).toBeEnabled();
+    const point = await settledPosition(next);
+    await page.mouse.click(point.x, point.y);
+    await expect(block(page, e)).toBeFocused();
+    await expect(grid.locator('[tabindex="0"]')).toHaveCount(1);
+    await checkA11y('Unplaced jobs after another planner placed three jobs');
+  } finally {
+    await context.close();
+  }
+});
