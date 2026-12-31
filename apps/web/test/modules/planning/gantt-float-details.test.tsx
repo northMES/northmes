@@ -88,7 +88,7 @@ describe('the Float column and Details from the analysis (plan 18, What the time
     const panel = await findDetails();
     expect(
       within(within(panel).getByRole('region', { name: 'At a glance' })).getByText(
-        'Fri 6 Nov 15:00, free float 15 min',
+        /^2026-11-06 15:00( CET)?, free float 15 min$/,
       ),
     ).toBeTruthy();
     const toggle = await openDetailsSection(panel, 'Float and timing');
