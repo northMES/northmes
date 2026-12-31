@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellModule } from '../../src/modules.ts';
 import { createShellRouter } from '../../src/shell/index.ts';
 import { expectLogo } from '../product-logo.ts';
-import { companies, modulesFor } from '../settings-fixtures.tsx';
+import { companies, mockLegacyDirectory, modulesFor } from '../settings-fixtures.tsx';
 import {
   alexEmail,
   fakeSession,
@@ -95,6 +95,7 @@ function renderAt(
   fetch = vi.fn<typeof globalThis.fetch>(async () => pong()),
   modules = plantModules,
 ) {
+  mockLegacyDirectory();
   const router = createShellRouter([quality], {
     companyScoped: false,
     session,

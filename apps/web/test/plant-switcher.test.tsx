@@ -10,7 +10,7 @@ import { createShellRouter } from '../src/shell/index.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import { fakeSession } from './auth/fake-session.ts';
 import { expectLogo } from './product-logo.ts';
-import { modulesFor } from './settings-fixtures.tsx';
+import { mockLegacyDirectory, modulesFor } from './settings-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -120,8 +120,10 @@ function renderAt(
   modules: readonly ShellModule[] = [planning],
 ) {
   const api = apiWith(companies);
+  const companyScoped = companies.some((company) => 'slug' in company);
+  if (!companyScoped) mockLegacyDirectory();
   const router = createShellRouter(modules, {
-    companyScoped: companies.some((company) => 'slug' in company),
+    companyScoped,
     session: fakeSession(),
     fetch: api.fetch,
     history: createMemoryHistory({ initialEntries: [path] }),

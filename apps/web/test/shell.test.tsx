@@ -785,7 +785,7 @@ describe('the shell', () => {
         CoreCompanies: () => {
           const directory = companies();
           if (missing) directory.coreCompanies[0]?.plants.shift();
-          return { coreCompanies: directory.coreCompanies.map((c) => ({ ...c, slug: 'acme' })) };
+          return directory;
         },
         CoreViewer: () => viewer([], []),
         Ping: () => ({ ping: 'original' }),
@@ -975,7 +975,6 @@ describe('the shell', () => {
         CoreCompanies: () => ({
           coreCompanies: companies().coreCompanies.map((c) => ({
             ...c,
-            slug: 'acme',
             plants: [
               {
                 __typename: 'Plant',

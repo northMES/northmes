@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { gql } from '@apollo/client';
 import { defineWebModule } from '@northmes/web-sdk';
 import { createMemoryHistory, createRoute, RouterProvider } from '@tanstack/react-router';
 import { render, screen, within } from '@testing-library/react';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import type { ShellModule } from '../src/modules.ts';
+import * as directory from '../src/shell/companies.graphql.ts';
 import { createShellRouter } from '../src/shell/index.ts';
 import { PageFrame } from '../src/ui/components/page-frame/index.ts';
 import { fakeSession } from './auth/fake-session.ts';
@@ -102,6 +104,7 @@ export function companies() {
       {
         __typename: 'Company',
         id: companyId,
+        slug: 'acme',
         name: 'Acme AB',
         dataLanguage: null,
         plants: [
@@ -120,7 +123,31 @@ export function companies() {
         ],
       },
     ],
-  };
+  } satisfies directory.CoreCompaniesQuery;
+}
+
+/**
+ * Pair single-segment routes with the older directory selection (ADR 0066). The cache then
+ * returns plant slugs alone. Company-scoped tests use the generated query unchanged.
+ */
+export function mockLegacyDirectory() {
+  const query = vi.spyOn(directory, 'CoreCompanies', 'get').mockReturnValue(gql`
+    query CoreCompanies {
+      coreCompanies {
+        id
+        name
+        dataLanguage
+        plants {
+          id
+          slug
+          name
+        }
+      }
+    }
+  `);
+  onTestFinished(() => {
+    query.mockRestore();
+  });
 }
 
 /**
@@ -298,6 +325,7 @@ export function renderShellAt(
   modules: Parameters<typeof createShellRouter>[0],
   options: Partial<Parameters<typeof createShellRouter>[1]> = {},
 ) {
+  if (!options.companyScoped) mockLegacyDirectory();
   const router = createShellRouter(modules, {
     companyScoped: false,
     session: fakeSession(),

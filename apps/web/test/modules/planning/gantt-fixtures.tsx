@@ -26,7 +26,7 @@ import {
 import { shellModules } from '../../../src/modules.ts';
 import { createShellRouter } from '../../../src/shell/index.ts';
 import { fakeSession } from '../../auth/fake-session.ts';
-import { companies, fakeApi, viewer } from '../../settings-fixtures.tsx';
+import { companies, fakeApi, mockLegacyDirectory, viewer } from '../../settings-fixtures.tsx';
 
 /** The seed plant the specs work in. */
 export const plant = 'plant-a';
@@ -106,6 +106,7 @@ export function renderPlanningAt(
     }),
     CoreViewer: () => viewer(['planning.productionOrder:read'], []),
   });
+  mockLegacyDirectory();
   const router = createShellRouter(shellModules, {
     companyScoped: false,
     session: fakeSession(),
