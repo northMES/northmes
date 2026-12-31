@@ -12,7 +12,7 @@ test.use({
 });
 
 for (const view of ['board', 'gantt'] as const) {
-  test(`#1407 ${view} keeps keyboard move times clear of focus, the hover card and zoom controls through viewport and column resizes`, async ({
+  test(`#1407 ${view} keeps keyboard move times clear of focus, the sticky header, hover card and zoom controls through viewport and column resizes`, async ({
     page,
     signIn,
     checkA11y,
@@ -69,7 +69,29 @@ for (const view of ['board', 'gantt'] as const) {
           box.right <= other.left;
         const gridBox = node.getBoundingClientRect();
         const zoom = document.querySelector('[data-zoom-band]')?.getBoundingClientRect();
+        const header = node.querySelector('[aria-rowindex="1"]')?.getBoundingClientRect();
+        // The label normally ignores the pointer. Hit-test both ends of each line to catch
+        // clipping or an opaque layer above the text even when the box is in the viewport.
+        const pointerEvents = tooltip.style.pointerEvents;
+        const range = document.createRange();
+        range.selectNodeContents(tooltip);
+        let painted: boolean;
+        try {
+          tooltip.style.pointerEvents = 'auto';
+          const lines = [...range.getClientRects()];
+          painted =
+            lines.length > 0 &&
+            lines.every((line) =>
+              [line.left + 1, line.right - 1].every(
+                (x) => document.elementsFromPoint(x, line.top + line.height / 2)[0] === tooltip,
+              ),
+            );
+        } finally {
+          tooltip.style.pointerEvents = pointerEvents;
+        }
         return {
+          painted,
+          clearOfHeader: header && clear(header),
           firstStepVisible:
             outline.left >= sticky.right &&
             focus.right > sticky.right &&
@@ -85,6 +107,8 @@ for (const view of ['board', 'gantt'] as const) {
         };
       });
     const visible = {
+      painted: true,
+      clearOfHeader: true,
       insideTimeline: true,
       clearOfZoom: true,
       clearOfFocus: true,
@@ -99,6 +123,7 @@ for (const view of ['board', 'gantt'] as const) {
       [640, 900],
       [480, 900],
       [320, 900],
+      [320, 720],
       [320, 640],
     ] as const) {
       await page.setViewportSize({ width, height });
@@ -128,9 +153,14 @@ for (const view of ['board', 'gantt'] as const) {
     await page.mouse.up();
     await expect.poll(async () => (await handle.boundingBox())?.x).toBeGreaterThan(grip.x + 20);
     await expect(block).toBeFocused();
-    await expect
-      .poll(geometry)
-      .toMatchObject({ insideTimeline: true, fits: true, clearOfFocus: true, clearOfZoom: true });
+    await expect.poll(geometry).toMatchObject({
+      insideTimeline: true,
+      fits: true,
+      clearOfFocus: true,
+      clearOfZoom: true,
+      clearOfHeader: true,
+      painted: true,
+    });
     await checkA11y(`${view} keyboard move after resizing the sticky column`);
   });
 }

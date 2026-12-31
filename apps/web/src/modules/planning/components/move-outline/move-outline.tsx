@@ -13,6 +13,7 @@ import type { TimeScale } from '../../timeline/time-scale.ts';
 // In that case the label may sit above the grid, still aligned with the time column.
 function labelTop(
   area: VisibleArea,
+  gridTop: number,
   left: number,
   width: number,
   height: number,
@@ -23,12 +24,14 @@ function labelTop(
   const obstacles = [card, zoom].filter(
     (box): box is DOMRect => box !== undefined && box.right > left && box.left < left + width,
   );
+  const aboveGrid = gridTop - height - 8;
   const positions = [
     focus.top - height - 4,
     focus.bottom + 4,
     ...obstacles.flatMap((box) => [box.top - height - 8, box.bottom + 8]),
     area.top,
     area.bottom - height,
+    aboveGrid,
     4,
     window.innerHeight - height - 4,
   ];
@@ -36,13 +39,15 @@ function labelTop(
     (top) =>
       top >= 0 &&
       top + height <= window.innerHeight &&
+      // The sticky header and any pinned rows occupy the strip above the time area.
+      (top >= area.top || top + height <= gridTop) &&
       (top + height <= focus.top - 4 || top >= focus.bottom + 4) &&
       obstacles.every((box) => top + height <= box.top || top >= box.bottom),
   );
   return (
     clear.find((top) => top >= area.top && top + height <= area.bottom) ??
     clear[0] ??
-    Math.max(0, focus.top - height - 4)
+    (aboveGrid >= 0 ? aboveGrid : area.top)
   );
 }
 
@@ -105,7 +110,17 @@ export function MoveOutline({
         style?.visibility === 'visible' && style.opacity !== '0'
           ? card?.getBoundingClientRect()
           : undefined;
-      tip.style.top = `${labelTop(area, x, width, height, focus, bounds, zoom?.getBoundingClientRect())}px`;
+      const top = labelTop(
+        area,
+        grid.getBoundingClientRect().top,
+        x,
+        width,
+        height,
+        focus,
+        bounds,
+        zoom?.getBoundingClientRect(),
+      );
+      tip.style.top = `${top}px`;
     };
     place();
     const observer = new ResizeObserver(place);
