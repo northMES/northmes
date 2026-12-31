@@ -18,13 +18,13 @@ import {
 import { remainingQuantity } from '../../split-quantity.ts';
 
 function splitQuantity(input: string, formats: Presentation) {
-  if (!input) return;
+  if (!input) return {};
   try {
     const quantity = parseQuantity(input.trim(), formats);
-    return createProductionOrder.fields.shape.quantity.safeParse(quantity).data;
+    return { parsed: createProductionOrder.fields.shape.quantity.safeParse(quantity).data };
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
-    return;
+    return { error: error.message };
   }
 }
 
@@ -44,7 +44,7 @@ export function SplitJobDialog({
   const presentation = usePresentation();
   const [formats] = useState(presentation);
   const [input, setInput] = useState('');
-  const parsed = splitQuantity(input, formats);
+  const { parsed, error } = splitQuantity(input, formats);
   const remaining = parsed ? remainingQuantity(quantity, parsed) : undefined;
   const valid = remaining !== undefined;
   const message =
@@ -83,7 +83,9 @@ export function SplitJobDialog({
             onChange={(event) => setInput(event.target.value)}
             hint={`Enter more than zero and less than ${formatNumber(quantity, formats)}, with up to six decimal places.`}
             {...(input &&
-              !valid && { error: 'Enter a valid quantity that leaves some on the original job.' })}
+              !valid && {
+                error: error ?? 'Enter a valid quantity that leaves some on the original job.',
+              })}
           />
           <p>{message}</p>
           <DialogFooter>
