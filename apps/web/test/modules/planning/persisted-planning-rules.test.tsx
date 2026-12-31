@@ -102,7 +102,9 @@ describe('E07-S08 persisted planning rules', () => {
     await userEvent.type(reason(), 'Shift change');
     await save();
     const summary = await screen.findByRole('group', { name: '1 rule needs a change' });
-    expect(within(summary).getByRole('link', { name: /Enter a number like 1,234\.5\./ })).toBeTruthy();
+    expect(
+      within(summary).getByRole('link', { name: /Enter a number like 1,234\.5\./ }),
+    ).toBeTruthy();
     expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
   });
   it('updates clean numbers on refresh and keeps the draft format until save', async () => {

@@ -112,6 +112,7 @@ function parsedValue(
   rule: PlanningRuleDefinition,
   text: string,
   formats: Presentation,
+  onFormatError?: (message: string) => void,
 ): RuleValue | undefined {
   if (rule.kind === 'choice') {
     if (text === 'true') return true;
@@ -123,6 +124,7 @@ function parsedValue(
     number = parseNumber(text.trim(), formats);
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
+    if (text.trim()) onFormatError?.(error.message);
     return undefined;
   }
   if (number < 0) return undefined;
@@ -320,14 +322,18 @@ function PlanningRulesForm({
         draft.text === savedDrafts[rule.key].text
       )
         continue;
-      const value = parsedValue(rule, draft.text, formats);
+      let formatError: string | undefined;
+      const value = parsedValue(rule, draft.text, formats, (message) => {
+        formatError = message;
+      });
       // A rule the plant does not use keeps its own value, as the page says, when it has one.
       if (!applies(rule.key)) {
         if (!api && value !== undefined) change[rule.key] = value;
         continue;
       }
       if (value === undefined)
-        found[rule.key] = valueErrors[rule.key] ?? `Choose a value for ${rule.label}.`;
+        found[rule.key] =
+          formatError ?? valueErrors[rule.key] ?? `Choose a value for ${rule.label}.`;
       else if (!editor) change[rule.key] = value;
     }
     setErrors(found);
