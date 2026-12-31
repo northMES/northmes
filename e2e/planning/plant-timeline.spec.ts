@@ -548,12 +548,15 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await signOut();
   await signIn(planningLinks.settings.boardFields({ plant }).href);
   for (const list of [blockFields, hoverFields]) {
-    await list.getByRole('radio', { name: 'Use the company value' }).click();
+    await list.getByRole('radio', { name: 'Use the default', exact: true }).click();
   }
-  await page.getByRole('textbox', { name: /Reason/ }).fill('Restore company lists');
+  await page.getByRole('textbox', { name: /Reason/ }).fill('Restore default lists');
   await page.getByRole('button', { name: 'Save board fields' }).click();
   await expect(page.getByText('Board fields saved.', { exact: true })).toBeVisible();
-  await checkA11y('Plant board fields restored to company lists');
+  for (const list of [blockFields, hoverFields]) {
+    await expect(list.getByRole('radio', { name: 'Use the default', exact: true })).toBeChecked();
+  }
+  await checkA11y('Plant board fields restored to defaults');
   await page.goto(planningLinks.gantt({ plant }, { source: 'plant' }).href);
   await filter.fill('LIVE-42');
   const heldBy = /Alex Lund since .+ \d{2}:\d{2}/;
