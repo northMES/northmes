@@ -17,51 +17,51 @@ import {
 } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
-const plant = 'plant-a';
-function openWithRefresh() {
-  const api = fakeApi({
+const plant = 'acme/plant-a';
+function open(answers: Answers, preview = '', modules?: () => Response) {
+  const { fetch, seen } = fakeApi({
     CoreCompanies: () => ({
       coreCompanies: companies().coreCompanies.map((company) => ({ ...company, slug: 'acme' })),
     }),
     CoreViewer: () => viewer(['planning.settings:manage'], []),
-    PlanningSettings: () => ({ planningSettings: settings(3, '8.5') }),
-    PlanningSaveSettings: () => ({ planningSaveSettings: settings(4, '8.55') }),
+    ...answers,
   });
+  renderShellAt(planningLinks.settings.rules({ plant }).href + preview, shellModules, {
+    companyScoped: true,
+    fetch: async (url, init) =>
+      modules && String(url).includes('/web/modules?') ? modules() : fetch(url, init),
+  });
+  return seen;
+}
+
+function openWithRefresh() {
   const original = companies().coreCompanies[0].plants[0];
   let id = original.id;
   let numberFormat = 'spaceComma';
-  renderShellAt(planningLinks.settings.rules({ plant: 'acme/plant-a' }).href, shellModules, {
-    companyScoped: true,
-    fetch: async (url, init) =>
-      init?.body
-        ? api.fetch(url, init)
-        : Response.json({
-            plant: {
-              ...original,
-              id,
-              timeZone: 'UTC',
-              presentation: { dateFormat: 'iso', hourCycle: 'h23', numberFormat },
-            },
-          }),
-  });
+  const seen = open(
+    {
+      PlanningSettings: () => ({ planningSettings: settings(3, '8.5') }),
+      PlanningSaveSettings: () => ({ planningSaveSettings: settings(4, '8.55') }),
+    },
+    '',
+    () =>
+      Response.json({
+        plant: {
+          ...original,
+          id,
+          timeZone: 'UTC',
+          presentation: { dateFormat: 'iso', hourCycle: 'h23', numberFormat },
+        },
+      }),
+  );
   return {
-    seen: api.seen,
+    seen,
     refresh(format: string, mismatch = false) {
       id = mismatch ? companies().coreCompanies[0].plants[1].id : original.id;
       numberFormat = format;
       window.dispatchEvent(new Event('online'));
     },
   };
-}
-
-function open(answers: Answers, preview = '') {
-  const { fetch, seen } = fakeApi({
-    CoreCompanies: companies,
-    CoreViewer: () => viewer(['planning.settings:manage'], []),
-    ...answers,
-  });
-  renderShellAt(planningLinks.settings.rules({ plant }).href + preview, shellModules, { fetch });
-  return seen;
 }
 
 function settings(plantVersion: number, hours: string | null) {
@@ -185,6 +185,50 @@ describe('E07-S08 persisted planning rules', () => {
     expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
       input: { changes: '{"frozenHours":9}' },
     });
+  });
+  it('keeps a tiny factor when switching to OEE and back and saving another rule', async () => {
+    function withFactor(version: number, hours: string) {
+      const saved = settings(version, hours);
+      return {
+        ...saved,
+        rules: [
+          ...saved.rules,
+          {
+            __typename: 'PlanningRule',
+            key: 'planningFactor',
+            value: '1e-21',
+            source: 'plant',
+            companyValue: null,
+          },
+          {
+            __typename: 'PlanningRule',
+            key: 'planningFactorSource',
+            value: 'factor',
+            source: 'plant',
+            companyValue: null,
+          },
+        ],
+      };
+    }
+    const seen = open({
+      PlanningSettings: () => ({ planningSettings: withFactor(3, '8') }),
+      PlanningSaveSettings: () => ({ planningSaveSettings: withFactor(4, '8.5') }),
+    });
+    const factor = within(await screen.findByRole('region', { name: 'Planning factor' }));
+    const decimal = '0,000000000000000000001';
+    expect(factor.getByDisplayValue(decimal)).toBeTruthy();
+    const source = within(screen.getByRole('region', { name: 'What divides run time' }));
+    await userEvent.selectOptions(source.getByRole('combobox'), 'oeeTarget');
+    await userEvent.selectOptions(source.getByRole('combobox'), 'factor');
+    expect(factor.getByDisplayValue(decimal)).toBeTruthy();
+    await userEvent.type(await frozen(), ',5');
+    await userEvent.type(reason(), 'Extend the window');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
+      input: { changes: '{"frozenHours":8.5}' },
+    });
+    expect(factor.getByText(`Saved value: ${decimal} (plant).`)).toBeTruthy();
   });
   it('keeps an explicit factor removal when switching to OEE', async () => {
     const seen = open({

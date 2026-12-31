@@ -53,6 +53,16 @@ type RuleValue = string | number | boolean;
 
 const hour = 3_600_000;
 
+function numberText(value: number, formats: Presentation) {
+  const text = formatNumber(value, formats, { decimals: 20 });
+  if (parseNumber(text, formats) === value) return text;
+
+  // As in SettingsForm, expand tiny fractions because parseNumber needs plain decimals.
+  const [digits, places] = Math.abs(value).toExponential().split('e-');
+  const separator = formats.numberFormat === 'commaPoint' ? '.' : ',';
+  return `${value < 0 ? '-' : ''}0${separator}${'0'.repeat(Number(places) - 1)}${digits.replace('.', '')}`;
+}
+
 /** A rule's value in words: an option's label, a number with its unit, or No value. */
 function valueText(
   rule: PlanningRuleDefinition,
@@ -63,10 +73,7 @@ function valueText(
   if (rule.kind === 'choice') {
     return rule.options?.find((option) => option.value === value)?.label ?? String(value);
   }
-  const shown =
-    typeof value === 'number'
-      ? formatNumber(value / (rule.scale ?? 1), formats, { decimals: 20 })
-      : value;
+  const shown = typeof value === 'number' ? numberText(value / (rule.scale ?? 1), formats) : value;
   return rule.unit === undefined ? String(shown) : `${shown} ${rule.unit}`;
 }
 
@@ -88,9 +95,7 @@ function draftsOf(
     planningRuleDefinitions.map((rule) => {
       const { value, from } = rules[rule.key];
       const shown =
-        typeof value === 'number'
-          ? formatNumber(value / (rule.scale ?? 1), formats, { decimals: 20 })
-          : value;
+        typeof value === 'number' ? numberText(value / (rule.scale ?? 1), formats) : value;
       return [
         rule.key,
         {
