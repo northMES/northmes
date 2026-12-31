@@ -98,6 +98,7 @@ export async function prepareSplit(tx: DraftTx, plantId: string, split: Split) {
     baseVersion: job.version,
     productionOrderId: job.production_order_id,
     equipmentId,
+    previousToolId: job.tool_id,
     toolId: job.tool_id,
     ...times,
     rates: { ...rates, plannedRunS, plannedSetupS },

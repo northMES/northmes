@@ -225,6 +225,7 @@ export async function preparePlacement(
     jobOrderId,
     productionOrderId: job.production_order_id,
     equipmentId,
+    previousToolId: job.tool_id,
     toolId,
     baseVersion: job.jobVersion,
     ...times,
