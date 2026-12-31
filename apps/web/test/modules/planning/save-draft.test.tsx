@@ -235,7 +235,7 @@ it('#1384 keeps focus in the drawer without Undo and leaves later refreshes alon
   discard.focus();
   await user.keyboard('{Enter}');
   expect(await screen.findByText('No changes in your draft')).toBeTruthy();
-  expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'My draft' }));
   await waitFor(() =>
     expect(document.getElementById('announcer-polite')?.textContent).toBe(
       'Discarded split of 42.20.',

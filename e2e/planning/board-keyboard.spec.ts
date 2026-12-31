@@ -184,7 +184,7 @@ test.describe('the planning board keyboard', () => {
     await expect(drawer).toBeVisible();
     await expect(drawer).toHaveCSS('opacity', '1');
     await checkA11y('the My draft drawer on the board');
-    await discardAndUndo(page, checkA11y);
+    await discardAndUndo(page, checkA11y, 'board');
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
 

@@ -93,7 +93,7 @@ test.describe('keyboard move mode on the order Gantt', () => {
       'true',
     );
     await checkA11y('the My draft drawer');
-    await discardAndUndo(page, checkA11y);
+    await discardAndUndo(page, checkA11y, 'Gantt');
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
 
