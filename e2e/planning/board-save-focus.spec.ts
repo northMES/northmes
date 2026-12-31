@@ -6,6 +6,35 @@ import { block, move, openDraft, openPlanner, prepareBoard, save } from './draft
 
 test.use({ plugins: [], actionTimeout: 10000 });
 
+test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
+  page,
+  newArticle,
+  checkA11y,
+}) => {
+  const first = uniqueCode('UNPLACED');
+  const orders = [first, ...Array.from({ length: 3 }, () => uniqueCode('UNPLACED'))];
+  await prepareBoard(page, (await newArticle()).code, orders);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const grid = page.getByRole('grid', { name: /board/ });
+  const jobs = grid.getByRole('row', { name: /^Not placed/ }).getByRole('gridcell');
+  await expect(block(page, first)).toBeVisible();
+  await jobs.first().focus();
+  await expect(jobs.first()).toBeFocused();
+  await expect(jobs.last()).not.toBeInViewport();
+  const scroll = () => grid.evaluate((node) => node.scrollLeft);
+  const before = await scroll();
+  const count = await jobs.count();
+  for (let i = 1; i < count; i++) {
+    await page.keyboard.press('ArrowRight');
+    await expect(jobs.nth(i)).toBeFocused();
+    expect(await scroll()).toBe(before);
+  }
+  await expect(jobs.last()).toBeFocused();
+  await expect(jobs.last()).toBeInViewport({ ratio: 0.99 });
+  expect(await scroll()).toBe(before);
+  await checkA11y('Last unplaced job on a narrow board');
+});
+
 test('#95 an unrelated refresh during Save cannot focus the old unplaced job', async ({
   page,
   browser,
