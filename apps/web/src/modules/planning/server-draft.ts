@@ -54,7 +54,7 @@ function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
   );
   return reservationRows(draft)
     .filter((row) => row.heldByOther && owned.has(row.orderId))
-    .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
+    .map((row) => row.displayNumber);
 }
 
 type Reservation = Pick<Saved['changes'][number], keyof DraftStatus>;
@@ -112,23 +112,26 @@ function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
 
 function restored(saved: Saved, previous: GanttDraft): GanttDraft {
   const before = new Map(previous.changes.map((change) => [change.jobOrderId, change]));
+  // Keep the remaining labels stable when a discard changes the order of the rows.
+  const labels = new Map(
+    reservationRows(previous).map((row) => [row.jobOrderId, row.displayNumber]),
+  );
+  const used = new Set(labels.values());
+  let next = 1;
+  function displayNumber(row: Saved['changes'][number] | Saved['splits'][number]) {
+    const known = row.displayNumber ?? labels.get(row.jobOrderId);
+    if (known) return known;
+    while (used.has(`unavailable job ${next}`)) next++;
+    return `unavailable job ${next++}`;
+  }
   return {
     runs: [],
-    splits: saved.splits.map((row) => ({
-      jobOrderId: row.jobOrderId,
-      newJobOrderId: row.newJobOrderId,
-      orderId: row.productionOrderId,
-      displayNumber: row.displayNumber ?? row.jobOrderId,
-      baseVersion: row.baseVersion,
-      quantity: row.quantity.includes('.') ? row.quantity.replace(/\.?0+$/, '') : row.quantity,
-      ...reservationOf(row),
-    })),
     changes: saved.changes.map((row) => {
       const local = before.get(row.jobOrderId);
       return {
         reason: 'moved',
         ...local,
-        displayNumber: row.displayNumber ?? local?.displayNumber ?? row.jobOrderId,
+        displayNumber: displayNumber(row),
         jobOrderId: row.jobOrderId,
         orderId: row.productionOrderId,
         equipment: row.equipmentId,
@@ -145,6 +148,15 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
         },
       };
     }),
+    splits: saved.splits.map((row) => ({
+      jobOrderId: row.jobOrderId,
+      newJobOrderId: row.newJobOrderId,
+      orderId: row.productionOrderId,
+      displayNumber: displayNumber(row),
+      baseVersion: row.baseVersion,
+      quantity: row.quantity.includes('.') ? row.quantity.replace(/\.?0+$/, '') : row.quantity,
+      ...reservationOf(row),
+    })),
   };
 }
 
@@ -438,7 +450,10 @@ export function createServerDraft(api: Transport, plant = '') {
       const machines = new Map(plan.equipment.map((machine) => [machine.id, machine.code]));
       return {
         runs: [],
-        splits: (current().splits ?? []).map((split) => splitView(split, plan)),
+        splits: (current().splits ?? []).map((split) => ({
+          ...splitView(split, plan),
+          displayNumber: jobs.get(split.jobOrderId)?.displayNumber ?? split.displayNumber,
+        })),
         changes: current().changes.map((change) => {
           const job = jobs.get(change.jobOrderId);
           return {
@@ -592,9 +607,9 @@ export function createServerDraft(api: Transport, plant = '') {
           saved.revision && saved.placements?.length
             ? {
                 revision: saved.revision,
-                placements: saved.placements.map((placement) => ({
+                placements: saved.placements.map((placement, index) => ({
                   ...placement,
-                  displayNumber: names.get(placement.jobOrderId) ?? placement.jobOrderId,
+                  displayNumber: names.get(placement.jobOrderId) ?? `Saved job ${index + 1}`,
                 })),
               }
             : undefined;
