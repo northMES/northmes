@@ -603,14 +603,18 @@ export function BoardGrid({
               const touch = touches.length === 1 ? touches[0] : undefined;
               touchStart.current = touch && { x: touch.clientX, y: touch.clientY };
             }}
+            onTouchMove={({ touches }) => {
+              // A second finger can start outside the strip and lift before this one.
+              if (touches.length > 1) touchStart.current = undefined;
+            }}
             onTouchCancel={() => {
               touchStart.current = undefined;
             }}
-            onTouchEnd={({ changedTouches }) => {
+            onTouchEnd={({ touches, changedTouches }) => {
               const start = touchStart.current;
               touchStart.current = undefined;
               const end = changedTouches[0];
-              if (!start || !end) return;
+              if (!start || !end || touches.length !== 0 || changedTouches.length !== 1) return;
               const dx = end.clientX - start.x;
               const dy = end.clientY - start.y;
               if (Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy)) stepUnplaced(dx < 0 ? 1 : -1);
