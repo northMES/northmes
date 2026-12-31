@@ -5,6 +5,7 @@ import {
   formatNumber,
   formatPlantDate,
   formatPlantDateTime,
+  formatPlantTime,
   formatQuantity,
 } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
@@ -551,7 +552,7 @@ function JobList({
           order?.lateFacts?.deadlineAt
             ? at(order.lateFacts.deadlineAt)
             : order?.deadlineDate
-              ? `${order.deadlineDate} ${order.deadlineTime ?? '(unresolved)'}`
+              ? `${formatPlantDate(order.deadlineDate, formats)} ${order.deadlineTime ? formatPlantTime(order.deadlineTime, formats) : '(unresolved)'}`
               : 'No deadline',
       },
       {
