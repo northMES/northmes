@@ -33,6 +33,47 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   await expect(jobs.last()).toBeInViewport({ ratio: 0.99 });
   expect(await scroll()).toBe(before);
   await checkA11y('Last unplaced job on a narrow board');
+  await page.keyboard.press('ArrowDown');
+  const machine = grid.locator('[data-machine] [role="gridcell"]:focus');
+  await expect(machine).toBeFocused();
+  await expect(grid.locator('[tabindex="0"]')).toHaveCount(1);
+  await checkA11y('Machine focused below overflowing unplaced jobs');
+  // Swipe back from the job still in view, even after focus left the strip.
+  const beforeSwipe = await scroll();
+  await jobs.last().evaluate((target) => {
+    const touch = (clientX: number) => new Touch({ identifier: 1, target, clientX });
+    target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [touch(200)] }));
+    target.dispatchEvent(
+      new TouchEvent('touchend', { bubbles: true, changedTouches: [touch(280)] }),
+    );
+  });
+  await expect(jobs.nth(count - 2)).toBeFocused();
+  await expect(jobs.nth(count - 2)).toBeInViewport({ ratio: 0.99 });
+  expect(await scroll()).toBe(beforeSwipe);
+  await page.keyboard.press('ArrowDown');
+  await expect(machine).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(jobs.first()).toBeFocused();
+  const machineScroll = await scroll();
+  // Click at the visible pointer target. Locator.click scrolls the sticky header into
+  // the timeline's padded area before dispatching any pointer event.
+  const clickStep = async (name: string) => {
+    const button = grid.getByRole('button', { name });
+    await expect(button).toBeInViewport({ ratio: 0.99 });
+    const point = await button.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    });
+    await page.mouse.click(point.x, point.y);
+    expect(await scroll()).toBe(machineScroll);
+  };
+  await clickStep('Next unplaced job');
+  await expect(jobs.nth(1)).toBeFocused();
+  await expect(jobs.nth(1)).toBeInViewport({ ratio: 0.99 });
+  await clickStep('Previous unplaced job');
+  await expect(jobs.first()).toBeFocused();
+  await expect(jobs.first()).toBeInViewport({ ratio: 0.99 });
+  expect(await scroll()).toBe(machineScroll);
 });
 
 test('#95 an unrelated refresh during Save cannot focus the old unplaced job', async ({
