@@ -373,7 +373,9 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await expect(facts).toContainText('Start of day');
   await expect(facts).toContainText('Forward scheduling fallbackNo');
   await expect(facts).toContainText('Deadline2020-01-01 00:00');
-  await expect(facts).toContainText(/As of\d{4}-\d{2}-\d{2} \d{2}:\d{2}( \S+)? \(Europe\/Stockholm\)/);
+  await expect(facts).toContainText(
+    /As of\d{4}-\d{2}-\d{2} \d{2}:\d{2}( \S+)? \(Europe\/Stockholm\)/,
+  );
   const end = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Stockholm',
     day: '2-digit',
