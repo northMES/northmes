@@ -44,6 +44,7 @@ for (const view of ['board', 'gantt'] as const) {
       /^04\.11\.2026 6:00 am (CET|GMT\+1) to 04\.11\.2026 12:15 pm (CET|GMT\+1), \+1 row moves$/,
     );
     await expect(block).toBeFocused();
+    await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
     await checkA11y(`${view} keyboard move preview`);
     await expect(label).toBeInViewport({ ratio: 1 });
     await expect(grid.locator('[data-move-preview]')).toBeInViewport({ ratio: 1 });
@@ -57,22 +58,33 @@ for (const view of ['board', 'gantt'] as const) {
       const outline = node.querySelector('[data-move-preview]')?.getBoundingClientRect();
       if (!sticky || !focus || !tooltip || !outline) throw new Error('Missing move geometry');
       const box = tooltip.getBoundingClientRect();
+      const card = document.querySelector('[role="tooltip"]')?.getBoundingClientRect();
+      const clear = (other: DOMRect) =>
+        box.bottom <= other.top ||
+        box.top >= other.bottom ||
+        box.left >= other.right ||
+        box.right <= other.left;
+      const gridBox = node.getBoundingClientRect();
       return {
         insideGrid:
-          box.right <= node.getBoundingClientRect().right &&
+          box.right <= gridBox.right &&
+          box.top >= gridBox.top &&
+          box.bottom <= gridBox.bottom &&
           box.left >= sticky.right &&
           outline.left >= sticky.right &&
           focus.right > sticky.right,
-        clearOfFocus:
-          box.bottom <= focus.top ||
-          box.top >= focus.bottom ||
-          box.left >= focus.right ||
-          box.right <= focus.left,
+        clearOfFocus: clear(focus),
+        clearOfCard: card && clear(card),
         fits:
           tooltip.scrollWidth <= tooltip.clientWidth &&
           tooltip.scrollHeight <= tooltip.clientHeight,
       };
     });
-    expect(visible).toEqual({ insideGrid: true, clearOfFocus: true, fits: true });
+    expect(visible).toEqual({
+      insideGrid: true,
+      clearOfFocus: true,
+      clearOfCard: true,
+      fits: true,
+    });
   });
 }

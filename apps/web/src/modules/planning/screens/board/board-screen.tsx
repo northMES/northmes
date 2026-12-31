@@ -737,6 +737,7 @@ export function BoardScreen() {
     machineSteps,
   });
   const preview = useMoveOf(moveStore, (move) => move?.preview);
+  const keyboardMove = useMoveOf(moveStore, (move) => move?.state.source === 'keyboard');
   const notAllowed = useNotAllowed(moveStore, snapshot);
 
   // The Move dialog's job order, and the block that takes focus when it closes.
@@ -1262,6 +1263,7 @@ export function BoardScreen() {
                 }
                 tabStop={tabStop}
                 {...(preview !== undefined && { preview })}
+                keyboardMove={keyboardMove}
                 {...(notAllowed !== undefined && { notAllowed })}
                 selectedOrderId={search.order}
                 orderFilter={query}

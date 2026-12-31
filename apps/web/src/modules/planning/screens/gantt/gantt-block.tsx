@@ -18,18 +18,14 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../ui/primitives/tooltip.tsx';
 import { blockDensity, blockLines } from '../../board-fields.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
+import { MoveOutline } from '../../components/move-outline/index.ts';
 import { useMoveOf } from '../../move-store.ts';
-import {
-  autoscrollStep,
-  revealDelta,
-  type VisibleArea,
-  visibleAreaOf,
-} from '../../timeline/autoscroll.ts';
+import { autoscrollStep, type VisibleArea, visibleAreaOf } from '../../timeline/autoscroll.ts';
 import { isCoarseLevel, type TimeScale } from '../../timeline/time-scale.ts';
 import { blockFacts, blockStates } from './gantt-block-states.ts';
 import { type GanttViewContext, useGanttView } from './gantt-context.ts';
 import { GanttHoverCard, GanttHoverFields, hoverFields } from './gantt-hover-card.tsx';
-import { pointerStart, tooltipText } from './gantt-move.ts';
+import { pointerStart } from './gantt-move.ts';
 import type { JobOrderRow } from './gantt-rows.ts';
 import { jobOrderTitle } from './gantt-rows.ts';
 
@@ -591,7 +587,6 @@ export function GanttBlock({
 export function GanttMovePreview({ row }: { readonly row: JobOrderRow }) {
   const jobOrderId = row.jobOrder.id;
   const { scale, snapshot, move } = useGanttView();
-  const formats = usePresentation();
   const preview = useMoveOf(move?.store, (each) =>
     each?.state.jobOrderId === jobOrderId ? each.preview : undefined,
   );
@@ -599,61 +594,15 @@ export function GanttMovePreview({ row }: { readonly row: JobOrderRow }) {
     each?.state.jobOrderId === jobOrderId ? each.state.source : undefined,
   );
   const ghost = useMoveOf(move?.store, (each) => each?.preview?.ghosts.get(jobOrderId));
-  const outline = useRef<HTMLSpanElement>(null);
-  // The position the preview was last revealed at, so a preview over a new plan alone, without a
-  // step, leaves the view where the planner put it.
-  const revealed = useRef<string | undefined>(undefined);
-  // A step in keyboard move mode past the visible edge scrolls the time area sideways until the
-  // preview shows, past the sticky columns, keeping the focused block in view (#899). The grid
-  // scrolls, not the row's time cell, which clips what overhangs it.
-  useLayoutEffect(() => {
-    if (movedBy !== 'keyboard' || preview === undefined) {
-      revealed.current = undefined;
-      return;
-    }
-    const at = `${preview.equipment} ${preview.span.setupStartMs}`;
-    if (at === revealed.current) return;
-    revealed.current = at;
-    const element = outline.current;
-    const scroller = element?.closest<HTMLElement>('[role="treegrid"]');
-    if (element === null || element === undefined || scroller === null || scroller === undefined) {
-      return;
-    }
-    const focused = scroller.querySelector(`[data-block="${jobOrderId}"]`);
-    const delta = revealDelta(
-      element.getBoundingClientRect(),
-      visibleAreaOf(scroller),
-      focused?.getBoundingClientRect(),
-    );
-    if (delta !== 0) scroller.scrollLeft += delta;
-  }, [movedBy, preview, jobOrderId]);
   if (preview !== undefined) {
-    const box = blockBox(scale, preview.span);
     return (
-      <>
-        <span
-          ref={outline}
-          aria-hidden
-          data-move-preview={jobOrderId}
-          data-from-ms={preview.span.setupStartMs}
-          data-to-ms={preview.span.endMs}
-          data-refused={preview.refused}
-          className={cn(
-            'pointer-events-none absolute top-1.5 z-[3] h-7 rounded-sm border-3 border-double border-foreground bg-foreground/10',
-            // A refused move, such as one before now, outlines where it was asked for, dashed.
-            preview.refused !== undefined && 'border-dashed',
-          )}
-          style={{ left: `${box.left}px`, width: `${box.width}px` }}
-        />
-        <span
-          aria-hidden
-          data-drag-tooltip
-          className="pointer-events-none absolute bottom-0 z-[4] rounded-sm bg-popover px-1.5 py-0.5 font-mono text-tick whitespace-nowrap text-popover-foreground shadow-sm"
-          style={{ left: `${box.left}px` }}
-        >
-          {tooltipText(preview, snapshot, formats)}
-        </span>
-      </>
+      <MoveOutline
+        shaded
+        preview={preview}
+        scale={scale}
+        snapshot={snapshot}
+        keyboard={movedBy === 'keyboard'}
+      />
     );
   }
   if (
