@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '../../../../ui/primitives/dropdown-menu.tsx';
 import { PlantDraftContext } from '../../planning-draft.tsx';
-import { reservationText } from '../../reservation-text.ts';
+import { reservationHolder, reservationText } from '../../reservation-text.ts';
 import { useGanttView } from './gantt-context.ts';
 import type { OrderRow, RunRow } from './gantt-rows.ts';
 
@@ -101,7 +101,9 @@ export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
                       productionOrderId: row.order.id,
                       number: row.order.number,
                       expectedHolderId: holder,
-                      reservation: reservationText(reservation, timeZone, formats),
+                      holder: reservationHolder(reservation),
+                      takenAt: reservation.takenAt,
+                      timeZone,
                       expectedReservationId: reservationId,
                       anchor: anchor.current,
                     });

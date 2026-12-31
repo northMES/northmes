@@ -15,11 +15,14 @@ export function reservationSince(
     : holder;
 }
 
+export function reservationHolder(job: GanttJobOrder): string {
+  return job.reservedByMe ? 'You' : (job.holderName ?? 'Another planner');
+}
+
 export function reservationText(
   job: GanttJobOrder,
   timeZone: string,
   formats: Presentation,
 ): string {
-  const holder = job.reservedByMe ? 'You' : (job.holderName ?? 'Another planner');
-  return reservationSince(holder, job.takenAt, timeZone, formats);
+  return reservationSince(reservationHolder(job), job.takenAt, timeZone, formats);
 }

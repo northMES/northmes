@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
@@ -10,13 +11,22 @@ import { findDetails, planningHref, plant, renderPlanningAt } from './gantt-fixt
 afterEach(cleanup);
 
 describe('planning web module', () => {
-  function plantBoard(move?: string, { routing = true, locked = false } = {}) {
+  function plantBoard(
+    move?: string,
+    {
+      routing = true,
+      locked = false,
+      transfer,
+    }: { routing?: boolean; locked?: boolean; transfer?: 'board' | 'gantt' } = {},
+  ) {
+    const orderId = '019a0000-0000-7000-8000-000000000002';
     const permissions = [
       'planning.productionOrder:read',
       'core.calendar:read',
       'core.equipment:read',
       ...(move ? ['planning.jobOrder:lock', 'planning.jobOrder:schedule'] : []),
       ...(move && routing ? ['core.routing:read'] : []),
+      ...(transfer ? ['planning.jobOrder:breakLock'] : []),
     ];
     const { fetch, seen } = fakeApi({
       CoreCompanies: companies,
@@ -61,15 +71,18 @@ describe('planning web module', () => {
       TimelineChunk: () => ({ planningBoard: [] }),
       TimelineUnplaced: () => ({
         planningUnplacedJobOrders: {
-          edges: move ? [{ node: { id: move, productionOrderId: 'o' } }] : [],
+          edges: move ? [{ node: { id: move, productionOrderId: orderId } }] : [],
           pageInfo: {},
         },
       }),
       PlanningMyDraft: () => ({ planningMyDraft: { version: 1, changes: [], splits: [] } }),
-      TimelineBoardRows: () => ({
+      PlanningBreakSoftLock: () => ({
+        planningBreakSoftLock: { version: 2, changes: [], splits: [] },
+      }),
+      [transfer === 'gantt' ? 'TimelineRows' : 'TimelineBoardRows']: () => ({
         planningGanttRows: {
           edges: [
-            { node: { order: { id: 'o', number: '101', status: 'released', quantity: '10' } } },
+            { node: { order: { id: orderId, number: '101', status: 'released', quantity: '10' } } },
           ],
           pageInfo: {},
           totalCount: 1,
@@ -80,7 +93,17 @@ describe('planning web module', () => {
         planningGanttJobs: [
           {
             id: move,
-            productionOrderId: 'o',
+            productionOrderId: orderId,
+            softLock: transfer
+              ? {
+                  mine: false,
+                  holderName: 'Planner A',
+                  holderId: '019a0000-0000-7000-8000-000000000003',
+                  reservationId: '019a0000-0000-7000-8000-000000000004',
+                  takenAt: '2029-12-31T23:45:00Z',
+                  expiresAt: '2030-01-01T00:45:00Z',
+                }
+              : null,
             sourceOperationId: 'source',
             version: 1,
             name: 'Cut',
@@ -111,22 +134,75 @@ describe('planning web module', () => {
       PlanningBoardChanges: ({ after, from, to }) => ({
         planningBoardChanges:
           !move && from && to && after === 'frame'
-            ? { cursor: 'outside', changedJobOrderIds: ['j'], outsideProductionOrderIds: ['o'] }
+            ? { cursor: 'outside', changedJobOrderIds: ['j'], outsideProductionOrderIds: [orderId] }
             : { cursor: after, changedJobOrderIds: [], outsideProductionOrderIds: null },
       }),
     });
+    let booted = false;
     renderShellAt(
-      planningHref('board', {
+      planningHref(transfer ?? 'board', {
         source: 'plant',
         from: '2030-01-07',
         zoom: 'week',
-        ...(move && { move }),
+        ...(move && !transfer && { move }),
       }),
       shellModules,
-      { fetch },
+      {
+        fetch: async (url, init) => {
+          if (!transfer || init?.body) return fetch(url, init);
+          if (!booted) {
+            booted = true;
+            return fetch(url, init);
+          }
+          return Response.json({
+            plant: {
+              ...companies().coreCompanies[0]?.plants[0],
+              timeZone: 'Europe/Stockholm',
+              presentation: { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'spaceComma' },
+            },
+          });
+        },
+      },
     );
     return seen;
   }
+
+  it.each(['board', 'gantt'] as const)(
+    '#1402 %s refreshes an open transfer on reconnect without losing the target, reason or focus',
+    async (transfer) => {
+      const user = userEvent.setup();
+      const seen = plantBoard('019a0000-0000-7000-8000-000000000001', { transfer });
+      if (transfer === 'board') {
+        (await screen.findByRole('gridcell', { name: /101\.10.*Planner A/ })).focus();
+        await user.keyboard('{Shift>}{F10}{/Shift}');
+      } else {
+        await user.click(await screen.findByRole('button', { name: 'Actions for order 101' }));
+      }
+      await user.click(await screen.findByRole('menuitem', { name: 'Break soft lock' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Break soft lock on 101' });
+      expect(dialog.textContent).toContain('Planner A since 2029-12-31 23:45 UTC');
+      const reason = within(dialog).getByRole('textbox', { name: /Reason/ });
+      await user.type(reason, 'Cover the night shift');
+      window.dispatchEvent(new Event('online'));
+      await waitFor(() =>
+        expect(dialog.textContent).toContain('Planner A since 31.12.2029 11:45 pm UTC'),
+      );
+      expect(document.activeElement).toBe(reason);
+      expect(within(dialog).getByDisplayValue('Cover the night shift')).toBe(reason);
+      await user.click(within(dialog).getByRole('button', { name: 'Transfer reservation' }));
+      await waitFor(() =>
+        expect(
+          seen.find((r) => r.operationName === 'PlanningBreakSoftLock')?.variables.input,
+        ).toEqual({
+          productionOrderId: '019a0000-0000-7000-8000-000000000002',
+          expectedHolderId: '019a0000-0000-7000-8000-000000000003',
+          expectedReservationId: '019a0000-0000-7000-8000-000000000004',
+          version: 1,
+          reason: 'Cover the night shift',
+        }),
+      );
+    },
+  );
 
   it.each([
     { routing: true, locked: false, reason: 'No allowed machine at this plant.' },
