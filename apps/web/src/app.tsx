@@ -9,12 +9,14 @@ import { shellModules } from './modules.ts';
 import { registerSharedModules } from './plugins/host-shared.ts';
 import { loadPlugins } from './plugins/load-plugins.tsx';
 import { createShellRouter } from './shell/index.ts';
+import { followSystemTheme } from './ui/lib/theme.ts';
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('index.html has no element with the id root');
 
 // The files under /shared/ read these, so plugins share the web build's React (ADR 0075).
 registerSharedModules();
+followSystemTheme();
 
 /**
  * Boots the web: reads config.json, opens the tab's auth session, loads the screens of the plugins
