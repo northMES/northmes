@@ -120,6 +120,8 @@
   --nm-target-min: 24px;
   /* The station layout sets --nm-target-min to this value. */
   --nm-target-min-station: 44px;
+  --nm-order-link-min: 6ch;
+  --nm-focus-inset: -4px;
 }
 
 :root {

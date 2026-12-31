@@ -1264,7 +1264,10 @@ describe('ReleaseOrdersScreen', () => {
         .map((cell) => cell.textContent),
     ).toEqual(['Order', 'Article', 'Quantity', 'Deadline', 'Status', 'Actions']);
     const planned = await rowOf('7101');
-    expect(cellOf(planned, 'Article').textContent).toBe('BR-40 Bracket 40 mm');
+    expect(cellOf(planned, 'Article').textContent).toBe('Bracket 40 mm BR-40');
+    const region = screen.getByRole('region', { name: 'Production orders, scrolls sideways' });
+    expect(region.tabIndex).toBe(0);
+    expect(region.contains(planned)).toBe(true);
     expect(cellOf(planned, 'Quantity').textContent).toBe('40');
     expect(cellOf(planned, 'Status').textContent).toBe('Planned');
     expect(
