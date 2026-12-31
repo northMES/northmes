@@ -302,11 +302,11 @@ it('ADR0091 splits setup starts at Stockholm midnight before a default calendar 
   );
   await screen.findByText('SAW.1', {}, { timeout: 15000 });
   expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
-    'Sun 6 Jan 2030 1 job order',
-    'Mon 7 Jan 2030 1 job order',
-    'Sun 6 Jan 2036 1 job order',
+    '2030-01-06 1 job order',
+    '2030-01-07 1 job order',
+    '2036-01-06 1 job order',
   ]);
-  expect(screen.getByRole('row', { name: /SAW\.1/ }).textContent).toContain('Mon 7 Jan 00:15');
+  expect(screen.getByRole('row', { name: /SAW\.1/ }).textContent).toContain('2030-01-07 00:15');
 });
 
 it('ADR0091 keeps group totals and separate collapsed groups on a shared plant table', async () => {
@@ -371,7 +371,7 @@ it('ADR0091 keeps group totals and separate collapsed groups on a shared plant t
   await userEvent.click(screen.getByRole('button', { name: 'Group by: Machine' }));
   await userEvent.click(screen.getByRole('menuitemradio', { name: 'Start day' }));
   await userEvent.keyboard('{Escape}');
-  await screen.findByRole('button', { name: 'Mon 7 Jan 2030 26 job orders' });
+  await screen.findByRole('button', { name: '2030-01-07 26 job orders' });
   expect(none().getAttribute('aria-expanded')).toBe('true');
   expect(router.state.location.search).toEqual({ ...base, group: 'startDay' });
   expect(
@@ -576,6 +576,8 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
         if (!String(url).includes('/web/modules?')) return response;
         const data = await response.json();
         data.plant.presentation.numberFormat = 'commaPoint';
+        data.plant.presentation.dateFormat = 'dmyDot';
+        data.plant.presentation.hourCycle = 'h12';
         return Response.json(data);
       },
     },
@@ -585,7 +587,7 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
   expect(split.getByText('My draft: split 2.125 into a new job')).toBeTruthy();
   expect(split.getByRole('cell', { name: '1,234.500001' })).toBeTruthy();
   expect(split.queryByRole('link', { name: /^Move/ })).toBeNull();
-  expect(split.getByText('Mon 7 Jan 08:10')).toBeTruthy();
+  expect(split.getByText(/^07\.01\.2030 8:10 am\b/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Group by: Machine' })).toBeTruthy();
   const locked = within(screen.getByRole('row', { name: /LIVE\.3/ }));
   expect(locked.getByText(/Hard lock/)).toBeTruthy();
@@ -595,8 +597,8 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
   expect(row.queryByRole('link', { name: /^Move/ })).toBeNull();
   expect(row.getByText('My draft (STALE)')).toBeTruthy();
   expect(row.getByText('Assigned')).toBeTruthy();
-  expect(row.getByText('Mon 7 Jan 08:00')).toBeTruthy();
-  expect(row.getByText('Mon 7 Jan 08:10')).toBeTruthy();
+  expect(row.getByText(/^07\.01\.2030 8:00 am\b/)).toBeTruthy();
+  expect(row.getByText(/^07\.01\.2030 8:10 am\b/)).toBeTruthy();
   expect(row.getByText('Late by 1 h')).toBeTruthy();
   expect(row.getByRole('button', { name: 'Late facts for LIVE.1' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Article' })).toBeNull();
