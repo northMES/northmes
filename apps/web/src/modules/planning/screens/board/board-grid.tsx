@@ -530,8 +530,10 @@ export function BoardGrid({
         <Row
           index={2}
           heightRem={boardRowRem.notPlaced}
-          columns={columns}
-          className="sticky z-30 bg-lane-alt"
+          // Unplaced jobs have no time coordinate. Keep their row at the viewport width
+          // so focusing a job scrolls this list without panning the endless time axis.
+          columns={`${machineWidth}px minmax(0, 1fr)`}
+          className="sticky start-0 z-30 max-w-full bg-lane-alt"
           top={headerRem}
         >
           <div
@@ -553,7 +555,10 @@ export function BoardGrid({
               )}
             </span>
           </div>
-          <div data-pinned-row className="flex items-center gap-2 px-2">
+          <div
+            data-pinned-row
+            className="flex scroll-px-2 items-center gap-2 overflow-x-auto overscroll-x-contain px-2 [scrollbar-width:thin]"
+          >
             {model.notPlaced.map((row) => (
               <div
                 key={row.id}
@@ -581,7 +586,7 @@ export function BoardGrid({
                   if (event.key === 'Enter') onOpenDetails(row.jobOrder.id);
                   else onSelectOrder(row.order.id);
                 }}
-                className="relative flex h-7 items-center gap-1.5 overflow-hidden rounded-sm border border-foreground bg-card px-2 text-xs select-none"
+                className="relative flex h-7 max-w-full shrink-0 items-center gap-1.5 overflow-hidden rounded-sm border border-foreground bg-card px-2 text-xs select-none"
               >
                 {row.order.id === selectedOrderId && (
                   <span
