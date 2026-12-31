@@ -50,6 +50,11 @@ function onSchemeChange(): void {
   applyTheme(systemTheme());
 }
 
+function applyViewerTheme(theme: Theme): void {
+  systemScheme?.removeEventListener('change', onSchemeChange);
+  applyTheme(theme);
+}
+
 /** Once the app starts, pin the current scheme so CSS cannot switch ahead of the change event. */
 export function followSystemTheme(): void {
   if (!systemScheme || storedTheme() !== undefined) return;
@@ -63,7 +68,7 @@ export function followSystemTheme(): void {
  */
 export function applyStoredTheme(): void {
   const theme = storedTheme();
-  if (theme !== undefined) applyTheme(theme);
+  if (theme !== undefined) applyViewerTheme(theme);
 }
 
 /**
@@ -74,8 +79,7 @@ export function useTheme(): readonly [Theme, (theme: Theme) => void] {
   const [theme, setThemeState] = useState<Theme>(() => storedTheme() ?? systemTheme());
   const setTheme = useCallback((next: Theme) => {
     setThemeState(next);
-    systemScheme?.removeEventListener('change', onSchemeChange);
-    applyTheme(next);
+    applyViewerTheme(next);
     try {
       localStorage.setItem(themeStorageKey, next);
     } catch {
