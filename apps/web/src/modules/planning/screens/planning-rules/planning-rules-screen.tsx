@@ -163,34 +163,42 @@ function effectOf(
   values: Partial<Record<PlanningRuleKey, RuleValue>>,
   snapshot: GanttSnapshot,
   plantName: string,
+  formats: Presentation,
 ): string {
-  const zone = snapshot.plant.timeZone;
+  const plant = { ...formats, timeZone: snapshot.plant.timeZone };
+  const zoneName =
+    Intl.DateTimeFormat().resolvedOptions().timeZone === plant.timeZone ? 'auto' : 'always';
+  const time = (value: string | number) => formatPlantTime(value, plant, { zoneName });
+  const dateTime = (ms: number) => formatPlantDateTime(ms, plant, { zoneName });
   switch (key) {
     case 'toolOverridesCycleTime':
       return 'The mock plan uses fixed cycle times.';
     case 'planningFactorSource':
       return values.planningFactorSource === 'none'
-        ? `At ${plantName} a 45 s cycle plans as 45 s. With an OEE target of 0.75 it would plan as 60 s. The mock plan's durations are fixed, so the Gantt does not change.`
+        ? `At ${plantName} a 45 s cycle plans as 45 s. With an OEE target of ${formatNumber(0.75, formats)} it would plan as 60 s. The mock plan's durations are fixed, so the Gantt does not change.`
         : values.planningFactorSource === 'factor'
           ? `Run time is divided by the planning factor. The mock plan's durations are fixed, so the Gantt does not change.`
-          : `A 45 s cycle at an OEE target of 0.75 plans as 60 s. The mock plan's durations are fixed, so the Gantt does not change.`;
+          : `A 45 s cycle at an OEE target of ${formatNumber(0.75, formats)} plans as 60 s. The mock plan's durations are fixed, so the Gantt does not change.`;
     case 'planningFactor': {
       const factor = values.planningFactor;
-      return typeof factor === 'number'
-        ? `A 45 s cycle plans as ${Math.round((45 / factor) * 100) / 100} s.`
-        : 'A factor of 0.8 would plan a 45 s cycle as 56.25 s.';
+      if (typeof factor !== 'number')
+        return `A factor of ${formatNumber(0.8, formats)} would plan a 45 s cycle as ${formatNumber(56.25, formats)} s.`;
+      const duration = 45 / factor;
+      return Number.isFinite(duration)
+        ? `A 45 s cycle plans as ${formatNumber(duration, formats, { decimals: 2 })} s.`
+        : 'The cycle duration is too large to display.';
     }
     case 'frozenHours': {
       const hours = values.frozenHours;
       if (typeof hours !== 'number') return 'Without a value autoplan cannot run at this plant.';
       if (hours === 0)
         return 'No frozen window: autoplan may move any job order that has not started.';
-      return `On the Gantt the frozen window runs from now, ${formatPlantDateTime(snapshot.nowMs, zone)}, to ${formatPlantDateTime(snapshot.nowMs + hours * hour, zone)}.`;
+      return `On the Gantt the frozen window runs from now, ${dateTime(snapshot.nowMs)}, to ${dateTime(snapshot.nowMs + hours * hour)}.`;
     }
     case 'leadTimeBasis':
       return values.leadTimeBasis === 'working'
-        ? 'A 1 h lead time after an operation that ends at 14:30 waits for the next open time: it ends at 06:30 the next working day. The Gantt checks each link against it.'
-        : 'A 1 h lead time after an operation that ends at 14:30 ends at 15:30, also after the shift. The Gantt checks each link against it.';
+        ? `A 1 h lead time after an operation that ends at ${time('14:30')} waits for the next open time: it ends at ${time('06:30')} the next working day. The Gantt checks each link against it.`
+        : `A 1 h lead time after an operation that ends at ${time('14:30')} ends at ${time('15:30')}, also after the shift. The Gantt checks each link against it.`;
     case 'retoolOverlapsLeadTime':
       return values.retoolOverlapsLeadTime === false
         ? "On the Gantt a link breaks when the next operation's setup starts before the lead time ends."
@@ -199,15 +207,15 @@ function effectOf(
       const order = snapshot.productionOrders[0];
       if (order?.deadlineMs === undefined)
         return 'Orders whose deadline has a date only take this time.';
-      const date = formatPlantDate(order.deadlineMs, zone);
+      const date = formatPlantDate(order.deadlineMs, plant);
       return values.deadlineRule === 'startOfDay'
-        ? `A deadline date of ${date} becomes ${date} 00:00 on the Gantt.`
-        : `A deadline date of ${date} becomes ${date} ${snapshot.settings.shiftEndForDeadline}, the end of shift in calendar ${snapshot.calendar.name}, on the Gantt.`;
+        ? `A deadline date of ${date} becomes ${date} ${time('00:00')} on the Gantt.`
+        : `A deadline date of ${date} becomes ${date} ${time(snapshot.settings.shiftEndForDeadline)}, the end of shift in calendar ${snapshot.calendar.name}, on the Gantt.`;
     }
     case 'softLockIdleExpiry': {
       const seconds = values.softLockIdleExpiry;
       return typeof seconds === 'number'
-        ? `A lock taken at ${formatPlantTime(snapshot.nowMs, zone)} ends at ${formatPlantTime(snapshot.nowMs + seconds * 1000, zone)} unless the planner moves a job order of the order or extends the lock. The mock data holds no locks, so the value is kept only.`
+        ? `A lock taken at ${time(snapshot.nowMs)} ends at ${time(snapshot.nowMs + seconds * 1000)} unless the planner moves a job order of the order or extends the lock. The mock data holds no locks, so the value is kept only.`
         : 'Without a value the plant cannot open.';
     }
     case 'countPurchaseRequisitions':
@@ -486,7 +494,7 @@ function PlanningRulesForm({
                 }
                 effect={
                   snapshot
-                    ? effectOf(rule.key, values, snapshot, plantName)
+                    ? effectOf(rule.key, values, snapshot, plantName, formats)
                     : `Saved value: ${valueText(rule, saved.rules[rule.key].value, formats)}${saved.rules[rule.key].from ? ` (${saved.rules[rule.key].from})` : ''}.`
                 }
                 onChange={(draft) => {
