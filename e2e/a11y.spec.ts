@@ -76,7 +76,13 @@ test.describe('the accessibility check', () => {
     await page.getByRole('button', { name: /, account$/ }).click();
     await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
     await checkA11y('the account menu in system dark');
-    await page.getByRole('menuitemradio', { name: 'Light' }).click();
+    const light = page.getByRole('menuitemradio', { name: 'Light' });
+    await changeScheme(page, 'light');
+    await expect(light).toBeChecked();
+    await checkA11y('the open account menu after the system switches to light');
+    await changeScheme(page, 'dark');
+    await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toBeChecked();
+    await light.click();
     await expect(root).toHaveCSS('color-scheme', 'light');
     await expect(page.getByRole('menu')).toHaveCount(0);
     await checkA11y('production orders as the viewer switches to light');
