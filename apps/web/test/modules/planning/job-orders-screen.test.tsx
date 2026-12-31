@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   GanttDataSource,
   GanttJobOrder,
@@ -12,7 +12,7 @@ import { g1DataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { phase1Reason } from '../../../src/modules/planning/mock-reasons.ts';
 import { politeRegionId } from '../../../src/ui/lib/announce.ts';
-import { renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
+import { planningHref, renderGanttRoute, renderPlanningAt, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -91,6 +91,37 @@ function g1AllFinished(): GanttSnapshot {
 }
 
 describe('the job orders page (ADR 0091, a work list without a time range)', () => {
+  it('ADR0061 shows a remote planner the fixture start day and exact quantity in the selected formats', async () => {
+    using zone = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      ...Intl.DateTimeFormat().resolvedOptions(),
+      timeZone: 'UTC',
+    });
+    const snapshot = g1With({
+      '1003.20': (job) => ({
+        ...job,
+        quantity: 1000000000000,
+        quantityText: '999999999999.999999',
+        ...(job.placement && {
+          placement: { ...job.placement, setupStartMs: Date.parse('2026-11-03T23:15:00Z') },
+        }),
+      }),
+    });
+    renderPlanningAt(planningHref('jobOrders', { group: 'startDay' }), sourceOf(snapshot),
+      undefined, undefined, undefined, undefined,
+      { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'commaPoint' });
+    const table = await findTable();
+    const row = within(await within(table).findByRole('row', { name: /^1003\.20 / }));
+    expect(row.getByRole('cell', { name: '04.11.2026 12:15 am CET' })).toBeTruthy();
+    expect(row.getByRole('cell', { name: '04.11.2026 3:00 pm CET' })).toBeTruthy();
+    expect(row.getAllByRole('cell', { name: '05.11.2026 6:15 am CET' })).toHaveLength(2);
+    expect(row.getByRole('cell', { name: '999,999,999,999.999999 pcs' })).toBeTruthy();
+    expect(row.getByRole('link', { name: '1003.20' }).getAttribute('href')).toBe(
+      '/plant-a/planning/order-gantt?from=2026-11-04&order=po-1003',
+    );
+    await userEvent.click(within(table).getByRole('button', { name: /^04\.11\.2026 / }));
+    expect(rowNumbers(table)).not.toContain('1003.20');
+  });
+
   it('ADR0091 lists every open job order sorted by start, with the fixture notice and no range controls', async () => {
     // A link from before ADR 0091 still carries zoom and from, which the page ignores.
     renderGanttRoute({ zoom: 'week', from: '2026-12-07' }, undefined, 'jobOrders');
@@ -289,10 +320,10 @@ describe('the job orders page (ADR 0091, a work list without a time range)', () 
           .getAllByRole('rowheader')
           .map((group) => group.textContent),
       ).toEqual([
-        'Tue 3 Nov 1 job order',
-        'Wed 4 Nov 3 job orders',
-        'Thu 5 Nov 3 job orders',
-        'Mon 9 Nov 1 job order',
+        '2026-11-03 1 job order',
+        '2026-11-04 3 job orders',
+        '2026-11-05 3 job orders',
+        '2026-11-09 1 job order',
         'Not placed 1 job order',
       ]),
     );
