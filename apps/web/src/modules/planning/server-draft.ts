@@ -8,7 +8,7 @@ import type {
   PlanningCommitScheduleChangesMutationVariables,
 } from './commit-schedule-changes.graphql.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
-import { type DraftSplit, type DraftStatus, emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import type { DraftSplit, DraftStatus, GanttDraft } from './gantt-draft.ts';
 import type { PlanningMyDraftQuery } from './my-draft.graphql.ts';
 import { createDraftStore } from './planning-draft.tsx';
 import type { PlanningReplaceDraftMutationVariables } from './replace-draft.graphql.ts';
@@ -54,7 +54,7 @@ function transferredJobs(previous: GanttDraft, draft: GanttDraft) {
   );
   return reservationRows(draft)
     .filter((row) => row.heldByOther && owned.has(row.orderId))
-    .map((row) => (row.displayNumber === row.jobOrderId ? 'a draft job' : row.displayNumber));
+    .map((row) => row.displayNumber);
 }
 
 type Reservation = Pick<Saved['changes'][number], keyof DraftStatus>;
@@ -110,25 +110,30 @@ function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
   });
 }
 
-function restored(saved: Saved, previous: GanttDraft): GanttDraft {
-  const before = new Map(previous.changes.map((change) => [change.jobOrderId, change]));
+function restored(saved: Saved, previous: GanttDraft, reset = false): GanttDraft {
+  const before = reset
+    ? undefined
+    : new Map(previous.changes.map((change) => [change.jobOrderId, change]));
+  // A reload drops local edits, but surviving jobs keep their labels across a discard in another tab.
+  const labels = new Map(
+    reservationRows(previous).map((row) => [row.jobOrderId, row.displayNumber]),
+  );
+  const used = new Set(labels.values());
+  let next = 1;
+  function displayNumber(row: Saved['changes'][number] | Saved['splits'][number]) {
+    const known = row.displayNumber ?? labels.get(row.jobOrderId);
+    if (known) return known;
+    while (used.has(`unavailable job ${next}`)) next++;
+    return `unavailable job ${next++}`;
+  }
   return {
     runs: [],
-    splits: saved.splits.map((row) => ({
-      jobOrderId: row.jobOrderId,
-      newJobOrderId: row.newJobOrderId,
-      orderId: row.productionOrderId,
-      displayNumber: row.displayNumber ?? row.jobOrderId,
-      baseVersion: row.baseVersion,
-      quantity: row.quantity.includes('.') ? row.quantity.replace(/\.?0+$/, '') : row.quantity,
-      ...reservationOf(row),
-    })),
     changes: saved.changes.map((row) => {
-      const local = before.get(row.jobOrderId);
+      const local = before?.get(row.jobOrderId);
       return {
         reason: 'moved',
         ...local,
-        displayNumber: row.displayNumber ?? local?.displayNumber ?? row.jobOrderId,
+        displayNumber: displayNumber(row),
         jobOrderId: row.jobOrderId,
         orderId: row.productionOrderId,
         equipment: row.equipmentId,
@@ -145,6 +150,15 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
         },
       };
     }),
+    splits: saved.splits.map((row) => ({
+      jobOrderId: row.jobOrderId,
+      newJobOrderId: row.newJobOrderId,
+      orderId: row.productionOrderId,
+      displayNumber: displayNumber(row),
+      baseVersion: row.baseVersion,
+      quantity: row.quantity.includes('.') ? row.quantity.replace(/\.?0+$/, '') : row.quantity,
+      ...reservationOf(row),
+    })),
   };
 }
 
@@ -349,7 +363,7 @@ export function createServerDraft(api: Transport, plant = '') {
       }
       const reset = force || version !== saved.version;
       if (reset) confirmation = undefined;
-      history.accept(plant, restored(saved, reset ? emptyDraft : current()), reset);
+      history.accept(plant, restored(saved, current(), reset), reset);
       version = saved.version;
       publish('ready');
     } catch (error) {
@@ -374,6 +388,8 @@ export function createServerDraft(api: Transport, plant = '') {
     if (version === undefined) return;
     publish('writing');
     for (;;) {
+      // Learning a job number changes the snapshot without queuing a new edit.
+      const request = generation;
       const sent = current();
       try {
         const splits = (sent.splits ?? []).map(
@@ -391,13 +407,12 @@ export function createServerDraft(api: Transport, plant = '') {
           splits: encodedSplits,
         });
         version = saved.version;
-        const acknowledged = restored(saved, sent);
-        if (current() !== sent) {
+        if (request !== generation) {
           updateReservations(saved);
-          observe(acknowledged);
+          observe(restored(saved, sent));
           continue;
         }
-        history.accept(plant, acknowledged, false);
+        history.accept(plant, restored(saved, current()), false);
         publish('ready');
         return;
       } catch (error) {
@@ -405,7 +420,7 @@ export function createServerDraft(api: Transport, plant = '') {
         if (!past) return publish('failed', error, true);
         // A refused replacement leaves the version intact. Send a queued correction
         // or removal, but keep unrelated edits local until the planner fixes the move.
-        if (current() !== sent) {
+        if (request !== generation) {
           const before = sent.changes.find((row) => row.jobOrderId === past.jobOrderId);
           const after = current().changes.find((row) => row.jobOrderId === past.jobOrderId);
           if (
@@ -433,12 +448,31 @@ export function createServerDraft(api: Transport, plant = '') {
         if (!listeners.size) clearTimeout(refreshTimer);
       };
     },
+    // Only a committed view can supply numbers. Never copy its placements or split reviews.
+    rememberJobNumbers(source: GanttDraft, view: GanttDraft) {
+      if (source !== current()) return;
+      const numbers = new Map(
+        reservationRows(view).map((row) => [row.jobOrderId, row.displayNumber]),
+      );
+      const learned = new Map<string, string>();
+      for (const row of reservationRows(source)) {
+        const number = numbers.get(row.jobOrderId);
+        if (number && number !== row.displayNumber) learned.set(row.jobOrderId, number);
+      }
+      if (!learned.size) return;
+      history.rememberJobNumbers(plant, learned);
+      state = { ...state, draft: current() };
+      for (const listener of listeners) listener();
+    },
     view(plan: GanttSnapshot) {
       const jobs = jobsOf(plan);
       const machines = new Map(plan.equipment.map((machine) => [machine.id, machine.code]));
       return {
         runs: [],
-        splits: (current().splits ?? []).map((split) => splitView(split, plan)),
+        splits: (current().splits ?? []).map((split) => ({
+          ...splitView(split, plan),
+          displayNumber: jobs.get(split.jobOrderId)?.displayNumber ?? split.displayNumber,
+        })),
         changes: current().changes.map((change) => {
           const job = jobs.get(change.jobOrderId);
           return {
@@ -592,9 +626,9 @@ export function createServerDraft(api: Transport, plant = '') {
           saved.revision && saved.placements?.length
             ? {
                 revision: saved.revision,
-                placements: saved.placements.map((placement) => ({
+                placements: saved.placements.map((placement, index) => ({
                   ...placement,
-                  displayNumber: names.get(placement.jobOrderId) ?? placement.jobOrderId,
+                  displayNumber: names.get(placement.jobOrderId) ?? `Saved job ${index + 1}`,
                 })),
               }
             : undefined;

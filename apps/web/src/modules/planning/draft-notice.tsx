@@ -37,7 +37,7 @@ function failure(error: unknown, draft: GanttDraft) {
       change.displayNumber,
     ]),
   );
-  const label = (id: string) => labels.get(id) ?? id;
+  const label = (id: string) => labels.get(id) ?? 'another job';
   if (hasErrorCode(error, 'planning.draft_stale'))
     return 'Your draft changed in another tab. Reload it before making more changes.';
   if (hasErrorCode(error, 'planning.review_changed'))

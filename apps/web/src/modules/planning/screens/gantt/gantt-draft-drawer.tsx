@@ -109,6 +109,13 @@ function ConflictLine({
   );
 }
 
+function statusLabel(row: DraftStatus) {
+  if (row.status === 'ROW_GONE') return 'Job removed or cancelled';
+  if (row.status === 'LOCK_LOST')
+    return row.heldByOther ? 'Reservation lost' : 'Reservation expired';
+  return row.status && row.status !== 'OK' ? row.status : 'Ready to save';
+}
+
 /** A run of the draft as one line (plan 18, Runs): what it did, with Split run as its action. */
 function RunLine({
   run,
@@ -211,15 +218,7 @@ function ChangeLine({
       <div className="flex items-center gap-2">
         <span className="font-mono text-xs font-semibold">{change.displayNumber}</span>
         <Badge variant="outline">
-          {past
-            ? 'Start has passed'
-            : change.status === 'LOCK_LOST'
-              ? change.heldByOther
-                ? 'Reservation lost'
-                : 'Reservation expired'
-              : change.status && change.status !== 'OK'
-                ? change.status
-                : 'Ready to save'}
+          {past && change.status !== 'ROW_GONE' ? 'Start has passed' : statusLabel(change)}
         </Badge>
         <span className="grow" />
         {change.status === 'STALE' && !change.operationLocked && !change.heldByOther && (
@@ -231,8 +230,10 @@ function ChangeLine({
       </div>
       {conflictDetail(change, timeZone, formats)}
       <p className="text-xs text-muted-foreground">
-        {machineName(change.equipment)},{' '}
-        {formatSpan(change.to.setupStartMs, change.to.endMs, timeZone)}
+        {change.equipment === change.equipmentId
+          ? 'Machine unavailable'
+          : machineName(change.equipment)}
+        , {formatSpan(change.to.setupStartMs, change.to.endMs, timeZone)}
         {change.from !== undefined &&
           `; was ${formatPlantDateTime(change.from.setupStartMs, timeZone)}`}
         {change.reason === 'cascade' && '; moved by the cascade'}
@@ -449,15 +450,7 @@ export function GanttDraftDrawer({
                       a new unplaced job.
                     </p>
                     <div className="flex items-center justify-between">
-                      <Badge variant="outline">
-                        {split.status === 'LOCK_LOST'
-                          ? split.heldByOther
-                            ? 'Reservation lost'
-                            : 'Reservation expired'
-                          : split.status && split.status !== 'OK'
-                            ? split.status
-                            : 'Ready to save'}
-                      </Badge>
+                      <Badge variant="outline">{statusLabel(split)}</Badge>
                       {discardButton(split)}
                     </div>
                     {conflictDetail(split, timeZone, formats)}

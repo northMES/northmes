@@ -106,6 +106,8 @@ If a setup start passes before autosave reaches the server, the draft stays edit
 
 If the start passes after the draft syncs, **Save changes** asks you to confirm the `PAST` conflict with a reason. For a stale job, **Reapply to latest job** keeps the machine and start and recalculates the duration. Check the new end time before confirming.
 
+If **My draft** shows **Job removed or cancelled**, choose **Discard** beside that move or split. You cannot reapply it. If the job number is missing, a label such as **unavailable job 1** helps you distinguish the affected changes. Discard each affected change before saving the rest of your draft.
+
 If live updates pause, wait for the connection to recover. **Retry autosave** sends your local moves and splits again. **Reload draft** replaces local edits with the server copy.
 
 If another planner takes your reservation, the board and Gantt announce the affected jobs, even during conflict review. Your moves and splits stay in **My draft**. When the other planner's reservation expires, the board and Gantt check the order even if it is off the current page. This check does not extend the reservation.

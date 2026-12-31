@@ -840,6 +840,95 @@ it('rereads ownership when Save interrupts a refresh and then fails', async () =
   expect(session.takeTransfers()).toEqual(['1003.10']);
 });
 
+it('#1401 a number learned during autosave reaches subscribers without a second write and expires with the job', async () => {
+  const saved = { ...restored, changes: [{ ...row, displayNumber: null }] };
+  const pending = Promise.withResolvers<typeof saved>();
+  const replace = vi.fn(() => pending.promise);
+  let active = true;
+  const api = {
+    read: async () => (active ? saved : { ...saved, changes: [] }),
+    replace,
+    commit: vi.fn(),
+  };
+  const session = createServerDraft(api, 'pyr');
+  await session.load();
+  const writing = session.set(session.get().draft, plan);
+  const source = session.get().draft;
+  const seen: string[] = [];
+  const unsubscribe = session.subscribe(() => {
+    for (const change of session.get().draft.changes) seen.push(change.displayNumber);
+  });
+  const view = session.view(plan);
+  expect(session.get().draft.changes[0]?.displayNumber).toBe('unavailable job 1');
+  session.rememberJobNumbers(source, view);
+  expect(seen).toEqual(['1003.10']);
+  unsubscribe();
+  pending.resolve({ ...saved, version: 4 });
+  await writing;
+  expect(replace).toHaveBeenCalledTimes(1);
+  expect(session.get().draft.changes[0]?.displayNumber).toBe('1003.10');
+
+  const other = createServerDraft(api, 'pyr');
+  await other.load();
+  expect(other.get().draft.changes[0]?.displayNumber).toBe('unavailable job 1');
+  active = false;
+  await session.load(true);
+  expect(session.get().draft.changes).toHaveLength(0);
+  active = true;
+  await session.load(true);
+  session.rememberJobNumbers(source, view);
+  expect(session.get().draft.changes[0]?.displayNumber).toBe('unavailable job 1');
+});
+
+it.each(['undo', 'redo'] as const)(
+  '#1401 keeps learned numbers through %s of an unrelated edit and a discarded and restored split',
+  async (direction) => {
+    const saved = {
+      ...restored,
+      changes: [{ ...row, displayNumber: null }],
+      splits: [
+        {
+          ...row,
+          __typename: 'DraftSplit' as const,
+          jobOrderId: 'jo-1001-10',
+          productionOrderId: 'po-1001',
+          newJobOrderId: 'new',
+          quantity: '4',
+          displayNumber: null,
+        },
+      ],
+    };
+    const session = createServerDraft({
+      read: async () => saved,
+      replace: async ({ splits }) => (splits === '[]' ? { ...saved, splits: [] } : saved),
+      commit: vi.fn(),
+    });
+    const empty = { ...plan, productionOrders: [] };
+    const step = async (action: 'undo' | 'redo') => {
+      expect(session.step(action)).toBe(true);
+      await vi.waitFor(() => expect(session.get().phase).toBe('ready'));
+    };
+    await session.load();
+    const original = session.get().draft;
+    await session.set({ ...original, splits: [] }, empty);
+    await session.set(original, empty);
+    if (direction === 'redo') {
+      await step('undo');
+      await step('undo');
+    }
+    session.rememberJobNumbers(session.get().draft, session.view(plan));
+    await step(direction);
+    expect(session.view(empty).splits).toHaveLength(0);
+    expect(session.view(empty).changes[0]?.displayNumber).toBe('1003.10');
+    await step(direction);
+    expect(session.view(empty).splits[0]?.displayNumber).toBe('1001.10');
+    expect(session.view(empty).changes[0]?.from).toBeUndefined();
+    await session.load(true);
+    expect(session.get()).toMatchObject({ canUndo: false, canRedo: false });
+    expect(session.view(empty).splits[0]?.displayNumber).toBe('1001.10');
+  },
+);
+
 it('names a restored move before its order page loads', async () => {
   const session = createServerDraft({
     read: async () => restored,
@@ -1324,6 +1413,65 @@ it('DR2 a refused write preserves local work, blocks Save and reloads explicitly
   expect(session.view(plan).changes).toHaveLength(1);
   expect(session.get().canUndo).toBe(false);
 });
+
+it.each(['version change', 'forced reload'])(
+  '#1385 keeps surviving job labels and distinguishes a new split after a %s while resetting local edits',
+  async (mode) => {
+    const gone = { ...row, status: 'ROW_GONE', displayNumber: null };
+    const first = { ...gone, jobOrderId: 'first' };
+    const second = { ...gone, jobOrderId: 'second' };
+    const initial = { ...restored, changes: [first, second] };
+    const replacement = {
+      ...restored,
+      version: mode === 'version change' ? 5 : 4,
+      changes: [second],
+      splits: [
+        {
+          ...gone,
+          __typename: 'DraftSplit' as const,
+          jobOrderId: 'third',
+          newJobOrderId: 'new',
+          quantity: '4',
+        },
+      ],
+    };
+    let refreshed = false;
+    const session = createServerDraft(
+      {
+        read: async () => (refreshed ? replacement : initial),
+        replace: async () => ({ ...initial, version: 4 }),
+        commit: vi.fn(),
+      },
+      'plant-a',
+    );
+    await session.load();
+    const { draft } = session.get();
+    await session.set(
+      {
+        ...draft,
+        changes: draft.changes.map((change) => ({ ...change, from: change.to })),
+      },
+      plan,
+    );
+    expect(session.get().canUndo).toBe(true);
+    expect(session.get().draft.changes[1]).toMatchObject({
+      displayNumber: 'unavailable job 2',
+      from: { setupStartMs: Date.parse(row.setupStartAt) },
+    });
+
+    refreshed = true;
+    await session.load(mode === 'forced reload');
+    const current = session.get();
+    expect(current.draft.changes).toMatchObject([
+      { jobOrderId: 'second', displayNumber: 'unavailable job 2' },
+    ]);
+    expect(current.draft.splits).toMatchObject([
+      { jobOrderId: 'third', displayNumber: 'unavailable job 3' },
+    ]);
+    expect(current.draft.changes[0]?.from).toBeUndefined();
+    expect(current.canUndo).toBe(false);
+  },
+);
 
 it('DR1 restores the draft without creating undo history and keeps its base across a plan refresh', async () => {
   const writes: string[] = [];

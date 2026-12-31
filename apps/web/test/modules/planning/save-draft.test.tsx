@@ -3,13 +3,24 @@
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
 import { PresentationProvider } from '@northmes/ui';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { ShellProvider } from '@northmes/web-sdk';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
-import type { DraftConflict, GanttDraft } from '../../../src/modules/planning/gantt-draft.ts';
-import { saveAnnouncement } from '../../../src/modules/planning/planning-draft.tsx';
+import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
+import {
+  type DraftConflict,
+  discardChange,
+  type GanttDraft,
+} from '../../../src/modules/planning/gantt-draft.ts';
+import {
+  PlantDraftContext,
+  saveAnnouncement,
+  usePlanningDraft,
+} from '../../../src/modules/planning/planning-draft.tsx';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
+import { createServerDraft } from '../../../src/modules/planning/server-draft.ts';
 
 afterEach(cleanup);
 
@@ -246,6 +257,153 @@ function drawer(
   );
   return save;
 }
+
+function missingJobs() {
+  const gone = {
+    productionOrderId: 'internal-order',
+    baseVersion: 1,
+    status: 'ROW_GONE',
+    displayNumber: null,
+    expiresAt: null,
+    holderId: null,
+    heldByOther: false,
+    holderIsMe: false,
+    takenAt: null,
+    operationLocked: false,
+    changedByName: null,
+    holderName: null,
+  };
+  const move = {
+    ...gone,
+    ...placement,
+    __typename: 'DraftChange' as const,
+    equipmentId: 'internal-machine',
+    plannedRunS: 7800,
+    plannedSetupS: 1200,
+    displayNumber: null,
+  };
+  const split = {
+    ...gone,
+    __typename: 'DraftSplit' as const,
+    jobOrderId: 'internal-split',
+    newJobOrderId: 'internal-new',
+    quantity: '12',
+  };
+  return { move, split };
+}
+
+it('#1401 keeps move and split numbers after their plan page disappears and the draft reloads', async () => {
+  const { move, split } = missingJobs();
+  const saved = {
+    __typename: 'ScheduleDraft' as const,
+    version: 3,
+    changes: [{ ...move, jobOrderId: 'jo-1003-10' }],
+    splits: [{ ...split, jobOrderId: 'jo-1001-10' }],
+  };
+  const api = { read: async () => saved, replace: vi.fn(), commit: vi.fn() };
+  const session = createServerDraft(api, 'pyr');
+  await session.load();
+  const plan = g1Snapshot();
+  const empty: typeof plan = { ...plan, productionOrders: [] };
+  const live = { session, connected: true, canSave: true, refresh: vi.fn() };
+  const { result, rerender } = renderHook((page) => usePlanningDraft(page), {
+    initialProps: empty,
+    wrapper: ({ children }) => (
+      <ShellProvider value={{ plant: 'pyr' }}>
+        <PlantDraftContext.Provider value={live}>{children}</PlantDraftContext.Provider>
+      </ShellProvider>
+    ),
+  });
+  const labels = () => [
+    result.current[0].changes[0]?.displayNumber,
+    result.current[0].splits?.[0]?.displayNumber,
+  ];
+  expect(labels()).toEqual(['unavailable job 1', 'unavailable job 2']);
+  rerender(plan);
+  expect(labels()).toEqual(['1003.10', '1001.10']);
+  rerender(empty);
+  expect(labels()).toEqual(['1003.10', '1001.10']);
+  await act(() => session.load(true));
+  expect(labels()).toEqual(['1003.10', '1001.10']);
+  expect(result.current[0].changes[0]?.from).toBeUndefined();
+  expect(session.get().canUndo).toBe(false);
+  expect(api.replace).not.toHaveBeenCalled();
+});
+
+it('#1385 distinguishes removed jobs on restore and announces each discard without losing the valid move', async () => {
+  const { move, split } = missingJobs();
+  const session = createServerDraft({
+    read: async () => ({
+      __typename: 'ScheduleDraft',
+      version: 3,
+      changes: [
+        { ...move, jobOrderId: 'internal-first' },
+        { ...move, jobOrderId: 'internal-second' },
+        { ...move, jobOrderId: 'internal-numbered', displayNumber: '42.20' },
+        { ...move, jobOrderId: 'internal-valid', displayNumber: '42.10', status: 'OK' },
+      ],
+      splits: [split],
+    }),
+    replace: vi.fn(),
+    commit: vi.fn(),
+  });
+  await session.load();
+  let { draft } = session.get();
+  const view = () => (
+    <GanttDraftDrawer
+      open
+      onClose={vi.fn()}
+      finalFocus={() => null}
+      timeZone="UTC"
+      machineName={(code) => code ?? 'Unknown'}
+      draft={draft}
+      history={{
+        undo: undefined,
+        redo: undefined,
+        clear: vi.fn(),
+        canEdit: true,
+        onKeyDown: () => false,
+        server: {
+          phase: 'ready',
+          canSave: true,
+          save: session.save,
+          rebase: vi.fn(),
+          reload: vi.fn(),
+          retry: vi.fn(),
+          backToDraft: vi.fn(),
+          error: undefined,
+        },
+      }}
+      conflicts={[]}
+      onCascadeFromHere={vi.fn()}
+      onMoveBack={vi.fn()}
+      onDiscardChange={(id) => {
+        draft = discardChange(draft, id);
+        rerender(view());
+      }}
+      onSplitRun={vi.fn()}
+    />
+  );
+  const { rerender } = render(view());
+  const save = await screen.findByRole('button', { name: 'Save changes' });
+  expect(document.body.textContent).not.toMatch(/internal-|ROW_GONE/);
+  expect(screen.getAllByText('Job removed or cancelled')).toHaveLength(4);
+  expect(screen.queryByRole('button', { name: /Reapply/ })).toBeNull();
+  for (const label of [
+    'move of unavailable job 1',
+    'move of unavailable job 2',
+    'move of 42.20',
+    'split of unavailable job 3',
+  ]) {
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: `Discard ${label}` }));
+    await waitFor(() =>
+      expect(document.getElementById('announcer-polite')?.textContent).toBe(`Discarded ${label}.`),
+    );
+  }
+  expect(screen.getByRole('button', { name: 'Discard move of 42.10' })).toBeTruthy();
+  expect(save.getAttribute('aria-disabled')).toBe('false');
+});
 
 it('#1384 keeps focus in the drawer without Undo and leaves later refreshes alone', async () => {
   const user = userEvent.setup();
