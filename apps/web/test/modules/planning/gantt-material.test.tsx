@@ -160,7 +160,7 @@ describe('the material warning on the order Gantt (plan 07, Material warnings; d
     await chooseDetailsAction(panel, 'Move');
     const controls = within(panel).getByRole('group', { name: 'Move 1004.10' });
     // Later until the move starts on Monday, after purchase order 7740 arrives.
-    const startsMonday = () => /CNC \d, Mon 9 Nov/.test(controls.textContent ?? '');
+    const startsMonday = () => /CNC \d, 2026-11-09 /.test(controls.textContent ?? '');
     for (let step = 0; step < 8 && !startsMonday(); step += 1) {
       await userEvent.click(within(controls).getByRole('button', { name: 'Later' }));
     }
