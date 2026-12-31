@@ -277,6 +277,11 @@ export function BoardGrid({
   const current = model.notPlaced.findIndex((row) => row.jobOrder.id === lastUnplaced?.id);
   const unplacedIndex =
     current >= 0 ? current : Math.min(lastUnplaced?.index ?? 0, model.notPlaced.length - 1);
+  // Refreshes can shift the job or replace it without firing another focus event.
+  if (lastUnplaced && current !== lastUnplaced.index) {
+    const row = model.notPlaced[unplacedIndex];
+    setLastUnplaced(row && { id: row.jobOrder.id, index: unplacedIndex });
+  }
   const previousUnplaced = model.notPlaced[unplacedIndex - 1];
   const nextUnplaced = model.notPlaced[unplacedIndex + 1];
   const stepUnplaced = (step: -1 | 1) => {
