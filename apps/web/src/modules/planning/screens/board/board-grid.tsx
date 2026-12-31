@@ -4,7 +4,14 @@
 import type { JobOrderSpan } from '@northmes/planning-domain';
 import { cn } from 'cn';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { IconButton } from '../../../../ui/components/icon-button/index.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
 import {
@@ -270,7 +277,10 @@ export function BoardGrid({
     },
   );
   const showNotPlaced = model.notPlaced.length > 0;
-  const touchStart = useRef<{ x: number; y: number } | undefined>(undefined);
+  const touchStart = useRef<{ x: number; y: number; cancel: () => void } | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (showNotPlaced) return () => touchStart.current?.cancel();
+  }, [showNotPlaced]);
   // A machine can own the Tab stop while the strip still shows the last focused job.
   // When that job moves to a machine, its successor takes its place, or the new last job.
   const [lastUnplaced, setLastUnplaced] = useState<{ id: string; index: number }>();
@@ -604,20 +614,26 @@ export function BoardGrid({
           <div
             data-pinned-row
             className="flex touch-pan-y scroll-px-2 items-center gap-2 overflow-hidden px-2"
-            onTouchStart={({ touches }) => {
+            onTouchStart={({ touches, currentTarget }) => {
+              touchStart.current?.cancel();
               const touch = touches.length === 1 ? touches[0] : undefined;
-              touchStart.current = touch && { x: touch.clientX, y: touch.clientY };
+              if (!touch) return;
+              // Capture the next finger even if it taps outside while this one stays still.
+              const doc = currentTarget.ownerDocument;
+              const cancel = () => {
+                doc.removeEventListener('touchstart', cancel, true);
+                touchStart.current = undefined;
+              };
+              touchStart.current = { x: touch.clientX, y: touch.clientY, cancel };
+              doc.addEventListener('touchstart', cancel, { capture: true, passive: true });
             }}
             onTouchMove={({ touches }) => {
-              // A second finger can start outside the strip and lift before this one.
-              if (touches.length > 1) touchStart.current = undefined;
+              if (touches.length > 1) touchStart.current?.cancel();
             }}
-            onTouchCancel={() => {
-              touchStart.current = undefined;
-            }}
+            onTouchCancel={() => touchStart.current?.cancel()}
             onTouchEnd={({ touches, changedTouches }) => {
               const start = touchStart.current;
-              touchStart.current = undefined;
+              start?.cancel();
               const end = changedTouches[0];
               if (!start || !end || touches.length !== 0 || changedTouches.length !== 1) return;
               const dx = end.clientX - start.x;
