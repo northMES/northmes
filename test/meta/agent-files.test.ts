@@ -246,6 +246,11 @@ function agentBody(path: string): string {
 describe('blast-radius agent', () => {
   const path = '.claude/agents/blast-radius.md';
 
+  it('#1397 the blast-radius agent declares no MCP servers', () => {
+    const agent = agentFrontmatter(path);
+    expect(agent).not.toHaveProperty('mcpServers');
+  });
+
   it('ADR0099 the agent and PR template ask for Blast radius without a Tier line', () => {
     const template = readFileSync(join(root, '.github/PULL_REQUEST_TEMPLATE.md'), 'utf8');
     for (const body of [agentBody(path), template]) {
