@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 
+import type { Presentation } from '@northmes/contracts/format';
 import type { JobOrderSpan } from '@northmes/planning-domain';
+import { usePresentation } from '@northmes/ui';
 import { cn } from 'cn';
 import { CircleCheck, Clock, Lock, Pencil, TriangleAlert } from 'lucide-react';
 import {
@@ -61,13 +63,14 @@ export function blockContent(
   view: GanttViewContext,
   onChain: boolean,
   id: string,
+  formats: Presentation,
   width?: number,
 ) {
   const { snapshot, machineName, draftRowIds, boardFields, materialShortages } = view;
   const inDraft = draftRowIds?.has(row.jobOrder.id) === true;
   const material = materialShortages?.get(row.operation.displayNumber);
   const lines = blockLines(boardFields.block, row, snapshot, machineName);
-  const facts = blockFacts(row, snapshot, machineName(row.jobOrder.equipment), {
+  const facts = blockFacts(row, snapshot, machineName(row.jobOrder.equipment), formats, {
     onChain,
     inDraft,
     material,
@@ -123,6 +126,7 @@ export function GanttBlock({
   readonly onChain: boolean;
   readonly onSelect: () => void;
 }) {
+  const formats = usePresentation();
   const view = useGanttView();
   const { scale, snapshot, machineName, move, boardFields } = view;
   const { jobOrder, operation, order } = row;
@@ -192,7 +196,7 @@ export function GanttBlock({
     label: accessibleLabel,
     attributes,
     article,
-  } = blockContent(row, view, onChain, `${descriptionId}-name`, width);
+  } = blockContent(row, view, onChain, `${descriptionId}-name`, formats, width);
   const states = blockStates(row, snapshot, { onChain, inDraft, material });
   const short = material !== undefined && material.length > 0;
   const locked = states.some((state) => state.kind === 'locked');
@@ -563,7 +567,14 @@ export function GanttBlock({
           order={row.order}
           id={descriptionId}
           hidden
-          fields={hoverFields(row, snapshot, machineName, boardFields.hover, material ?? [])}
+          fields={hoverFields(
+            row,
+            snapshot,
+            machineName,
+            boardFields.hover,
+            formats,
+            material ?? [],
+          )}
         />
       )}
     </>

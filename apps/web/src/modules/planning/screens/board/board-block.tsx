@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { formatSpan } from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { cn } from 'cn';
 import {
   CircleCheck,
@@ -114,6 +116,7 @@ export function BoardBlock({
   /** Shift+F10, the context menu key or a right click opens the block menu at the block. */
   readonly onMenu: (anchor: HTMLElement) => void;
 }) {
+  const formats = usePresentation();
   const { draftRowIds, move, scale, machineName: machineNameOf, boardFields } = useGanttView();
   // The press in progress: where it started, whether it has become a drag, and the machine under
   // the pointer that the operation may not use, which refuses the drop.
@@ -150,7 +153,9 @@ export function BoardBlock({
   const placement = jobOrder.placement;
   if (placement === undefined) return null;
   const timeZone = snapshot.plant.timeZone;
-  const states = boardBlockStates(row, snapshot, { inDraft: draftRowIds?.has(jobOrder.id) });
+  const states = boardBlockStates(row, snapshot, formats, {
+    inDraft: draftRowIds?.has(jobOrder.id),
+  });
   // Keyboard move mode (plan 07, Moving without dragging): M on the focused block enters it; Left
   // and Right step one snap, Up and Down the allowed machines, Enter commits to the draft and
   // Escape cancels. The keys stay with the block while it moves, so the grid's arrows wait.
@@ -278,7 +283,7 @@ export function BoardBlock({
     machine,
     formatSpan(placement.setupStartMs, placement.endMs, timeZone),
     ...(jobOrder.reservedByMe && jobOrder.takenAt
-      ? [`Soft lock: ${reservationText(jobOrder, timeZone)}`]
+      ? [`Soft lock: ${reservationText(jobOrder, timeZone, formats)}`]
       : []),
     ...states.map((state) => state.text),
     ...lines.extraNames,

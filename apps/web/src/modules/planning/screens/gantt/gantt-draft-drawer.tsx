@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatNumber, formatPlantDateTime, formatSpan } from '@northmes/contracts/format';
+import {
+  formatNumber,
+  formatPlantDateTime,
+  formatSpan,
+  type Presentation,
+} from '@northmes/contracts/format';
 import { usePresentation } from '@northmes/ui';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
@@ -28,6 +33,7 @@ import {
   runSummary,
 } from '../../gantt-draft.ts';
 import type { DraftHistory } from '../../planning-draft.tsx';
+import { reservationSince } from '../../reservation-text.ts';
 
 /** Why Save is drawn disabled until the plan server exists (plan 18, phase 2). */
 export const saveReason = 'Saving needs the plan server.';
@@ -133,7 +139,7 @@ function RunLine({
   );
 }
 
-function conflictDetail(row: DraftStatus, timeZone: string) {
+function conflictDetail(row: DraftStatus, timeZone: string, formats: Presentation) {
   if (row.status === 'STALE') {
     if (row.operationLocked) return 'Operation locked';
     return row.changedByName
@@ -142,9 +148,7 @@ function conflictDetail(row: DraftStatus, timeZone: string) {
   }
   if (row.status !== 'LOCK_LOST' || !row.heldByOther) return null;
   const holder = row.holderName ?? 'another planner';
-  return row.takenAt
-    ? `Reserved by ${holder} since ${formatPlantDateTime(Date.parse(row.takenAt), timeZone, { zoneLabel: true })}`
-    : `Reserved by ${holder}`;
+  return `Reserved by ${reservationSince(holder, row.takenAt, timeZone, formats)}`;
 }
 
 function SplitReview({
@@ -183,6 +187,7 @@ function SplitReview({
 }
 
 function ChangeLine({
+  formats,
   discard,
   past,
   change,
@@ -191,6 +196,7 @@ function ChangeLine({
   machineName,
 }: {
   readonly change: DraftChange;
+  readonly formats: Presentation;
   readonly past: boolean;
   readonly discard: ReactNode;
   readonly rebase: ((id: string) => void) | undefined;
@@ -223,7 +229,7 @@ function ChangeLine({
         )}
         {discard}
       </div>
-      {conflictDetail(change, timeZone)}
+      {conflictDetail(change, timeZone, formats)}
       <p className="text-xs text-muted-foreground">
         {machineName(change.equipment)},{' '}
         {formatSpan(change.to.setupStartMs, change.to.endMs, timeZone)}
@@ -454,7 +460,7 @@ export function GanttDraftDrawer({
                       </Badge>
                       {discardButton(split)}
                     </div>
-                    {conflictDetail(split, timeZone)}
+                    {conflictDetail(split, timeZone, formats)}
                     <SplitReview
                       split={split}
                       rebase={
@@ -477,6 +483,7 @@ export function GanttDraftDrawer({
                     key={change.jobOrderId}
                     change={change}
                     timeZone={timeZone}
+                    formats={formats}
                     machineName={machineName}
                   />
                 ))}

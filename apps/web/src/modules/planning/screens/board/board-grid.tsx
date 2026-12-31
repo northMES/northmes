@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 
 import type { JobOrderSpan } from '@northmes/planning-domain';
+import { usePresentation } from '@northmes/ui';
 import { cn } from 'cn';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
@@ -261,6 +262,7 @@ export function BoardGrid({
   emptyText = 'No jobs in this range',
 }: BoardGridProps) {
   const columns = `${machineWidth}px ${timeWidth}px`;
+  const formats = usePresentation();
   const headerId = useId();
   const machineCount = model.groups.reduce((sum, group) => sum + group.machines.length, 0);
   const tab = (key: string) => (key === tabStop ? 0 : -1);
@@ -687,7 +689,7 @@ export function BoardGrid({
                 <span className="sr-only">, {quantityText(row.jobOrder)}, not placed</span>
                 {row.jobOrder.takenAt && (
                   <span className="truncate">
-                    Soft lock: {reservationText(row.jobOrder, snapshot.plant.timeZone)}
+                    Soft lock: {reservationText(row.jobOrder, snapshot.plant.timeZone, formats)}
                   </span>
                 )}
               </div>

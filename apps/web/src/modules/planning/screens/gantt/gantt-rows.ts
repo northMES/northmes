@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDate, formatSpan } from '@northmes/contracts/format';
+import {
+  formatDuration,
+  formatPlantDate,
+  formatSpan,
+  type Presentation,
+} from '@northmes/contracts/format';
 import type {
   EarlyOrder,
   GanttJobOrder,
@@ -368,7 +373,11 @@ export function latenessText(analysis: OrderAnalysis | undefined): string {
  * the span and, for an order, whether it is on time: "Order 1001, Tue 3 Nov 11:30 to Thu 5 Nov
  * 10:45, on time".
  */
-export function summaryName(row: RunRow | OrderRow, timeZone: string): string {
+export function summaryName(
+  row: RunRow | OrderRow,
+  timeZone: string,
+  formats: Presentation,
+): string {
   const span = rowSpan(row);
   const spanText = span === undefined ? 'not placed' : formatSpan(span.fromMs, span.toMs, timeZone);
   if (row.kind === 'run') {
@@ -379,7 +388,7 @@ export function summaryName(row: RunRow | OrderRow, timeZone: string): string {
       ? 'planned end unknown'
       : latenessText(row.analysis);
   const reserved = row.order.jobOrders.find((job) => job.takenAt);
-  const lock = reserved ? `, Soft lock: ${reservationText(reserved, timeZone)}` : '';
+  const lock = reserved ? `, Soft lock: ${reservationText(reserved, timeZone, formats)}` : '';
   return `Order ${row.order.number}, ${spanText}, ${timing}${lock}`;
 }
 

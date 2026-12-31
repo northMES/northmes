@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { usePresentation } from '@northmes/ui';
 import { Ellipsis } from 'lucide-react';
 import { useContext, useRef } from 'react';
 import {
@@ -33,6 +34,7 @@ export function rowMenuLabel(row: RunRow | OrderRow): string {
  * the row opens it.
  */
 export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
+  const formats = usePresentation();
   const { runActions, toggleChain, timeZone } = useGanttView();
   const label = rowMenuLabel(row);
   const live = useContext(PlantDraftContext);
@@ -73,7 +75,7 @@ export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
           <DropdownMenuGroup>
             {reservation && (
               <DropdownMenuLabel>
-                Soft lock: {reservationText(reservation, timeZone)}
+                Soft lock: {reservationText(reservation, timeZone, formats)}
               </DropdownMenuLabel>
             )}
             <DropdownMenuItem
@@ -99,7 +101,7 @@ export function GanttRowMenu({ row }: { readonly row: RunRow | OrderRow }) {
                       productionOrderId: row.order.id,
                       number: row.order.number,
                       expectedHolderId: holder,
-                      reservation: reservationText(reservation, timeZone),
+                      reservation: reservationText(reservation, timeZone, formats),
                       expectedReservationId: reservationId,
                       anchor: anchor.current,
                     });

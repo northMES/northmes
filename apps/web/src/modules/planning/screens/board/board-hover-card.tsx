@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import { formatDuration, formatPlantDateTime, type Presentation } from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { shownFields } from '../../board-fields.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
@@ -37,6 +38,7 @@ export function boardHoverFields(
   row: JobOrderRow,
   snapshot: GanttSnapshot,
   machine: string,
+  formats: Presentation,
   hoverIds?: readonly string[],
 ): HoverField[] {
   const { jobOrder, operation, order } = row;
@@ -44,7 +46,10 @@ export function boardHoverFields(
   const reservation = {
     id: 'board:softLock',
     label: 'Soft lock',
-    value: jobOrder.held || jobOrder.reservedByMe ? reservationText(jobOrder, timeZone) : 'Nobody',
+    value:
+      jobOrder.held || jobOrder.reservedByMe
+        ? reservationText(jobOrder, timeZone, formats)
+        : 'Nobody',
   };
   if (hoverIds !== undefined) {
     const fields: HoverField[] = shownFields(hoverIds, row, snapshot, () => machine);
@@ -111,7 +116,8 @@ export function BoardHoverCard({
   readonly machine: string;
   readonly states: readonly BoardBlockState[];
 }) {
-  const fields = boardHoverFields(row, snapshot, machine, hoverIds);
+  const formats = usePresentation();
+  const fields = boardHoverFields(row, snapshot, machine, formats, hoverIds);
   return (
     <div className="grid w-72 gap-1.5 text-data">
       <p className="min-w-0 wrap-anywhere font-mono text-sm font-semibold">

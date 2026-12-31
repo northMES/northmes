@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatSpan } from '@northmes/contracts/format';
+import { formatSpan, type Presentation } from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { Layers } from 'lucide-react';
 import { type FocusEvent, useState } from 'react';
 import { Button } from '../../../../ui/primitives/button.tsx';
@@ -41,11 +42,14 @@ export function clusterName(
   rows: readonly JobOrderRow[],
   snapshot: GanttSnapshot,
   span: { readonly fromMs: number; readonly toMs: number },
+  formats: Presentation,
   draftRowIds: ReadonlySet<string> = new Set(),
 ): string {
   const counts = new Map<BoardBlockState['kind'], number>();
   for (const row of rows) {
-    const states = boardBlockStates(row, snapshot, { inDraft: draftRowIds.has(row.jobOrder.id) });
+    const states = boardBlockStates(row, snapshot, formats, {
+      inDraft: draftRowIds.has(row.jobOrder.id),
+    });
     const kinds = new Set(states.map((state) => state.kind));
     for (const kind of kinds) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
@@ -95,6 +99,7 @@ export function BoardCluster({
   /** A row's button opens the Details of its job order, as a block's double click does. */
   readonly onOpenDetails: (jobOrderId: string) => void;
 }) {
+  const formats = usePresentation();
   const { draftRowIds } = useGanttView();
   const [open, setOpen] = useState(false);
   const selected = rows.some((row) => row.order.id === selectedOrderId);
@@ -111,7 +116,7 @@ export function BoardCluster({
             tabIndex={focusable ? 0 : -1}
             data-board-focus={focusKey}
             data-cluster={rows.map((row) => row.jobOrder.displayNumber).join(' ')}
-            aria-label={clusterName(rows, snapshot, span, draftRowIds)}
+            aria-label={clusterName(rows, snapshot, span, formats, draftRowIds)}
             aria-haspopup="dialog"
             aria-selected={selected}
             onFocus={onFocus}
@@ -161,7 +166,9 @@ export function BoardCluster({
                     row.jobOrder.placement.endMs,
                     timeZone,
                   )}
-                  {boardBlockStates(row, snapshot, { inDraft: draftRowIds?.has(row.jobOrder.id) })
+                  {boardBlockStates(row, snapshot, formats, {
+                    inDraft: draftRowIds?.has(row.jobOrder.id),
+                  })
                     .map((state) => `, ${state.text}`)
                     .join('')}
                 </span>

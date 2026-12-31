@@ -353,7 +353,7 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, sourceOf(snapshot), 'board');
     const board = await findBoard();
     const job = within(board).getByRole('gridcell', {
-      name: /1001\.20 .*You since Tue 3 Nov 09:15/,
+      name: /1001\.20 .*You since 2026-11-03 09:15 CET/,
     });
     expect(job.querySelector('[data-marker="held"]')).toBeNull();
   });

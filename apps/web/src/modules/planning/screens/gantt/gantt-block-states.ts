@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDateTime, formatSpan } from '@northmes/contracts/format';
+import {
+  formatDuration,
+  formatPlantDateTime,
+  formatSpan,
+  type Presentation,
+} from '@northmes/contracts/format';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { MaterialShortage } from '../../material-projection.ts';
 import { reservationText } from '../../reservation-text.ts';
@@ -165,6 +170,7 @@ export function blockFacts(
   row: JobOrderRow,
   snapshot: GanttSnapshot,
   machineName: string,
+  formats: Presentation,
   options: BlockStateOptions & { readonly extraNames?: readonly string[] } = {},
 ): string {
   const { jobOrder } = row;
@@ -184,7 +190,7 @@ export function blockFacts(
     span,
     `${setupText(row, snapshot)}, run ${formatDuration(jobOrder.plannedRunS)}`,
     statusLabel(jobOrder.status).toLowerCase(),
-    ...(jobOrder.takenAt ? [`Soft lock: ${reservationText(jobOrder, timeZone)}`] : []),
+    ...(jobOrder.takenAt ? [`Soft lock: ${reservationText(jobOrder, timeZone, formats)}`] : []),
     ...(release !== undefined && !states.some((state) => state.kind === 'conflict')
       ? [release]
       : []),

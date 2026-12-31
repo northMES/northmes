@@ -182,10 +182,10 @@ function drawer(
       wrapper: ({ children }) => (
         <PresentationProvider
           value={{
-            timeZone: 'UTC',
+            timeZone: 'Europe/Stockholm',
             numberFormat: 'commaPoint',
-            dateFormat: 'iso',
-            hourCycle: 'h23',
+            dateFormat: 'dmyDot',
+            hourCycle: 'h12',
           }}
         >
           {children}
@@ -270,7 +270,9 @@ it('#1200 shows who reserved each move and split and when the reservation began'
     holderName: 'Planner B',
     takenAt: '2030-01-07T07:15:00Z',
   });
-  expect(await screen.findAllByText(/Reserved by Planner B since .*07:15/)).toHaveLength(2);
+  expect(
+    await screen.findAllByText('Reserved by Planner B since 07.01.2030 7:15 am UTC'),
+  ).toHaveLength(2);
 });
 
 it('#1200 uses a generic holder when the name is hidden', async () => {
