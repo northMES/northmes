@@ -26,6 +26,7 @@ test('#1116 navigate a quiet week by keyboard and filter to one of 1,250 orders 
   await expect(unplaced).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(placed).toBeFocused();
+  await expect(page.getByRole('tooltip').filter({ hasText: 'HERE.10' })).toHaveCSS('opacity', '1');
   await checkA11y('Quiet week with a placed job and an unplaced job');
 
   await page.getByRole('searchbox', { name: 'Filter orders' }).fill('FAR-1250');
