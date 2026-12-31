@@ -105,6 +105,21 @@ for (const name of ['code-reviewer', 'blast-radius']) {
     expect(agent.omitClaudeMd).toBe(true);
     expect(agent).not.toHaveProperty('hooks');
   });
+
+  it(`#1397 ${name} requires the caller's complete snapshot and stops on missing inputs`, () => {
+    const body = agentBody(path);
+    const caller = readFileSync(join(root, 'CLAUDE.md'), 'utf8');
+    for (const text of [body, caller]) {
+      expect(text).toMatch(/verified branch/i);
+      expect(text).toContain('origin/main...HEAD');
+      expect(text).toMatch(/staged and unstaged/i);
+      expect(text).toMatch(/status --short/);
+      expect(text).toMatch(/contents of (?:every|each) untracked file/i);
+      expect(text).toMatch(/trusted base/i);
+    }
+    expect(body).toMatch(/missing.*stop.*ask/i);
+    expect(body).not.toMatch(/`(?:git|gh) |Bash|review-bash-guard/);
+  });
 }
 
 // The review before the pull request (CLAUDE.md, ADR 0065) runs as a project subagent, so every
@@ -147,8 +162,12 @@ describe('code-reviewer agent', () => {
   });
 
   // A branch that changes .coderabbit.yaml would otherwise choose the rules its own review applies.
-  it('ADR0065 the code-reviewer agent reads the path instructions from main when the branch changes them', () => {
-    expect(agentBody(path)).toContain('`git show origin/main:.coderabbit.yaml`');
+  it('ADR0065 the caller supplies both path rules from main for the reviewer', () => {
+    for (const text of [agentBody(path), readFileSync(join(root, 'CLAUDE.md'), 'utf8')]) {
+      expect(text).toContain('origin/main:.coderabbit.yaml');
+      expect(text).toContain('reviews.path_instructions');
+      expect(text).toContain('reviews.path_filters');
+    }
   });
 
   it('ADR0065 the copy check finds an instruction pasted into the agent with other spacing and backticks', () => {
