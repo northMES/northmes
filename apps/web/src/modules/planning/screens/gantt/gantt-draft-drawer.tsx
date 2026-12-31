@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import {
-  formatNumber,
-  formatPlantDateTime,
-  formatSpan,
-  type Presentation,
-} from '@northmes/contracts/format';
+import { formatNumber, formatPlantDateTime, type Presentation } from '@northmes/contracts/format';
 import { usePresentation } from '@northmes/ui';
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -62,6 +65,7 @@ export function changesText(count: number): string {
 
 /** One conflict line (plan 18, Resolving a break in the draft) with the actions that fit its kind. */
 function ConflictLine({
+  at,
   isSplit,
   canEdit,
   conflict,
@@ -69,6 +73,7 @@ function ConflictLine({
   onMoveBack,
 }: {
   readonly conflict: DraftConflict;
+  readonly at: (ms: number) => string;
   readonly canEdit: boolean;
   readonly onCascadeFromHere: () => void;
   readonly onMoveBack: () => void;
@@ -81,7 +86,10 @@ function ConflictLine({
       data-conflict={conflict.code}
     >
       <p className="text-[0.8125rem] leading-[1.125rem]">
-        {conflict.text} ({conflict.code})
+        {conflict.text}
+        {conflict.pastStartMs !== undefined && ` ${at(conflict.pastStartMs)}, before now`}
+        {conflict.clearsAtMs !== undefined && `; clears at ${at(conflict.clearsAtMs)}`} (
+        {conflict.code})
       </p>
       {!isSplit && (
         <div className="flex flex-wrap gap-1.5">
@@ -194,6 +202,7 @@ function SplitReview({
 }
 
 function ChangeLine({
+  at,
   formats,
   discard,
   past,
@@ -203,6 +212,7 @@ function ChangeLine({
   machineName,
 }: {
   readonly change: DraftChange;
+  readonly at: (ms: number) => string;
   readonly formats: Presentation;
   readonly past: boolean;
   readonly discard: ReactNode;
@@ -233,9 +243,8 @@ function ChangeLine({
         {change.equipment === change.equipmentId
           ? 'Machine unavailable'
           : machineName(change.equipment)}
-        , {formatSpan(change.to.setupStartMs, change.to.endMs, timeZone)}
-        {change.from !== undefined &&
-          `; was ${formatPlantDateTime(change.from.setupStartMs, timeZone)}`}
+        , {at(change.to.setupStartMs)} to {at(change.to.endMs)}
+        {change.from !== undefined && `; was ${at(change.from.setupStartMs)}`}
         {change.reason === 'cascade' && '; moved by the cascade'}
         {change.reason === 'run' && '; placed by the run'}
         {change.reason === 'snappedToRelease' && '; snapped to its release'}
@@ -267,6 +276,11 @@ export function GanttDraftDrawer({
 }: GanttDraftDrawerProps) {
   const reasonId = useId();
   const formats = usePresentation();
+  const at = useMemo(() => {
+    const plant = { ...formats, timeZone };
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone === timeZone;
+    return (ms: number) => formatPlantDateTime(ms, plant, { zoneName: local ? 'auto' : 'always' });
+  }, [formats, timeZone]);
   const saveButton = useRef<HTMLButtonElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -419,6 +433,7 @@ export function GanttDraftDrawer({
               >
                 {conflicts.map((conflict) => (
                   <ConflictLine
+                    at={at}
                     isSplit={splits.some((split) => split.jobOrderId === conflict.draftRow)}
                     canEdit={history.canEdit}
                     key={`${conflict.code}-${conflict.rows.join('-')}`}
@@ -470,6 +485,7 @@ export function GanttDraftDrawer({
               <ul aria-label="Changes" className="grid">
                 {ownChanges.map((change) => (
                   <ChangeLine
+                    at={at}
                     discard={discardButton(change)}
                     past={past?.jobOrderId === change.jobOrderId}
                     rebase={past || server?.phase === 'writing' ? undefined : server?.rebase}

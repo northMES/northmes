@@ -477,6 +477,11 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
     await user.click(button);
     const drawer = await screen.findByRole('dialog', { name: /My draft/ });
     expect(within(drawer).getAllByText(/1001\.10/).length).toBeGreaterThan(0);
+    const zone =
+      Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Stockholm' ? '' : ' CET';
+    expect(within(drawer).getByRole('list', { name: 'Changes' }).textContent).toContain(
+      `2026-11-04 06:00${zone} to 2026-11-04 12:15${zone}; was 2026-11-03 11:30${zone}`,
+    );
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() =>

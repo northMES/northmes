@@ -118,7 +118,8 @@ export interface DraftConflict {
   /** The later row of a precedence break, whose order Cascade from here walks. */
   readonly laterRow: string;
   readonly clearsAtMs?: number;
-  /** "1003.20 starts 45 min before its release from 1003.10; clears at Wed 4 Nov 13:30". */
+  readonly pastStartMs?: number;
+  /** The drawer adds the instant in the current presentation settings. */
   readonly text: string;
 }
 
@@ -285,15 +286,12 @@ function movesWithTools(order: GanttOrder, moves: readonly PlacedMove[]) {
 }
 
 /** The display numbers of a conflict line, as its text names the rows. */
-export function conflictText(
-  timeZone: string,
+function conflictText(
   code: DraftConflictCode,
   rows: readonly [string, string],
-  clearsAtMs: number | undefined,
   beforeByS: number | undefined,
+  clears = '',
 ): string {
-  const at = (ms: number) => formatPlantDateTime(ms, timeZone);
-  const clears = clearsAtMs === undefined ? '' : `; clears at ${at(clearsAtMs)}`;
   switch (code) {
     case 'LEAD_TIME':
     case 'SEND_AHEAD':
@@ -330,7 +328,8 @@ export function draftConflicts(applied: GanttSnapshot, draft: GanttDraft): Draft
       rows: [change.displayNumber, change.displayNumber],
       draftRow: change.jobOrderId,
       laterRow: change.jobOrderId,
-      text: `${change.displayNumber} starts at ${formatPlantDateTime(change.to.setupStartMs, applied.plant.timeZone)}, before now`,
+      text: `${change.displayNumber} starts at`,
+      pastStartMs: change.to.setupStartMs,
     }));
   const seen = new Set<string>();
   for (const order of applied.productionOrders) {
@@ -396,7 +395,7 @@ export function draftConflicts(applied: GanttSnapshot, draft: GanttDraft): Draft
           draftRow,
           laterRow: row.id,
           ...(clearsAtMs !== undefined && { clearsAtMs }),
-          text: conflictText(applied.plant.timeZone, line.code, pair, clearsAtMs, beforeByS),
+          text: conflictText(line.code, pair, beforeByS),
         });
       }
     }
@@ -576,5 +575,9 @@ export function runSummary(draft: GanttDraft, run: Run): string {
 export function conflictWords(timeZone: string, conflict: Conflict): string {
   const [first = '', second = ''] = conflict.rows;
   if (conflict.kind === 'FROZEN_WINDOW') return `${first} starts inside the frozen window`;
-  return conflictText(timeZone, conflict.kind, [first, second], conflict.clearsAtMs, undefined);
+  const clears =
+    conflict.clearsAtMs === undefined
+      ? ''
+      : `; clears at ${formatPlantDateTime(conflict.clearsAtMs, timeZone)}`;
+  return conflictText(conflict.kind, [first, second], undefined, clears);
 }
