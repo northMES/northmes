@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { PresentationProvider } from '@northmes/ui';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DraftNotice } from '../../../src/modules/planning/draft-notice.tsx';
-import type { DraftConflict } from '../../../src/modules/planning/gantt-draft.ts';
+import type { DraftConflict, GanttDraft } from '../../../src/modules/planning/gantt-draft.ts';
 import { saveAnnouncement } from '../../../src/modules/planning/planning-draft.tsx';
 import { GanttDraftDrawer } from '../../../src/modules/planning/screens/gantt/gantt-draft-drawer.tsx';
 
@@ -195,6 +195,57 @@ function drawer(
   );
   return save;
 }
+
+it('#1384 keeps focus in the drawer without Undo and leaves later refreshes alone', async () => {
+  const user = userEvent.setup();
+  const split = {
+    jobOrderId: 's',
+    orderId: 'o',
+    displayNumber: '42.20',
+    newJobOrderId: 'new',
+    baseVersion: 1,
+    quantity: '12.5',
+  };
+  const draft: GanttDraft = { runs: [], changes: [], splits: [split] };
+  const empty = { ...draft, splits: [] };
+  const view = (current: GanttDraft) => (
+    <GanttDraftDrawer
+      open
+      onClose={vi.fn()}
+      finalFocus={() => null}
+      timeZone="UTC"
+      machineName={() => 'Press'}
+      draft={current}
+      history={{
+        undo: undefined,
+        redo: undefined,
+        clear: vi.fn(),
+        canEdit: true,
+        onKeyDown: () => false,
+      }}
+      conflicts={[]}
+      onCascadeFromHere={vi.fn()}
+      onMoveBack={vi.fn()}
+      onDiscardChange={() => rerender(view(empty))}
+      onSplitRun={vi.fn()}
+    />
+  );
+  const { rerender } = render(view(draft));
+  const discard = await screen.findByRole('button', { name: 'Discard split of 42.20' });
+  discard.focus();
+  await user.keyboard('{Enter}');
+  expect(await screen.findByText('No changes in your draft')).toBeTruthy();
+  expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+  await waitFor(() =>
+    expect(document.getElementById('announcer-polite')?.textContent).toBe(
+      'Discarded split of 42.20.',
+    ),
+  );
+  const redo = screen.getByRole('button', { name: 'Redo' });
+  redo.focus();
+  rerender(view(draft));
+  expect(document.activeElement).toBe(redo);
+});
 
 it('E07-S05 offers discard instead of move actions for a split last-piece conflict', async () => {
   drawer('', true, false, 'OK', false, vi.fn(), {}, [

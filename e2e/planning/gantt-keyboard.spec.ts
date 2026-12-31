@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test } from '../fixtures.ts';
+import { discardAndUndo } from './draft-discard.ts';
 
 // Keyboard move mode on the order Gantt (plan 18, Gates): expand an order with Right, enter move
 // mode on a job order row, step a machine with Down and two snaps with Right, Enter; the moved
@@ -92,6 +93,7 @@ test.describe('keyboard move mode on the order Gantt', () => {
       'true',
     );
     await checkA11y('the My draft drawer');
+    await discardAndUndo(page, checkA11y);
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
 

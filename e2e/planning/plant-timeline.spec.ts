@@ -182,7 +182,9 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   const paused = drawer.getByText(/Live updates paused/);
   await expect(paused).toBeVisible();
   await expect(save).toBeDisabled();
-  await expect(drawer.getByRole('button', { name: 'Discard', exact: true })).toBeDisabled();
+  await expect(
+    drawer.getByRole('button', { name: 'Discard move of LIVE-42.10', exact: true }),
+  ).toBeDisabled();
   await checkA11y('Private draft while live updates are paused');
   const refreshedFrame = page.waitForResponse(
     (response) =>
