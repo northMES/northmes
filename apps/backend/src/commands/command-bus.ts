@@ -238,7 +238,7 @@ function checkVersion<Input, Result, Target extends TargetRow | undefined>(
 }
 
 /**
- * Writes one event to core.event in the command's transaction, with the acting user, command
+ * Writes one event to core.event in the command's transaction, with the acting principal, command
  * and request ID when available (ADR 0014). The data must match the event's contract; a mismatch
  * is a bug in the handler and rolls the command back. The sequencer gives it its position after
  * the command commits.
@@ -254,6 +254,8 @@ async function publishEvent(
   const parsed = event.data.parse(data);
   const context = {
     actor: principal?.userId ?? null,
+    principal_type: principal ? (principal.type ?? 'user') : null,
+    credential_id: principal?.type === 'integration' ? principal.credentialId : undefined,
     command,
     correlation_id: currentCorrelationId(),
   };
