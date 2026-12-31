@@ -31,6 +31,8 @@ const nordicId = '019a0000-0000-7000-8000-0000000bc3e0';
 const nordic = {
   __typename: 'Company',
   id: nordicId,
+  slug: 'nordic',
+  dataLanguage: null,
   name: 'Nordic Steel',
   plants: [
     {
@@ -103,9 +105,7 @@ async function submitFirstPlant(failure: 'create' | 'refresh' | 'masked') {
 
 describe('the landing at /', () => {
   it('E05-S15 the only plant opens under its company and sends both slugs to the API', async () => {
-    const { fetch, seen } = api(() => ({
-      coreCompanies: [{ ...nordic, slug: 'nordic', dataLanguage: null }],
-    }));
+    const { fetch, seen } = api(() => ({ coreCompanies: [nordic] }));
     const router = renderShellAt('/', shellModules, {
       companyScoped: true,
       fetch: async (url, init) =>
