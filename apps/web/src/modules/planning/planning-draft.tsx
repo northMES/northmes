@@ -8,6 +8,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useLayoutEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -197,6 +198,9 @@ export function usePlanningDraft(
     () => (session && plan ? session.view(plan) : state.draft),
     [session, plan, state],
   );
+  useLayoutEffect(() => {
+    if (session && plan) session.rememberJobNumbers(state.draft, draft);
+  }, [session, plan, state.draft, draft]);
   const phase = session?.get().phase ?? 'ready';
   const canEdit =
     ready &&

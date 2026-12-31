@@ -388,6 +388,8 @@ export function createServerDraft(api: Transport, plant = '') {
     if (version === undefined) return;
     publish('writing');
     for (;;) {
+      // Learning a job number changes the snapshot without queuing a new edit.
+      const request = generation;
       const sent = current();
       try {
         const splits = (sent.splits ?? []).map(
@@ -405,13 +407,12 @@ export function createServerDraft(api: Transport, plant = '') {
           splits: encodedSplits,
         });
         version = saved.version;
-        const acknowledged = restored(saved, sent);
-        if (current() !== sent) {
+        if (request !== generation) {
           updateReservations(saved);
-          observe(acknowledged);
+          observe(restored(saved, sent));
           continue;
         }
-        history.accept(plant, acknowledged, false);
+        history.accept(plant, restored(saved, current()), false);
         publish('ready');
         return;
       } catch (error) {
@@ -419,7 +420,7 @@ export function createServerDraft(api: Transport, plant = '') {
         if (!past) return publish('failed', error, true);
         // A refused replacement leaves the version intact. Send a queued correction
         // or removal, but keep unrelated edits local until the planner fixes the move.
-        if (current() !== sent) {
+        if (request !== generation) {
           const before = sent.changes.find((row) => row.jobOrderId === past.jobOrderId);
           const after = current().changes.find((row) => row.jobOrderId === past.jobOrderId);
           if (
@@ -446,6 +447,27 @@ export function createServerDraft(api: Transport, plant = '') {
         listeners.delete(listener);
         if (!listeners.size) clearTimeout(refreshTimer);
       };
+    },
+    // Only a committed view can supply numbers. Never copy its placements or split reviews.
+    rememberJobNumbers(source: GanttDraft, view: GanttDraft) {
+      if (source !== current()) return;
+      const numbers = new Map(
+        reservationRows(view).map((row) => [row.jobOrderId, row.displayNumber]),
+      );
+      let changed = false;
+      function withNumber<T extends { jobOrderId: string; displayNumber: string }>(row: T) {
+        const displayNumber = numbers.get(row.jobOrderId);
+        if (!displayNumber || displayNumber === row.displayNumber) return row;
+        changed = true;
+        return { ...row, displayNumber };
+      }
+      const changes = source.changes.map(withNumber);
+      const splits = source.splits?.map(withNumber);
+      if (!changed) return;
+      const draft = { ...source, changes, splits };
+      history.accept(plant, draft, false);
+      state = { ...state, draft };
+      for (const listener of listeners) listener();
     },
     view(plan: GanttSnapshot) {
       const jobs = jobsOf(plan);
