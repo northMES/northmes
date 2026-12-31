@@ -34,14 +34,14 @@ function open(answers: Answers, preview = '', modules?: () => Response) {
   return seen;
 }
 
-function openWithRefresh() {
+function openWithRefresh(initialHours = '8.5', initialFormat = 'spaceComma', savedHours = '8.55') {
   const original = companies().coreCompanies[0].plants[0];
   let id = original.id;
-  let numberFormat = 'spaceComma';
+  let numberFormat = initialFormat;
   const seen = open(
     {
-      PlanningSettings: () => ({ planningSettings: settings(3, '8.5') }),
-      PlanningSaveSettings: () => ({ planningSaveSettings: settings(4, '8.55') }),
+      PlanningSettings: () => ({ planningSettings: settings(3, initialHours) }),
+      PlanningSaveSettings: () => ({ planningSaveSettings: settings(4, savedHours) }),
     },
     '',
     () =>
@@ -93,6 +93,23 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('keeps the decimal sign when typing through the saved zero after a refresh', async () => {
+    const { refresh, seen } = openWithRefresh('0', 'commaPoint', '0.125');
+    await userEvent.type(await frozen(), '.5');
+    refresh('pointComma', true);
+    await screen.findByText(/Editing is paused/);
+    refresh('pointComma');
+    await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
+    await userEvent.clear(await frozen());
+    await userEvent.type(await frozen(), '0.125');
+    await userEvent.type(reason(), 'Short freeze');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
+      input: { changes: '{"frozenHours":0.125}' },
+    });
+    expect((await frozen()).value).toBe('0,125');
+  });
   it('shows the plant separators for a malformed frozen window before saving', async () => {
     const { refresh, seen } = openWithRefresh();
     await frozen();
