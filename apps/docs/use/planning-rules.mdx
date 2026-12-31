@@ -76,6 +76,8 @@ Open **Release orders** and choose **Plant order Gantt** to see orders or **Plan
 
 In **Move**, enter **Start** in plant time using the format shown below the field. For example, `04/11/2026 1:15 pm` means 4 November when the hint says `DD/MM/YYYY`. You can always enter `2026-11-04 13:15`. Check **Ends** and **Overlaps at this start** before moving. If the plant formats change while you edit, the dialog keeps the formats it opened with until you close it.
 
+If the clocks skip the time you enter, Move uses the first valid time after the gap. For example, when the clock jumps from 02:00 to 03:00, entering 02:30 gives 03:00. If the clock repeats an hour, typing a time selects its first occurrence. To keep an existing start in the second occurrence, leave **Start** untouched when you change machines.
+
 Focus a job on the board or Gantt, or open **Details**, to see who reserved the order and when, in plant time. If the name is unavailable, you see **Another planner**.
 
 To transfer a reservation, open the job menu with **Shift+F10** on the board or choose **Actions** on the order row in the Gantt. If you have transfer permission, choose **Break soft lock**, check the holder and time, and enter a reason. The previous holder keeps their private moves.

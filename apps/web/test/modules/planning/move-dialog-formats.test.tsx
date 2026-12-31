@@ -85,11 +85,15 @@ it.each([
   expect(onMove).toHaveBeenCalledWith('CNC1', Date.parse(instant));
 });
 
-it('#1396 keeps seconds and milliseconds when only the machine changes', async () => {
+it.each([
+  ['2026-11-03T10:30:45.123Z', '03/11/2026 11:30 am'],
+  ['2026-10-25T01:30:45.123Z', '25/10/2026 2:30 am'],
+])('#1396 keeps the exact instant %s when only the machine changes', async (instant, text) => {
   const snapshot = g1Snapshot();
-  const setupStartMs = Date.parse('2026-11-03T10:30:45.123Z');
+  const setupStartMs = Date.parse(instant);
   const { start, user, onMove } = await openMove({
     ...snapshot,
+    nowMs: Date.parse('2026-10-24T00:00Z'),
     productionOrders: snapshot.productionOrders.map((order) => ({
       ...order,
       jobOrders: order.jobOrders.map((job) =>
@@ -99,7 +103,7 @@ it('#1396 keeps seconds and milliseconds when only the machine changes', async (
       ),
     })),
   });
-  expect(start.value).toBe('03/11/2026 11:30 am');
+  expect(start.value).toBe(text);
   await user.click(screen.getByRole('radio', { name: 'CNC2' }));
   await user.click(screen.getByRole('button', { name: 'Move' }));
   expect(onMove).toHaveBeenCalledWith('CNC2', setupStartMs);
