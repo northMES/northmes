@@ -8,7 +8,7 @@ import type {
   PlanningCommitScheduleChangesMutationVariables,
 } from './commit-schedule-changes.graphql.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
-import { type DraftSplit, type DraftStatus, emptyDraft, type GanttDraft } from './gantt-draft.ts';
+import type { DraftSplit, DraftStatus, GanttDraft } from './gantt-draft.ts';
 import type { PlanningMyDraftQuery } from './my-draft.graphql.ts';
 import { createDraftStore } from './planning-draft.tsx';
 import type { PlanningReplaceDraftMutationVariables } from './replace-draft.graphql.ts';
@@ -110,9 +110,11 @@ function reconcile<T extends { jobOrderId: string; baseVersion?: number }>(
   });
 }
 
-function restored(saved: Saved, previous: GanttDraft): GanttDraft {
-  const before = new Map(previous.changes.map((change) => [change.jobOrderId, change]));
-  // Keep the remaining labels stable when a discard changes the order of the rows.
+function restored(saved: Saved, previous: GanttDraft, reset = false): GanttDraft {
+  const before = reset
+    ? undefined
+    : new Map(previous.changes.map((change) => [change.jobOrderId, change]));
+  // A reload drops local edits, but surviving jobs keep their labels across a discard in another tab.
   const labels = new Map(
     reservationRows(previous).map((row) => [row.jobOrderId, row.displayNumber]),
   );
@@ -127,7 +129,7 @@ function restored(saved: Saved, previous: GanttDraft): GanttDraft {
   return {
     runs: [],
     changes: saved.changes.map((row) => {
-      const local = before.get(row.jobOrderId);
+      const local = before?.get(row.jobOrderId);
       return {
         reason: 'moved',
         ...local,
@@ -361,7 +363,7 @@ export function createServerDraft(api: Transport, plant = '') {
       }
       const reset = force || version !== saved.version;
       if (reset) confirmation = undefined;
-      history.accept(plant, restored(saved, reset ? emptyDraft : current()), reset);
+      history.accept(plant, restored(saved, current(), reset), reset);
       version = saved.version;
       publish('ready');
     } catch (error) {
