@@ -24,7 +24,10 @@ test.describe('the accessibility check', () => {
       document.addEventListener('transitionrun', (event) => {
         if (!(event.target instanceof Element) || !event.target.closest('main')) return;
         for (const animation of event.target.getAnimations()) {
-          if (animation instanceof CSSTransition && animation.transitionProperty === 'color') {
+          if (
+            animation instanceof CSSTransition &&
+            animation.transitionProperty.endsWith('color')
+          ) {
             animation.pause();
             animation.currentTime = 0;
           }
@@ -39,7 +42,25 @@ test.describe('the accessibility check', () => {
     await checkA11y('the account menu in system dark');
     await page.getByRole('menuitemradio', { name: 'Light' }).click();
     await expect(root).toHaveCSS('color-scheme', 'light');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await checkA11y('production orders as the viewer switches to light');
+
+    // The row still responds to hover. The listener above keeps its transition observable.
+    const row = table.getByRole('row').filter({ has: page.locator('[data-order="1001"]') });
+    await row.hover();
+    await expect
+      .poll(() =>
+        row.evaluate((element) =>
+          element
+            .getAnimations()
+            .some(
+              (animation) =>
+                animation instanceof CSSTransition &&
+                animation.transitionProperty === 'background-color',
+            ),
+        ),
+      )
+      .toBe(true);
   });
 
   test('ADR0021 a WCAG 2.2 AA violation on an app page fails the check and names the rule', async ({
