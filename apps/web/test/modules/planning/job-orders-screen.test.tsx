@@ -90,12 +90,25 @@ function g1AllFinished(): GanttSnapshot {
   );
 }
 
+function renderRemoteJobs(search: Record<string, string>, source?: GanttDataSource) {
+  const zone = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+    ...Intl.DateTimeFormat().resolvedOptions(),
+    timeZone: 'UTC',
+  });
+  renderPlanningAt(
+    planningHref('jobOrders', search),
+    source,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'commaPoint' },
+  );
+  return zone;
+}
+
 describe('the job orders page (ADR 0091, a work list without a time range)', () => {
   it('ADR0061 shows a remote planner the fixture start day and exact quantity in the selected formats', async () => {
-    using _zone = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
-      ...Intl.DateTimeFormat().resolvedOptions(),
-      timeZone: 'UTC',
-    });
     const snapshot = g1With({
       '1003.20': (job) => ({
         ...job,
@@ -106,15 +119,7 @@ describe('the job orders page (ADR 0091, a work list without a time range)', () 
         }),
       }),
     });
-    renderPlanningAt(
-      planningHref('jobOrders', { group: 'startDay' }),
-      sourceOf(snapshot),
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'commaPoint' },
-    );
+    using _zone = renderRemoteJobs({ group: 'startDay' }, sourceOf(snapshot));
     const table = await findTable();
     const row = within(await within(table).findByRole('row', { name: /^1003\.20 / }));
     expect(row.getByRole('cell', { name: '04.11.2026 12:15 am CET' })).toBeTruthy();
@@ -375,8 +380,8 @@ describe('the job orders page (ADR 0091, a work list without a time range)', () 
     expect(router.state.location.search).toEqual({});
   });
 
-  it('T1 the late facts of a late row open under it with the deadline rule, the delay and the binding row', async () => {
-    renderGanttRoute({}, undefined, 'jobOrders');
+  it('T1 opens late facts with the formatted deadline rule, fixture clock, delay and binding row for a remote planner', async () => {
+    using _zone = renderRemoteJobs({});
     const table = await findTable();
     const row = within(table).getByRole('row', { name: /^1003\.20 / });
 
@@ -387,9 +392,10 @@ describe('the job orders page (ADR 0091, a work list without a time range)', () 
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const facts = screen.getByRole('region', { name: 'Late facts for 1003.20' });
     expect(facts.textContent).toContain('Order 1003 is late by 15 h 15 min');
-    expect(facts.textContent).toContain('End of shift, 15:00 on the deadline date');
-    expect(facts.textContent).toContain('Wed 4 Nov 15:00');
-    expect(facts.textContent).toContain('Thu 5 Nov 06:15');
+    expect(facts.textContent).toContain('End of shift, 3:00 pm on the deadline date');
+    expect(facts.textContent).toContain('04.11.2026 3:00 pm CET');
+    expect(facts.textContent).toContain('05.11.2026 6:15 am CET');
+    expect(facts.textContent).toContain('02.11.2026 9:40 am (Europe/Stockholm), committed plan');
     expect(facts.textContent).toContain('15 h 15 min elapsed, 15 min of working time on Mill 1');
     expect(facts.textContent).toContain('1003.10 waits 6 h 50 min for 1001.10 on CNC 1');
     expect(within(table).queryByRole('button', { name: 'Late facts for 1001.10' })).toBeNull();
