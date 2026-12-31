@@ -70,6 +70,11 @@ test('DR2 a STALE row can be rebased and saved', async ({
     await openDraft(page);
     await save(page);
     await expect(block(page, order)).toHaveAccessibleName(/10:00 to Tue .* 11:00/);
+    await expect(block(page, order)).toBeFocused();
+    await expect(page.getByRole('tooltip').filter({ hasText: `${order}.10` })).toHaveCSS(
+      'opacity',
+      '1',
+    );
     await checkA11y('Placement after taking over the reservation');
 
     await planner.reload();
