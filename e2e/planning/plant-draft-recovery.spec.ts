@@ -69,7 +69,9 @@ test('DR2 a STALE row can be rebased and saved', async ({
     );
     await openDraft(page);
     await save(page);
-    await expect(block(page, order)).toHaveAccessibleName(/10:00 to Tue .* 11:00/);
+    await expect(block(page, order)).toHaveAccessibleName(
+      new RegExp(`${from} 10:00( CES?T)? to ${from} 11:00`),
+    );
     await expect(block(page, order)).toBeFocused();
     await expect(page.getByRole('tooltip').filter({ hasText: `${order}.10` })).toHaveCSS(
       'opacity',
@@ -93,7 +95,9 @@ test('DR2 a STALE row can be rebased and saved', async ({
     await checkPlanner(planner, testInfo, 'Reapplied private move');
     await save(planner);
     await page.reload();
-    await expect(block(page, order)).toHaveAccessibleName(/08:00 to Tue .* 09:00/);
+    await expect(block(page, order)).toHaveAccessibleName(
+      new RegExp(`${from} 08:00( CES?T)? to ${from} 09:00`),
+    );
     await checkA11y('Rebased placement in the committed plan');
   } finally {
     await context.close();
@@ -226,7 +230,7 @@ test('DR2 Back to draft leaves an overlap private until a fresh review confirms 
     await move(planner, first, `${from} 10:00`);
     await openDraft(planner);
     await save(planner);
-    const interval = /Bench, Tue .* 10:00 to Tue .* 11:00/;
+    const interval = new RegExp(`Bench, ${from} 10:00( CES?T)? to ${from} 11:00`);
     await expect(block(page, first)).toHaveAccessibleName(interval, { timeout: 10000 });
     await move(page, second, `${from} 10:00`);
     await checkA11y('Board with a private move overlapping a committed job');

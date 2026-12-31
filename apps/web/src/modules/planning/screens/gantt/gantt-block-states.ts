@@ -1,23 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import {
-  formatDuration,
-  formatPlantDateTime,
-  formatSpan,
-  type Presentation,
-} from '@northmes/contracts/format';
+import { formatDuration, formatPlantDateTime, type Presentation } from '@northmes/contracts/format';
+import { boardQuantity, boardSpan } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { MaterialShortage } from '../../material-projection.ts';
 import { reservationText } from '../../reservation-text.ts';
 import { quantityWithUnit } from '../../stock-facts.ts';
 import { workingMsBetween } from '../../timeline/availability-shading.ts';
-import {
-  type JobOrderRow,
-  latenessText,
-  quantityText,
-  savedSetupOf,
-  statusLabel,
-} from './gantt-rows.ts';
+import { type JobOrderRow, latenessText, savedSetupOf, statusLabel } from './gantt-rows.ts';
 
 /**
  * "setup 30 min" or, for a retool a run saves (ADR 0083 rule 4), the setup that remains (the fixed
@@ -178,14 +168,14 @@ export function blockFacts(
   // A row whose placement comes with a time chunk not loaded yet is placed, its time unknown.
   const span =
     jobOrder.placement !== undefined
-      ? formatSpan(jobOrder.placement.setupStartMs, jobOrder.placement.endMs, timeZone)
+      ? boardSpan(jobOrder.placement, snapshot, formats)
       : jobOrder.awaitingPlacement === true
         ? 'time loading'
         : 'not placed';
   const states = blockStates(row, snapshot, options);
   const release = releaseText(row, timeZone, snapshot.settings.retoolOverlapsLeadTime);
   return [
-    quantityText(jobOrder),
+    boardQuantity(jobOrder, formats),
     machineName,
     span,
     `${setupText(row, snapshot)}, run ${formatDuration(jobOrder.plannedRunS)}`,

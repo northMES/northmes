@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react';
 import { IconButton } from '../../../../ui/components/icon-button/index.ts';
+import { boardQuantity } from '../../board-fields.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
 import {
   ColumnResizer,
@@ -27,7 +28,6 @@ import { reservationText } from '../../reservation-text.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 import { GanttMarkerLayer, overlayMarkers } from '../gantt/gantt-marker-layer.tsx';
 import { type MovePreview, type NotAllowed, tooltipText } from '../gantt/gantt-move.ts';
-import { quantityText } from '../gantt/gantt-rows.ts';
 import {
   GanttTimeHeader,
   TimeCellShading,
@@ -686,7 +686,9 @@ export function BoardGrid({
                 <span className="truncate">
                   <BoardArticle order={row.order} />
                 </span>
-                <span className="sr-only">, {quantityText(row.jobOrder)}, not placed</span>
+                <span className="sr-only">
+                  , {boardQuantity(row.jobOrder, formats)}, not placed
+                </span>
                 {row.jobOrder.takenAt && (
                   <span className="truncate">
                     Soft lock: {reservationText(row.jobOrder, snapshot.plant.timeZone, formats)}

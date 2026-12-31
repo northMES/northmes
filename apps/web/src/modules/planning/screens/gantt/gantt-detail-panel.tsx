@@ -31,7 +31,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '../../../../ui/primitives/sheet.tsx';
-import { shownFields } from '../../board-fields.ts';
+import { boardDateTime, boardQuantity, boardSpan, shownFields } from '../../board-fields.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
 import { bindingSentence } from '../../gantt-analysis.ts';
 import type { ConstraintLine, GanttSnapshot } from '../../gantt-data.ts';
@@ -644,7 +644,7 @@ function JobOrderDetails({
         orderNumber={order.number}
         subline={
           <>
-            <BoardArticle order={order} />, {quantityText(jobOrder)}
+            <BoardArticle order={order} />, {boardQuantity(jobOrder, formats)}
           </>
         }
         badge={<Badge variant="outline">{statusLabel(jobOrder.status)}</Badge>}
@@ -763,8 +763,7 @@ function JobOrderDetails({
               )
             ) : (
               <>
-                {formatPlantDateTime(jobOrder.placement.setupStartMs, timeZone)} to{' '}
-                {formatPlantDateTime(jobOrder.placement.endMs, timeZone)}
+                {boardSpan(jobOrder.placement, snapshot, formats)}
                 {durations !== undefined && (
                   <span className="block text-muted-foreground">
                     <span>{durations.working}</span>, <span>{durations.elapsed}</span>
@@ -776,7 +775,7 @@ function JobOrderDetails({
           <Field label="Deadline">
             {order.deadlineMs === undefined
               ? 'Unknown'
-              : formatPlantDateTime(order.deadlineMs, timeZone)}
+              : boardDateTime(order.deadlineMs, snapshot, formats)}
             {freeFloat !== undefined && `, free float ${freeFloat.value}`}
           </Field>
           {customer !== undefined && <Field label="Customer">{customer.value}</Field>}
@@ -870,7 +869,7 @@ function JobOrderDetails({
             <Field label="Run">{formatDuration(jobOrder.plannedRunS)}</Field>
             {jobOrder.placement !== undefined && (
               <Field label="Run start">
-                {formatPlantDateTime(jobOrder.placement.runStartMs, timeZone)}
+                {boardDateTime(jobOrder.placement.runStartMs, snapshot, formats)}
               </Field>
             )}
           </dl>

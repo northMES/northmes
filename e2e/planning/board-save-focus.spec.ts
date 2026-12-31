@@ -213,7 +213,9 @@ test('#95 an unrelated refresh during Save cannot focus the old unplaced job', a
     await expect(block(page, order)).not.toBeFocused();
     await expect(page.getByRole('searchbox', { name: 'Filter orders' })).toBeFocused();
     delta.resolve();
-    await expect(block(page, order)).toHaveAccessibleName(/08:00 to Tue .* 09:00/);
+    await expect(block(page, order)).toHaveAccessibleName(
+      new RegExp(`${from} 08:00( CES?T)? to ${from} 09:00`),
+    );
     await expect(block(page, order)).toBeFocused();
     await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
     await checkA11y('Committed job after another planner reserved a different job');
@@ -269,7 +271,9 @@ for (const action of ['typing a filter', 'leaving the filter and returning']) {
     } finally {
       gate.resolve();
     }
-    await expect(block(page, order)).toHaveAccessibleName(/08:00 to Tue .* 09:00/);
+    await expect(block(page, order)).toHaveAccessibleName(
+      new RegExp(`${from} 08:00( CES?T)? to ${from} 09:00`),
+    );
     await checkA11y(`Saved job after ${action}`);
     await expect(filter).toBeFocused();
   });

@@ -29,6 +29,18 @@ import { createShellRouter } from '../../../src/shell/index.ts';
 import { fakeSession } from '../../auth/fake-session.ts';
 import { companies, fakeApi, mockLegacyDirectory, viewer } from '../../settings-fixtures.tsx';
 
+export function renderWithBoardFormats(
+  href: string,
+  store: BoardFieldsStore,
+  source?: GanttDataSource,
+) {
+  return renderPlanningAt(href, source, store, undefined, undefined, undefined, {
+    dateFormat: 'dmyDot',
+    hourCycle: 'h12',
+    numberFormat: 'commaPoint',
+  });
+}
+
 /** The seed plant the specs work in. */
 export const plant = 'plant-a';
 

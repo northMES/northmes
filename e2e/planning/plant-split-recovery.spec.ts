@@ -63,7 +63,9 @@ test('#95 review a stale split after another planner places the job', async ({
     await checkPlanner(planner, testInfo, 'Reapplied split before Save');
     await save(planner);
     await page.reload();
-    await expect(block(page, order)).toHaveAccessibleName(/10:00 to Tue .* 10:45/);
+    await expect(block(page, order)).toHaveAccessibleName(
+      new RegExp(`${from} 10:00( CES?T)? to ${from} 10:45`),
+    );
     await expect(
       page
         .getByRole('row', { name: /^Not placed/ })

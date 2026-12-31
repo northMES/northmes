@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 
-import { formatSpan } from '@northmes/contracts/format';
 import { usePresentation } from '@northmes/ui';
 import { cn } from 'cn';
 import {
@@ -23,7 +22,7 @@ import {
 } from 'react';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../ui/primitives/tooltip.tsx';
-import { blockDensity, blockLines } from '../../board-fields.ts';
+import { blockDensity, blockLines, boardQuantity, boardSpan } from '../../board-fields.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { orderNumbersText } from '../../gantt-draft.ts';
@@ -31,7 +30,7 @@ import { useMoveOf } from '../../move-store.ts';
 import { reservationText } from '../../reservation-text.ts';
 import { useGanttView } from '../gantt/gantt-context.ts';
 import { pointerStart } from '../gantt/gantt-move.ts';
-import { type JobOrderRow, quantityText } from '../gantt/gantt-rows.ts';
+import type { JobOrderRow } from '../gantt/gantt-rows.ts';
 import { type BoardBlockState, boardBlockStates, borderMarkerOf } from './board-block-states.ts';
 import { outsideLabelWidth } from './board-cells.ts';
 import { BoardHoverCard } from './board-hover-card.tsx';
@@ -272,16 +271,16 @@ export function BoardBlock({
     }
   };
   const id = `board-block-${jobOrder.id}`;
-  const lines = blockLines(boardFields.block, row, snapshot, machineNameOf, 'board');
+  const lines = blockLines(boardFields.block, row, snapshot, machineNameOf, 'board', formats);
   const inline = width >= blockDensity.full ? lines.inline : lines.inline.slice(0, 1);
   const articleIndex = inline.findIndex((field) => field.id === 'article');
   const labelLeft = labelStart ?? left + width + 6;
   const labelWidth = outsideLabelWidth(width, labelLeft, labelEnd ?? scale.widthPx);
   const setupWidth = jobOrder.plannedSetupS > 0 ? scale.x(placement.runStartMs) - left : 0;
   const facts = [
-    quantityText(jobOrder),
+    boardQuantity(jobOrder, formats),
     machine,
-    formatSpan(placement.setupStartMs, placement.endMs, timeZone),
+    boardSpan(placement, snapshot, formats),
     ...(jobOrder.reservedByMe && jobOrder.takenAt
       ? [`Soft lock: ${reservationText(jobOrder, timeZone, formats)}`]
       : []),

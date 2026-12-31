@@ -2,13 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration, formatPlantDateTime, type Presentation } from '@northmes/contracts/format';
 import { usePresentation } from '@northmes/ui';
-import { shownFields } from '../../board-fields.ts';
+import { boardQuantity, shownFields } from '../../board-fields.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
 import type { GanttOrder, GanttSnapshot } from '../../gantt-data.ts';
 import type { MaterialShortage } from '../../material-projection.ts';
 import { reservationText } from '../../reservation-text.ts';
 import { durationsOf, materialShortText } from './gantt-block-states.ts';
-import { type JobOrderRow, jobOrderTitle, quantityText, savedSetupOf } from './gantt-rows.ts';
+import { type JobOrderRow, jobOrderTitle, savedSetupOf } from './gantt-rows.ts';
 
 /** One line of the hover card: its field id or analysis line, a label and its value. */
 export interface HoverField {
@@ -36,11 +36,13 @@ export function hoverFields(
 ): HoverField[] {
   const timeZone = snapshot.plant.timeZone;
   const { jobOrder, analysis } = row;
-  const fields: HoverField[] = shownFields(hoverIds, row, snapshot, machineName).map((field) => ({
-    id: field.id,
-    label: field.label,
-    value: field.value,
-  }));
+  const fields: HoverField[] = shownFields(hoverIds, row, snapshot, machineName, formats).map(
+    (field) => ({
+      id: field.id,
+      label: field.label,
+      value: field.value,
+    }),
+  );
   if (jobOrder.takenAt) {
     fields.push({
       id: 'reservation',
@@ -121,7 +123,8 @@ export function GanttHoverCard({
     <div className="grid w-72 gap-1 text-data">
       <p className="font-mono text-sm font-semibold">{jobOrderTitle(row)}</p>
       <p className="min-w-0 wrap-anywhere text-xs opacity-80">
-        <BoardArticle order={row.order} />, {quantityText(row.jobOrder)}, order {row.order.number}
+        <BoardArticle order={row.order} />, {boardQuantity(row.jobOrder, formats)}, order{' '}
+        {row.order.number}
       </p>
       <GanttHoverFields
         order={row.order}

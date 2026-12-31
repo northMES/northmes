@@ -64,7 +64,10 @@ test.describe('keyboard move mode on the order Gantt', () => {
     );
     await expect(block).toBeFocused();
     await expect(block).not.toHaveAttribute('data-move-mode', 'true');
-    await expect(block).toHaveAttribute('aria-label', /CNC 2, Wed 4 Nov 10:00 to Thu 5 Nov 07:00/);
+    await expect(block).toHaveAttribute(
+      'aria-label',
+      /CNC 2, 2026-11-04 10:00( CET)? to 2026-11-05 07:00/,
+    );
     await expect(block).toHaveAttribute('aria-label', /changed in your draft, not saved/);
     // The moved block lies inside the grid's scroller, not under the sticky tree pane.
     const inside = await block.evaluate((element) => {

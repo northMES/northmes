@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { usePresentation } from '@northmes/ui';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import {
   type BoardFieldLists,
   type BoardFieldRow,
   blockDensity,
   blockLines,
+  boardQuantity,
   shownFields,
 } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
-import { jobQuantityText } from '../../stock-facts.ts';
 
 /** The job order the preview draws: the first placed one of the plan, 1001.10 on G1. */
 function previewRow(snapshot: GanttSnapshot): BoardFieldRow | undefined {
@@ -79,13 +80,14 @@ export function BoardFieldsPreview({
   /** Whether the lists are the saved ones, or changes the preview shows ahead of Save. */
   readonly saved: boolean;
 }) {
+  const formats = usePresentation();
   const row = previewRow(snapshot);
   if (row === undefined) return null;
   const machineName = (code: string | undefined) =>
     snapshot.equipment.find((machine) => machine.code === code)?.name ?? code ?? '';
-  const lines = blockLines(lists.block, row, snapshot, machineName, 'gantt');
-  const board = blockLines(lists.block, row, snapshot, machineName, 'board');
-  const hover = shownFields(lists.hover, row, snapshot, machineName);
+  const lines = blockLines(lists.block, row, snapshot, machineName, 'gantt', formats);
+  const board = blockLines(lists.block, row, snapshot, machineName, 'board', formats);
+  const hover = shownFields(lists.hover, row, snapshot, machineName, formats);
   const { operation, order, jobOrder } = row;
   const summary = (names: readonly string[]) =>
     names.length > 0
@@ -140,7 +142,7 @@ export function BoardFieldsPreview({
               {operation.displayNumber} {operation.name}
             </p>
             <p className="text-xs text-muted-foreground">
-              {order.article}, {jobQuantityText(jobOrder)}, order {order.number}
+              {order.article}, {boardQuantity(jobOrder, formats)}, order {order.number}
             </p>
             {hover.length > 0 && (
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[0.8125rem]">

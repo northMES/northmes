@@ -113,7 +113,7 @@ async function placeJob(page: Page, code: string, firstCalendarPublished: () => 
 async function expectMoveReady(
   page: Page,
   source: Locator,
-  placement = /Lathe 1, Tue .* 08:00 to Tue .* 12:00/,
+  placement = /Lathe 1, (\d{4}-\d{2}-\d{2}) 08:00( CES?T)? to \1 12:00/,
 ) {
   await expect(source).toHaveAccessibleName(placement);
   // The saved placement can arrive before the private draft enables move input.
@@ -184,7 +184,7 @@ test('#90 a refused drop leaves the saved job on Lathe 1 and a valid drop saves 
   await checkA11y('Allowed plant drop in my draft');
   await save(page);
   await page.reload();
-  await expectMoveReady(page, moved, /Lathe 2, Tue .* 08:00 to Tue .* 12:00/);
+  await expectMoveReady(page, moved, /Lathe 2, (\d{4}-\d{2}-\d{2}) 08:00( CES?T)? to \1 12:00/);
   await expect(page.getByRole('button', { name: /My draft, / })).toHaveCount(0);
   await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
   await checkA11y('Saved plant drop after reload');
@@ -237,7 +237,7 @@ test('#91 keyboard Move skips the mill, cancels and then saves the new machine a
   await checkA11y('Restored keyboard move');
   await save(page);
   await page.reload();
-  await expectMoveReady(page, moved, /Lathe 2, Tue .* 09:00 to Tue .* 13:00/);
+  await expectMoveReady(page, moved, /Lathe 2, (\d{4}-\d{2}-\d{2}) 09:00( CES?T)? to \1 13:00/);
   await expect(page.getByRole('button', { name: /My draft, / })).toHaveCount(0);
   await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
   await checkA11y('Committed keyboard move');

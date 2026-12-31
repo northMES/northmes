@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDateTime, type Presentation } from '@northmes/contracts/format';
+import { formatDuration, type Presentation } from '@northmes/contracts/format';
 import { usePresentation } from '@northmes/ui';
-import { shownFields } from '../../board-fields.ts';
+import { boardDateTime, shownFields } from '../../board-fields.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { reservationText } from '../../reservation-text.ts';
 import type { HoverField } from '../gantt/gantt-hover-card.tsx';
-import { type JobOrderRow, quantityText, statusLabel } from '../gantt/gantt-rows.ts';
+import { type JobOrderRow, statusLabel } from '../gantt/gantt-rows.ts';
 import type { BoardBlockState } from './board-block-states.ts';
 
 /** The badge words of a state in the hover card and in Details (design D3, Badge). */
@@ -41,7 +41,7 @@ export function boardHoverFields(
   formats: Presentation,
   hoverIds?: readonly string[],
 ): HoverField[] {
-  const { jobOrder, operation, order } = row;
+  const { jobOrder, order } = row;
   const timeZone = snapshot.plant.timeZone;
   const reservation = {
     id: 'board:softLock',
@@ -52,24 +52,18 @@ export function boardHoverFields(
         : 'Nobody',
   };
   if (hoverIds !== undefined) {
-    const fields: HoverField[] = shownFields(hoverIds, row, snapshot, () => machine);
+    const fields: HoverField[] = shownFields(hoverIds, row, snapshot, () => machine, formats);
     if (jobOrder.held || jobOrder.reservedByMe) fields.push(reservation);
     return fields;
   }
-  const at = (ms: number) => formatPlantDateTime(ms, timeZone);
   const analysis = snapshot.analysis.orders[order.id];
-  const fields: HoverField[] = [
-    { id: 'operation', label: 'Operation', value: `${operation.sequence}, ${operation.name}` },
-    { id: 'article', label: 'Article', value: order.article },
-    { id: 'quantity', label: 'Quantity', value: quantityText(jobOrder) },
-  ];
-  if (jobOrder.placement !== undefined) {
-    fields.push(
-      { id: 'setupStart', label: 'Setup start', value: at(jobOrder.placement.setupStartMs) },
-      { id: 'runStart', label: 'Run start', value: at(jobOrder.placement.runStartMs) },
-      { id: 'end', label: 'End', value: at(jobOrder.placement.endMs) },
-    );
-  }
+  const fields: HoverField[] = shownFields(
+    ['operation', 'article', 'quantity', 'setupStart', 'runStart', 'end'],
+    row,
+    snapshot,
+    () => machine,
+    formats,
+  );
   fields.push(
     {
       id: 'setupAndRun',
@@ -80,7 +74,10 @@ export function boardHoverFields(
     {
       id: 'orderDeadline',
       label: 'Order deadline',
-      value: order.deadlineMs === undefined ? 'Unknown' : at(order.deadlineMs),
+      value:
+        order.deadlineMs === undefined
+          ? 'Unknown'
+          : boardDateTime(order.deadlineMs, snapshot, formats),
     },
     {
       id: 'lateBy',
