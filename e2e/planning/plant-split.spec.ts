@@ -58,6 +58,16 @@ test('#1168 split a released job by keyboard, restore the draft and save both qu
   await expect(dialog).toHaveCSS('opacity', '1');
   await expect(dialog).toContainText(`Split 12,5 from ${source}`);
   await checkA11y('Restored job split');
+  const discard = dialog.getByRole('button', { name: `Discard split of ${source}`, exact: true });
+  await discard.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Undo' })).toBeFocused();
+  await expect(dialog.getByText('No changes in your draft')).toBeVisible();
+  await checkA11y('Empty draft after discarding a split');
+  await page.keyboard.press('Enter');
+  await expect(discard).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  await expect(discard).toBeFocused();
+  await checkA11y('Split restored by Undo');
   await dialog.getByRole('button', { name: 'Save changes' }).press('Enter');
   await expect(dialog).toBeHidden();
   await page.goto(planningLinks.jobOrders({ plant }, { source: 'plant' }).href);
