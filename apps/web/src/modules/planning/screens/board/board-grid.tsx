@@ -272,13 +272,15 @@ export function BoardGrid({
   const showNotPlaced = model.notPlaced.length > 0;
   const touchStart = useRef<{ x: number; y: number } | undefined>(undefined);
   // A machine can own the Tab stop while the strip still shows the last focused job.
-  const [lastUnplaced, setLastUnplaced] = useState<string>();
-  const unplacedIndex = Math.max(
-    0,
-    model.notPlaced.findIndex((row) => row.jobOrder.id === lastUnplaced),
-  );
+  // When that job moves to a machine, its successor takes its place, or the new last job.
+  const [lastUnplaced, setLastUnplaced] = useState<{ id: string; index: number }>();
+  const current = model.notPlaced.findIndex((row) => row.jobOrder.id === lastUnplaced?.id);
+  const unplacedIndex =
+    current >= 0 ? current : Math.min(lastUnplaced?.index ?? 0, model.notPlaced.length - 1);
+  const previousUnplaced = model.notPlaced[unplacedIndex - 1];
+  const nextUnplaced = model.notPlaced[unplacedIndex + 1];
   const stepUnplaced = (step: -1 | 1) => {
-    const row = model.notPlaced[unplacedIndex + step];
+    const row = step === -1 ? previousUnplaced : nextUnplaced;
     if (row) focusTarget(focusKeys.block(row.jobOrder.id));
   };
   let rowIndex = showNotPlaced ? 2 : 1;
@@ -576,7 +578,7 @@ export function BoardGrid({
                   size="icon-sm"
                   variant="ghost"
                   tabIndex={-1}
-                  disabled={unplacedIndex === 0}
+                  disabled={!previousUnplaced}
                   onClick={() => stepUnplaced(-1)}
                 >
                   <ChevronLeft />
@@ -586,7 +588,7 @@ export function BoardGrid({
                   size="icon-sm"
                   variant="ghost"
                   tabIndex={-1}
-                  disabled={unplacedIndex === model.notPlaced.length - 1}
+                  disabled={!nextUnplaced}
                   onClick={() => stepUnplaced(1)}
                 >
                   <ChevronRight />
@@ -614,7 +616,7 @@ export function BoardGrid({
               if (Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy)) stepUnplaced(dx < 0 ? 1 : -1);
             }}
           >
-            {model.notPlaced.map((row) => (
+            {model.notPlaced.map((row, index) => (
               <div
                 key={row.id}
                 role="gridcell"
@@ -623,7 +625,7 @@ export function BoardGrid({
                 data-job-order={row.jobOrder.displayNumber}
                 aria-selected={row.order.id === selectedOrderId}
                 onFocus={() => {
-                  setLastUnplaced(row.jobOrder.id);
+                  setLastUnplaced({ id: row.jobOrder.id, index });
                   onFocusTarget(focusKeys.block(row.jobOrder.id));
                 }}
                 onClick={() => onSelectOrder(row.order.id)}
