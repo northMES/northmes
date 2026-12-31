@@ -239,9 +239,11 @@ function PlanningRulesForm({
   const [saved, setSaved] = useState(initial);
   const { company } = saved;
   const presentation = usePresentation();
-  const [formats, setFormats] = useState(presentation);
+  // Capture the number format with the first edit so a refresh cannot reinterpret typed text.
+  const [edit, setEdit] = useState<{ formats: Presentation; drafts: Drafts } | null>(null);
+  const formats = edit?.formats ?? presentation;
   const savedDrafts = draftsOf(saved.rules, Boolean(api), formats);
-  const [drafts, setDrafts] = useState<Drafts>(savedDrafts);
+  const drafts = edit?.drafts ?? savedDrafts;
   const [reloading, setReloading] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [failure, setFailure] = useState('');
@@ -265,8 +267,7 @@ function PlanningRulesForm({
 
   function reset(next: typeof saved) {
     setSaved(next);
-    setFormats(presentation);
-    setDrafts(draftsOf(next.rules, Boolean(api), presentation));
+    setEdit(null);
     setErrors({});
     setPreviewReason('');
     setMissingReason(false);
@@ -386,7 +387,7 @@ function PlanningRulesForm({
   function renderForm(editor?: SettingsEditor) {
     const reason = editor?.reason ?? previewReason;
     const saving = reloading || Boolean(editor?.busy);
-    const dirty = JSON.stringify(drafts) !== JSON.stringify(savedDrafts) || reason !== '';
+    const dirty = edit !== null || reason !== '';
     const reasonError =
       missingReason || editor?.error?.field === 'reason'
         ? reason.trim()
@@ -508,7 +509,11 @@ function PlanningRulesForm({
                   ) {
                     next.planningFactor = { ...drafts.planningFactor, choice: 'own' };
                   }
-                  setDrafts(next);
+                  setEdit(
+                    JSON.stringify(next) === JSON.stringify(savedDrafts)
+                      ? null
+                      : { drafts: next, formats },
+                  );
                   if (editor) {
                     // Keep the text for editing, including partial decimals. Only parsed values
                     // in stored units can reach the command.

@@ -93,6 +93,25 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('updates clean numbers on refresh and keeps the draft format until save', async () => {
+    const { refresh, seen } = openWithRefresh();
+    expect((await frozen()).value).toBe('8,5');
+    refresh('commaPoint');
+    await userEvent.type(await screen.findByDisplayValue('8.5'), '5');
+    await userEvent.type(reason(), 'Shift change');
+    refresh('pointComma', true);
+    await screen.findByText(/Editing is paused/);
+    refresh('pointComma');
+    await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
+    expect((await frozen()).value).toBe('8.55');
+    await userEvent.type(await frozen(), '0');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
+      input: { changes: '{"frozenHours":8.55}' },
+    });
+    expect((await frozen()).value).toBe('8,55');
+  });
   it('keeps the draft and reason while the shell verifies the plant again', async () => {
     const { refresh } = openWithRefresh();
     await userEvent.type(await frozen(), '5');
