@@ -38,15 +38,48 @@ it('#1395 announces confirmed times across midnight with resolved formats and th
   );
 });
 
+const repeatedHour = {
+  ...placement,
+  setupStartAt: '2026-10-25T00:30:00Z',
+  runStartAt: '2026-10-25T01:30:00Z',
+  endAt: '2026-10-25T02:00:00Z',
+};
+
 it('#95 distinguishes the two occurrences of 02:30 when the plant clock goes back', () => {
-  const repeatedHour = {
-    ...placement,
-    setupStartAt: '2026-10-25T00:30:00Z',
-    runStartAt: '2026-10-25T01:30:00Z',
-    endAt: '2026-10-25T02:00:00Z',
-  };
   expect(saveAnnouncement(1, [repeatedHour], 'Europe/Stockholm', formats)).toContain(
     'Setup 25.10.2026 2:30 am CEST, run 25.10.2026 2:30 am CET',
+  );
+});
+
+it('#1395 shows confirmed times in the plan zone with resolved formats across the repeated hour', async () => {
+  render(
+    <PresentationProvider value={formats}>
+      <DraftNotice
+        draft={{ runs: [], changes: [] }}
+        history={{
+          undo: undefined,
+          redo: undefined,
+          clear: vi.fn(),
+          onKeyDown: () => false,
+          canEdit: true,
+          server: {
+            phase: 'ready',
+            canSave: true,
+            save: vi.fn(),
+            backToDraft: vi.fn(),
+            reload: vi.fn(),
+            retry: vi.fn(),
+            error: undefined,
+            timeZone: 'Europe/Stockholm',
+            confirmation: { revision: '17', placements: [repeatedHour] },
+          },
+        }}
+      />
+    </PresentationProvider>,
+  );
+  await userEvent.click(screen.getByText('Saved times for revision 17 (1)'));
+  expect(screen.getByRole('listitem').textContent).toBe(
+    `42.10: setup 25.10.2026 2:30 am CEST, run 25.10.2026 2:30 am CET, end 25.10.2026 3:00 am${label} (Europe/Stockholm)`,
   );
 });
 
