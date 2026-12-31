@@ -270,7 +270,7 @@ export function BoardGrid({
     },
   );
   const showNotPlaced = model.notPlaced.length > 0;
-  const touchStart = useRef<number | undefined>(undefined);
+  const touchStart = useRef<{ x: number; y: number } | undefined>(undefined);
   // A machine can own the Tab stop while the strip still shows the last focused job.
   const [lastUnplaced, setLastUnplaced] = useState<string>();
   const unplacedIndex = Math.max(
@@ -598,15 +598,20 @@ export function BoardGrid({
             data-pinned-row
             className="flex touch-pan-y scroll-px-2 items-center gap-2 overflow-hidden px-2"
             onTouchStart={({ touches }) => {
-              touchStart.current = touches.length === 1 ? touches[0]?.clientX : undefined;
+              const touch = touches.length === 1 ? touches[0] : undefined;
+              touchStart.current = touch && { x: touch.clientX, y: touch.clientY };
+            }}
+            onTouchCancel={() => {
+              touchStart.current = undefined;
             }}
             onTouchEnd={({ changedTouches }) => {
               const start = touchStart.current;
               touchStart.current = undefined;
-              const end = changedTouches[0]?.clientX;
-              if (start !== undefined && end !== undefined && Math.abs(start - end) >= 32) {
-                stepUnplaced(start > end ? 1 : -1);
-              }
+              const end = changedTouches[0];
+              if (!start || !end) return;
+              const dx = end.clientX - start.x;
+              const dy = end.clientY - start.y;
+              if (Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy)) stepUnplaced(dx < 0 ? 1 : -1);
             }}
           >
             {model.notPlaced.map((row) => (
