@@ -93,6 +93,24 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('uses the refreshed decimal sign after reverting a number and leaving the field', async () => {
+    const { refresh, seen } = openWithRefresh('0', 'pointComma', '0.125');
+    await userEvent.type(await frozen(), ',5');
+    await userEvent.keyboard('{Backspace}{Backspace}{Tab}');
+    expect((await frozen()).value).toBe('0');
+    expect(document.activeElement).not.toBe(await frozen());
+    refresh('commaPoint', true);
+    await screen.findByText(/Editing is paused/);
+    refresh('commaPoint');
+    await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
+    await userEvent.type(await frozen(), '.125');
+    await userEvent.type(reason(), 'Short freeze');
+    await save();
+    await screen.findByText('Planning rules saved.', { selector: 'form p' });
+    expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject({
+      input: { changes: '{"frozenHours":0.125}' },
+    });
+  });
   it('keeps the decimal sign when typing through the saved zero after a refresh', async () => {
     const { refresh, seen } = openWithRefresh('0', 'commaPoint', '0.125');
     await userEvent.type(await frozen(), '.5');
