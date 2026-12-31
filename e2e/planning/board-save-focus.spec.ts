@@ -23,6 +23,23 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   await expect(jobs.last()).not.toBeInViewport();
   const scroll = () => grid.evaluate((node) => node.scrollLeft);
   const before = await scroll();
+  const pressAtEdge = async (key: 'ArrowLeft' | 'ArrowRight') => {
+    const initial = await scroll();
+    await page.keyboard.press(key);
+    // A native arrow-key scroll can start after keyup and span several frames.
+    const settled = await grid.evaluate(async (node) => {
+      let left = node.scrollLeft;
+      let still = 0;
+      while (still < 5) {
+        await new Promise<number>(requestAnimationFrame);
+        still = node.scrollLeft === left ? still + 1 : 0;
+        left = node.scrollLeft;
+      }
+      return left;
+    });
+    await expect(key === 'ArrowLeft' ? jobs.first() : jobs.last()).toBeFocused();
+    expect(settled).toBe(initial);
+  };
   const count = await jobs.count();
   for (let i = 1; i < count; i++) {
     await page.keyboard.press('ArrowRight');
@@ -32,6 +49,7 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   await expect(jobs.last()).toBeFocused();
   await expect(jobs.last()).toBeInViewport({ ratio: 0.99 });
   expect(await scroll()).toBe(before);
+  await pressAtEdge('ArrowRight');
   await checkA11y('Last unplaced job on a narrow board');
   await page.keyboard.press('ArrowDown');
   const machine = grid.locator('[data-machine] [role="gridcell"]:focus');
@@ -74,6 +92,7 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   await expect(jobs.first()).toBeFocused();
   await expect(jobs.first()).toBeInViewport({ ratio: 0.99 });
   expect(await scroll()).toBe(machineScroll);
+  await pressAtEdge('ArrowLeft');
 });
 
 test('#95 an unrelated refresh during Save cannot focus the old unplaced job', async ({
