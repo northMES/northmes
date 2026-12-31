@@ -966,7 +966,16 @@ export function BoardScreen() {
       return;
     }
     const next = boardFocusAfter(lines, key, event.key);
-    if (next === undefined) return;
+    if (next === undefined) {
+      // At either end of Not placed, a native arrow scroll would pan the timeline.
+      if (
+        (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+        (event.target as HTMLElement).closest('[data-pinned-row]')
+      ) {
+        event.preventDefault();
+      }
+      return;
+    }
     event.preventDefault();
     focusTarget(next);
   };

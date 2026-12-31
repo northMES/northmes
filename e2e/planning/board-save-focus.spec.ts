@@ -1,10 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
+import type { Locator } from '@playwright/test';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
 import { block, move, openDraft, openPlanner, prepareBoard, save } from './draft-planners.ts';
 
 test.use({ plugins: [], actionTimeout: 10000 });
+
+// Native arrow scrolling can start after keyup. Wait for the grid or pointer target to settle.
+function settledPosition(target: Locator) {
+  return target.evaluate(async (node) => {
+    const measure = () => {
+      const box = node.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2, left: node.scrollLeft };
+    };
+    let position = measure();
+    let still = 0;
+    while (still < 5) {
+      await new Promise<number>(requestAnimationFrame);
+      const next = measure();
+      still =
+        next.x === position.x && next.y === position.y && next.left === position.left
+          ? still + 1
+          : 0;
+      position = next;
+    }
+    return position;
+  });
+}
 
 test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   page,
@@ -26,19 +49,9 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   const pressAtEdge = async (key: 'ArrowLeft' | 'ArrowRight') => {
     const initial = await scroll();
     await page.keyboard.press(key);
-    // A native arrow-key scroll can start after keyup and span several frames.
-    const settled = await grid.evaluate(async (node) => {
-      let left = node.scrollLeft;
-      let still = 0;
-      while (still < 5) {
-        await new Promise<number>(requestAnimationFrame);
-        still = node.scrollLeft === left ? still + 1 : 0;
-        left = node.scrollLeft;
-      }
-      return left;
-    });
+    const settled = await settledPosition(grid);
     await expect(key === 'ArrowLeft' ? jobs.first() : jobs.last()).toBeFocused();
-    expect(settled).toBe(initial);
+    expect(settled.left).toBe(initial);
   };
   const count = await jobs.count();
   for (let i = 1; i < count; i++) {
@@ -78,10 +91,7 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   const clickStep = async (name: string) => {
     const button = grid.getByRole('button', { name });
     await expect(button).toBeInViewport({ ratio: 0.99 });
-    const point = await button.evaluate((node) => {
-      const box = node.getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    });
+    const point = await settledPosition(button);
     await page.mouse.click(point.x, point.y);
     expect(await scroll()).toBe(machineScroll);
   };
