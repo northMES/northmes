@@ -122,7 +122,12 @@ test('#95 Save focuses the cluster containing the confirmed job even when it is 
   await openDraft(page);
   await save(page);
   await expect(block(page, first)).toBeFocused();
+  // Focusing an unplaced job must not pan the time axis away from the saved job.
+  await expect(block(page, second)).toBeInViewport();
+  const savedLeft = () => block(page, first).evaluate((job) => job.getBoundingClientRect().left);
+  const before = await savedLeft();
   await move(page, second, `${from} 09:00`);
+  expect(await savedLeft()).toBeCloseTo(before, 0);
   await openDraft(page);
   await page.goto(planningLinks.board({ plant }, { source: 'plant', zoom: 'quarter', from }).href);
   const cluster = page.getByRole('gridcell', { name: /^2 jobs, Tue .* 08:00 to Tue .* 10:00/ });
