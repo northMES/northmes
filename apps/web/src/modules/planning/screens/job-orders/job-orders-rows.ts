@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantDate } from '@northmes/contracts/format';
+import { formatPlantDate, type PlantPresentation } from '@northmes/contracts/format';
 import type {
   GanttJobOrder,
   GanttOperation,
@@ -216,7 +216,7 @@ export interface JobOrderGroup {
 export function groupedJobOrderRows(
   rows: readonly JobOrderTableRow[],
   key: JobOrderGroupKey,
-  timeZone: string,
+  formats: PlantPresentation,
 ): JobOrderGroup[] {
   const groups = new Map<
     string,
@@ -228,13 +228,13 @@ export function groupedJobOrderRows(
       ? notPlaced
       : key === 'equipment'
         ? (row.jobOrder.equipment ?? notPlaced)
-        : plantDateOf(start, timeZone);
+        : plantDateOf(start, formats.timeZone);
     const group = groups.get(id) ?? {
       label: !row.placed
         ? notPlacedLabel
         : key === 'equipment'
           ? row.machine
-          : formatPlantDate(start, timeZone),
+          : formatPlantDate(id, formats),
       order: key === 'equipment' ? row.machineIndex : id,
       rows: [],
     };

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import {
+  formatDuration,
+  formatPlantDateTime,
+  formatQuantity,
+  type PlantPresentation,
+} from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
@@ -52,7 +57,7 @@ import {
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import type { JobOrdersSortId } from '../../job-orders-search.ts';
 import { plantDateOf } from '../../timeline/time-scale.ts';
-import { quantityText, statusLabel } from '../gantt/gantt-rows.ts';
+import { statusLabel } from '../gantt/gantt-rows.ts';
 import { JobOrderLateFacts } from './job-orders-late-facts.tsx';
 import type { JobOrdersSort, JobOrderTableRow } from './job-orders-rows.ts';
 
@@ -105,6 +110,8 @@ const skeletonRows = Array.from({ length: 6 }, (_, index) => `skeleton-${index}`
 
 /** What the cells read besides their row. */
 interface CellView {
+  readonly formats: PlantPresentation;
+  readonly at: (instant: number) => string;
   readonly snapshot: GanttSnapshot;
   readonly plant: string;
   readonly expanded: ReadonlySet<string>;
@@ -215,7 +222,7 @@ function ActionsCell({ row, view }: { readonly row: JobOrderTableRow; readonly v
 
 /** The content of a cell by its column. */
 function cellOf(column: string, row: JobOrderTableRow, view: CellView): ReactNode {
-  const { timeZone } = view.snapshot.plant;
+  const { at, formats } = view;
   const placement = row.jobOrder.placement;
   switch (column) {
     case 'jobOrder':
@@ -233,23 +240,23 @@ function cellOf(column: string, row: JobOrderTableRow, view: CellView): ReactNod
     case 'machine':
       return row.machine;
     case 'start':
-      return placement === undefined ? '' : formatPlantDateTime(placement.setupStartMs, timeZone);
+      return placement === undefined ? '' : at(placement.setupStartMs);
     case 'end':
-      return placement === undefined ? '' : formatPlantDateTime(placement.endMs, timeZone);
+      return placement === undefined ? '' : at(placement.endMs);
     case 'quantity':
-      return quantityText(row.jobOrder);
+      return formatQuantity(
+        row.jobOrder.quantityText ?? String(row.jobOrder.quantity),
+        'PIECE',
+        formats,
+      );
     case 'status':
       return <StatusCell row={row} />;
     case 'softLock':
       return row.jobOrder.held ? 'Another planner' : '';
     case 'deadline':
-      return row.order.deadlineMs === undefined
-        ? 'Unknown'
-        : formatPlantDateTime(row.order.deadlineMs, timeZone);
+      return row.order.deadlineMs === undefined ? 'Unknown' : at(row.order.deadlineMs);
     case 'plannedEnd':
-      return row.analysis?.plannedEndMs === undefined
-        ? ''
-        : formatPlantDateTime(row.analysis.plannedEndMs, timeZone);
+      return row.analysis?.plannedEndMs === undefined ? '' : at(row.analysis.plannedEndMs);
     case 'lateBy':
       return <LateByCell row={row} view={view} />;
     case 'actions':
@@ -263,6 +270,7 @@ function cellOf(column: string, row: JobOrderTableRow, view: CellView): ReactNod
 const monoColumns = new Set(['start', 'end', 'quantity', 'deadline', 'plannedEnd']);
 
 export interface JobOrdersTableProps {
+  readonly formats: PlantPresentation;
   /** The table's accessible name, "Job orders". */
   readonly label: string;
   /** The rows in their sorted order; the table never sorts them itself. */
@@ -296,6 +304,7 @@ export interface JobOrdersTableProps {
  * Group by a row group per group. Paging is the server's: the fixture fits one page.
  */
 export function JobOrdersTable({
+  formats,
   label,
   rows,
   groups,
@@ -353,8 +362,11 @@ export function JobOrdersTable({
   const menu = headerMenu == null || headerMenu === false ? undefined : headerMenu;
   const cellCount = shown.length + (menu === undefined ? 0 : 1);
   const menuCell = menu === undefined ? null : <DataTableMenuCell />;
+  const local = Intl.DateTimeFormat().resolvedOptions().timeZone === formats.timeZone;
+  const at = (instant: number) =>
+    formatPlantDateTime(instant, formats, { zoneName: local ? 'auto' : 'always' });
   const view: CellView | undefined =
-    snapshot === undefined ? undefined : { snapshot, plant, expanded, onToggleFacts };
+    snapshot === undefined ? undefined : { snapshot, formats, at, plant, expanded, onToggleFacts };
   const tableRows = table.getRowModel().rows;
   /** A row's cells, and under a late row whose facts are open, the facts. */
   const renderRow = (row: (typeof tableRows)[number], cellView: CellView) => {

@@ -92,7 +92,7 @@ function g1AllFinished(): GanttSnapshot {
 
 describe('the job orders page (ADR 0091, a work list without a time range)', () => {
   it('ADR0061 shows a remote planner the fixture start day and exact quantity in the selected formats', async () => {
-    using zone = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+    using _zone = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
       ...Intl.DateTimeFormat().resolvedOptions(),
       timeZone: 'UTC',
     });
@@ -106,9 +106,15 @@ describe('the job orders page (ADR 0091, a work list without a time range)', () 
         }),
       }),
     });
-    renderPlanningAt(planningHref('jobOrders', { group: 'startDay' }), sourceOf(snapshot),
-      undefined, undefined, undefined, undefined,
-      { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'commaPoint' });
+    renderPlanningAt(
+      planningHref('jobOrders', { group: 'startDay' }),
+      sourceOf(snapshot),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'commaPoint' },
+    );
     const table = await findTable();
     const row = within(await within(table).findByRole('row', { name: /^1003\.20 / }));
     expect(row.getByRole('cell', { name: '04.11.2026 12:15 am CET' })).toBeTruthy();
