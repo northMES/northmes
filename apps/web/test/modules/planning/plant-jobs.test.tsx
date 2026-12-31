@@ -551,7 +551,7 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
             displayNumber: `LIVE.${index + 1}`,
             name: 'Saw',
             sequence: 1,
-            quantity: '3',
+            quantity: '1234.500001',
             productionOrderId: crypto.randomUUID(),
             status: 'planned',
             operation: { isLocked: index === 2 },
@@ -570,11 +570,20 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
   renderShellAt(
     planningLinks.jobOrders({ plant: 'plant-a' }, { source: 'plant', group: 'equipment' }).href,
     shellModules,
-    api,
+    {
+      fetch: async (url, init) => {
+        const response = await api.fetch(url, init);
+        if (!String(url).includes('/web/modules?')) return response;
+        const data = await response.json();
+        data.plant.presentation.numberFormat = 'commaPoint';
+        return Response.json(data);
+      },
+    },
   );
   expect(await screen.findByRole('link', { name: 'Move LIVE.2' })).toBeTruthy();
   const split = within(screen.getByRole('row', { name: /LIVE\.4/ }));
-  expect(split.getByText('My draft: split 2,125 into a new job')).toBeTruthy();
+  expect(split.getByText('My draft: split 2.125 into a new job')).toBeTruthy();
+  expect(split.getByRole('cell', { name: '1,234.500001' })).toBeTruthy();
   expect(split.queryByRole('link', { name: /^Move/ })).toBeNull();
   expect(split.getByText('Mon 7 Jan 08:10')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Group by: Machine' })).toBeTruthy();
