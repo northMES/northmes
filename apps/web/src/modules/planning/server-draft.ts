@@ -454,19 +454,14 @@ export function createServerDraft(api: Transport, plant = '') {
       const numbers = new Map(
         reservationRows(view).map((row) => [row.jobOrderId, row.displayNumber]),
       );
-      let changed = false;
-      function withNumber<T extends { jobOrderId: string; displayNumber: string }>(row: T) {
-        const displayNumber = numbers.get(row.jobOrderId);
-        if (!displayNumber || displayNumber === row.displayNumber) return row;
-        changed = true;
-        return { ...row, displayNumber };
+      const learned = new Map<string, string>();
+      for (const row of reservationRows(source)) {
+        const number = numbers.get(row.jobOrderId);
+        if (number && number !== row.displayNumber) learned.set(row.jobOrderId, number);
       }
-      const changes = source.changes.map(withNumber);
-      const splits = source.splits?.map(withNumber);
-      if (!changed) return;
-      const draft = { ...source, changes, splits };
-      history.accept(plant, draft, false);
-      state = { ...state, draft };
+      if (!learned.size) return;
+      history.rememberJobNumbers(plant, learned);
+      state = { ...state, draft: current() };
       for (const listener of listeners) listener();
     },
     view(plan: GanttSnapshot) {

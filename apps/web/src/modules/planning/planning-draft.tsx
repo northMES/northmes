@@ -52,6 +52,7 @@ const initial: DraftSnapshot = { draft: emptyDraft, canUndo: false, canRedo: fal
  */
 export interface DraftStore {
   readonly accept: (plant: string, draft: GanttDraft, reset: boolean) => void;
+  readonly rememberJobNumbers: (plant: string, numbers: ReadonlyMap<string, string>) => void;
   readonly get: (plant: string) => DraftSnapshot;
   readonly set: (plant: string, draft: GanttDraft) => void;
   readonly undo: (plant: string) => boolean;
@@ -59,6 +60,19 @@ export interface DraftStore {
   /** After Save succeeds or the planner confirms Discard draft. */
   readonly clear: (plant: string) => void;
   readonly subscribe: (listener: () => void) => () => void;
+}
+
+function withJobNumbers(draft: GanttDraft, numbers: ReadonlyMap<string, string>): GanttDraft {
+  let changed = false;
+  function withNumber<T extends { jobOrderId: string; displayNumber: string }>(row: T) {
+    const displayNumber = numbers.get(row.jobOrderId);
+    if (!displayNumber || displayNumber === row.displayNumber) return row;
+    changed = true;
+    return { ...row, displayNumber };
+  }
+  const changes = draft.changes.map(withNumber);
+  const splits = draft.splits?.map(withNumber);
+  return changed ? { ...draft, changes, splits } : draft;
 }
 
 /** A store of drafts that lives as long as the router that creates it. */
@@ -90,6 +104,17 @@ export function createDraftStore(): DraftStore {
       const history = reset ? undefined : drafts.get(plant);
       if (history) history.current = { ...history.current, draft };
       else drafts.set(plant, { current: { ...initial, draft }, undo: [], redo: [] });
+      notify();
+    },
+    rememberJobNumbers(plant, numbers) {
+      const history = drafts.get(plant);
+      if (!history) return;
+      const draft = withJobNumbers(history.current.draft, numbers);
+      if (draft === history.current.draft) return;
+      // A discarded job may be absent from the next step but present further back.
+      history.current = { ...history.current, draft };
+      history.undo = history.undo.map((entry) => withJobNumbers(entry, numbers));
+      history.redo = history.redo.map((entry) => withJobNumbers(entry, numbers));
       notify();
     },
     get: (plant) => drafts.get(plant)?.current ?? initial,
