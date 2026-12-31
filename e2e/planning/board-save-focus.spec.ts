@@ -40,9 +40,13 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   await page.setViewportSize({ width: 390, height: 800 });
   const grid = page.getByRole('grid', { name: /board/ });
   const jobs = grid.getByRole('row', { name: /^Not placed/ }).getByRole('gridcell');
+  const previous = grid.getByRole('button', { name: 'Previous unplaced job' });
+  const next = grid.getByRole('button', { name: 'Next unplaced job' });
   await expect(block(page, first)).toBeVisible();
   await jobs.first().focus();
   await expect(jobs.first()).toBeFocused();
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeEnabled();
   await expect(jobs.last()).not.toBeInViewport();
   const scroll = () => grid.evaluate((node) => node.scrollLeft);
   const before = await scroll();
@@ -57,9 +61,12 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   for (let i = 1; i < count; i++) {
     await page.keyboard.press('ArrowRight');
     await expect(jobs.nth(i)).toBeFocused();
+    await expect(previous).toBeEnabled();
+    if (i < count - 1) await expect(next).toBeEnabled();
     expect(await scroll()).toBe(before);
   }
   await expect(jobs.last()).toBeFocused();
+  await expect(next).toBeDisabled();
   await expect(jobs.last()).toBeInViewport({ ratio: 0.99 });
   expect(await scroll()).toBe(before);
   await pressAtEdge('ArrowRight');
@@ -254,4 +261,51 @@ test('#95 Save focuses the cluster containing the confirmed job even when it is 
   await save(page);
   await expect(cluster).toBeFocused();
   await checkA11y('Committed job in a focused cluster');
+});
+
+test('#1380 placing the last job keeps the step buttons at the end of Not placed', async ({
+  page,
+  newArticle,
+  checkA11y,
+}) => {
+  const first = uniqueCode('STEP');
+  const orders = [first, ...Array.from({ length: 3 }, () => uniqueCode('STEP'))];
+  const { from } = await prepareBoard(page, (await newArticle()).code, orders);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const grid = page.getByRole('grid', { name: /board/ });
+  const jobs = grid.getByRole('row', { name: /^Not placed/ }).getByRole('gridcell');
+  await expect(block(page, first)).toBeVisible();
+  await jobs.first().press('End');
+  await expect(jobs.last()).toBeFocused();
+  const count = await jobs.count();
+  const orderAt = async (index: number) => {
+    const number = await jobs.nth(index).getAttribute('data-job-order');
+    if (!number) throw new Error('Missing unplaced job number');
+    return number.replace(/\.10$/, '');
+  };
+  const last = await orderAt(count - 1);
+  const replacement = block(page, await orderAt(count - 2));
+  const neighbour = block(page, await orderAt(count - 3));
+  await move(page, last, `${from} 08:00`);
+  await expect(jobs).toHaveCount(count - 1);
+  await expect(replacement).toBeInViewport({ ratio: 0.99 });
+  const previous = grid.getByRole('button', { name: 'Previous unplaced job' });
+  const next = grid.getByRole('button', { name: 'Next unplaced job' });
+  await expect(previous).toBeEnabled();
+  await expect(next).toBeDisabled();
+  await expect(grid.locator('[tabindex="0"]')).toHaveCount(1);
+  const before = await settledPosition(grid);
+  for (const [button, job] of [
+    [previous, neighbour],
+    [next, replacement],
+  ] as const) {
+    await expect(button).toBeEnabled();
+    const point = await settledPosition(button);
+    await page.mouse.click(point.x, point.y);
+    await expect(job).toBeFocused();
+    await expect(job).toBeInViewport({ ratio: 0.99 });
+    expect((await settledPosition(grid)).left).toBe(before.left);
+  }
+  await expect(next).toBeDisabled();
+  await checkA11y('Browsing the remaining unplaced jobs after placing the last job');
 });

@@ -276,6 +276,7 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     const row = notPlaced.closest<HTMLElement>('[role="row"]') as HTMLElement;
 
     expect(row.getAttribute('aria-rowindex')).toBe('2');
+    expect(within(row).queryByRole('button', { name: /unplaced job/ })).toBeNull();
     expect(board.getAttribute('aria-rowcount')).toBe('6');
     expect(machineRow(board, 'CNC 1').getAttribute('aria-rowindex')).toBe('4');
     const chip = within(row).getByRole('gridcell', {
