@@ -93,7 +93,7 @@ it('#86 keeps two open snapshots through an unrelated plant change and refreshes
     shellModules,
     { fetch },
   );
-  const stamp = 'Mon 7 Jan 2030 08:42 (UTC), saved plan';
+  const stamp = '2030-01-07 08:42 (UTC), saved plan';
   for (const id of ['A', 'B']) {
     const name = `Late facts for ${id}.10`;
     await userEvent.click(await screen.findByRole('button', { name }));
@@ -109,7 +109,7 @@ it('#86 keeps two open snapshots through an unrelated plant change and refreshes
   resetAnnouncements();
   await userEvent.click(screen.getByRole('button', { name: 'Refresh late facts for A.10' }));
   await within(screen.getByRole('region', { name: 'Late facts for A.10' })).findByText(
-    'Mon 7 Jan 2030 08:48 (UTC), saved plan',
+    '2030-01-07 08:48 (UTC), saved plan',
   );
   expect(
     within(screen.getByRole('region', { name: 'Late facts for B.10' })).getByText(stamp),
@@ -189,7 +189,7 @@ it('#86 distinguishes missing times from zero wait and names saved conflicts and
   );
   expect(within(screen.getByRole('region')).getByText('Loading operation times…')).toBeDefined();
   expect(await screen.findByText('Operation 10: wait 0 min, run time 2 h')).toBeDefined();
-  expect(screen.getByText('Mon 7 Jan 2030 08:42 (UTC), saved plan')).toBeDefined();
+  expect(screen.getByText('2030-01-07 08:42 (UTC), saved plan')).toBeDefined();
   expect(screen.getByText('Order A is late by 1 h')).toBeDefined();
   expect(screen.getByText('Operation 20: wait 25 min, run time 10 min')).toBeDefined();
   expect(screen.getByText('Operation 30: wait Unknown, run time Unknown')).toBeDefined();
@@ -204,6 +204,6 @@ it('#86 distinguishes missing times from zero wait and names saved conflicts and
     </MockedProvider>,
   );
   expect(await screen.findByText('Order A is no longer late')).toBeDefined();
-  expect(screen.getByText('Mon 7 Jan 2030 08:48 (UTC), saved plan')).toBeDefined();
+  expect(screen.getByText('2030-01-07 08:48 (UTC), saved plan')).toBeDefined();
   expect(screen.queryByText('Order A is late by 1 h')).toBeNull();
 });

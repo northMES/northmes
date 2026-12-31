@@ -358,6 +358,7 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await lateOnly.click();
   await expect(page).toHaveURL(/late=1/);
   await expect(listedJob).toContainText('Late by');
+  await expect(listedJob).toContainText('2020-01-01 00:00');
   const whyLate = listedJob.getByRole('button', { name: 'Late facts for LIVE-42.10' });
   await expect(whyLate).toHaveText('Late facts', { useInnerText: true });
   await expect(whyLate).toHaveAttribute('aria-expanded', 'false');
@@ -371,19 +372,16 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   details.resolve();
   await expect(facts).toContainText('Start of day');
   await expect(facts).toContainText('Forward scheduling fallbackNo');
-  await expect(facts).toContainText('DeadlineWed 1 Jan 2020 00:00');
-  await expect(facts).toContainText(/As of\w+ \d+ \w+ \d{4} \d{2}:\d{2} \(Europe\/Stockholm\)/);
-  const end = new Intl.DateTimeFormat('en-GB', {
+  await expect(facts).toContainText('Deadline2020-01-01 00:00');
+  await expect(facts).toContainText(/As of\d{4}-\d{2}-\d{2} \d{2}:\d{2}( \S+)? \(Europe\/Stockholm\)/);
+  const end = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Stockholm',
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  })
-    .format(savedEnd)
-    .replaceAll(',', '');
+  }).format(savedEnd);
   await expect(facts).toContainText(`Planned end${end}`);
   const days = Math.floor((savedEnd - Date.parse('2020-01-01T00:00:00+01:00')) / 86_400_000);
   await expect(facts).toContainText(`Delay${days} days`);
