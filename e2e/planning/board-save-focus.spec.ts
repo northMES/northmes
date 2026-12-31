@@ -78,7 +78,11 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   await checkA11y('Machine focused below overflowing unplaced jobs');
   // Swipe back from the job still in view, even after focus left the strip.
   const beforeSwipe = await scroll();
-  const swipe = (dx: number, dy: number, interruption?: 'cancel' | 'remaining' | 'multiMove') =>
+  const swipe = (
+    dx: number,
+    dy: number,
+    interruption?: 'cancel' | 'remaining' | 'multiMove' | 'outside',
+  ) =>
     jobs.last().evaluate(
       (target, { dx, dy, interruption }) => {
         const touch = (clientX: number, clientY: number) =>
@@ -92,6 +96,23 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
           clientX: 80,
           clientY: 400,
         });
+        if (interruption === 'outside') {
+          // The first finger stays still until the second has already lifted.
+          document.body.dispatchEvent(
+            new TouchEvent('touchstart', {
+              bubbles: true,
+              touches: [start, outside],
+              changedTouches: [outside],
+            }),
+          );
+          document.body.dispatchEvent(
+            new TouchEvent('touchend', {
+              bubbles: true,
+              touches: [start],
+              changedTouches: [outside],
+            }),
+          );
+        }
         if (interruption === 'multiMove') {
           target.dispatchEvent(
             new TouchEvent('touchmove', { bubbles: true, touches: [start, outside] }),
@@ -119,6 +140,8 @@ test('#1379 arrowing through unplaced jobs keeps the time axis still', async ({
   await swipe(80, 0, 'remaining');
   await expect(machine).toBeFocused();
   await swipe(80, 0, 'multiMove');
+  await expect(machine).toBeFocused();
+  await swipe(80, 0, 'outside');
   await expect(machine).toBeFocused();
   await swipe(80, 0);
   await expect(jobs.nth(count - 2)).toBeFocused();
