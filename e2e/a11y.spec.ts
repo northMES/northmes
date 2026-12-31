@@ -2,11 +2,46 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
+import type { Page } from '@playwright/test';
 import { expect, plant, test } from './fixtures.ts';
 
-// The axe check of ADR 0021 that every spec runs on the page states it reaches (#506).
+// Wait for the browser to deliver the media change before checking that a choice still holds.
+async function changeScheme(page: Page, colorScheme: 'dark' | 'light') {
+  const signal = await page.evaluateHandle(() => ({
+    changed: new Promise<boolean>((resolve) => {
+      matchMedia('(prefers-color-scheme: dark)').addEventListener(
+        'change',
+        (event) => resolve(event.matches),
+        { once: true },
+      );
+    }),
+  }));
+  await page.emulateMedia({ colorScheme });
+  expect(await signal.evaluate(({ changed }) => changed)).toBe(colorScheme === 'dark');
+  await signal.dispose();
+}
 
 test.describe('the accessibility check', () => {
+  test('#1382 opening a plant adopts the saved theme and stops following the system', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await signIn('/');
+    await expect(page.getByRole('heading', { name: 'Your plants' })).toBeVisible();
+    const root = page.locator('html');
+    await expect(root).toHaveCSS('color-scheme', 'light');
+    // Another tab saved a choice while this one was on the plant picker.
+    await page.evaluate(() => localStorage.setItem('northmes-theme', 'dark'));
+    await page.locator(`main a[href="${coreLinks.dashboard({ plant }).href}"]`).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    await expect(root).toHaveCSS('color-scheme', 'dark');
+    await changeScheme(page, 'dark');
+    await changeScheme(page, 'light');
+    await expect(root).toHaveCSS('color-scheme', 'dark');
+    await checkA11y('Dashboard with a saved dark theme on a light system');
+  });
+
   test('#1382 production orders stay readable when the system or viewer switches themes', async ({
     page,
     signIn,
@@ -34,16 +69,20 @@ test.describe('the accessibility check', () => {
         }
       });
     });
-    await page.emulateMedia({ colorScheme: 'dark' });
+    await changeScheme(page, 'dark');
     await expect(root).toHaveCSS('color-scheme', 'dark');
     await checkA11y('production orders as the system switches to dark');
 
     await page.getByRole('button', { name: /, account$/ }).click();
+    await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
     await checkA11y('the account menu in system dark');
     await page.getByRole('menuitemradio', { name: 'Light' }).click();
     await expect(root).toHaveCSS('color-scheme', 'light');
     await expect(page.getByRole('menu')).toHaveCount(0);
     await checkA11y('production orders as the viewer switches to light');
+    await changeScheme(page, 'light');
+    await changeScheme(page, 'dark');
+    await expect(root).toHaveCSS('color-scheme', 'light');
 
     // The row still responds to hover. The listener above keeps its transition observable.
     const row = table.getByRole('row').filter({ has: page.locator('[data-order="1001"]') });
