@@ -9,6 +9,28 @@ import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 
 afterEach(cleanup);
 
+it('E08-S08 shows the expected separators when a split uses the wrong decimal sign', async () => {
+  const add = vi.fn();
+  render(
+    <ShellProvider
+      value={{
+        plant: 'works/mill',
+        presentation: { numberFormat: 'commaPoint', dateFormat: 'iso', hourCycle: 'h23' },
+      }}
+    >
+      <SplitJobDialog number="42.10" quantity="120" onAdd={add} onClose={vi.fn()} />
+    </ShellProvider>,
+  );
+  const user = userEvent.setup();
+  const field = screen.getByLabelText('Quantity for new job');
+  await user.type(field, '12,5{Enter}');
+  expect(add).not.toHaveBeenCalled();
+  expect(screen.getByText('Enter a number like 1,234.5.')).toBeTruthy();
+  await user.clear(field);
+  await user.type(field, '12.5{Enter}');
+  expect(add).toHaveBeenCalledWith('12.5');
+});
+
 it('E08-S08 announces settled remainders and replaces pending speech when availability changes', async () => {
   vi.useFakeTimers();
   try {
