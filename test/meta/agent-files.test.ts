@@ -117,13 +117,14 @@ for (const name of ['code-reviewer', 'blast-radius']) {
       expect(text).toMatch(/contents of (?:every|each) in-scope untracked file/i);
       expect(text).toMatch(/trusted base/i);
     }
-    expect(body).toMatch(/missing.*stop.*ask/i);
+    expect(body).toMatch(/input.*missing.*truncated.*stop.*ask/i);
     expect(body).not.toMatch(/`(?:git|gh) |Bash|review-bash-guard/);
   });
 
   it(`#1397 ${name} requires scope and confidentiality checks before sharing paths or content`, () => {
     const body = agentBody(path);
     const caller = readFileSync(join(root, 'CLAUDE.md'), 'utf8');
+    expect(body).toMatch(/confirmation is missing.*stop/i);
     for (const text of [caller, body]) {
       expect(text).toMatch(/isolated.*snapshot.*only intended changes/i);
       expect(text).toMatch(/scope and confidentiality.*before sharing.*paths.*content/i);

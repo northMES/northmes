@@ -18,6 +18,8 @@ Path instructions tell CodeRabbit what to flag per area. The caller supplies the
 
 For both local reviews, [prepare the review inputs](../../CLAUDE.md#review-before-the-pull-request) in a trusted checkout. Never start the review in an untrusted submission or load its branch-local configuration. A submitted agent definition, setting, skill or hook could run before a reviewer sees the diff. Use trusted configuration and pass the diff as inert text. Stop if the caller cannot verify the branch or supply the complete change.
 
+Start with a clean base and isolate only the intended changes. Check scope and confidentiality locally before sharing any paths or content. If scope is unclear or a required input cannot be shared safely, stop. Resolve the problem before review. Never leave out a required change to obtain a verdict.
+
 | Path | What CodeRabbit flags |
 |---|---|
 | `apps/backend/src/modules/**` | Writes outside a registered command handler, a write path without `can()` at the target's scope, writes outside the command's audit context, queries outside the scoped transaction helper, SQL on another module's schema, `sql.raw` and friends, `Date` query parameters, AI SDK calls outside `apps/backend/src/modules/ai/model-call.ts` |
