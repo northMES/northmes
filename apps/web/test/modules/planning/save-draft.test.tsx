@@ -32,6 +32,15 @@ const formats = {
 } as const;
 const label = Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Stockholm' ? '' : ' CET';
 
+it('#1395 announces the local zone once for an ordinary shift', () => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const local = (hour: number) => new Date(2030, 0, 8, hour).toISOString();
+  const shift = { ...placement, setupStartAt: local(10), runStartAt: local(11), endAt: local(14) };
+  expect(saveAnnouncement(1, [shift], zone, DEFAULT_PRESENTATION)).toBe(
+    `1 change saved. Setup 2030-01-08 10:00, run 2030-01-08 11:00, end 2030-01-08 14:00 (${zone}).`,
+  );
+});
+
 it('#1395 announces confirmed times across midnight with resolved formats and the plan clock', () => {
   expect(saveAnnouncement(1, [placement], 'Europe/Stockholm', formats)).toBe(
     `1 change saved. Setup 07.01.2030 11:45 pm${label}, run 08.01.2030 12:05 am${label}, end 08.01.2030 2:15 am${label} (Europe/Stockholm).`,
