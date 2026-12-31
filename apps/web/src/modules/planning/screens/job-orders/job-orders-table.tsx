@@ -409,6 +409,8 @@ export function JobOrdersTable({
           <section aria-label={`Late facts for ${original.jobOrder.displayNumber}`}>
             <JobOrderLateFacts
               snapshot={cellView.snapshot}
+              formats={formats}
+              at={at}
               orderNumber={original.order.number}
               deadlineMs={original.order.deadlineMs}
               analysis={original.analysis}

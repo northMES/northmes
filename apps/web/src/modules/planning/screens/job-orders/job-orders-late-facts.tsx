@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
-import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import {
+  formatDuration,
+  formatPlantDateTime,
+  formatPlantTime,
+  type PlantPresentation,
+} from '@northmes/contracts/format';
 import { usePresentation } from '@northmes/ui';
 import { type ReactNode, useEffect } from 'react';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -140,10 +145,15 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
 }
 
 /** The deadline rule in words: "End of shift, 15:00 on the deadline date". */
-export function deadlineRuleText(settings: GanttSnapshot['settings']): string {
-  return settings.deadlineRule === 'endOfShift'
-    ? `End of shift, ${settings.shiftEndForDeadline} on the deadline date`
-    : 'Start of day, the production day start on the deadline date';
+export function deadlineRuleText(
+  settings: GanttSnapshot['settings'],
+  formats?: PlantPresentation,
+): string {
+  if (settings.deadlineRule !== 'endOfShift') {
+    return 'Start of day, the production day start on the deadline date';
+  }
+  const end = settings.shiftEndForDeadline;
+  return `End of shift, ${formats ? formatPlantTime(end, formats) : end} on the deadline date`;
 }
 
 /**
@@ -155,11 +165,15 @@ export function deadlineRuleText(settings: GanttSnapshot['settings']): string {
  */
 export function JobOrderLateFacts({
   snapshot,
+  formats,
+  at,
   orderNumber,
   deadlineMs,
   analysis,
 }: {
   readonly snapshot: GanttSnapshot;
+  readonly formats: PlantPresentation;
+  readonly at: (instant: number) => string;
   readonly orderNumber: string;
   readonly deadlineMs: number;
   readonly analysis: OrderAnalysis & { readonly slackElapsedS: number };
@@ -176,17 +190,19 @@ export function JobOrderLateFacts({
         Order {orderNumber} is late by {formatDuration(-analysis.slackElapsedS)}
       </p>
       <dl className="grid max-w-3xl grid-cols-[auto_1fr] gap-x-4 gap-y-0.5">
-        <Fact label="Deadline rule">{deadlineRuleText(snapshot.settings)}</Fact>
-        <Fact label="Deadline">{formatPlantDateTime(deadlineMs, timeZone)}</Fact>
+        <Fact label="Deadline rule">{deadlineRuleText(snapshot.settings, formats)}</Fact>
+        <Fact label="Deadline">{at(deadlineMs)}</Fact>
         {analysis.plannedEndMs !== undefined && (
-          <Fact label="Planned end">{formatPlantDateTime(analysis.plannedEndMs, timeZone)}</Fact>
+          <Fact label="Planned end">{at(analysis.plannedEndMs)}</Fact>
         )}
         <Fact label="Delay">
           {formatDuration(-analysis.slackElapsedS)} elapsed
           {analysis.lateByWorking !== undefined &&
             `, ${formatDuration(analysis.lateByWorking.seconds)} of working time on ${machineName(analysis.lateByWorking.equipment)}`}
         </Fact>
-        <Fact label="As of">{formatPlantDateTime(snapshot.nowMs, timeZone)}, committed plan</Fact>
+        <Fact label="As of">
+          {formatPlantDateTime(snapshot.nowMs, formats)} ({timeZone}), committed plan
+        </Fact>
         {waiting !== undefined && (
           <Fact label="Waits for">
             {waiting.row} waits {formatDuration(waiting.waitWorkingS)} for{' '}
