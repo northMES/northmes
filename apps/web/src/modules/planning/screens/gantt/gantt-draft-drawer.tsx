@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantDateTime, formatSpan } from '@northmes/contracts/format';
+import { formatNumber, formatPlantDateTime, formatSpan } from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
@@ -154,15 +155,16 @@ function SplitReview({
   readonly rebase: ((id: string, reviewed: DraftSplit) => void) | undefined;
 }) {
   const { review } = split;
+  const formats = usePresentation();
   if (split.status !== 'STALE' || split.operationLocked || split.heldByOther) return null;
   if (!review)
     return <p>Load the order on the board or Gantt to review the latest planned quantity.</p>;
   return (
     <>
       <p>
-        Planned quantity: {review.quantity}.{' '}
+        Planned quantity: {formatNumber(review.quantity, formats)}.{' '}
         {review.remaining
-          ? `Remaining after split: ${review.remaining}.`
+          ? `Remaining after split: ${formatNumber(review.remaining, formats)}.`
           : 'Discard this split and choose a smaller quantity.'}
       </p>
       {review.remaining && (
@@ -266,6 +268,7 @@ export function GanttDraftDrawer({
   finalFocus,
 }: GanttDraftDrawerProps) {
   const reasonId = useId();
+  const formats = usePresentation();
   const saveButton = useRef<HTMLButtonElement>(null);
   const { server } = history;
   const [reason, setReason] = useState('');
@@ -396,7 +399,8 @@ export function GanttDraftDrawer({
                 {splits.map((split) => (
                   <li key={split.jobOrderId} className="grid gap-1">
                     <p>
-                      Split {split.quantity} from {split.displayNumber} into a new unplaced job.
+                      Split {formatNumber(split.quantity, formats)} from {split.displayNumber} into
+                      a new unplaced job.
                     </p>
                     <div className="flex items-center justify-between">
                       <Badge variant="outline">

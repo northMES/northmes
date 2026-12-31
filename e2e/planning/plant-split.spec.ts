@@ -42,8 +42,8 @@ test('#1168 split a released job by keyboard, restore the draft and save both qu
   await amount.fill('120');
   await expect(split.getByRole('button', { name: 'Add to draft' })).toBeDisabled();
   await checkA11y('Split with no remaining quantity');
-  await amount.fill('12.5');
-  await expect(split).toContainText('107.5');
+  await amount.fill('12,5');
+  await expect(split).toContainText('107,5');
   await checkA11y('Split with a positive remainder');
   await expect(split.getByRole('button', { name: 'Add to draft' })).toBeEnabled();
   await amount.press('Enter');
@@ -56,13 +56,13 @@ test('#1168 split a released job by keyboard, restore the draft and save both qu
   await page.reload();
   await draft.press('Enter');
   await expect(dialog).toHaveCSS('opacity', '1');
-  await expect(dialog).toContainText(`Split 12.5 from ${source}`);
+  await expect(dialog).toContainText(`Split 12,5 from ${source}`);
   await checkA11y('Restored job split');
   await dialog.getByRole('button', { name: 'Save changes' }).press('Enter');
   await expect(dialog).toBeHidden();
   await page.goto(planningLinks.jobOrders({ plant }, { source: 'plant' }).href);
   await page.getByRole('searchbox', { name: 'Search job orders' }).fill(number);
-  await expect(row.filter({ hasText: '107.5' })).toContainText(source);
-  await expect(row.filter({ hasText: '12.5' })).toContainText('Not placed');
+  await expect(row.filter({ hasText: '107,5' })).toContainText(source);
+  await expect(row.filter({ hasText: '12,5' })).toContainText('Not placed');
   await checkA11y('Saved split in plant jobs');
 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
+import { PresentationProvider } from '@northmes/ui';
 import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -177,6 +178,20 @@ function drawer(
       onDiscardChange={vi.fn()}
       onSplitRun={vi.fn()}
     />,
+    {
+      wrapper: ({ children }) => (
+        <PresentationProvider
+          value={{
+            timeZone: 'UTC',
+            numberFormat: 'commaPoint',
+            dateFormat: 'iso',
+            hourCycle: 'h23',
+          }}
+        >
+          {children}
+        </PresentationProvider>
+      ),
+    },
   );
   return save;
 }
