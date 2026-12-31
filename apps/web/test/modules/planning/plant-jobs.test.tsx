@@ -561,7 +561,12 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
             draftStatus: draft ? status : null,
             draftSplitQuantity: draft && index === 3 ? '2.125000' : null,
             softLock: null,
-            productionOrder: { stockUnit: null, lateFacts: { delayS: 3600 } },
+            productionOrder: {
+              stockUnit: null,
+              deadlineDate: '2030-01-07',
+              deadlineTime: index === 3 ? '14:05' : null,
+              lateFacts: { deadlineAt: null, delayS: 3600 },
+            },
           },
         })),
       },
@@ -588,6 +593,7 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
   expect(split.getByRole('cell', { name: '1,234.500001' })).toBeTruthy();
   expect(split.queryByRole('link', { name: /^Move/ })).toBeNull();
   expect(split.getByText(/^07\.01\.2030 8:10 am\b/)).toBeTruthy();
+  expect(split.getByText('07.01.2030 2:05 pm')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Group by: Machine' })).toBeTruthy();
   const locked = within(screen.getByRole('row', { name: /LIVE\.3/ }));
   expect(locked.getByText(/Hard lock/)).toBeTruthy();
@@ -599,6 +605,7 @@ it('ADR0091 shows the saved delay and offers Move only for the current draft pla
   expect(row.getByText('Assigned')).toBeTruthy();
   expect(row.getByText(/^07\.01\.2030 8:00 am\b/)).toBeTruthy();
   expect(row.getByText(/^07\.01\.2030 8:10 am\b/)).toBeTruthy();
+  expect(row.getByText('07.01.2030 (unresolved)')).toBeTruthy();
   expect(row.getByText('Late by 1 h')).toBeTruthy();
   expect(row.getByRole('button', { name: 'Late facts for LIVE.1' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Article' })).toBeNull();
