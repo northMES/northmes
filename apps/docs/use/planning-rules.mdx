@@ -63,6 +63,8 @@ On the order Gantt, press **M** on a focused block to move it. If the hover card
 
 The plant board loads jobs around the dates you see. **Not placed** and your private draft stay available as you scroll. To jump to a job in another week, enter its order number in **Filter orders**. Wait for the board to finish loading before moving a job.
 
+To browse **Not placed** without changing the dates on the board, use **Previous unplaced job** or **Next unplaced job**. With focus on an unplaced job, press **Left** or **Right**. On a touch screen, swipe left for the next job or right for the previous one.
+
 If a shared link opens **Order not found in this view**, press Escape to return to **Filter orders**. The board keeps the dates and zoom from the link. Check the filter or search for the order number to find its current placement.
 
 The board can show up to 1,250 orders at once, including orders in your draft and those with unplaced jobs. Zoom in to load fewer dates. If there are more than 5,000 unplaced jobs, open **Plant job orders** to review them in smaller groups.
@@ -77,6 +79,8 @@ Open **Release orders** and choose **Plant order Gantt** to see orders or **Plan
 In **Move**, enter **Start** in plant time using the format shown below the field. For example, `04/11/2026 1:15 pm` means 4 November when the hint says `DD/MM/YYYY`. You can always enter `2026-11-04 13:15`. Check **Ends** and **Overlaps at this start** before moving. If the plant formats change while you edit, the dialog keeps the formats it opened with until you close it.
 
 If the clocks skip the time you enter, Move uses the first valid time after the gap. For example, when the clock jumps from 02:00 to 03:00, entering 02:30 gives 03:00. If the clock repeats an hour, typing a time selects its first occurrence. To keep an existing start in the second occurrence, leave **Start** untouched when you change machines.
+
+On the board or order Gantt, choose **Discard** beside a move or split to remove just that change. The drawer announces the job number and moves focus to **Undo**. Press Enter to restore the change and return to its **Discard** button. If Undo is unavailable, focus moves to the **My draft** heading.
 
 Focus a job on the board or Gantt, or open **Details**, to see who reserved the order and when, in plant time. If the name is unavailable, you see **Another planner**.
 
@@ -131,6 +135,8 @@ Select **Machine** to sort by machine code or **End** to sort by the job's finis
 Sorting by **Machine** requires permission to read machines. Without it, a shared link sorted by machine opens on the first page sorted by **Start**.
 
 ## Group plant job orders
+
+When **Job orders** shows **Showing fixture G1**, the example jobs use your plant's date, clock and number formats. **Start day** and links to the board and Gantt use the example plant's time zone (Europe/Stockholm). **As of** in **Late facts** shows when the example plan was analysed.
 
 Open **Release orders → Plant job orders**. Start and end times use the plant's date and clock formats. If your browser uses another time zone, each time includes the plant's zone label.
 
@@ -213,6 +219,8 @@ Opening **Late facts** reads a snapshot of the saved order. **As of** shows when
 ## Check machine capacity for a week
 
 Open **Plant job orders**, then **Workload**. You need permission to read production orders, machines and calendars. Use **Previous week** or **Next week** to move by seven production days. **This week** returns to the current production week. Each week starts on Monday at the plant's production day start.
+
+The week range, production dates, start time and **Utilization** percentages use the plant's date, clock and number formats. The time zone beside the start time is the plant's.
 
 Each row shows one machine on one production day. **Loaded** includes setup and run time in the saved plan. **Free** shows unused working time. **Closed** means the machine has no working time that day. Check **Overload** for work above capacity or work that no longer fits after a calendar change.
 

@@ -182,7 +182,9 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   const paused = drawer.getByText(/Live updates paused/);
   await expect(paused).toBeVisible();
   await expect(save).toBeDisabled();
-  await expect(drawer.getByRole('button', { name: 'Discard', exact: true })).toBeDisabled();
+  await expect(
+    drawer.getByRole('button', { name: 'Discard move of LIVE-42.10', exact: true }),
+  ).toBeDisabled();
   await checkA11y('Private draft while live updates are paused');
   const refreshedFrame = page.waitForResponse(
     (response) =>
@@ -245,13 +247,19 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
     });
     const stockholm = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Europe/Stockholm',
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
+      timeZoneName: 'short',
     });
-    const at = (instant: string) => stockholm.format(Date.parse(instant)).replaceAll(',', '');
+    const at = (instant: string) => {
+      const { year, month, day, hour, minute, timeZoneName } = Object.fromEntries(
+        stockholm.formatToParts(Date.parse(instant)).map(({ type, value }) => [type, value]),
+      );
+      return `${year}-${month}-${day} ${hour}:${minute} ${timeZoneName}`;
+    };
     // Let the drawer close before the board can draw the committed placement.
     holdChunks = true;
     await save.click();

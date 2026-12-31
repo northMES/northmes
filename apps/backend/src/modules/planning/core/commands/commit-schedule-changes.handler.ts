@@ -185,11 +185,17 @@ export const commitScheduleChangesHandler = {
         },
       );
     }
+    const placementTools = [];
     for (const p of prepared) {
       if (!previousEnds.has(p.jobOrderId)) {
         if (!(await persistPlacement(tx, scope.plantId, p))) continue;
         changed.push(p.jobOrderId);
       }
+      placementTools.push({
+        jobOrderId: p.jobOrderId,
+        previousToolId: p.previousToolId,
+        selectedToolId: p.toolId,
+      });
       await context.publish(
         jobScheduled,
         { id: p.jobOrderId, version: p.baseVersion + 1, scopeId: scope.plantId },
@@ -204,8 +210,10 @@ export const commitScheduleChangesHandler = {
     }
     await writeDraft(context, scope, [], current, 'commit');
     const revision = await advancePlanRevision(tx, scope.plantId, context.publish, changed);
-    await sql`insert into planning.schedule_commit(scope_id,actor_id,revision,source,job_order_ids,conflicts,reason)
-    values(${scope.plantId},${scope.owner},${revision},'draft',${changed}::uuid[],${JSON.stringify(conflicts)}::jsonb,${input.reason ?? null})`.execute(
+    await sql`insert into planning.schedule_commit
+      (scope_id,actor_id,revision,source,job_order_ids,conflicts,reason,placement_tools)
+      values(${scope.plantId},${scope.owner},${revision},'draft',${changed}::uuid[],
+        ${JSON.stringify(conflicts)}::jsonb,${input.reason ?? null},${JSON.stringify(placementTools)}::jsonb)`.execute(
       tx,
     );
     return { ...(await readDraft(tx, scope)), revision, placements: prepared };

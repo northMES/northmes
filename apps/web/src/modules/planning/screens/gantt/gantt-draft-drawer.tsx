@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatNumber, formatPlantDateTime, formatSpan } from '@northmes/contracts/format';
 import { usePresentation } from '@northmes/ui';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -183,21 +183,19 @@ function SplitReview({
 }
 
 function ChangeLine({
-  canEdit,
+  discard,
   past,
   change,
   rebase,
   timeZone,
   machineName,
-  onDiscard,
 }: {
   readonly change: DraftChange;
   readonly past: boolean;
-  readonly canEdit: boolean;
+  readonly discard: ReactNode;
   readonly rebase: ((id: string) => void) | undefined;
   readonly timeZone: string;
   readonly machineName: (code: string | undefined) => string;
-  readonly onDiscard: () => void;
 }) {
   return (
     <li
@@ -223,14 +221,7 @@ function ChangeLine({
             Reapply to latest job
           </Button>
         )}
-        <Button
-          disabled={!canEdit}
-          variant="ghost"
-          className="h-7 px-2 text-xs"
-          onClick={onDiscard}
-        >
-          Discard
-        </Button>
+        {discard}
       </div>
       {conflictDetail(change, timeZone)}
       <p className="text-xs text-muted-foreground">
@@ -270,6 +261,50 @@ export function GanttDraftDrawer({
   const reasonId = useId();
   const formats = usePresentation();
   const saveButton = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const discards = useRef(new Map<string, HTMLButtonElement>());
+  const pending = useRef<{ id: string; label: string } | { beforeUndo: Set<string> } | null>(null);
+  // Consume the request on the local edit, before any server refresh can move focus.
+  useLayoutEffect(() => {
+    const request = pending.current;
+    pending.current = null;
+    if (!open || !request) return;
+    if ('beforeUndo' in request) {
+      for (const [id, button] of discards.current) {
+        if (!request.beforeUndo.has(id)) {
+          button.focus();
+          break;
+        }
+      }
+    } else if (!discards.current.has(request.id)) {
+      announce(`Discarded ${request.label}.`);
+      (history.undo ? undoButton : title).current?.focus();
+    }
+  });
+  function discardButton(row: DraftChange | DraftSplit) {
+    const id = row.jobOrderId;
+    const split = 'newJobOrderId' in row;
+    const label = `${split ? 'split' : 'move'} of ${row.displayNumber}`;
+    return (
+      <Button
+        ref={(button) => {
+          if (button) discards.current.set(id, button);
+          else discards.current.delete(id);
+        }}
+        variant="ghost"
+        className={split ? undefined : 'h-7 px-2 text-xs'}
+        disabled={!history.canEdit}
+        aria-label={`Discard ${label}`}
+        onClick={() => {
+          pending.current = { id, label };
+          onDiscardChange(id);
+        }}
+      >
+        Discard
+      </Button>
+    );
+  }
   const { server } = history;
   const [reason, setReason] = useState('');
   const confirm = hasErrorCode(server?.error, 'planning.confirm_conflicts');
@@ -325,7 +360,7 @@ export function GanttDraftDrawer({
         className="w-80 gap-3 overflow-y-auto p-4 text-sm sm:max-w-sm"
       >
         <SheetHeader className="p-0">
-          <SheetTitle className="text-base font-semibold">
+          <SheetTitle ref={title} tabIndex={-1} className="text-base font-semibold">
             {count === 0 ? 'My draft' : `My draft, ${changesText(count)}`}
           </SheetTitle>
           <SheetDescription className="text-data">
@@ -335,10 +370,15 @@ export function GanttDraftDrawer({
         {server && <DraftNotice draft={draft} history={history} />}
         <div className="flex gap-2">
           <Button
+            ref={undoButton}
             variant="outline"
             className="min-h-(--nm-target-min) min-w-(--nm-target-min) aria-disabled:opacity-50"
             aria-disabled={!history.undo}
-            onClick={history.undo}
+            onClick={() => {
+              if (!history.undo) return;
+              pending.current = { beforeUndo: new Set(discards.current.keys()) };
+              history.undo();
+            }}
           >
             Undo
           </Button>
@@ -412,14 +452,7 @@ export function GanttDraftDrawer({
                             ? split.status
                             : 'Ready to save'}
                       </Badge>
-                      <Button
-                        variant="ghost"
-                        disabled={!history.canEdit}
-                        aria-label={`Discard split of ${split.displayNumber}`}
-                        onClick={() => onDiscardChange(split.jobOrderId)}
-                      >
-                        Discard
-                      </Button>
+                      {discardButton(split)}
                     </div>
                     {conflictDetail(split, timeZone)}
                     <SplitReview
@@ -438,14 +471,13 @@ export function GanttDraftDrawer({
               <ul aria-label="Changes" className="grid">
                 {ownChanges.map((change) => (
                   <ChangeLine
-                    canEdit={history.canEdit}
+                    discard={discardButton(change)}
                     past={past?.jobOrderId === change.jobOrderId}
                     rebase={past || server?.phase === 'writing' ? undefined : server?.rebase}
                     key={change.jobOrderId}
                     change={change}
                     timeZone={timeZone}
                     machineName={machineName}
-                    onDiscard={() => onDiscardChange(change.jobOrderId)}
                   />
                 ))}
               </ul>

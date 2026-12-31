@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Ellipsis } from 'lucide-react';
@@ -129,9 +130,11 @@ function FixtureJobs() {
     [allRows, view, sort],
   );
   const timeZone = applied?.plant.timeZone ?? 'UTC';
+  const presentation = usePresentation();
+  const formats = useMemo(() => ({ ...presentation, timeZone }), [presentation, timeZone]);
   const groups = useMemo(
-    () => (view.group === undefined ? undefined : groupedJobOrderRows(rows, view.group, timeZone)),
-    [rows, view.group, timeZone],
+    () => (view.group === undefined ? undefined : groupedJobOrderRows(rows, view.group, formats)),
+    [rows, view.group, formats],
   );
 
   const machineName = (code: string) =>
@@ -289,6 +292,7 @@ function FixtureJobs() {
         rows={rows}
         groups={tableGroups}
         snapshot={applied}
+        formats={formats}
         sort={sort}
         onSortChange={(next) => void show(sortedBy(view, next))}
         hiddenColumns={hiddenColumns}

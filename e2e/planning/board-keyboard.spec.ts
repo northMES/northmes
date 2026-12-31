@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test } from '../fixtures.ts';
+import { discardAndUndo } from './draft-discard.ts';
 
 // The keyboard of the planning board grid (plan 07, Grid semantics and focus, Gates; design D3,
 // TA10, TA11, IN6 to IN8): one Tab stop that enters at the job order nearest now, the arrow keys
@@ -183,6 +184,7 @@ test.describe('the planning board keyboard', () => {
     await expect(drawer).toBeVisible();
     await expect(drawer).toHaveCSS('opacity', '1');
     await checkA11y('the My draft drawer on the board');
+    await discardAndUndo(page, checkA11y, 'board');
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
 

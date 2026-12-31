@@ -167,7 +167,8 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
     const table = await screen.findByRole('table', { name: 'Job orders' });
     const row = await within(table).findByRole('row', { name: /^1001\.10 / });
     expect(row.textContent).toContain('CNC 2');
-    expect(row.textContent).toContain('Wed 4 Nov 06:00');
+    expect(within(row).getByRole('cell', { name: /^2026-11-04 06:00(?: CET)?$/ })).toBeTruthy();
+    expect(within(row).getByRole('cell', { name: /^2026-11-04 12:15(?: CET)?$/ })).toBeTruthy();
     expect(row.textContent).toContain('In my draft, not saved');
   });
 

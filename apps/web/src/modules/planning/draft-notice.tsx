@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantDateTime } from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { useEffect, useState } from 'react';
 import { announce } from '../../ui/lib/announce.ts';
 import { detailsOf, hasErrorCode, refusalMessage } from '../../ui/lib/graphql-errors.ts';
 import { Button } from '../../ui/primitives/button.tsx';
 import type { GanttDraft } from './gantt-draft.ts';
-import type { DraftHistory } from './planning-draft.tsx';
+import { type DraftHistory, savedTimeFormatter } from './planning-draft.tsx';
 import { canRenewAfterRefusal } from './server-draft.ts';
 
 const reasons = new Map([
@@ -87,6 +87,7 @@ export function DraftNotice({
   readonly history: DraftHistory;
 }) {
   const { server } = history;
+  const formats = usePresentation();
   const rows = [...draft.changes, ...(draft.splits ?? [])];
   const expiry = rows.reduce(
     (first, row) =>
@@ -173,7 +174,7 @@ export function DraftNotice({
   if (server.confirmation && server.timeZone) {
     const { revision, placements } = server.confirmation;
     const zone = server.timeZone;
-    const at = (instant: string) => formatPlantDateTime(instant, zone, { zoneName: 'auto' });
+    const at = savedTimeFormatter(formats, zone);
     return (
       <details className="text-sm">
         <summary>
