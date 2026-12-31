@@ -11,7 +11,7 @@ import {
 } from '../../../../ui/primitives/dropdown-menu.tsx';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { PlantDraftContext } from '../../planning-draft.tsx';
-import { reservationText } from '../../reservation-text.ts';
+import { reservationHolder } from '../../reservation-text.ts';
 import { moveRefusalOf, noMachineReason, refusalMessage } from '../gantt/gantt-move.ts';
 
 /**
@@ -100,7 +100,9 @@ export function BlockMenu({
                 productionOrderId: order.id,
                 number: order.number,
                 expectedHolderId: row.holderId,
-                reservation: reservationText(row, snapshot.plant.timeZone),
+                holder: reservationHolder(row),
+                takenAt: row.takenAt,
+                timeZone: snapshot.plant.timeZone,
                 expectedReservationId: row.reservationId,
                 anchor: menu.anchor,
               });

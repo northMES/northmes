@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import { formatDuration, formatPlantDateTime, type Presentation } from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { shownFields } from '../../board-fields.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
 import type { GanttOrder, GanttSnapshot } from '../../gantt-data.ts';
@@ -30,6 +31,7 @@ export function hoverFields(
   snapshot: GanttSnapshot,
   machineName: (code: string | undefined) => string,
   hoverIds: readonly string[],
+  formats: Presentation,
   material: readonly MaterialShortage[] = [],
 ): HoverField[] {
   const timeZone = snapshot.plant.timeZone;
@@ -43,7 +45,7 @@ export function hoverFields(
     fields.push({
       id: 'reservation',
       label: 'Soft lock',
-      value: reservationText(jobOrder, timeZone),
+      value: reservationText(jobOrder, timeZone, formats),
     });
   }
   const durations = durationsOf(row, snapshot);
@@ -114,6 +116,7 @@ export function GanttHoverCard({
   readonly hoverIds: readonly string[];
   readonly material?: readonly MaterialShortage[];
 }) {
+  const formats = usePresentation();
   return (
     <div className="grid w-72 gap-1 text-data">
       <p className="font-mono text-sm font-semibold">{jobOrderTitle(row)}</p>
@@ -122,7 +125,7 @@ export function GanttHoverCard({
       </p>
       <GanttHoverFields
         order={row.order}
-        fields={hoverFields(row, snapshot, machineName, hoverIds, material)}
+        fields={hoverFields(row, snapshot, machineName, hoverIds, formats, material)}
       />
     </div>
   );

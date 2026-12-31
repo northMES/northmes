@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
 import { describe, expect, it } from 'vitest';
 import { noEnteredOrders } from '../../../src/modules/planning/entered-orders.ts';
 import { g1DataSource, ganttPageSize } from '../../../src/modules/planning/gantt-data.ts';
@@ -153,11 +154,36 @@ describe('ADR0089 the plan of the loaded rows and chunks', () => {
     );
     if (row?.kind !== 'order' || !row.subRows[0]) throw new Error('Missing order 1003');
     expect(row.analysis?.slackElapsedS).toBeUndefined();
-    expect(summaryName(row, snapshot.plant.timeZone)).toContain('planned end unknown');
+    expect(summaryName(row, snapshot.plant.timeZone, DEFAULT_PRESENTATION)).toContain(
+      'planned end unknown',
+    );
     expect(
-      boardHoverFields(row.subRows[0], snapshot, 'CNC 1').find((field) => field.id === 'lateBy')
-        ?.value,
+      boardHoverFields(row.subRows[0], snapshot, 'CNC 1', DEFAULT_PRESENTATION).find(
+        (field) => field.id === 'lateBy',
+      )?.value,
     ).toBe('Unknown');
+  });
+  it('#1402 distinguishes reservations in the repeated Stockholm hour in order names', async () => {
+    const rows = await rowsWithEntered();
+    const snapshot = loadedSnapshot(rows.frame, rows.orders, [], w45);
+    const row = buildGanttRows(snapshot).find(
+      (row) => row.kind === 'order' && row.order.number === '1003',
+    );
+    if (row?.kind !== 'order') throw new Error('Missing order 1003');
+    const formats = { ...DEFAULT_PRESENTATION, dateFormat: 'dmySlash', hourCycle: 'h12' } as const;
+    for (const [takenAt, label] of [
+      ['2026-10-25T00:30:00Z', 'CEST'],
+      ['2026-10-25T01:30:00Z', 'CET'],
+    ] as const) {
+      const jobOrders = row.order.jobOrders.map((job) => ({
+        ...job,
+        takenAt,
+        holderName: 'Planner A',
+      }));
+      expect(
+        summaryName({ ...row, order: { ...row.order, jobOrders } }, 'Europe/Stockholm', formats),
+      ).toContain(`Soft lock: Planner A since 25/10/2026 2:30 am ${label}`);
+    }
   });
   it('keeps saved blocks on unavailable plant machines and hides their empty rows', async () => {
     const rows = await rowsWithEntered();

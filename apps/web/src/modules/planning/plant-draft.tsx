@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { ApolloClient } from '@apollo/client';
 import { useApolloClient } from '@apollo/client/react';
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TextField } from '../../ui/components/text-field/index.ts';
@@ -21,6 +22,7 @@ import { PlanningMyDraft } from './my-draft.graphql.ts';
 import { PlantDraftContext, type ReservationTarget } from './planning-draft.tsx';
 import { ReapplyJob } from './reapply-job.graphql.ts';
 import { PlanningReplaceDraft } from './replace-draft.graphql.ts';
+import { reservationSince } from './reservation-text.ts';
 import { createServerDraft, type ServerDraft } from './server-draft.ts';
 import {
   PlanningSetOperationLocked,
@@ -100,6 +102,8 @@ function TransferDialog({
   close: () => void;
   refresh: () => void;
 }) {
+  const formats = usePresentation();
+  const reservation = reservationSince(target.holder, target.takenAt, target.timeZone, formats);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -134,8 +138,8 @@ function TransferDialog({
         <DialogHeader>
           <DialogTitle>Break soft lock on {target.number}</DialogTitle>
           <DialogDescription>
-            Reserved by {target.reservation}. This reserves the entire order for you. The other
-            planner keeps their private moves but loses the reservation.
+            Reserved by {reservation}. This reserves the entire order for you. The other planner
+            keeps their private moves but loses the reservation.
           </DialogDescription>
         </DialogHeader>
         <form

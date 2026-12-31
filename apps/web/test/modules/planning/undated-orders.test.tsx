@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
@@ -69,19 +70,21 @@ it('shows unknown deadline and lateness on the board', () => {
   const order = buildGanttRows(snapshot).find((row) => row.order.number === '1003');
   const job = order?.kind === 'order' ? order.subRows[0] : undefined;
   if (!job) throw new Error('Missing job of order 1003');
-  const fields = boardHoverFields(job, snapshot, 'CNC 1');
+  const fields = boardHoverFields(job, snapshot, 'CNC 1', DEFAULT_PRESENTATION);
   expect(fields.find((field) => field.id === 'orderDeadline')?.value).toBe('Unknown');
   expect(fields.find((field) => field.id === 'lateBy')?.value).toBe('Unknown');
   const mine = boardHoverFields(
     { ...job, jobOrder: { ...job.jobOrder, reservedByMe: true } },
     snapshot,
     'CNC 1',
+    DEFAULT_PRESENTATION,
   );
   expect(mine.find((field) => field.id === 'board:softLock')?.value).toBe('You');
   const held = boardHoverFields(
     { ...job, jobOrder: { ...job.jobOrder, held: true, holderId: 'planner-42' } },
     snapshot,
     'CNC 1',
+    DEFAULT_PRESENTATION,
   );
   expect(held.find((field) => field.id === 'board:softLock')?.value).toBe('Another planner');
   const named = boardHoverFields(
@@ -96,8 +99,9 @@ it('shows unknown deadline and lateness on the board', () => {
     },
     { ...snapshot, plant: { ...snapshot.plant, timeZone: 'Europe/Stockholm' } },
     'CNC 1',
+    { ...DEFAULT_PRESENTATION, dateFormat: 'dmyDot', hourCycle: 'h12' },
   );
   expect(named.find((field) => field.id === 'board:softLock')?.value).toContain(
-    'Planner A since Thu 2 Jul 00:15',
+    'Planner A since 02.07.2026 12:15 am CEST',
   );
 });

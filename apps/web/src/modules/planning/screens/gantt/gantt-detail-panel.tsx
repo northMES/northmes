@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
@@ -514,6 +516,7 @@ function JobOrderDetails({
     move,
     draftRowIds,
   } = useGanttView();
+  const formats = usePresentation();
   const { jobOrder, operation, order, analysis } = row;
   const shortages =
     inventory === undefined ? [] : (materialShortages?.get(operation.displayNumber) ?? []);
@@ -723,7 +726,7 @@ function JobOrderDetails({
       <section aria-label="At a glance">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
           {jobOrder.takenAt && (
-            <Field label="Soft lock">{reservationText(jobOrder, timeZone)}</Field>
+            <Field label="Soft lock">{reservationText(jobOrder, timeZone, formats)}</Field>
           )}
           <dt className="text-muted-foreground">
             <label htmlFor="gantt-detail-machine">Machine</label>
@@ -919,6 +922,7 @@ function OrderDetails({
 }) {
   const { snapshot, timeZone, machineName, runActions } = useGanttView();
   const { order, analysis } = row;
+  const formats = usePresentation();
   const reserved = order.jobOrders.find((job) => job.takenAt);
   const span = rowSpan(row);
   const shown = chain !== undefined && chain.order.id === order.id;
@@ -967,7 +971,9 @@ function OrderDetails({
         menu={<ActionsMenu name={`Actions for order ${order.number}`} actions={actions} />}
       />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
-        {reserved && <Field label="Soft lock">{reservationText(reserved, timeZone)}</Field>}
+        {reserved && (
+          <Field label="Soft lock">{reservationText(reserved, timeZone, formats)}</Field>
+        )}
         <Field label="Deadline">
           {order.deadlineMs === undefined
             ? order.deadlineDate

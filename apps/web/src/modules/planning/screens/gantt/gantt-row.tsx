@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { usePresentation } from '@northmes/ui';
 import { cn } from 'cn';
 import { type KeyboardEvent, useId, useLayoutEffect, useRef } from 'react';
 import { useMoveOf } from '../../move-store.ts';
@@ -66,6 +67,7 @@ export function GanttRowView({
   onOpen,
   onToggle,
 }: GanttRowProps) {
+  const formats = usePresentation();
   const view = useGanttView();
   const {
     scale,
@@ -108,7 +110,7 @@ export function GanttRowView({
     original.kind === 'jobOrder' ? closedWindowsOf(original.jobOrder.equipment) : closedWindows;
   const onChain = chainRowIds.has(original.id);
   const fallback =
-    !summary && !showBlock ? blockContent(original, view, onChain, labelId) : undefined;
+    !summary && !showBlock ? blockContent(original, view, onChain, labelId, formats) : undefined;
   const markers = reference ? [] : rowMarkers(original, snapshot, scale, { onChain });
   const background = original.kind === 'jobOrder' ? 'bg-lane' : 'bg-muted';
   return (
@@ -207,7 +209,7 @@ export function GanttRowView({
           role="gridcell"
           tabIndex={-1}
           data-cell-focus
-          aria-label={summaryName(original, timeZone)}
+          aria-label={summaryName(original, timeZone, formats)}
           className="relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           <TimeCellShading windows={shading} scale={scale} nowMs={snapshot.nowMs} />
