@@ -70,7 +70,7 @@ function columns(
       header: 'Order',
       cell: (order) => (
         <a
-          className="inline-block min-w-[6ch] max-w-full font-mono wrap-anywhere text-link underline underline-offset-2"
+          className="inline-block min-w-(--nm-order-link-min) max-w-full font-mono wrap-anywhere text-link underline underline-offset-2"
           href={planningLinks.orders.order({ plant, orderId: order.id }, { source: 'plant' }).href}
         >
           {order.number}

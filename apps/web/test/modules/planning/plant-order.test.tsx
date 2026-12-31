@@ -29,7 +29,10 @@ function open(
 ) {
   const api = fakeApi({
     CoreCompanies: () => ({
-      coreCompanies: companies().coreCompanies.map((company) => ({ ...company, dataLanguage: 'sv' })),
+      coreCompanies: companies().coreCompanies.map((company) => ({
+        ...company,
+        dataLanguage: 'sv',
+      })),
     }),
     CoreViewer: () => viewer(['planning.productionOrder:read'], []),
   });

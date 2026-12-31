@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { EyeOff } from 'lucide-react';
+import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 
 /** Keep the full code with the name so similar variants can be distinguished. */
 export function OrderArticle({
@@ -10,6 +11,7 @@ export function OrderArticle({
   readonly article: { readonly name: string; readonly code: string } | null;
   readonly detail?: boolean;
 }) {
+  const language = useDataLanguage();
   if (!article) {
     return (
       <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -20,7 +22,10 @@ export function OrderArticle({
   }
   return (
     <span className="wrap-anywhere whitespace-normal">
-      <strong className={detail ? 'text-2xl font-semibold tracking-tight' : 'font-semibold'}>
+      <strong
+        lang={language}
+        className={detail ? 'text-2xl font-semibold tracking-tight' : 'font-semibold'}
+      >
         {article.name}
       </strong>{' '}
       <span
