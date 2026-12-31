@@ -5,6 +5,7 @@ import {
   formatNumber,
   formatPlantDate,
   formatPlantDateTime,
+  formatPlantTime,
   formatQuantity,
 } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
@@ -422,7 +423,12 @@ function JobList({
     if (messages.length) announce(messages.join(' '));
   }, [connected, jobs, loading, error, overLimit, view, page, unavailable]);
   const defaultCalendar = result?.coreCalendars?.find((c) => c.isDefault);
-  const zone = rows[0]?.startDayTimeZone ?? defaultCalendar?.timeZone;
+  const presentation = usePresentation();
+  const zone = rows[0]?.startDayTimeZone ?? defaultCalendar?.timeZone ?? presentation.timeZone;
+  const formats = useMemo(
+    () => ({ ...presentation, timeZone: zone ?? 'UTC' }),
+    [presentation, zone],
+  );
   const groups = useMemo((): DataTableGroup<Job>[] | undefined => {
     const field = view.group;
     if (!field || !data) return;
@@ -443,7 +449,7 @@ function JobList({
             ? 'Not placed'
             : field === 'equipment'
               ? machineName(machines, id)
-              : `${formatPlantDate(Date.parse(first.setupStartAt), zone ?? 'UTC')} ${id.slice(0, 4)}`,
+              : formatPlantDate(id, formats),
         rows: items,
         count: jobOrderCountText(first?.groupCount ?? items.length),
         expanded: !closed.has(key),
@@ -456,12 +462,15 @@ function JobList({
           }),
       };
     });
-  }, [view.group, data, rows, zone, plant, machines, closed]);
+  }, [view.group, data, rows, zone, formats, plant, machines, closed]);
   const canPlan =
     defaultCalendar && zone && equipment && permissions.includes('core.equipmentGroup:read');
   const columns = useMemo(() => {
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone === formats.timeZone;
     const at = (instant: string | null | undefined) =>
-      instant ? formatPlantDateTime(Date.parse(instant), zone ?? 'UTC') : '—';
+      instant
+        ? formatPlantDateTime(instant, formats, { zoneName: local ? 'auto' : 'always' })
+        : '—';
     const cols: DataTableColumn<Job>[] = [
       {
         id: 'job',
@@ -543,7 +552,7 @@ function JobList({
           order?.lateFacts?.deadlineAt
             ? at(order.lateFacts.deadlineAt)
             : order?.deadlineDate
-              ? `${order.deadlineDate} ${order.deadlineTime ?? '(unresolved)'}`
+              ? `${formatPlantDate(order.deadlineDate, formats)} ${order.deadlineTime ? formatPlantTime(order.deadlineTime, formats) : '(unresolved)'}`
               : 'No deadline',
       },
       {
@@ -632,6 +641,7 @@ function JobList({
     return cols;
   }, [
     zone,
+    formats,
     machines,
     equipment,
     plant,

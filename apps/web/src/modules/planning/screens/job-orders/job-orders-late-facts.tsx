@@ -1,18 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
-import {
-  formatDuration,
-  formatPlantDate,
-  formatPlantDateTime,
-  formatPlantTime,
-} from '@northmes/contracts/format';
+import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { type ReactNode, useEffect } from 'react';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import type { GanttSnapshot, OrderAnalysis } from '../../gantt-data.ts';
-import { plantDateOf } from '../../timeline/time-scale.ts';
 import { OperationFacts } from './operation-facts.tsx';
 import {
   PlantOperationFacts,
@@ -89,11 +84,10 @@ function SavedComparison({
   readonly jobId: string;
 }) {
   const { facts } = details;
-  const at = (instant: string) => {
-    const ms = Date.parse(instant);
-    const year = plantDateOf(ms, zone).slice(0, 4);
-    return `${formatPlantDate(ms, zone)} ${year} ${formatPlantTime(ms, zone)}`;
-  };
+  const formats = { ...usePresentation(), timeZone: zone };
+  const local = Intl.DateTimeFormat().resolvedOptions().timeZone === zone;
+  const at = (instant: string) =>
+    formatPlantDateTime(instant, formats, { zoneName: local ? 'auto' : 'always' });
   const rule =
     facts.deadlineRule === 'explicit'
       ? 'Time on the order'
@@ -124,7 +118,7 @@ function SavedComparison({
         <Fact label="Planned end">{facts.plannedEndAt ? at(facts.plannedEndAt) : 'Unknown'}</Fact>
         <Fact label="Delay">{delay === null ? 'Unknown' : `${delay} elapsed`}</Fact>
         <Fact label="As of">
-          {at(facts.asOf)} ({zone}), saved plan
+          {formatPlantDateTime(facts.asOf, formats)} ({zone}), saved plan
         </Fact>
         <Fact label="Forward scheduling fallback">
           {facts.forwardFallback == null ? 'Unknown' : facts.forwardFallback ? 'Yes' : 'No'}
