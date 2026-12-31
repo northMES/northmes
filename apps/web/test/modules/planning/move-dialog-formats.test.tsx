@@ -71,6 +71,40 @@ it('#1396 steps and previews in the plant formats and the example plan zone', as
   ).toBeTruthy();
 });
 
+it.each([
+  ['TIME2', '25/10/2026 2:30 am', '2026-10-25T00:30Z'],
+  ['TIME1', '28/03/2027 2:30 am', '2027-03-28T01:00Z'],
+])('%s Move resolves Stockholm start %s to %s', async (_, text, instant) => {
+  const { start, user, onMove } = await openMove({
+    ...g1Snapshot(),
+    nowMs: Date.parse('2026-10-24T00:00Z'),
+  });
+  await user.clear(start);
+  await user.paste(text);
+  await user.click(screen.getByRole('button', { name: 'Move' }));
+  expect(onMove).toHaveBeenCalledWith('CNC1', Date.parse(instant));
+});
+
+it('#1396 keeps seconds and milliseconds when only the machine changes', async () => {
+  const snapshot = g1Snapshot();
+  const setupStartMs = Date.parse('2026-11-03T10:30:45.123Z');
+  const { start, user, onMove } = await openMove({
+    ...snapshot,
+    productionOrders: snapshot.productionOrders.map((order) => ({
+      ...order,
+      jobOrders: order.jobOrders.map((job) =>
+        job.id === 'jo-1001-10' && job.placement
+          ? { ...job, placement: { ...job.placement, setupStartMs } }
+          : job,
+      ),
+    })),
+  });
+  expect(start.value).toBe('03/11/2026 11:30 am');
+  await user.click(screen.getByRole('radio', { name: 'CNC2' }));
+  await user.click(screen.getByRole('button', { name: 'Move' }));
+  expect(onMove).toHaveBeenCalledWith('CNC2', setupStartMs);
+});
+
 it('#1396 checks an ISO start against the live clock and gives the next minute in plant time', async () => {
   const { fixture: _fixture, ...live } = g1Snapshot();
   const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-02T10:00Z'));
