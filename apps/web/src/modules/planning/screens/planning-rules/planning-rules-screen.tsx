@@ -200,7 +200,8 @@ function effectOf(
       if (typeof hours !== 'number') return 'Without a value autoplan cannot run at this plant.';
       if (hours === 0)
         return 'No frozen window: autoplan may move any job order that has not started.';
-      return `On the Gantt the frozen window runs from now, ${dateTime(snapshot.nowMs)}, to ${dateTime(snapshot.nowMs + hours * hour)}.`;
+      const endMs = snapshot.nowMs + Math.round(hours * hour);
+      return `On the Gantt the frozen window runs from now, ${dateTime(snapshot.nowMs)}, to ${dateTime(endMs)}.`;
     }
     case 'leadTimeBasis':
       return values.leadTimeBasis === 'working'
