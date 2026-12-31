@@ -840,6 +840,46 @@ it('rereads ownership when Save interrupts a refresh and then fails', async () =
   expect(session.takeTransfers()).toEqual(['1003.10']);
 });
 
+it('#1401 a number learned during autosave reaches subscribers without a second write and expires with the job', async () => {
+  const saved = { ...restored, changes: [{ ...row, displayNumber: null }] };
+  const pending = Promise.withResolvers<typeof saved>();
+  const replace = vi.fn(() => pending.promise);
+  let active = true;
+  const api = {
+    read: async () => (active ? saved : { ...saved, changes: [] }),
+    replace,
+    commit: vi.fn(),
+  };
+  const session = createServerDraft(api, 'pyr');
+  await session.load();
+  const writing = session.set(session.get().draft, plan);
+  const source = session.get().draft;
+  const seen: string[] = [];
+  const unsubscribe = session.subscribe(() => {
+    for (const change of session.get().draft.changes) seen.push(change.displayNumber);
+  });
+  const view = session.view(plan);
+  expect(session.get().draft.changes[0]?.displayNumber).toBe('unavailable job 1');
+  session.rememberJobNumbers(source, view);
+  expect(seen).toEqual(['1003.10']);
+  unsubscribe();
+  pending.resolve({ ...saved, version: 4 });
+  await writing;
+  expect(replace).toHaveBeenCalledTimes(1);
+  expect(session.get().draft.changes[0]?.displayNumber).toBe('1003.10');
+
+  const other = createServerDraft(api, 'pyr');
+  await other.load();
+  expect(other.get().draft.changes[0]?.displayNumber).toBe('unavailable job 1');
+  active = false;
+  await session.load(true);
+  expect(session.get().draft.changes).toHaveLength(0);
+  active = true;
+  await session.load(true);
+  session.rememberJobNumbers(source, view);
+  expect(session.get().draft.changes[0]?.displayNumber).toBe('unavailable job 1');
+});
+
 it('names a restored move before its order page loads', async () => {
   const session = createServerDraft({
     read: async () => restored,
