@@ -534,6 +534,7 @@ export function GanttBlock({
         {/* The hover card is a tooltip (design IN1); the role is set here. */}
         <TooltipContent
           role="tooltip"
+          data-move-card={inMoveMode ? jobOrder.id : undefined}
           side="bottom"
           align="start"
           className="max-w-none px-3 py-2.5"

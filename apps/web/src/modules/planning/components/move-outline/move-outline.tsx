@@ -5,8 +5,46 @@ import { cn } from 'cn';
 import { useLayoutEffect, useRef } from 'react';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { type MovePreview, tooltipText } from '../../screens/gantt/gantt-move.ts';
-import { revealDelta, visibleAreaOf } from '../../timeline/autoscroll.ts';
+import { revealDelta, type VisibleArea, visibleAreaOf } from '../../timeline/autoscroll.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
+
+// Try either side of focus, then the far side of the hover card or zoom buttons. At 320 by
+// 640 the card can fill the treegrid above focus and the zoom buttons the space below it.
+// In that case the label may sit above the grid, still aligned with the time column.
+function labelTop(
+  area: VisibleArea,
+  left: number,
+  width: number,
+  height: number,
+  focus: DOMRect,
+  card?: DOMRect,
+  zoom?: DOMRect,
+) {
+  const obstacles = [card, zoom].filter(
+    (box): box is DOMRect => box !== undefined && box.right > left && box.left < left + width,
+  );
+  const positions = [
+    focus.top - height - 4,
+    focus.bottom + 4,
+    ...obstacles.flatMap((box) => [box.top - height - 8, box.bottom + 8]),
+    area.top,
+    area.bottom - height,
+    4,
+    window.innerHeight - height - 4,
+  ];
+  const clear = positions.filter(
+    (top) =>
+      top >= 0 &&
+      top + height <= window.innerHeight &&
+      (top + height <= focus.top - 4 || top >= focus.bottom + 4) &&
+      obstacles.every((box) => top + height <= box.top || top >= box.bottom),
+  );
+  return (
+    clear.find((top) => top >= area.top && top + height <= area.bottom) ??
+    clear[0] ??
+    Math.max(0, focus.top - height - 4)
+  );
+}
 
 /** The landing span and its label. The step announcement carries the same times (ADR 0021). */
 export function MoveOutline({
@@ -42,36 +80,61 @@ export function MoveOutline({
     if (delta !== 0) grid.scrollLeft += delta;
   }, [step]);
 
-  // A fixed label can wrap outside the clipped time cell. Keep it between the pinned columns
-  // and the far edge, above the moving block where its focus ring and hover card stay clear.
+  // A fixed label can wrap outside the clipped time cell. Only measure the moving block's
+  // own card: the portal can still contain a previous block's tooltip during its exit.
   useLayoutEffect(() => {
     const target = outline.current;
     const tip = label.current;
     const grid = target?.closest<HTMLElement>('[role="grid"], [role="treegrid"]');
     if (!keyboard || !target || !tip || !grid) return;
+    const pane = grid.querySelector('[data-tree-pane], [role="columnheader"]');
+    const zoom = grid.parentElement?.querySelector('[data-zoom-band]');
+    const selector = `[data-move-card="${CSS.escape(preview.jobOrderId)}"]:not([hidden],[data-closed])`;
+    const activeCard = () => document.querySelector<HTMLElement>(selector);
     const place = () => {
       const area = visibleAreaOf(grid);
       const box = target.getBoundingClientRect();
       const focus = grid.querySelector('[data-move-mode="true"]')?.getBoundingClientRect() ?? box;
       tip.style.maxWidth = `${Math.max(0, area.right - area.left)}px`;
       const { width, height } = tip.getBoundingClientRect();
-      tip.style.left = `${Math.max(area.left, Math.min(box.left, area.right - width))}px`;
-      const above = focus.top - height - 4;
-      const below = focus.bottom + 4;
-      const cardAbove = document.querySelector('[role="tooltip"][data-side="top"]');
-      const top = above < area.top || (cardAbove && below + height <= area.bottom) ? below : above;
-      tip.style.top = `${Math.max(area.top, Math.min(top, area.bottom - height))}px`;
+      const x = Math.max(area.left, Math.min(box.left, area.right - width));
+      tip.style.left = `${x}px`;
+      const card = activeCard();
+      const style = card && getComputedStyle(card);
+      const bounds =
+        style?.visibility === 'visible' && style.opacity !== '0'
+          ? card?.getBoundingClientRect()
+          : undefined;
+      tip.style.top = `${labelTop(area, x, width, height, focus, bounds, zoom?.getBoundingClientRect())}px`;
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(grid);
     observer.observe(tip);
+    if (pane) observer.observe(pane);
+    if (zoom) observer.observe(zoom);
+    const card = activeCard();
+    const position = new MutationObserver(place);
+    if (card) {
+      observer.observe(card);
+      position.observe(card, {
+        attributes: true,
+        attributeFilter: ['style', 'data-side', 'hidden', 'data-closed'],
+      });
+    }
+    // The opening animation scales the card without changing its layout size.
+    const onAnimationEnd = (event: AnimationEvent) => {
+      if (event.target instanceof Element && event.target.matches(selector)) place();
+    };
+    window.addEventListener('animationend', onAnimationEnd, true);
     window.addEventListener('scroll', place, true);
     return () => {
       observer.disconnect();
+      position.disconnect();
+      window.removeEventListener('animationend', onAnimationEnd, true);
       window.removeEventListener('scroll', place, true);
     };
-  }, [keyboard, left, text]);
+  }, [keyboard, left, text, preview.jobOrderId]);
   return (
     <>
       <span

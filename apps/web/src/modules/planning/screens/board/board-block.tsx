@@ -461,7 +461,13 @@ export function BoardBlock({
         </span>
       )}
       {/* The board's hover card is a tooltip, as the Gantt's; the role is set here. */}
-      <TooltipContent role="tooltip" side="bottom" align="start" className="max-w-none px-3 py-2.5">
+      <TooltipContent
+        role="tooltip"
+        data-move-card={inMoveMode ? jobOrder.id : undefined}
+        side="bottom"
+        align="start"
+        className="max-w-none px-3 py-2.5"
+      >
         <BoardHoverCard
           row={row}
           snapshot={snapshot}

@@ -12,7 +12,7 @@ test.use({
 });
 
 for (const view of ['board', 'gantt'] as const) {
-  test(`#1407 ${view} keeps the keyboard move and its full plant times visible clear of focus`, async ({
+  test(`#1407 ${view} keeps keyboard move times clear of focus, the hover card and zoom controls through viewport and column resizes`, async ({
     page,
     signIn,
     checkA11y,
@@ -49,42 +49,88 @@ for (const view of ['board', 'gantt'] as const) {
     await expect(label).toBeInViewport({ ratio: 1 });
     await expect(grid.locator('[data-move-preview]')).toBeInViewport({ ratio: 1 });
     await expect(block).toBeInViewport();
-    const visible = await grid.evaluate((node) => {
-      const sticky = node
-        .querySelector('[data-tree-pane], [role="rowheader"]')
-        ?.getBoundingClientRect();
-      const focus = document.activeElement?.getBoundingClientRect();
-      const tooltip = node.querySelector<HTMLElement>('[data-drag-tooltip]');
-      const outline = node.querySelector('[data-move-preview]')?.getBoundingClientRect();
-      if (!sticky || !focus || !tooltip || !outline) throw new Error('Missing move geometry');
-      const box = tooltip.getBoundingClientRect();
-      const card = document.querySelector('[role="tooltip"]')?.getBoundingClientRect();
-      const clear = (other: DOMRect) =>
-        box.bottom <= other.top ||
-        box.top >= other.bottom ||
-        box.left >= other.right ||
-        box.right <= other.left;
-      const gridBox = node.getBoundingClientRect();
-      return {
-        insideGrid:
-          box.right <= gridBox.right &&
-          box.top >= gridBox.top &&
-          box.bottom <= gridBox.bottom &&
-          box.left >= sticky.right &&
-          outline.left >= sticky.right &&
-          focus.right > sticky.right,
-        clearOfFocus: clear(focus),
-        clearOfCard: card && clear(card),
-        fits:
-          tooltip.scrollWidth <= tooltip.clientWidth &&
-          tooltip.scrollHeight <= tooltip.clientHeight,
-      };
-    });
-    expect(visible).toEqual({
-      insideGrid: true,
+    const geometry = () =>
+      grid.evaluate((node) => {
+        const sticky = node
+          .querySelector('[data-tree-pane], [role="rowheader"]')
+          ?.getBoundingClientRect();
+        const focus = document.activeElement?.getBoundingClientRect();
+        const tooltip = node.querySelector<HTMLElement>('[data-drag-tooltip]');
+        const outline = node.querySelector('[data-move-preview]')?.getBoundingClientRect();
+        if (!sticky || !focus || !tooltip || !outline) throw new Error('Missing move geometry');
+        const box = tooltip.getBoundingClientRect();
+        const card = document
+          .querySelector('[role="tooltip"]:not([hidden],[data-closed])')
+          ?.getBoundingClientRect();
+        const clear = (other: DOMRect) =>
+          box.bottom <= other.top ||
+          box.top >= other.bottom ||
+          box.left >= other.right ||
+          box.right <= other.left;
+        const gridBox = node.getBoundingClientRect();
+        const zoom = document.querySelector('[data-zoom-band]')?.getBoundingClientRect();
+        return {
+          firstStepVisible:
+            outline.left >= sticky.right &&
+            focus.right > sticky.right &&
+            box.top >= gridBox.top &&
+            box.bottom <= gridBox.bottom,
+          insideTimeline: box.right <= gridBox.right && box.left >= sticky.right,
+          clearOfZoom: zoom && clear(zoom),
+          clearOfFocus: clear(focus),
+          clearOfCard: card && clear(card),
+          fits:
+            tooltip.scrollWidth <= tooltip.clientWidth &&
+            tooltip.scrollHeight <= tooltip.clientHeight,
+        };
+      });
+    const visible = {
+      insideTimeline: true,
+      clearOfZoom: true,
       clearOfFocus: true,
       clearOfCard: true,
       fits: true,
+    };
+    expect(await geometry()).toEqual({ ...visible, firstStepVisible: true });
+    // At 320 px the card sits below the block on the tall board and above it on the short
+    // board. Reducing the height alone must also move the label clear of the zoom buttons.
+    for (const [width, height] of [
+      [768, 900],
+      [640, 900],
+      [480, 900],
+      [320, 900],
+      [320, 640],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      if (height === 900) await page.keyboard.press('ArrowRight');
+      await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+      await expect(block).toBeFocused();
+      await expect(label).toBeInViewport({ ratio: 1 });
+      await checkA11y(`${view} keyboard move at ${width} by ${height}`);
+      expect(await geometry(), `${width} by ${height}`).toMatchObject(visible);
+    }
+
+    await page.setViewportSize({ width: 920, height: 900 });
+    await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '1');
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    await expect(block).toBeFocused();
+    const handle = page.getByRole('separator', {
+      name: view === 'board' ? 'Resize the Machines column' : 'Resize the tree pane',
     });
+    const grip = await handle.boundingBox();
+    if (!grip) throw new Error('Missing resize grip');
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 48, y, { steps: 5 });
+    await expect(block).toBeFocused();
+    await page.mouse.up();
+    await expect.poll(async () => (await handle.boundingBox())?.x).toBeGreaterThan(grip.x + 20);
+    await expect(block).toBeFocused();
+    await expect
+      .poll(geometry)
+      .toMatchObject({ insideTimeline: true, fits: true, clearOfFocus: true, clearOfZoom: true });
+    await checkA11y(`${view} keyboard move after resizing the sticky column`);
   });
 }
