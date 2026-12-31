@@ -6,26 +6,21 @@ import {
   parsePlantDate,
   parsePlantTime,
 } from '@northmes/contracts/format';
-import { Temporal } from 'temporal-polyfill';
+import { resolveLocalDateTime } from '@northmes/planning-domain';
 
 /** The zone belongs in the field label, even during a repeated hour. */
 export function startText(epochMs: number, formats: PlantPresentation): string {
   return formatPlantDateTime(epochMs, formats, { zoneName: 'never' });
 }
 
-/**
- * A clock time a change of clocks skips moves forward, and one it repeats
- * takes the earlier instant (ADR 0024).
- */
+/** Use the first instant after a gap or the first occurrence of a repeated time (ADR 0024). */
 export function startOf(text: string, formats: PlantPresentation): number | undefined {
   const [day, ...clock] = text.trim().split(/\s+/);
   if (!clock.length) return undefined;
   try {
     const date = parsePlantDate(day, formats);
     const time = parsePlantTime(clock.join(' '), formats);
-    return Temporal.PlainDateTime.from(`${date}T${time}`).toZonedDateTime(formats.timeZone, {
-      disambiguation: 'compatible',
-    }).epochMilliseconds;
+    return resolveLocalDateTime(formats.timeZone, `${date}T${time}`);
   } catch {
     return undefined;
   }
