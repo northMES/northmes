@@ -93,6 +93,18 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('shows the plant separators for a malformed frozen window before saving', async () => {
+    const { refresh, seen } = openWithRefresh();
+    await frozen();
+    refresh('commaPoint');
+    const input = await screen.findByDisplayValue('8.5');
+    fireEvent.change(input, { target: { value: '8,25' } });
+    await userEvent.type(reason(), 'Shift change');
+    await save();
+    const summary = await screen.findByRole('group', { name: '1 rule needs a change' });
+    expect(within(summary).getByRole('link', { name: /Enter a number like 1,234\.5\./ })).toBeTruthy();
+    expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
+  });
   it('updates clean numbers on refresh and keeps the draft format until save', async () => {
     const { refresh, seen } = openWithRefresh();
     expect((await frozen()).value).toBe('8,5');
