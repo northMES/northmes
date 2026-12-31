@@ -1260,6 +1260,7 @@ export function BoardScreen() {
                   setMenuOpen(true);
                 }}
                 onFocusTarget={setFocused}
+                focusTarget={focusTarget}
                 onKeyDown={onKeyDown}
                 gridRef={boardGridRef}
                 height={fillHeight}

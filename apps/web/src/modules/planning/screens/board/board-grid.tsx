@@ -3,8 +3,9 @@
 
 import type { JobOrderSpan } from '@northmes/planning-domain';
 import { cn } from 'cn';
-import { ChevronRight } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useId } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react';
+import { IconButton } from '../../../../ui/components/icon-button/index.ts';
 import { BoardArticle } from '../../components/board-article/index.ts';
 import {
   ColumnResizer,
@@ -77,6 +78,7 @@ export interface BoardGridProps {
   /** Opens the block menu of a job order at its block. */
   readonly onBlockMenu: (jobOrderId: string, anchor: HTMLElement) => void;
   readonly onFocusTarget: (key: string) => void;
+  readonly focusTarget: (key: string) => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   readonly gridRef: (node: HTMLDivElement | null) => void;
   readonly height: number | undefined;
@@ -242,6 +244,7 @@ export function BoardGrid({
   onOpenDetails,
   onBlockMenu,
   onFocusTarget,
+  focusTarget,
   onKeyDown,
   gridRef,
   height,
@@ -267,6 +270,17 @@ export function BoardGrid({
     },
   );
   const showNotPlaced = model.notPlaced.length > 0;
+  const touchStart = useRef<number | undefined>(undefined);
+  // A machine can own the Tab stop while the strip still shows the last focused job.
+  const [lastUnplaced, setLastUnplaced] = useState<string>();
+  const unplacedIndex = Math.max(
+    0,
+    model.notPlaced.findIndex((row) => row.jobOrder.id === lastUnplaced),
+  );
+  const stepUnplaced = (step: -1 | 1) => {
+    const row = model.notPlaced[unplacedIndex + step];
+    if (row) focusTarget(focusKeys.block(row.jobOrder.id));
+  };
   let rowIndex = showNotPlaced ? 2 : 1;
   const bodyRows: ReactNode[] = [];
   const lanes = new Map<string, LinkLane>();
@@ -538,11 +552,11 @@ export function BoardGrid({
         >
           <div
             role="rowheader"
-            className="sticky start-0 z-10 flex items-center gap-2 border-e border-border bg-lane-alt px-3 text-sm"
+            className="flex items-center gap-1 border-e border-border bg-lane-alt px-1 text-sm leading-tight"
           >
             Not placed
             <span className="sr-only">, </span>
-            <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">
+            <span className="rounded-full bg-muted px-1 text-xs tabular-nums">
               {model.notPlaced.length === 1 ? (
                 <>
                   1<span className="sr-only"> job order</span>
@@ -554,10 +568,46 @@ export function BoardGrid({
                 </>
               )}
             </span>
+            {model.notPlaced.length > 1 && (
+              <span className="ms-auto flex">
+                {/* Pointer equivalents of Left and Right. Only the current grid target takes Tab. */}
+                <IconButton
+                  label="Previous unplaced job"
+                  size="icon-sm"
+                  variant="ghost"
+                  tabIndex={-1}
+                  disabled={unplacedIndex === 0}
+                  onClick={() => stepUnplaced(-1)}
+                >
+                  <ChevronLeft />
+                </IconButton>
+                <IconButton
+                  label="Next unplaced job"
+                  size="icon-sm"
+                  variant="ghost"
+                  tabIndex={-1}
+                  disabled={unplacedIndex === model.notPlaced.length - 1}
+                  onClick={() => stepUnplaced(1)}
+                >
+                  <ChevronRight />
+                </IconButton>
+              </span>
+            )}
           </div>
           <div
             data-pinned-row
-            className="flex scroll-px-2 items-center gap-2 overflow-x-auto overscroll-x-contain px-2 [scrollbar-width:thin]"
+            className="flex touch-pan-y scroll-px-2 items-center gap-2 overflow-hidden px-2"
+            onTouchStart={({ touches }) => {
+              touchStart.current = touches.length === 1 ? touches[0]?.clientX : undefined;
+            }}
+            onTouchEnd={({ changedTouches }) => {
+              const start = touchStart.current;
+              touchStart.current = undefined;
+              const end = changedTouches[0]?.clientX;
+              if (start !== undefined && end !== undefined && Math.abs(start - end) >= 32) {
+                stepUnplaced(start > end ? 1 : -1);
+              }
+            }}
           >
             {model.notPlaced.map((row) => (
               <div
@@ -567,7 +617,10 @@ export function BoardGrid({
                 data-board-focus={focusKeys.block(row.jobOrder.id)}
                 data-job-order={row.jobOrder.displayNumber}
                 aria-selected={row.order.id === selectedOrderId}
-                onFocus={() => onFocusTarget(focusKeys.block(row.jobOrder.id))}
+                onFocus={() => {
+                  setLastUnplaced(row.jobOrder.id);
+                  onFocusTarget(focusKeys.block(row.jobOrder.id));
+                }}
                 onClick={() => onSelectOrder(row.order.id)}
                 onDoubleClick={() => onOpenDetails(row.jobOrder.id)}
                 onContextMenu={(event) => {
