@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { DEFAULT_PRESENTATION, formatNumber } from '@northmes/contracts/format';
+import { formatNumber } from '@northmes/contracts/format';
 import { coreLinks } from '@northmes/core-contracts';
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { useRef } from 'react';
@@ -21,6 +22,7 @@ export function OperationTools({
   refresh: (message: string) => Promise<void>;
 }) {
   const { plant } = useShell();
+  const formats = usePresentation();
   const addButton = useRef<HTMLButtonElement>(null);
   return (
     <div className="grid gap-2 text-sm">
@@ -41,7 +43,7 @@ export function OperationTools({
               <span>
                 {link.piecesPerCycle === null
                   ? 'No override'
-                  : `${formatNumber(link.piecesPerCycle, DEFAULT_PRESENTATION)} pieces per cycle`}
+                  : `${formatNumber(link.piecesPerCycle, formats)} pieces per cycle`}
               </span>
               {manage && (
                 <>

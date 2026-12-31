@@ -2,12 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation } from '@apollo/client/react';
-import { DEFAULT_PRESENTATION, formatNumber, parseDecimal } from '@northmes/contracts/format';
+import { formatNumber, parseDecimal } from '@northmes/contracts/format';
 import { updateOperationTool } from '@northmes/core-contracts';
-import { type RefObject, useEffect, useState } from 'react';
+import { usePresentation } from '@northmes/ui';
+import { type RefObject, useContext, useEffect, useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { PlantFormatsPending } from '../../../../ui/lib/plant-formats-pending.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Dialog,
@@ -79,7 +81,11 @@ function ToolPicker({
 }
 
 export function OperationToolDialog(props: Props) {
-  const [open, setOpen] = useState(false);
+  const presentation = usePresentation();
+  const pending = useContext(PlantFormatsPending) && props.action !== 'Remove';
+  // A refresh must not change the meaning of separators in an unfinished edit.
+  const [formats, setFormats] = useState<typeof presentation>();
+  const open = formats !== undefined;
   const [failure, setFailure] = useState('');
   const [toolId, choose] = useState('');
   const [saving, setSaving] = useState(false);
@@ -92,21 +98,21 @@ export function OperationToolDialog(props: Props) {
       : `${props.action} ${props.link.code}`;
 
   function change(next: boolean) {
-    if (saving) return;
+    if (saving || (next && pending)) return;
     choose('');
     setFailure('');
-    setOpen(next);
+    setFormats(next ? presentation : undefined);
   }
   function report(message: string) {
     setFailure(message);
     announce(message);
   }
   async function submit(form: FormData) {
-    if (saving) return;
+    if (saving || !formats) return;
     const text = String(form.get('pieces') ?? '').trim();
     let piecesPerCycle: string | undefined;
     try {
-      piecesPerCycle = text ? parseDecimal(text, DEFAULT_PRESENTATION) : undefined;
+      piecesPerCycle = text ? parseDecimal(text, formats) : undefined;
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       report(error.message);
@@ -114,7 +120,7 @@ export function OperationToolDialog(props: Props) {
     }
     if (!updateOperationTool.fields.safeParse({ piecesPerCycle }).success) {
       report(
-        'Enter a positive count with up to six decimal places, for example 7,25, or leave it blank.',
+        `Enter a positive count with up to six decimal places, for example ${formatNumber(7.25, formats)}, or leave it blank.`,
       );
       return;
     }
@@ -139,7 +145,7 @@ export function OperationToolDialog(props: Props) {
         if (props.action === 'Remove') await remove({ variables: { input } });
         else await edit({ variables: { input: { ...input, piecesPerCycle } } });
       }
-      setOpen(false);
+      setFormats(undefined);
       await props.refresh(removing ? 'Tool assignment removed.' : 'Tool assignment saved.');
     } catch (error) {
       report(
@@ -155,7 +161,8 @@ export function OperationToolDialog(props: Props) {
     <Dialog open={open} onOpenChange={change}>
       <DialogTrigger
         ref={props.action === 'Add' ? props.addButton : undefined}
-        render={<Button variant="outline" aria-label={label} aria-disabled={saving} />}
+        disabled={pending}
+        render={<Button variant="outline" aria-label={label} aria-disabled={saving || pending} />}
       >
         {props.action === 'Add' ? 'Add tool' : props.action}
       </DialogTrigger>
@@ -187,7 +194,7 @@ export function OperationToolDialog(props: Props) {
                 disabled={saving}
                 defaultValue={
                   props.action === 'Edit' && props.link.piecesPerCycle
-                    ? formatNumber(props.link.piecesPerCycle, DEFAULT_PRESENTATION)
+                    ? formatNumber(props.link.piecesPerCycle, formats)
                     : ''
                 }
               />
