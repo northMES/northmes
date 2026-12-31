@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { skipToken, useQuery } from '@apollo/client/react';
-import { formatDuration } from '@northmes/contracts/format';
+import { formatDuration, formatNumber, type Presentation } from '@northmes/contracts/format';
 import { resolveWallClock } from '@northmes/planning-domain';
+import { usePresentation } from '@northmes/ui';
+import { type PlantTime, usePlantTime } from '@northmes/web-sdk';
 import { useEffect, useRef, useState } from 'react';
 import { Temporal } from 'temporal-polyfill';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
@@ -19,8 +21,8 @@ import { WorkloadMachines } from './workload-machines.graphql.ts';
 
 type Row = PlanningWorkloadQuery['planningWorkload'][number];
 const hours = (seconds: number) => formatDuration(seconds, { form: 'hours' });
-const columns: DataTableColumn<Row>[] = [
-  { id: 'day', header: 'Production day', cell: (r) => r.label },
+const columns = (time: PlantTime, formats: Presentation): DataTableColumn<Row>[] => [
+  { id: 'day', header: 'Production day', cell: (r) => time.formatDate(r.label) },
   { id: 'machine', header: 'Machine', cell: (r) => r.equipment },
   { id: 'available', header: 'Available', numeric: true, cell: (r) => hours(r.availableS) },
   { id: 'loaded', header: 'Loaded', numeric: true, cell: (r) => hours(r.loadedS) },
@@ -31,7 +33,10 @@ const columns: DataTableColumn<Row>[] = [
     id: 'utilization',
     header: 'Utilization',
     numeric: true,
-    cell: (r) => (r.utilizationPermille === null ? 'Closed' : `${r.utilizationPermille / 10} %`),
+    cell: (r) =>
+      r.utilizationPermille === null
+        ? 'Closed'
+        : `${formatNumber(r.utilizationPermille / 10, formats, { decimals: 1 })} %`,
   },
   { id: 'overload', header: 'Overload', numeric: true, cell: (r) => hours(r.overloadS) },
 ];
@@ -52,7 +57,7 @@ function productionWeek(timeZone: string, dayStart: string, week: string | undef
     monday,
     next,
     isCurrent: monday.equals(thisMonday),
-    label: `${monday.toString()} to ${next.subtract({ days: 1 }).toString()}`,
+    sunday: next.subtract({ days: 1 }),
     variables: { from: new Date(at(monday)).toISOString(), to: new Date(at(next)).toISOString() },
   };
 }
@@ -69,6 +74,8 @@ export function PlantWorkload({
 }) {
   const clock = useQuery(WorkloadClock, { fetchPolicy: 'no-cache' });
   const calendar = clock.data?.planningWorkloadClock;
+  const formats = usePresentation();
+  const time = usePlantTime();
   const range = calendar && productionWeek(calendar.timeZone, calendar.productionDayStart, week);
   // An absent cursor stack means the whole plant. A page is always small
   // enough to offer individual machines even when its jobs exceed the limit.
@@ -113,7 +120,9 @@ export function PlantWorkload({
     undefined,
     () => true,
   );
-  const weekLabel = range?.label;
+  const weekLabel =
+    range &&
+    `${time.formatDate(range.monday.toString())} to ${time.formatDate(range.sunday.toString())}`;
   const machineLabel = pages
     ? list.loading
       ? 'Loading machines…'
@@ -201,7 +210,7 @@ export function PlantWorkload({
               <Button
                 variant="outline"
                 onClick={() => {
-                  if (range.isCurrent) announce(range.label);
+                  if (range.isCurrent && weekLabel) announce(weekLabel);
                   onChange();
                 }}
               >
@@ -261,8 +270,8 @@ export function PlantWorkload({
                   ? 'the selected machine'
                   : 'this page of machines'
                 : 'all plannable machines'}
-              . Production days start at {calendar.productionDayStart} in {calendar.timeZone}. Draft
-              moves and job filters are excluded.
+              . Production days start at {time.formatTime(calendar.productionDayStart)} in{' '}
+              {calendar.timeZone}. Draft moves and job filters are excluded.
               {!connected ? ' Live updates paused. Reconnecting…' : ''}
             </p>
           </div>
@@ -273,7 +282,7 @@ export function PlantWorkload({
         label="Plant workload"
         scrollLabel="Plant workload, scroll horizontally"
         rows={rows ?? []}
-        columns={columns}
+        columns={columns(time, formats)}
         getRowId={(row) => `${row.equipmentId}:${row.label}`}
         loading={!rows}
         stale={loading && !!rows}
