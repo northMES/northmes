@@ -14,7 +14,9 @@ Address requests for changes and resolve conversations before merging. Leave a p
 
 It does not review the lockfiles (`pnpm-lock.yaml`, `skills-lock.json`), the committed GraphQL snapshot (`schema/*.graphql`), `pnpm gen` output (`*.gen.ts`), Vitest snapshots, generated reference docs under `apps/docs/reference`, `CHANGELOG.md`, the vendored skills in `.claude/skills` (except the security-audit validators and their tests, which run on the maintainer's machine), or the internal research material, which is gitignored and filtered only in case a file is committed. CodeRabbit's own defaults also skip images (including `*.svg`), `*.csv`, `*.map` and directories named `generated`, `__generated__` or `gen`.
 
-Path instructions tell CodeRabbit what to flag per area. When a branch changes `.coderabbit.yaml`, the `code-reviewer` agent (`.claude/agents/code-reviewer.md`) uses the path instructions and filters on `main`. Only the maintainer can approve that change.
+Path instructions tell CodeRabbit what to flag per area. The caller supplies the `code-reviewer` agent with the path instructions and filters from `origin/main` even when the branch changes `.coderabbit.yaml`. Only the maintainer can approve that change.
+
+For both local reviews, [prepare the review inputs](../../CLAUDE.md#review-before-the-pull-request) in a trusted checkout. Never start the review in an untrusted submission or load its branch-local configuration. A submitted agent definition, setting, skill or hook could run before a reviewer sees the diff. Use trusted configuration and pass the diff as inert text. Stop if the caller cannot verify the branch or supply the complete change.
 
 | Path | What CodeRabbit flags |
 |---|---|
