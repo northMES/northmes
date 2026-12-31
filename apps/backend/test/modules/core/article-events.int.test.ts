@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUIDv7 } from 'node:crypto';
-import { hostFactory, queryAsCore, signInAt } from '@northmes/backend/testing';
+import {
+  givenCompany,
+  hostFactory,
+  queryAsCore,
+  signIn,
+  signInAt,
+} from '@northmes/backend/testing';
 import {
   createTestApp,
   type GqlClient,
@@ -42,7 +48,7 @@ interface EventRow extends Record<string, unknown> {
   entity_version: string;
   scope_id: string;
   data: unknown;
-  context: { actor: string; command: string; correlation_id: string };
+  context: { actor: string; principal_type: string; command: string; correlation_id: string };
 }
 
 /**
@@ -90,15 +96,20 @@ describe('the events of core’s article commands', () => {
     return row?.scope_id ?? '';
   }
 
-  it('E05-S09 coreCreateArticle writes one core.article.created event with the new version, the edit scope and the code and name', async () => {
+  it('E05-S09 coreCreateArticle records the signed-in user, version, edit scope, code and name in one event', async () => {
     if (!testApp) throw new Error('the test app did not start');
-    const headers = await signInAt(testApp.app, db.ownerUrl, given.plant());
+    const plant = given.plant();
+    const { slugs } = await givenCompany(db.ownerUrl, { plantIds: [plant] });
+    const { userId, authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['core.article:create', 'core.article:read'] },
+    ]);
     const id = randomUUIDv7();
     const supplied = randomUUIDv7();
     const response = await fetch(new URL('/graphql', await testApp.app.getUrl()), {
       method: 'POST',
       headers: {
-        ...headers,
+        authorization,
+        'x-northmes-plant': slugs[0] ?? '',
         'content-type': 'application/json',
         'x-northmes-correlation-id': supplied,
       },
@@ -122,7 +133,8 @@ describe('the events of core’s article commands', () => {
         scope_id: await editScopeOf(id),
         data: { code: 'BR-140', name: 'Wall bracket' },
         context: {
-          actor: expect.any(String),
+          actor: userId,
+          principal_type: 'user',
           command: 'core.createArticle',
           correlation_id: correlationId,
         },
