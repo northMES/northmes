@@ -45,9 +45,7 @@ function companyAdmin(
 describe("the company's settings pages under a plant", () => {
   it('keeps Dashboard inactive below a company and plant root', async () => {
     const { fetch } = fakeApi({
-      CoreCompanies: () => ({
-        coreCompanies: companies().coreCompanies.map((company) => ({ ...company, slug: 'acme' })),
-      }),
+      CoreCompanies: companies,
       CoreViewer: () => viewer(['core.article:read'], []),
     });
     renderShellAt('/acme/plant-a/articles', shellModules, { fetch, companyScoped: true });
@@ -80,9 +78,7 @@ describe("the company's settings pages under a plant", () => {
 
   it('E05-S15 a wrong company cannot select Users by local plant slug', async () => {
     const { fetch, seen } = fakeApi({
-      CoreCompanies: () => ({
-        coreCompanies: companies().coreCompanies.map((company) => ({ ...company, slug: 'acme' })),
-      }),
+      CoreCompanies: companies,
       CoreViewer: () => viewer([], ['core.user:read']),
     });
     renderShellAt('/other/plant-a/settings/users', shellModules, { fetch, companyScoped: true });
