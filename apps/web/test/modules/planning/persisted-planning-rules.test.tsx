@@ -18,6 +18,42 @@ import {
 
 afterEach(cleanup);
 const plant = 'plant-a';
+function openWithRefresh() {
+  const api = fakeApi({
+    CoreCompanies: () => ({
+      coreCompanies: companies().coreCompanies.map((company) => ({ ...company, slug: 'acme' })),
+    }),
+    CoreViewer: () => viewer(['planning.settings:manage'], []),
+    PlanningSettings: () => ({ planningSettings: settings(3, '8.5') }),
+    PlanningSaveSettings: () => ({ planningSaveSettings: settings(4, '8.55') }),
+  });
+  const original = companies().coreCompanies[0].plants[0];
+  let id = original.id;
+  let numberFormat = 'spaceComma';
+  renderShellAt(planningLinks.settings.rules({ plant: 'acme/plant-a' }).href, shellModules, {
+    companyScoped: true,
+    fetch: async (url, init) =>
+      init?.body
+        ? api.fetch(url, init)
+        : Response.json({
+            plant: {
+              ...original,
+              id,
+              timeZone: 'UTC',
+              presentation: { dateFormat: 'iso', hourCycle: 'h23', numberFormat },
+            },
+          }),
+  });
+  return {
+    seen: api.seen,
+    refresh(format: string, mismatch = false) {
+      id = mismatch ? companies().coreCompanies[0].plants[1].id : original.id;
+      numberFormat = format;
+      window.dispatchEvent(new Event('online'));
+    },
+  };
+}
+
 function open(answers: Answers, preview = '') {
   const { fetch, seen } = fakeApi({
     CoreCompanies: companies,
@@ -57,6 +93,19 @@ const frozen = () =>
   screen.findByRole('textbox', { name: /Frozen window at/ }) as Promise<HTMLInputElement>;
 
 describe('E07-S08 persisted planning rules', () => {
+  it('keeps the draft and reason while the shell verifies the plant again', async () => {
+    const { refresh } = openWithRefresh();
+    await userEvent.type(await frozen(), '5');
+    await userEvent.type(reason(), 'Shift change');
+    refresh('spaceComma', true);
+    await screen.findByText(/Editing is paused/);
+    expect(screen.getByDisplayValue('8,55')).toBeTruthy();
+    expect(reason().value).toBe('Shift change');
+    refresh('spaceComma');
+    await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
+    expect((await frozen()).value).toBe('8,55');
+    expect(reason().value).toBe('Shift change');
+  });
   it('links a reason refused by the command contract and keeps the fractional draft', async () => {
     const seen = open({ PlanningSettings: () => ({ planningSettings: settings(3, '8') }) });
     const input = await frozen();

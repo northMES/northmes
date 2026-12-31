@@ -612,6 +612,7 @@ function LoadingRules() {
 
 function PersistedRules({ plant }: { readonly plant: string }) {
   const pending = useContext(PlantFormatsPending);
+  const [opened, setOpened] = useState(false);
   const api = usePlanningSettings(plant);
   const { data, error, refetch } = api.query;
   let state: PageState = { status: 'ready' };
@@ -623,7 +624,9 @@ function PersistedRules({ plant }: { readonly plant: string }) {
       error,
       onRetry: () => refetch(),
     };
-  else if (!data || pending) state = { status: 'loading' };
+  // The shell pauses writes during re-verification. Keep the mounted editor and its reason.
+  else if (!data || (pending && !opened)) state = { status: 'loading' };
+  else if (!opened) setOpened(true);
   return (
     <PageFrame title="Planning rules" state={state}>
       {state.status === 'loading' && <LoadingRules />}
