@@ -28,7 +28,9 @@ function open(
   numberFormat?: () => string,
 ) {
   const api = fakeApi({
-    CoreCompanies: companies,
+    CoreCompanies: () => ({
+      coreCompanies: companies().coreCompanies.map((company) => ({ ...company, dataLanguage: 'sv' })),
+    }),
     CoreViewer: () => viewer(['planning.productionOrder:read'], []),
   });
   return renderShellAt(path, shellModules, {
@@ -214,7 +216,7 @@ function open(
           quantity: '1234.500001',
           article:
             !errorCode && permissions.includes('core.article:read')
-              ? { id: 'rail', name: 'Guide rail', code: 'GR-800-R02' }
+              ? { id: 'rail', name: 'Styrskena', code: 'GR-800-R02' }
               : null,
           status: 'released',
           deadlineDate: '2027-01-15',
@@ -265,7 +267,9 @@ function open(
 it('E02-S05 order details read the article name and full variant code in release list order', async () => {
   open(href, undefined, null, ['planning.productionOrder:read', 'core.article:read']);
   await screen.findByText('LIVE.1');
-  expect(screen.getByText('Article').nextElementSibling?.textContent).toBe('Guide rail GR-800-R02');
+  expect(screen.getByText('Article').nextElementSibling?.textContent).toBe('Styrskena GR-800-R02');
+  expect(screen.getByText('Styrskena').lang).toBe('sv');
+  expect(screen.getByText('GR-800-R02').closest('[lang="sv"]')).toBeNull();
   const region = screen.getByRole('region', { name: 'Released jobs, scrolls sideways' });
   expect(region.tabIndex).toBe(0);
   expect(region.contains(screen.getByRole('table', { name: 'Released jobs' }))).toBe(true);
