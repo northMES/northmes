@@ -77,11 +77,8 @@ describe('the planning rules page in plant settings (plan 07, Settings; #766, PS
         }) as HTMLInputElement
       ).value,
     ).toBe('24');
-    expect(
-      within(frozen).getByText(
-        'On the Gantt the frozen window runs from now, Mon 2 Nov 09:40, to Tue 3 Nov 09:40.',
-      ),
-    ).toBeTruthy();
+    expect(within(frozen).getByText(/2026-11-02 09:40.*to 2026-11-03 09:40/)).toBeTruthy();
+    expect(screen.getByText(/With an OEE target of 0,75/)).toBeTruthy();
 
     const lead = await findRule('Lead time counts');
     expect(checked(lead, 'Use the company value')).toBe(true);
@@ -96,6 +93,17 @@ describe('the planning rules page in plant settings (plan 07, Settings; #766, PS
     ).toBeTruthy();
   });
 
+  it('PS1 previews fractional milliseconds without rounding the saved frozen hours', async () => {
+    const rules = renderRules();
+    const frozen = await findRule('Frozen window');
+    const input = within(frozen).getByRole('textbox', { name: /Frozen window at Plant A/ });
+    await userEvent.clear(input);
+    await userEvent.type(input, '0,000001');
+    expect(within(frozen).getByText(/2026-11-02 09:40.*to 2026-11-02 09:40/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Save planning rules' }));
+    await waitFor(() => expect(rules.get().plants[plant]?.frozenHours).toBe(0.000001));
+  });
+
   it('PS1 a saved frozen window of 48 h goes to the store, the page says what it does on the Gantt, and the app announces the save', async () => {
     const rules = renderRules();
     const frozen = await findRule('Frozen window');
@@ -103,11 +111,7 @@ describe('the planning rules page in plant settings (plan 07, Settings; #766, PS
 
     await userEvent.clear(input);
     await userEvent.type(input, '48');
-    expect(
-      within(frozen).getByText(
-        'On the Gantt the frozen window runs from now, Mon 2 Nov 09:40, to Wed 4 Nov 09:40.',
-      ),
-    ).toBeTruthy();
+    expect(within(frozen).getByText(/2026-11-02 09:40.*to 2026-11-04 09:40/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Save planning rules' }));
 
     await waitFor(() => expect(rules.get().plants[plant]?.frozenHours).toBe(48));

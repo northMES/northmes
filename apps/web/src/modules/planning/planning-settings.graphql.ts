@@ -12,6 +12,7 @@ if (false) {
   gql`
     query PlanningSettings {
       planningSettings {
+        companyVersion
         plantVersion
         rules { key value source companyValue }
       }

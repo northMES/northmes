@@ -25,14 +25,15 @@ export interface BoardFieldsListText {
 
 /**
  * One list as a setting card, as the planning rules page lays out a rule (#766; #762, BF1 and
- * BF2): the label, the key, what it does and its default; the company value; the plant's choice
- * between the company value and its own list; under its own list the editor across the card; and
+ * BF2): the label, the key, what it does and its default; the inherited value; the plant's choice
+ * between inheritance and its own list; under its own list the editor across the card; and
  * a line on what the list does on the board and the Gantt.
  */
 export function BoardFieldsListCard({
   text,
   plantName,
-  companyIds,
+  inheritedIds,
+  fromCompany,
   ownIds,
   optionOf,
   catalog,
@@ -40,8 +41,9 @@ export function BoardFieldsListCard({
 }: {
   readonly text: BoardFieldsListText;
   readonly plantName: string;
-  readonly companyIds: readonly string[];
-  /** The plant's own list; null while it uses the company value. */
+  readonly inheritedIds: readonly string[];
+  readonly fromCompany: boolean;
+  /** The plant's own list; null while it inherits the company value or default. */
   readonly ownIds: readonly string[] | null;
   readonly optionOf: (id: string) => BoardFieldOption;
   readonly catalog: BoardFieldCatalog;
@@ -49,8 +51,8 @@ export function BoardFieldsListCard({
 }) {
   const baseId = useId();
   const legendId = `${baseId}-plant`;
-  const companyText =
-    companyIds.length === 0 ? 'None' : companyIds.map((id) => optionOf(id).label).join(', ');
+  const inheritedText =
+    inheritedIds.length === 0 ? 'None' : inheritedIds.map((id) => optionOf(id).label).join(', ');
   return (
     <FormSection title={text.label} description={text.description}>
       <div className="grid gap-x-6 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -58,8 +60,10 @@ export function BoardFieldsListCard({
           <code className="font-mono text-xs text-muted-foreground">{text.settingKey}</code>
           <p className="text-xs text-muted-foreground">Default: {text.defaultText}.</p>
           <div className="mt-1 grid gap-0.5 rounded-md bg-muted px-2.5 py-2">
-            <span className="text-xs text-muted-foreground">Company value</span>
-            <b className="font-medium">{companyText}</b>
+            <span className="text-xs text-muted-foreground">
+              {fromCompany ? 'Company value' : 'Default value'}
+            </span>
+            <b className="font-medium">{inheritedText}</b>
           </div>
         </div>
         <fieldset aria-labelledby={legendId} className="grid content-start gap-2">
@@ -68,14 +72,14 @@ export function BoardFieldsListCard({
           </p>
           <RadioGroup
             aria-labelledby={legendId}
-            value={ownIds === null ? 'company' : 'own'}
-            onValueChange={(next) => onChange(next === 'company' ? null : [...companyIds])}
+            value={ownIds === null ? 'inherit' : 'own'}
+            onValueChange={(next) => onChange(next === 'inherit' ? null : [...inheritedIds])}
             className="grid gap-2"
           >
             <div className="flex items-center gap-2 text-sm">
-              <RadioGroupItem id={`${baseId}-company`} value="company" />
-              <Label htmlFor={`${baseId}-company`} className="font-normal">
-                Use the company value
+              <RadioGroupItem id={`${baseId}-inherit`} value="inherit" />
+              <Label htmlFor={`${baseId}-inherit`} className="font-normal">
+                {fromCompany ? 'Use the company value' : 'Use the default'}
               </Label>
             </div>
             <div className="flex items-center gap-2 text-sm">

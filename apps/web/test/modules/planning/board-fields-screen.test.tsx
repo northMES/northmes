@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -54,6 +54,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
       PlanningSettings: () => ({
         planningSettings: {
           __typename: 'PlanningSettings',
+          companyVersion: 1,
           plantVersion: 1,
           rules: [
             {
@@ -83,11 +84,40 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     }
     expect(picker.getByText(/Plant orders do not supply CustomData/)).toBeTruthy();
   });
+  it('E08-S02 labels missing board lists as defaults and starts a plant list from the default', async () => {
+    const { fetch } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(['planning.settings:manage'], []),
+      PlanningSettings: () => ({
+        planningSettings: {
+          __typename: 'PlanningSettings',
+          companyVersion: 3,
+          plantVersion: 1,
+          rules: [],
+        },
+      }),
+    });
+    renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
+    const block = await findList('Block fields');
+    for (const list of [block, await findList('Hover fields')]) {
+      expect(
+        within(list).getByRole('radio', { name: 'Use the default', checked: true }),
+      ).toBeTruthy();
+      expect(within(list).getByText('Default value')).toBeTruthy();
+      expect(within(list).queryByText('Company value')).toBeNull();
+    }
+    expect(screen.getByText(/Both lists use their defaults/)).toBeTruthy();
+    await userEvent.click(within(block).getByRole('radio', { name: `Set for ${plant}` }));
+    expect(fieldNames(block)).toEqual(['Article', 'Quantity', 'End']);
+    await userEvent.click(within(block).getByRole('radio', { name: 'Use the default' }));
+    expect(screen.queryByText('Changes not saved')).toBeNull();
+  });
   it('E08-S02 blocks a combined patch over 4096 characters and lets the planner save one list', async () => {
     const hoverIds = Array.from({ length: 30 }, (_, i) => `erp:${String(i).padStart(128, 'X')}`);
     const value = JSON.stringify(hoverIds);
     const settings = {
       __typename: 'PlanningSettings',
+      companyVersion: 1,
       plantVersion: 1,
       rules: [
         {
@@ -107,7 +137,11 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     });
     renderShellAt(planningLinks.settings.boardFields({ plant }).href, shellModules, { fetch });
     const block = await findList('Block fields');
-    for (const list of [block, await findList('Hover fields')]) {
+    const hover = await findList('Hover fields');
+    expect(
+      within(hover).getByRole('radio', { name: 'Use the company value', checked: true }),
+    ).toBeTruthy();
+    for (const list of [block, hover]) {
       await userEvent.click(within(list).getByRole('radio', { name: `Set for ${plant}` }));
     }
     await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Keep fields');
@@ -117,7 +151,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
       await screen.findByText(/4096 characters.*Remove fields or save one list at a time/),
     ).toBeTruthy();
     expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
-    await userEvent.click(within(block).getByRole('radio', { name: 'Use the company value' }));
+    await userEvent.click(within(block).getByRole('radio', { name: 'Use the default' }));
     await userEvent.click(save);
     await waitFor(() =>
       expect(seen.find((r) => r.operationName === 'PlanningSaveSettings')?.variables).toMatchObject(
@@ -143,12 +177,19 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
 
   it('E08-S02 announces a failed conflict reload and keeps the edits for retry', async () => {
     let reads = 0;
-    const { fetch } = fakeApi({
+    const { fetch, seen } = fakeApi({
       CoreCompanies: companies,
       CoreViewer: () => viewer(['planning.settings:manage'], []),
       PlanningSettings: () =>
         ++reads === 1
-          ? { planningSettings: { __typename: 'PlanningSettings', plantVersion: 1, rules: [] } }
+          ? {
+              planningSettings: {
+                __typename: 'PlanningSettings',
+                companyVersion: 1,
+                plantVersion: 1,
+                rules: [],
+              },
+            }
           : forbidden(),
       PlanningSaveSettings: () =>
         new Refusal({
@@ -162,17 +203,26 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     const reason = screen.getByRole('textbox', { name: /Reason/ }) as HTMLTextAreaElement;
     await userEvent.type(reason, 'Keep these fields');
     await userEvent.click(screen.getByRole('button', { name: 'Save board fields' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Reload board field list' }));
+    const reload = await screen.findByRole('button', { name: 'Reload board field list' });
+    expect(screen.queryByRole('button', { name: 'Save board fields' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await userEvent.click(reload);
     const message = 'Could not reload board fields. Your changes are kept. Try again.';
     expect(await within(screen.getByRole('main')).findByText(message)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save board fields' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    if (!reason.form) throw new Error('Missing board fields form');
+    fireEvent.submit(reason.form);
     expect(fieldNames(block)).toEqual(['Article', 'Quantity', 'End']);
     expect(reason.value).toBe('Keep these fields');
     await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
+    expect(seen.filter((r) => r.operationName === 'PlanningSaveSettings')).toHaveLength(1);
   });
 
   it('E08-S02 focuses the heading, announces reload and clears only the plant hover override at the new version', async () => {
     const settings = (plantVersion: number, value: string | null) => ({
       __typename: 'PlanningSettings',
+      companyVersion: 1,
       plantVersion,
       rules: [
         {
@@ -269,6 +319,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
       PlanningSettings: () => ({
         planningSettings: {
           __typename: 'PlanningSettings',
+          companyVersion: 1,
           plantVersion: 7,
           rules: [
             {
@@ -292,6 +343,12 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     expect(await screen.findByText('Enter a reason for the change.')).toBeTruthy();
     const reason = screen.getByRole('textbox', { name: /Reason/ });
     expect(document.activeElement).toBe(reason);
+    fireEvent.change(reason, { target: { value: 'x'.repeat(501) } });
+    await userEvent.click(save);
+    expect(await screen.findByText('Enter a reason of up to 500 characters.')).toBeTruthy();
+    expect(document.activeElement).toBe(reason);
+    expect(seen.some((r) => r.operationName === 'PlanningSaveSettings')).toBe(false);
+    await userEvent.clear(reason);
     await userEvent.type(reason, 'Shift handover');
     await userEvent.click(save);
     expect(await screen.findByText('You cannot change board fields at this plant.')).toBeTruthy();

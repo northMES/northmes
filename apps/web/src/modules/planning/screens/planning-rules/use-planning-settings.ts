@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
-import { planningSettings } from '@northmes/planning-contracts';
+import { planningSettings, type saveSettings } from '@northmes/planning-contracts';
 import {
   effectivePlanningRules,
   type PlanningRuleDefinition,
   planningRuleDefinitions,
 } from '../../planning-rules.ts';
-import type { PlanningRulesChange } from '../../planning-rules-store.ts';
 import { PlanningSaveSettings } from '../../planning-save-settings.graphql.ts';
 import { PlanningSettings, type PlanningSettingsQuery } from '../../planning-settings.graphql.ts';
 
@@ -27,11 +26,15 @@ export function formSettings(data: PlanningSettingsQuery['planningSettings'], pl
     if (item.source === 'plant' && item.value != null) own[rule.key] = decode(rule, item.value);
   }
   const company = planningSettings.parse(inherited);
-  const rules = effectivePlanningRules(
-    { company, plants: { [plant]: planningSettings.parse(own) } },
-    plant,
-  );
-  return { company, rules, version: data.plantVersion };
+  const overrides = planningSettings.parse(own);
+  const rules = effectivePlanningRules({ company, plants: { [plant]: overrides } }, plant);
+  return {
+    company,
+    rules,
+    overrides,
+    version: data.plantVersion,
+    companyVersion: data.companyVersion,
+  };
 }
 
 export function usePlanningSettings(plant: string) {
@@ -39,10 +42,8 @@ export function usePlanningSettings(plant: string) {
   const query = useQuery(PlanningSettings, { fetchPolicy: 'network-only' });
   const [mutate] = useMutation(PlanningSaveSettings);
 
-  async function save(change: PlanningRulesChange, reason: string, version: number) {
-    const { data } = await mutate({
-      variables: { input: { company: false, changes: JSON.stringify(change), version, reason } },
-    });
+  async function save(input: ReturnType<typeof saveSettings.fields.parse>) {
+    const { data } = await mutate({ variables: { input } });
     if (!data) throw new Error('Missing saved planning settings');
     return formSettings(data.planningSaveSettings, plant);
   }
