@@ -120,6 +120,52 @@ describe('the credential guard of the public API', () => {
     ).toEqual([{ request_id: created.correlationId }]);
   });
 
+  it('ADR0073-W4 only an allowed update records the credential ID and neither response exposes it', async () => {
+    const { company, hel } = await givenPlace();
+    const id = await givenArticle(db.ownerUrl, { code: code(), name: 'Bolt', plants: [hel] });
+    const input = { id, expectedVersion: 1, code: code(), name: 'Bolt M8' };
+    const reader = await token(company, company, ['core.article:read']);
+    const writer = await token(company, company, ['core.article:read', 'core.article:update']);
+    const update = (authorization: string) =>
+      send({ authorization }, 'POST', 'commands/update-article', input);
+    const events = () =>
+      db.command(
+        {
+          principal: { type: 'system', id: 'article-events' },
+          scopes: [company, hel],
+          reason: 'Read article events',
+        },
+        async (tx) =>
+          (await tx.query('select event, context from core.event where entity_id = $1', [id])).rows,
+      );
+
+    const refused = await update(reader.authorization);
+    expect(refused).toMatchObject({ status: 403, body: { code: 'core.forbidden' } });
+    expect(await events()).toEqual([]);
+
+    const updated = await update(writer.authorization);
+    expect(updated).toMatchObject({ status: 200, body: { id, name: 'Bolt M8', version: 2 } });
+    expect(updated.correlationId).toBeTruthy();
+    for (const { body } of [refused, updated]) {
+      const json = JSON.stringify(body);
+      expect(json).not.toMatch(/principal_type|principalType|credential_id|credentialId|nms_int_/);
+      expect(json).not.toContain(reader.id);
+      expect(json).not.toContain(writer.id);
+    }
+    expect(await events()).toEqual([
+      {
+        event: 'core.article.updated',
+        context: {
+          actor: '',
+          principal_type: 'integration',
+          credential_id: writer.id,
+          command: 'core.updateArticle',
+          correlation_id: updated.correlationId,
+        },
+      },
+    ]);
+  });
+
   it('ADR0073-W4 a token without the permission gets 403 core.forbidden as a problem', async () => {
     const { company } = await givenPlace();
     const { authorization } = await token(company, company, ['core.article:read']);
