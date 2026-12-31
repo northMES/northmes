@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import type { Presentation } from '@northmes/contracts/format';
 import { availabilityOn } from '@northmes/planning-domain';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { announce } from '../../ui/lib/announce.ts';
@@ -31,7 +32,7 @@ export interface MoveActionsInput {
   /** Cascade after a move (plan 18, Cascade rule 1). */
   readonly cascadeOn: boolean;
   readonly zoom: ZoomLevel;
-  readonly timeZone: string;
+  readonly formats: Presentation;
   /** Moves focus to a job order's block by id, once it has drawn at its new place. */
   readonly focusBlock: (jobOrderId: string) => void;
   /**
@@ -59,7 +60,7 @@ export function useMoveActions({
   setDraft,
   cascadeOn,
   zoom,
-  timeZone,
+  formats,
   focusBlock: focus,
   machineSteps: steps = (allowed) => allowed,
 }: MoveActionsInput): {
@@ -75,13 +76,9 @@ export function useMoveActions({
   const active = useRef(false);
   const focusBlock = useRef(focus);
   const machineSteps = useRef(steps);
-  // The latest callbacks and plan, for the actions and the step message to read after the render
-  // that made them.
-  const latestSnapshot = useRef(snapshot);
   useLayoutEffect(() => {
     focusBlock.current = focus;
     machineSteps.current = steps;
-    latestSnapshot.current = snapshot;
   });
   // When editing stops the blocks lose their cancel handlers. Release the buffer and paging
   // here, including any pointer position waiting for its animation frame.
@@ -106,13 +103,16 @@ export function useMoveActions({
     move?.state.source === 'keyboard' ? move.preview : undefined,
   );
   useEffect(() => {
-    if (keyboardPreview === undefined) return;
+    if (keyboardPreview === undefined || snapshot === undefined) return;
     const machine =
-      latestSnapshot.current?.equipment.find((each) => each.code === keyboardPreview.equipment)
-        ?.name ?? keyboardPreview.equipment;
-    const timer = setTimeout(() => announce(stepMessage(keyboardPreview, machine, timeZone)), 300);
+      snapshot.equipment.find((each) => each.code === keyboardPreview.equipment)?.name ??
+      keyboardPreview.equipment;
+    const timer = setTimeout(
+      () => announce(stepMessage(keyboardPreview, machine, snapshot, formats)),
+      300,
+    );
     return () => clearTimeout(timer);
-  }, [keyboardPreview, timeZone]);
+  }, [keyboardPreview, snapshot, formats]);
   // A screen that goes away mid-move leaves no frame pending.
   useEffect(() => () => store.set(undefined), [store]);
   const actions = useMemo<GanttMoveActions | undefined>(() => {
@@ -233,7 +233,7 @@ export function useMoveActions({
           return;
         }
         setDraft(next);
-        announce(movedMessage(preview, machineOf(preview.equipment), timeZone));
+        announce(movedMessage(preview, machineOf(preview.equipment), snapshot, formats));
         // Focus returns to the block by id once it has drawn at its new place (plan 18).
         requestAnimationFrame(() => focusBlock.current(state.jobOrderId));
       },
@@ -248,6 +248,6 @@ export function useMoveActions({
         }
       },
     };
-  }, [store, snapshot, committed, draft, setDraft, cascadeOn, zoom, timeZone]);
+  }, [store, snapshot, committed, draft, setDraft, cascadeOn, zoom, formats]);
   return { actions, store };
 }

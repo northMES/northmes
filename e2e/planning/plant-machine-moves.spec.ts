@@ -229,7 +229,9 @@ test('#91 keyboard Move skips the mill, cancels and then saves the new machine a
   await page.keyboard.press('ArrowDown');
   await expect(preview).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  await expect(spoken).toHaveText(/^Lathe 2, Tue .* 09:00 to Tue .* 13:00\. Not saved\.$/);
+  await expect(spoken).toHaveText(
+    new RegExp(`^Lathe 2, ${from} 09:00 (CES?T) to ${from} 13:00 \\1\\. Not saved\\.$`),
+  );
   const step = await spoken.innerText();
   await page.keyboard.press('Enter');
   await expect(spoken).toHaveText(`${job} moved to ${step}`);

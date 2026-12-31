@@ -95,7 +95,7 @@ describe('the cascade preview of a pointer move (plan 18, Cascade rule 8)', () =
     expect(ghost.getAttribute('data-to-ms')).toBe(String(Date.UTC(2026, 10, 5, 6)));
     const tooltip = gantt.querySelector('[data-drag-tooltip]');
     expect(tooltip?.textContent).toContain('+1 row moves');
-    expect(tooltip?.textContent).toContain('Wed 4 Nov 09:00');
+    expect(tooltip?.textContent).toContain('2026-11-04 09:00');
     const preview = gantt.querySelector<HTMLElement>('[data-move-preview="jo-1003-10"]');
     expect(preview?.getAttribute('data-from-ms')).toBe(String(Date.UTC(2026, 10, 4, 8)));
 

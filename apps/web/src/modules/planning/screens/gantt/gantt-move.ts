@@ -3,7 +3,7 @@
 // A move in progress on the order Gantt (plan 18, Moves on the order Gantt): by pointer or in
 // keyboard move mode, previewed through the domain's cascade over the plan with the draft applied,
 // so the preview shows the span the drop writes and the ghost spans of the rows that move with it.
-import { formatSpan } from '@northmes/contracts/format';
+import type { Presentation } from '@northmes/contracts/format';
 import {
   type Conflict,
   cascade,
@@ -14,6 +14,7 @@ import {
   type PlanContext,
   type Windows,
 } from '@northmes/planning-domain';
+import { boardSpan } from '../../board-fields.ts';
 import { moveRangeOf, orderOfRow, planContextOf } from '../../gantt-analysis.ts';
 import type { GanttOperation, GanttSnapshot } from '../../gantt-data.ts';
 import { orderWithTool } from '../../gantt-draft.ts';
@@ -316,9 +317,13 @@ function rowsSentence(count: number): string {
  * The drag tooltip: the span, the release snap and the cascade count (plan 18, Cascade rule 8), or
  * why the move is refused.
  */
-export function tooltipText(preview: MovePreview, timeZone: string): string {
+export function tooltipText(
+  preview: MovePreview,
+  snapshot: GanttSnapshot,
+  formats: Presentation,
+): string {
   if (preview.refused !== undefined) return refusalMessage(preview.displayNumber, preview.refused);
-  const parts = [formatSpan(preview.span.setupStartMs, preview.span.endMs, timeZone)];
+  const parts = [boardSpan(preview.span, snapshot, formats)];
   if (preview.snappedTo !== undefined) {
     parts.push(
       preview.reason === 'snappedToLastPiece'
@@ -336,11 +341,16 @@ export function tooltipText(preview: MovePreview, timeZone: string): string {
   return parts.join(', ');
 }
 
-/** The step message of move mode: "CNC 1, Wed 4 Nov 06:00 to Wed 4 Nov 12:15. 1 row moves with it. Not saved." */
-export function stepMessage(preview: MovePreview, machine: string, timeZone: string): string {
+/** The step message of move mode. */
+export function stepMessage(
+  preview: MovePreview,
+  machine: string,
+  snapshot: GanttSnapshot,
+  formats: Presentation,
+): string {
   if (preview.refused !== undefined) return refusalMessage(preview.displayNumber, preview.refused);
   return [
-    `${machine}, ${formatSpan(preview.span.setupStartMs, preview.span.endMs, timeZone)}.`,
+    `${machine}, ${boardSpan(preview.span, snapshot, formats)}.`,
     rowsSentence(preview.count),
     preview.conflicts.some((conflict) => conflict.kind === 'FROZEN_WINDOW')
       ? 'Starts in the frozen window.'
@@ -351,10 +361,15 @@ export function stepMessage(preview: MovePreview, machine: string, timeZone: str
     .join(' ');
 }
 
-/** The message after a drop or Enter: "1003.10 moved to CNC 1, Wed 4 Nov 09:00 to Wed 4 Nov 13:30. 1 row moves with it. Not saved." */
-export function movedMessage(preview: MovePreview, machine: string, timeZone: string): string {
+/** The message after a drop or Enter. */
+export function movedMessage(
+  preview: MovePreview,
+  machine: string,
+  snapshot: GanttSnapshot,
+  formats: Presentation,
+): string {
   return [
-    `${preview.displayNumber} moved to ${machine}, ${formatSpan(preview.span.setupStartMs, preview.span.endMs, timeZone)}.`,
+    `${preview.displayNumber} moved to ${machine}, ${boardSpan(preview.span, snapshot, formats)}.`,
     rowsSentence(preview.count),
     'Not saved.',
   ]

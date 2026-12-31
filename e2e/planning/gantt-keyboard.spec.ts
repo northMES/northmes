@@ -54,13 +54,13 @@ test.describe('keyboard move mode on the order Gantt', () => {
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowDown');
     await expect(spoken).toHaveText(
-      'CNC 2, Wed 4 Nov 10:00 to Thu 5 Nov 07:00. 1 row moves with it. Not saved.',
+      'CNC 2, 2026-11-04 10:00 CET to 2026-11-05 07:00 CET. 1 row moves with it. Not saved.',
     );
 
     await page.keyboard.press('Enter');
 
     await expect(spoken).toHaveText(
-      '1001.10 moved to CNC 2, Wed 4 Nov 10:00 to Thu 5 Nov 07:00. 1 row moves with it. Not saved.',
+      '1001.10 moved to CNC 2, 2026-11-04 10:00 CET to 2026-11-05 07:00 CET. 1 row moves with it. Not saved.',
     );
     await expect(block).toBeFocused();
     await expect(block).not.toHaveAttribute('data-move-mode', 'true');
@@ -113,7 +113,7 @@ test.describe('keyboard move mode on the order Gantt', () => {
     await expect(controls).toBeVisible();
     await controls.getByRole('button', { name: 'Later' }).click();
     await expect(controls).toContainText(
-      'CNC 1, Wed 4 Nov 12:00 to Thu 5 Nov 07:00. 1 row moves with it.',
+      'CNC 1, 2026-11-04 12:00 CET to 2026-11-05 07:00 CET. 1 row moves with it.',
     );
     await checkA11y('the Move controls in Details');
     await controls.getByRole('button', { name: 'Apply' }).click();

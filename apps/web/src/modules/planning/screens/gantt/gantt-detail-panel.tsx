@@ -332,7 +332,8 @@ function MoveControls({
   readonly row: JobOrderRow;
   readonly onApplied: (jobOrderId: string) => void;
 }) {
-  const { timeZone, machineName, move } = useGanttView();
+  const { snapshot, machineName, move } = useGanttView();
+  const formats = usePresentation();
   const moving = useMoveOf(move?.store, (each) => each?.state.jobOrderId === row.id);
   const preview = useMoveOf(move?.store, (each) =>
     each?.state.jobOrderId === row.id ? each.preview : undefined,
@@ -341,7 +342,7 @@ function MoveControls({
   const status =
     preview === undefined
       ? 'Computing the move.'
-      : stepMessage(preview, machineName(preview.equipment), timeZone);
+      : stepMessage(preview, machineName(preview.equipment), snapshot, formats);
   return (
     <fieldset
       aria-label={`Move ${row.jobOrder.displayNumber}`}

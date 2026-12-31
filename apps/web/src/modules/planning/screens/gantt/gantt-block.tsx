@@ -590,7 +590,8 @@ export function GanttBlock({
  */
 export function GanttMovePreview({ row }: { readonly row: JobOrderRow }) {
   const jobOrderId = row.jobOrder.id;
-  const { scale, timeZone, move } = useGanttView();
+  const { scale, snapshot, move } = useGanttView();
+  const formats = usePresentation();
   const preview = useMoveOf(move?.store, (each) =>
     each?.state.jobOrderId === jobOrderId ? each.preview : undefined,
   );
@@ -650,7 +651,7 @@ export function GanttMovePreview({ row }: { readonly row: JobOrderRow }) {
           className="pointer-events-none absolute bottom-0 z-[4] rounded-sm bg-popover px-1.5 py-0.5 font-mono text-tick whitespace-nowrap text-popover-foreground shadow-sm"
           style={{ left: `${box.left}px` }}
         >
-          {tooltipText(preview, timeZone)}
+          {tooltipText(preview, snapshot, formats)}
         </span>
       </>
     );

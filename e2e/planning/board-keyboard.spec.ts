@@ -167,11 +167,11 @@ test.describe('the planning board keyboard', () => {
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowDown');
     await expect(spoken).toHaveText(
-      'CNC 2, Wed 4 Nov 10:00 to Thu 5 Nov 07:00. 1 row moves with it. Not saved.',
+      'CNC 2, 2026-11-04 10:00 CET to 2026-11-05 07:00 CET. 1 row moves with it. Not saved.',
     );
     await page.keyboard.press('Enter');
     await expect(spoken).toHaveText(
-      '1001.10 moved to CNC 2, Wed 4 Nov 10:00 to Thu 5 Nov 07:00. 1 row moves with it. Not saved.',
+      '1001.10 moved to CNC 2, 2026-11-04 10:00 CET to 2026-11-05 07:00 CET. 1 row moves with it. Not saved.',
     );
     const moved = board.locator('[role="gridcell"][data-job-order="1001.10"]');
     await expect(moved).toBeFocused();

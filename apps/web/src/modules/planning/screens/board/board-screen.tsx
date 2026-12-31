@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
+import { usePresentation } from '@northmes/ui';
 import { classifyError, useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Drill, Pencil, ShieldOff } from 'lucide-react';
@@ -720,6 +721,7 @@ export function BoardScreen() {
     committed?.versionsMatch === true &&
     !rowList.refreshing &&
     !chunks.refreshing;
+  const formats = usePresentation();
   const { actions: moveActions, store: moveStore } = useMoveActions({
     committed: canMove ? committed : undefined,
     snapshot,
@@ -727,7 +729,7 @@ export function BoardScreen() {
     setDraft,
     cascadeOn: true,
     zoom,
-    timeZone,
+    formats,
     focusBlock: (jobOrderId) => {
       if (!focusTarget(focusKeys.block(jobOrderId))) setPendingFocus(jobOrderId);
     },
@@ -803,7 +805,7 @@ export function BoardScreen() {
     }
     setDraft(next);
     const machine = snapshot.equipment.find((each) => each.code === equipment)?.name ?? equipment;
-    announce(movedMessage(preview, machine, timeZone));
+    announce(movedMessage(preview, machine, snapshot, formats));
     // Focus returns to the block by id; a block outside the range moves the range to it.
     requestAnimationFrame(() => {
       if (!focusTarget(focusKeys.block(jobOrderId))) setPendingFocus(jobOrderId);
