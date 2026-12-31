@@ -75,16 +75,7 @@ interface AgentFrontmatter {
   readonly name?: string;
   readonly tools?: string | readonly string[];
   readonly mcpServers?: readonly (string | Record<string, { readonly url?: string }>)[];
-  readonly hooks?: {
-    readonly PreToolUse?: readonly {
-      readonly matcher?: string;
-      readonly hooks?: readonly {
-        readonly type?: string;
-        readonly command?: string;
-        readonly onFailure?: string;
-      }[];
-    }[];
-  };
+  readonly omitClaudeMd?: boolean;
 }
 
 function agentFrontmatter(path: string): AgentFrontmatter {
@@ -97,6 +88,54 @@ function toolList(tools: AgentFrontmatter['tools']): string[] {
   return typeof tools === 'string' ? tools.split(',').map((tool) => tool.trim()) : [...tools];
 }
 
+for (const name of ['code-reviewer', 'blast-radius']) {
+  const path = `.claude/agents/${name}.md`;
+
+  it(`#1397 ${name} allows only file reads and the reviewer's skill and docs tools`, () => {
+    const agent = agentFrontmatter(path);
+    const tools = ['Read', 'Grep', 'Glob'];
+    if (name === 'code-reviewer') {
+      tools.push('Skill', 'mcp__context7__resolve-library-id', 'mcp__context7__query-docs');
+    }
+    expect(toolList(agent.tools).sort()).toEqual(tools.sort());
+  });
+
+  it(`#1397 ${name} starts without project instructions or hooks`, () => {
+    const agent = agentFrontmatter(path);
+    expect(agent.omitClaudeMd).toBe(true);
+    expect(agent).not.toHaveProperty('hooks');
+  });
+
+  it(`#1397 ${name} requires the caller's complete snapshot and stops on missing inputs`, () => {
+    const body = agentBody(path);
+    const caller = readFileSync(join(root, 'CLAUDE.md'), 'utf8');
+    for (const text of [body, caller]) {
+      expect(text).toMatch(/verified branch/i);
+      expect(text).toContain('origin/main...HEAD');
+      expect(text).toMatch(/staged and unstaged/i);
+      expect(text).toMatch(/status --short/);
+      expect(text).toMatch(/contents of (?:every|each) in-scope untracked file/i);
+      expect(text).toMatch(/trusted base/i);
+    }
+    expect(body).toMatch(/input.*missing.*truncated.*stop.*ask/i);
+    expect(body).not.toMatch(/`(?:git|gh) |Bash|review-bash-guard/);
+  });
+
+  it(`#1397 ${name} requires scope and confidentiality checks before sharing paths or content`, () => {
+    const body = agentBody(path);
+    const caller = readFileSync(join(root, 'CLAUDE.md'), 'utf8');
+    expect(body).toMatch(/confirmation is missing.*stop/i);
+    for (const text of [caller, body]) {
+      expect(text).toMatch(/isolated.*snapshot.*only intended changes/i);
+      expect(text).toMatch(/scope and confidentiality.*before sharing.*paths.*content/i);
+      expect(text).toMatch(/scope is unclear.*stop/i);
+      expect(text).toMatch(/never omit.*in-scope/i);
+      expect(text).toMatch(/no (verdict|assessment).*incomplete/i);
+      expect(text).toMatch(/never .*execute (submitted code|commands)/i);
+    }
+  });
+}
+
 // The review before the pull request (CLAUDE.md, ADR 0065) runs as a project subagent, so every
 // session starts the same reviewer. It checks library behaviour against current docs through
 // Context7, declared in the agent file so it works without a user-level Context7 setup, and it
@@ -104,36 +143,11 @@ function toolList(tools: AgentFrontmatter['tools']): string[] {
 describe('code-reviewer agent', () => {
   const path = '.claude/agents/code-reviewer.md';
 
-  it('ADR0065 the code-reviewer agent has Context7 and no file-edit tools', () => {
+  it('ADR0065 the code-reviewer agent uses the Context7 server', () => {
     const agent = agentFrontmatter(path);
-    const tools = toolList(agent.tools);
-
-    expect(agent.name).toBe('code-reviewer');
-    expect(tools).toEqual(
-      expect.arrayContaining(['mcp__context7__resolve-library-id', 'mcp__context7__query-docs']),
-    );
-    for (const editTool of ['Edit', 'Write', 'NotebookEdit']) {
-      expect(tools).not.toContain(editTool);
-    }
-    expect(agent.mcpServers).toContainEqual({
-      context7: expect.objectContaining({ url: 'https://mcp.context7.com/mcp' }),
-    });
-  });
-
-  // Bash can write, so a hook refuses every Bash command that is not a read (ADR 0065).
-  it('ADR0065 the code-reviewer agent runs its Bash commands through the read-only guard', () => {
-    const agent = agentFrontmatter(path);
-
-    expect(agent.hooks?.PreToolUse).toContainEqual({
-      matcher: 'Bash',
-      hooks: [
-        {
-          type: 'command',
-          command: 'node "$CLAUDE_PROJECT_DIR"/scripts/agents/review-bash-guard.mjs',
-          onFailure: 'block',
-        },
-      ],
-    });
+    expect(agent.mcpServers).toEqual([
+      { context7: { type: 'http', url: 'https://mcp.context7.com/mcp' } },
+    ]);
   });
 
   // The docs step reads the pages, not the diff alone, because a stale page is not in the diff
@@ -162,8 +176,12 @@ describe('code-reviewer agent', () => {
   });
 
   // A branch that changes .coderabbit.yaml would otherwise choose the rules its own review applies.
-  it('ADR0065 the code-reviewer agent reads the path instructions from main when the branch changes them', () => {
-    expect(agentBody(path)).toContain('`git show origin/main:.coderabbit.yaml`');
+  it('ADR0065 the caller supplies both path rules from main for the reviewer', () => {
+    for (const text of [agentBody(path), readFileSync(join(root, 'CLAUDE.md'), 'utf8')]) {
+      expect(text).toContain('origin/main:.coderabbit.yaml');
+      expect(text).toContain('reviews.path_instructions');
+      expect(text).toContain('reviews.path_filters');
+    }
   });
 
   it('ADR0065 the copy check finds an instruction pasted into the agent with other spacing and backticks', () => {
@@ -242,24 +260,9 @@ function agentBody(path: string): string {
 describe('blast-radius agent', () => {
   const path = '.claude/agents/blast-radius.md';
 
-  it('ADR0086 the blast-radius agent has no file-edit tools and runs its Bash commands through the read-only guard', () => {
+  it('#1397 the blast-radius agent declares no MCP servers', () => {
     const agent = agentFrontmatter(path);
-    const tools = toolList(agent.tools);
-
-    expect(agent.name).toBe('blast-radius');
-    for (const editTool of ['Edit', 'Write', 'NotebookEdit']) {
-      expect(tools).not.toContain(editTool);
-    }
-    expect(agent.hooks?.PreToolUse).toContainEqual({
-      matcher: 'Bash',
-      hooks: [
-        {
-          type: 'command',
-          command: 'node "$CLAUDE_PROJECT_DIR"/scripts/agents/review-bash-guard.mjs',
-          onFailure: 'block',
-        },
-      ],
-    });
+    expect(agent).not.toHaveProperty('mcpServers');
   });
 
   it('ADR0099 the agent and PR template ask for Blast radius without a Tier line', () => {
