@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import type { Presentation } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -96,6 +97,7 @@ export function renderPlanningAt(
   rules?: PlanningRulesStore,
   entered?: EnteredOrdersStore,
   language?: string,
+  presentation?: Presentation,
 ) {
   const { fetch } = fakeApi({
     CoreCompanies: () => ({
@@ -110,7 +112,13 @@ export function renderPlanningAt(
   const router = createShellRouter(shellModules, {
     companyScoped: false,
     session: fakeSession(),
-    fetch,
+    fetch: async (url, init) => {
+      const response = await fetch(url, init);
+      if (!presentation || !String(url).includes('/web/modules?')) return response;
+      const data = await response.json();
+      data.plant.presentation = presentation;
+      return Response.json(data);
+    },
     history: createMemoryHistory({ initialEntries: [href] }),
   });
   render(
