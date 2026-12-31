@@ -399,7 +399,8 @@ function PlanningRulesForm({
   function renderForm(editor?: SettingsEditor) {
     const reason = editor?.reason ?? previewReason;
     const saving = reloading || Boolean(editor?.busy);
-    const dirty = edit !== null || reason !== '';
+    const dirty =
+      reason !== '' || (edit !== null && JSON.stringify(drafts) !== JSON.stringify(savedDrafts));
     const reasonError =
       missingReason || editor?.error?.field === 'reason'
         ? reason.trim()
@@ -521,11 +522,8 @@ function PlanningRulesForm({
                   ) {
                     next.planningFactor = { ...drafts.planningFactor, choice: 'own' };
                   }
-                  setEdit(
-                    JSON.stringify(next) === JSON.stringify(savedDrafts)
-                      ? null
-                      : { drafts: next, formats },
-                  );
+                  // A partial number can match the saved value before the next keystroke.
+                  setEdit({ drafts: next, formats });
                   if (editor) {
                     // Keep the text for editing, including partial decimals. Only parsed values
                     // in stored units can reach the command.
