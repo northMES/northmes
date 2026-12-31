@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
+import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
 import { PresentationProvider } from '@northmes/ui';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -23,21 +24,71 @@ const placement = {
   endAt: '2030-01-08T01:15:00Z',
 };
 
-it('#95 announces confirmed setup, run and end across midnight in plant time', () => {
-  expect(saveAnnouncement(1, [placement], 'Europe/Stockholm')).toBe(
-    '1 change saved. Setup Mon 7 Jan 23:45, run Tue 8 Jan 00:05, end Tue 8 Jan 02:15 (Europe/Stockholm).',
+const formats = {
+  timeZone: 'UTC',
+  dateFormat: 'dmyDot',
+  hourCycle: 'h12',
+  numberFormat: 'commaPoint',
+} as const;
+const label = Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Stockholm' ? '' : ' CET';
+
+it('#1395 announces the local zone once for an ordinary shift', () => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const local = (hour: number) => new Date(2030, 0, 8, hour).toISOString();
+  const shift = { ...placement, setupStartAt: local(10), runStartAt: local(11), endAt: local(14) };
+  expect(saveAnnouncement(1, [shift], zone, DEFAULT_PRESENTATION)).toBe(
+    `1 change saved. Setup 2030-01-08 10:00, run 2030-01-08 11:00, end 2030-01-08 14:00 (${zone}).`,
   );
 });
 
+it('#1395 announces confirmed times across midnight with resolved formats and the plan clock', () => {
+  expect(saveAnnouncement(1, [placement], 'Europe/Stockholm', formats)).toBe(
+    `1 change saved. Setup 07.01.2030 11:45 pm${label}, run 08.01.2030 12:05 am${label}, end 08.01.2030 2:15 am${label} (Europe/Stockholm).`,
+  );
+});
+
+const repeatedHour = {
+  ...placement,
+  setupStartAt: '2026-10-25T00:30:00Z',
+  runStartAt: '2026-10-25T01:30:00Z',
+  endAt: '2026-10-25T02:00:00Z',
+};
+
 it('#95 distinguishes the two occurrences of 02:30 when the plant clock goes back', () => {
-  const repeatedHour = {
-    ...placement,
-    setupStartAt: '2026-10-25T00:30:00Z',
-    runStartAt: '2026-10-25T01:30:00Z',
-    endAt: '2026-10-25T02:00:00Z',
-  };
-  expect(saveAnnouncement(1, [repeatedHour], 'Europe/Stockholm')).toContain(
-    'Setup Sun 25 Oct 02:30 CEST, run Sun 25 Oct 02:30 CET',
+  expect(saveAnnouncement(1, [repeatedHour], 'Europe/Stockholm', formats)).toContain(
+    'Setup 25.10.2026 2:30 am CEST, run 25.10.2026 2:30 am CET',
+  );
+});
+
+it('#1395 shows confirmed times in the plan zone with resolved formats across the repeated hour', async () => {
+  render(
+    <PresentationProvider value={formats}>
+      <DraftNotice
+        draft={{ runs: [], changes: [] }}
+        history={{
+          undo: undefined,
+          redo: undefined,
+          clear: vi.fn(),
+          onKeyDown: () => false,
+          canEdit: true,
+          server: {
+            phase: 'ready',
+            canSave: true,
+            save: vi.fn(),
+            backToDraft: vi.fn(),
+            reload: vi.fn(),
+            retry: vi.fn(),
+            error: undefined,
+            timeZone: 'Europe/Stockholm',
+            confirmation: { revision: '17', placements: [repeatedHour] },
+          },
+        }}
+      />
+    </PresentationProvider>,
+  );
+  await userEvent.click(screen.getByText('Saved times for revision 17 (1)'));
+  expect(screen.getByRole('listitem').textContent).toBe(
+    `42.10: setup 25.10.2026 2:30 am CEST, run 25.10.2026 2:30 am CET, end 25.10.2026 3:00 am${label} (Europe/Stockholm)`,
   );
 });
 
@@ -54,14 +105,14 @@ it('#95 summarizes the earliest setup and latest end regardless of placement ord
     [placement, earlier],
     [earlier, placement],
   ]) {
-    expect(saveAnnouncement(2, rows, 'Europe/Stockholm')).toBe(
-      '2 changes saved. Earliest setup Sun 6 Jan 10:00, latest end Tue 8 Jan 02:15 (Europe/Stockholm). See Saved times for details.',
+    expect(saveAnnouncement(2, rows, 'Europe/Stockholm', DEFAULT_PRESENTATION)).toBe(
+      `2 changes saved. Earliest setup 2030-01-06 10:00${label}, latest end 2030-01-08 02:15${label} (Europe/Stockholm). See Saved times for details.`,
     );
   }
 });
 
 it('#95 announces only the change count when a split returns no placements', () => {
-  expect(saveAnnouncement(1, [], 'Europe/Stockholm')).toBe('1 change saved.');
+  expect(saveAnnouncement(1, [], 'Europe/Stockholm', formats)).toBe('1 change saved.');
 });
 
 function drawer(
