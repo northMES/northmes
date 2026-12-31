@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantDateTime } from '@northmes/contracts/format';
+import { formatPlantDateTime, type Presentation } from '@northmes/contracts/format';
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import {
   createContext,
@@ -17,19 +18,27 @@ import type { GanttSnapshot } from './gantt-data.ts';
 import { type DraftSplit, draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { Confirmation, ServerDraft } from './server-draft.ts';
 
+export function savedTimeFormatter(formats: Presentation, timeZone: string) {
+  const plant = { ...formats, timeZone };
+  const local = Intl.DateTimeFormat().resolvedOptions().timeZone === timeZone;
+  return (instant: string | number) =>
+    formatPlantDateTime(instant, plant, { zoneName: local ? 'auto' : 'always' });
+}
+
 export function saveAnnouncement(
   count: number,
   placements: Confirmation['placements'],
   zone: string | undefined,
+  formats: Presentation,
 ) {
   const saved = `${count === 1 ? '1 change' : `${count} changes`} saved.`;
   const first = placements[0];
   if (!first || !zone) return saved;
-  const at = (ms: number) => formatPlantDateTime(ms, zone, { zoneName: 'auto' });
+  const at = savedTimeFormatter(formats, zone);
   let setup = Date.parse(first.setupStartAt);
   let end = Date.parse(first.endAt);
   if (placements.length === 1) {
-    return `${saved} Setup ${at(setup)}, run ${at(Date.parse(first.runStartAt))}, end ${at(end)} (${zone}).`;
+    return `${saved} Setup ${at(setup)}, run ${at(first.runStartAt)}, end ${at(end)} (${zone}).`;
   }
   for (const row of placements) {
     setup = Math.min(setup, Date.parse(row.setupStartAt));
@@ -188,6 +197,7 @@ export function usePlanningDraft(
   const shared = useContext(DraftStoreContext);
   const store = live ? local : (shared ?? local);
   const { plant } = useShell();
+  const formats = usePresentation();
   const state = useSyncExternalStore(
     session?.subscribe ?? store.subscribe,
     session?.get ?? (() => store.get(plant)),
@@ -253,7 +263,7 @@ export function usePlanningDraft(
               if (confirmation && session.get().confirmation === confirmation)
                 setRefreshedRevision(confirmation.revision);
             });
-            announce(saveAnnouncement(count, placements ?? [], plan?.plant.timeZone));
+            announce(saveAnnouncement(count, placements ?? [], plan?.plant.timeZone, formats));
             return true;
           },
           backToDraft: () => session?.backToDraft(),
