@@ -59,7 +59,8 @@ describe('the web build', () => {
     // config.json is the host's, so the build ships none.
     expect(existsSync(join(outDir, 'config.json'))).toBe(false);
     expect(manifest['index.html']?.isEntry).toBe(true);
-    expect(manifest['index.html']?.dynamicImports).toContain('src/modules/planning/screens.ts');
+    expect(manifest['index.html']?.dynamicImports).toContain('src/app.tsx');
+    expect(manifest['src/app.tsx']?.dynamicImports).toContain('src/modules/planning/screens.ts');
     expect(manifest['src/modules/planning/screens.ts']?.isDynamicEntry).toBe(true);
   });
 

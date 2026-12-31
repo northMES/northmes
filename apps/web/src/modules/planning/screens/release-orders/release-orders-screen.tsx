@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
-import { linkEntry, unitOf } from '@northmes/contracts';
+import { linkEntry } from '@northmes/contracts';
+import { formatNumber, formatQuantity } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { EyeOff } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { StatusBadge, type StatusTone } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
-import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { Label } from '../../../../ui/primitives/label.tsx';
 import { onlyArticleDenied } from '../../order-read-error.ts';
@@ -77,15 +78,22 @@ function OrderArticle({ article }: { readonly article: BoardOrder['article'] }) 
   );
 }
 
+function OrderQuantity({ order }: { readonly order: BoardOrder }) {
+  const presentation = usePresentation();
+  return (
+    <span className="font-mono">
+      {order.stockUnit
+        ? formatQuantity(order.quantity, order.stockUnit, presentation)
+        : formatNumber(order.quantity, presentation)}
+    </span>
+  );
+}
+
 function columns(
   data: PlanningBoardQuery | undefined,
   plant: string,
 ): readonly DataTableColumn<BoardOrder>[] {
   const permissions = data?.coreViewer.plantPermissions ?? [];
-  const rule = data?.planningDeadlineRule;
-  const inherited = rule
-    ? `${rule.value === 'startOfDay' ? 'Start of day, 00:00' : 'End of shift'} (${rule.source})`
-    : 'Deadline rule unavailable';
   return [
     {
       id: 'order',
@@ -104,12 +112,7 @@ function columns(
       id: 'quantity',
       header: 'Quantity',
       numeric: true,
-      cell: (order) => (
-        <span className="font-mono">
-          {formatQuantity(order.quantity)}
-          {order.stockUnit ? ` ${unitOf(order.stockUnit).symbol}` : ''}
-        </span>
-      ),
+      cell: (order) => <OrderQuantity order={order} />,
     },
     {
       id: 'deadline',
@@ -117,7 +120,7 @@ function columns(
       cell: (order) => (
         <OrderDeadline
           order={order}
-          inherited={inherited}
+          rule={data?.planningDeadlineRule}
           editable={permissions.includes('planning.productionOrder:update')}
         />
       ),
@@ -186,6 +189,8 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
     context: { queryDeduplication: false },
   });
   const data = current ?? (loading ? previousData : undefined);
+  // Replacing cell renderers on a format refresh would unmount an open editor.
+  const orderColumns = useMemo(() => columns(data, plant), [data, plant]);
   const orders = data?.planningProductionOrderList;
   const next = orders?.pageInfo.hasNextPage && orders.pageInfo.endCursor;
   const previous = orders?.pageInfo.hasPreviousPage && orders.pageInfo.startCursor;
@@ -295,7 +300,7 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
     >
       <DataTable
         label="Production orders"
-        columns={columns(data, plant)}
+        columns={orderColumns}
         rows={orders?.edges.map(({ node }) => node) ?? []}
         getRowId={(order) => order.id}
         loading={state.status === 'loading'}

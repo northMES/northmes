@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
+import { formatNumber, type Presentation, parseQuantity } from '@northmes/contracts/format';
 import { changeOrderMaterial } from '@northmes/planning-contracts';
+import { usePresentation } from '@northmes/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
@@ -37,6 +39,7 @@ type Action = {
   onSaved: () => void;
 };
 
+type OpenAction = Action & { presentation: Presentation };
 type Choice = { value: string; label: string };
 function options(
   selected: Choice | undefined,
@@ -162,12 +165,12 @@ function MaterialForm({
   busy,
   setBusy,
 }: {
-  action: Action;
+  action: OpenAction;
   close: () => void;
   busy: boolean;
   setBusy: (value: boolean) => void;
 }) {
-  const { operation, line, retire, onSaved } = action;
+  const { operation, line, retire, onSaved, presentation } = action;
   const article = useChoiceSearch();
   const warehouse = useChoiceSearch();
   const [selectedArticle, setArticleChoice] = useState<Choice | undefined>(
@@ -179,7 +182,7 @@ function MaterialForm({
       : undefined,
   );
   const [failure, setFailure] = useState('');
-  const [invalid, setInvalid] = useState(false);
+  const [invalid, setInvalid] = useState('');
   const { data, error, loading } = useQuery(MaterialChoices, {
     variables: {
       article: article.search,
@@ -195,6 +198,16 @@ function MaterialForm({
   const warehouses = options(selectedWarehouse, data?.coreWarehouses.edges);
   async function submit(form: FormData) {
     if (busy) return;
+    let quantity: string | undefined;
+    if (!retire) {
+      try {
+        quantity = parseQuantity(String(form.get('quantity')), presentation);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        setInvalid(error.message);
+        return;
+      }
+    }
     const parsed = changeOrderMaterial.fields.safeParse(
       retire
         ? { retire: true, materialId: line?.id }
@@ -202,12 +215,17 @@ function MaterialForm({
             materialId: line?.id,
             articleId: form.get('articleId'),
             sourceWarehouseId: form.get('sourceWarehouseId'),
-            quantity: form.get('quantity'),
+            quantity,
             note: form.get('note') || undefined,
           },
     );
-    setInvalid(!parsed.success);
-    if (!parsed.success) return;
+    if (!parsed.success) {
+      setInvalid(
+        'Choose an article and warehouse. Enter a positive total with up to 12 whole digits and six decimal places.',
+      );
+      return;
+    }
+    setInvalid('');
     setBusy(true);
     setFailure('');
     try {
@@ -234,7 +252,7 @@ function MaterialForm({
       className="grid gap-4"
       onChange={(event) => {
         if (event.target instanceof HTMLElement && event.target.hasAttribute('name'))
-          setInvalid(false);
+          setInvalid('');
       }}
       onSubmit={(event) => {
         event.preventDefault();
@@ -324,8 +342,9 @@ function MaterialForm({
             name="quantity"
             required
             disabled={busy}
-            defaultValue={line?.quantity ?? ''}
-            hint="Use the article’s stock unit and up to six decimal places."
+            inputMode="decimal"
+            defaultValue={line ? formatNumber(line.quantity, presentation) : ''}
+            hint={`Use the article’s stock unit and up to six decimal places, for example ${formatNumber('1234.5', presentation)}.`}
           />
           <TextareaField
             label="Note"
@@ -338,9 +357,7 @@ function MaterialForm({
           />
         </>
       )}
-      {invalid && (
-        <MaterialError message="Choose an article and warehouse. Enter a positive total with up to 12 whole digits and six decimal places." />
-      )}
+      {invalid && <MaterialError message={invalid} />}
       {failure && <MaterialError message={failure} />}
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={close}>
@@ -355,6 +372,7 @@ function MaterialForm({
 }
 
 function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean }) {
+  const presentation = usePresentation();
   const [expanded, setExpanded] = useState(false);
   const [cursor, setCursor] = useState<{ after?: string; before?: string }>({});
   const { data, loading, error, refetch } = useQuery(OrderMaterialLines, {
@@ -414,7 +432,8 @@ function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean })
           {lines.map((line) => (
             <li key={line.id} className="flex flex-wrap items-center gap-2 py-1">
               <span>
-                {line.articleCode ?? 'Article unavailable'}, {line.quantity} total from{' '}
+                {line.articleCode ?? 'Article unavailable'},{' '}
+                {formatNumber(line.quantity, presentation)} total from{' '}
                 {line.warehouseCode ?? 'warehouse unavailable'}
               </span>
               {line.note && <span className="whitespace-pre-wrap break-all">{line.note}</span>}
@@ -460,7 +479,8 @@ function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean })
 }
 
 function MaterialAction(props: Action) {
-  const [action, setAction] = useState<Action | null>(null);
+  const presentation = usePresentation();
+  const [action, setAction] = useState<OpenAction | null>(null);
   const [busy, setBusy] = useState(false);
   const { line, operation, retire } = props;
   const verb = retire ? 'Retire' : line ? 'Edit' : 'Add';
@@ -471,7 +491,7 @@ function MaterialAction(props: Action) {
     <Dialog
       open={!!action}
       onOpenChange={(open) => {
-        if (!busy) setAction(open ? props : null);
+        if (!busy) setAction(open ? { ...props, presentation } : null);
       }}
     >
       <DialogTrigger render={<Button variant="outline" aria-label={title} />}>

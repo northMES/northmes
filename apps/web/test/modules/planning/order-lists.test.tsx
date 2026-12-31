@@ -50,14 +50,17 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
 
     expect(orderRows()).toEqual(['1003', '1002', '1001', '1004', '1005', '1006']);
     expect(statusLine()).toBe('6 production orders, 1 late. Sorted by deadline, then priority.');
-    expect(screen.getByText('ERP data as of Mon 2 Nov 06:40')).toBeTruthy();
+    const zone =
+      Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Stockholm' ? '' : ' CET';
+    expect(screen.getByText(`ERP data as of 2026-11-02 06:40${zone}`)).toBeTruthy();
     expect(screen.getByText('Showing fixture G1.')).toBeTruthy();
     expect(
       within(table).getByRole('columnheader', { name: 'Deadline' }).getAttribute('aria-sort'),
     ).toBe('ascending');
     const row1001 = rowOf('data-order', '1001');
     expect(row1001.textContent).toContain('Hallberg Verkstad AB, Svea Komponent AB');
-    expect(row1001.textContent).toContain('Thu 5 Nov 10:45');
+    expect(row1001.textContent).toContain('2026-11-06 15:00');
+    expect(row1001.textContent).toContain('2026-11-05 10:45');
     expect(within(row1001).getByRole('link', { name: '1001' }).getAttribute('href')).toBe(
       '/plant-a/planning/orders/po-1001',
     );
@@ -65,6 +68,7 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
       '/plant-a/planning/order-gantt?zoom=week&from=2026-11-03&order=po-1001',
     );
     expect(rowOf('data-order', '1004').textContent).toContain('Stock order');
+    expect(rowOf('data-order', '1004').textContent).toContain('1\u00a0200 pcs');
     expect(rowOf('data-order', '1003').textContent).toContain('Late 15 h 15 min');
     expect(screen.getByRole('link', { name: 'New production order' }).getAttribute('href')).toBe(
       '/plant-a/planning/orders/new',
@@ -125,7 +129,7 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
 
     // G1 has two Bracket L orders of 600 pcs each.
     const group = await screen.findByRole('button', { name: /^Bracket L/ });
-    expect(group.textContent).toBe('Bracket L 2 orders, 1200 pcs');
+    expect(group.textContent).toBe('Bracket L 2 orders, 1\u00a0200 pcs');
     expect(router.state.location.search).toEqual({ group: 'article' });
     expect(screen.getByRole('button', { name: 'Group by: Article' })).toBeTruthy();
     expect(statusLine()).toContain('groups sorted by article');

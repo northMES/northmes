@@ -11,6 +11,12 @@ Open **Settings** at the plant and choose **Planning rules**. You need `planning
 
 If another administrator saved first, the form keeps your entries. Copy any edits you want to keep before choosing **Reload planning rule set**. Reload replaces the form with the saved rules. Review them and make your change again.
 
+## Edit an order deadline
+
+Open **Release orders** and choose **Edit** beside the deadline. Enter the date and time in the plant's format. You can always enter an ISO date such as `2026-10-25` and a 24-hour time such as `14:05`. If the plant's format changes while the editor is open, keep using the examples shown in the editor.
+
+Leave the time blank to follow the displayed deadline rule. Enter `00:00` to keep midnight even if the rule changes. Choose **Save deadline** to apply the change or **Clear deadline** to remove the date and time.
+
 ## Link a child order
 
 Open **Release orders** and choose the number of the order that supplies another order. Under **Order links**, select the **Parent order** and choose **Link parent**. You need permission to read and update production orders at the plant.
@@ -36,11 +42,15 @@ The board always shows an active reservation holder on the hover card, even when
 
 ## Record materials for a released order
 
-Open **Release orders** and select the order number. **Materials** shows 25 operations per page in release sequence. Use **Next material operations** or **Previous material operations** to move between pages. The jobs table has separate controls. Reloading or copying the order link keeps both page positions.
+Open **Release orders** and select the order number. The order and its released jobs use the plant's number format for quantities and cycle rates. The deadline uses the plant's date and clock settings.
+
+**Materials** shows 25 operations per page in release sequence. Use **Next material operations** or **Previous material operations** to move between pages. The jobs table has separate controls. Reloading or copying the order link keeps both page positions.
 
 For operations with more than 25 lines, choose **Show materials**. Use **Next materials** or **Previous materials** under that operation to see more. Saving a change or reloading the order closes these lists.
 
 Find the operation that consumes the article. Choose **Add material**, then select an article assigned to the plant and a source warehouse mapped to that plant. You can page through the article and warehouse matches separately. Enter the total for the whole order in the article's stock unit. For example, if 12 pieces each need 0.25 kg, enter `3`. You can use up to six decimal places. Keep personal data out of the optional note.
+
+**Total quantity** uses the plant's number format. For example, with a decimal comma, enter `2,000001` for two stock units plus one millionth. If the format changes while the dialog is open, keep using the example shown under the field. Reopen the dialog to use the new format.
 
 Choose **Save material**. You can edit or retire a line before work starts. Retirement removes the line from the list and keeps its history. If someone else changed the operation, reload the order before trying again. Material changes leave jobs, private drafts, stock balances and the ERP unchanged.
 

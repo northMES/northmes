@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { formatPlantDate } from '@northmes/contracts/format';
-import { Temporal } from 'temporal-polyfill';
+import { formatIsoWeek, formatNumber, type Presentation } from '@northmes/contracts/format';
 import type { CustomerOrderLine, GanttOrder, GanttSnapshot, OrderAnalysis } from './gantt-data.ts';
 import { customersOf, demandOf } from './order-facts.ts';
 import {
@@ -13,7 +12,8 @@ import {
   type OrderListSearch,
   type OrderSortId,
 } from './order-list-search.ts';
-import { compareOrders, quantityText, statusLabel } from './screens/gantt/gantt-rows.ts';
+import { compareOrders, statusLabel } from './screens/gantt/gantt-rows.ts';
+import { plantDateOf } from './timeline/time-scale.ts';
 
 /** One row of the production orders list: the order with its analysis and its customers. */
 export interface OrderListRow {
@@ -264,13 +264,6 @@ export interface OrderGroup {
   readonly quantity: number;
 }
 
-/** The ISO week of an instant in the plant zone, "W45". */
-function isoWeekOf(epochMs: number, timeZone: string): string {
-  const week =
-    Temporal.Instant.fromEpochMilliseconds(epochMs).toZonedDateTimeISO(timeZone).weekOfYear;
-  return `W${week ?? '?'}`;
-}
-
 /** The values a row groups under, each with its label; a stock order groups under Stock order. */
 function groupValues(
   row: OrderListRow,
@@ -288,13 +281,8 @@ function groupValues(
       return [{ id: row.order.status, label: statusLabel(row.order.status) }];
     case 'deadlineWeek': {
       if (row.order.deadlineMs === undefined) return [{ id: 'unknown', label: 'Unknown deadline' }];
-      const week = isoWeekOf(row.order.deadlineMs, snapshot.plant.timeZone);
-      return [
-        {
-          id: week,
-          label: `${week}, deadline ${formatPlantDate(row.order.deadlineMs, snapshot.plant.timeZone)}`,
-        },
-      ];
+      const week = formatIsoWeek(plantDateOf(row.order.deadlineMs, snapshot.plant.timeZone));
+      return [{ id: week, label: week }];
     }
   }
 }
@@ -316,7 +304,7 @@ export function groupedOrderRows(
   return [...groups.entries()]
     .map(([id, { label, rows: members }]) => ({
       id,
-      label: key === 'deadlineWeek' ? (label.split(',')[0] ?? label) : label,
+      label,
       rows: members,
       quantity: members.reduce((sum, row) => sum + row.order.quantity, 0),
     }))
@@ -328,7 +316,7 @@ export function groupedOrderRows(
 }
 
 /** "2 orders, 900 pcs": a group's count beside its name. */
-export function groupCountText(group: OrderGroup): string {
+export function groupCountText(group: OrderGroup, formats: Presentation): string {
   const orders = group.rows.length === 1 ? '1 order' : `${group.rows.length} orders`;
-  return `${orders}, ${quantityText(group.quantity)}`;
+  return `${orders}, ${formatNumber(group.quantity, formats)} pcs`;
 }

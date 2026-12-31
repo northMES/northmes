@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { MockLink } from '@apollo/client/testing';
 import { MockedProvider } from '@apollo/client/testing/react';
+import type { Presentation } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
 import { ShellProvider } from '@northmes/web-sdk';
 import {
@@ -22,6 +23,7 @@ import { PlanningSetProductionOrderDeadline } from '../../../src/modules/plannin
 import { StockArticles } from '../../../src/modules/planning/screens/release-orders/stock-articles.graphql.ts';
 import { shellModules } from '../../../src/modules.ts';
 import { politeRegionId } from '../../../src/ui/lib/announce.ts';
+import { PlantFormatsPending } from '../../../src/ui/lib/plant-formats-pending.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
@@ -73,6 +75,7 @@ function pageQuery(
   page: ReturnType<typeof connection>,
   variables = {},
   plantPermissions = ['planning.productionOrder:release'],
+  rule = 'endOfShift',
 ): MockLink.MockedResponse {
   return {
     request: { query: PlanningBoard, variables },
@@ -86,7 +89,7 @@ function pageQuery(
         },
         planningDeadlineRule: {
           __typename: 'PlanningDeadlineRule',
-          value: 'endOfShift',
+          value: rule,
           source: 'company',
         },
         planningProductionOrderList: page,
@@ -108,18 +111,36 @@ function releaseOf(id: string, result: MockLink.MockedResponse['result']): MockL
 
 /** Renders the board screen with a MockedProvider that answers `mocks`, each once. */
 function renderBoard(mocks: MockLink.MockedResponse[], search = '') {
+  return renderWithFormats(mocks, undefined, false, search).router;
+}
+
+function renderWithFormats(
+  mocks: MockLink.MockedResponse[],
+  initial?: Presentation,
+  pending = false,
+  search = '',
+) {
   const router = createRouter({
     routeTree: createRootRoute({ component: ReleaseOrdersScreen }),
     history: createMemoryHistory({ initialEntries: [`/${search}`] }),
   });
-  render(
+  const tree = (presentation?: Presentation, loading = false) => (
     <MockedProvider mocks={mocks}>
-      <ShellProvider value={{ plant: 'pyr' }}>
-        <RouterProvider router={router} />
+      <ShellProvider
+        value={{
+          plant: 'pyr',
+          timeZone: 'Europe/Stockholm',
+          ...(presentation && { presentation }),
+        }}
+      >
+        <PlantFormatsPending.Provider value={loading}>
+          <RouterProvider router={router} />
+        </PlantFormatsPending.Provider>
       </ShellProvider>
-    </MockedProvider>,
+    </MockedProvider>
   );
-  return router;
+  const view = render(tree(initial, pending));
+  return { router, refresh: (presentation?: Presentation) => view.rerender(tree(presentation)) };
 }
 
 /** The table row of the order with this number, once the orders have loaded. */
@@ -187,6 +208,127 @@ function releaseShell(search: Record<string, string>) {
 }
 
 describe('ReleaseOrdersScreen', () => {
+  const formats: Presentation = {
+    dateFormat: 'dmyDot',
+    hourCycle: 'h12',
+    numberFormat: 'pointComma',
+  };
+
+  it('blocks deadline editing until the plant resolves its default formats', async () => {
+    const item = order('7108', '5', 'planned', bracket);
+    const { refresh } = renderWithFormats(
+      [pageQuery(connection([item]), {}, ['planning.productionOrder:update'])],
+      undefined,
+      true,
+    );
+    const edit = within(await rowOf('7108')).getByRole('button', { name: /Edit deadline/ });
+    expect(edit.hasAttribute('disabled')).toBe(true);
+    refresh();
+    await userEvent.click(edit);
+    expect(screen.getByRole('dialog').textContent).toContain('YYYY-MM-DD');
+  });
+
+  it('keeps the original deadline format across reconnect and saves Stockholm overlap wall time', async () => {
+    const user = userEvent.setup();
+    const item = {
+      ...order('7107', '1234', 'planned', bracket),
+      deadlineDate: '2026-10-24',
+      deadlineTime: '14:05',
+    };
+    const input = {
+      id: item.id,
+      expectedVersion: 1,
+      deadlineDate: '2026-10-25',
+      deadlineTime: '02:30',
+    };
+    const { refresh } = renderWithFormats(
+      [
+        pageQuery(connection([item]), {}, ['planning.productionOrder:update']),
+        {
+          request: { query: PlanningSetProductionOrderDeadline, variables: { input } },
+          result: {
+            data: { planningSetProductionOrderDeadline: { ...item, ...input, version: 2 } },
+          },
+        },
+      ],
+      formats,
+    );
+    const row = await rowOf('7107');
+    const edit = within(row).getByRole('button', { name: /Edit deadline/ });
+    await user.click(edit);
+    const date = screen.getByLabelText(/Deadline date/);
+    const clock = screen.getByLabelText(/Deadline time/);
+    expect(screen.getByDisplayValue('24.10.2026')).toBe(date);
+    expect(screen.getByDisplayValue('2:05 pm')).toBe(clock);
+    await user.clear(date);
+    await user.type(date, '31.02.2026');
+    const save = screen.getByRole('button', { name: 'Save deadline' });
+    await user.click(save);
+    const message = 'Enter a valid date as DD.MM.YYYY.';
+    expect(within(screen.getByRole('dialog')).getByText(message)).toBeDefined();
+    await waitFor(() => expect(spoken()).toBe(message));
+    expect(within(screen.getByRole('dialog')).queryByRole('alert')).toBeNull();
+    await user.clear(date);
+    await user.type(date, '25.10.2026');
+    await user.clear(clock);
+    await user.type(clock, '2:30 am');
+    refresh();
+    await within(row).findByText('2026-10-24 14:05');
+    expect(screen.getByDisplayValue('25.10.2026')).toBe(date);
+    expect(screen.getByDisplayValue('2:30 am')).toBe(clock);
+    await user.click(save);
+    expect(await within(row).findByText('2026-10-25 02:30')).toBeTruthy();
+  });
+
+  it('E06-S13 keeps 03/04 as 3 April when the plant switches to month first during editing', async () => {
+    const user = userEvent.setup();
+    const item = {
+      ...order('7109', '1', 'planned', bracket),
+      deadlineDate: '2026-02-01',
+      deadlineTime: '14:05',
+    };
+    const input = {
+      id: item.id,
+      expectedVersion: 1,
+      deadlineDate: '2026-04-03',
+      deadlineTime: '14:05',
+    };
+    const { refresh } = renderWithFormats(
+      [
+        pageQuery(connection([item]), {}, ['planning.productionOrder:update']),
+        {
+          request: { query: PlanningSetProductionOrderDeadline, variables: { input } },
+          result: {
+            data: { planningSetProductionOrderDeadline: { ...item, ...input, version: 2 } },
+          },
+        },
+      ],
+      { ...formats, dateFormat: 'dmySlash' },
+    );
+    const row = await rowOf('7109');
+    await user.click(within(row).getByRole('button', { name: /Edit deadline/ }));
+    const date = screen.getByLabelText(/Deadline date/);
+    await user.clear(date);
+    await user.type(date, '03/04/2026');
+    refresh({ ...formats, dateFormat: 'mdySlash' });
+    await within(row).findByText('02/01/2026 2:05 pm');
+    await user.click(screen.getByRole('button', { name: 'Save deadline' }));
+    await within(row).findByText('04/03/2026 2:05 pm');
+  });
+
+  it('uses the plant clock for inherited midnight and the plant separators for quantities', async () => {
+    const item = {
+      ...order('7106', '1234.500000', 'planned', bracket),
+      stockUnit: 'METRE',
+      deadlineDate: '2026-10-25',
+    };
+    const mock = pageQuery(connection([item]), {}, [], 'startOfDay');
+    renderWithFormats([mock], formats);
+    const row = await rowOf('7106');
+    expect(cellOf(row, 'Deadline').textContent).toBe('25.10.2026 Start of day, 12:00 am (company)');
+    expect(cellOf(row, 'Quantity').textContent).toBe('1.234,5 m');
+  });
+
   it('#1226 keeps the order search label associated when the field contains a number', async () => {
     renderBoard([pageQuery(connection([]), { search: '1001' })], '?q=1001');
     const search = await screen.findByRole('searchbox', { name: 'Search by order number' });
@@ -496,7 +638,7 @@ describe('ReleaseOrdersScreen', () => {
     renderBoard([
       boardQuery({ ...order('SKU1', '12.500000', 'planned', null), stockUnit: 'METRE' }),
     ]);
-    expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12.5 m');
+    expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12,5 m');
   });
   it('keeps orders readable without offering plant timelines to a reader without calendar access', async () => {
     const coreViewer = {
@@ -572,7 +714,7 @@ describe('ReleaseOrdersScreen', () => {
     renderBoard([
       boardQuery({ ...order('SKU1', '12.500000', 'planned', null), stockUnit: 'METRE' }),
     ]);
-    expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12.5 m');
+    expect(cellOf(await rowOf('SKU1'), 'Quantity').textContent).toBe('12,5 m');
   });
   it('#1226 reads the recovered order even while an identical pre-creation list request is pending', async () => {
     const id = crypto.randomUUID();
@@ -750,6 +892,110 @@ describe('ReleaseOrdersScreen', () => {
     const loading = within(screen.getByRole('dialog')).getByText('Loading articles…');
     expect(loading.closest('[role="status"], [aria-live]')).toBeNull();
     await waitFor(() => expect(spoken()).toBe('Loading articles…'));
+  });
+
+  it('waits for the initial plant formats before opening a stock order', async () => {
+    const { refresh } = renderWithFormats(
+      [
+        pageQuery(connection([]), {}, stockPermissions),
+        { request: { query: StockArticles, variables: { search: '' } }, delay: Infinity },
+      ],
+      undefined,
+      true,
+    );
+    const trigger = await screen.findByRole('button', { name: 'New stock order' });
+    expect(trigger.hasAttribute('disabled')).toBe(true);
+    refresh(formats);
+    await userEvent.click(trigger);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/Example: 1\.234,5/)).toBeTruthy();
+    expect(dialog.getByText('DD.MM.YYYY')).toBeTruthy();
+    expect(dialog.getByText('2:05 pm or 14:05')).toBeTruthy();
+  });
+
+  it('retries a stored ID with the exact quantity and wall time in the formats at open across reconnect', async () => {
+    const user = userEvent.setup();
+    const key = 'northmes.stock-order:planner:plant';
+    const id = crypto.randomUUID();
+    const articleId = crypto.randomUUID();
+    const input = {
+      id,
+      articleId,
+      quantity: '123456789012.123456',
+      deadlineDate: '2026-10-25',
+      deadlineTime: '02:30',
+    };
+    const created = { ...order('PO-42', input.quantity, 'planned', bracket), ...input };
+    sessionStorage.setItem(key, id);
+    try {
+      const { refresh } = renderWithFormats(
+        [
+          pageQuery(connection([]), {}, stockPermissions),
+          {
+            request: { query: PendingStockOrder, variables: { id } },
+            result: { data: { planningProductionOrder: null } },
+          },
+          {
+            request: { query: StockArticles, variables: { search: '' } },
+            result: {
+              data: {
+                coreRoutings: {
+                  edges: [
+                    {
+                      node: {
+                        id: articleId,
+                        articleId,
+                        articleNumber: bracket.code,
+                        articleName: bracket.name,
+                        operationCount: 1,
+                      },
+                    },
+                  ],
+                  pageInfo: { hasNextPage: false },
+                },
+              },
+            },
+          },
+          {
+            request: { query: PlanningCreateProductionOrder, variables: { input } },
+            error: new Error('Response lost'),
+          },
+          {
+            request: { query: PlanningCreateProductionOrder, variables: { input } },
+            result: { data: { planningCreateProductionOrder: created } },
+          },
+          pageQuery(connection([created]), {}, stockPermissions),
+        ],
+        formats,
+      );
+      const retry = await screen.findByRole('button', { name: 'Retry stock order' });
+      await waitFor(() => expect(retry.hasAttribute('aria-busy')).toBe(false));
+      await user.click(retry);
+      const dialog = within(screen.getByRole('dialog'));
+      await user.selectOptions(await dialog.findByRole('combobox', { name: 'Article' }), articleId);
+      const quantity = dialog.getByLabelText('Quantity');
+      await user.type(quantity, '12.34,5');
+      await user.type(dialog.getByLabelText('Deadline date'), '25.10.2026');
+      await user.type(dialog.getByLabelText(/^Deadline time/), '2:30 am');
+      const submit = dialog.getByRole('button', { name: 'Create order' });
+      await user.click(submit);
+      await waitFor(() => expect(spoken()).toBe('Enter a number like 1.234,5.'));
+      expect(dialog.getByText(/Enter the original values using the formats shown/)).toBeTruthy();
+      await user.clear(quantity);
+      await user.type(quantity, '123.456.789.012,123456');
+      await user.click(submit);
+      await dialog.findByText(/Could not confirm creation/);
+      expect(sessionStorage.getItem(key)).toBe(id);
+      refresh();
+      expect(dialog.getByText('DD.MM.YYYY')).toBeTruthy();
+      await user.click(submit);
+      const row = await rowOf('PO-42');
+      expect(cellOf(row, 'Deadline').textContent).toBe('2026-10-25 02:30');
+      expect(cellOf(row, 'Quantity').textContent).toBe('123\u00a0456\u00a0789\u00a0012,123456');
+      expect(sessionStorage.getItem(key)).toBeNull();
+    } finally {
+      sessionStorage.removeItem(key);
+    }
   });
 
   it('creates the first stock order using just an article, quantity and deadline date', async () => {
@@ -1026,7 +1272,7 @@ describe('ReleaseOrdersScreen', () => {
     ).toBeTruthy();
 
     const released = await rowOf('7102');
-    expect(cellOf(released, 'Quantity').textContent).toBe('125.5');
+    expect(cellOf(released, 'Quantity').textContent).toBe('125,5');
     expect(cellOf(released, 'Status').textContent).toBe('Released');
     expect(within(released).queryByRole('button')).toBeNull();
     expect(within(table).queryByText('2')).toBeNull();

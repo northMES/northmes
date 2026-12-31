@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
-import { unitOf } from '@northmes/contracts';
+import { formatNumber, formatQuantity, type Presentation } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
-import { useShell } from '@northmes/web-sdk';
+import { usePresentation } from '@northmes/ui';
+import { usePlantTime, useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
-import { formatQuantity } from '../../../../ui/lib/quantity.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
@@ -25,7 +25,10 @@ const units = {
   PIECES_PER_HOUR: 'pcs/h',
   PIECES_PER_MINUTE: 'pcs/min',
 };
-const columns = (unit: string): readonly DataTableColumn<Job>[] => [
+const columns = (
+  quantity: (value: string) => string,
+  formats: Presentation,
+): readonly DataTableColumn<Job>[] => [
   { id: 'number', header: 'Job', cell: (job) => job.displayNumber },
   { id: 'name', header: 'Operation', cell: (job) => job.name },
   {
@@ -43,12 +46,13 @@ const columns = (unit: string): readonly DataTableColumn<Job>[] => [
     id: 'quantity',
     header: 'Quantity',
     numeric: true,
-    cell: (job) => formatQuantity(job.quantity) + unit,
+    cell: (job) => quantity(job.quantity),
   },
   {
     id: 'rate',
     header: 'Cycle at release',
-    cell: ({ cycleTimeEntry: entry }) => `${entry.value} ${units[entry.unit]}`,
+    cell: ({ cycleTimeEntry: entry }) =>
+      `${formatNumber(entry.value, formats)} ${units[entry.unit]}`,
   },
   {
     id: 'placement',
@@ -59,6 +63,8 @@ const columns = (unit: string): readonly DataTableColumn<Job>[] => [
 
 export function PlantOrder({ id }: { readonly id: string }) {
   const { plant } = useShell();
+  const formats = usePresentation();
+  const time = usePlantTime();
   const { page = 1, after, before, ...orderSearch } = orderPageSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const {
@@ -81,13 +87,16 @@ export function PlantOrder({ id }: { readonly id: string }) {
   useEffect(() => {
     if (loadingJobs) announce('Loading jobs…');
   }, [loadingJobs]);
-  const unit = order?.stockUnit ? ` ${unitOf(order.stockUnit).symbol}` : '';
+  const quantity = (value: string) =>
+    order?.stockUnit
+      ? formatQuantity(value, order.stockUnit, formats)
+      : formatNumber(value, formats);
   const delay = order?.lateFacts?.delayS;
   const jobs = data?.planningJobOrders;
   const permissions = data?.coreViewer?.plantPermissions ?? [];
   const rule = data?.planningDeadlineRule;
   const inherited = rule
-    ? `${rule.value === 'startOfDay' ? 'Start of day, 00:00' : 'End of shift'} (${rule.source})`
+    ? `${rule.value === 'startOfDay' ? `Start of day, ${time.formatTime('00:00')}` : 'End of shift'} (${rule.source})`
     : 'Deadline rule unavailable';
   const back = (
     <Link
@@ -128,16 +137,13 @@ export function PlantOrder({ id }: { readonly id: string }) {
             </div>
             <div>
               <dt className="text-muted-foreground">Quantity</dt>
-              <dd>
-                {formatQuantity(order.quantity)}
-                {unit}
-              </dd>
+              <dd>{quantity(order.quantity)}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Deadline</dt>
               <dd>
                 {order.deadlineDate
-                  ? `${order.deadlineDate} ${order.deadlineTime ?? inherited}`
+                  ? `${time.formatDate(order.deadlineDate)} ${order.deadlineTime ? time.formatTime(order.deadlineTime) : inherited}`
                   : 'No deadline'}
               </dd>
             </div>
@@ -172,7 +178,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
             <>
               <DataTable
                 label="Released jobs"
-                columns={columns(unit)}
+                columns={columns(quantity, formats)}
                 rows={jobs.edges.map((edge) => edge.node)}
                 getRowId={(job) => job.id}
               />

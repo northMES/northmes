@@ -25,6 +25,7 @@ function open(
   writes?: unknown[],
   paged = false,
   saveMaterial?: () => Promise<Response>,
+  numberFormat?: () => string,
 ) {
   const api = fakeApi({
     CoreCompanies: companies,
@@ -32,6 +33,13 @@ function open(
   });
   return renderShellAt(path, shellModules, {
     fetch: async (url, init) => {
+      if (numberFormat && String(url).includes('/web/modules?')) {
+        const data = await (await api.fetch(url, init)).json();
+        data.plant.presentation.numberFormat = numberFormat();
+        data.plant.presentation.dateFormat = 'dmyDot';
+        data.plant.presentation.hourCycle = 'h12';
+        return Response.json(data);
+      }
       if (!init?.body) return api.fetch(url, init);
       const { operationName, variables } = JSON.parse(String(init?.body));
       if (operationName === 'PlanningOrderLinks') {
@@ -172,7 +180,7 @@ function open(
                                 articleCode: 'PAPER',
                                 sourceWarehouseId: stores,
                                 warehouseCode: 'STORES',
-                                quantity: '2.000001',
+                                quantity: '123456789012.000001',
                                 note: 'Keep dry\nStack flat',
                               },
                             ],
@@ -203,11 +211,11 @@ function open(
           number: 'LIVE',
           stockUnit: 'METRE',
           lateFacts: { delayS },
-          quantity: '3',
+          quantity: '1234.500001',
           article: null,
           status: 'released',
-          deadlineDate: null,
-          deadlineTime: null,
+          deadlineDate: '2027-01-15',
+          deadlineTime: '14:05',
           priority: null,
           routingSnapshotStatus: 'recorded',
         },
@@ -219,12 +227,12 @@ function open(
                 id: 'job',
                 displayNumber: second ? 'LIVE.26' : 'LIVE.1',
                 name: 'Saw',
-                quantity: '3',
+                quantity: '1234.500001',
                 operationStatus: 'registered',
                 operation: { isLocked: second },
                 status: 'planned',
                 equipmentId: null,
-                cycleTimeEntry: { value: 1, unit: 'SECOND' },
+                cycleTimeEntry: { value: 1.5, unit: 'SECOND' },
               },
             },
           ],
@@ -251,6 +259,14 @@ function open(
     },
   });
 }
+it('#75 shows order and released job values in the plant format', async () => {
+  open(href, undefined, null, undefined, undefined, false, undefined, () => 'pointComma');
+  await screen.findByText('LIVE.1');
+  expect(screen.getAllByText('1.234,500001 m')).toHaveLength(2);
+  screen.getByText('15.01.2027 2:05 pm');
+  screen.getByText('1,5 s');
+});
+
 it('DR7 a reader can follow parent and child links but cannot change them', async () => {
   open(href);
   for (const [number, orderId] of [
@@ -298,15 +314,16 @@ it('DR7 pages children independently of jobs and searches new parents by number'
 it('shows total material to readers and only allows changes before work starts', async () => {
   const permissions = ['planning.productionOrder:read', 'core.article:read', 'core.warehouse:read'];
   open(href, undefined, null, permissions);
-  await screen.findByText(/PAPER.*2\.000001.*STORES/);
+  await screen.findByText(/PAPER.*123 456 789 012,000001.*STORES/);
   expect(screen.queryByRole('button', { name: /Add material/ })).toBeNull();
   cleanup();
   open(href, undefined, null, [...permissions, 'planning.productionOrder:update']);
   await screen.findByRole('button', { name: 'Add material to LIVE.10' });
   expect(screen.queryByRole('button', { name: 'Add material to LIVE.20' })).toBeNull();
 });
-async function editMaterial(saveMaterial?: () => Promise<Response>) {
+async function editMaterial(saveMaterial?: () => Promise<Response>, numberFormat?: () => string) {
   const user = userEvent.setup();
+  const writes: unknown[] = [];
   open(
     href,
     undefined,
@@ -317,18 +334,52 @@ async function editMaterial(saveMaterial?: () => Promise<Response>) {
       'core.article:read',
       'core.warehouse:read',
     ],
-    [],
+    writes,
     false,
     saveMaterial,
+    numberFormat,
   );
   await user.click(await screen.findByRole('button', { name: 'Edit PAPER on LIVE.10' }));
   await screen.findAllByRole('option', { name: 'BOX, Box' });
   return {
     user,
+    writes,
     save: screen.getByRole('button', { name: 'Save material' }),
-    quantity: screen.getByLabelText('Total quantity'),
+    quantity: screen.getByLabelText<HTMLInputElement>('Total quantity'),
   };
 }
+
+it('#75 keeps the exact material total in the opening format across reconnect', async () => {
+  let format = 'pointComma';
+  const { user, quantity, save, writes } = await editMaterial(undefined, () => format);
+  screen.getByText(/PAPER.*123\.456\.789\.012,000001 total from STORES/);
+  expect(quantity.value).toBe('123.456.789.012,000001');
+  format = 'commaPoint';
+  window.dispatchEvent(new Event('online'));
+  await screen.findByText(/PAPER.*123,456,789,012\.000001 total from STORES/);
+  expect(quantity.value).toBe('123.456.789.012,000001');
+  await user.click(save);
+  await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
+  expect(writes).toMatchObject([{ quantity: '123456789012.000001' }]);
+});
+
+it('#75 refuses misplaced groups and keeps the decimal comma of an in-progress edit', async () => {
+  let format = 'pointComma';
+  const { user, quantity, save, writes } = await editMaterial(undefined, () => format);
+  await user.clear(quantity);
+  await user.type(quantity, '12.34');
+  await user.click(save);
+  await screen.findByText('Enter a number like 1.234,5.', { selector: 'p' });
+  expect(writes).toEqual([]);
+  await user.clear(quantity);
+  await user.type(quantity, '1,234');
+  format = 'commaPoint';
+  window.dispatchEvent(new Event('online'));
+  await screen.findByText(/PAPER.*123,456,789,012\.000001 total from STORES/);
+  await user.click(save);
+  await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
+  expect(writes).toMatchObject([{ quantity: '1.234' }]);
+});
 
 it('#1196 shows a busy Save material until the request settles', async () => {
   const request = Promise.withResolvers<Response>();
@@ -406,7 +457,7 @@ it('#1196 pages the lines of one operation without changing operations', async (
     true,
   );
   await user.click(await screen.findByRole('button', { name: 'Show materials for LIVE.10' }));
-  await screen.findByText(/PAPER.*2\.000001.*STORES/);
+  await screen.findByText(/PAPER.*2,000001.*STORES/);
   await user.click(screen.getByRole('button', { name: 'Next materials for LIVE.10' }));
   await screen.findByRole('button', { name: 'Edit ROLL on LIVE.10' });
   expect(screen.queryByText(/PAPER.*STORES/)).toBeNull();
@@ -560,7 +611,7 @@ it('keeps the jobs visible when article permission is missing', async () => {
   await screen.findByText('Article not available to you');
   screen.getByText('No priority');
   await screen.findByText('LIVE.1');
-  expect(screen.getAllByText('3 m')).toHaveLength(2);
+  expect(screen.getAllByText('1 234,500001 m')).toHaveLength(2);
   screen.getByText('Unknown');
 });
 it('distinguishes a late saved plan from an on-time one', async () => {
