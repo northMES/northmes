@@ -838,8 +838,8 @@ export function BoardScreen() {
   }, [snapshot, scale, timeZone, range, search.order, draftIds, moveActions, model, boardFields]);
 
   // A target takes focus and scrolls into view past the sticky axes, which the scroll padding keeps
-  // clear (WCAG 2.4.11). A target in the sticky machine column or the pinned Not placed row is in
-  // view along that axis already, so the grid keeps its position there.
+  // clear (WCAG 2.4.11). The pinned Not placed row scrolls its own list. Keep the outer grid
+  // still even if the browser scrolls both containers to clear the zoom controls.
   /**
    * Moves focus to a target of the grid; false when it is not drawn. A move in time has already put
    * the view where it goes, so its target takes focus without scrolling.
@@ -854,8 +854,9 @@ export function BoardScreen() {
     const kept = { left: grid?.scrollLeft ?? 0, top: grid?.scrollTop ?? 0 };
     element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (grid === null) return true;
-    if (element.closest('[data-sticky-column]') !== null) grid.scrollLeft = kept.left;
-    if (element.closest('[data-pinned-row]') !== null) grid.scrollTop = kept.top;
+    const pinned = element.closest('[data-pinned-row]') !== null;
+    if (pinned || element.closest('[data-sticky-column]') !== null) grid.scrollLeft = kept.left;
+    if (pinned) grid.scrollTop = kept.top;
     return true;
   }
   // A later render can see the same focused field and the debounced query again.
