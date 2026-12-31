@@ -431,6 +431,9 @@ function PlanningRulesForm({
       <form
         className="flex flex-col gap-4"
         noValidate
+        onBlur={() => {
+          if (!dirty && edit) setEdit(null);
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           void save(editor);
