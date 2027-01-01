@@ -6,6 +6,7 @@ import { DomainError } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import { requestScope, reservationHolderName } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { lockPlan } from './plan-revision.ts';
 
 export type DraftTx = Transaction<PlanningDatabase>;
 export function draftScope() {
@@ -95,20 +96,6 @@ export async function readDraft(tx: DraftTx, scope: DraftScope) {
     changes: rows.filter((row) => row.kind === 'move'),
     splits: rows.filter((row) => row.kind === 'split'),
   };
-}
-
-export async function lockPlan(tx: DraftTx, plantId: string) {
-  await tx
-    .insertInto('planning.plant_plan_state')
-    .values({ scope_id: plantId })
-    .onConflict((c) => c.column('scope_id').doNothing())
-    .execute();
-  await tx
-    .selectFrom('planning.plant_plan_state')
-    .select('revision')
-    .where('scope_id', '=', plantId)
-    .forUpdate()
-    .executeTakeFirstOrThrow();
 }
 
 export async function lockDraft(tx: DraftTx, scope: DraftScope, version: number) {

@@ -219,13 +219,18 @@ function reversed(keys: readonly Key[]): Key[] {
   }));
 }
 
+function listColumn(column: string) {
+  // biome-ignore lint/plugin/no-dynamic-sql: only the module's search and sort declarations and the fixed id tie-breaker supply columns.
+  return sql.ref(column);
+}
+
 /**
  * The rows whose search columns hold `search`, ignoring case. A backslash escapes % and _ in the
  * pattern, so they match themselves.
  */
 function matching(columns: readonly string[], search: string) {
   const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
-  const matches = columns.map((column) => sql`${sql.ref(column)} ilike ${pattern}`);
+  const matches = columns.map((column) => sql`${listColumn(column)} ilike ${pattern}`);
   return sql<SqlBool>`(${sql.join(matches, sql` or `)})`;
 }
 
@@ -270,13 +275,15 @@ function planOf<SortField extends string>(
 function afterValues(keys: readonly Key[], values: readonly string[]) {
   const value = (index: number) => {
     const key = keys[index] as Key;
+    // biome-ignore lint/plugin/no-dynamic-sql: keysOf takes the cast type from the module's sort declaration. The cursor value is bound.
     return sql`cast(${values[index]} as ${sql.raw(key.type)})`;
   };
   const branches = keys.map((key, index) => {
     const equal = keys
       .slice(0, index)
-      .map(({ column }, before) => sql`${sql.ref(column)} = ${value(before)}`);
-    const beyond = sql`${sql.ref(key.column)} ${sql.raw(key.direction === 'ASC' ? '>' : '<')} ${value(index)}`;
+      .map(({ column }, before) => sql`${listColumn(column)} = ${value(before)}`);
+    const operator = key.direction === 'ASC' ? sql`>` : sql`<`;
+    const beyond = sql`${listColumn(key.column)} ${operator} ${value(index)}`;
     return sql`(${sql.join([...equal, beyond], sql` and `)})`;
   });
   return sql<SqlBool>`(${sql.join(branches, sql` or `)})`;
@@ -467,11 +474,11 @@ function listKit<const SortField extends string>(declaration: ListDeclaration<So
         if (from) rowsQuery = rowsQuery.where(afterValues(readKeys, from));
         let ordered = rowsQuery.select(
           keys.map(({ column }, index) =>
-            sql<string>`${sql.ref(column)}::text`.as(aliases[index] as string),
+            sql<string>`${listColumn(column)}::text`.as(aliases[index] as string),
           ),
         );
         for (const { column, direction } of readKeys) {
-          ordered = ordered.orderBy(sql.ref(column), direction === 'ASC' ? 'asc' : 'desc');
+          ordered = ordered.orderBy(listColumn(column), direction === 'ASC' ? 'asc' : 'desc');
         }
         return ordered.limit(size + 1).execute();
       });

@@ -5,9 +5,9 @@ import { jobLockChanged, type setOperationLocked } from '@northmes/planning-cont
 import { DomainError } from '@northmes/sdk/errors';
 import { sql } from 'kysely';
 import type { z } from 'zod';
-import { conflict, draftScope, lockPlan } from '../draft.service.ts';
+import { conflict, draftScope } from '../draft.service.ts';
 import { operationColumns } from '../job-order.service.ts';
-import { advancePlanRevision } from '../plan-revision.ts';
+import { advancePlanRevision, lockPlan } from '../plan-revision.ts';
 import type { DraftContext } from './replace-draft.handler.ts';
 
 export const setOperationLockedHandler = {

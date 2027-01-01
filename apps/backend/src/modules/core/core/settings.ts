@@ -44,6 +44,7 @@ export function staleSettings() {
 export async function appendSettings(tx: Transaction<SettingsDatabase>, change: Change) {
   // Two first edits can race even when there is no version to lock.
   const saved = await tx
+    // biome-ignore lint/plugin/no-writes-outside-commands: core and planning settings commands share this append in the handler transaction.
     .insertInto('core.settings_change')
     .values(change)
     .onConflict((c) => c.columns(['scope_id', 'module_id', 'version']).doNothing())

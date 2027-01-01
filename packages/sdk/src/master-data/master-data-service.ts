@@ -228,8 +228,8 @@ export function masterDataService<
             ),
           ]
         : []),
-      // The columns of the register's own definition, never input.
       ...Object.entries<string>(options.columns).map(([field, column]) =>
+        // biome-ignore lint/plugin/no-dynamic-sql: options.columns comes from the register definition, never request input.
         sql.ref(column).as(field),
       ),
     ]) as unknown as SelectQueryBuilder<RegisterDb, string, SavedRow>;

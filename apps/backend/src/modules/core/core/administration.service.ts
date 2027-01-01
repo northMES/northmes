@@ -184,6 +184,7 @@ export class AdministrationService {
         firstRunOrganization ??
         (await this.auth.createOrganization({ name, slug: companyId, ownerId: admin.id }));
       await tx
+        // biome-ignore lint/plugin/no-writes-outside-commands: the CLI createCompany command bootstraps the company's first scope.
         .insertInto('core.scope')
         .values({
           id: companyId,
@@ -195,6 +196,7 @@ export class AdministrationService {
         .onConflict((conflict) => conflict.doNothing())
         .execute();
       await tx
+        // biome-ignore lint/plugin/no-writes-outside-commands: CLI createCompany creates the company in the same transaction as its scope.
         .insertInto('core.company')
         .values({ id: companyId, organization_id: organizationId, name })
         .onConflict((conflict) => conflict.doNothing())
@@ -407,6 +409,7 @@ async function assignCompanyAdmin(
     );
   }
   const written = await tx
+    // biome-ignore lint/plugin/no-writes-outside-commands: only the CLI createCompany and addCompanyAdmin commands call this helper.
     .insertInto('core.role_assignment')
     .values({
       id: randomUUIDv7(),
