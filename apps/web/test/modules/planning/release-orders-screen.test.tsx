@@ -23,6 +23,7 @@ import { PlanningSetProductionOrderDeadline } from '../../../src/modules/plannin
 import { StockArticles } from '../../../src/modules/planning/screens/release-orders/stock-articles.graphql.ts';
 import { shellModules } from '../../../src/modules.ts';
 import { politeRegionId } from '../../../src/ui/lib/announce.ts';
+import { DataLanguageProvider } from '../../../src/ui/lib/data-language.ts';
 import { PlantFormatsPending } from '../../../src/ui/lib/plant-formats-pending.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
@@ -53,6 +54,41 @@ function order(
 
 const bracket = { code: 'BR-40', name: 'Bracket 40 mm' };
 const hingePin = { code: 'HP-12', name: 'Hinge pin' };
+
+it('E08 inspects a release order in plant formats and returns focus to its article', async () => {
+  renderWithFormats(
+    [
+      boardQuery(order('7101', '500', 'planned', bracket), {
+        ...order('7102', '1234.500001', 'released', hingePin),
+        stockUnit: 'PIECE',
+        deadlineDate: '2027-01-15',
+        deadlineTime: '14:05',
+      }),
+    ],
+    { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'pointComma' },
+  );
+  const summary = await screen.findByRole('region', { name: 'Selected order' });
+  expect(summary.textContent).toContain('Bracket 40 mm');
+  const inspect = screen.getByRole('button', { name: /Inspect order 7102/ });
+  await userEvent.click(inspect);
+  expect(summary.textContent).toContain('Hinge pin');
+  expect(within(summary).getByText('Hinge pin').lang).toBe('en');
+  expect(within(summary).getByText('7102')).toBeTruthy();
+  expect(within(summary).getByText('Released')).toBeTruthy();
+  expect(within(summary).getByRole('link', { name: 'Open order' }).getAttribute('href')).toBe(
+    '/pyr/planning/orders/order-7102?source=plant',
+  );
+  expect(summary.textContent).toContain('HP-12');
+  expect(summary.textContent).toContain('1.234,500001 pcs');
+  expect(summary.textContent).toContain('15.01.2027 2:05 pm');
+  expect(summary.contains(document.activeElement)).toBe(true);
+  await userEvent.click(within(summary).getByRole('button', { name: 'Back to list' }));
+  expect(document.activeElement).toBe(inspect);
+  await userEvent.click(screen.getByRole('button', { name: 'Hide details' }));
+  expect(screen.queryByRole('region', { name: 'Selected order' })).toBeNull();
+  await userEvent.click(inspect);
+  expect(screen.getByRole('region', { name: 'Selected order' }).textContent).toContain('HP-12');
+});
 
 function connection(
   orders: ReturnType<typeof order>[],
@@ -134,7 +170,9 @@ function renderWithFormats(
         }}
       >
         <PlantFormatsPending.Provider value={loading}>
-          <RouterProvider router={router} />
+          <DataLanguageProvider value="en">
+            <RouterProvider router={router} />
+          </DataLanguageProvider>
         </PlantFormatsPending.Provider>
       </ShellProvider>
     </MockedProvider>
@@ -337,6 +375,24 @@ describe('ReleaseOrdersScreen', () => {
     expect(label.getAttribute('for')).toBe(search.id);
     await userEvent.click(label);
     expect(document.activeElement).toBe(search);
+  });
+
+  it('#1408 marks the previous summary busy and withholds its link during search', async () => {
+    renderBoard(
+      [
+        pageQuery(connection([order('7101', '500', 'planned', bracket)]), { search: '7101' }),
+        { request: { query: PlanningBoard, variables: {} }, delay: Infinity },
+      ],
+      '?q=7101',
+    );
+    const summary = await screen.findByRole('region', { name: 'Selected order' });
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('true'));
+    expect(summary.getAttribute('aria-busy')).toBe('true');
+    expect(within(summary).queryByRole('link')).toBeNull();
+    await waitFor(() => expect(spoken()).toBe('Showing previous results while orders load…'), {
+      timeout: 2000,
+    });
   });
 
   it('#1226 shows loading instead of an empty plant when clearing a search with no matches', async () => {
@@ -1173,7 +1229,9 @@ describe('ReleaseOrdersScreen', () => {
     expect(
       within(row).getByText('No saved operations. Check the original order records.'),
     ).toBeTruthy();
-    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(row).getAllByRole('button')).toEqual([
+      within(row).getByRole('button', { name: /Inspect order 7100/ }),
+    ]);
   });
 
   it('E07-S01 shows an inherited shift end without guessing a time or allowing edits', async () => {
@@ -1264,7 +1322,11 @@ describe('ReleaseOrdersScreen', () => {
         .map((cell) => cell.textContent),
     ).toEqual(['Order', 'Article', 'Quantity', 'Deadline', 'Status', 'Actions']);
     const planned = await rowOf('7101');
-    expect(cellOf(planned, 'Article').textContent).toBe('Bracket 40 mm BR-40');
+    const inspect = within(cellOf(planned, 'Article')).getByRole('button', {
+      name: 'Inspect order 7101: Bracket 40 mm BR-40',
+    });
+    expect(inspect.hasAttribute('aria-label')).toBe(false);
+    expect(inspect.textContent).toBe('Inspect order 7101: Bracket 40 mm BR-40');
     const region = screen.getByRole('region', { name: 'Production orders, scrolls sideways' });
     expect(region.tabIndex).toBe(0);
     expect(region.contains(planned)).toBe(true);
@@ -1277,7 +1339,9 @@ describe('ReleaseOrdersScreen', () => {
     const released = await rowOf('7102');
     expect(cellOf(released, 'Quantity').textContent).toBe('125,5');
     expect(cellOf(released, 'Status').textContent).toBe('Released');
-    expect(within(released).queryByRole('button')).toBeNull();
+    expect(within(released).getAllByRole('button')).toEqual([
+      within(released).getByRole('button', { name: /Inspect order/ }),
+    ]);
     expect(within(table).queryByText('2')).toBeNull();
   });
 
@@ -1286,7 +1350,12 @@ describe('ReleaseOrdersScreen', () => {
 
     const row = await rowOf('7103');
     const article = cellOf(row, 'Article');
-    expect(article.textContent).toBe('Article not available to you');
+    expect(article.textContent).toBe('Inspect order 7103: Article not available to you');
+    expect(
+      within(screen.getByRole('region', { name: 'Selected order' })).getByText(
+        'Article not available to you',
+      ),
+    ).toBeTruthy();
     expect(article.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(cellOf(row, 'Status').textContent).toBe('on_hold');
   });
@@ -1343,7 +1412,9 @@ describe('ReleaseOrdersScreen', () => {
     await user.click(within(row).getByRole('button', { name: 'Release order 7101' }));
 
     await waitFor(() => expect(cellOf(row, 'Status').textContent).toBe('Released'));
-    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(row).getAllByRole('button')).toEqual([
+      within(row).getByRole('button', { name: /Inspect order/ }),
+    ]);
   });
 
   it('E02-S05 a double click on Release sends one release, and the row shows Released with no failure', async () => {

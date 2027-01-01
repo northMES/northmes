@@ -7,7 +7,8 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { PanelTop } from 'lucide-react';
+import { type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
@@ -62,6 +63,9 @@ function OrderQuantity({ order }: { readonly order: BoardOrder }) {
 function columns(
   data: PlanningBoardQuery | undefined,
   plant: string,
+  activeId: string | undefined,
+  activeButton: RefObject<HTMLButtonElement | null>,
+  inspect: (id: string) => void,
 ): readonly DataTableColumn<BoardOrder>[] {
   const permissions = data?.coreViewer.plantPermissions ?? [];
   return [
@@ -81,9 +85,17 @@ function columns(
       id: 'article',
       header: 'Article',
       cell: (order) => (
-        <div className="min-w-36">
+        <button
+          type="button"
+          ref={activeId === order.id ? activeButton : undefined}
+          aria-pressed={activeId === order.id}
+          onClick={() => inspect(order.id)}
+          className="flex min-h-(--nm-target-min) min-w-36 items-center gap-2 text-left hover:underline focus-visible:outline-2 focus-visible:outline-link"
+        >
+          <span className="sr-only">Inspect order {order.number}: </span>
           <OrderArticle article={order.article} />
-        </div>
+          <PanelTop aria-hidden className="size-4 shrink-0 text-link" />
+        </button>
       ),
     },
     {
@@ -167,9 +179,25 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
     context: { queryDeduplication: false },
   });
   const data = current ?? (loading ? previousData : undefined);
-  // Replacing cell renderers on a format refresh would unmount an open editor.
-  const orderColumns = useMemo(() => columns(data, plant), [data, plant]);
   const orders = data?.planningProductionOrderList;
+  const [hidden, setHidden] = useState(false);
+  const [selection, setSelection] = useState<{ id: string }>();
+  const activeButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const rows = orders?.edges.map(({ node }) => node) ?? [];
+  const selected = hidden ? undefined : (rows.find((row) => row.id === selection?.id) ?? rows[0]);
+  const activeId = selected?.id;
+  const orderColumns = useMemo(
+    () =>
+      columns(data, plant, activeId, activeButton, (id) => {
+        setHidden(false);
+        setSelection({ id });
+      }),
+    [data, plant, activeId],
+  );
+  useEffect(() => {
+    if (selection) heading.current?.focus();
+  }, [selection]);
   const next = orders?.pageInfo.hasNextPage && orders.pageInfo.endCursor;
   const previous = orders?.pageInfo.hasPreviousPage && orders.pageInfo.startCursor;
   // Keep the confirmation mounted if the list refresh fails. Only current permissions
@@ -225,6 +253,15 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
         : 'The production orders of this plant show here once they exist.',
     };
   }
+  const staleNotice =
+    loading && selected && state.status === 'ready'
+      ? 'Showing previous results while orders load…'
+      : undefined;
+  useEffect(() => {
+    if (!staleNotice) return;
+    const timer = setTimeout(() => announce(staleNotice), 500);
+    return () => clearTimeout(timer);
+  }, [staleNotice]);
   const result =
     !loading && !stalePage && state.status !== 'error' && orders
       ? `${orders.totalCount} matching production orders. Page ${page}.`
@@ -235,6 +272,14 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
   return (
     <PageFrame
       title="Release orders"
+      meta={
+        state.status === 'ready' && (
+          <Button variant="outline" aria-expanded={!hidden} onClick={() => setHidden(!hidden)}>
+            <PanelTop aria-hidden />
+            {hidden ? 'Show details' : 'Hide details'}
+          </Button>
+        )
+      }
       state={state}
       toolbar={
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -279,29 +324,100 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
         )
       }
     >
-      <DataTable
-        label="Production orders"
-        scrollLabel="Production orders, scrolls sideways"
-        columns={orderColumns}
-        rows={orders?.edges.map(({ node }) => node) ?? []}
-        getRowId={(order) => order.id}
-        loading={state.status === 'loading'}
-        stale={loading && state.status === 'ready'}
-        paging={{
-          page,
-          pageSize: 25,
-          totalCount: orders?.totalCount,
-          hasPreviousPage: !loading && !!previous,
-          hasNextPage: !loading && !!next,
-          onPrevious: () => {
-            if (page <= 2) firstPage(q);
-            else if (previous) show({ q, page: page - 1, before: previous });
-          },
-          onNext: () => {
-            if (next) show({ q, page: page + 1, after: next });
-          },
-        }}
-      />
+      <div className="@container">
+        <div className="grid gap-4">
+          {selected && (
+            <section
+              aria-label="Selected order"
+              aria-busy={loading}
+              className="min-w-0 rounded-lg border border-border border-t-4 border-t-link bg-card text-sm"
+            >
+              <div className="grid gap-4 p-5 @3xl:grid-cols-3">
+                <div className="min-w-0">
+                  <span className="text-muted-foreground">Selected article</span>
+                  <h2
+                    tabIndex={-1}
+                    ref={heading}
+                    className="min-w-0 focus-visible:outline-2 focus-visible:outline-link"
+                  >
+                    <span className="sr-only">Order {selected.number}: </span>
+                    <OrderArticle article={selected.article} detail />
+                  </h2>
+                </div>
+                <dl className="contents wrap-anywhere">
+                  <div className="min-w-0 @3xl:border-l @3xl:border-border @3xl:pl-5">
+                    <dt className="text-muted-foreground">Order quantity</dt>
+                    <dd className="text-2xl">
+                      <OrderQuantity order={selected} />
+                    </dd>
+                  </div>
+                  <div className="min-w-0 @3xl:border-l @3xl:border-border @3xl:pl-5">
+                    <dt className="text-muted-foreground">Deadline</dt>
+                    <dd className="text-xl font-semibold tabular-nums">
+                      <OrderDeadline
+                        order={selected}
+                        rule={data?.planningDeadlineRule}
+                        editable={false}
+                      />
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 rounded-b-lg bg-muted px-5 py-2">
+                <span className="font-mono font-semibold wrap-anywhere">{selected.number}</span>
+                <OrderStatus status={selected.status} />
+                {loading ? (
+                  <span>{staleNotice}</span>
+                ) : (
+                  <a
+                    className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline underline-offset-2"
+                    href={
+                      planningLinks.orders.order(
+                        { plant, orderId: selected.id },
+                        { source: 'plant' },
+                      ).href
+                    }
+                  >
+                    Open order
+                  </a>
+                )}
+                <Button
+                  className="ml-auto"
+                  variant="outline"
+                  onClick={() => activeButton.current?.focus()}
+                >
+                  Back to list
+                </Button>
+              </div>
+            </section>
+          )}
+          <div className="min-w-0 bg-card [&_tr:has(button[aria-pressed=true])]:bg-link/10 [&_tr:has(button[aria-pressed=true])_td:first-child]:border-l-4 [&_tr:has(button[aria-pressed=true])_td:first-child]:border-link">
+            <DataTable
+              label="Production orders"
+              scrollLabel="Production orders, scrolls sideways"
+              columns={orderColumns}
+              rows={rows}
+              getRowId={(order) => order.id}
+              loading={state.status === 'loading'}
+              stale={loading && state.status === 'ready'}
+              paging={{
+                page,
+                pageSize: 25,
+                totalCount: orders?.totalCount,
+                hasPreviousPage: !loading && !!previous,
+                hasNextPage: !loading && !!next,
+                onPrevious: () => {
+                  if (page <= 2) firstPage(q);
+                  else if (previous) show({ q, page: page - 1, before: previous });
+                },
+                onNext: () => {
+                  if (next) show({ q, page: page + 1, after: next });
+                },
+              }}
+            />
+          </div>
+        </div>
+      </div>
     </PageFrame>
   );
 }
