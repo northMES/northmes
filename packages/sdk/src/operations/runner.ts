@@ -84,6 +84,7 @@ const codesByStatus: Readonly<Record<number, string>> = {
   [HttpStatus.NOT_FOUND]: 'core.not_found',
   [HttpStatus.CONFLICT]: 'core.conflict',
   [HttpStatus.PRECONDITION_FAILED]: 'core.precondition',
+  [HttpStatus.TOO_MANY_REQUESTS]: 'core.rate_limited',
   [HttpStatus.SERVICE_UNAVAILABLE]: 'core.unavailable',
 };
 
