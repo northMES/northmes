@@ -55,8 +55,10 @@ export type PageState =
     };
 
 export interface PageFrameProps {
-  /** The route title, rendered as the page's only h1. */
+  /** The route title for the document, breadcrumb and default h1. */
   readonly title: string;
+  /** Contents of the same focusable h1 when the heading needs markup, such as a language tag. */
+  readonly headingContent?: ReactNode;
   /** The page actions, such as New article: in the shell's top bar, else beside the h1. */
   readonly actions?: ReactNode;
   /**
@@ -232,6 +234,7 @@ interface Retry {
  */
 export function PageFrame({
   title,
+  headingContent,
   actions,
   meta,
   crumbs = [],
@@ -304,7 +307,7 @@ export function PageFrame({
           )}
         >
           <h1 ref={heading} tabIndex={-1} className="text-title font-semibold">
-            {title}
+            {headingContent ?? title}
           </h1>
           {meta !== undefined && (
             <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">

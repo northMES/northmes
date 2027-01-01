@@ -1,6 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { expect, test } from '../fixtures.ts';
+import { coreLinks } from '@northmes/core-contracts';
+import { devUsers } from '../../scripts/stack/seed.mjs';
+import { expect, plant, test } from '../fixtures.ts';
+
+test('ADR0021 a planner can open the routing by keyboard at 320 px in forced colors without horizontal scrolling', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(`${coreLinks.articles({ plant }).href}?q=HG-520`, devUsers.planner);
+  const article = page.getByRole('link', { name: 'HG-520' });
+  await expect(article).toBeVisible();
+  await checkA11y('Planner article search at 320 px');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await checkA11y('Planner article search at 320 px in forced colors');
+  await article.click();
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Cabinet hinge 165 degrees Article HG-520',
+      exact: true,
+    }),
+  ).toBeFocused();
+  const routing = page.getByRole('link', { name: 'Open the routing of Cabinet hinge 165 degrees' });
+  await expect(routing).toBeVisible();
+  await routing.focus();
+  await expect(routing).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkA11y('Planner article detail at 320 px in forced colors');
+  await page.keyboard.press('Enter');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Cabinet hinge 165 degrees' }),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Operation 10 Assembly' })).toBeVisible();
+  await checkA11y('Planner routing at 320 px in forced colors');
+});
 
 test('ADR0096 add the first operation after article setup and read its entered rate', async ({
   page,

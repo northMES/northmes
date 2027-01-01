@@ -121,7 +121,9 @@ describe('new article', () => {
     await chooseUnit(user);
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article BR-900' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Wall bracket 90 mm Article BR-900' }),
+    ).toBeDefined();
     const identity = screen.getByRole('region', { name: 'Identity' });
     expect(within(identity).getByText('Wall bracket 90 mm')).toBeDefined();
     const articleId = router.state.location.pathname.split('/').at(-1) ?? '';
@@ -178,7 +180,7 @@ describe('new article', () => {
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Article AX-31007' }),
+      await screen.findByRole('heading', { level: 1, name: 'Hydraulslang 12 mm Article AX-31007' }),
     ).toBeDefined();
   });
 
@@ -205,7 +207,7 @@ describe('new article', () => {
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Article AX-20410' }),
+      await screen.findByRole('heading', { level: 1, name: 'Fläns DN50 rostfri Article AX-20410' }),
     ).toBeDefined();
   });
 
@@ -298,7 +300,9 @@ describe('new article', () => {
 
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article CL-300' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Clamp 300 mm Article CL-300' }),
+    ).toBeDefined();
     expect(new Set(sent).size).toBe(1);
   });
 

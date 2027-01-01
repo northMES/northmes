@@ -311,7 +311,13 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
       await page.getByLabel('Name', { exact: true }).fill('Mounting plate');
       await page.getByLabel('Stock unit').selectOption({ label: unitOf('PIECE').label });
       await page.getByRole('button', { name: 'Save article' }).click();
-      await expect(page.getByRole('heading', { level: 1, name: `Article ${code}` })).toBeVisible();
+      await expect(
+        page.getByRole('heading', {
+          level: 1,
+          name: `Mounting plate Article ${code}`,
+          exact: true,
+        }),
+      ).toBeVisible();
       return { code, href: new URL(page.url()).pathname };
     });
   },

@@ -67,14 +67,17 @@ test('#89 company language follows stored article names through the shell', asyn
   if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
   await nav.getByRole('link', { name: 'Articles', exact: true }).click();
   await page.getByLabel('Search articles').fill('BR-140');
-  const row = page.getByRole('row', { name: /BR-140.*Wall bracket/ });
+  const row = page.getByRole('row', { name: /Wall bracket.*BR-140/ });
   await expect(row.getByText('Wall bracket', { exact: true })).toHaveAttribute('lang', 'sv');
   await checkA11y('Articles with a data language');
   await row.getByRole('link', { name: 'BR-140' }).click();
-  await expect(page.getByText('Wall bracket', { exact: true }).first()).toHaveAttribute(
-    'lang',
-    'sv',
-  );
+  const heading = page.getByRole('heading', {
+    level: 1,
+    name: 'Wall bracket Article BR-140',
+    exact: true,
+  });
+  await expect(heading).toBeFocused();
+  await expect(heading.getByText('Wall bracket', { exact: true })).toHaveAttribute('lang', 'sv');
   await checkA11y('Article with a data language');
   await page.getByRole('link', { name: 'Edit', exact: true }).click();
   const name = page.getByLabel('Name', { exact: true });

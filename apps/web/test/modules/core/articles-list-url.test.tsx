@@ -53,7 +53,7 @@ describe('articles list URL state', () => {
     const nameHeader = within(table).getByRole('button', { name: 'Name' });
     await user.click(nameHeader);
 
-    await waitFor(() => expect(bodyRows(table)[0]?.[0]).toBe('AX-700'));
+    await waitFor(() => expect(bodyRows(table)[0]?.[1]).toBe('AX-700'));
     expect(router.state.location.href).toBe(listHref({ sort: 'name' }));
     expect(ariaSort(table, 'Name')).toBe('ascending');
     expect(ariaSort(table, 'Article number')).toBe('none');
@@ -61,7 +61,7 @@ describe('articles list URL state', () => {
 
     await user.click(nameHeader);
 
-    await waitFor(() => expect(bodyRows(table)[0]?.[0]).toBe('AX-800'));
+    await waitFor(() => expect(bodyRows(table)[0]?.[1]).toBe('AX-800'));
     expect(router.state.location.href).toBe(listHref({ sort: '-name' }));
     expect(ariaSort(table, 'Name')).toBe('descending');
     expect(document.activeElement).toBe(nameHeader);
@@ -79,11 +79,11 @@ describe('articles list URL state', () => {
     const table = await screen.findByRole('table', { name: 'Articles' });
     await waitFor(() => expect(bodyRows(table)).toHaveLength(25));
     expect(bodyRows(table)[0]).toEqual([
-      'AX-525',
       'Axle 525 mm',
+      'AX-525',
+      'pcs',
       'Plant A',
       '',
-      'pcs',
       'NorthMES',
       lastChangedText,
     ]);
@@ -129,7 +129,7 @@ describe('articles list URL state', () => {
 
     await waitFor(() =>
       expect(bodyRows(table)).toEqual([
-        ['AX-900', 'Axle 900 mm', 'Plant A', '', 'pcs', 'NorthMES', lastChangedText],
+        ['Axle 900 mm', 'AX-900', 'pcs', 'Plant A', '', 'NorthMES', lastChangedText],
       ]),
     );
     expect(router.state.location.href).toBe(listHref({ q: 'hinge' }));
@@ -155,13 +155,13 @@ describe('articles list URL state', () => {
 
     await waitFor(() => expect(table.getAttribute('aria-busy')).toBe('true'));
     expect(screen.getByRole('table', { name: 'Articles' })).toBe(table);
-    expect(bodyRows(table).map(([code]) => code)).toEqual(['AX-500', 'AX-501', 'AX-502']);
+    expect(bodyRows(table).map(([, code]) => code)).toEqual(['AX-500', 'AX-501', 'AX-502']);
     expect(screen.getByText('Rows 1 to 3 of 3')).toBeDefined();
     expect(document.activeElement).toBe(search);
 
     await waitFor(() =>
       expect(bodyRows(table)).toEqual([
-        ['AX-900', 'Axle 900 mm', 'Plant A', '', 'pcs', 'NorthMES', lastChangedText],
+        ['Axle 900 mm', 'AX-900', 'pcs', 'Plant A', '', 'NorthMES', lastChangedText],
       ]),
     );
     expect(table.getAttribute('aria-busy')).toBeNull();
@@ -209,7 +209,7 @@ describe('articles list URL state', () => {
     const next = screen.getByRole('button', { name: 'Next' });
     await user.click(next);
 
-    await waitFor(() => expect(bodyRows(table)[0]?.[0]).toBe('AX-525'));
+    await waitFor(() => expect(bodyRows(table)[0]?.[1]).toBe('AX-525'));
     expect(router.state.location.href).toBe(listHref({ page: '2', after: 'cursor-AX-524' }));
     expect(screen.getByText('Rows 26 to 50 of 60')).toBeDefined();
     expect(document.activeElement).toBe(next);
@@ -217,7 +217,7 @@ describe('articles list URL state', () => {
     const previous = screen.getByRole('button', { name: 'Previous' });
     await user.click(previous);
 
-    await waitFor(() => expect(bodyRows(table)[0]?.[0]).toBe('AX-500'));
+    await waitFor(() => expect(bodyRows(table)[0]?.[1]).toBe('AX-500'));
     expect(router.state.location.href).toBe(listHref());
     expect(screen.getByText('Rows 1 to 25 of 60')).toBeDefined();
     // Previous is disabled on the first page, so focus moved to Next.
@@ -247,7 +247,7 @@ describe('articles list URL state', () => {
 
     await user.click(screen.getByRole('button', { name: 'Previous' }));
 
-    await waitFor(() => expect(bodyRows(table)[0]?.[0]).toBe('AX-525'));
+    await waitFor(() => expect(bodyRows(table)[0]?.[1]).toBe('AX-525'));
     expect(router.state.location.href).toBe(listHref({ page: '2', before: 'cursor-AX-550' }));
     expect(screen.getByText('Rows 26 to 50 of 60')).toBeDefined();
   });
@@ -363,19 +363,19 @@ describe('articles list URL state', () => {
     expect(router.state.location.href).toBe(listHref());
 
     await user.click(within(table).getByRole('button', { name: 'Article number' }));
-    await waitFor(() => expect(bodyRows(table)[0]?.[0]).toBe('AX-700'));
+    await waitFor(() => expect(bodyRows(table)[0]?.[1]).toBe('AX-700'));
     expect(router.state.location.href).toBe(listHref({ sort: 'code' }));
     expect(ariaSort(table, 'Article number')).toBe('ascending');
     expect(ariaSort(table, 'Last changed')).toBe('none');
 
     const changedHeader = within(table).getByRole('button', { name: 'Last changed' });
     await user.click(changedHeader);
-    await waitFor(() => expect(bodyRows(table)[0]?.[0]).toBe('AX-800'));
+    await waitFor(() => expect(bodyRows(table)[0]?.[1]).toBe('AX-800'));
     expect(router.state.location.href).toBe(listHref({ sort: 'changed' }));
     expect(ariaSort(table, 'Last changed')).toBe('ascending');
 
     await user.click(changedHeader);
-    await waitFor(() => expect(bodyRows(table)[0]?.[0]).toBe('AX-900'));
+    await waitFor(() => expect(bodyRows(table)[0]?.[1]).toBe('AX-900'));
     expect(router.state.location.href).toBe(listHref());
     expect(ariaSort(table, 'Last changed')).toBe('descending');
   });

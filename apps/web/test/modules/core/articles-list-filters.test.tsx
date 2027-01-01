@@ -227,7 +227,12 @@ describe('the articles list filters', () => {
     await user.click(within(table).getByRole('button', { name: 'Hoses 2 articles' }));
 
     await waitFor(() =>
-      expect(within(table).getAllByRole('cell')[0]?.textContent).toBe('AX-31007'),
+      expect(
+        within(table)
+          .getAllByRole('cell')
+          .slice(0, 3)
+          .map((cell) => cell.textContent),
+      ).toEqual(['Hydraulslang 12 mm', 'AX-31007', 'pcs']),
     );
     expect(
       within(table).getByRole('button', { name: 'Hoses 2 articles' }).getAttribute('aria-expanded'),
@@ -267,9 +272,7 @@ describe('the articles list filters', () => {
     await user.click(toggle);
     await user.click(toggle);
 
-    await waitFor(() =>
-      expect(within(table).getAllByRole('cell')[0]?.textContent).toBe('AX-31007'),
-    );
+    expect(await within(table).findByRole('link', { name: 'AX-31007' })).toBeDefined();
   });
 
   it('E06-S06 Columns hides Source, which the table drops, and the choice stays for the next visit', async () => {

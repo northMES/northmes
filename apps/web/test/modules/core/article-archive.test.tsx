@@ -104,7 +104,7 @@ describe('archive and restore an article', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Archive article' }));
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    const heading = screen.getByRole('heading', { level: 1, name: 'Article AX-500' });
+    const heading = screen.getByRole('heading', { level: 1, name: 'Axle 20 mm Article AX-500' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(screen.getByText('Archived')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Restore' })).toBeDefined();
@@ -255,7 +255,7 @@ describe('archive and restore an article', () => {
     const table = await screen.findByRole('table', { name: 'Articles' });
     await waitFor(() =>
       expect(bodyRows(table)).toEqual([
-        ['AX-400', 'Axle 10 mm', 'Plant A', '', 'pcs', 'NorthMES', lastChangedText],
+        ['Axle 10 mm', 'AX-400', 'pcs', 'Plant A', '', 'NorthMES', lastChangedText],
       ]),
     );
 
@@ -264,8 +264,8 @@ describe('archive and restore an article', () => {
 
     await waitFor(() =>
       expect(bodyRows(table)).toEqual([
-        ['AX-400', 'Axle 10 mm', 'Plant A', '', 'pcs', 'NorthMES', lastChangedText],
-        ['AX-500', 'Axle 20 mmArchived', 'Plant A', '', 'pcs', 'NorthMES', lastChangedText],
+        ['Axle 10 mm', 'AX-400', 'pcs', 'Plant A', '', 'NorthMES', lastChangedText],
+        ['Axle 20 mmArchived', 'AX-500', 'pcs', 'Plant A', '', 'NorthMES', lastChangedText],
       ]),
     );
     expect(router.state.location.search).toEqual({ archived: 1 });
@@ -369,7 +369,9 @@ describe('archive and restore an article', () => {
     expect(name.value).toBe('Axle 20 mm, steel');
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 20 mm, steel Article AX-500' }),
+    ).toBeDefined();
   });
 
   it('E06-S06 on the edit form of an archived article, a Restore article that gets no answer asks to check the connection, and a later one that goes through clears the failure and focuses Article number', async () => {
