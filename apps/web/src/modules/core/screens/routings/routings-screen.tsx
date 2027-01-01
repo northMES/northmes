@@ -20,14 +20,28 @@ function ArticleSetup() {
   const { plant } = useShell();
   const viewer = useViewer();
   const action = `inline-flex min-h-(--nm-target-min) items-center ${link}`;
-  if (!viewer.loaded && !viewer.error) return <span role="status">Loading permissions…</span>;
+  const status = viewer.loaded
+    ? undefined
+    : viewer.error
+      ? 'Could not load permissions.'
+      : 'Loading permissions…';
+  useEffect(() => {
+    if (status) announce(status);
+  }, [status]);
+  if (!viewer.loaded && !viewer.error) return <span>{status}</span>;
   return (
     <div className="flex flex-wrap justify-center gap-4">
       <p className="w-full">
-        {viewer.canAtCompany('core.routing:manage')
-          ? 'Open an active article assigned to this plant. In Routing, choose Add operation.'
-          : 'Ask a company routing manager to add the first operation to an active article assigned to this plant.'}
+        {status ??
+          (viewer.canAtCompany('core.routing:manage')
+            ? 'Open an active article assigned to this plant. In Routing, choose Add operation.'
+            : 'Ask a company routing manager to add the first operation to an active article assigned to this plant.')}
       </p>
+      {viewer.error !== undefined && (
+        <Button variant="outline" onClick={() => void viewer.retry()}>
+          Try again
+        </Button>
+      )}
       <Link className={action} to={coreLinks.articles({ plant }).href}>
         Open articles
       </Link>

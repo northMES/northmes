@@ -847,6 +847,27 @@ describe('#68 persisted plant routings', () => {
       }
     },
   );
+  it('#68 retries permission lookup during first routing setup', async () => {
+    const creator = viewerQuery(['core.article:create'], ['core.routing:manage']);
+    renderCoreAt(
+      routings,
+      [
+        {
+          request: { query: CoreRoutings },
+          result: { data: { coreRoutings: { edges: [], pageInfo } } },
+        },
+        { request: creator.request, error: new Error('offline') },
+        creator,
+      ],
+      { routingsSource: null },
+    );
+    await screen.findByText('Could not load permissions.');
+    screen.getByRole('link', { name: 'Open articles' });
+    expect(screen.queryByText(/Ask a company routing manager/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('link', { name: 'New article' });
+    screen.getByText(/choose Add operation/);
+  });
   it('#68 lets the planner return when the remaining routings disappear between pages', async () => {
     const first = {
       request: { query: CoreRoutings },
