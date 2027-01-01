@@ -126,8 +126,10 @@ it('#69 pages archived customer orders by resolved ID and recovers when the next
   screen.getByText('Archived');
   await userEvent.click(screen.getByRole('button', { name: 'Next orders' }));
   await screen.findByText('Could not load customer orders.', { selector: '#announcer-assertive' });
+  screen.getByText('Could not load customer orders.', { selector: 'p' });
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
   await screen.findByText('No more customer orders.', { selector: '#announcer-polite' });
+  screen.getByText('No more customer orders.', { selector: 'p' });
   expect(document.getElementById('announcer-assertive')?.textContent).toBe('');
   expect(screen.queryByText('PO-32')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Previous orders' }));
@@ -472,6 +474,7 @@ it.each([false, true])(
           request: { query: CoreCustomerByCode, variables: { code: 'P-1' } },
           result: { data: { coreCustomerByCode: buyer } },
         },
+        ...(company ? [history([])] : []),
       ],
       { customersSource: null, companyScoped: true },
     );
@@ -483,6 +486,9 @@ it.each([false, true])(
     expect(Boolean(screen.queryByRole('button', { name: 'Archive' }))).toBe(company);
     expect(Boolean(screen.queryByRole('link', { name: 'Edit' }))).toBe(company);
     if (company) {
+      await screen.findByText('No customer orders for this customer.', {
+        selector: '#announcer-polite',
+      });
       expect(screen.getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe(
         `/acme/plant-a/customers/${buyer.id}/edit`,
       );
