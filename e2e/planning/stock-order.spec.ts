@@ -70,6 +70,36 @@ test('#1362 release orders keep keyboard focus visible and scroll at 320 px', as
   await checkA11y('Release orders scrolled by keyboard at 320 px');
 });
 
+test('correct a duplicate stock order number without reentering the quantity', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(planningLinks.release({ plant }).href);
+  await page.getByRole('button', { name: 'New stock order' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog
+    .getByLabel('Article', { exact: true })
+    .selectOption({ label: 'BR-140, Wall bracket' });
+  const quantity = dialog.getByLabel('Quantity', { exact: true });
+  await quantity.fill('10');
+  await dialog.getByLabel('Deadline date', { exact: true }).fill('2029-03-01');
+  const number = dialog.getByLabel(/^Order number/);
+  await number.fill('DEV-1001');
+  const create = dialog.getByRole('button', { name: 'Create order' });
+  await create.press('Enter');
+  await expect(number).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog.getByText(/Enter a different number/)).toBeVisible();
+  await expect(quantity).toHaveValue('10');
+  await checkA11y('Duplicate stock order number');
+  await number.fill('');
+  await create.press('Enter');
+  const saved = await findCreatedOrder(page);
+  await page.reload();
+  await expect(page.getByRole('link', { name: saved, exact: true })).toBeVisible();
+  await checkA11y('Stock order after correcting a duplicate number');
+});
+
 test('#1068 reconcile an internal error after commit on close and reload', async ({
   page,
   signIn,
