@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
-import { includeFirstCalendarChange } from './calendar-frame.ts';
+import { fillFirstCalendar, includeFirstCalendarChange } from './calendar-frame.ts';
 
 test.use({ plugins: [], actionTimeout: 12000 });
 
@@ -29,7 +29,7 @@ test('#1168 split a released job by keyboard, restore the draft and save both qu
   await expect(row).toContainText('Released');
   const board = planningLinks.board({ plant }, { source: 'plant' }).href;
   await page.goto(board);
-  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await fillFirstCalendar(page);
   await includeFirstCalendarChange(page, stack.firstCalendarPublished);
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const source = `${number}.10`;

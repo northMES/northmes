@@ -6,6 +6,7 @@ import { devUsers } from '../../scripts/stack/seed.mjs';
 import { checkA11y as checkObserver } from '../a11y.ts';
 import { confirm as confirmMachine } from '../equipment.ts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+import { fillFirstCalendar } from './calendar-frame.ts';
 import { addPressOperation, assignPress, createPressOrder } from './plant-order.ts';
 
 // Start with a fresh seeded worker. This flow needs the first calendar and the
@@ -73,7 +74,7 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await page.getByRole('link', { name: 'Plant order Gantt' }).click();
   await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeVisible();
   await checkA11y('Confirm the first plant shift');
-  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await fillFirstCalendar(page);
   const monday = page.getByRole('checkbox', { name: 'Mon', exact: true });
   await expect(monday).toHaveAttribute('aria-checked', 'true');
   await monday.click();

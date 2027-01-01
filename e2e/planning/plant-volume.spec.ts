@@ -3,7 +3,7 @@
 import { planningLinks } from '@northmes/planning-contracts';
 import { devUsers } from '../../scripts/stack/seed.mjs';
 import { expect, plant, test } from '../fixtures.ts';
-import { includeFirstCalendarChange } from './calendar-frame.ts';
+import { fillFirstCalendar, includeFirstCalendarChange } from './calendar-frame.ts';
 
 test.use({ volumeOrders: true });
 
@@ -355,7 +355,7 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
       assignmentLimits.push(variables.assignmentLimit);
   });
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
-  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await fillFirstCalendar(page);
   await includeFirstCalendarChange(page, stack.firstCalendarPublished);
   const start = Date.now();
   const firstBatch = page.waitForResponse(

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test } from '../fixtures.ts';
+import { fillFirstCalendar } from './calendar-frame.ts';
 
 test.use({ plugins: [], volumeOrders: 'workload' });
 test('GT5 recover from the plant workload limit by paging and selecting a machine', async ({
@@ -10,7 +11,7 @@ test('GT5 recover from the plant workload limit by paging and selecting a machin
   checkA11y,
 }) => {
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
-  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await fillFirstCalendar(page);
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeHidden();
   await page.goto(planningLinks.jobOrders({ plant }, { source: 'plant', tab: 'workload' }).href);

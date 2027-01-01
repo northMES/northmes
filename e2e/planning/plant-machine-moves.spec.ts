@@ -5,7 +5,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import type { Locator, Page } from '@playwright/test';
 import { newGroup, newMachine } from '../equipment.ts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
-import { includeFirstCalendarChange } from './calendar-frame.ts';
+import { fillFirstCalendar, includeFirstCalendarChange } from './calendar-frame.ts';
 
 // Keep the confirmed plant calendar in a separate worker from the first-calendar specs.
 test.use({ plugins: [], actionTimeout: 10000 });
@@ -83,7 +83,7 @@ async function placeJob(page: Page, code: string, firstCalendarPublished: () => 
   const calendar = page.getByRole('heading', { name: 'Confirm plant working hours' });
   await expect(calendar.or(page.getByRole('grid', { name: /board/ }))).toBeVisible();
   if (await calendar.isVisible()) {
-    await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+    await fillFirstCalendar(page);
     await includeFirstCalendarChange(page, firstCalendarPublished);
     await page.getByRole('button', { name: 'Save plant calendar' }).click();
   }

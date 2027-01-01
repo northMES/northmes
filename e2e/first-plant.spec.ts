@@ -6,7 +6,7 @@ import { landingPath } from '../apps/web/src/ui/lib/landing-link.ts';
 import { expect, plant, test, uniqueCode } from './fixtures.ts';
 
 // Both passwords are single-run values. Keep them out of browser traces.
-test.use({ firstPlant: true, trace: 'off', actionTimeout: 10000 });
+test.use({ firstPlant: true, trace: 'off', actionTimeout: 10000, timezoneId: 'UTC' });
 
 test('E05-S15 Company admin creates the first plant and opens master data, planning and settings without business records', async ({
   page,
@@ -235,13 +235,16 @@ test('E05-S15 Planning saves the first calendar with the plant clock in a UTC br
   await checkA11y('Planning plant without orders');
   await page.getByRole('link', { name: 'Plant order Gantt' }).click();
   const save = page.getByRole('button', { name: 'Save plant calendar' });
-  await expect(save).toBeVisible();
+  await expect(page.getByText(/production day starts at 05:30 in Europe\/Stockholm/)).toBeVisible();
   await checkA11y('Planning first calendar with an early production day');
   const saved = page.waitForResponse(
-    (response) => response.request().postData()?.includes('FirstCalendar') === true,
+    (response) =>
+      response.url().endsWith('/graphql') &&
+      response.request().postDataJSON()?.operationName === 'FirstCalendar',
   );
   await save.click();
-  expect((await (await saved).json()).errors).toBeUndefined();
+  const result = await saved;
+  expect(await result.json()).not.toHaveProperty('errors');
   await expect(page.getByText('No open orders')).toBeVisible();
   await checkA11y('Planning first calendar saved');
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
