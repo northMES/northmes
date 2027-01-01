@@ -23,6 +23,7 @@ import { PlanningSetProductionOrderDeadline } from '../../../src/modules/plannin
 import { StockArticles } from '../../../src/modules/planning/screens/release-orders/stock-articles.graphql.ts';
 import { shellModules } from '../../../src/modules.ts';
 import { politeRegionId } from '../../../src/ui/lib/announce.ts';
+import { DataLanguageProvider } from '../../../src/ui/lib/data-language.ts';
 import { PlantFormatsPending } from '../../../src/ui/lib/plant-formats-pending.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
@@ -71,6 +72,12 @@ it('E08 inspects a release order in plant formats and returns focus to its artic
   const inspect = screen.getByRole('button', { name: /Inspect order 7102/ });
   await userEvent.click(inspect);
   expect(summary.textContent).toContain('Hinge pin');
+  expect(within(summary).getByText('Hinge pin').lang).toBe('en');
+  expect(within(summary).getByText('7102')).toBeTruthy();
+  expect(within(summary).getByText('Released')).toBeTruthy();
+  expect(within(summary).getByRole('link', { name: 'Open order' }).getAttribute('href')).toBe(
+    '/pyr/planning/orders/order-7102?source=plant',
+  );
   expect(summary.textContent).toContain('HP-12');
   expect(summary.textContent).toContain('1.234,500001 pcs');
   expect(summary.textContent).toContain('15.01.2027 2:05 pm');
@@ -163,7 +170,9 @@ function renderWithFormats(
         }}
       >
         <PlantFormatsPending.Provider value={loading}>
-          <RouterProvider router={router} />
+          <DataLanguageProvider value="en">
+            <RouterProvider router={router} />
+          </DataLanguageProvider>
         </PlantFormatsPending.Provider>
       </ShellProvider>
     </MockedProvider>
@@ -366,6 +375,21 @@ describe('ReleaseOrdersScreen', () => {
     expect(label.getAttribute('for')).toBe(search.id);
     await userEvent.click(label);
     expect(document.activeElement).toBe(search);
+  });
+
+  it('#1408 marks the previous summary busy and withholds its link during search', async () => {
+    renderBoard(
+      [
+        pageQuery(connection([order('7101', '500', 'planned', bracket)]), { search: '7101' }),
+        { request: { query: PlanningBoard, variables: {} }, delay: Infinity },
+      ],
+      '?q=7101',
+    );
+    const summary = await screen.findByRole('region', { name: 'Selected order' });
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('true'));
+    expect(summary.getAttribute('aria-busy')).toBe('true');
+    expect(within(summary).queryByRole('link')).toBeNull();
   });
 
   it('#1226 shows loading instead of an empty plant when clearing a search with no matches', async () => {
@@ -1324,6 +1348,11 @@ describe('ReleaseOrdersScreen', () => {
     const row = await rowOf('7103');
     const article = cellOf(row, 'Article');
     expect(article.textContent).toBe('Inspect order 7103: Article not available to you');
+    expect(
+      within(screen.getByRole('region', { name: 'Selected order' })).getByText(
+        'Article not available to you',
+      ),
+    ).toBeTruthy();
     expect(article.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(cellOf(row, 'Status').textContent).toBe('on_hold');
   });

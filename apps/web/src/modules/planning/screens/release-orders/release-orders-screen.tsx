@@ -90,7 +90,7 @@ function columns(
           ref={activeId === order.id ? activeButton : undefined}
           aria-pressed={activeId === order.id}
           onClick={() => inspect(order.id)}
-          className="flex min-h-8 min-w-36 items-center gap-2 text-left hover:underline focus-visible:outline-2 focus-visible:outline-link"
+          className="flex min-h-(--nm-target-min) min-w-36 items-center gap-2 text-left hover:underline focus-visible:outline-2 focus-visible:outline-link"
         >
           <span className="sr-only">Inspect order {order.number}: </span>
           <OrderArticle article={order.article} />
@@ -320,6 +320,7 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
           {selected && (
             <section
               aria-label="Selected order"
+              aria-busy={loading}
               className="min-w-0 rounded-lg border border-border border-t-4 border-t-link bg-card text-sm"
             >
               <div className="grid gap-4 p-5 @3xl:grid-cols-3">
@@ -356,15 +357,21 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
               <div className="flex flex-wrap items-center gap-3 rounded-b-lg bg-muted px-5 py-2">
                 <span className="font-mono font-semibold wrap-anywhere">{selected.number}</span>
                 <OrderStatus status={selected.status} />
-                <a
-                  className="text-link underline underline-offset-2"
-                  href={
-                    planningLinks.orders.order({ plant, orderId: selected.id }, { source: 'plant' })
-                      .href
-                  }
-                >
-                  Open order
-                </a>
+                {loading ? (
+                  <span>Showing previous results while orders load…</span>
+                ) : (
+                  <a
+                    className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline underline-offset-2"
+                    href={
+                      planningLinks.orders.order(
+                        { plant, orderId: selected.id },
+                        { source: 'plant' },
+                      ).href
+                    }
+                  >
+                    Open order
+                  </a>
+                )}
                 <Button
                   className="ml-auto"
                   variant="outline"
