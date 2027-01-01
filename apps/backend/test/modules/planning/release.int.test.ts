@@ -742,24 +742,39 @@ describe('planningReleaseProductionOrder', () => {
         },
       },
     });
-    await db.command(fixtureAt(plant), async (tx) => {
-      await tx.query(
+    const equipmentId = randomUUID();
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
         `with grp as (
         insert into core.equipment_group(company_id,scope_id,scope_span,code,name,color,color_from)
         select company_id,id,span,'G','Saws','palette-1','set' from core.scope where id=$1
         returning id,scope_id,scope_span,company_id
-      ), machine as (
-        insert into core.equipment(company_id,scope_id,scope_span,code,name,equipment_group_id)
-        select company_id,scope_id,scope_span,'S','Saw',id from grp returning id
-      ) update planning.job_order set equipment_id=(select id from machine),
+      ) insert into core.equipment(id,company_id,scope_id,scope_span,code,name,equipment_group_id)
+        select $2,company_id,scope_id,scope_span,'S','Saw',id from grp`,
+        [plant, equipmentId],
+      ),
+    );
+    const place = (splitNumber: number | null) =>
+      db.command(fixtureAt(plant), (tx) =>
+        tx.query(
+          `update planning.job_order set equipment_id=$1,
         setup_start_at=case when split_number=2 then timestamptz '2027-02-01 08:00Z' else timestamptz '2027-02-01 09:00Z' end,
         run_start_at='2027-02-01 09:00Z',end_at='2027-02-01 10:00Z',
         cycle_time_entry_value=600,cycle_time_entry_unit='SECOND',cycle_time_s=600,
         pieces_per_cycle=1,cycles_per_piece=1,retool_time_s=0,fixed_time_s=0,planning_factor=1,planned_run_s=3600
-        where production_order_operation_id=$2`,
-        [plant, input.id],
+        where production_order_operation_id=$2 and split_number is not distinct from $3`,
+          [equipmentId, input.id, splitNumber],
+        ),
       );
+    expect((await place(null)).rowCount).toBe(1);
+    expect((await reader.send(query, args)).data?.planningStockRequirements).toMatchObject({
+      totalCount: 2,
+      edges: [
+        { node: { operationId: input.id, requiredAt: null } },
+        { node: { operationId: second.id, requiredAt: null } },
+      ],
     });
+    expect((await place(2)).rowCount).toBe(1);
     expect(await reader.send(query, args)).toMatchObject({
       data: {
         planningStockRequirements: {
