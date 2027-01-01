@@ -547,6 +547,7 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   expect(await outside.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
   await scheduled.focus();
   await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
+  await expect(page.getByRole('tooltip').getByText('37', { exact: true })).toBeVisible();
   await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
   await checkA11y('Plant board with saved hover order');
   await scheduled.press('Shift+F10');
