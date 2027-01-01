@@ -288,6 +288,18 @@ describe('the plant switcher', () => {
     );
   });
 
+  it('clears a plant-specific move from a shared board URL without an explicit source', async () => {
+    renderAt(
+      '/plant-a/planning/board?move=019a0000-0000-7000-8000-000000000001&from=2030-01-01',
+      twoCompanies,
+      shellModules,
+    );
+    const { menu } = await openSwitcher(userEvent.setup(), /switch plant$/);
+    expect(within(menu).getByRole('menuitem', { name: 'Plant B' }).getAttribute('href')).toBe(
+      '/plant-b/planning/board?from=2030-01-01',
+    );
+  });
+
   it('drops the selected order and its chain but keeps the live timeline range across plants', async () => {
     renderAt(
       '/plant-a/planning/board?source=plant&order=1001&chain=1&from=2030-01-01',

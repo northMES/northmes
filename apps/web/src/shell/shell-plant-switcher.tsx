@@ -59,11 +59,7 @@ export function usePlantSwitchTarget(): (plant: string) => PlantSwitchTarget | u
         delete targetSearch.before;
         delete targetSearch.warehouseId;
       }
-      if (
-        targetSearch.source === 'plant' &&
-        'plantSelection' in staticData &&
-        Array.isArray(staticData.plantSelection)
-      ) {
+      if ('plantSelection' in staticData && Array.isArray(staticData.plantSelection)) {
         for (const key of staticData.plantSelection) delete targetSearch[key];
       }
     }
