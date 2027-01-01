@@ -23,6 +23,15 @@ test('a narrow release table keeps the middle of a wrapped order number clickabl
   const link = page.getByRole('link', { name: 'DEV-1001', exact: true });
   await expect(link).toBeVisible();
   await checkA11y('Narrow release table');
+  const inspect = page.getByRole('button', { name: /Inspect order DEV-1001/ });
+  await inspect.press('Enter');
+  const panel = page.getByRole('region', { name: 'Selected order' });
+  await expect(panel.getByRole('heading')).toBeFocused();
+  await panel.getByRole('button', { name: 'Back to list' }).click();
+  await expect(inspect).toBeFocused();
+  await page.getByRole('button', { name: 'Hide details' }).click();
+  await expect(panel).toBeHidden();
+  await checkA11y('Release table with details hidden');
   await link.scrollIntoViewIfNeeded();
   const lines = await link.evaluate((element) => {
     const text = document.createRange();

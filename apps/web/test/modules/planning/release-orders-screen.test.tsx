@@ -54,6 +54,35 @@ function order(
 const bracket = { code: 'BR-40', name: 'Bracket 40 mm' };
 const hingePin = { code: 'HP-12', name: 'Hinge pin' };
 
+it('E08 inspects a release order in plant formats and returns focus to its article', async () => {
+  renderWithFormats(
+    [
+      boardQuery(order('7101', '500', 'planned', bracket), {
+        ...order('7102', '1234.500001', 'released', hingePin),
+        stockUnit: 'PIECE',
+        deadlineDate: '2027-01-15',
+        deadlineTime: '14:05',
+      }),
+    ],
+    { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'pointComma' },
+  );
+  const summary = await screen.findByRole('region', { name: 'Selected order' });
+  expect(summary.textContent).toContain('Bracket 40 mm');
+  const inspect = screen.getByRole('button', { name: /Inspect order 7102/ });
+  await userEvent.click(inspect);
+  expect(summary.textContent).toContain('Hinge pin');
+  expect(summary.textContent).toContain('HP-12');
+  expect(summary.textContent).toContain('1.234,500001 pcs');
+  expect(summary.textContent).toContain('15.01.2027 2:05 pm');
+  expect(summary.contains(document.activeElement)).toBe(true);
+  await userEvent.click(within(summary).getByRole('button', { name: 'Back to list' }));
+  expect(document.activeElement).toBe(inspect);
+  await userEvent.click(screen.getByRole('button', { name: 'Hide details' }));
+  expect(screen.queryByRole('region', { name: 'Selected order' })).toBeNull();
+  await userEvent.click(inspect);
+  expect(screen.getByRole('region', { name: 'Selected order' }).textContent).toContain('HP-12');
+});
+
 function connection(
   orders: ReturnType<typeof order>[],
   totalCount = orders.length,
@@ -1173,7 +1202,9 @@ describe('ReleaseOrdersScreen', () => {
     expect(
       within(row).getByText('No saved operations. Check the original order records.'),
     ).toBeTruthy();
-    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(row).getAllByRole('button')).toEqual([
+      within(row).getByRole('button', { name: /Inspect order 7100/ }),
+    ]);
   });
 
   it('E07-S01 shows an inherited shift end without guessing a time or allowing edits', async () => {
@@ -1277,7 +1308,9 @@ describe('ReleaseOrdersScreen', () => {
     const released = await rowOf('7102');
     expect(cellOf(released, 'Quantity').textContent).toBe('125,5');
     expect(cellOf(released, 'Status').textContent).toBe('Released');
-    expect(within(released).queryByRole('button')).toBeNull();
+    expect(within(released).getAllByRole('button')).toEqual([
+      within(released).getByRole('button', { name: /Inspect order/ }),
+    ]);
     expect(within(table).queryByText('2')).toBeNull();
   });
 
@@ -1343,7 +1376,9 @@ describe('ReleaseOrdersScreen', () => {
     await user.click(within(row).getByRole('button', { name: 'Release order 7101' }));
 
     await waitFor(() => expect(cellOf(row, 'Status').textContent).toBe('Released'));
-    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(row).getAllByRole('button')).toEqual([
+      within(row).getByRole('button', { name: /Inspect order/ }),
+    ]);
   });
 
   it('E02-S05 a double click on Release sends one release, and the row shows Released with no failure', async () => {
