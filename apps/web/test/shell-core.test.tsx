@@ -68,11 +68,20 @@ describe("core's pages at the plant root (ADR 0074)", () => {
   });
 
   it('E04-S02 the breadcrumb of a page under Articles reads Plant A, Master data, Articles, then the page', async () => {
-    renderShellAt('/plant-a/articles/new', shellModules, { fetch: api().fetch });
+    renderShellAt('/plant-a/articles/new?source=plant&q=bolt', shellModules, {
+      fetch: api().fetch,
+    });
     await screen.findByRole('heading', { level: 1, name: 'New article' });
 
     await waitFor(() =>
       expect(crumbs()).toEqual(['Plant A', 'Master data', 'Articles', 'New article']),
+    );
+    const trail = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(trail.getByRole('link', { name: 'Plant A' }).getAttribute('href')).toBe(
+      '/plant-a?source=plant',
+    );
+    expect(trail.getByRole('link', { name: 'Articles' }).getAttribute('href')).toBe(
+      '/plant-a/articles?source=plant',
     );
   });
 

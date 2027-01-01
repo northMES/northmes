@@ -330,12 +330,9 @@ function shellTrail(
   companies: readonly ShellCompany[],
   pathname: string,
   inSettings: boolean,
-  live: boolean,
 ): readonly Crumb[] {
   const crumb = (label: string, href: string | undefined): Crumb =>
-    href === undefined || href === pathname
-      ? { label }
-      : { label, href, ...(live && { search: { source: 'plant' } }) };
+    href === undefined || href === pathname ? { label } : { label, href };
   const found = plantOf(companies, plant);
   const spansCompanies = companies.filter(({ plants }) => plants.length > 0).length > 1;
   const head = [
@@ -780,7 +777,8 @@ function PlantLayout({
   const live = useRouterState({ select: (state) => state.location.search.source === 'plant' });
   const topBar = useMemo<PageFrameTopBarValue>(
     () => ({
-      trail: shellTrail(modules, plant, companies, pathname, inSettings, live),
+      trail: shellTrail(modules, plant, companies, pathname, inSettings),
+      ...(live && { breadcrumbSearch: { source: 'plant' } }),
       titleContext: plantName,
       breadcrumb,
       actions,
