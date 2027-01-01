@@ -609,18 +609,21 @@ describe('defineCommand', () => {
     );
   });
 
-  it('E05-S01 a cross-field check cannot put a sibling value into the GraphQL response', () => {
+  it.each([
+    ['reasonText', 'private-marker'],
+    ['pin', '0425'],
+  ])('E05-S01 a cross-field check cannot echo %s in the GraphQL response', (key, value) => {
     const contract = defineCommandContract({
       name: 'planning.noteProductionOrder',
       target: 'none',
-      fields: z.object({ note: z.string(), reasonText: z.string() }).superRefine((data, ctx) => {
-        ctx.addIssue({ code: 'custom', path: ['note'], message: `Rejected: ${data.reasonText}` });
+      fields: z.object({ note: z.string(), [key]: z.string() }).superRefine((data, ctx) => {
+        ctx.addIssue({ code: 'custom', path: ['note'], message: `Rejected: ${data[key]}` });
       }),
       permission: 'planning.productionOrder:note',
     });
-    expect(() =>
-      parseCommandInput(contract, { note: 'example', reasonText: 'private-marker' }),
-    ).toThrow(expect.objectContaining({ message: expect.stringContaining('note: Invalid value.') }));
+    expect(() => parseCommandInput(contract, { note: 'example', [key]: value })).toThrow(
+      expect.objectContaining({ message: expect.stringContaining('note: Invalid value.') }),
+    );
   });
 
   it('E05-S01 defineCommand refuses a contract field of a kind the generated input cannot carry, naming it', () => {
