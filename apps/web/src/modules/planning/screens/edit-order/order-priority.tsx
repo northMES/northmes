@@ -37,7 +37,7 @@ export function OrderPriority({ order }: { readonly order: Order }) {
     }
     setFailure('');
     try {
-      await save({
+      const { data } = await save({
         variables: {
           input: {
             id: editing.id,
@@ -46,7 +46,10 @@ export function OrderPriority({ order }: { readonly order: Order }) {
           },
         },
       });
+      const priority = data?.planningSetProductionOrderPriority.priority;
+      if (priority === undefined) throw new Error('Missing priority confirmation.');
       setEditing(null);
+      announce(priority === null ? 'Priority cleared.' : `Priority set to ${priority}.`);
     } catch {
       report('Could not save the priority. Reload the order to check for changes and try again.');
     }

@@ -52,12 +52,13 @@ it('PO4 edits the deadline and priority with each returned version and rejects i
         ? { ...order, version: 9, deadlineDate: null }
         : { ...order, version: 8, deadlineTime: '13:00' },
     }),
-    PlanningSetProductionOrderPriority: () => ({
+    PlanningSetProductionOrderPriority: ({ input }) => ({
       planningSetProductionOrderPriority: {
         __typename: 'ProductionOrder',
         id: orderId,
-        version: 10,
-        priority: 1,
+        ...((input as { priority: number | null }).priority === null
+          ? { version: 11, priority: null }
+          : { version: 10, priority: 1 }),
       },
     }),
   });
@@ -87,13 +88,23 @@ it('PO4 edits the deadline and priority with each returned version and rejects i
     );
   }
   await user.clear(priority);
-  await user.type(priority, '1');
+  await user.type(priority, '2');
   await user.click(save);
   await screen.findByText('Priority: 1');
+  await waitFor(() =>
+    expect(document.getElementById(politeRegionId)?.textContent).toBe('Priority set to 1.'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Edit priority for order PO-123' }));
+  await user.click(screen.getByRole('button', { name: 'Clear priority' }));
+  await screen.findByText('Priority: Unassigned');
+  await waitFor(() =>
+    expect(document.getElementById(politeRegionId)?.textContent).toBe('Priority cleared.'),
+  );
   expect(
     seen.filter((r) => r.operationName === 'PlanningSetProductionOrderPriority'),
   ).toMatchObject([
-    { plant, variables: { input: { id: orderId, expectedVersion: 9, priority: 1 } } },
+    { plant, variables: { input: { id: orderId, expectedVersion: 9, priority: 2 } } },
+    { plant, variables: { input: { id: orderId, expectedVersion: 10, priority: null } } },
   ]);
   expect(
     seen.filter((r) => r.operationName === 'PlanningSetProductionOrderDeadline'),
