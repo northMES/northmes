@@ -80,7 +80,8 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     await userEvent.click(within(hover).getByRole('button', { name: 'Add hover fields' }));
     const picker = within(await screen.findByRole('dialog'));
     expect(picker.getByRole('checkbox', { name: /^Quantity/ })).toBeTruthy();
-    for (const name of [/^PACKING/, /^ERP change/, /^Tool life/, /^Priority/, /^Customer/]) {
+    expect(picker.getByRole('checkbox', { name: /^Priority/ })).toBeTruthy();
+    for (const name of [/^PACKING/, /^ERP change/, /^Tool life/, /^Customer/]) {
       expect(picker.queryByRole('checkbox', { name })).toBeNull();
     }
     expect(picker.getByText(/Plant orders do not supply CustomData/)).toBeTruthy();

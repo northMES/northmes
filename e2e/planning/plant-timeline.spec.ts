@@ -24,7 +24,7 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   test.slow();
   const { code } = await newArticle();
   await addPressOperation(page);
-  const { row, deadline } = await createPressOrder(page, code, 'LIVE-42');
+  const { row, deadline } = await createPressOrder(page, code, 'LIVE-42', 37);
   await checkA11y('Stock order before the first calendar');
   await row.getByRole('button', { name: 'Release order LIVE-42' }).click();
   await expect(row).toContainText('Released');
@@ -64,7 +64,7 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
     await form.getByLabel('Quantity', { exact: true }).fill('1');
     await form.getByLabel('Deadline date', { exact: true }).fill(deadline);
     // This order would sort onto page two by number alone.
-    if (index === 20) await form.getByLabel(/^Priority/).fill('1');
+    await form.getByLabel(/^Priority/).fill(index === 20 ? '1' : '36');
     await form
       .getByLabel('Order number', { exact: false })
       .fill(index === 20 ? 'Z-FIRST' : `EARLY-${index}`);
@@ -505,10 +505,11 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await expect(
     picker.getByRole('checkbox', { name: /^(PACKING|ERP change|Tool life)/ }),
   ).toHaveCount(0);
+  await picker.getByRole('checkbox', { name: /^Priority/ }).click();
   await picker.getByRole('searchbox').fill('LOT_CODE');
   await picker.getByRole('checkbox', { name: /LOT_CODE/ }).click();
   await checkA11y('Plant CustomData key chosen');
-  await picker.getByRole('button', { name: 'Add 1 field' }).click();
+  await picker.getByRole('button', { name: 'Add 2 fields' }).click();
   await page.getByRole('button', { name: 'Save board fields' }).click();
   await expect(page.getByRole('textbox', { name: /Reason/ })).toBeFocused();
   await checkA11y('Plant board fields require a reason');
@@ -518,6 +519,7 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await checkA11y('Saved plant board fields');
   await page.reload();
   await expect(hoverFields.getByRole('button', { name: 'Remove LOT_CODE' })).toBeVisible();
+  await expect(hoverFields.getByRole('button', { name: 'Remove Priority' })).toBeVisible();
   await expect(blockFields.getByRole('listitem').first()).toContainText('Quantity');
   await checkA11y('Reloaded plant board fields');
   // An order reader gets the effective lists without access to planning settings.
@@ -530,6 +532,7 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   ).toHaveText('LIVE-42.10 120 pcs');
   await page.locator('[data-block]').first().focus();
   await expect(page.getByRole('tooltip').locator('dt').first()).toHaveText('Article');
+  await expect(page.getByRole('tooltip').getByText('37', { exact: true })).toBeVisible();
   await expect(page.getByRole('tooltip')).toHaveCSS('opacity', '1');
   await checkA11y('Plant Gantt with saved hover order');
   // An hour of work can span a weekend when the move starts near the end of a shift.
