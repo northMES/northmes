@@ -47,7 +47,7 @@ import {
   type PageFrameTopBarValue,
 } from '../ui/components/page-frame/index.ts';
 import { SkipLink } from '../ui/components/skip-link/index.ts';
-import { announce } from '../ui/lib/announce.ts';
+import { announceWhileVisible } from '../ui/lib/announce.ts';
 import { DataLanguageProvider } from '../ui/lib/data-language.ts';
 import { PlantFormatsPending } from '../ui/lib/plant-formats-pending.ts';
 import { ReconnectContext } from '../ui/lib/reconnect.ts';
@@ -401,9 +401,15 @@ function PlantFormatNotice({
         : 'Could not verify the date, time and number formats for this plant.'
       : 'Loading plant formats…';
   useEffect(() => {
-    if (failed) return announce(message);
-    const timer = setTimeout(() => announce(message), 500);
-    return () => clearTimeout(timer);
+    if (failed) return announceWhileVisible(message);
+    let dismiss: (() => void) | undefined;
+    const timer = setTimeout(() => {
+      dismiss = announceWhileVisible(message);
+    }, 500);
+    return () => {
+      clearTimeout(timer);
+      dismiss?.();
+    };
   }, [failed, message]);
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3">
