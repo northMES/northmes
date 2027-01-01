@@ -3,7 +3,7 @@
 import { planningLinks } from '@northmes/planning-contracts';
 import { cleanup, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
@@ -22,10 +22,15 @@ const order = {
   lateFacts: null,
 };
 
-function open(permissions: string[] = [], page?: (after: unknown) => unknown, search = '') {
+function open(
+  permissions: string[] = [],
+  page?: (after: unknown) => unknown,
+  search = '',
+  laterPermissions = permissions,
+) {
   const access = viewer(['planning.productionOrder:read', ...permissions], []);
   const answer = ({ after }: Record<string, unknown>) => ({
-    ...access,
+    ...(after ? viewer(['planning.productionOrder:read', ...laterPermissions], []) : access),
     planningProductionOrderList: page
       ? page(after)
       : {
@@ -145,6 +150,83 @@ it('E07-S08 filters and previews across cursor pages, keeping the complete count
   expect(summary.contains(document.activeElement)).toBe(true);
   await userEvent.click(within(summary).getByRole('button', { name: 'Back to list' }));
   expect(document.activeElement).toBe(preview);
+});
+
+it('rejects earlier article rows if access changes between pages', async () => {
+  open(
+    ['core.article:read'],
+    (after) => ({
+      edges: [
+        {
+          node: after
+            ? order
+            : { ...order, id: 'old', article: { id: 'pin', code: 'HP-12', name: 'Hinge pin' } },
+        },
+      ],
+      totalCount: 2,
+      pageInfo: { hasNextPage: !after, endCursor: after ? null : 'second' },
+    }),
+    '',
+    [],
+  );
+  await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.queryByText('Hinge pin')).toBeNull();
+});
+
+it('keeps an unresolved shift out of overdue orders', async () => {
+  open([], () => ({
+    edges: [
+      {
+        node: {
+          ...order,
+          deadlineDate: '2026-01-03',
+          lateFacts: {
+            asOf: '2027-01-03T11:00:00Z',
+            deadlineAt: null,
+            late: null,
+            delayS: null,
+            plannedEndAt: null,
+          },
+        },
+      },
+    ],
+    totalCount: 1,
+    pageInfo: { hasNextPage: false, endCursor: null },
+  }));
+  await screen.findByRole('link', { name: 'PO41' });
+  expect(within(screen.getByRole('table')).queryByText('Overdue')).toBeNull();
+});
+
+it('advances the server clock while the list stays open', async () => {
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    open([], () => ({
+      edges: [
+        {
+          node: {
+            ...order,
+            deadlineDate: '2027-01-03',
+            lateFacts: {
+              asOf: '2027-01-03T11:00:00Z',
+              deadlineAt: '2027-01-03T11:01:00Z',
+              late: null,
+              delayS: null,
+              plannedEndAt: null,
+            },
+          },
+        },
+      ],
+      totalCount: 1,
+      pageInfo: { hasNextPage: false, endCursor: null },
+    }));
+    await screen.findByRole('link', { name: 'PO41' });
+    clock.mockReturnValue(now + 61000);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Deadline' }), 'overdue');
+    await within(screen.getByRole('table')).findByText('Overdue');
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it('E07-S08 offers a retry instead of showing an incomplete order list', async () => {

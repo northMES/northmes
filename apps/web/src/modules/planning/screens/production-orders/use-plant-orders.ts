@@ -12,6 +12,7 @@ import {
 interface Orders {
   rows: PlantOrder[];
   permissions: readonly string[];
+  clockOffset: number;
 }
 
 // The connection filters by number only. Publish the rows together so article and
@@ -29,6 +30,8 @@ export function usePlantOrders() {
     const rows: PlantOrder[] = [];
     let total: number | undefined;
     let after: string | undefined;
+    let permissions: readonly string[] | undefined;
+    let clockOffset: number | undefined;
     try {
       while (!signal.aborted) {
         const { data, error }: { data?: PlantProductionOrdersQuery; error?: unknown } =
@@ -42,9 +45,17 @@ export function usePlantOrders() {
         if (signal.aborted) return;
         if (error && !onlyArticleDenied(error)) throw error;
         if (!data) throw new Error('Orders unavailable');
+        const access = data.coreViewer.plantPermissions;
+        permissions ??= access;
+        if (
+          permissions.length !== access.length ||
+          permissions.some((key) => !access.includes(key))
+        )
+          throw new Error('Permissions changed while loading orders');
         const { edges, totalCount, pageInfo } = data.planningProductionOrderList;
         total ??= totalCount;
         for (const { node } of edges) {
+          if (node.lateFacts?.asOf) clockOffset ??= Date.parse(node.lateFacts.asOf) - Date.now();
           rows.push(node);
           seen.add(node.id);
         }
@@ -52,7 +63,7 @@ export function usePlantOrders() {
           throw new Error('Orders changed while loading');
         if (!pageInfo.hasNextPage) {
           if (rows.length !== total) throw new Error('Incomplete order list');
-          setResult({ data: { rows, permissions: data.coreViewer.plantPermissions } });
+          setResult({ data: { rows, permissions, clockOffset: clockOffset ?? 0 } });
           return;
         }
         if (!edges.length || !pageInfo.endCursor || pageInfo.endCursor === after)

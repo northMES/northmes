@@ -13,7 +13,8 @@ import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Eye, PanelTop, Plus } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Temporal } from 'temporal-polyfill';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
@@ -63,11 +64,32 @@ function PlantOrders({ plant }: { plant: string }) {
     'core.routing:read',
     'core.article:read',
   ].every(can);
+  const [, tick] = useState(0);
+  const now = Date.now() + (data?.clockOffset ?? 0);
+  useEffect(() => {
+    if (!data?.rows.length) return;
+    const midnight = Temporal.Instant.fromEpochMilliseconds(now)
+      .toZonedDateTimeISO(formats.timeZone)
+      .add({ days: 1 })
+      .startOfDay().epochMilliseconds;
+    let next = midnight;
+    for (const row of data.rows) {
+      if (!row.lateFacts?.deadlineAt) continue;
+      const deadline = Date.parse(row.lateFacts.deadlineAt);
+      if (deadline >= now) next = Math.min(next, deadline + 1);
+    }
+    const timer = setTimeout(
+      () => tick((value) => value + 1),
+      Math.max(1, next - Date.now() - data.clockOffset),
+    );
+    return () => clearTimeout(timer);
+  }, [data, formats.timeZone, now]);
   const { rows, fields, overdue, sort } = plantOrderList(
     data?.rows ?? [],
     view,
     formats.timeZone,
     can('core.article:read'),
+    now,
   );
   const pageSize = 12;
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));

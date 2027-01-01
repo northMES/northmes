@@ -94,7 +94,9 @@ it.each(['preview=loading', 'line=40211-2'])(
     const href = planningLinks.orders.new({ plant }).href;
     renderShellAt(`${href}?${search}`, shellModules, { fetch, companyScoped: true });
     const link = await screen.findByRole('link', { name: 'Open live stock order form' });
-    expect(link.getAttribute('href')).toBe(href);
+    expect(link.getAttribute('href')).toBe(
+      planningLinks.orders.new({ plant }, { source: 'plant' }).href,
+    );
     expect(seen.map((r) => r.operationName)).not.toContain('StockArticles');
     await userEvent.click(link);
     await screen.findByRole('button', { name: 'Create order' });

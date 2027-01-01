@@ -26,9 +26,8 @@ export function plantOrderList(
   view: OrderListSearch,
   zone: string,
   showArticles: boolean,
+  now: number,
 ) {
-  const asOf = all.find((row) => row.lateFacts)?.lateFacts?.asOf;
-  const now = asOf ? Date.parse(asOf) : Date.now();
   const today = plantDateOf(now, zone);
   const tomorrow = Temporal.PlainDate.from(today).add({ days: 1 }).toString();
   // An end-of-shift deadline can fall on the following calendar day.
@@ -40,9 +39,7 @@ export function plantOrderList(
     return deadlineDays.get(row);
   };
   const overdue = (row: PlantOrder) =>
-    row.lateFacts?.deadlineAt
-      ? Date.parse(row.lateFacts.deadlineAt) < now
-      : !!row.deadlineDate && row.deadlineDate < today;
+    !!row.lateFacts?.deadlineAt && Date.parse(row.lateFacts.deadlineAt) < now;
   const statuses = new Map<string, FacetValue>();
   const articles = new Map<string, FacetValue>();
   function count(map: Map<string, FacetValue>, value: string, label: string, include: boolean) {

@@ -21,7 +21,7 @@ export function PlantNewOrder() {
         <Link
           className="text-link underline"
           to={planningLinks.orders.new({ plant }).href}
-          search={{}}
+          search={{ source: 'plant' }}
         >
           Open live stock order form
         </Link>
