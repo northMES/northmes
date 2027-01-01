@@ -184,6 +184,7 @@ function renderWithFormats(
   const view = render(tree(initial, pending));
   return {
     router,
+    container: view.container,
     refresh: (presentation?: Presentation, loading = false) =>
       view.rerender(tree(presentation, loading)),
   };
@@ -1421,12 +1422,12 @@ describe('ReleaseOrdersScreen', () => {
   });
 
   it("E02-S05 the release list shows the page frame's error state when its query fails, and Try again loads the orders", async () => {
-    renderBoard([
+    const { container } = renderWithFormats([
       { request: { query: PlanningBoard }, error: new Error('The API is not ready.') },
       boardQuery(order('7101', '40.000000', 'planned', bracket)),
     ]);
 
-    const alert = await screen.findByRole('alert');
+    const alert = await within(container).findByRole('alert');
     expect(within(alert).getByRole('heading', { level: 2 }).textContent).toBe(
       'Could not load the production orders',
     );
@@ -1436,7 +1437,7 @@ describe('ReleaseOrdersScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await rowOf('7101')).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(container).queryByRole('alert')).toBeNull();
   });
 
   it('E02-S05 the Release button sends planningReleaseProductionOrder with the version and the row shows Released', async () => {
@@ -1529,9 +1530,10 @@ describe('ReleaseOrdersScreen', () => {
     const row = await rowOf('7101');
     await user.click(within(row).getByRole('button', { name: 'Release order 7101' }));
 
-    expect((await within(row).findByRole('alert')).textContent).toBe(
-      'Order 7101 asks for 40, above the release limit of 25 (core.command_rejected)',
-    );
+    const message = 'Order 7101 asks for 40, above the release limit of 25 (core.command_rejected)';
+    await within(row).findByText(message);
+    expect(within(row).queryByRole('alert')).toBeNull();
+    await screen.findByText(message, { selector: '#announcer-assertive' });
     expect(cellOf(row, 'Status').textContent).toBe('Planned');
     expect(within(row).getByRole('button', { name: 'Release order 7101' })).toBeTruthy();
   });

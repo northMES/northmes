@@ -26,6 +26,7 @@ function open(
   paged = false,
   saveMaterial?: () => Promise<Response>,
   numberFormat?: () => string,
+  { loadChildren }: { loadChildren?: () => Promise<Response> } = {},
 ) {
   const api = fakeApi({
     CoreCompanies: () => ({
@@ -48,6 +49,7 @@ function open(
       if (!init?.body) return api.fetch(url, init);
       const { operationName, variables } = JSON.parse(String(init?.body));
       if (operationName === 'PlanningOrderLinks') {
+        if (!variables.parents && loadChildren) return loadChildren();
         const second = variables.after === 'cursor-links';
         const number = variables.parents
           ? variables.search === 'X'
@@ -285,6 +287,20 @@ it('#75 shows order and released job values in the plant format', async () => {
   expect(screen.getAllByText('1.234,500001 m')).toHaveLength(2);
   screen.getByText('15.01.2027 2:05 pm');
   screen.getByText('1,5 s');
+});
+
+it('DR7 replaces the child order loading announcement with the retry error', async () => {
+  const children = Promise.withResolvers<Response>();
+  open(href, undefined, null, undefined, undefined, false, undefined, undefined, {
+    loadChildren: () => children.promise,
+  });
+  await screen.findByText('Loading children…', { selector: 'span' });
+  await screen.findByText('Loading children…', { selector: '#announcer-polite' });
+  children.resolve(Response.json({ errors: [{ message: 'Offline' }] }));
+  const retry = await screen.findByRole('button', { name: 'Retry children' });
+  expect(retry.parentElement?.textContent).toContain('Could not load children.');
+  await screen.findByText('Could not load children.', { selector: '#announcer-assertive' });
+  expect(document.getElementById('announcer-polite')?.textContent).not.toBe('Loading children…');
 });
 
 it('DR7 a reader can follow parent and child links but cannot change them', async () => {

@@ -5,6 +5,7 @@ import { useMutation } from '@apollo/client/react';
 import { addOperationEquipment } from '@northmes/core-contracts';
 import { useId, useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { Checkbox } from '../../../../ui/primitives/checkbox.tsx';
 import {
@@ -54,6 +55,12 @@ function AssignmentForm({
       label: `${machine.code}, ${machine.name}${machine.isPlannable ? '' : ' (not plannable)'}`,
     }));
   const hasDefault = assigned.some((machine) => machine.isDefault);
+  const notice = error
+    ? 'Could not load machines. Close and reopen to try again.'
+    : !options
+      ? 'Loading machines…'
+      : undefined;
+  useVisibleAnnouncement(notice, error ? 'assertive' : 'polite');
   return (
     <form
       className="grid gap-4"
@@ -62,10 +69,8 @@ function AssignmentForm({
         if (!loading) save(equipmentId, isDefault && !hasDefault);
       }}
     >
-      {error ? (
-        <p role="alert">Could not load machines. Close and reopen to try again.</p>
-      ) : !options ? (
-        <p role="status">Loading machines…</p>
+      {error || !options ? (
+        <p>{notice}</p>
       ) : !options.length ? (
         <p>No more active machines are available at this plant.</p>
       ) : (
@@ -120,6 +125,7 @@ export function AssignMachineDialog({ operation, assigned, refresh }: Props) {
     }
   }
   const [failure, setFailure] = useState('');
+  useVisibleAnnouncement(open ? failure : undefined, 'assertive');
   const [retry, setRetry] = useState<CoreAddOperationEquipmentMutationVariables['input']>();
   const [assign, { loading }] = useMutation(CoreAddOperationEquipment);
   function change(next: boolean) {
@@ -179,11 +185,7 @@ export function AssignMachineDialog({ operation, assigned, refresh }: Props) {
             this plant.
           </DialogDescription>
         </DialogHeader>
-        {failure && (
-          <p role="alert" className="text-sm text-destructive">
-            {failure}
-          </p>
-        )}
+        {failure && <p className="text-sm text-destructive">{failure}</p>}
         {open && (
           <AssignmentForm
             operation={operation}

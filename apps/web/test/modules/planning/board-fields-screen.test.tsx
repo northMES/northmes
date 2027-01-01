@@ -399,7 +399,10 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     expect(document.activeElement).toBe(
       within(hover).getByRole('button', { name: 'Move Article down' }),
     );
-    expect(within(hover).getByRole('status').textContent).toBe('Article moved to position 3 of 9.');
+    const message = 'Article moved to position 3 of 9.';
+    within(hover).getByText(message);
+    expect(within(hover).queryByRole('status')).toBeNull();
+    await screen.findByText(message, { selector: '#announcer-polite' });
   });
 
   it('#762 Remove takes a field out and keeps focus in the list', async () => {
@@ -411,7 +414,9 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
 
     expect(fieldNames(block)).toEqual(['Article', 'End']);
     expect(document.activeElement).toBe(within(block).getByRole('button', { name: 'Remove End' }));
-    expect(within(block).getByRole('status').textContent).toBe('Quantity removed. 2 of 4 fields.');
+    const message = 'Quantity removed. 2 of 4 fields.';
+    within(block).getByText(message);
+    await screen.findByText(message, { selector: '#announcer-polite' });
   });
 
   it('#762 Add hover fields offers NorthMES, ERP and module fields, marks those added and adds the chosen ones at the end', async () => {
@@ -492,6 +497,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     await userEvent.click(save);
 
     expect(screen.getByRole('main').textContent).toContain('Board fields saved.');
+    await screen.findByText('Board fields saved.', { selector: '#announcer-polite' });
     expect(document.activeElement).toBe(save);
     expect((screen.getByRole('textbox', { name: /^Reason/ }) as HTMLTextAreaElement).value).toBe(
       'Shorter blocks',

@@ -4,6 +4,7 @@ import { cn } from 'cn';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { IconButton } from '../../../../ui/components/icon-button/index.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import type { BoardFieldOption } from '../../board-fields.ts';
@@ -42,6 +43,7 @@ export function BoardFieldsEditor({
   readonly onChange: (ids: readonly string[]) => void;
 }) {
   const [status, setStatus] = useState('');
+  useVisibleAnnouncement(status);
   const [picking, setPicking] = useState(false);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const addButton = useRef<HTMLButtonElement>(null);
@@ -184,9 +186,7 @@ export function BoardFieldsEditor({
             {full ? `${limit} of ${limit}. Remove a field to add another.` : countText(ids.length)}
           </p>
         )}
-        <p role="status" className="text-[0.8125rem] text-muted-foreground">
-          {status}
-        </p>
+        <p className="text-[0.8125rem] text-muted-foreground">{status}</p>
       </div>
       <BoardFieldsPicker
         open={picking}

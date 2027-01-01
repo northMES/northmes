@@ -18,6 +18,7 @@ import {
 } from '../../../../ui/lib/graphql-errors.ts';
 import { landingPath } from '../../../../ui/lib/landing-link.ts';
 import { plantAddress } from '../../../../ui/lib/plant-address.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import {
   fieldProps,
   setServerErrors,
@@ -68,6 +69,8 @@ function CompanyPlants({ companyId, standalone }: { companyId: string; standalon
   const loading = companies.loading || viewer.loading || zones.loading;
   const denied = isForbidden(error) || (!error && !loading && (!company || !allowed));
   const title = denied ? 'No access to Plants' : 'Plants';
+  const failure = !reload && !denied && error ? 'Could not load plants.' : undefined;
+  useVisibleAnnouncement(failure, 'assertive');
   return (
     <PageFrame title={title} {...(standalone && company && { titleSection: company.name })}>
       <div className="grid max-w-xl gap-5">
@@ -86,10 +89,9 @@ function CompanyPlants({ companyId, standalone }: { companyId: string; standalon
           <Button onClick={() => window.location.reload()}>Reload</Button>
         ) : denied ? (
           <p>Ask a company admin for permission to create plants.</p>
-        ) : error ? (
-          <div role="alert">
-            Could not load plants.{' '}
-            <Button onClick={() => window.location.reload()}>Try again</Button>
+        ) : failure ? (
+          <div>
+            {failure} <Button onClick={() => window.location.reload()}>Try again</Button>
           </div>
         ) : !company || !zones.data || !allowed ? (
           <p aria-busy="true">Loading plants…</p>

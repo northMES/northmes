@@ -66,6 +66,18 @@ function api(answer: () => unknown, companyPermissions: readonly string[] = []) 
 /** Permissions that give a Company admin of Acme AB the Users and Roles pages of its settings. */
 const companyAdmin = ['core.role:read', 'core.user:read'];
 
+it('shows and announces the Plants load error when time zones are unavailable', async () => {
+  const { fetch } = fakeApi({
+    CoreCompanies: () => companiesWith([]),
+    CoreViewer: () => viewer([], ['core.plant:create']),
+    CorePlantTimeZones: () => unreachable,
+  });
+  renderShellAt(`/settings/${companyId}/core/plants`, shellModules, { fetch });
+  const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 15000 });
+  expect(retry.parentElement?.textContent).toContain('Could not load plants.');
+  await screen.findByText('Could not load plants.', { selector: '#announcer-assertive' });
+});
+
 async function submitFirstPlant(failure: 'create' | 'refresh' | 'masked') {
   const inputs: unknown[] = [];
   const { fetch } = fakeApi({

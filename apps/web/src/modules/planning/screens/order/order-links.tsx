@@ -8,6 +8,7 @@ import { useId, useState } from 'react';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { NativeSelect, NativeSelectOption } from '../../../../ui/primitives/native-select.tsx';
 import { PlanningLinkChildProductionOrder } from './link-child-production-order.graphql.ts';
@@ -30,6 +31,8 @@ function useLinkPage(orderId: string, parents: boolean, skip = false) {
   const page = data?.planningOrderLinks;
   const next = page?.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
   const noun = parents ? 'parents' : 'children';
+  const notice = error ? `Could not load ${noun}.` : loading ? `Loading ${noun}…` : undefined;
+  useVisibleAnnouncement(skip ? undefined : notice, error ? 'assertive' : 'polite');
   return {
     search,
     changeSearch: (text: string) => {
@@ -39,14 +42,14 @@ function useLinkPage(orderId: string, parents: boolean, skip = false) {
     orders: page?.edges.map((e) => e.node) ?? [],
     ready: !!page && !loading && !error,
     controls: error ? (
-      <div role="alert">
-        Could not load {noun}.{' '}
+      <div>
+        {notice}{' '}
         <Button variant="outline" onClick={() => void refetch()}>
           Retry {noun}
         </Button>
       </div>
     ) : loading ? (
-      <span role="status">Loading {noun}…</span>
+      <span>{notice}</span>
     ) : (
       (cursors.length > 0 || next) && (
         <div className="flex items-center gap-2">
@@ -91,6 +94,14 @@ export function OrderLinks({
   const children = useLinkPage(order.id, false);
   const parents = useLinkPage(order.id, true, !editable);
   const choices = parents.orders;
+  const failure = !error
+    ? undefined
+    : hasErrorCode(error, 'core.version_conflict')
+      ? 'The order has changed. Reload before editing.'
+      : hasErrorCode(error, 'planning.production_order.link_cycle')
+        ? 'That link would create a cycle. Choose another parent.'
+        : 'Could not save the parent. Reload and try again.';
+  useVisibleAnnouncement(failure, 'assertive');
   const link = (o: Order) => (
     <Link
       className="text-link underline underline-offset-2 [overflow-wrap:anywhere]"
@@ -185,13 +196,9 @@ export function OrderLinks({
           {parents.controls}
         </div>
       )}
-      {error && (
-        <div role="alert">
-          {hasErrorCode(error, 'core.version_conflict')
-            ? 'The order has changed. Reload before editing.'
-            : hasErrorCode(error, 'planning.production_order.link_cycle')
-              ? 'That link would create a cycle. Choose another parent.'
-              : 'Could not save the parent. Reload and try again.'}
+      {failure && (
+        <div>
+          {failure}
           <Button
             variant="outline"
             onClick={() => {

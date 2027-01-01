@@ -7,6 +7,7 @@ import { useId, useState } from 'react';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Alert, AlertDescription } from '../../../../ui/primitives/alert.tsx';
 import { Checkbox } from '../../../../ui/primitives/checkbox.tsx';
 import {
@@ -289,14 +290,13 @@ export function PermissionChecklist({
   const viewer = useViewer();
   const { data, error } = useQuery(CorePermissionCatalog, { variables: { companyId } });
   const catalog = data?.corePermissionCatalog;
+  const failure =
+    catalog === undefined && error !== undefined
+      ? 'Could not load the permissions. Check the connection, then reload the page.'
+      : undefined;
+  useVisibleAnnouncement(failure, 'assertive');
   if (catalog === undefined) {
-    if (error !== undefined) {
-      return (
-        <p role="alert" className="text-sm text-destructive">
-          Could not load the permissions. Check the connection, then reload the page.
-        </p>
-      );
-    }
+    if (failure) return <p className="text-sm text-destructive">{failure}</p>;
     return (
       <div aria-busy="true" className="flex flex-col gap-2">
         {['a', 'b', 'c', 'd'].map((key) => (

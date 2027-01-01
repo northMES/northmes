@@ -47,6 +47,21 @@ function checkbox(name: string): HTMLElement {
 }
 
 describe('the role editor', () => {
+  it('E05-S06 shows and announces a failed permission catalog read', async () => {
+    renderCoreAt(
+      coreLinks.settings.roles.role.edit({ plant: 'plant-a', roleId: shiftLead.id }).href,
+      [
+        settingsViewerQuery(jonas),
+        companiesQuery(),
+        roleQuery(shiftLead),
+        { request: catalogQuery().request, error: new Error('Offline') },
+      ],
+    );
+    const message = 'Could not load the permissions. Check the connection, then reload the page.';
+    await screen.findByText(message, { selector: 'p' });
+    await screen.findByText(message, { selector: '#announcer-assertive' });
+  });
+
   /** The role Create role makes from Planner once Run autoplan and Release are unticked. */
   const nightPlanner = role('Night planner', ['planning.productionOrder:read']);
 

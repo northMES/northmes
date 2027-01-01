@@ -187,6 +187,9 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02', q: '1001-0' }, source);
     const gantt = await findGantt();
     const retry = await screen.findByRole('button', { name: 'Retry all orders' });
+    const message = 'Could not load all orders for move checks and workload.';
+    await screen.findByText(message, { selector: '#announcer-assertive' });
+    expect(retry.parentElement?.textContent).toContain(message);
     failing = false;
     retry.focus();
     await userEvent.keyboard('{Enter}');
@@ -198,6 +201,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     await waitFor(() => expect(block.getAttribute('data-move-mode')).toBe('true'));
     fireEvent.keyDown(block, { key: 'Escape' });
     expect(screen.queryByRole('button', { name: 'Retry all orders' })).toBeNull();
+    expect(document.getElementById('announcer-assertive')?.textContent).toBe('');
     expect(pages.filter((page) => 'after' in page && page.after === '99')).toHaveLength(2);
     expect(screen.getByDisplayValue('1001-0')).toBeDefined();
   });
