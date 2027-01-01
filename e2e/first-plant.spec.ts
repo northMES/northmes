@@ -324,6 +324,8 @@ test('E05-S15 Planning saves Monday in Stockholm while the UTC browser is still 
   await expect(page.getByText('No open orders')).toBeVisible();
   await checkA11y('Planning first calendar saved');
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  // Settings collapses the main sidebar. Check contrast after its labels finish fading.
+  await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '0');
   await page.getByRole('link', { name: 'Calendars', exact: true }).click();
   await page.getByRole('link', { name: 'Plant working hours' }).click();
   await expect(page.getByRole('region', { name: 'From 2027-01-04' })).toBeVisible();
