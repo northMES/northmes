@@ -24,6 +24,7 @@ import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { frameRefresh } from '../../board-refresh.ts';
@@ -466,6 +467,7 @@ function JobList({
   }, [view.group, data, rows, zone, formats, plant, machines, closed]);
   const canPlan =
     defaultCalendar && zone && equipment && permissions.includes('core.equipmentGroup:read');
+  const language = useDataLanguage();
   const columns = useMemo(() => {
     const local = Intl.DateTimeFormat().resolvedOptions().timeZone === formats.timeZone;
     const at = (instant: string | null | undefined) =>
@@ -502,10 +504,12 @@ function JobList({
           const article = job.productionOrder?.article;
           return article ? (
             <span className="flex w-56 flex-wrap items-baseline gap-x-2 wrap-anywhere">
-              <strong className="font-semibold">{article.name}</strong>
+              <strong lang={language} className="font-semibold">
+                {article.name}
+              </strong>
               <Button
                 variant="link"
-                className="h-auto min-h-(--nm-target-min) max-w-full rounded-sm px-0 text-start font-mono text-xs whitespace-normal text-link underline underline-offset-2"
+                className="h-auto min-h-(--nm-target-min) min-w-(--nm-target-min) max-w-full rounded-sm px-0 text-start font-mono text-xs whitespace-normal text-link underline underline-offset-2"
                 aria-label={`Filter by article ${article.code}`}
                 onClick={() => show({ article: article.id })}
               >
@@ -674,6 +678,7 @@ function JobList({
       });
     return cols;
   }, [
+    language,
     zone,
     formats,
     machines,
@@ -798,7 +803,8 @@ function JobList({
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
               {jobs && (
                 <strong className="text-sm font-semibold text-foreground tabular-nums">
-                  {jobs.totalCount} matching jobs
+                  {formatNumber(String(jobs.totalCount), formats)} matching{' '}
+                  {jobs.totalCount === 1 ? 'job' : 'jobs'}
                 </strong>
               )}
               <span>
