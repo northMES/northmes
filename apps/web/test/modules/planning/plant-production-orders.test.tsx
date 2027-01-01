@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { cleanup, screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
@@ -21,15 +22,17 @@ const order = {
   lateFacts: null,
 };
 
-function open(permissions: string[] = []) {
+function open(permissions: string[] = [], page?: (after: unknown) => unknown) {
   const access = viewer(['planning.productionOrder:read', ...permissions], []);
-  const answer = () => ({
+  const answer = ({ after }: Record<string, unknown>) => ({
     ...access,
-    planningProductionOrderList: {
-      edges: [{ node: order }],
-      totalCount: 1,
-      pageInfo: { hasNextPage: false, endCursor: null },
-    },
+    planningProductionOrderList: page
+      ? page(after)
+      : {
+          edges: [{ node: order }],
+          totalCount: 1,
+          pageInfo: { hasNextPage: false, endCursor: null },
+        },
   });
   const { fetch } = fakeApi({
     CoreCompanies: companies,
@@ -50,4 +53,83 @@ it('E07-S08 shows the recorded unit and order link without article or create acc
     planningLinks.orders.order({ plant, orderId: 'order-41' }, { source: 'plant' }).href,
   );
   expect(screen.queryByRole('link', { name: 'New production order' })).toBeNull();
+});
+
+it('E07-S08 filters and previews across cursor pages, keeping the complete count', async () => {
+  const first = Array.from({ length: 12 }, (_, i) => ({
+    node: { ...order, id: `first-${i}`, number: `A${i}` },
+  }));
+  const last = {
+    ...order,
+    number: 'Z42',
+    status: 'released',
+    article: { id: 'pin', code: 'HP-12', name: 'Hinge pin' },
+    lateFacts: {
+      late: true,
+      delayS: 120,
+      asOf: '2027-01-03T10:00:00Z',
+      plannedEndAt: '2027-01-03T10:02:00Z',
+      deadlineAt: '2027-01-03T10:00:00Z',
+    },
+  };
+  open(['core.article:read', 'core.routing:read', 'planning.productionOrder:create'], (after) => ({
+    edges: after === 'second' ? [{ node: last }] : first,
+    totalCount: 13,
+    pageInfo: { hasNextPage: !after, endCursor: after ? null : 'second' },
+  }));
+  await screen.findByText(/13 production orders, 1 late/);
+  expect(screen.getByRole('link', { name: 'New production order' }).getAttribute('href')).toBe(
+    planningLinks.orders.new({ plant }).href,
+  );
+  expect(screen.queryByRole('link', { name: 'Z42' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByRole('link', { name: 'Z42' });
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Late only' }));
+  await screen.findByText(/1 production order, 1 late/);
+  const preview = screen.getByRole('button', { name: 'Preview order Z42' });
+  await userEvent.click(preview);
+  const summary = screen.getByRole('region', { name: 'Selected order' });
+  expect(summary.textContent).toContain('Hinge pin');
+  expect(summary.contains(document.activeElement)).toBe(true);
+  await userEvent.click(within(summary).getByRole('button', { name: 'Back to list' }));
+  expect(document.activeElement).toBe(preview);
+});
+
+it('E07-S08 offers a retry instead of showing an incomplete order list', async () => {
+  let reads = 0;
+  open([], () => ({
+    edges: [{ node: order }],
+    totalCount: ++reads === 1 ? 2 : 1,
+    pageInfo: { hasNextPage: false, endCursor: null },
+  }));
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.queryByRole('link', { name: 'PO41' })).toBeNull();
+  await userEvent.click(retry);
+  await screen.findByRole('link', { name: 'PO41' });
+});
+
+it('E07-S08 sorts a rule-based deadline by its resolved plant time', async () => {
+  const due = { ...order, deadlineDate: '2027-01-03' };
+  const facts = { asOf: '2027-01-03T11:00:00Z', late: null, delayS: null, plannedEndAt: null };
+  open([], () => ({
+    edges: [
+      { node: { ...due, lateFacts: { ...facts, deadlineAt: '2027-01-03T20:00:00Z' } } },
+      {
+        node: {
+          ...due,
+          id: 'order-42',
+          number: 'PO42',
+          deadlineTime: '10:00',
+          lateFacts: { ...facts, deadlineAt: '2027-01-03T09:00:00Z' },
+        },
+      },
+    ],
+    totalCount: 2,
+    pageInfo: { hasNextPage: false, endCursor: null },
+  }));
+  await screen.findByRole('link', { name: 'PO42' });
+  await userEvent.click(
+    within(screen.getByRole('columnheader', { name: /Deadline/ })).getByRole('button'),
+  );
+  expect(screen.getByRole('region', { name: 'Selected order' }).textContent).toContain('PO42');
 });
