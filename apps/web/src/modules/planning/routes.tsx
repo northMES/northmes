@@ -28,6 +28,7 @@ import {
   stockSearch,
   urlSearchOf as urlSearchOfStock,
 } from './stock-search.ts';
+import { usePlanningSearch } from './use-planning-search.ts';
 
 function exampleScreen(Screen: RouteComponent) {
   function ExampleOnly() {
@@ -53,7 +54,7 @@ Orders.preload = async () => {
   await Promise.all([ProductionOrders.preload?.(), PlantProductionOrders.preload?.()]);
 };
 function Orders() {
-  return useContext(ExamplePlant) ? <ProductionOrders /> : <PlantProductionOrders />;
+  return usePlanningSearch().source === 'plant' ? <PlantProductionOrders /> : <ProductionOrders />;
 }
 
 /**

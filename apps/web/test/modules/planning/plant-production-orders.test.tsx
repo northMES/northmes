@@ -131,7 +131,7 @@ it('E07-S08 filters and previews across cursor pages, keeping the complete count
   }));
   await screen.findByText(/13 production orders, 1 late/);
   expect(screen.getByRole('link', { name: 'New production order' }).getAttribute('href')).toBe(
-    planningLinks.orders.new({ plant }).href,
+    planningLinks.orders.new({ plant }, { source: 'plant' }).href,
   );
   expect(screen.queryByRole('link', { name: 'Z42' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Next' }));

@@ -10,20 +10,13 @@ test('E07-S08 live production order filters and selection survive reload', async
   signIn,
   checkA11y,
 }) => {
-  // Turn off the seeded plant's demo screen. All order reads go to the server.
-  await page.route('**/api/v1/web/modules?*', async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    delete json.plant.examples;
-    await route.fulfill({ response, json });
-  });
   const gate = Promise.withResolvers<void>();
   await page.route('**/graphql', async (route) => {
     const body = route.request().postDataJSON();
     if (body.operationName === 'PlantProductionOrders' && body.variables.after) await gate.promise;
     await route.fallback();
   });
-  await signIn(planningLinks.orders({ plant }).href);
+  await signIn(planningLinks.orders({ plant }, { source: 'plant' }).href);
   const table = page.getByRole('table', { name: 'Production orders' });
   try {
     await expect(table).toHaveAttribute('aria-busy', 'true');

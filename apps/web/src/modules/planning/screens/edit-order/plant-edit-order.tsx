@@ -21,7 +21,10 @@ export function PlantEditOrder({ orderId }: { readonly orderId: string }) {
   const order = data?.planningProductionOrder;
   const permissions = data?.coreViewer.plantPermissions;
   const back = (
-    <Link className="text-link underline" to={planningLinks.orders({ plant }).href}>
+    <Link
+      className="text-link underline"
+      to={planningLinks.orders({ plant }, { source: 'plant' }).href}
+    >
       Back to production orders
     </Link>
   );

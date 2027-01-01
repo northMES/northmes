@@ -80,13 +80,18 @@ function StockOrderPage({ plant }: { readonly plant: string }) {
           <div className="max-w-xl" onChange={() => setDirty(true)}>
             <StockOrderEntry
               recoveryKey={`northmes.stock-order:${viewer.userId}:${plantId}`}
-              close={() => void navigate({ to: planningLinks.orders({ plant }).href })}
+              close={() =>
+                void navigate({ to: planningLinks.orders({ plant }, { source: 'plant' }).href })
+              }
               created={(number, id) => setCreated({ number, id })}
             />
           </div>
         </FormSection>
       )}
-      <Link className="text-link underline" to={planningLinks.orders({ plant }).href}>
+      <Link
+        className="text-link underline"
+        to={planningLinks.orders({ plant }, { source: 'plant' }).href}
+      >
         Back to production orders
       </Link>
     </PageFrame>

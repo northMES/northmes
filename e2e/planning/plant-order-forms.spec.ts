@@ -12,7 +12,9 @@ test('PO4 a stock order keeps its priority and edited deadline after reload', as
   const { code } = await newArticle();
   await addPressOperation(page);
   const number = uniqueCode('PO');
-  await page.goto(planningLinks.orders.new({ plant }, { source: 'plant' }).href);
+  await page.goto(planningLinks.orders({ plant }, { source: 'plant' }).href);
+  await page.getByRole('link', { name: 'New production order' }).click();
+  await expect(page.getByRole('heading', { name: 'Stock order' })).toBeVisible();
   await page
     .getByLabel('Article', { exact: true })
     .selectOption({ label: `${code}, Mounting plate` });

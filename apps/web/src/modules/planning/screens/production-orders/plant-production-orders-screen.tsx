@@ -51,7 +51,7 @@ function PlantOrders({ plant }: { plant: string }) {
   const setView = (next: OrderListSearch, replace = true) =>
     navigate({
       to: '.',
-      search: urlSearchOf(orderListSearch({ ...next })),
+      search: urlSearchOf(orderListSearch({ ...next, source: 'plant' })),
       replace,
       resetScroll: false,
     });
@@ -231,7 +231,7 @@ function PlantOrders({ plant }: { plant: string }) {
       actions={
         canCreate && (
           <Link
-            to={planningLinks.orders.new({ plant }).href}
+            to={planningLinks.orders.new({ plant }, { source: 'plant' }).href}
             className={buttonVariants()}
             aria-label="New production order"
           >
