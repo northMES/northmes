@@ -22,6 +22,7 @@ const selection = z.object({ warehouseId: z.uuid().optional(), articleId: z.uuid
 export function PlantStockScreen() {
   // The first page change adds the default warehouse to the URL and remounts WarehouseStock.
   const pageFocus = useRef<ArticlePageFocus | null>(null);
+  const warehouseFocus = useRef<string | null>(null);
   const { plant } = useShell();
   const examples = useContext(ExamplePlant);
   const { search } = useLocation();
@@ -89,6 +90,7 @@ export function PlantStockScreen() {
     <WarehouseStock
       key={selected.data.warehouseId}
       pageFocus={pageFocus}
+      warehouseFocus={warehouseFocus}
       viewer={viewer}
       {...selected.data}
       preview={
@@ -104,6 +106,7 @@ export function PlantStockScreen() {
 
 function WarehouseStock({
   pageFocus,
+  warehouseFocus,
   viewer,
   warehouseId,
   articleId,
@@ -111,6 +114,7 @@ function WarehouseStock({
 }: {
   viewer: Viewer;
   pageFocus: React.RefObject<ArticlePageFocus | null>;
+  warehouseFocus: React.RefObject<string | null>;
   warehouseId?: string | undefined;
   articleId?: string | undefined;
   preview: React.ReactNode;
@@ -192,11 +196,17 @@ function WarehouseStock({
       <SelectField
         className="w-72 max-w-full"
         label="Warehouse"
+        ref={(select) => {
+          if (!select || warehouseFocus.current !== active.id) return;
+          warehouseFocus.current = null;
+          if (document.activeElement === document.body) select.focus();
+        }}
         value={active.id}
         options={options.map((w) => ({ label: `${w.code}, ${w.name}`, value: w.id }))}
-        onChange={(event) =>
-          void navigate({ to: '.', search: { warehouseId: event.target.value } })
-        }
+        onChange={(event) => {
+          warehouseFocus.current = event.target.value;
+          void navigate({ to: '.', search: { warehouseId: event.target.value } });
+        }}
       />
       {pageInfo.hasNextPage && (
         <Button

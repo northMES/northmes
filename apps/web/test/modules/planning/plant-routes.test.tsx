@@ -253,6 +253,7 @@ it('E06-S07 restores the article search and page from detail and resets paging o
   expect(last()).toMatchObject({ warehouseId, search: 'ax', after: 'next' });
   await userEvent.selectOptions(screen.getByLabelText('Warehouse'), second);
   await screen.findByText('B-1');
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Warehouse')));
   expect(last()).toMatchObject({ warehouseId: second, after: null, before: null });
 });
 it('E06-S07 announces a history failure without hiding the stock item', async () => {
