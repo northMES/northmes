@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUIDv7 } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NEW_PASSWORD_PATH } from '../../../src/modules/core/api/access/new-password.controller.ts';
@@ -700,6 +701,50 @@ describe('sign-in with Better Auth', () => {
     const answer = await setNewPassword('', 'anything', 'a new password');
 
     expect(answer.status).toBe(401);
+  });
+
+  it('masks malformed password JSON before the controller receives it', async () => {
+    const response = await fetch(`${url}${NEW_PASSWORD_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...fromBrowser(testApp.app) },
+      body: '{"newPassword":invalid-marker}',
+    });
+    const correlationId = response.headers.get('x-northmes-correlation-id');
+    expect(correlationId).toBeTruthy();
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      statusCode: 400,
+      error: 'Bad Request',
+      errorCode: 'core.invalid_input',
+      message: 'Send a valid request.',
+      correlationId,
+    });
+  });
+
+  it('masks unexpected account failures and supplies the request ID', async () => {
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    const session = vi
+      .spyOn(testApp.app.get(AuthService), 'sessionOfToken')
+      .mockRejectedValueOnce(new Error('internal-marker'));
+    try {
+      const response = await setNewPassword(`Bearer ${randomUUIDv7()}`, '', '');
+      const correlationId = response.headers.get('x-northmes-correlation-id');
+      expect(correlationId).toBeTruthy();
+      expect(response.status).toBe(500);
+      expect(log).toHaveBeenCalledWith(
+        `First-party request failed with correlation id ${correlationId}`,
+      );
+      expect(JSON.stringify(log.mock.calls)).not.toContain('internal-marker');
+      expect(await response.json()).toEqual({
+        statusCode: 500,
+        errorCode: 'core.internal',
+        message: 'Unexpected error.',
+        correlationId,
+      });
+    } finally {
+      session.mockRestore();
+      log.mockRestore();
+    }
   });
 
   /** A sign-in on /api/auth/sign-in/email from the client that `client` names. */

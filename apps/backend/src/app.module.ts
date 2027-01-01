@@ -2,13 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { type DynamicModule, Module, type Type } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
-import { DomainErrorFilter } from '@northmes/sdk/errors';
 import { BootError } from './boot/boot-error.ts';
 import { CommandsModule } from './commands/commands.module.ts';
 import { type DatabaseMode, DatabaseModule } from './db/database.module.ts';
 import { EventsModule } from './events/events.module.ts';
 import { GraphqlModule } from './graphql/graphql.module.ts';
 import { rootFieldProblems, rootFieldsOf } from './graphql/root-fields.ts';
+import { AppErrorFilter } from './http/first-party-error.ts';
 import { PublicApiModule } from './http/public-api/public-api.module.ts';
 import type { PublicApiCredentials } from './http/public-api/public-api-credentials.ts';
 import { TrustedProxyModule } from './http/trusted-proxy.module.ts';
@@ -96,7 +96,7 @@ export class AppModule {
         ...(declaresQuery ? [GraphqlModule] : []),
         WebModule,
       ],
-      providers: [{ provide: APP_FILTER, useClass: DomainErrorFilter }],
+      providers: [{ provide: APP_FILTER, useClass: AppErrorFilter }],
     };
   }
 }
