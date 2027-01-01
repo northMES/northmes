@@ -192,6 +192,11 @@ describe("the company's settings pages under a plant", () => {
       mismatch = true;
       window.dispatchEvent(new Event('online'));
       const retry = await screen.findByRole('button', { name: 'Retry plant formats' });
+      await waitFor(() =>
+        expect(document.getElementById('announcer-polite')?.textContent).toBe(
+          'Editing is paused until the plant at this address is verified.',
+        ),
+      );
       expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
       expect(api.seen.some((r) => r.operationName === 'CoreUsers')).toBe(false);
       mismatch = false;
