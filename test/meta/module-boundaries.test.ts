@@ -20,6 +20,23 @@ function describeFinding({
 }
 
 describe('module-boundaries', () => {
+  it('ADR 0070 allows serving the web build but rejects importing it or reading web sources by path', () => {
+    const path = 'apps/backend/src/web/static.ts';
+    const text = [
+      "join(import.meta.dirname, '..', '..', '..', 'web', 'dist');",
+      "resolve(import.meta.dirname, '..', '..', '..', 'web', 'src');",
+      "path.join(root, 'apps', 'web', 'src', 'main.ts');",
+      "import '../../../web/dist/app.js';",
+      "import '../../../web/src/modules/core/public-api.ts';",
+    ].join('\n');
+    expect(scan([{ path, text }]).map(describeFinding)).toEqual([
+      `${path}:2 imports ../../../web/src`,
+      `${path}:3 imports apps/web/src/main.ts`,
+      `${path}:4 imports ../../../web/dist/app.js`,
+      `${path}:5 imports ../../../web/src/modules/core/public-api.ts`,
+    ]);
+  });
+
   it('ADR 0070 keeps each app out of the other app, including tests and source reads', () => {
     const web = 'apps/web/src/page.tsx';
     const backend = 'apps/backend/test/graphql/request.ts';

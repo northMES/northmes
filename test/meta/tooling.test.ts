@@ -155,9 +155,9 @@ describe('tooling', () => {
       lintErrors(
         {
           [backend]:
-            "import '@northmes/web';\nimport '../../../../../web/src/main.ts';\nimport '@northmes/web-sdk';",
+            "import '@northmes/web';\nimport '../../../../../web/src/main.ts';\nimport '@northmes/web-sdk';\nimport './web/src/local.ts';",
           [web]:
-            "import type { Host } from '@northmes/backend/testing';\nimport '../../backend/src/main.ts';\nimport '@northmes/contracts';",
+            "import type { Host } from '@northmes/backend/testing';\nimport '../../backend/src/main.ts';\nimport '@northmes/contracts';\nimport './backend/src/local.ts';",
         },
         'lint/style/noRestrictedImports',
       ),
