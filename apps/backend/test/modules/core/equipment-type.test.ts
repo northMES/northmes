@@ -11,11 +11,11 @@ const schema = buildSchema(
 );
 
 describe('Equipment', () => {
-  it("E06-S05 the hand-written GraphQL type has the fields of the register's output schema and the group it reads", () => {
+  it('E06-S05 equipment exposes the register fields, group and allowed operation count', () => {
     const type = schema.getType('Equipment') as GraphQLObjectType;
 
     expect(Object.keys(type.getFields()).sort()).toEqual(
-      [...Object.keys(equipment.node.shape), 'group'].sort(),
+      [...Object.keys(equipment.node.shape), 'group', 'allowedOperationCount'].sort(),
     );
   });
 });
