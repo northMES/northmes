@@ -59,7 +59,7 @@ function StockOrderForm({
   readonly saving: boolean;
   readonly setSaving: (saving: boolean) => void;
   readonly close: () => void;
-  readonly created: (number: string) => void;
+  readonly created: (number: string, id: string) => void;
   readonly remember: () => boolean;
   readonly rejected: () => void;
 }) {
@@ -148,7 +148,7 @@ function StockOrderForm({
     try {
       const { data } = await create({ variables: { input: parsed.data } });
       if (!data) throw new Error('Missing order confirmation');
-      created(data.planningCreateProductionOrder.number);
+      created(data.planningCreateProductionOrder.number, data.planningCreateProductionOrder.id);
     } catch (cause) {
       const definite =
         CombinedGraphQLErrors.is(cause) &&
@@ -265,6 +265,101 @@ function StockOrderForm({
   );
 }
 
+function useStockOrderRecovery(recoveryKey: string) {
+  // Persist only the command ID, scoped to this viewer and plant. An interrupted submission
+  // can be reconciled by ID even when a search or page excludes the new order.
+  const [pending, setPending] = useState<string | null>(() => {
+    try {
+      return z.uuid().safeParse(sessionStorage.getItem(recoveryKey)).data ?? null;
+    } catch {
+      return null;
+    }
+  });
+  function remember(id: string) {
+    try {
+      sessionStorage.setItem(recoveryKey, id);
+    } catch {
+      return false;
+    }
+    setPending(id);
+    return true;
+  }
+  function clear() {
+    try {
+      sessionStorage.removeItem(recoveryKey);
+    } catch {
+      /* The tab can still reconcile in memory. */
+    }
+    setPending(null);
+  }
+  // A rejected retry says nothing about the first request.
+  function rejected() {
+    if (!pending) clear();
+  }
+  return { pending, remember, clear, rejected };
+}
+
+export function StockOrderEntry({
+  recoveryKey,
+  close,
+  created,
+}: {
+  readonly recoveryKey: string;
+  readonly close: () => void;
+  readonly created: (number: string, id: string) => void;
+}) {
+  const { pending, remember, clear, rejected } = useStockOrderRecovery(recoveryKey);
+  const [original] = useState(pending);
+  const [id] = useState(() => original ?? crypto.randomUUID());
+  const [saving, setSaving] = useState(false);
+  const formatsPending = useContext(PlantFormatsPending);
+  const lookup = useQuery(PendingStockOrder, {
+    skip: !original,
+    variables: { id },
+    fetchPolicy: 'no-cache',
+  });
+  const recovered = lookup.data?.planningProductionOrder;
+  if (lookup.loading) return <p>Checking the previous order…</p>;
+  if (formatsPending) return <p>Loading plant formats…</p>;
+  if (recovered)
+    return (
+      <>
+        <p>{confirmation(recovered.number)}</p>
+        <Button
+          onClick={() => {
+            clear();
+            created(recovered.number, recovered.id);
+          }}
+        >
+          Confirm and continue
+        </Button>
+      </>
+    );
+  return (
+    <>
+      {original && (
+        <p>
+          A previous attempt is unconfirmed. Enter the original values to retry with the same order
+          ID.
+        </p>
+      )}
+      <StockOrderForm
+        id={id}
+        saving={saving}
+        setSaving={setSaving}
+        close={close}
+        remember={() => remember(id)}
+        rejected={rejected}
+        created={(number, id) => {
+          clear();
+          announce(confirmation(number));
+          created(number, id);
+        }}
+      />
+    </>
+  );
+}
+
 export function StockOrderDialog({
   refresh,
   recoveryKey,
@@ -276,15 +371,7 @@ export function StockOrderDialog({
   readonly listAvailable: boolean;
   readonly focusSearch: () => void;
 }) {
-  // Persist only the command ID, scoped to this viewer and plant. An interrupted submission
-  // can be reconciled by ID even when a search or page excludes the new order.
-  const [pending, setPending] = useState<string | null>(() => {
-    try {
-      return z.uuid().safeParse(sessionStorage.getItem(recoveryKey)).data ?? null;
-    } catch {
-      return null;
-    }
-  });
+  const { pending, remember, clear, rejected } = useStockOrderRecovery(recoveryKey);
   const formatsPending = useContext(PlantFormatsPending);
   const [id, setId] = useState<string | null>(null);
   const [createdNumber, setCreatedNumber] = useState('');
@@ -293,14 +380,6 @@ export function StockOrderDialog({
   const trigger = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const [saving, setSaving] = useState(false);
-  function clear() {
-    try {
-      sessionStorage.removeItem(recoveryKey);
-    } catch {
-      /* The tab can still reconcile in memory. */
-    }
-    setPending(null);
-  }
   function close() {
     setId(null);
     if (pending) restoreFocus.current = true;
@@ -403,20 +482,8 @@ export function StockOrderDialog({
               saving={saving}
               setSaving={setSaving}
               close={close}
-              remember={() => {
-                try {
-                  sessionStorage.setItem(recoveryKey, id);
-                } catch {
-                  return false;
-                }
-                setPending(id);
-                return true;
-              }}
-              rejected={() => {
-                // A rejected retry says nothing about the first request. Reconcile that
-                // request on close before allowing another order ID.
-                if (!pending) clear();
-              }}
+              remember={() => remember(id)}
+              rejected={rejected}
               created={(number) => {
                 setCreatedNumber(number);
                 announce(confirmation(number));

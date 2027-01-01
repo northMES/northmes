@@ -139,13 +139,12 @@ export function planningRoutes(plantRoute: PlantRoute) {
     validateSearch: customerOrderPageSearch,
     component: lazyRouteComponent(() => import('./screens.ts'), 'CustomerOrderScreen'),
   });
-  // New production order and New customer order (design #768), on the in-memory store of
-  // orders entered by hand until the planning server's commands exist.
+  // Only demo plants can use the example order forms.
   const newOrderRoute = createRoute({
     getParentRoute: () => ordersRoute,
     path: linkEntry(planningLinks.orders.new).path,
     validateSearch: newOrderSearch,
-    component: exampleScreen(lazyRouteComponent(() => import('./screens.ts'), 'NewOrderScreen')),
+    component: lazyRouteComponent(() => import('./screens.ts'), 'NewOrderScreen'),
   });
   const newCustomerOrderRoute = createRoute({
     getParentRoute: () => customerOrdersRoute,

@@ -43,6 +43,7 @@ function open(href: string) {
   const { fetch, seen } = fakeApi({
     CoreCompanies: companies,
     CoreViewer: () => access,
+    StockOrderAccess: () => access,
     PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
     PlantJobPage: () => ({
       machineCounts: [],
@@ -78,6 +79,13 @@ it('E07-S08 keeps empty lists empty when navigating from jobs to production orde
   await userEvent.click(screen.getByRole('link', { name: 'Production orders' }));
   await screen.findByRole('heading', { name: 'No production orders yet' });
   expect(screen.queryByRole('table')).toBeNull();
+});
+
+it('E07-S08 a reader cannot create a stock order at this plant', async () => {
+  const seen = open(planningLinks.orders.new({ plant }).href);
+  await screen.findByText('You cannot create stock orders at this plant.');
+  expect(screen.queryByRole('button', { name: 'Create order' })).toBeNull();
+  expect(seen.map(({ operationName }) => operationName)).not.toContain('StockArticles');
 });
 
 it.each([
@@ -121,7 +129,6 @@ it.each([
   planningLinks.customerOrders.customerOrder({ plant, customerOrderId: '40211' }).href,
   planningLinks.stock({ plant }).href,
   planningLinks.stock.article({ plant, articleId: 'example' }).href,
-  planningLinks.orders.new({ plant }).href,
   planningLinks.orders.order.edit({ plant, orderId }).href,
 ])('E07-S08 keeps example records and forms out of %s', async (href) => {
   open(href);
