@@ -133,6 +133,32 @@ describe('the projected balance of an article (plan 07, Material warnings; desig
     expect(projection.lowest.balance).toBe(40);
   });
 
+  it('orders stock by a millionth before breaking ties by article number', () => {
+    const rows = stockRows({
+      ...snapshot,
+      balances: ['30-2011', '30-2014', '30-2020'].map((article) => ({
+        article,
+        warehouse: 'A-QH',
+        quantity: 999_999_999_999,
+      })),
+      movements: [
+        {
+          article: '30-2020',
+          warehouse: 'A-QH',
+          id: 'out',
+          quantity: -0.000001,
+          kind: 'transferOut',
+          counted: true,
+          atMs: snapshot.nowMs,
+          dateOnly: false,
+          dateFrom: 'ERP date',
+          reference: 'Transfer',
+        },
+      ],
+    });
+    expect(rows.map((row) => row.article.number)).toEqual(['30-2020', '30-2011', '30-2014']);
+  });
+
   it('#729 ST1 lists the articles with stock or movements at the plant, materials first, by lowest projected balance', () => {
     const rows = stockRows(snapshot);
 
