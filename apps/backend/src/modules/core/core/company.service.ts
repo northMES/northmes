@@ -8,6 +8,7 @@ import { canOpen } from './access/access.ts';
 
 /** A plant as core's service hands it out. */
 export interface PlantRecord {
+  readonly version: number;
   /** The plant's scope id. */
   readonly id: string;
   /** The plant's segment of the web's URLs, which x-northmes-plant also names. */
@@ -53,6 +54,7 @@ export class CompanyService {
           'p.id as plantId',
           'p.slug',
           'p.name as plantName',
+          'p.version',
         ])
         .where('c.id', 'in', companyIds)
         .orderBy('c.name')
@@ -73,9 +75,19 @@ export class CompanyService {
         plants: [],
       };
       companies.set(row.companyId, company);
-      if (row.plantId !== null && row.slug !== null && row.plantName !== null) {
+      if (
+        row.plantId !== null &&
+        row.slug !== null &&
+        row.plantName !== null &&
+        row.version !== null
+      ) {
         if (canOpen(principal, row.plantId)) {
-          company.plants.push({ id: row.plantId, slug: row.slug, name: row.plantName });
+          company.plants.push({
+            id: row.plantId,
+            slug: row.slug,
+            name: row.plantName,
+            version: row.version,
+          });
         }
       }
     }

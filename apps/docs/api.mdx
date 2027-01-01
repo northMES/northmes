@@ -317,7 +317,11 @@ For compatibility, a bare plant slug works only when the caller can open exactly
 
 Omit the plant header for `corePlantTimeZones(companyId: ID!)` and `coreCreatePlant`. Both require `core.plant:create` at the company. Supply `id`, `companyId`, `name`, `slug`, `timeZone` and `productionDayStart` (`HH:mm`) in the mutation input. A duplicate slug within the company returns `core.plant_slug_taken` on `slug`.
 
-If the response is lost, resend the same input. The command trims leading and trailing spaces from the name before comparing it. A retry in the same company with a different trimmed name, slug, time zone or production day start returns `core.plant_id_conflict`.
+If the `coreCreatePlant` response is lost, resend the same input. The command trims leading and trailing spaces from the name before comparing it. A retry in the same company with a different trimmed name, slug, time zone or production day start returns `core.plant_id_conflict`.
+
+To rename a plant, set `x-northmes-plant` to its company and plant address. Read `id` and `version` from `coreCompanies { plants { id name slug version } }`. Call `coreRenamePlant` with that `id`, the new `name` (1 to 80 characters after trimming) and `expectedVersion` set to the version you read. The command needs `core.plant:update` at the selected plant. It returns the updated plant and leaves the address and clock unchanged.
+
+Each successful rename increments `version`. A stale `expectedVersion` returns `core.version_conflict` and leaves the saved name unchanged. If a response is lost or you receive this conflict, read the current name and version. If the intended name is already saved, stop. Otherwise, review the change before submitting a rename with the new version.
 
 ## Customers
 

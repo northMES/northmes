@@ -979,6 +979,20 @@ input CoreRemoveRoleAssignmentInput {
   reason: String
 }
 
+"""The input of coreRenamePlant."""
+input CoreRenamePlantInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Plant name."""
+  name: String!
+}
+
 """The input of coreResetPassword."""
 input CoreResetPasswordInput {
   """
@@ -1656,6 +1670,33 @@ enum CycleTimeUnit {
 
   """Seconds."""
   SECOND
+}
+
+"""An active machine on the dashboard."""
+type DashboardMachine {
+  """The machine's code at the plant."""
+  code: String!
+
+  """The machine's id."""
+  id: ID!
+
+  """Whether planners can schedule jobs on this machine."""
+  isPlannable: Boolean!
+
+  """The machine's name."""
+  name: String!
+}
+
+"""The machine table and planning counts at one point in time."""
+type DashboardMachines {
+  """The first ten active machines by code."""
+  machines: [DashboardMachine!]!
+
+  """Active machines that planners can schedule jobs on."""
+  plannableCount: Int!
+
+  """All active machines at the plant."""
+  totalCount: Int!
 }
 
 """A tab of the dashboard, with the widgets of its layout."""
@@ -2821,6 +2862,11 @@ type Mutation {
   ): CreatedIntegrationToken!
 
   """
+  Creates the signed-in user's first personal tab at the current plant's company, or returns their first tab there.
+  """
+  coreCreatePersonalDashboardTab: DashboardTab!
+
+  """
   Create a plant without a plant header. Needs core.plant:create at the company.
   """
   coreCreatePlant(
@@ -2897,6 +2943,12 @@ type Mutation {
     """The input of the command core.removeRoleAssignment."""
     input: CoreRemoveRoleAssignmentInput!
   ): RoleAssignment!
+
+  """Rename the selected plant. Needs core.plant:update at that plant."""
+  coreRenamePlant(
+    """The input of the command core.renamePlant."""
+    input: CoreRenamePlantInput!
+  ): Plant!
 
   """
   Gives a user of the company a new temporary password, which the answer shows once, and ends the user's sessions. Needs core.user:resetPassword at every company the user belongs to.
@@ -4015,6 +4067,9 @@ type Plant {
   The plant's URL segment, unique within its company. Use companySlug/plantSlug in x-northmes-plant.
   """
   slug: String!
+
+  """Plant name version for coreRenamePlant."""
+  version: Int!
 }
 
 """The clock shared by the plant calendars."""
@@ -4443,6 +4498,11 @@ type Query {
     """
     search: String
   ): CustomerConnection!
+
+  """
+  Active machines and planning counts at the request plant. Needs core.equipment:read.
+  """
+  coreDashboardMachines: DashboardMachines!
 
   """
   The dashboard's tabs at the request's plant: the company's, then the plant's, then the signed-in user's own, each in its order. Needs no permission beyond opening the plant.

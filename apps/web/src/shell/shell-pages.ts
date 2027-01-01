@@ -60,9 +60,14 @@ export function shownTo(permissions: ReadonlySet<string> | undefined) {
   return ({
     permission,
     additionalPermissions,
-  }: Pick<MenuLink, 'permission' | 'additionalPermissions'>) =>
-    (permission === undefined || !!permissions?.has(permission)) &&
-    (additionalPermissions?.every((key) => permissions?.has(key)) ?? true);
+  }: Pick<MenuLink | SettingsLink, 'permission'> & Pick<MenuLink, 'additionalPermissions'>) => {
+    if (additionalPermissions?.some((key) => !permissions?.has(key))) return false;
+    if (permission === undefined) return true;
+    if (!permissions) return false;
+    return typeof permission === 'string'
+      ? permissions.has(permission)
+      : permission.some((key) => permissions.has(key));
+  };
 }
 
 /** Whether an item of a module's links is a nested group of entries. */

@@ -52,6 +52,7 @@ const lines: Readonly<Record<string, string>> = {
   'core.audit:read': 'Read the audit log',
   'core.settings:manage': 'Change core settings',
   'core.plant:create': 'Create plants',
+  'core.plant:update': 'Rename plants',
   'core.onboarding:manage': 'Run onboarding',
   'core.company:update': 'Rename the company',
   'planning.productionOrder:read': 'Read production orders and the planning board',

@@ -13,7 +13,7 @@ Every ADR is public and self-contained. It states the names, versions, measured 
 | Architecture, modules and plugins | 0002, 0003, 0022, 0037, 0057, 0064, 0068, 0070, 0075 |
 | Data and platform | 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012, 0013, 0014, 0017, 0023, 0024, 0054, 0059, 0060, 0066, 0071 |
 | GraphQL, realtime and MCP | 0015, 0016, 0018, 0034, 0070 |
-| Web | 0019, 0020, 0021, 0053, 0061, 0062, 0067, 0070, 0075, 0092, 0094 |
+| Web | 0019, 0020, 0021, 0053, 0061, 0062, 0067, 0070, 0075, 0078, 0092, 0094, 0100 |
 | Production planning | 0025, 0026, 0027, 0028, 0029, 0030, 0083, 0089, 0090, 0091, 0096, 0097 |
 | ERP integration and the Pyramid connector | 0031, 0032 |
 | Operator station | 0033 |
@@ -196,5 +196,6 @@ On 2026-12-18 the index holds 97 ADRs: 52 accepted and 45 proposed, 93 for relea
 | 0097 | [Undo and redo by draft action](0097-undo-and-redo-by-draft-action.md) | proposed | 1 | |
 | 0098 | [Backport fixes to supported release lines](0098-backport-fixes-to-supported-release-lines.md) | proposed | later | maintainer (M-112: covered minor lines, fix classes by major, five-year LTS coverage and support end dates) |
 | 0099 | [Use GitHub approvals and code owners for merge decisions](0099-use-github-approvals-and-code-owners-for-merge-decisions.md) | proposed | 1 | |
+| 0100 | [Authorize the first personal dashboard tab by plant access](0100-authorize-the-first-personal-dashboard-tab-by-plant-access.md) | proposed | 1 | |
 
-Next free number: 0100. Only Krister Johansson sets a status to accepted.
+Next free number: 0101. Only Krister Johansson sets a status to accepted.

@@ -8,6 +8,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CoreDashboardTabs } from '../../../src/modules/core/screens/dashboard/dashboard-tabs.graphql.ts';
 import { CoreSaveDashboardTab } from '../../../src/modules/core/screens/dashboard/save-dashboard-tab.graphql.ts';
+import { viewerQuery } from './access-fixtures.ts';
 import { plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(() => {
@@ -94,11 +95,20 @@ function openWith(
 
 describe('widgets that plugins contribute to the dashboard (ADR 0068, M-32)', () => {
   it('M-32 A2 keeps contributed widgets available without displaying or offering demo data at a real plant', async () => {
-    renderCoreAt(coreLinks.dashboard({ plant }).href, [tabsQuery(myShift([late]))], {
-      examples: false,
-      contributions: [count],
-    });
-    const region = await screen.findByRole('region', { name: 'Late orders' });
+    renderCoreAt(
+      coreLinks.dashboard({ plant }).href,
+      [
+        tabsQuery(myShift([late, widget('plant-v1-parts', 'VALUE', null, 3, 'Parts')])),
+        viewerQuery(['core.equipment:read']),
+      ],
+      {
+        examples: false,
+        contributions: [count],
+      },
+    );
+    expect(await screen.findByText('You do not have access to active articles.')).toBeDefined();
+    const region = screen.getByRole('region', { name: 'Late orders' });
+    expect(region.textContent).toContain('This example widget has no plant data source.');
     expect(within(region).queryByTestId('widget-value')).toBeNull();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Edit layout' }));
@@ -106,7 +116,9 @@ describe('widgets that plugins contribute to the dashboard (ADR 0068, M-32)', ()
     const catalog = await screen.findByRole('dialog', { name: 'Add widget' });
     expect(within(catalog).getByRole('button', { name: 'Add Article count' })).toBeTruthy();
     expect(within(catalog).queryByText(/demo data/i)).toBeNull();
-    expect(within(catalog).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(catalog).getByRole('button', { name: 'Add Machines' })).toBeDefined();
+    expect(within(catalog).getByRole('button', { name: 'Add Machine planning' })).toBeDefined();
+    expect(within(catalog).getAllByRole('listitem')).toHaveLength(3);
   });
   it("draws a contributed widget with its plugin's component, given the plant, without the Demo badge", async () => {
     openWith(myShift([late, widget('w-count', 'CONTRIBUTION', count.id, 3, 'Articles here')]), [
