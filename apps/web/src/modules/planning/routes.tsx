@@ -40,7 +40,7 @@ function customerPage(Example: RouteComponent, page: 'list' | 'detail' | 'new') 
         ? 'PlantNewCustomerOrder'
         : 'PlantCustomerOrder',
   );
-  return function CustomerPage() {
+  function CustomerPage() {
     const examples = useContext(ExamplePlant);
     const { plant } = useShell();
     const { search, pathname } = useLocation();
@@ -88,7 +88,11 @@ function customerPage(Example: RouteComponent, page: 'list' | 'detail' | 'new') 
         </PageFrame>
       );
     return <Live key={pathname} />;
+  }
+  CustomerPage.preload = async () => {
+    await Promise.all([Example.preload?.(), Live.preload?.()]);
   };
+  return CustomerPage;
 }
 function exampleScreen(Screen: RouteComponent) {
   function ExampleOnly() {
