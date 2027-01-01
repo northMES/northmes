@@ -4,6 +4,7 @@ import { Inject } from '@nestjs/common';
 import { Args, ID, Query, Resolver } from '@nestjs/graphql';
 import { RoutingService } from '../../../core/routing.service.ts';
 import { RoutingOperation } from '../types/routing-operation.type.ts';
+import { type MachineOperationArgs, machineOperationList } from './machine-operation.list.ts';
 import { type EquipmentArgs, operationEquipmentList } from './operation-equipment.list.ts';
 import { operationToolList, type ToolArgs } from './operation-tool.list.ts';
 import { type RegisterArgs, routingList } from './routing.list.ts';
@@ -12,6 +13,18 @@ import { type RoutingArgs, routingOperationList } from './routing-operation.list
 @Resolver(() => RoutingOperation)
 export class RoutingQueryResolver {
   constructor(@Inject(RoutingService) private readonly routings: RoutingService) {}
+
+  @Query(() => machineOperationList.Connection, {
+    description:
+      'Operations allowed on this machine at this plant. Needs core.routing:read, core.article:read and core.equipment:read.',
+  })
+  coreMachineOperations(
+    @Args('equipmentId', { type: () => ID, description: 'The machine to inspect.' })
+    equipmentId: string,
+    @Args({ type: () => machineOperationList.Args }) args: MachineOperationArgs,
+  ) {
+    return this.routings.machineOperations(equipmentId, args);
+  }
 
   @Query(() => routingList.Connection, {
     description:

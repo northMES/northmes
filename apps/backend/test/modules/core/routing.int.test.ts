@@ -667,6 +667,65 @@ describe('company routing operations', () => {
       headers: { authorization, 'x-northmes-plant': plant.slug },
     });
   }
+  it('lists only local machine operations and requires all three reads', async () => {
+    const { plantA, plantAdminA, plantAdminB, assignment, local, add, machine } =
+      await equipmentSetup();
+    const query = `query($id:ID!){coreMachineOperations(equipmentId:$id, first:1){
+      edges{node{equipmentId articleNumber operationNumber name isDefault}}
+    }}`;
+    const counts = `{coreEquipmentList { edges { node {code allowedOperationCount} } }}`;
+    const permissions = ['core.routing:read', 'core.article:read', 'core.equipment:read'];
+    for (const missing of permissions) {
+      const reader = await plantReader(
+        plantA,
+        permissions.filter((p) => p !== missing),
+      );
+      expect(await reader.send(query, { id: local })).toMatchObject({
+        errors: [{ extensions: { errorCode: 'core.forbidden' } }],
+      });
+      if (missing !== 'core.equipment:read')
+        expect(await reader.send(counts)).toMatchObject({
+          data: { coreEquipmentList: { edges: [{ node: { allowedOperationCount: null } }] } },
+        });
+    }
+    expect(
+      await plantAdminA.send(add, { input: { ...assignment, equipmentId: local } }),
+    ).toMatchObject({ data: { coreAddOperationEquipment: { id: assignment.id } } });
+    const expected = {
+      data: {
+        coreMachineOperations: {
+          edges: [
+            {
+              node: {
+                equipmentId: local,
+                articleNumber: 'BOARD',
+                operationNumber: 10,
+                name: 'Saw',
+                isDefault: true,
+              },
+            },
+          ],
+        },
+      },
+    };
+    expect(await plantAdminA.send(query, { id: local })).toMatchObject(expected);
+    const empty = { data: { coreMachineOperations: { edges: [] } } };
+    expect(await plantAdminA.send(query, { id: await machine(plantAdminA, 'S2') })).toMatchObject(
+      empty,
+    );
+    expect(await plantAdminB.send(query, { id: local })).toMatchObject(empty);
+    expect(await plantAdminA.send(counts)).toMatchObject({
+      data: {
+        coreEquipmentList: {
+          edges: [
+            { node: { code: 'S1', allowedOperationCount: 1 } },
+            { node: { code: 'S2', allowedOperationCount: 0 } },
+          ],
+        },
+      },
+    });
+  });
+
   it('requires both reads to see overrides and a separate grant to assign a machine', async () => {
     const { plantA, plantAdminA, plantAdminB, readerA, assignment, local, add, machines, input } =
       await equipmentSetup();

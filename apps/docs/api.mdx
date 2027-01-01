@@ -82,6 +82,8 @@ On `OperationEquipment`, select `cycleTimeEntryValue` and `cycleTimeEntryUnit` t
 
 `coreRoutingEquipment(articleId: ID!)` pages through the same assignments for all operations of one routing with the same permissions. Match `routingOperationId` to the operation's `id`. Both lists return `machineCode` and `machineName` for active machines.
 
+`coreMachineOperations(equipmentId: ID!)` pages through operations that allow this machine on active articles assigned to this plant. It needs `core.equipment:read`, `core.routing:read` and `core.article:read`. Each result includes the operation id, article number, operation number, name and `isDefault`. `Equipment.allowedOperationCount` returns the count, or null without routing or article read access.
+
 `coreAddOperationEquipment` also requires `core.routing:assignEquipment`. Supply a new `id`, `routingOperationId` and `equipmentId`. Set `isDefault` on at most one machine per operation at each plant. Supply `cycleTime`, `retoolTime`, `piecesPerCycle` or `cyclesPerPiece` only when the machine needs a different value. A zero retool time overrides the shared setup time.
 
 Archiving a machine hides its assignments. If you add a new default while the previous default is archived, restoring the old machine brings back its rate overrides but leaves the new machine as default. Without a replacement, restoring the machine also restores its default status.

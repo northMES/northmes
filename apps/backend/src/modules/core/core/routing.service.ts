@@ -5,6 +5,10 @@ import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import {
+  type MachineOperationArgs,
+  machineOperationList,
+} from '../api/routing/queries/machine-operation.list.ts';
+import {
   type EquipmentArgs,
   operationEquipmentList,
 } from '../api/routing/queries/operation-equipment.list.ts';
@@ -15,6 +19,7 @@ import {
   routingOperationList,
 } from '../api/routing/queries/routing-operation.list.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
+import { can } from './access/access.ts';
 import { requestScope } from './access/request-scope.ts';
 import {
   assignedArticles,
@@ -27,6 +32,58 @@ import {
 @Injectable()
 export class RoutingService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
+
+  machineOperations(id: string, args: MachineOperationArgs) {
+    const { plantId } = requestScope('core.equipment:read');
+    requestScope('core.article:read');
+    requestScope('core.routing:read');
+    if (!plantId || !z.uuid().safeParse(id).success)
+      throw new BadRequestException('Choose a plant and a valid machine.');
+    return machineOperationList.page(
+      this.db,
+      (tx) => {
+        const links = tx
+          .selectFrom('core.active_operation_equipment')
+          .where('scope_id', '=', plantId)
+          .where('equipment_id', '=', id)
+          .select('routing_operation_id');
+        return assignedOperations(tx, plantId)
+          .where('id', 'in', links)
+          .select(['id', 'name', 'operation_number as operationNumber'])
+          .select((eb) => [
+            eb.val(id).as('equipmentId'),
+            eb('id', 'in', links.where('is_default', '=', true))
+              .$castTo<boolean>()
+              .as('isDefault'),
+            sql<string>`(select a.code from core.routing r join core.article a on a.id=r.article_id
+            where r.id=core.routing_operation.routing_id)`.as('articleNumber'),
+          ]);
+      },
+      args,
+    );
+  }
+
+  async operationCounts(ids: readonly string[]) {
+    const { plantId, principal } = requestScope('core.equipment:read');
+    if (
+      !plantId ||
+      !can(principal, 'core.article:read', plantId) ||
+      !can(principal, 'core.routing:read', plantId)
+    )
+      return ids.map(() => null);
+    const rows = await this.db.transaction((tx) =>
+      tx
+        .selectFrom('core.active_operation_equipment')
+        .where('scope_id', '=', plantId)
+        .where('equipment_id', 'in', ids)
+        .where('routing_operation_id', 'in', assignedOperations(tx, plantId).select('id'))
+        .groupBy('equipment_id')
+        .select(['equipment_id', sql<number>`count(*)::int`.as('count')])
+        .execute(),
+    );
+    const counts = new Map(rows.map((row) => [row.equipment_id, row.count]));
+    return ids.map((id) => counts.get(id) ?? 0);
+  }
 
   register(args: RegisterArgs, articleNumber?: string | null, withOperations?: boolean | null) {
     const { plantId } = requestScope('core.routing:read');
