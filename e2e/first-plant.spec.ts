@@ -6,13 +6,36 @@ import { landingPath } from '../apps/web/src/ui/lib/landing-link.ts';
 import { expect, test } from './fixtures.ts';
 
 // Both passwords are single-run values. Keep them out of browser traces.
-test.use({ firstPlant: true, trace: 'off' });
+test.use({ firstPlant: true, trace: 'off', actionTimeout: 10000 });
 
-test('E05-S15 Company admin creates the first plant and returns through Settings', async ({
+test('E05-S15 Company admin creates the first plant and opens master data, planning and settings without business records', async ({
   page,
   stack,
   checkA11y,
 }) => {
+  test.slow();
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) =>
+    pageErrors.push(`${error.name} at ${new URL(page.url()).pathname}`),
+  );
+  const open = async (name: string) => {
+    await page.getByRole('link', { name, exact: true }).click();
+  };
+  const main = page.getByRole('main');
+  const release = page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Release orders' });
+  const checkPage = async (state: string) => {
+    await expect(main.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(main.getByText(/^Could not load|^Something went wrong/)).toHaveCount(0);
+    await checkA11y(`First plant ${state}`);
+    expect(pageErrors, state).toEqual([]);
+  };
+  const empty = async (name: string, message: string) => {
+    await open(name);
+    await expect(main.getByText(message, { exact: true })).toBeVisible();
+    await checkPage(name);
+  };
   const admin = stack.firstAdmin;
   if (!admin) throw new Error('Expected the new company admin');
   await page.goto(landingPath);
@@ -30,8 +53,13 @@ test('E05-S15 Company admin creates the first plant and returns through Settings
   await expect(first).toHaveAttribute('href', `/settings/${admin.companyId}/core/plants`);
   await checkA11y('First plant link');
   const gate = Promise.withResolvers<void>();
+  let failDashboard = true;
   await page.route('**/graphql', async (route) => {
     if (route.request().postData()?.includes('CorePlantTimeZones')) await gate.promise;
+    if (failDashboard && route.request().postData()?.includes('CoreDashboardTabs')) {
+      await route.fulfill({ status: 503 });
+      return;
+    }
     await route.continue();
   });
   await first.click();
@@ -67,7 +95,41 @@ test('E05-S15 Company admin creates the first plant and returns through Settings
   await link.click();
   const settings = page.getByRole('link', { name: 'Settings', exact: true });
   await expect(settings).toBeVisible();
-  await checkA11y('First plant dashboard');
+  await expect(main.getByText('Could not load the dashboard')).toBeVisible();
+  await checkA11y('First plant dashboard unavailable');
+  failDashboard = false;
+  await main.getByRole('button', { name: 'Try again' }).click();
+  await expect(main.getByText('No dashboard tabs yet')).toBeVisible();
+  await checkPage('dashboard');
+  await page.getByRole('button', { name: 'Master data' }).click();
+  await checkPage('Master data expanded');
+  await empty('Articles', 'No articles yet');
+  await empty('Article groups', 'No article groups yet');
+  await empty('Routings', 'No routings yet');
+  await empty('Tools', 'No tools yet');
+  await empty('Customers', 'No customers yet');
+
+  // Release orders links to the plant's own jobs and timelines.
+  await empty('Release orders', 'No production orders yet');
+  await page.getByRole('button', { name: 'New stock order' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByText('Assign an article to this plant and add a routing operation first.'),
+  ).toBeVisible();
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await checkA11y('First plant stock order without articles');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await empty('Plant job orders', 'No open job orders');
+  await page.getByRole('tab', { name: 'Workload' }).click();
+  await expect(main.getByText('No plant calendar', { exact: true })).toBeVisible();
+  await checkPage('workload');
+  for (const timeline of ['Plant order Gantt', 'Plant planning board']) {
+    await release.click();
+    await open(timeline);
+    await expect(main.getByRole('heading', { name: 'Confirm plant working hours' })).toBeVisible();
+    await checkPage(`${timeline} before calendar setup`);
+  }
   await settings.click();
   const plants = page.getByRole('link', { name: 'Plants', exact: true });
   await expect(plants).toBeVisible();
@@ -77,6 +139,28 @@ test('E05-S15 Company admin creates the first plant and returns through Settings
   );
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
   await checkA11y('First plant settings');
+  await empty('Machines', 'No machines yet');
+  await empty('Equipment groups', 'No equipment groups yet');
+  await open('Plant formats');
+  await expect(main.getByRole('combobox', { name: 'Date format' })).toBeVisible();
+  await checkPage('plant formats');
+  await open('Planning rules');
+  await expect(main.getByRole('region', { name: 'Frozen window' })).toBeVisible();
+  await checkPage('planning rules');
+  await open('Board fields');
+  await expect(main.getByRole('region', { name: 'Hover fields' })).toBeVisible();
+  await checkPage('board fields');
+  await open('General');
+  await expect(main.getByRole('combobox', { name: 'Data language' })).toBeVisible();
+  await checkPage('general');
+  await open('Users');
+  await expect(main.getByRole('row').filter({ hasText: 'first.admin' })).toBeVisible();
+  await checkPage('users');
+  await empty('Roles', 'No custom roles yet');
+  await empty('Warehouses', 'No warehouses yet');
+  await open('Company formats');
+  await expect(main.getByRole('combobox', { name: 'Date format' })).toBeVisible();
+  await checkPage('company formats');
   await plants.click();
   await expect(link).toBeVisible();
   await page.reload();
@@ -88,6 +172,8 @@ test('E05-S15 Company admin creates the first plant and returns through Settings
   const hours = page.getByRole('link', { name: 'Plant working hours' });
   await expect(hours).toBeVisible();
   await checkA11y('First plant calendars');
+  await empty('Plant exceptions', 'No plant calendar yet');
+  await open('Calendars');
   await hours.click();
   await expect(page.getByText(/production day starts at 06:00 in Europe\/Stockholm/)).toBeVisible();
   await checkA11y('First plant clock before shifts');
@@ -106,4 +192,18 @@ test('E05-S15 Company admin creates the first plant and returns through Settings
     page.getByText(/Europe\/Stockholm. The production day starts at 06:00/),
   ).toBeVisible();
   await checkA11y('First calendar with saved plant clock');
+
+  // The calendar opens the timelines, still without machines or orders.
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
+  await release.click();
+  await empty('Plant order Gantt', 'No open orders');
+  await release.click();
+  await empty('Plant planning board', 'No machines to plan at this plant yet');
+  await release.click();
+  await open('Plant job orders');
+  await expect(main.getByText('No open job orders')).toBeVisible();
+  await checkPage('job orders after calendar setup');
+  await page.getByRole('tab', { name: 'Workload' }).click();
+  await expect(main.getByText('No plannable machines')).toBeVisible();
+  await checkPage('workload after calendar setup');
 });
