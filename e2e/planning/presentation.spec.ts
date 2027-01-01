@@ -122,7 +122,10 @@ test('E06-S13 live order deadlines follow the company and plant across a same-do
   await expect(editor).toHaveCSS('opacity', '1');
   await page.context().setOffline(true);
   await page.context().setOffline(false);
-  await expect(page.getByText('25/10/2026 2:05 pm')).toBeVisible();
+  await expect(page.locator('table').getByText('25/10/2026 2:05 pm')).toBeVisible();
+  await expect(
+    page.locator('section[aria-label="Selected order"]').getByText('25/10/2026 2:05 pm'),
+  ).toBeVisible();
   await expect(editor.getByLabel('Deadline date')).toHaveValue('2026-10-26');
   await expect(editor.getByText('YYYY-MM-DD')).toBeVisible();
   await checkA11y('Deadline draft retains its original format after reconnect');
