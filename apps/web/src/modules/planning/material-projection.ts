@@ -66,6 +66,8 @@ export interface Projection {
   readonly steps: readonly ProjectionStep[];
   /** The lowest balance and when it begins: the stock time when nothing goes lower. */
   readonly lowest: {
+    /** Exact millionths for comparisons, before rounding the preview balance. */
+    readonly units: bigint;
     readonly balance: number;
     readonly atMs: number;
     readonly dateOnly: boolean;
@@ -97,8 +99,7 @@ export function projectionOf(
     0n,
   );
   const start = previewBalance(units);
-  let lowestUnits = units;
-  let lowest = { balance: start, atMs: snapshot.stockAsOfMs, dateOnly: false };
+  let lowest = { units, balance: start, atMs: snapshot.stockAsOfMs, dateOnly: false };
   const steps = snapshot.movements
     .filter((movement) => movement.article === article && picked.has(movement.warehouse))
     .sort(compareMovements)
@@ -106,9 +107,8 @@ export function projectionOf(
       if (!movement.counted) return { movement, balance: undefined };
       units += previewUnits(movement.quantity);
       const balance = previewBalance(units);
-      if (units < lowestUnits) {
-        lowestUnits = units;
-        lowest = { balance, atMs: movement.atMs, dateOnly: movement.dateOnly };
+      if (units < lowest.units) {
+        lowest = { units, balance, atMs: movement.atMs, dateOnly: movement.dateOnly };
       }
       return { movement, balance };
     });
@@ -162,7 +162,7 @@ function shortReasonOf(
   article: InventoryArticle,
   plant: Projection,
 ): ShortReason | undefined {
-  if (plant.lowest.balance >= 0) return undefined;
+  if (plant.lowest.units >= 0n) return undefined;
   if (article.kind === 'material') {
     const shortages = materialShortages(snapshot).filter(
       (each) => each.material.number === article.number,
@@ -221,6 +221,11 @@ export function isAtPlant(
   );
 }
 
+export function compareLowest(a: StockRow, b: StockRow): number {
+  if (a.lowest.units === b.lowest.units) return 0;
+  return a.lowest.units < b.lowest.units ? -1 : 1;
+}
+
 /**
  * The rows of the Stock page (ST1): every article with a balance row or a planned movement at
  * the plant, or in the picked warehouses, materials first, then by the lowest projected balance, then by number.
@@ -232,7 +237,7 @@ export function stockRows(snapshot: InventorySnapshot, warehouses?: readonly str
     .sort(
       (a, b) =>
         Number(a.article.kind === 'finished') - Number(b.article.kind === 'finished') ||
-        a.lowest.balance - b.lowest.balance ||
+        compareLowest(a, b) ||
         compareCodes(a.article.number, b.article.number),
     );
 }
