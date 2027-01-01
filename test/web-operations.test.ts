@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { globSync, readFileSync } from 'node:fs';
-import { maxAliasesRule } from '@escape.tech/graphql-armor-max-aliases';
-import { maxDepthRule } from '@escape.tech/graphql-armor-max-depth';
-import { GraphQLSchemaHost } from '@nestjs/graphql';
 import { type GraphQLSchema, Kind, parse, specifiedRules, validate } from 'graphql';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { withInRepoApp } from '../../src/boot/in-repo-app.ts';
-import { operationCost } from '../../src/graphql/cost.ts';
-import { graphqlLimits } from '../../src/graphql/limits.ts';
+import { operationCost } from '../apps/backend/src/graphql/cost.ts';
+import { graphqlLimits } from '../apps/backend/src/graphql/limits.ts';
+import {
+  inRepoSchema,
+  maxAliasesRule,
+  maxDepthRule,
+} from '../apps/backend/test/graphql/operation-schema.ts';
 
 // The web's screens must keep loading under the limits of #477. Each operation file in apps/web
 // holds one operation inside gql`...`; a screen change that crosses a limit fails here, not in the
 // browser.
 
-const webSource = new URL('../../../web/src/', import.meta.url);
+const webSource = new URL('../apps/web/src/', import.meta.url);
 
 /** Every web operation, by its file under apps/web/src. */
 function webOperations(): { file: string; source: string }[] {
@@ -39,7 +40,7 @@ describe('the web operations under the request limits (B4)', () => {
   let schema: GraphQLSchema;
   beforeAll(async () => {
     // Printed SDL drops the field extensions used to price unbounded lists.
-    schema = await withInRepoApp(async (app) => app.get(GraphQLSchemaHost).schema);
+    schema = await inRepoSchema();
   });
 
   it('E06-S11 charges each expansion and each windows selection through aliases and fragments', () => {

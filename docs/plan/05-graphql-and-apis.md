@@ -221,7 +221,7 @@ The SDK's `/graphql` subpath owns `defineSubgraph`, the driver, `graphqlKit`, `e
 | Introspection | refused without a session | gateway |
 | Persisted documents | manifest generated now, enforced later | web build |
 
-A depth of 12 allows three nested connection levels plus a related object, because each connection costs three levels (field, `edges`, `node`). The cost keeps the model of Hive's `demandControl`: an object costs 1, a scalar nothing, and a list the cost of one item times the number it may return. A table of 100 orders with customer, `totalCount` and `pageInfo` costs 302; 100 orders with 100 operations each costs 1 + 100 × (3 + 100 × 2) = 20 301 and is refused before any field runs. The cost reads the variables, so it runs after validation. `apps/backend/test/graphql/web-operations.test.ts` keeps every web operation within the depth, alias and cost limits with every page at 100.
+A depth of 12 allows three nested connection levels plus a related object, because each connection costs three levels (field, `edges`, `node`). The cost keeps the model of Hive's `demandControl`: an object costs 1, a scalar nothing, and a list the cost of one item times the number it may return. A table of 100 orders with customer, `totalCount` and `pageInfo` costs 302; 100 orders with 100 operations each costs 1 + 100 × (3 + 100 × 2) = 20 301 and is refused before any field runs. The cost reads the variables, so it runs after validation. `test/web-operations.test.ts` keeps every web operation within the depth, alias and cost limits with every page at 100.
 
 ## List conventions
 

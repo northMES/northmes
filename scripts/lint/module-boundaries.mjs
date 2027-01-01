@@ -24,6 +24,59 @@ import ts from 'typescript';
 
 /** TypeScript and JavaScript sources, the files the TypeScript parser reads. */
 const sourceExtension = /\.[cm]?[jt]sx?$/;
+const appPath = /^apps\/(backend|web)\//;
+
+// Check literals as well as imports: a file URL or a glob can read the other app's
+// sources without importing them. Only the backend may read the web build.
+/** @param {SourceFile} file @returns {Finding[]} */
+function appReferences({ path, text }) {
+  const app = appPath.exec(path)?.[1];
+  if (!app) return [];
+  const other = app === 'backend' ? 'web' : 'backend';
+  if (!text.includes(other) && !text.includes('\\')) return [];
+  const manifest = path.endsWith('/package.json');
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  /** @type {Finding[]} */
+  const findings = [];
+
+  /** @param {string} imported @param {number} pos @param {boolean} isImport */
+  function check(imported, pos, isImport) {
+    const name = imported.replace(/^(?:workspace|npm|file|link):/, '').replaceAll('\\', '/');
+    const pkg = `@northmes/${other}`;
+    const target = name.startsWith('.')
+      ? posix.join(posix.dirname(path), name)
+      : posix.normalize(name.replace(/^\/+/, ''));
+    const folder = `apps/${other}`;
+    if (name !== pkg && !name.startsWith(`${pkg}/`) && !name.startsWith(`${pkg}@`)) {
+      if (target !== folder && !target.startsWith(`${folder}/`)) return;
+      if (!isImport && other === 'web' && /^apps\/web\/dist(?:\/|$)/.test(target)) return;
+    }
+    findings.push({ path, line: source.getLineAndCharacterOfPosition(pos).line + 1, imported });
+  }
+
+  /** @param {ts.Node} node */
+  function visit(node) {
+    if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) {
+      const parent = node.parent;
+      const call = ts.isTemplateExpression(parent) ? parent.parent : parent;
+      const isImport =
+        manifest ||
+        ts.isImportDeclaration(parent) ||
+        ts.isExportDeclaration(parent) ||
+        ts.isExternalModuleReference(parent) ||
+        ts.isLiteralTypeNode(parent) ||
+        (ts.isCallExpression(call) &&
+          ['import', 'require', 'require.resolve'].includes(call.expression.getText(source)));
+      check(node.text, node.getStart(source), isImport);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  for (const ref of [...source.referencedFiles, ...source.typeReferenceDirectives]) {
+    check(ref.fileName, ref.pos, true);
+  }
+  return findings;
+}
 
 /** A path in a module's folder: the folder, then the path below it, if any. */
 const modulePath = /^(apps\/[^/]+\/src\/modules\/[^/]+)(?:\/(.*))?$/;
@@ -53,12 +106,21 @@ export function scan(files) {
   /** @type {Finding[]} */
   const findings = [];
   for (const { path, text } of files) {
+    findings.push(...appReferences({ path, text }));
     const own = modulePath.exec(path)?.[1];
     if (!sourceExtension.test(path) || own === undefined) continue;
     const lineStarts = ts.computeLineStarts(text);
     for (const { fileName, pos } of ts.preProcessFile(text, true, true).importedFiles) {
       if (!/^\.\.?(\/|$)/.test(fileName)) continue;
       const target = modulePath.exec(posix.join(posix.dirname(path), fileName));
+      // The app boundary already reports cross-app imports, including public APIs.
+      if (
+        target &&
+        appPath.test(path) &&
+        appPath.test(target[1]) &&
+        appPath.exec(path)?.[1] !== appPath.exec(target[1])?.[1]
+      )
+        continue;
       if (target === null || target[1] === own || isPublicApi(target[1], target[2] ?? '')) {
         continue;
       }
@@ -70,7 +132,7 @@ export function scan(files) {
 }
 
 /**
- * Reads the source files in a module's folder among the files `git ls-files` lists in the
+ * Reads app sources and package manifests among the files `git ls-files` lists in the
  * repository that holds `cwd`, with paths relative to its top level. git runs without the GIT_*
  * variables of a hook, so it reads the repository that holds `cwd`.
  * @param {string} cwd
@@ -94,8 +156,8 @@ export function trackedModuleFiles(cwd) {
     .split('\0')
     .filter(
       (path) =>
-        sourceExtension.test(path) &&
-        modulePath.test(path) &&
+        ((sourceExtension.test(path) && (appPath.test(path) || modulePath.test(path))) ||
+          (appPath.test(path) && path.endsWith('/package.json'))) &&
         statSync(join(top, path), { throwIfNoEntry: false })?.isFile(),
     )
     .map((path) => ({ path, text: readFileSync(join(top, path), 'utf8') }));
