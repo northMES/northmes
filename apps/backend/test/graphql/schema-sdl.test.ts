@@ -86,6 +86,7 @@ describe('schemaSdl', () => {
       'coreEquipmentGroups',
       'coreEquipmentList',
       'coreIntegrationTokens',
+      'coreMachineOperations',
       'coreOperationEquipment',
       'coreOperationTools',
       'corePermissionCatalog',
