@@ -4,6 +4,34 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
 import { addPressOperation } from './plant-order.ts';
 
+test('NO1 Back to a preview asks before discarding a live stock order', async ({
+  page,
+  newArticle,
+  checkA11y,
+}) => {
+  await newArticle();
+  await addPressOperation(page);
+  const live = planningLinks.orders.new({ plant }, { source: 'plant' }).href;
+  await page.goto(`${live}&preview=loading`);
+  const open = page.getByRole('link', { name: 'Open live stock order form' });
+  await expect(open).toBeVisible();
+  await checkA11y('Preview before live stock entry');
+  await open.click();
+  const quantity = page.getByLabel('Quantity', { exact: true });
+  await quantity.fill('17');
+  await page.goBack();
+  const dialog = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await checkA11y('Back from a dirty stock order');
+  await dialog.getByRole('button', { name: 'Stay on page' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(live);
+  await expect(quantity).toHaveValue('17');
+  await page.goBack();
+  await dialog.getByRole('button', { name: 'Leave page' }).click();
+  await expect(open).toBeVisible();
+});
+
 test('PO4 a stock order keeps its priority and edited deadline after reload', async ({
   page,
   newArticle,
