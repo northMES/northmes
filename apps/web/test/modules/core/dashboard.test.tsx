@@ -10,6 +10,7 @@ import { DashboardArticles } from '../../../src/modules/core/screens/dashboard/d
 import { DashboardMachines } from '../../../src/modules/core/screens/dashboard/dashboard-machines.graphql.ts';
 import { DashboardOrders } from '../../../src/modules/core/screens/dashboard/dashboard-orders.graphql.ts';
 import { CoreDashboardTabs } from '../../../src/modules/core/screens/dashboard/dashboard-tabs.graphql.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { setViewport, viewerQuery } from './access-fixtures.ts';
 import { holdRequests, plant, renderCoreAt } from './core-app.tsx';
 
@@ -75,7 +76,61 @@ function tabsQuery(...tabs: ReturnType<typeof tab>[]): MockLink.MockedResponse {
 
 const dashboard = coreLinks.dashboard({ plant });
 
+async function announced(message: string) {
+  await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
+}
+
 describe('the dashboard at the plant root (design shell-454, option A)', () => {
+  it.each(['overview', 'catalog'])(
+    'announces widget permission requests in the %s',
+    async (view) => {
+      const user = userEvent.setup();
+      const hold = holdRequests(({ operationName }) => operationName === 'CoreViewer');
+      renderCoreAt(
+        dashboard.href,
+        [
+          view === 'overview' ? tabsQuery() : tabsQuery(myShift),
+          { request: viewerQuery([]).request, error: new Error('offline') },
+          viewerQuery([]),
+        ],
+        { examples: false, hold: hold.link },
+      );
+      if (view === 'catalog') {
+        await user.click(await screen.findByRole('button', { name: 'Edit layout' }));
+        await user.click(await screen.findByRole('button', { name: 'Add widget' }));
+      }
+      const panel = within(await screen.findByRole(view === 'catalog' ? 'dialog' : 'main'));
+      expect((await panel.findByText('Loading widgets…')).getAttribute('aria-busy')).toBe('true');
+      await announced('Loading widgets…');
+      hold.release();
+      await announced('Could not load widget permissions.');
+      await user.click(panel.getByRole('button', { name: 'Try again' }));
+      expect(await panel.findByText('No widgets are available at this plant.')).toBeDefined();
+      expect(document.getElementById(politeRegionId)?.textContent).not.toContain('Could not load');
+    },
+  );
+  it('announces both machine widgets through the shared region while loading and on failure', async () => {
+    const hold = holdRequests(({ operationName }) => operationName === 'DashboardMachines');
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(),
+        viewerQuery(['core.equipment:read']),
+        { request: { query: DashboardMachines }, error: new Error('offline') },
+      ],
+      { examples: false, hold: hold.link },
+    );
+    const main = within(await screen.findByRole('main'));
+    await announced('Machines: Loading widget…');
+    await announced('Machine planning: Loading widget…');
+    expect(main.getAllByText('Loading widget…')).toHaveLength(2);
+    expect(main.queryByRole('status')).toBeNull();
+    hold.release();
+    await announced('Machines: Could not load widget.');
+    await announced('Machine planning: Could not load widget.');
+    expect(main.getAllByRole('button', { name: 'Try again' })).toHaveLength(2);
+    expect(main.queryByRole('alert')).toBeNull();
+  });
   it('keeps a personal plant widget live when the tab follows its owner to an example plant', async () => {
     renderCoreAt(
       dashboard.href,
@@ -120,7 +175,9 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
     const create = await screen.findByRole('button', { name: 'Create personal tab' });
     expect(screen.queryByRole('button', { name: 'Edit layout' })).toBeNull();
     await user.click(create);
-    expect(await screen.findByText('Could not create your personal tab. Try again.')).toBeDefined();
+    const failure = 'Could not create your personal tab. Try again.';
+    expect(await within(screen.getByRole('main')).findByText(failure)).toBeDefined();
+    await announced(failure);
     expect(screen.queryByText(/private details/)).toBeNull();
     await user.click(create);
     await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'tab-my-dashboard' }));

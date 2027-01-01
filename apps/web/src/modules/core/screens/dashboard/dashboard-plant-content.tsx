@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
+import { useEffect } from 'react';
+import { announceWhileVisible } from '../../../../ui/lib/announce.ts';
 import { isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { useViewer } from '../../use-viewer.ts';
@@ -9,17 +11,26 @@ import { DashboardMachines } from './dashboard-machines.graphql.ts';
 import { DashboardOrders } from './dashboard-orders.graphql.ts';
 import { sources } from './dashboard-sources.ts';
 
-function Pending({ error, retry }: { error: unknown; retry: () => Promise<unknown> }) {
-  if (!error)
-    return (
-      <p role="status" aria-busy="true">
-        Loading widget…
-      </p>
-    );
-  if (isForbidden(error)) return <p>You do not have access to this widget.</p>;
+function Pending({
+  title,
+  error,
+  retry,
+}: {
+  title: string;
+  error: unknown;
+  retry: () => Promise<unknown>;
+}) {
+  const forbidden = !!error && isForbidden(error);
+  const message = !error
+    ? 'Loading widget…'
+    : forbidden
+      ? 'You do not have access to this widget.'
+      : 'Could not load widget.';
+  useEffect(() => announceWhileVisible(`${title}: ${message}`), [title, message]);
+  if (!error || forbidden) return <p aria-busy={!error}>{message}</p>;
   return (
-    <div role="alert">
-      Could not load widget.{' '}
+    <div>
+      {message}{' '}
       <Button variant="outline" onClick={() => void retry().catch(() => {})}>
         Try again
       </Button>
@@ -27,17 +38,17 @@ function Pending({ error, retry }: { error: unknown; retry: () => Promise<unknow
   );
 }
 
-function Articles() {
+function Articles({ title }: { title: string }) {
   const { data, error, refetch } = useQuery(DashboardArticles, { fetchPolicy: 'network-only' });
-  if (!data) return <Pending error={error} retry={refetch} />;
+  if (!data) return <Pending title={title} error={error} retry={refetch} />;
   return (
     <p className="font-mono text-3xl font-semibold tabular-nums">{data.coreArticles.totalCount}</p>
   );
 }
 
-function Orders() {
+function Orders({ title }: { title: string }) {
   const { data, error, refetch } = useQuery(DashboardOrders, { fetchPolicy: 'network-only' });
-  if (!data) return <Pending error={error} retry={refetch} />;
+  if (!data) return <Pending title={title} error={error} retry={refetch} />;
   const { edges, totalCount } = data.planningProductionOrderList;
   if (!totalCount) return <p>No production orders yet.</p>;
   return (
@@ -57,9 +68,9 @@ function Orders() {
   );
 }
 
-function Machines({ chart }: { chart: boolean }) {
+function Machines({ title, chart }: { title: string; chart: boolean }) {
   const { data, error, refetch } = useQuery(DashboardMachines, { fetchPolicy: 'network-only' });
-  if (!data) return <Pending error={error} retry={refetch} />;
+  if (!data) return <Pending title={title} error={error} retry={refetch} />;
   const { machines, totalCount, plannableCount } = data.coreDashboardMachines;
   if (!totalCount) return <p>No active machines.</p>;
   if (chart) {
@@ -117,18 +128,18 @@ export function DashboardPlantContent({
 }) {
   const viewer = useViewer();
   const source = sources[type];
-  if (!viewer.loaded) return <Pending error={viewer.error} retry={viewer.retry} />;
+  if (!viewer.loaded) return <Pending title={title} error={viewer.error} retry={viewer.retry} />;
   if (!viewer.can(source.permission))
     return <p>You do not have access to {source.name.toLowerCase()}.</p>;
   return (
     <>
       {title !== source.name && <p className="text-muted-foreground">Source: {source.name}</p>}
       {type === 'VALUE' ? (
-        <Articles />
+        <Articles title={title} />
       ) : type === 'LIST' ? (
-        <Orders />
+        <Orders title={title} />
       ) : (
-        <Machines chart={type === 'CHART'} />
+        <Machines title={title} chart={type === 'CHART'} />
       )}
     </>
   );

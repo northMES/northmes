@@ -25,6 +25,7 @@ import {
 } from '../../../../ui/primitives/sheet.tsx';
 import { useViewer } from '../../use-viewer.ts';
 import { sizeName } from './dashboard-edit-layout.ts';
+import { DashboardPermissionStatus } from './dashboard-permission-status.tsx';
 import { sources } from './dashboard-sources.ts';
 
 /** One widget type of the catalog (design shell-454, A2). */
@@ -205,14 +206,7 @@ function Catalog({
             </p>
           )}
           {viewer && !viewer.loaded ? (
-            viewer.error ? (
-              <div role="alert">
-                Could not load widget permissions.{' '}
-                <Button onClick={() => void viewer.retry().catch(() => {})}>Try again</Button>
-              </div>
-            ) : (
-              <p role="status">Loading widgets…</p>
-            )
+            <DashboardPermissionStatus viewer={viewer} />
           ) : (
             shown.length === 0 &&
             contributed.length === 0 && (

@@ -320,7 +320,8 @@ test('ADR0078 the dashboard counts a new plant article after reload', async ({
   });
   try {
     await page.reload();
-    await expect(articles.getByRole('status')).toHaveText('Loading widget…');
+    await expect(articles.getByText('Loading widget…')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByRole('status')).toHaveText('Active articles: Loading widget…');
     await checkA11y('Loading a saved plant widget', { busy: true });
   } finally {
     gate.resolve();

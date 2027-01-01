@@ -7,12 +7,14 @@ import { useContext, useEffect, useState } from 'react';
 import { ExamplePlant } from '../../../../example-plant.ts';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { announceWhileVisible } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { dashboardSearch } from '../../access-search.ts';
 import { useViewer } from '../../use-viewer.ts';
 import { CoreCreatePersonalDashboardTab } from './create-personal-dashboard-tab.graphql.ts';
 import { DashboardEditor } from './dashboard-editor.tsx';
 import { DashboardGrid } from './dashboard-grid.tsx';
+import { DashboardPermissionStatus } from './dashboard-permission-status.tsx';
 import { plantWidgetPrefix, sources } from './dashboard-sources.ts';
 import { DashboardTabPicker, scopeIcons } from './dashboard-tab-picker.tsx';
 import { CoreDashboardTabs, type DashboardTab } from './dashboard-tabs.graphql.ts';
@@ -31,13 +33,20 @@ function CreatePersonalTab({
   onCreate: () => void;
 }) {
   const viewer = useViewer();
+  const failure = 'Could not create your personal tab. Try again.';
+  const label = pending ? 'Creating personal tab…' : 'Create personal tab';
+  useEffect(() => {
+    if (!viewer.userId) return;
+    if (pending) return announceWhileVisible(label);
+    if (failed) return announceWhileVisible(failure);
+  }, [viewer.userId, pending, label, failed]);
   if (!viewer.userId) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button variant="outline" disabled={pending} aria-busy={pending} onClick={onCreate}>
-        {pending ? 'Creating personal tab…' : 'Create personal tab'}
+        {label}
       </Button>
-      {failed && <p role="alert">Could not create your personal tab. Try again.</p>}
+      {failed && <p>{failure}</p>}
     </div>
   );
 }
@@ -48,13 +57,8 @@ function PlantOverview() {
   return (
     <>
       <h2 className="font-semibold">No dashboard tabs yet</h2>
-      {viewer.error ? (
-        <div role="alert">
-          Could not load widget permissions.{' '}
-          <Button onClick={() => void viewer.retry().catch(() => {})}>Try again</Button>
-        </div>
-      ) : !viewer.loaded ? (
-        <p role="status">Loading widgets…</p>
+      {!viewer.loaded ? (
+        <DashboardPermissionStatus viewer={viewer} />
       ) : available.length === 0 ? (
         <p>No widgets are available at this plant.</p>
       ) : (
