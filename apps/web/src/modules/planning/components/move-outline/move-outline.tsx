@@ -142,11 +142,13 @@ export function MoveOutline({
       if (event.target instanceof Element && event.target.matches(selector)) place();
     };
     window.addEventListener('animationend', onAnimationEnd, true);
+    window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
       observer.disconnect();
       position.disconnect();
       window.removeEventListener('animationend', onAnimationEnd, true);
+      window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
   }, [keyboard, left, text, preview.jobOrderId]);
