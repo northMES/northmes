@@ -54,8 +54,16 @@ function appReferences({ path, text }) {
     findings.push({ path, line: source.getLineAndCharacterOfPosition(pos).line + 1, imported });
   }
 
-  /** @param {ts.Node} node */
-  function visit(node) {
+  /** @param {ts.Node} node @param {boolean} [isImport] */
+  function visit(node, isImport = manifest) {
+    // The entire module specifier is an import, even inside a path builder.
+    if (
+      ts.isCallExpression(node) &&
+      ['import', 'require', 'require.resolve'].includes(node.expression.getText(source))
+    ) {
+      for (const [index, arg] of node.arguments.entries()) visit(arg, index === 0);
+      return;
+    }
     // Combine consecutive literal segments after a base such as import.meta.dirname.
     if (
       ts.isCallExpression(node) &&
@@ -66,28 +74,37 @@ function appReferences({ path, text }) {
         if (ts.isStringLiteralLike(arg)) {
           parts.push(arg.text);
         } else {
-          if (parts.length) check(parts.join('/'), node.getStart(source), false);
+          if (parts.length) check(parts.join('/'), node.getStart(source), isImport);
           parts.length = 0;
-          visit(arg);
+          visit(arg, isImport);
         }
       }
-      if (parts.length) check(parts.join('/'), node.getStart(source), false);
+      if (parts.length) check(parts.join('/'), node.getStart(source), isImport);
       return;
+    }
+    if (ts.isTemplateExpression(node) && !node.head.text) {
+      const first = node.templateSpans[0];
+      if (
+        first &&
+        ['import.meta.dirname', '__dirname'].includes(first.expression.getText(source))
+      ) {
+        const suffix = first.literal.text;
+        if (suffix.startsWith('/')) {
+          const relative = suffix.startsWith('/../') ? suffix.slice(1) : `.${suffix}`;
+          check(relative, node.getStart(source), isImport);
+        }
+      }
     }
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) {
       const parent = node.parent;
-      const call = ts.isTemplateExpression(parent) ? parent.parent : parent;
-      const isImport =
-        manifest ||
+      const staticImport =
         ts.isImportDeclaration(parent) ||
         ts.isExportDeclaration(parent) ||
         ts.isExternalModuleReference(parent) ||
-        ts.isLiteralTypeNode(parent) ||
-        (ts.isCallExpression(call) &&
-          ['import', 'require', 'require.resolve'].includes(call.expression.getText(source)));
-      check(node.text, node.getStart(source), isImport);
+        ts.isLiteralTypeNode(parent);
+      check(node.text, node.getStart(source), isImport || staticImport);
     }
-    ts.forEachChild(node, visit);
+    ts.forEachChild(node, (child) => visit(child, isImport));
   }
   visit(source);
   for (const ref of [...source.referencedFiles, ...source.typeReferenceDirectives]) {

@@ -23,9 +23,9 @@ describe('module-boundaries', () => {
   it('ADR 0070 resolves source paths after an interpolated module directory', () => {
     const path = 'apps/backend/src/main.ts';
     const text = [
-      'import(`${import.meta.dirname}/../../web/src/main.ts`);',
-      'import(`${import.meta.dirname}/web/local.ts`);',
-      'readFileSync(`${import.meta.dirname}/../../web/dist/index.html`);',
+      `import(\`\${import.meta.dirname}/../../web/src/main.ts\`);`,
+      `import(\`\${import.meta.dirname}/web/local.ts\`);`,
+      `readFileSync(\`\${import.meta.dirname}/../../web/dist/index.html\`);`,
     ].join('\n');
     expect(scan([{ path, text }]).map(describeFinding)).toEqual([
       `${path}:1 imports ../../web/src/main.ts`,
