@@ -225,24 +225,55 @@ it('E07-S02 the production order link reads a saved order even at an example pla
   expect(screen.queryByRole('button', { name: /Edit|Add line|Change plant|Allocate/ })).toBeNull();
 });
 it.each([true, false])(
-  'E07-S02 keeps the recorded unit when returning to the original article (in results: %s)',
+  'E07-S02 keeps the draft article across searches and the recorded unit on return (in results: %s)',
   async (included) => {
     const changed = { ...article, stockUnit: 'KILOGRAM' };
     const other = { id: crypto.randomUUID(), code: 'P2', name: 'Cable', stockUnit: 'METRE' };
     open(
-      { OrderArticles: () => ({ coreArticles: included ? page(changed, other) : page(other) }) },
+      {
+        OrderArticles: ({ search }) => ({
+          coreArticles: search ? page() : included ? page(changed, other) : page(other),
+        }),
+      },
       write,
     );
     await userEvent.click(await screen.findByRole('button', { name: 'Edit line' }));
-    const select = await screen.findByLabelText('Article');
+    await screen.findByRole('option', { name: 'Cable (P2), m' });
+    const select = screen.getByLabelText('Article');
     const selected = () => screen.getByRole('option', { selected: true }).textContent;
     expect(selected()).toBe('Plate (P1), pcs');
     await userEvent.selectOptions(select, other.id);
+    await userEvent.type(screen.getByLabelText('Find an article'), 'x');
+    await screen.findByText('No matching articles.', { selector: 'p' });
     expect(selected()).toBe('Cable (P2), m');
     await userEvent.selectOptions(select, article.id);
     expect(selected()).toBe('Plate (P1), pcs');
   },
 );
+it('E07-S02 saves the draft customer when the next search only finds the original customer', async () => {
+  const replacement = { id: crypto.randomUUID(), code: 'B2', name: 'Other' };
+  const seen = open(
+    {
+      OrderBuyers: ({ search }) => ({
+        coreCustomers: search ? page({ ...buyer, name: 'Buyer renamed' }) : page(replacement),
+      }),
+      PlanningUpdateCustomerOrder: () => ({
+        planningUpdateCustomerOrder: { ...header, version: 3 },
+      }),
+    },
+    write,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit order' }));
+  await screen.findByRole('option', { name: 'Other (B2)' });
+  await userEvent.selectOptions(screen.getByLabelText('Customer'), replacement.id);
+  await userEvent.type(screen.getByLabelText('Find a customer'), 'B');
+  await screen.findByRole('option', { name: 'Buyer renamed (B1)' });
+  await userEvent.click(screen.getByRole('button', { name: 'Save order' }));
+  await screen.findByText('Customer order saved.', { selector: '#announcer-polite' });
+  expect(
+    seen.find((r) => r.operationName === 'PlanningUpdateCustomerOrder')?.variables,
+  ).toMatchObject({ input: { customerId: replacement.id } });
+});
 it('E07-S02 returns to the first line after renaming order Z to A from page two', async () => {
   let order = { ...header, number: 'Z' };
   const first = page(line);
@@ -326,10 +357,12 @@ it('E07-S02 creates the order with the chosen customer and article after unrelat
   await userEvent.type(screen.getByLabelText('Wanted date'), '2028-04-04');
   await userEvent.click(screen.getByRole('button', { name: 'Create customer order' }));
   await screen.findByText('Customer order created.', { selector: '#announcer-polite' });
-  expect(seen.find((r) => r.operationName === 'PlanningCreateCustomerOrder')?.variables)
-    .toMatchObject({ input: { customerId: buyer.id } });
-  expect(seen.find((r) => r.operationName === 'PlanningCreateCustomerOrderLine')?.variables)
-    .toMatchObject({ input: { articleId: article.id } });
+  expect(
+    seen.find((r) => r.operationName === 'PlanningCreateCustomerOrder')?.variables,
+  ).toMatchObject({ input: { customerId: buyer.id } });
+  expect(
+    seen.find((r) => r.operationName === 'PlanningCreateCustomerOrderLine')?.variables,
+  ).toMatchObject({ input: { articleId: article.id } });
 });
 it('E07-S02 retries missing choices and preserves the exact first line and saved header on retry', async () => {
   let ready = false;

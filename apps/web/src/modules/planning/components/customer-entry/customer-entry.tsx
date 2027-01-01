@@ -21,7 +21,10 @@ import { usePlantTime } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
-import { SelectField } from '../../../../ui/components/select-field/index.ts';
+import {
+  SelectField,
+  type SelectFieldOption,
+} from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { PlanningCreateCustomerOrderLine } from '../../create-customer-line.graphql.ts';
@@ -44,6 +47,20 @@ type Props = (
   cancel?: () => void;
   reload?: () => void;
 };
+function useChoice(matches: SelectFieldOption[], saved?: SelectFieldOption) {
+  const [selected, setSelected] = useState(saved);
+  const options = [...matches];
+  for (const choice of [saved, selected]) {
+    if (choice && !options.some((o) => o.value === choice.value)) options.unshift(choice);
+  }
+  return {
+    options,
+    value: selected?.value ?? '',
+    onChange: (event: React.ChangeEvent<HTMLSelectElement>) =>
+      setSelected(options.find((o) => o.value === event.target.value)),
+  };
+}
+
 export function CustomerEntry(props: Props) {
   const { plant, can, companyCan, source } = useCustomerAccess();
   const presentation = usePresentation();
@@ -86,22 +103,23 @@ export function CustomerEntry(props: Props) {
       value: node.id,
       label: `${node.name} (${node.code}), ${unitOf(line?.articleId === node.id ? line.stockUnit : node.stockUnit).symbol}`,
     })) ?? [];
-  if (header && !buyerChoices.some((o) => o.value === header.customerId))
-    buyerChoices.unshift({
+  const buyer = useChoice(
+    buyerChoices,
+    header && {
       value: header.customerId,
-      label: header.customer?.name ?? 'Current customer',
-    });
-  if (line && !itemChoices.some((o) => o.value === line.articleId)) {
-    const name = line.article ? `${line.article.name} (${line.article.code})` : 'Current article';
-    itemChoices.unshift({
-      value: line.articleId,
-      label: `${name}, ${unitOf(line.stockUnit).symbol}`,
-    });
-  }
-  const blocked = !!(
-    (needsBuyer && (customers.loading || customers.error || !buyerChoices.length)) ||
-    (needsItem && (articles.loading || articles.error || !itemChoices.length))
+      label: header.customer
+        ? `${header.customer.name} (${header.customer.code})`
+        : 'Current customer',
+    },
   );
+  const item = useChoice(
+    itemChoices,
+    line && {
+      value: line.articleId,
+      label: `${line.article ? `${line.article.name} (${line.article.code})` : 'Current article'}, ${unitOf(line.stockUnit).symbol}`,
+    },
+  );
+  const blocked = (needsBuyer && !buyer.value) || (needsItem && !item.value);
   async function submit(form: FormData) {
     const number = String(form.get('number') ?? '');
     const customerOwnNumber = String(form.get('reference') ?? '').trim();
@@ -215,6 +233,15 @@ export function CustomerEntry(props: Props) {
               maxLength={100}
               onChange={(e) => setItems({ search: e.target.value })}
             />
+            {item.options.length > 0 && (
+              <SelectField
+                name="item"
+                label="Article"
+                placeholder="Choose an article"
+                required
+                {...item}
+              />
+            )}
             {articles.loading ? (
               <p>Loading articles…</p>
             ) : articles.error || !itemChoices.length ? (
@@ -235,16 +262,7 @@ export function CustomerEntry(props: Props) {
                   Try again
                 </Button>
               </div>
-            ) : (
-              <SelectField
-                name="item"
-                label="Article"
-                placeholder="Choose an article"
-                required
-                options={itemChoices}
-                defaultValue={line?.articleId}
-              />
-            )}
+            ) : null}
             <OrderPager
               info={articlePage?.pageInfo}
               change={(c) => setItems({ search: items.search, ...c })}
@@ -290,6 +308,15 @@ export function CustomerEntry(props: Props) {
               maxLength={100}
               onChange={(e) => setBuyers({ search: e.target.value })}
             />
+            {buyer.options.length > 0 && (
+              <SelectField
+                name="buyer"
+                label="Customer"
+                placeholder="Choose a customer"
+                required
+                {...buyer}
+              />
+            )}
             {customers.loading ? (
               <p>Loading customers…</p>
             ) : customers.error || !buyerChoices.length ? (
@@ -313,16 +340,7 @@ export function CustomerEntry(props: Props) {
                   Try again
                 </Button>
               </div>
-            ) : (
-              <SelectField
-                name="buyer"
-                label="Customer"
-                required
-                options={buyerChoices}
-                defaultValue={header?.customerId}
-                placeholder="Choose a customer"
-              />
-            )}
+            ) : null}
             <OrderPager
               info={buyerPage?.pageInfo}
               change={(c) => setBuyers({ search: buyers.search, ...c })}
