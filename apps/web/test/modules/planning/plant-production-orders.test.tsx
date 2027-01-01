@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
@@ -49,6 +50,19 @@ function open(
     companyScoped: true,
   });
 }
+
+it('announces an unavailable selection and filtered count through the shell', async () => {
+  open([], undefined, '?order=missing');
+  const message = 'The selected order is unavailable in this list.';
+  const spoken = () => document.getElementById(politeRegionId)?.textContent;
+  const notice = await screen.findByText(message, { selector: 'p' });
+  await waitFor(() => expect(spoken()).toBe(message));
+  expect(notice.hasAttribute('role')).toBe(false);
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Late only' }));
+  const count = await screen.findByText('0 production orders', { selector: 'p' });
+  await waitFor(() => expect(spoken()).toBe('0 production orders'));
+  expect(count.hasAttribute('aria-live')).toBe(false);
+});
 
 it('E07-S08 opens the page containing a shared order even without a page number', async () => {
   open(
@@ -134,7 +148,7 @@ it('E07-S08 filters and previews across cursor pages, keeping the complete count
     totalCount: 13,
     pageInfo: { hasNextPage: !after, endCursor: after ? null : 'second' },
   }));
-  await screen.findByText(/13 production orders, 1 late/);
+  await screen.findByText(/13 production orders, 1 late/, { selector: 'p' });
   expect(screen.getByRole('link', { name: 'New production order' }).getAttribute('href')).toBe(
     planningLinks.orders.new({ plant }, { source: 'plant' }).href,
   );
@@ -142,7 +156,7 @@ it('E07-S08 filters and previews across cursor pages, keeping the complete count
   await userEvent.click(screen.getByRole('button', { name: 'Next' }));
   await screen.findByRole('link', { name: 'Z42' });
   await userEvent.click(screen.getByRole('checkbox', { name: 'Late only' }));
-  await screen.findByText(/1 production order, 1 late/);
+  await screen.findByText(/1 production order, 1 late/, { selector: 'p' });
   const preview = screen.getByRole('button', { name: 'Preview order Z42' });
   await userEvent.click(preview);
   const summary = screen.getByRole('region', { name: 'Selected order' });

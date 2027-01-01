@@ -18,6 +18,7 @@ import { Temporal } from 'temporal-polyfill';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { NativeSelect, NativeSelectOption } from '../../../../ui/primitives/native-select.tsx';
 import { OrderArticle } from '../../components/order-article/index.ts';
@@ -116,6 +117,17 @@ function PlantOrders({ plant }: { plant: string }) {
   ]
     .filter(Boolean)
     .join(', ');
+  const hasOrders = !!data?.rows.length;
+  const unavailable =
+    hasOrders && view.order && !current
+      ? 'The selected order is unavailable in this list.'
+      : undefined;
+  useEffect(() => {
+    if (unavailable) announce(unavailable);
+  }, [unavailable]);
+  useEffect(() => {
+    if (hasOrders) announce(count);
+  }, [hasOrders, count]);
   const href = (order: PlantOrder) =>
     planningLinks.orders.order({ plant, orderId: order.id }, { source: 'plant' }).href;
   const quantity = (order: PlantOrder) => (
@@ -269,9 +281,7 @@ function PlantOrders({ plant }: { plant: string }) {
         data &&
         data.rows.length > 0 && (
           <div className="flex min-w-0 flex-col gap-3">
-            {data && view.order && !current && (
-              <p role="status">The selected order is unavailable in this list.</p>
-            )}
+            {unavailable && <p>{unavailable}</p>}
             {expanded && current && (
               <section
                 aria-label="Selected order"
@@ -357,7 +367,7 @@ function PlantOrders({ plant }: { plant: string }) {
                 </NativeSelect>
               </div>
             </div>
-            <p aria-live="polite" className="text-data font-semibold" data-list-status>
+            <p className="text-data font-semibold" data-list-status>
               {count}
             </p>
           </div>
