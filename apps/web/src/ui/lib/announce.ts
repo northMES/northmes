@@ -37,32 +37,47 @@ function pageGone(): boolean {
 }
 
 function channel(priority: Priority) {
-  const queue: string[] = [];
+  const queue: { message: string }[] = [];
+  let current: { message: string } | undefined;
   let pending: ReturnType<typeof setTimeout> | undefined;
   function speakNext(): void {
     if (pageGone()) return;
-    const message = queue[0];
-    if (message === undefined) {
+    if (queue.length === 0) {
       pending = undefined;
       return;
     }
+    current = undefined;
     liveRegion(priority).textContent = '';
     pending = setTimeout(() => {
       if (pageGone()) return;
-      queue.shift();
-      liveRegion(priority).textContent = message;
+      current = queue.shift();
+      if (!current) {
+        pending = undefined;
+        return;
+      }
+      liveRegion(priority).textContent = current.message;
       pending = setTimeout(speakNext, step);
     }, step);
   }
   return {
     send(message: string) {
-      queue.push(message);
+      const entry = { message };
+      queue.push(entry);
       if (pending === undefined) speakNext();
+      return () => {
+        const index = queue.indexOf(entry);
+        if (index >= 0) queue.splice(index, 1);
+        if (current === entry) {
+          current = undefined;
+          liveRegion(priority).textContent = '';
+        }
+      };
     },
     reset() {
       clearTimeout(pending);
       pending = undefined;
-      return queue.splice(0);
+      current = undefined;
+      return queue.splice(0).map(({ message }) => message);
     },
   };
 }
@@ -75,6 +90,11 @@ const channels = { polite: channel('polite'), assertive: channel('assertive') };
  */
 export function announce(message: string, priority: Priority = 'polite'): void {
   channels[priority].send(message);
+}
+
+/** Withdraw this notice on dismissal, whether it is still queued or already in the live region. */
+export function announceWhileVisible(message: string): () => void {
+  return channels.polite.send(message);
 }
 
 function clearAlerts(): string[] {

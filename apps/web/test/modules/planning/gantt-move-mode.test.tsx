@@ -31,6 +31,32 @@ function spoken(): string {
 }
 
 describe('keyboard move mode on the order Gantt (plan 18, Tree grid semantics)', () => {
+  it('keeps the move time visible when only the viewport height shrinks', async () => {
+    renderWithBoardFormats(planningHref('gantt', { zoom: 'week', from: '2026-11-02' }));
+    const gantt = await findGantt();
+    rowOf(gantt, 'jo-1001-10').focus();
+    await userEvent.keyboard('{ArrowRight}m{ArrowRight}');
+    const label = gantt.querySelector<HTMLElement>('[data-drag-tooltip]');
+    const block = gantt.querySelector<HTMLElement>('[data-move-mode="true"]');
+    if (!label || !block) throw new Error('Expected a keyboard move preview');
+    using _grid = vi
+      .spyOn(gantt, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 200, 900, 360));
+    using _block = vi
+      .spyOn(block, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(400, 500, 60, 28));
+    using _label = vi
+      .spyOn(label, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(400, 0, 180, 24));
+    using height = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(600);
+    window.dispatchEvent(new Event('scroll'));
+    const bottom = () => Number.parseFloat(label.style.top) + 24;
+    expect(bottom()).toBeGreaterThan(450);
+    height.mockReturnValue(450);
+    window.dispatchEvent(new Event('resize'));
+    expect(bottom()).toBeLessThanOrEqual(450);
+  });
+
   it('M enters move mode; Right steps a snap then forward to working time; Down steps the machine; Enter commits and keeps focus on the block', async () => {
     using _browser = vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('America/New_York');
     renderWithBoardFormats(planningHref('gantt', { zoom: 'week', from: '2026-11-02' }));

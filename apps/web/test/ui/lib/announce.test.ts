@@ -3,7 +3,12 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import indexHtml from '../../../index.html?raw';
-import { announce, attachAlerts, resetAnnouncements } from '../../../src/ui/lib/announce.ts';
+import {
+  announce,
+  announceWhileVisible,
+  attachAlerts,
+  resetAnnouncements,
+} from '../../../src/ui/lib/announce.ts';
 
 /**
  * The body of the web's index.html before the app renders, without the app's script. It goes
@@ -38,6 +43,22 @@ afterEach(async () => {
 });
 
 describe('announce', () => {
+  it('withdraws a resolved notice before delivery without dropping the next message', async () => {
+    const dismiss = announceWhileVisible('Editing is paused');
+    announce('Saved');
+    dismiss();
+    expect(await spoken()).toEqual(['', 'Saved']);
+  });
+
+  it('keeps a later announcement even when an older notice had the same text', async () => {
+    const dismiss = announceWhileVisible('Loading');
+    await spoken();
+    announce('Loading');
+    await spoken();
+    dismiss();
+    expect(document.getElementById('announcer-polite')?.textContent).toBe('Loading');
+  });
+
   it('resumes only unspoken transfers on the same draft and clears them on a session change', async () => {
     const draft = {};
     const leaveBoard = attachAlerts(draft);

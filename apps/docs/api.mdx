@@ -96,6 +96,14 @@ Changes also require `core.routing:manage` at the company:
 - `coreUpdateOperationTool`: supply the assignment `id` and `expectedVersion`. Both add and update accept `piecesPerCycle` as positive decimal text with up to 12 whole and six fractional digits. Omit it or send `null` to inherit. On update this clears any previous override.
 - `coreRemoveOperationTool`: supply the assignment `id` and `expectedVersion`. Returns the removed assignment. You can remove an archived tool from an operation. Removal reserves the assignment ID permanently. To assign the same tool again, use a new ID.
 
+## Find a production order
+
+Open **Production orders** to search by order number, article code or article name. Filter by status, article or deadline. The counts cover all matching orders at the plant. Each page shows up to 12 orders. The page, filters and selected order stay in the URL when you reload.
+
+Choose **Preview order** beside the article to check the quantity, unit, status and deadline. Choose **Open order** or select the order number to see the full record. Article names and codes require `core.article:read`. If the order has no recorded unit, the list shows the quantity alone.
+
+**Late only** compares the end of the saved plan with the deadline. **Overdue** finds orders whose deadline has already passed. An order can be overdue before it has a planned end.
+
 ## Release a production order
 
 **Release orders** shows 25 orders per page in order number sequence. Use **Previous** and **Next** to page through the results. **Search by order number** searches the whole plant and starts on the first page. The row range includes the total number of matches.

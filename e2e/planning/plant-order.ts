@@ -16,13 +16,14 @@ export async function addPressOperation(page: Page) {
   await expect(panel).toContainText('1 operation.');
 }
 
-export async function createPressOrder(page: Page, code: string, number: string) {
+export async function createPressOrder(page: Page, code: string, number: string, priority?: number) {
   await page.goto(planningLinks.release({ plant }).href);
   await page.getByRole('button', { name: 'New stock order' }).click();
   await page
     .getByLabel('Article', { exact: true })
     .selectOption({ label: `${code}, Mounting plate` });
   await page.getByLabel('Quantity', { exact: true }).fill('120');
+  if (priority !== undefined) await page.getByLabel(/^Priority/).fill(String(priority));
   const deadline = `${new Date().getUTCFullYear() + 1}-04-04`;
   await page.getByLabel('Deadline date', { exact: true }).fill(deadline);
   await page.getByRole('dialog').getByLabel('Order number', { exact: false }).fill(number);

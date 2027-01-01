@@ -40,7 +40,9 @@ import {
   wholePieces,
 } from '../../new-order-facts.ts';
 import { newOrderSearch } from '../../new-order-search.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { usePlanningSnapshot } from '../../use-planning-snapshot.ts';
+import { PlantNewOrder } from './plant-new-order.tsx';
 
 /** The order colors of the board, the palette tokens of D1 (ui-189). */
 const colors = Array.from({ length: 8 }, (_, index) => `palette-${index + 1}`);
@@ -478,6 +480,15 @@ function NewOrderForm({
   );
 }
 
+export function NewOrderScreen() {
+  const { plant } = useShell();
+  return usePlanningSearch().source === 'plant' ? (
+    <PlantNewOrder key={plant} />
+  ) : (
+    <ExampleNewOrder />
+  );
+}
+
 /**
  * New production order (design #768, NO1 to NO9): an order entered by hand, with source NorthMES
  * and a number of NorthMES's own series, its operations from the article's routing, the customer
@@ -486,7 +497,7 @@ function NewOrderForm({
  * takes. On mock data the order goes to the in-memory store the plan's pages load with. The
  * preview key opens the loading, no article, failed and no-access states.
  */
-export function NewOrderScreen() {
+function ExampleNewOrder() {
   const { plant } = useShell();
   const search = newOrderSearch(useSearch({ strict: false }));
   const { snapshot, error, retry } = usePlanningSnapshot();
