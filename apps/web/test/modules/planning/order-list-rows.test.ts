@@ -8,7 +8,7 @@ import {
   sortedOrderRows,
 } from '../../../src/modules/planning/order-list-rows.ts';
 
-it('sorts a date-only deadline by plant day and groups it with timed deadlines in its ISO week', () => {
+it('PL3 sorts a date-only deadline by plant day and groups it with timed deadlines in its ISO week', () => {
   const g1 = g1Snapshot();
   const sample = g1.productionOrders[0];
   if (!sample) throw new Error('Missing example order');
