@@ -3,6 +3,7 @@
 import {
   formatDuration,
   formatNumber,
+  formatPlantDate,
   formatPlantDateTime,
   type PlantPresentation,
 } from '@northmes/contracts/format';
@@ -31,6 +32,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../../../../ui/primitives/dropdown-menu.tsx';
+import { NativeSelect, NativeSelectOption } from '../../../../ui/primitives/native-select.tsx';
 import { CustomerLink } from '../../components/customer-link/index.ts';
 import {
   type ListFilterField,
@@ -123,6 +125,22 @@ function Quantity({ row, formats }: { readonly row: OrderListRow } & Pick<CellVi
   );
 }
 
+function Deadline({ row, view }: { readonly row: OrderListRow; readonly view: CellView }) {
+  const { deadlineMs, deadlineDate } = row.order;
+  return (
+    <>
+      {deadlineMs !== undefined
+        ? view.dateTime(deadlineMs)
+        : deadlineDate
+          ? formatPlantDate(deadlineDate, view.formats)
+          : 'Unknown'}
+      {row.overdue && (
+        <span className="block text-data font-semibold text-destructive">Overdue</span>
+      )}
+    </>
+  );
+}
+
 function PlannedEnd({ row, view }: { readonly row: OrderListRow; readonly view: CellView }) {
   if (row.analysis?.plannedEndMs !== undefined) return view.dateTime(row.analysis.plannedEndMs);
   return row.order.status === 'released' ? (
@@ -174,7 +192,7 @@ function OrderPreview({
         <div className="@3xl:border-s @3xl:ps-6">
           <p className="text-muted-foreground">Deadline · {view.formats.timeZone}</p>
           <p className="my-1 text-2xl font-semibold tracking-tight">
-            {order.deadlineMs === undefined ? 'Unknown' : view.dateTime(order.deadlineMs)}
+            <Deadline row={row} view={view} />
           </p>
           {analysis?.late && (
             <StatusBadge tone="destructive" icon={Clock}>
@@ -330,7 +348,7 @@ function columnsOf(
       sortable: true,
       cell: (row) => (
         <span className="block min-w-28 tabular-nums">
-          {row.order.deadlineMs === undefined ? 'Unknown' : view.dateTime(row.order.deadlineMs)}
+          <Deadline row={row} view={view} />
         </span>
       ),
     },
@@ -617,17 +635,31 @@ export function ProductionOrdersScreen() {
               }}
             />
           )}
-          <OrderListToolbar
-            searchId={searchFieldId}
-            searchLabel="Search production orders"
-            q={view.q ?? ''}
-            onSearch={(q) => show(searchedFor(view, q))}
-            lateOnly={view.late === 1}
-            onLateOnlyChange={(on) => show(withLateOnly(view, on))}
-            fields={fields}
-            onFilterChange={(key, values) => show(filteredBy(view, key, values))}
-            onClearFilters={() => show(unfiltered(view))}
-          />
+          <div className="flex flex-wrap items-start gap-2">
+            <OrderListToolbar
+              searchId={searchFieldId}
+              searchLabel="Search production orders"
+              q={view.q ?? ''}
+              onSearch={(q) => show(searchedFor(view, q))}
+              lateOnly={view.late === 1}
+              onLateOnlyChange={(on) => show(withLateOnly(view, on))}
+              fields={fields}
+              onFilterChange={(key, values) => show(filteredBy(view, key, values))}
+              onClearFilters={() => show(unfiltered(view))}
+            />
+            <NativeSelect
+              aria-label="Deadline"
+              value={view.due ?? ''}
+              onChange={(event) =>
+                show(orderListSearch({ ...view, due: event.currentTarget.value }))
+              }
+            >
+              <NativeSelectOption value="">All deadlines</NativeSelectOption>
+              <NativeSelectOption value="overdue">Overdue</NativeSelectOption>
+              <NativeSelectOption value="today">Due today</NativeSelectOption>
+              <NativeSelectOption value="tomorrow">Due tomorrow</NativeSelectOption>
+            </NativeSelect>
+          </div>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-data text-muted-foreground">
             <p className="font-semibold text-foreground" data-list-status>
               {statusLine}

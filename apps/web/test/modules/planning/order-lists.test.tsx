@@ -44,6 +44,35 @@ function rowOf(attribute: 'data-order' | 'data-line', value: string): HTMLElemen
 }
 
 describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => {
+  it('PL1 filters by the example plant day, keeping overdue separate from projected lateness', async () => {
+    const snapshot = g1Snapshot();
+    const productionOrders = snapshot.productionOrders.map((order) =>
+      order.number === '1002' ? { ...order, deadlineMs: undefined } : order,
+    );
+    const router = renderGanttRoute(
+      {},
+      sourceOf({ ...snapshot, productionOrders, nowMs: Date.parse('2026-11-04T23:30:00Z') }),
+      'orders',
+    );
+    await screen.findByRole('heading', { name: /Gear blank/ });
+    const due = screen.getByRole('combobox', { name: 'Deadline' });
+    await userEvent.selectOptions(due, 'Due today');
+    await waitFor(() => expect(orderRows()).toEqual(['1002']));
+    expect(rowOf('data-order', '1002').textContent).toContain('2026-11-05');
+    expect(rowOf('data-order', '1002').textContent).not.toContain('Overdue');
+    await userEvent.selectOptions(due, 'Due tomorrow');
+    await waitFor(() => expect(orderRows()).toEqual(['1001', '1004']));
+    await userEvent.selectOptions(due, 'Overdue');
+    await waitFor(() => expect(orderRows()).toEqual(['1003']));
+    expect(router.state.location.search).toEqual({ due: 'overdue' });
+    expect(rowOf('data-order', '1003').textContent).toContain('Overdue');
+    await userEvent.selectOptions(due, 'Due today');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Late only' }));
+    await screen.findByRole('heading', { name: 'No production orders match these filters' });
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(orderRows()).toHaveLength(6));
+  });
+
   it('PL1 pairs operation placement with its cycle only after release', async () => {
     const snapshot = g1Snapshot();
     const productionOrders = snapshot.productionOrders.map((order) =>

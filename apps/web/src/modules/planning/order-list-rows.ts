@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatIsoWeek, formatNumber, type Presentation } from '@northmes/contracts/format';
+import { Temporal } from 'temporal-polyfill';
 import type { CustomerOrderLine, GanttOrder, GanttSnapshot, OrderAnalysis } from './gantt-data.ts';
 import type { InventoryArticle } from './inventory-data.ts';
 import { customersOf, demandOf } from './order-facts.ts';
@@ -21,6 +22,8 @@ export interface OrderListRow {
   readonly id: string;
   readonly order: GanttOrder;
   readonly stockArticle?: InventoryArticle;
+  readonly overdue: boolean;
+  readonly dueDay?: 'today' | 'tomorrow';
   readonly analysis: OrderAnalysis | undefined;
   /** The customers of the order's demand by name, each once; none for a stock order. */
   readonly customers: readonly string[];
@@ -46,21 +49,35 @@ export interface FacetValue {
 }
 
 export function orderListRows(snapshot: GanttSnapshot): OrderListRow[] {
+  const today = plantDateOf(snapshot.nowMs, snapshot.plant.timeZone);
+  const tomorrow = Temporal.PlainDate.from(today).add({ days: 1 }).toString();
   const articles = snapshot.stock?.articles ?? [];
   const byNumber = new Map(articles.map((article) => [article.number, article]));
   // G1 identifies its orders by article name. Never infer a number from an ambiguous name.
   const byName = new Map<string, InventoryArticle | undefined>();
   for (const article of articles)
     byName.set(article.name, byName.has(article.name) ? undefined : article);
-  return snapshot.productionOrders.map((order) => ({
-    id: order.id,
-    order,
-    stockArticle:
-      byNumber.get(order.article) ?? (order.articleName ? undefined : byName.get(order.article)),
-    analysis: snapshot.analysis.orders[order.id],
-    customers: customersOf(snapshot, order),
-    customerCodes: [...new Set(demandOf(snapshot, order).map((line) => line.customerCode))],
-  }));
+  return snapshot.productionOrders.map((order) => {
+    const date =
+      order.deadlineMs === undefined
+        ? order.deadlineDate
+        : plantDateOf(order.deadlineMs, snapshot.plant.timeZone);
+    return {
+      dueDay: date === today ? 'today' : date === tomorrow ? 'tomorrow' : undefined,
+      // A date alone cannot tell us whether today's deadline has passed.
+      overdue:
+        order.deadlineMs === undefined
+          ? date !== undefined && date < today
+          : order.deadlineMs < snapshot.nowMs,
+      id: order.id,
+      order,
+      stockArticle:
+        byNumber.get(order.article) ?? (order.articleName ? undefined : byName.get(order.article)),
+      analysis: snapshot.analysis.orders[order.id],
+      customers: customersOf(snapshot, order),
+      customerCodes: [...new Set(demandOf(snapshot, order).map((line) => line.customerCode))],
+    };
+  });
 }
 
 export function lineListRows(snapshot: GanttSnapshot): LineListRow[] {
@@ -117,6 +134,7 @@ export function orderRowMatches(
   except?: ListFilterKey,
 ): boolean {
   if (view.late === 1 && row.analysis?.late !== true) return false;
+  if (view.due && (view.due === 'overdue' ? !row.overdue : row.dueDay !== view.due)) return false;
   if (
     !matches(
       view.q,

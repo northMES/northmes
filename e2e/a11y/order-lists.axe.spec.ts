@@ -29,6 +29,14 @@ test.describe('the order lists', () => {
     await checkA11y('the selected production order');
     await page.getByRole('button', { name: 'Back to list' }).click();
     await expect(preview).toBeFocused();
+    const deadline = page.getByRole('combobox', { name: 'Deadline' });
+    await deadline.selectOption('overdue');
+    await expect(
+      page.getByRole('heading', { name: 'No production orders match these filters' }),
+    ).toBeVisible();
+    await checkA11y('no overdue orders at the example clock');
+    await deadline.selectOption('');
+    await expect(table).toBeVisible();
 
     // The filter menu's button, apart from the Article sort header.
     await page.locator('button[aria-haspopup="menu"]', { hasText: /^Article$/ }).click();
