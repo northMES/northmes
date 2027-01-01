@@ -226,7 +226,13 @@ test('E06-S07 first admin sets up Stock, counts zero and reloads a recount', asy
   const row = main.getByRole('row', { name: /A-100/ });
   await expect(row).toContainText('Unknown');
   await checkPage('uncounted article');
-  await main.getByRole('searchbox', { name: 'Search articles' }).fill('missing');
+  const search = main.getByRole('searchbox', { name: 'Search articles' });
+  await search.fill('miss');
+  await expect(main.getByText('No matching articles')).toBeVisible();
+  await expect(search).toBeFocused();
+  await page.keyboard.type('ing');
+  await expect(page).toHaveURL(/[?&]q=missing(?:&|$)/);
+  await expect(search).toHaveValue('missing');
   await expect(main.getByText('No matching articles')).toBeVisible();
   await checkPage('empty stock search');
   await main.getByRole('button', { name: 'Show all articles' }).click();
