@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
 import { Temporal } from 'temporal-polyfill';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type BoardFieldRow,
   blockLines,
   boardFieldCatalog,
+  boardQuantity,
   effectiveBoardFields,
   shownFields,
 } from '../../../src/modules/planning/board-fields.ts';
@@ -32,6 +34,15 @@ const machineName = (code: string | undefined) =>
 const company = { block: ['article', 'quantity', 'end'], hover: ['operation', 'article'] };
 
 describe('the board fields a plant shows (plan 07, Board settings; #762)', () => {
+  it.each([
+    ['0.000001', '0,000001 pcs'],
+    ['1200.000000', '1\u00a0200 pcs'],
+    ['12.500000', '12,5 pcs'],
+  ])('shows %s with plant separators and no trailing zeros', (quantityText, expected) => {
+    const { jobOrder } = rowOf('jo-1001-10');
+    expect(boardQuantity({ ...jobOrder, quantityText }, DEFAULT_PRESENTATION)).toBe(expected);
+  });
+
   it('uses the plan clock for both repeated hours and keeps the saved six-place quantity', () => {
     using browser = vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Europe/Stockholm');
     const row = rowOf('jo-1001-10');

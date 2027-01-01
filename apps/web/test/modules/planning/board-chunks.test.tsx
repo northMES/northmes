@@ -135,7 +135,8 @@ describe('ADR0089 the time chunks of the planning board (Loading by time chunk, 
     ).toBeTruthy();
     expect(
       screen.getByText(
-        'More than 1,250 orders are open at this plant, more than the board shows at once.',
+        'More than 1\u00a0250 orders are open at this plant, more than the board shows at once.',
+        { normalizer: (text) => text },
       ),
     ).toBeTruthy();
   });

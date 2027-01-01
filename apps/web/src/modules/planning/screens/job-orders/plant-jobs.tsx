@@ -24,6 +24,7 @@ import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { isBrowserZone } from '../../../../ui/lib/browser-zone.ts';
 import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
@@ -471,7 +472,7 @@ function JobList({
     defaultCalendar && zone && equipment && permissions.includes('core.equipmentGroup:read');
   const language = useDataLanguage();
   const columns = useMemo(() => {
-    const local = Intl.DateTimeFormat().resolvedOptions().timeZone === formats.timeZone;
+    const local = isBrowserZone(formats.timeZone);
     const at = (instant: string | null | undefined) =>
       instant ? (
         <time dateTime={instant} className="block min-w-32 tabular-nums">

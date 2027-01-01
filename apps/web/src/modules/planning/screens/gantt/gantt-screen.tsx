@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { formatNumber } from '@northmes/contracts/format';
 import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { useNavigate } from '@tanstack/react-router';
@@ -16,6 +17,7 @@ import {
 } from 'react';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { isBrowserZone } from '../../../../ui/lib/browser-zone.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { useBoardFields } from '../../board-fields-store.ts';
 import { ChunkBands, ChunkStatus, unloadedChunks } from '../../components/chunk-status/index.ts';
@@ -751,14 +753,13 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     if (snapshot === undefined || scale === undefined || closedWindowsOf === undefined)
       return undefined;
     const equipment = new Map(snapshot.equipment.map((machine) => [machine.code, machine]));
-    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return {
       snapshot,
       scale,
       closedWindows: closedWindowsOf(),
       closedWindowsOf,
       timeZone,
-      zoneLabel: browserZone !== timeZone,
+      zoneLabel: !isBrowserZone(timeZone),
       hideClosed: options.hideClosed,
       selectedOrderId: search.order,
       selectedOrderIds,
@@ -820,7 +821,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     state = {
       status: 'error',
       title: 'Too many orders for the Gantt',
-      description: `More than ${ganttMaxOrders.toLocaleString('en-GB')} orders match. Narrow the filter.`,
+      description: `More than ${formatNumber(ganttMaxOrders, formats)} orders match. Narrow the filter.`,
       error: drawnList.error,
       onRetry: async () => drawnList.retry(),
     };

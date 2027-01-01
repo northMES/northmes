@@ -22,6 +22,7 @@ import { PageFrame, type PageState } from '../../../../ui/components/page-frame/
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { isBrowserZone } from '../../../../ui/lib/browser-zone.ts';
 import { fieldId } from '../../../../ui/lib/field-id.ts';
 import { hasErrorCode, isForbidden, refusalMessage } from '../../../../ui/lib/graphql-errors.ts';
 import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
@@ -174,8 +175,7 @@ function effectOf(
   formats: Presentation,
 ): string {
   const plant = { ...formats, timeZone: snapshot.plant.timeZone };
-  const zoneName =
-    Intl.DateTimeFormat().resolvedOptions().timeZone === plant.timeZone ? 'auto' : 'always';
+  const zoneName = isBrowserZone(plant.timeZone) ? 'auto' : 'always';
   const time = (value: string | number) => formatPlantTime(value, plant, { zoneName });
   const dateTime = (ms: number) => formatPlantDateTime(ms, plant, { zoneName });
   switch (key) {

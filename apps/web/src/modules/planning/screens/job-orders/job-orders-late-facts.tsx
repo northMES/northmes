@@ -10,6 +10,7 @@ import {
 import { usePresentation } from '@northmes/ui';
 import { type ReactNode, useEffect } from 'react';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { isBrowserZone } from '../../../../ui/lib/browser-zone.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import type { GanttSnapshot, OrderAnalysis } from '../../gantt-data.ts';
@@ -90,7 +91,7 @@ function SavedComparison({
 }) {
   const { facts } = details;
   const formats = { ...usePresentation(), timeZone: zone };
-  const local = Intl.DateTimeFormat().resolvedOptions().timeZone === zone;
+  const local = isBrowserZone(zone);
   const at = (instant: string) =>
     formatPlantDateTime(instant, formats, { zoneName: local ? 'auto' : 'always' });
   const rule =

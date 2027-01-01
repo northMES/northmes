@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { formatNumber } from '@northmes/contracts/format';
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { usePresentation } from '@northmes/ui';
@@ -17,6 +18,7 @@ import {
 } from 'react';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { isBrowserZone } from '../../../../ui/lib/browser-zone.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { useBoardFields } from '../../board-fields-store.ts';
 import {
@@ -828,7 +830,7 @@ export function BoardScreen() {
           .flatMap((group) => group.machines)
           .find((machine) => machine.equipment.code === code)?.closed ?? plantClosed,
       timeZone,
-      zoneLabel: Intl.DateTimeFormat().resolvedOptions().timeZone !== timeZone,
+      zoneLabel: !isBrowserZone(timeZone),
       hideClosed: false,
       selectedOrderId: search.order,
       selectedOrderIds: new Set(search.order === undefined ? [] : [search.order]),
@@ -1015,12 +1017,13 @@ export function BoardScreen() {
       ),
     };
   } else if (rowList.status === 'refused') {
+    const limit = formatNumber(ganttMaxOrders, formats);
     state = {
       status: 'error',
       title: 'Too many orders for the board',
       description: source.loadBoard
-        ? `The board can show up to ${ganttMaxOrders.toLocaleString('en-GB')} orders across the loaded dates, unplaced jobs and your draft. Try a shorter range or open the job table.`
-        : `More than ${ganttMaxOrders.toLocaleString('en-GB')} orders are open at this plant, more than the board shows at once.`,
+        ? `The board can show up to ${limit} orders across the loaded dates, unplaced jobs and your draft. Try a shorter range or open the job table.`
+        : `More than ${limit} orders are open at this plant, more than the board shows at once.`,
       error: rowList.error,
       onRetry: () =>
         new Promise<void>((resolve) => {
