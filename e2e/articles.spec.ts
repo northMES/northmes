@@ -60,7 +60,7 @@ test.describe('articles', () => {
 
     await expect(page.getByRole('heading', { level: 1, name: 'Articles' })).toBeVisible();
     await page.getByLabel('Search articles').fill('BR-140');
-    await expect(page.getByRole('row', { name: /BR-140.*Wall bracket/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Wall bracket.*BR-140/ })).toBeVisible();
   });
 
   test('E06-S06 a new article opens on its page and shows in the list', async ({
@@ -80,7 +80,7 @@ test.describe('articles', () => {
     await page.goto(coreLinks.articles({ plant }).href);
     await page.getByLabel('Search articles').fill(code);
     await expect(
-      page.getByRole('row', { name: new RegExp(`${code}.*Mounting plate`) }),
+      page.getByRole('row', { name: new RegExp(`Mounting plate.*${code}`) }),
     ).toBeVisible();
   });
 
@@ -216,7 +216,7 @@ test.describe('articles', () => {
   }, testInfo) => {
     await signIn(coreLinks.articles({ plant }).href);
     await page.getByLabel('Search articles').fill('BR-140');
-    await expect(page.getByRole('row', { name: /BR-140.*Wall bracket/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Wall bracket.*BR-140/ })).toBeVisible();
 
     await checkA11y('the articles list searched for one article');
 
