@@ -28,6 +28,7 @@ import {
   stockSearch,
   urlSearchOf as urlSearchOfStock,
 } from './stock-search.ts';
+import { usePlanningSearch } from './use-planning-search.ts';
 
 function exampleScreen(Screen: RouteComponent) {
   function ExampleOnly() {
@@ -43,15 +44,17 @@ function exampleScreen(Screen: RouteComponent) {
   return ExampleOnly;
 }
 
-// The release list reads the plant's production orders. Keep both URLs working until
-// the richer list can read them too.
+const PlantProductionOrders = lazyRouteComponent(
+  () => import('./screens.ts'),
+  'PlantProductionOrdersScreen',
+);
 const ProductionOrders = lazyRouteComponent(() => import('./screens.ts'), 'ProductionOrdersScreen');
 const ReleaseOrders = lazyRouteComponent(() => import('./screens.ts'), 'ReleaseOrdersScreen');
 Orders.preload = async () => {
-  await Promise.all([ProductionOrders.preload?.(), ReleaseOrders.preload?.()]);
+  await Promise.all([ProductionOrders.preload?.(), PlantProductionOrders.preload?.()]);
 };
 function Orders() {
-  return useContext(ExamplePlant) ? <ProductionOrders /> : <ReleaseOrders />;
+  return usePlanningSearch().source === 'plant' ? <PlantProductionOrders /> : <ProductionOrders />;
 }
 
 /**
@@ -115,10 +118,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
     getParentRoute: () => ordersRoute,
     path: '/',
     staticData: { plantScopedPaging: true },
-    validateSearch: (raw: Record<string, unknown>) => ({
-      ...urlSearchOf(orderListSearch(raw)),
-      ...linkEntry(planningLinks.release).search(raw),
-    }),
+    validateSearch: (raw: Record<string, unknown>) => urlSearchOf(orderListSearch(raw)),
     component: Orders,
   });
   // The customer orders: the list of their lines and each customer order's page (design #728),
@@ -140,13 +140,12 @@ export function planningRoutes(plantRoute: PlantRoute) {
     validateSearch: customerOrderPageSearch,
     component: lazyRouteComponent(() => import('./screens.ts'), 'CustomerOrderScreen'),
   });
-  // New production order and New customer order (design #768), on the in-memory store of
-  // orders entered by hand until the planning server's commands exist.
+  // Only demo plants can use the example order forms.
   const newOrderRoute = createRoute({
     getParentRoute: () => ordersRoute,
     path: linkEntry(planningLinks.orders.new).path,
     validateSearch: newOrderSearch,
-    component: exampleScreen(lazyRouteComponent(() => import('./screens.ts'), 'NewOrderScreen')),
+    component: lazyRouteComponent(() => import('./screens.ts'), 'NewOrderScreen'),
   });
   const newCustomerOrderRoute = createRoute({
     getParentRoute: () => customerOrdersRoute,
@@ -167,7 +166,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const editOrderRoute = createRoute({
     getParentRoute: () => orderRoute,
     path: linkEntry(planningLinks.orders.order.edit).path,
-    component: exampleScreen(lazyRouteComponent(() => import('./screens.ts'), 'EditOrderScreen')),
+    component: lazyRouteComponent(() => import('./screens.ts'), 'EditOrderScreen'),
   });
   // The stock of the plant and of one article (design #729), read-only, on the fixture G1.
   const stockRoute = createRoute({

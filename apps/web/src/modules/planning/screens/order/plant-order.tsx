@@ -125,7 +125,25 @@ export function PlantOrder({ id }: { readonly id: string }) {
     <PageFrame
       title={order ? `Order ${order.number}` : 'Order'}
       state={state}
-      actions={order ? back : undefined}
+      actions={
+        order && (
+          <>
+            {state.status === 'ready' &&
+              permissions.includes('planning.productionOrder:update') && (
+                <Link
+                  to={
+                    planningLinks.orders.order.edit({ plant, orderId: id }, { source: 'plant' })
+                      .href
+                  }
+                  className={buttonVariants()}
+                >
+                  Edit order
+                </Link>
+              )}
+            {back}
+          </>
+        )
+      }
     >
       {state.status === 'ready' && order && jobs && (
         <div className="grid gap-6">

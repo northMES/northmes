@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
+import { unitOf } from '@northmes/contracts';
 import { coreLinks } from '@northmes/core-contracts';
 import type { Locator, Page } from '@playwright/test';
 import { landingPath } from '../apps/web/src/ui/lib/landing-link.ts';
 import { test as base, expect, freshSignInClient, plant, uniqueCode } from './fixtures.ts';
+import { addPressOperation } from './planning/plant-order.ts';
 
 type Check = (state: string) => Promise<void>;
 
@@ -43,8 +45,13 @@ async function createPlant(page: Page, name: string) {
 }
 
 const test = base.extend<{
-  newCompany: (prefix: string, audit?: Check) => Promise<Locator>;
-  startPlant: (prefix: string) => Promise<ReturnType<typeof plantPages>>;
+  newCompany: (
+    prefix: string,
+    audit?: Check,
+  ) => Promise<{ first: Locator; signInAgain: () => Promise<void> }>;
+  startPlant: (
+    prefix: string,
+  ) => Promise<ReturnType<typeof plantPages> & { signInAgain: () => Promise<void> }>;
 }>({
   page: async ({ page }, use) => {
     const errors: string[] = [];
@@ -54,7 +61,7 @@ const test = base.extend<{
     await use(page);
     expect(errors).toEqual([]);
   },
-  newCompany: async ({ page, stack }, use) => {
+  newCompany: async ({ page, stack, signIn }, use) => {
     await use(async (prefix, audit) => {
       const admin = stack.createFirstAdmin?.(prefix);
       if (!admin) throw new Error('Expected the new company admin');
@@ -67,26 +74,34 @@ const test = base.extend<{
       await page.getByRole('button', { name: 'Sign in' }).click();
       await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeVisible();
       await audit?.('First admin password change');
-      await page.getByLabel('New password', { exact: true }).fill(randomUUID());
+      const password = randomUUID();
+      await page.getByLabel('New password', { exact: true }).fill(password);
       await page.getByRole('button', { name: 'Save and continue' }).click();
       const first = page.getByRole('link', { name: `Create first plant for ${prefix} Works` });
       await expect(first).toBeVisible();
       await expect(first).toHaveAttribute('href', `/settings/${admin.companyId}/core/plants`);
       await audit?.('First plant link');
-      return first;
+      const signInAgain = async () => {
+        const href = page.url();
+        await page.getByRole('button', { name: /, account$/ }).click();
+        await page.getByRole('menuitem', { name: 'Sign out' }).click();
+        await expect(page.getByLabel('Email')).toBeVisible();
+        await signIn(href, { email: admin.email, password });
+      };
+      return { first, signInAgain };
     });
   },
   startPlant: async ({ page, newCompany, checkA11y }, use) => {
     await use(async (prefix) => {
-      await test.step(`Create the first plant for ${prefix} Works`, async () => {
-        const first = await newCompany(prefix);
+      return test.step(`Create the first plant for ${prefix} Works`, async () => {
+        const { first, signInAgain } = await newCompany(prefix);
         await first.click();
         await expect(page.getByText('No plants yet.')).toBeVisible();
         await createPlant(page, 'West Works');
         await page.getByRole('link', { name: 'West Works', exact: true }).click();
         await expect(page.getByText('No dashboard tabs yet')).toBeVisible();
+        return { ...plantPages(page, checkA11y), signInAgain };
       });
-      return plantPages(page, checkA11y);
     });
   },
 });
@@ -94,12 +109,65 @@ const test = base.extend<{
 // Each company gets a fresh admin. Neither password belongs in a browser trace.
 test.use({ firstPlant: true, trace: 'off', actionTimeout: 10000, timezoneId: 'UTC' });
 
+test('E05-S15 the first stock order appears in Production orders and Release orders after reload', async ({
+  page,
+  startPlant,
+}) => {
+  const { main, open, empty, checkPage, release, signInAgain } = await startPlant('OrderEntry');
+  await empty('Production orders', 'No production orders yet');
+  await open('New production order');
+  await expect(
+    main.getByText('Assign an article to this plant and add a routing operation first.'),
+  ).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Create order' })).toBeDisabled();
+  await checkPage('order entry without routings');
+  await page.getByRole('button', { name: 'Master data' }).click();
+  await open('Articles');
+  await open('New article');
+  await page.getByLabel('Article number').fill('BR-100');
+  await page.getByLabel('Name', { exact: true }).fill('Mounting plate');
+  await page.getByLabel('Stock unit').selectOption({ label: unitOf('PIECE').label });
+  await page.getByRole('button', { name: 'Save article' }).click();
+  await addPressOperation(page);
+  await checkPage('first stock article with a routing');
+  await open('Production orders');
+  await open('New production order');
+  await page
+    .getByLabel('Article', { exact: true })
+    .selectOption({ label: 'BR-100, Mounting plate' });
+  await page.getByLabel('Quantity', { exact: true }).fill('120');
+  await page.getByLabel('Deadline date', { exact: true }).fill('2030-01-02');
+  await page.getByLabel(/^Order number/).fill('FIRST-120');
+  await checkPage('first valid stock order');
+  await page.getByRole('button', { name: 'Create order' }).click();
+  await main.getByRole('link', { name: 'Open order FIRST-120' }).click();
+  await expect(main.getByRole('heading', { name: 'Order FIRST-120' })).toBeVisible();
+  await checkPage('first saved order');
+  await page.reload();
+  await expect(main.getByText('Mounting plate', { exact: true })).toBeVisible();
+  await open('Production orders');
+  await expect(main.getByRole('link', { name: 'FIRST-120' })).toBeVisible();
+  await checkPage('first production order in list');
+  await release.click();
+  await expect(main.getByRole('button', { name: 'Release order FIRST-120' })).toBeVisible();
+  await checkPage('first production order ready for release');
+  await main.getByRole('button', { name: 'Release order FIRST-120' }).click();
+  await expect(main.getByRole('row').filter({ hasText: 'FIRST-120' })).toContainText('Released');
+  await checkPage('first released production order');
+  await open('Job orders');
+  const job = main.getByRole('row').filter({ hasText: 'FIRST-120.10' });
+  await expect(job).toContainText('Not placed');
+  await signInAgain();
+  await expect(job).toContainText('Mounting plate');
+  await checkPage('first saved job before machine setup');
+});
+
 test('E05-S15 First admin creates a plant, rejects a duplicate slug and recovers the dashboard', async ({
   page,
   newCompany,
   checkA11y,
 }) => {
-  const first = await newCompany('First', checkA11y);
+  const { first } = await newCompany('First', checkA11y);
   const { main, checkPage } = plantPages(page, checkA11y);
   const gate = Promise.withResolvers<void>();
   let failDashboard = true;

@@ -16,7 +16,10 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PlanningBoard } from '../../../src/modules/planning/screens/release-orders/board.graphql.ts';
 import { PlanningCreateProductionOrder } from '../../../src/modules/planning/screens/release-orders/create-stock-order.graphql.ts';
-import { ReleaseOrdersScreen } from '../../../src/modules/planning/screens/release-orders/index.ts';
+import {
+  ReleaseOrdersScreen,
+  StockOrderEntry,
+} from '../../../src/modules/planning/screens/release-orders/index.ts';
 import { PendingStockOrder } from '../../../src/modules/planning/screens/release-orders/pending-stock-order.graphql.ts';
 import { PlanningReleaseProductionOrder } from '../../../src/modules/planning/screens/release-orders/release.graphql.ts';
 import { PlanningSetProductionOrderDeadline } from '../../../src/modules/planning/screens/release-orders/set-deadline.graphql.ts';
@@ -155,9 +158,10 @@ function renderWithFormats(
   initial?: Presentation,
   pending = false,
   search = '',
+  component = ReleaseOrdersScreen,
 ) {
   const router = createRouter({
-    routeTree: createRootRoute({ component: ReleaseOrdersScreen }),
+    routeTree: createRootRoute({ component }),
     history: createMemoryHistory({ initialEntries: [`/${search}`] }),
   });
   const tree = (presentation?: Presentation, loading = false) => (
@@ -178,7 +182,11 @@ function renderWithFormats(
     </MockedProvider>
   );
   const view = render(tree(initial, pending));
-  return { router, refresh: (presentation?: Presentation) => view.rerender(tree(presentation)) };
+  return {
+    router,
+    refresh: (presentation?: Presentation, loading = false) =>
+      view.rerender(tree(presentation, loading)),
+  };
 }
 
 /** The table row of the order with this number, once the orders have loaded. */
@@ -948,6 +956,48 @@ describe('ReleaseOrdersScreen', () => {
     const loading = within(screen.getByRole('dialog')).getByText('Loading articles…');
     expect(loading.closest('[role="status"], [aria-live]')).toBeNull();
     await waitFor(() => expect(spoken()).toBe('Loading articles…'));
+  });
+
+  it('keeps the stock order page draft and its date format while reconnecting', async () => {
+    const user = userEvent.setup();
+    const articleId = crypto.randomUUID();
+    const { refresh } = renderWithFormats(
+      [
+        {
+          request: { query: StockArticles, variables: { search: '' } },
+          result: {
+            data: {
+              coreRoutings: {
+                edges: [
+                  { node: { id: articleId, articleId, articleNumber: 'A1', articleName: 'Gear' } },
+                ],
+                pageInfo: { hasNextPage: false },
+              },
+            },
+          },
+        },
+      ],
+      undefined,
+      true,
+      '',
+      () => <StockOrderEntry recoveryKey="draft" close={() => {}} created={() => {}} />,
+    );
+    await screen.findByText('Loading plant formats…');
+    expect(screen.queryByLabelText(/^Deadline date/)).toBeNull();
+    refresh(formats);
+    await user.selectOptions(await screen.findByRole('combobox', { name: /^Article/ }), articleId);
+    await user.type(screen.getByLabelText(/^Deadline date/), '25.10.2026');
+    const quantity = screen.getByRole('textbox', { name: /^Quantity/ });
+    refresh(undefined, true);
+    await screen.findByText('Loading plant formats…');
+    await user.type(quantity, '3');
+    expect(screen.getByRole('textbox', { name: /^Quantity/ })).toHaveProperty('value', '');
+    refresh({ ...formats, dateFormat: 'mdySlash' });
+    expect(screen.getByDisplayValue('25.10.2026')).toBeTruthy();
+    expect(screen.getByText('DD.MM.YYYY')).toBeTruthy();
+    expect(screen.getByDisplayValue('A1, Gear')).toBeTruthy();
+    await user.type(quantity, '7');
+    expect(screen.getByDisplayValue('7')).toBeTruthy();
   });
 
   it('waits for the initial plant formats before opening a stock order', async () => {

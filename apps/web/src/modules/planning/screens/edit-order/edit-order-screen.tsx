@@ -19,9 +19,11 @@ import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import type { GanttOrder, GanttSnapshot } from '../../gantt-data.ts';
 import { saveReason } from '../../mock-reasons.ts';
 import { orderById } from '../../order-facts.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { usePlanningSnapshot } from '../../use-planning-snapshot.ts';
 import { quantityText } from '../gantt/gantt-rows.ts';
 import { deadlineRuleText } from '../job-orders/job-orders-late-facts.tsx';
+import { PlantEditOrder } from './plant-edit-order.tsx';
 
 /** The order colors of the board, the palette tokens of D1 (ui-189). */
 const colors = Array.from({ length: 8 }, (_, index) => `palette-${index + 1}`);
@@ -188,13 +190,23 @@ function OrderForm({
   );
 }
 
+export function EditOrderScreen() {
+  const { plant } = useShell();
+  const { orderId = '' } = useParams({ strict: false });
+  return usePlanningSearch().source === 'plant' ? (
+    <PlantEditOrder key={`${plant}:${orderId}`} orderId={orderId} />
+  ) : (
+    <ExampleEditOrder />
+  );
+}
+
 /**
  * The edit form of a production order (design #686, PO4 and PO5; ui-222 DE7): on an order created
  * in NorthMES every field is the planner's; on an imported order the ERP's fields are read-only
  * with the From the ERP lock icon and the planning fields stay editable (plan 07, field ownership, the
  * working default). The form is drawn on the fixture; Save waits for the planning server.
  */
-export function EditOrderScreen() {
+function ExampleEditOrder() {
   const { plant } = useShell();
   const { orderId = '' } = useParams({ strict: false });
   const { snapshot, error, retry } = usePlanningSnapshot();
