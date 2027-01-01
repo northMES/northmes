@@ -15,7 +15,7 @@ afterEach(cleanup);
 const url = coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href;
 const request = { query: WorkingHours };
 
-it('returns from a missing live calendar to saved working hours through both links', async () => {
+it('E05-S15 returns from a missing live calendar to saved working hours through both links', async () => {
   const detail = coreLinks.settings.calendars.calendar({ plant, calendarId: 'Missing' }).href;
   renderCoreAt(`${detail}?source=plant`, [hours()], { topBar: render(<header />).container });
   const back = await screen.findByRole('link', { name: 'Back to Calendars' });

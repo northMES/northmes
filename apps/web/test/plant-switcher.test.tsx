@@ -280,7 +280,16 @@ describe('the plant switcher', () => {
     );
   });
 
-  it('keeps only the plant source when leaving an order for another plant', async () => {
+  it('E04-S04 resets the article cursor but keeps live search when switching plants', async () => {
+    renderAt('/plant-a/articles?source=plant&q=bolt&page=2&after=abc', twoCompanies, shellModules);
+    const { menu } = await openSwitcher(userEvent.setup(), /switch plant$/);
+    const href = within(menu).getByRole('menuitem', { name: 'Plant B' }).getAttribute('href');
+    const url = new URL(href ?? '', 'https://example.test');
+    expect(url.pathname).toBe('/plant-b/articles');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ source: 'plant', q: 'bolt' });
+  });
+
+  it('E04-S04 keeps only the plant source when leaving an order for another plant', async () => {
     renderAt('/plant-a/planning/orders/1001?source=plant&tab=jobs&q=1001', twoCompanies);
     const { menu } = await openSwitcher(userEvent.setup(), /switch plant$/);
     expect(within(menu).getByRole('menuitem', { name: 'Plant B' }).getAttribute('href')).toBe(
@@ -288,7 +297,7 @@ describe('the plant switcher', () => {
     );
   });
 
-  it('clears a plant-specific move from a shared board URL without an explicit source', async () => {
+  it('E04-S04 clears a plant-specific move from a shared board URL without an explicit source', async () => {
     renderAt(
       '/plant-a/planning/board?move=019a0000-0000-7000-8000-000000000001&from=2030-01-01',
       twoCompanies,
@@ -300,7 +309,7 @@ describe('the plant switcher', () => {
     );
   });
 
-  it('drops the selected order and its chain but keeps the live timeline range across plants', async () => {
+  it('E04-S04 drops the selected order and its chain but keeps the live timeline range across plants', async () => {
     renderAt(
       '/plant-a/planning/board?source=plant&order=1001&chain=1&from=2030-01-01',
       twoCompanies,

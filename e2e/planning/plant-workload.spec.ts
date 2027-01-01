@@ -7,7 +7,7 @@ import { fillFirstCalendar } from './calendar-frame.ts';
 
 test.use({ plugins: [], actionTimeout: 10000 });
 
-test('keep saved plant data across planning and calendar links at a demo plant', async ({
+test('E04-S04 keep saved plant data across planning and calendar links at a demo plant', async ({
   page,
   signIn,
   checkA11y,

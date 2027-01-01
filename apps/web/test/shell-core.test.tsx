@@ -29,7 +29,7 @@ function api() {
 const articleId = '019a0000-0000-7000-8000-0000000a0001';
 
 describe("core's pages at the plant root (ADR 0074)", () => {
-  it('keeps plant data through the sidebar, Help, All pages and Settings without copying page filters', async () => {
+  it('E04-S04 keeps plant data through the sidebar, Help, All pages and Settings without copying page filters', async () => {
     const user = userEvent.setup();
     const { fetch } = fakeApi(
       {

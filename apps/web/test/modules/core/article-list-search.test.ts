@@ -11,7 +11,7 @@ import {
 } from '../../../src/modules/core/article-list-search.ts';
 
 describe("the articles list's URL search", () => {
-  it('keeps live planning navigation separate from the article source filter', () => {
+  it('E06-S03 keeps live planning navigation separate from the article source filter', () => {
     const live = articleListSearch({ source: 'plant' });
     expect(articleFilterVariables(live)).toEqual({});
     const filtered = filteredBy(live, 'source', ['NorthMES', 'ERP']);
@@ -22,7 +22,7 @@ describe("the articles list's URL search", () => {
     expect(urlSearchOf(unfiltered(restored))).toEqual({ source: 'plant' });
   });
 
-  it('can still select an integration named plant without switching the shell to live planning', () => {
+  it('E06-S03 can still select an integration named plant without switching the shell to live planning', () => {
     const url = urlSearchOf(filteredBy({}, 'source', ['plant']));
     expect(url.source).toBeUndefined();
     expect(articleFilterVariables(articleListSearch(url))).toEqual({ sources: ['plant'] });
