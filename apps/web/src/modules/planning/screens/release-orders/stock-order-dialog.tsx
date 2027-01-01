@@ -319,8 +319,9 @@ export function StockOrderEntry({
     fetchPolicy: 'no-cache',
   });
   const recovered = lookup.data?.planningProductionOrder;
+  const [formOpened, setFormOpened] = useState(false);
   if (lookup.loading) return <p>Checking the previous order…</p>;
-  if (formatsPending) return <p>Loading plant formats…</p>;
+  if (!formOpened && formatsPending) return <p>Loading plant formats…</p>;
   if (recovered)
     return (
       <>
@@ -335,6 +336,8 @@ export function StockOrderEntry({
         </Button>
       </>
     );
+  // Wait for the first formats, then keep the draft and its captured formats on reconnect.
+  if (!formOpened) setFormOpened(true);
   return (
     <>
       {original && (
@@ -343,19 +346,22 @@ export function StockOrderEntry({
           ID.
         </p>
       )}
-      <StockOrderForm
-        id={id}
-        saving={saving}
-        setSaving={setSaving}
-        close={close}
-        remember={() => remember(id)}
-        rejected={rejected}
-        created={(number, id) => {
-          clear();
-          announce(confirmation(number));
-          created(number, id);
-        }}
-      />
+      {formatsPending && <p>Loading plant formats…</p>}
+      <fieldset disabled={formatsPending}>
+        <StockOrderForm
+          id={id}
+          saving={saving}
+          setSaving={setSaving}
+          close={close}
+          remember={() => remember(id)}
+          rejected={rejected}
+          created={(number, id) => {
+            clear();
+            announce(confirmation(number));
+            created(number, id);
+          }}
+        />
+      </fieldset>
     </>
   );
 }
