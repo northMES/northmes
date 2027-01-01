@@ -123,6 +123,7 @@ describe('operations without x-northmes-plant', () => {
     const client = await companyAdmin();
 
     for (const document of [
+      'mutation { coreCreatePersonalDashboardTab { id } }',
       '{ planningProductionOrders { id } }',
       '{ coreArticles { totalCount } planningProductionOrders { id } }',
       'query Orders { ...Root } fragment Root on Query { planningProductionOrders { id } }',

@@ -2748,6 +2748,11 @@ type Mutation {
   ): CreatedIntegrationToken!
 
   """
+  Creates the signed-in user's first personal tab at the current plant's company, or returns their first tab there.
+  """
+  coreCreatePersonalDashboardTab: DashboardTab!
+
+  """
   Create a plant without a plant header. Needs core.plant:create at the company.
   """
   coreCreatePlant(

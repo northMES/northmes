@@ -14,7 +14,8 @@ import type { ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError, toDomainError } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import { currentCorrelationId } from '../correlation.ts';
-import { can, inCompanies } from '../modules/core/core/access/access.ts';
+import { can, canOpen, inCompanies } from '../modules/core/core/access/access.ts';
+import { CreatePersonalDashboardTabCommand } from '../modules/core/core/commands/create-personal-dashboard-tab.handler.ts';
 import { currentPrincipal, type Principal, runAs } from '../principal.ts';
 
 /** A command validator, with the id of the module whose server code registered it. */
@@ -210,6 +211,14 @@ async function authorizeAndLoad<Input, Result, Target extends TargetRow | undefi
   const { plantId } = principal;
   if (!plantId) {
     throw forbidden(`The request names no plant, so ${name} has no scope to run at`);
+  }
+  // There is no row yet for ownerOf (ADR 0078). Only this registered command derives
+  // both owner and company from the request. A matching name or contract is insufficient.
+  if (Object.is(command, CreatePersonalDashboardTabCommand.command)) {
+    if (!principal.userId || principal.type === 'integration' || !canOpen(principal, plantId)) {
+      throw forbidden('A personal dashboard requires a signed-in user with access to this plant.');
+    }
+    return undefined;
   }
   if (!can(principal, permission, plantId)) {
     throw forbidden(`You need ${permission} at plant ${plantId}`);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { useQuery } from '@apollo/client/react';
+import { useMutation, useQuery } from '@apollo/client/react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
@@ -10,6 +10,7 @@ import { PageFrame, type PageState } from '../../../../ui/components/page-frame/
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { dashboardSearch } from '../../access-search.ts';
 import { useViewer } from '../../use-viewer.ts';
+import { CoreCreatePersonalDashboardTab } from './create-personal-dashboard-tab.graphql.ts';
 import { DashboardEditor } from './dashboard-editor.tsx';
 import { DashboardGrid } from './dashboard-grid.tsx';
 import { plantWidgetPrefix, sources } from './dashboard-sources.ts';
@@ -19,6 +20,27 @@ import { DashboardWidget } from './dashboard-widget.tsx';
 
 /** The DOM id of Edit layout, which takes focus again when edit mode ends. */
 const editLayoutId = 'dashboard-edit-layout';
+
+function CreatePersonalTab({
+  pending,
+  failed,
+  onCreate,
+}: {
+  pending: boolean;
+  failed: boolean;
+  onCreate: () => void;
+}) {
+  const viewer = useViewer();
+  if (!viewer.userId) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant="outline" disabled={pending} aria-busy={pending} onClick={onCreate}>
+        {pending ? 'Creating personal tab…' : 'Create personal tab'}
+      </Button>
+      {failed && <p role="alert">Could not create your personal tab. Try again.</p>}
+    </div>
+  );
+}
 
 function PlantOverview() {
   const viewer = useViewer();
@@ -84,6 +106,17 @@ export function DashboardScreen() {
   const navigate = useNavigate();
   const search = dashboardSearch(useSearch({ strict: false }));
   const { data, error, refetch } = useQuery(CoreDashboardTabs);
+  const [create, creation] = useMutation(CoreCreatePersonalDashboardTab, {
+    update(cache, { data }) {
+      const tab = data?.coreCreatePersonalDashboardTab;
+      if (!tab) return;
+      cache.updateQuery({ query: CoreDashboardTabs }, (current) => {
+        if (!current || current.coreDashboardTabs.some((item) => item.id === tab.id))
+          return current;
+        return { coreDashboardTabs: [...current.coreDashboardTabs, tab] };
+      });
+    },
+  });
   const tabs = data?.coreDashboardTabs;
   const open = tabs?.find((tab) => tab.id === search.tab) ?? tabs?.[0];
   const [editing, setEditing] = useState<string>();
@@ -91,11 +124,18 @@ export function DashboardScreen() {
   const [askBefore, setAskBefore] = useState<string>();
   const [focusEditLayout, setFocusEditLayout] = useState(false);
   const isEditing = open?.canEdit === true && editing === open.id;
+  const created = creation.data?.coreCreatePersonalDashboardTab.id;
   useEffect(() => {
-    if (!focusEditLayout) return;
+    if (!created) return;
+    void navigate({ to: '.', search: { tab: created } });
+    setFocusEditLayout(true);
+    creation.reset();
+  }, [created, navigate, creation.reset]);
+  useEffect(() => {
+    if (!focusEditLayout || !open?.canEdit) return;
     document.getElementById(editLayoutId)?.focus();
     setFocusEditLayout(false);
-  }, [focusEditLayout]);
+  }, [focusEditLayout, open?.canEdit]);
   const openTab = (tab: string) => {
     setEditing(undefined);
     setDirty(false);
@@ -129,13 +169,25 @@ export function DashboardScreen() {
       state={state}
       actions={
         open?.canEdit && !isEditing ? (
-          <Button id={editLayoutId} variant="outline" onClick={() => setEditing(open.id)}>
+          <Button
+            id={editLayoutId}
+            disabled={creation.loading}
+            variant="outline"
+            onClick={() => setEditing(open.id)}
+          >
             <Pencil aria-hidden />
             Edit layout
           </Button>
         ) : undefined
       }
     >
+      {!examples && tabs && !isEditing && !tabs.some((tab) => tab.scope === 'OWN') && (
+        <CreatePersonalTab
+          pending={creation.loading}
+          failed={!!creation.error}
+          onCreate={() => void create().catch(() => {})}
+        />
+      )}
       {!examples && tabs?.length === 0 && <PlantOverview />}
       {open !== undefined && tabs !== undefined && (
         <div className="flex flex-col gap-4">

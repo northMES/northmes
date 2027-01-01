@@ -5,6 +5,7 @@ import { coreLinks } from '@northmes/core-contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CoreCreatePersonalDashboardTab } from '../../../src/modules/core/screens/dashboard/create-personal-dashboard-tab.graphql.ts';
 import { DashboardArticles } from '../../../src/modules/core/screens/dashboard/dashboard-articles.graphql.ts';
 import { DashboardMachines } from '../../../src/modules/core/screens/dashboard/dashboard-machines.graphql.ts';
 import { DashboardOrders } from '../../../src/modules/core/screens/dashboard/dashboard-orders.graphql.ts';
@@ -49,6 +50,7 @@ function tab(name: string, scope: Scope, widgets: ReturnType<typeof widget>[] = 
     id: `tab-${name.toLowerCase().replaceAll(' ', '-')}`,
     name,
     scope,
+    canEdit: scope === 'OWN',
     version: 1,
     widgets,
   };
@@ -74,6 +76,33 @@ function tabsQuery(...tabs: ReturnType<typeof tab>[]): MockLink.MockedResponse {
 const dashboard = coreLinks.dashboard({ plant });
 
 describe('the dashboard at the plant root (design shell-454, option A)', () => {
+  it('lets a viewer retry creating their own tab alongside a read-only shared tab and selects it', async () => {
+    const user = userEvent.setup();
+    const router = renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(tab('Team', 'PLANT')),
+        viewerQuery(['core.article:read']),
+        { request: { query: CoreCreatePersonalDashboardTab }, error: new Error('private details') },
+        {
+          request: { query: CoreCreatePersonalDashboardTab },
+          result: { data: { coreCreatePersonalDashboardTab: tab('My dashboard', 'OWN') } },
+        },
+      ],
+      { examples: false },
+    );
+    const create = await screen.findByRole('button', { name: 'Create personal tab' });
+    expect(screen.queryByRole('button', { name: 'Edit layout' })).toBeNull();
+    await user.click(create);
+    expect(await screen.findByText('Could not create your personal tab. Try again.')).toBeDefined();
+    expect(screen.queryByText(/private details/)).toBeNull();
+    await user.click(create);
+    await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'tab-my-dashboard' }));
+    expect((await screen.findByRole('tab', { selected: true })).textContent).toBe('My dashboard');
+    expect(screen.getByRole('tab', { name: 'Team' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Create personal tab' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit layout' })).toBeDefined();
+  });
   it('retries a failed count on a saved tab without showing a stale or fictional number', async () => {
     const user = userEvent.setup();
     const hold = holdRequests(({ operationName }) => operationName === 'DashboardArticles');

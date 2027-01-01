@@ -224,6 +224,26 @@ test('ADR0078 the dashboard counts a new plant article after reload', async ({
   await page.reload();
   await expect(articles.getByText('1')).toBeVisible();
   await checkPage('dashboard with an article');
+  await main.getByRole('button', { name: 'Create personal tab' }).click();
+  const mine = main.getByRole('tab', { name: 'My dashboard', selected: true });
+  await expect(mine).toBeVisible();
+  await expect(page).toHaveURL(/\?tab=/);
+  const selected = page.url();
+  await expect(main.getByText('My dashboard has no widgets yet.')).toBeVisible();
+  await checkPage('empty personal tab');
+  await page.getByRole('button', { name: 'Edit layout' }).click();
+  await page.getByRole('button', { name: 'Add widget' }).click();
+  await page.getByRole('button', { name: 'Add Active articles' }).click();
+  await expect(articles.getByText('1')).toBeVisible();
+  await checkPage('editing a personal tab');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(selected);
+  await expect(mine).toBeVisible();
+  await expect(articles.getByText('1')).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Create personal tab' })).toHaveCount(0);
+  await checkPage('saved personal tab');
 });
 
 test('E05-S15 Master data opens with all five registers empty', async ({ page, startPlant }) => {

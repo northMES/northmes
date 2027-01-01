@@ -148,6 +148,7 @@ describe('schemaSdl', () => {
       'coreCreateEquipment',
       'coreCreateEquipmentGroup',
       'coreCreateIntegrationToken',
+      'coreCreatePersonalDashboardTab',
       'coreCreatePlant',
       'coreCreateRole',
       'coreCreateRoutingOperation',
