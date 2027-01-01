@@ -5,13 +5,31 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
-import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
+import { companies, demoCompanies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
 
 // The slug matches the demo, but this plant was created independently.
 const plant = 'acme/plant-a';
 const orderId = '019a0000-0000-7000-8000-000000000002';
+
+it('E06-S13 a matching seed ID without a server opt-in still uses plant data', async () => {
+  const directory = () => {
+    const data = demoCompanies();
+    return {
+      coreCompanies: data.coreCompanies.map((company) => ({
+        ...company,
+        plants: company.plants.map(({ id, slug, name, __typename }) => ({ id, slug, name, __typename })),
+      })),
+    };
+  };
+  const { fetch, seen } = fakeApi({
+    CoreCompanies: directory,
+    CoreViewer: () => viewer(['planning.productionOrder:read'], []),
+  }, directory);
+  renderShellAt(planningLinks.board({ plant }).href, shellModules, { fetch, companyScoped: true });
+  await waitFor(() => expect(seen).toContainEqual(expect.objectContaining({ operationName: 'TimelineFrame', plant })));
+});
 
 function open(href: string) {
   const access = viewer(['planning.productionOrder:read', 'planning.settings:manage'], []);
