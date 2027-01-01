@@ -56,6 +56,7 @@ export {
   updateCustomer,
 } from './customer-queries.ts';
 export {
+  createPersonalDashboardTab,
   type DashboardWidget,
   type DashboardWidgetSize,
   type DashboardWidgetType,
@@ -83,7 +84,7 @@ export {
 export { coreLinks } from './links.ts';
 export { articleOperations } from './operations/article.ts';
 export { articleGroupOperations } from './operations/article-group.ts';
-export { createPlant, plantSlug, reservedPlantSlugs } from './plant.ts';
+export { createPlant, plantSlug, renamePlant, reservedPlantSlugs } from './plant.ts';
 export {
   presentationSettings,
   resolvePresentationSettings,

@@ -2,12 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Module } from '@nestjs/common';
 import { DashboardServiceModule } from '../../core/dashboard-service.module.ts';
+import { CreatePersonalDashboardTabMutation } from './mutations/create-personal-dashboard-tab.mutation.ts';
 import { SaveDashboardTabMutation } from './mutations/save-dashboard-tab.mutation.ts';
 import { DashboardQueryResolver } from './queries/dashboard.query.resolver.ts';
 
-/** core's surfaces for the dashboard: its GraphQL query and the save of a tab (ADR 0078). */
+/** The dashboard query, personal tab creation and layout changes (ADR 0078). */
 @Module({
   imports: [DashboardServiceModule],
-  providers: [DashboardQueryResolver, SaveDashboardTabMutation],
+  providers: [DashboardQueryResolver, SaveDashboardTabMutation, CreatePersonalDashboardTabMutation],
 })
 export class DashboardModule {}

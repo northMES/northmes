@@ -23,7 +23,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from '../../../../ui/primitives/sheet.tsx';
+import { useViewer } from '../../use-viewer.ts';
 import { sizeName } from './dashboard-edit-layout.ts';
+import { DashboardPermissionStatus } from './dashboard-permission-status.tsx';
+import { sources } from './dashboard-sources.ts';
 
 /** One widget type of the catalog (design shell-454, A2). */
 interface CatalogEntry {
@@ -35,6 +38,7 @@ interface CatalogEntry {
 
 /** What Add puts on the tab: a type, and for a contributed widget its contribution and name. */
 export interface CatalogChoice {
+  readonly plantData?: boolean;
   readonly type: DashboardWidgetType;
   readonly contribution?: string;
   readonly title: string;
@@ -111,22 +115,46 @@ export interface DashboardCatalogProps {
 
 /**
  * The catalog of widgets (design shell-454, A2): a Sheet from the right with a search over the
- * names and descriptions and a card per widget type, with its sizes and Add. Core's widgets show
- * demo data; after them, each module or plugin that contributes widgets to the slot
+ * names and descriptions and a card per widget type, with its sizes and Add. After core's
+ * widgets, each module or plugin that contributes widgets to the slot
  * core/dashboard/widgets/v1 has its group under its label (ADR 0068).
  */
-export function DashboardCatalog({
+export function DashboardCatalog(props: DashboardCatalogProps) {
+  return useContext(ExamplePlant) ? (
+    <Catalog {...props} available={entries} />
+  ) : (
+    <PlantCatalog {...props} />
+  );
+}
+
+function PlantCatalog(props: DashboardCatalogProps) {
+  const viewer = useViewer();
+  return (
+    <Catalog
+      {...props}
+      available={Object.values(sources).filter(({ permission }) => viewer.can(permission))}
+      viewer={viewer}
+    />
+  );
+}
+
+function Catalog({
   open,
   onOpenChange,
   tabName,
   onAdd,
   finalFocus,
-}: DashboardCatalogProps) {
+  available,
+  viewer,
+}: DashboardCatalogProps & {
+  available: readonly CatalogEntry[];
+  viewer?: ReturnType<typeof useViewer>;
+}) {
   const [search, setSearch] = useState('');
   const groupId = useId();
   const words = search.trim().toLowerCase();
-  const examples = useContext(ExamplePlant);
-  const shown = (examples ? entries : []).filter(({ name, description }) =>
+  const examples = !viewer;
+  const shown = available.filter(({ name, description }) =>
     `${name} ${description}`.toLowerCase().includes(words),
   );
   const offered = useContributions(dashboardWidgetSlot);
@@ -170,18 +198,24 @@ export function DashboardCatalog({
               onChange={(event) => setSearch(event.target.value)}
             />
           </InputGroup>
-          {examples && (
+          {available.length > 0 && (
             <p id={groupId} className="text-xs text-muted-foreground">
-              <span className="font-semibold text-foreground">Core</span> {entries.length} widgets,
-              demo data
+              <span className="font-semibold text-foreground">Core</span> {available.length}{' '}
+              {available.length === 1 ? 'widget' : 'widgets'}
+              {examples && ', demo data'}
             </p>
           )}
-          {shown.length === 0 && contributed.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {words
-                ? `No widget matches “${search.trim()}”.`
-                : 'No widgets are available at this plant.'}
-            </p>
+          {viewer && !viewer.loaded ? (
+            <DashboardPermissionStatus viewer={viewer} />
+          ) : (
+            shown.length === 0 &&
+            contributed.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                {words
+                  ? `No widget matches “${search.trim()}”.`
+                  : 'No widgets are available at this plant.'}
+              </p>
+            )
           )}
           {shown.length > 0 && (
             <ul aria-labelledby={groupId} className="flex flex-col gap-2">
@@ -209,7 +243,7 @@ export function DashboardCatalog({
                   <Button
                     variant="outline"
                     aria-label={`Add ${name}`}
-                    onClick={() => onAdd({ type, title: name })}
+                    onClick={() => onAdd({ type, title: name, plantData: !examples })}
                   >
                     Add
                   </Button>

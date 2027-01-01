@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { CommandBusImpl } from '../src/commands/command-bus.ts';
 import { accessOf } from '../src/modules/core/core/access/access.ts';
+import { CreatePersonalDashboardTabCommand } from '../src/modules/core/core/commands/create-personal-dashboard-tab.handler.ts';
 import { type Principal, runAs } from '../src/principal.ts';
 import { releaseJob } from './fixtures/commands/dispatch.ts';
 import {
@@ -651,6 +652,23 @@ describe('own rows in the permission step of CommandBusImpl (ADR 0078)', () => {
   const input = { id: ORDER_ID, expectedVersion: 1, layout: '[]' };
   // Reads plant A and its company, and holds no dashboard permission.
   const viewer = principalHolding({ [PLANT_A]: ['planning.productionOrder:read'] });
+
+  it('refuses personal tab creation for integrations, missing users and inaccessible plants, even for managers', async () => {
+    const bus = new CommandBusImpl(new FakeScopedDatabase(), { modules: ['core'], validators: [] });
+    const manager = principalHolding({ [COMPANY]: ['core.dashboardTab:manage'] });
+    const command = CreatePersonalDashboardTabCommand.command;
+    for (const actor of [
+      { ...manager, type: 'integration' as const },
+      { ...manager, userId: '' },
+      { ...manager, plantId: undefined },
+      principalHolding({ [PLANT_B]: ['core.article:read'] }),
+    ]) {
+      expect(await refusalOf(runAs(actor, () => bus.run(command, {})))).toEqual(forbidden);
+    }
+    const copy = { ...command, handle: vi.fn() };
+    expect(await refusalOf(runAs(viewer, () => bus.run(copy, {})))).toEqual(forbidden);
+    expect(copy.handle).not.toHaveBeenCalled();
+  });
 
   it("ADR0078 a user changes a row the target names as the user's own without the command's permission", async () => {
     const bus = new CommandBusImpl(new FakeScopedDatabase(), { modules: ['core'], validators: [] });

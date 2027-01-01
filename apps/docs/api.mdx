@@ -24,6 +24,23 @@ If a request times out, retry with the same ID and scope. For articles, article 
 
 An upsert that matches an existing article number requires `core.article:read` at the request plant or company, even when nothing changes. If an article changes while an upsert waits to write, the server can return `core.version_conflict`. Read the current article and check its status and assignments before submitting the change again.
 
+## Customer orders and supply
+
+On a production order, query `planningProductionOrderDemands(productionOrderId: $id)`. Each active link gives the customer ID, order number, line number and allocated quantity. Resolve the buyer with `planningCustomerOrder(id: $customerOrderId) { customer { code name } }`. On a line, filter the same connection by `customerOrderLineId` to find the supplying production orders at this plant.
+
+Use `planningCustomerOrders` to search by order number or buyer reference. Use `planningCustomerOrderLines(customerOrderId: $id)` for an order's visible lines. For a supply picker, pass `articleId` and `outstandingOnly: true`. `planningCustomerOrderLine(id: $id)` returns `quantity` and `allocatedQuantity` as decimal strings in the recorded `stockUnit`. The total includes other plants' commitments on a company line. Only the current plant's links are visible.
+
+1. Call `planningCreateCustomerOrder` with a new UUID `id`, `number`, `customerId` and optional `customerOwnNumber`. For each line call `planningCreateCustomerOrderLine` with its own UUID, `customerOrderId`, positive `lineNumber`, `articleId`, decimal `quantity` and `expectedDeliveryDate` (`YYYY-MM-DD`). Each command commits separately. Keep the IDs for retries.
+2. A new line belongs to the company. Call `planningSetDeliveringPlant` with the line `id`, `expectedVersion` and `deliveringPlantId` to assign it to the request plant. Use `clear: true` instead of a plant ID to return it to the company. To move directly between plants, omit `X-NorthMES-Plant` and include `companyId`. Remove links outside the destination plant first.
+3. Call `planningSetProductionOrderDemand` with the production order `id` and `expectedVersion`, `customerOrderLineId`, `expectedLineVersion` and a positive decimal `quantity` with up to six decimal places. This replaces the allocation for that pair. To remove it, omit `quantity` and send `unlink: true`. The article and recorded unit must match. Neither order nor line can supply more than its quantity. Refresh both versions after a change or `core.version_conflict`.
+4. `planningUpdateCustomerOrder` replaces header fields. Omit `customerOwnNumber` to clear it. `planningUpdateCustomerOrderLine` replaces the article, quantity and delivery date. Both take `id` and `expectedVersion`. Remove allocations before changing a line's article or reducing its quantity below the allocated total.
+
+### Allocation events and versions
+
+`planning.production_order_demand.changed` version 1 belongs to the supplying plant. Its entity ID and version identify the link. The data contains `productionOrderId`, `customerOrderLineId` and the replacement `quantity` as decimal text, or `null` on unlink. An unchanged quantity emits no event.
+
+Each change increments the production order version and the line version in the same transaction. Refresh both records by ID. There is no separate `planning.customer_order_line.changed` event for allocation changes. Readers at sibling plants can see the new aggregate and version on a company line when they reload. They receive no link event. Refresh before editing and reload after a version conflict.
+
 ## Production order materials
 
 `planningOrderMaterials(orderId: ID!)` returns a connection of released operations in sequence order, with the operation ID breaking ties. It requires `planning.productionOrder:read`, `core.article:read` and `core.warehouse:read` at the request plant. A line's `quantity` is decimal text for the whole order.
@@ -291,13 +308,17 @@ When retrying a register create, use the same ID and scope. Returning an existin
 
 Most fields work at one plant. Send `companySlug/plantSlug` in the `x-northmes-plant` header, for example `acme/stockholm`. Use both slugs from the same `coreCompanies` result. A user who cannot open the requested plant receives `FORBIDDEN` and `core.plant_forbidden`, and no field runs. Article assignments still take local plant slugs within the selected company.
 
-A request without the header runs only the fields that company settings use: `coreCompanies`, `coreViewer`, `corePlantTimeZones`, `coreCreatePlant`, `coreCustomers`, customer mutations, the queries and mutations on data language, presentation settings, articles, article groups, equipment groups, roles, tools, users and warehouses, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Pass `companyId` where the query or command accepts it. Some commands identify the company by the record they change. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the addresses a user may open, query `coreCompanies { slug name plants { slug name } }` without the header.
+A request without the header can run `planningSetDeliveringPlant` and the fields that company settings use: `coreCompanies`, `coreViewer`, `corePlantTimeZones`, `coreCreatePlant`, `coreCustomers`, customer mutations, the queries and mutations on data language, presentation settings, articles, article groups, equipment groups, roles, tools, users and warehouses, and on machines except `coreCreateEquipment`, since a machine is made at a plant. Pass `companyId` where the query or command accepts it. Some commands identify the company by the record they change. Any other root field, such as `coreDashboardTabs` or `planningProductionOrders`, is then refused with `FORBIDDEN` and `core.plant_forbidden`. To find the addresses a user may open, query `coreCompanies { slug name plants { slug name } }` without the header.
 
 For compatibility, a bare plant slug works only when the caller can open exactly one matching plant. A qualified address must match both parts. REST credentials remain limited to their company.
 
 Omit the plant header for `corePlantTimeZones(companyId: ID!)` and `coreCreatePlant`. Both require `core.plant:create` at the company. Supply `id`, `companyId`, `name`, `slug`, `timeZone` and `productionDayStart` (`HH:mm`) in the mutation input. A duplicate slug within the company returns `core.plant_slug_taken` on `slug`.
 
-If the response is lost, resend the same input. The command trims leading and trailing spaces from the name before comparing it. A retry in the same company with a different trimmed name, slug, time zone or production day start returns `core.plant_id_conflict`.
+If the `coreCreatePlant` response is lost, resend the same input. The command trims leading and trailing spaces from the name before comparing it. A retry in the same company with a different trimmed name, slug, time zone or production day start returns `core.plant_id_conflict`.
+
+To rename a plant, set `x-northmes-plant` to its company and plant address. Read `id` and `version` from `coreCompanies { plants { id name slug version } }`. Call `coreRenamePlant` with that `id`, the new `name` (1 to 80 characters after trimming) and `expectedVersion` set to the version you read. The command needs `core.plant:update` at the selected plant. It returns the updated plant and leaves the address and clock unchanged.
+
+Each successful rename increments `version`. A stale `expectedVersion` returns `core.version_conflict` and leaves the saved name unchanged. If a response is lost or you receive this conflict, read the current name and version. If the intended name is already saved, stop. Otherwise, review the change before submitting a rename with the new version.
 
 ## Customers
 

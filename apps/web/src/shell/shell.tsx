@@ -40,6 +40,7 @@ import { SignInScreen } from '../auth/sign-in-screen/index.ts';
 import { ExamplePlant } from '../example-plant.ts';
 import { PlantsScreen } from '../modules/core/index.ts';
 import type { ShellModule } from '../modules.ts';
+import { PlantAccessContext } from '../plant-access.ts';
 import {
   type Crumb,
   PageFrame,
@@ -837,7 +838,23 @@ function PlantLayout({
             onKeyDownCapture={locked ? blockEdit : undefined}
           >
             <ExamplePlant.Provider value={examples}>
-              <Outlet />
+              <PlantAccessContext.Provider
+                value={
+                  found
+                    ? {
+                        company: found.company,
+                        plantId: current.id,
+                        companyClient: companiesClient,
+                        permissions,
+                        companyPermissions,
+                        error: viewerError,
+                        retry: refetchViewer,
+                      }
+                    : undefined
+                }
+              >
+                <Outlet />
+              </PlantAccessContext.Provider>
             </ExamplePlant.Provider>
           </div>
         </PageMounted.Provider>

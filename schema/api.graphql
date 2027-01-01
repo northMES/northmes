@@ -979,6 +979,20 @@ input CoreRemoveRoleAssignmentInput {
   reason: String
 }
 
+"""The input of coreRenamePlant."""
+input CoreRenamePlantInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Plant name."""
+  name: String!
+}
+
 """The input of coreResetPassword."""
 input CoreResetPasswordInput {
   """
@@ -1604,6 +1618,27 @@ type CustomerEdge {
   node: Customer!
 }
 
+"""A customer order header shared by all plants of the company."""
+type CustomerOrder {
+  """The buyer, including archived customers. Needs core.customer:read."""
+  customer: Customer
+
+  """Customer ID."""
+  customerId: ID!
+
+  """Customer's reference."""
+  customerOwnNumber: String
+
+  """Customer order ID."""
+  id: ID!
+
+  """Order number unique in this company."""
+  number: String!
+
+  """Header version, independent of line versions."""
+  version: Int!
+}
+
 """One entry of the Customer list's orderBy."""
 input CustomerOrderBy {
   """The direction to sort in, ascending by default."""
@@ -1611,6 +1646,133 @@ input CustomerOrderBy {
 
   """The field to sort by."""
   field: CustomerSortField!
+}
+
+"""
+One page of the CustomerOrder list, with keyset paging over opaque cursors.
+"""
+type CustomerOrderConnection {
+  """The items of the page in the list's order."""
+  edges: [CustomerOrderEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One CustomerOrder of a page, with its cursor."""
+type CustomerOrderEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The CustomerOrder."""
+  node: CustomerOrder!
+}
+
+"""
+One customer order line with its total allocated across all supplying orders.
+"""
+type CustomerOrderLine {
+  """Quantity already supplied by active links, as decimal text."""
+  allocatedQuantity: String!
+
+  """Requested article when visible at this plant. Needs core.article:read."""
+  article: Article
+
+  """Requested article ID."""
+  articleId: ID!
+
+  """Header at the request plant. Needs planning.customerOrder:read."""
+  customerOrder: CustomerOrder
+
+  """Company order header ID."""
+  customerOrderId: ID!
+
+  """Delivering plant, or null for a company line."""
+  deliveringPlantId: ID
+
+  """Expected delivery date (YYYY-MM-DD)."""
+  expectedDeliveryDate: String!
+
+  """Customer order line ID."""
+  id: ID!
+
+  """Line number within the customer order."""
+  lineNumber: Int!
+
+  """Ordered quantity in stock units, as decimal text."""
+  quantity: String!
+
+  """Stock unit recorded when the article was selected."""
+  stockUnit: StockUnit!
+
+  """Version including allocation changes."""
+  version: Int!
+}
+
+"""
+One page of the CustomerOrderLine list, with keyset paging over opaque cursors.
+"""
+type CustomerOrderLineConnection {
+  """The items of the page in the list's order."""
+  edges: [CustomerOrderLineEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One CustomerOrderLine of a page, with its cursor."""
+type CustomerOrderLineEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The CustomerOrderLine."""
+  node: CustomerOrderLine!
+}
+
+"""One entry of the CustomerOrderLine list's orderBy."""
+input CustomerOrderLineOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: CustomerOrderLineSortField!
+}
+
+"""The fields the CustomerOrderLine list sorts by."""
+enum CustomerOrderLineSortField {
+  """Sorts by lineNumber."""
+  LINE_NUMBER
+
+  """Sorts by orderNumber."""
+  ORDER_NUMBER
+
+  """Sorts by quantity."""
+  QUANTITY
+}
+
+"""One entry of the CustomerOrder list's orderBy."""
+input CustomerOrderOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: CustomerOrderSortField!
+}
+
+"""The fields the CustomerOrder list sorts by."""
+enum CustomerOrderSortField {
+  """Sorts by number."""
+  NUMBER
 }
 
 """The fields the Customer list sorts by."""
@@ -1656,6 +1818,33 @@ enum CycleTimeUnit {
 
   """Seconds."""
   SECOND
+}
+
+"""An active machine on the dashboard."""
+type DashboardMachine {
+  """The machine's code at the plant."""
+  code: String!
+
+  """The machine's id."""
+  id: ID!
+
+  """Whether planners can schedule jobs on this machine."""
+  isPlannable: Boolean!
+
+  """The machine's name."""
+  name: String!
+}
+
+"""The machine table and planning counts at one point in time."""
+type DashboardMachines {
+  """The first ten active machines by code."""
+  machines: [DashboardMachine!]!
+
+  """Active machines that planners can schedule jobs on."""
+  plannableCount: Int!
+
+  """All active machines at the plant."""
+  totalCount: Int!
 }
 
 """A tab of the dashboard, with the widgets of its layout."""
@@ -2748,6 +2937,11 @@ type Mutation {
   ): CreatedIntegrationToken!
 
   """
+  Creates the signed-in user's first personal tab at the current plant's company, or returns their first tab there.
+  """
+  coreCreatePersonalDashboardTab: DashboardTab!
+
+  """
   Create a plant without a plant header. Needs core.plant:create at the company.
   """
   coreCreatePlant(
@@ -2824,6 +3018,12 @@ type Mutation {
     """The input of the command core.removeRoleAssignment."""
     input: CoreRemoveRoleAssignmentInput!
   ): RoleAssignment!
+
+  """Rename the selected plant. Needs core.plant:update at that plant."""
+  coreRenamePlant(
+    """The input of the command core.renamePlant."""
+    input: CoreRenamePlantInput!
+  ): Plant!
 
   """
   Gives a user of the company a new temporary password, which the answer shows once, and ends the user's sessions. Needs core.user:resetPassword at every company the user belongs to.
@@ -3066,6 +3266,22 @@ type Mutation {
   ): ScheduleSaveResult!
 
   """
+  Create a company header. Needs planning.customerOrder:create at the company and read access to customers and orders.
+  """
+  planningCreateCustomerOrder(
+    """The input of the command planning.createCustomerOrder."""
+    input: PlanningCreateCustomerOrderInput!
+  ): CustomerOrder!
+
+  """
+  Add a company line before setting a delivering plant. Needs planning.customerOrder:create at the company and read access to articles and orders.
+  """
+  planningCreateCustomerOrderLine(
+    """The input of the command planning.createCustomerOrderLine."""
+    input: PlanningCreateCustomerOrderLineInput!
+  ): CustomerOrderLine!
+
+  """
   Create a stock order for an assigned article with a routing. Needs planning.productionOrder:create, planning.productionOrder:read and core.article:read.
   """
   planningCreateProductionOrder(
@@ -3106,6 +3322,14 @@ type Mutation {
   ): PlanningSettings!
 
   """
+  Move a customer order line. Needs planning.customerOrder:assign at the company. For a move between plants omit the plant header and send companyId.
+  """
+  planningSetDeliveringPlant(
+    """The input of the command planning.setDeliveringPlant."""
+    input: PlanningSetDeliveringPlantInput!
+  ): CustomerOrderLine!
+
+  """
   Set the hard lock on a released operation. Needs planning.jobOrder:lock and planning.productionOrder:read.
   """
   planningSetOperationLocked(
@@ -3122,12 +3346,36 @@ type Mutation {
   ): ProductionOrder!
 
   """
+  Allocate a production order to one customer order line, replace its quantity or unlink. Needs planning.customerOrder:supply and read and update access to the production order.
+  """
+  planningSetProductionOrderDemand(
+    """The input of the command planning.setProductionOrderDemand."""
+    input: PlanningSetProductionOrderDemandInput!
+  ): ProductionOrder!
+
+  """
   Replace a manual stock order priority or clear it with null or omission. Needs planning.productionOrder:read and planning.productionOrder:update.
   """
   planningSetProductionOrderPriority(
     """The input of the command planning.setProductionOrderPriority."""
     input: PlanningSetProductionOrderPriorityInput!
   ): ProductionOrder!
+
+  """
+  Replace a company header. Needs planning.customerOrder:update at the company and read access to customers and orders.
+  """
+  planningUpdateCustomerOrder(
+    """The input of the command planning.updateCustomerOrder."""
+    input: PlanningUpdateCustomerOrderInput!
+  ): CustomerOrder!
+
+  """
+  Replace article, quantity and delivery date. Needs planning.customerOrder:update at the line and read access to articles and orders.
+  """
+  planningUpdateCustomerOrderLine(
+    """The input of the command planning.updateCustomerOrderLine."""
+    input: PlanningUpdateCustomerOrderLineInput!
+  ): CustomerOrderLine!
 }
 
 """
@@ -3737,6 +3985,46 @@ input PlanningCommitScheduleChangesInput {
   version: Int!
 }
 
+"""The input of planningCreateCustomerOrder."""
+input PlanningCreateCustomerOrderInput {
+  """Customer in this company."""
+  customerId: ID!
+
+  """Customer's reference. Omit to clear."""
+  customerOwnNumber: String
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Unique customer order number in this company."""
+  number: String!
+}
+
+"""The input of planningCreateCustomerOrderLine."""
+input PlanningCreateCustomerOrderLineInput {
+  """Article ordered by this customer."""
+  articleId: ID!
+
+  """Company header ID."""
+  customerOrderId: ID!
+
+  """Requested delivery date as YYYY-MM-DD."""
+  expectedDeliveryDate: String!
+
+  """
+  The id of the new entity, a UUID the client generates, so a retry finds the first.
+  """
+  id: ID!
+
+  """Unique number in this order."""
+  lineNumber: Int!
+
+  """Positive quantity in stock units, as decimal text."""
+  quantity: String!
+}
+
 """The input of planningCreateProductionOrder."""
 input PlanningCreateProductionOrderInput {
   """Article to produce at this plant."""
@@ -3853,6 +4141,26 @@ input PlanningSaveSettingsInput {
   version: Int!
 }
 
+"""The input of planningSetDeliveringPlant."""
+input PlanningSetDeliveringPlantInput {
+  """Return this line to the company."""
+  clear: Boolean
+
+  """Company when operating without a plant header."""
+  companyId: String
+
+  """Plant in the company to deliver this line."""
+  deliveringPlantId: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+}
+
 """The input of planningSetOperationLocked."""
 input PlanningSetOperationLockedInput {
   """Last observed operation version."""
@@ -3885,6 +4193,29 @@ input PlanningSetProductionOrderDeadlineInput {
   id: ID!
 }
 
+"""The input of planningSetProductionOrderDemand."""
+input PlanningSetProductionOrderDemandInput {
+  """Line at this plant or its company."""
+  customerOrderLineId: ID!
+
+  """Version of the line before this allocation."""
+  expectedLineVersion: Int!
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Positive quantity in stock units, as decimal text."""
+  quantity: String
+
+  """Retire the current allocation instead of setting a quantity."""
+  unlink: Boolean
+}
+
 """The input of planningSetProductionOrderPriority."""
 input PlanningSetProductionOrderPriorityInput {
   """
@@ -3913,6 +4244,46 @@ type PlanningSettings {
   rules: [PlanningRule!]!
 }
 
+"""The input of planningUpdateCustomerOrder."""
+input PlanningUpdateCustomerOrderInput {
+  """Customer in this company."""
+  customerId: ID!
+
+  """Customer's reference. Omit to clear."""
+  customerOwnNumber: String
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Unique customer order number in this company."""
+  number: String!
+}
+
+"""The input of planningUpdateCustomerOrderLine."""
+input PlanningUpdateCustomerOrderLineInput {
+  """Article ordered by this customer."""
+  articleId: ID!
+
+  """Requested delivery date as YYYY-MM-DD."""
+  expectedDeliveryDate: String!
+
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Positive quantity in stock units, as decimal text."""
+  quantity: String!
+}
+
 """One production site of a company."""
 type Plant {
   """The plant's id, the id of its node in the scope tree."""
@@ -3925,6 +4296,9 @@ type Plant {
   The plant's URL segment, unique within its company. Use companySlug/plantSlug in x-northmes-plant.
   """
   slug: String!
+
+  """Plant name version for coreRenamePlant."""
+  version: Int!
 }
 
 """The clock shared by the plant calendars."""
@@ -4043,6 +4417,99 @@ type ProductionOrderConnection {
   How many items the list holds with the same search and filters, across all pages.
   """
   totalCount: Int!
+}
+
+"""
+Active supply from one production order to one customer order line at the request plant.
+"""
+type ProductionOrderDemand {
+  """Article ID."""
+  articleId: ID!
+
+  """The buyer waiting for this supply. Needs core.customer:read."""
+  customer: Customer
+
+  """Customer ID."""
+  customerId: ID!
+
+  """Customer order ID."""
+  customerOrderId: ID!
+
+  """Customer order line ID."""
+  customerOrderLineId: ID!
+
+  """Customer order number."""
+  customerOrderNumber: String!
+
+  """Demand ID."""
+  id: ID!
+
+  """Customer order line number."""
+  lineNumber: Int!
+
+  """Current version of the line."""
+  lineVersion: Int!
+
+  """Supplying production order ID."""
+  productionOrderId: ID!
+
+  """Supplying order number."""
+  productionOrderNumber: String!
+
+  """Current supplying order version."""
+  productionOrderVersion: Int!
+
+  """Quantity allocated in stock units, as decimal text."""
+  quantity: String!
+
+  """Link version."""
+  version: Int!
+}
+
+"""
+One page of the ProductionOrderDemand list, with keyset paging over opaque cursors.
+"""
+type ProductionOrderDemandConnection {
+  """The items of the page in the list's order."""
+  edges: [ProductionOrderDemandEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One ProductionOrderDemand of a page, with its cursor."""
+type ProductionOrderDemandEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The ProductionOrderDemand."""
+  node: ProductionOrderDemand!
+}
+
+"""One entry of the ProductionOrderDemand list's orderBy."""
+input ProductionOrderDemandOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: ProductionOrderDemandSortField!
+}
+
+"""The fields the ProductionOrderDemand list sorts by."""
+enum ProductionOrderDemandSortField {
+  """Sorts by lineNumber."""
+  LINE_NUMBER
+
+  """Sorts by orderNumber."""
+  ORDER_NUMBER
+
+  """Sorts by quantity."""
+  QUANTITY
 }
 
 """One ProductionOrder of a page, with its cursor."""
@@ -4360,6 +4827,11 @@ type Query {
     """
     search: String
   ): CustomerConnection!
+
+  """
+  Active machines and planning counts at the request plant. Needs core.equipment:read.
+  """
+  coreDashboardMachines: DashboardMachines!
 
   """
   The dashboard's tabs at the request's plant: the company's, then the plant's, then the signed-in user's own, each in its order. Needs no permission beyond opening the plant.
@@ -4964,6 +5436,99 @@ type Query {
     to: String
   ): PlanningBoardChange!
 
+  """One company order header. Needs planning.customerOrder:read."""
+  planningCustomerOrder(
+    """Customer order ID."""
+    id: ID!
+  ): CustomerOrder
+
+  """One visible line. Needs planning.customerOrder:read."""
+  planningCustomerOrderLine(
+    """Customer order line ID."""
+    id: ID!
+  ): CustomerOrderLine
+
+  """
+  Lines delivered by this plant or still at company scope. Needs planning.customerOrder:read.
+  """
+  planningCustomerOrderLines(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """Only lines for this article."""
+    articleId: ID
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """Only this customer."""
+    customerId: ID
+
+    """Only lines on this order."""
+    customerOrderId: ID
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [CustomerOrderLineOrderBy!]
+
+    """Only lines that need more supply."""
+    outstandingOnly: Boolean! = false
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): CustomerOrderLineConnection!
+
+  """
+  Company orders by number or buyer reference. Needs planning.customerOrder:read.
+  """
+  planningCustomerOrders(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """Only this customer."""
+    customerId: ID
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [CustomerOrderOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): CustomerOrderConnection!
+
   """
   Deadline rule at the request plant. Needs planning.productionOrder:read.
   """
@@ -5280,6 +5845,45 @@ type Query {
     """Production order ID."""
     id: ID!
   ): ProductionOrder
+
+  """
+  Active links at this plant. Needs planning.productionOrder:read and planning.customerOrder:read.
+  """
+  planningProductionOrderDemands(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """Only allocations for this line."""
+    customerOrderLineId: ID
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [ProductionOrderDemandOrderBy!]
+
+    """Only allocations of this production order."""
+    productionOrderId: ID
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): ProductionOrderDemandConnection!
 
   """
   Production orders at this plant, searchable by number. Needs planning.productionOrder:read.

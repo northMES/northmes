@@ -6,6 +6,8 @@ import { ExamplePlant } from '../../../../example-plant.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { ContributedWidget } from './dashboard-contributed-widget.tsx';
 import { demoChartBars, demoListItems, demoTableRows, demoValue } from './dashboard-demo-data.ts';
+import { DashboardPlantContent } from './dashboard-plant-content.tsx';
+import { plantWidgetPrefix } from './dashboard-sources.ts';
 import type { DashboardWidget as Widget } from './dashboard-tabs.graphql.ts';
 
 /** What a widget's content reads: its id, which seeds the demo data, and its title. */
@@ -116,8 +118,8 @@ export interface DashboardWidgetProps {
 }
 
 /**
- * One widget of a tab: a region named by its title. Core's four types carry a Demo badge, since
- * they show fictional data (design shell-454, question 15); a widget that a module or plugin
+ * One widget of a tab: a region named by its title. At example plants only fictional widgets carry
+ * a Demo badge for fictional data (design shell-454, question 15); a widget that a module or plugin
  * contributes shows its own content (ADR 0068). In the grid it fills its cell and
  * scrolls inside; in the one-column list its height grows with its content (WCAG 1.4.10). In edit
  * mode its border is dashed, with the move button before the title and Widget actions after it.
@@ -126,6 +128,8 @@ export function DashboardWidget({ widget, className, leading, trailing }: Dashbo
   const titleId = useId();
   const examples = useContext(ExamplePlant);
   const contributed = widget.type === 'CONTRIBUTION';
+  const plantData = !contributed && widget.id.startsWith(plantWidgetPrefix);
+  const demo = examples && !contributed && !plantData;
   return (
     <section
       aria-labelledby={titleId}
@@ -139,20 +143,29 @@ export function DashboardWidget({ widget, className, leading, trailing }: Dashbo
         <h2 id={titleId} className="mr-auto self-center text-sm leading-snug font-semibold">
           {widget.title}
         </h2>
-        {examples && !contributed && (
+        {demo && (
           <Badge variant="outline" className="self-center">
             Demo
           </Badge>
         )}
         {trailing}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div
+        className="min-h-0 flex-1 overflow-auto"
+        {...(plantData && {
+          tabIndex: 0,
+          role: 'group',
+          'aria-label': widget.title,
+        })}
+      >
         {contributed ? (
           <ContributedWidget contribution={widget.contribution} title={widget.title} />
-        ) : examples ? (
+        ) : plantData ? (
+          <DashboardPlantContent type={widget.type} title={widget.title} />
+        ) : demo ? (
           <DemoContent widget={widget} type={widget.type} />
         ) : (
-          <p>This widget is unavailable at this plant.</p>
+          <p>This example widget has no plant data source.</p>
         )}
       </div>
     </section>
