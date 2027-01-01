@@ -75,13 +75,13 @@ function supportOf(code: unknown, correlationId: unknown) {
   };
 }
 
-/** The errorCode and correlation id of a problem body, when the body is JSON that has them. */
+/** REST problems carry code (ADR 0064). Older responses may carry errorCode instead. */
 function problemOf(bodyText: string) {
   try {
     const body: unknown = JSON.parse(bodyText);
     if (typeof body !== 'object' || body === null) return {};
-    const { errorCode, correlationId } = body as Record<string, unknown>;
-    return supportOf(errorCode, correlationId);
+    const { code, errorCode, correlationId } = body as Record<string, unknown>;
+    return supportOf(typeof code === 'string' ? code : errorCode, correlationId);
   } catch {
     return {};
   }
