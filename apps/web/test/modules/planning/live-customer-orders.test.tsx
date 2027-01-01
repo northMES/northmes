@@ -224,6 +224,21 @@ it('E07-S02 the production order link reads a saved order even at an example pla
   expect(screen.getByText('999 999 999 999,999999 pcs')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Edit|Add line|Change plant|Allocate/ })).toBeNull();
 });
+it('E07-S02 keeps the saved article while loading and withdraws the announcement on cancel', async () => {
+  const { fetch } = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => viewer(['planning.customerOrder:read', 'core.article:read'], write),
+    PlanningCustomerOrder: () => ({ planningCustomerOrder: header }),
+    PlanningCustomerOrderLines: () => ({ planningCustomerOrderLines: page(line) }),
+  });
+  renderShellAt(detail, shellModules, { fetch, companyScoped: true });
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit line' }));
+  await screen.findByText('Loading articles…', { selector: '#announcer-polite' });
+  screen.getByDisplayValue('Plate (P1), pcs');
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await screen.findByRole('button', { name: 'Edit line' });
+  expect(screen.queryByText('Loading articles…')).toBeNull();
+});
 it.each([true, false])(
   'E07-S02 keeps the draft article across searches and the recorded unit on return (in results: %s)',
   async (included) => {

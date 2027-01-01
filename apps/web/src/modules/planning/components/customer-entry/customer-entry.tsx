@@ -26,6 +26,7 @@ import {
   type SelectFieldOption,
 } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { PlanningCreateCustomerOrderLine } from '../../create-customer-line.graphql.ts';
 import { PlanningCreateCustomerOrder } from '../../create-customer-order.graphql.ts';
@@ -47,6 +48,12 @@ type Props = (
   cancel?: () => void;
   reload?: () => void;
 };
+
+function SearchStatus({ children, failed }: { children: string; failed?: boolean }) {
+  useVisibleAnnouncement(children, failed ? 'assertive' : 'polite');
+  return <p>{children}</p>;
+}
+
 function useChoice(matches: SelectFieldOption[], saved?: SelectFieldOption) {
   const [selected, setSelected] = useState(saved);
   const options = [...matches];
@@ -243,16 +250,16 @@ export function CustomerEntry(props: Props) {
               />
             )}
             {articles.loading ? (
-              <p>Loading articles…</p>
+              <SearchStatus>Loading articles…</SearchStatus>
             ) : articles.error || !itemChoices.length ? (
               <div>
-                <p>
+                <SearchStatus failed={!!articles.error}>
                   {articles.error
                     ? 'Could not load articles.'
                     : items.search
                       ? 'No matching articles.'
                       : 'No articles at this plant.'}
-                </p>
+                </SearchStatus>
                 {can('core.article:create') && (
                   <Link className="text-link underline" to={coreLinks.articles.new({ plant }).href}>
                     New article
@@ -318,16 +325,16 @@ export function CustomerEntry(props: Props) {
               />
             )}
             {customers.loading ? (
-              <p>Loading customers…</p>
+              <SearchStatus>Loading customers…</SearchStatus>
             ) : customers.error || !buyerChoices.length ? (
               <div>
-                <p>
+                <SearchStatus failed={!!customers.error}>
                   {customers.error
                     ? 'Could not load customers.'
                     : buyers.search
                       ? 'No matching customers.'
                       : 'No customers yet.'}
-                </p>
+                </SearchStatus>
                 {companyCan('core.customer:create') && (
                   <Link
                     className="text-link underline"
