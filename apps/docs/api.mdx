@@ -35,6 +35,12 @@ Use `planningCustomerOrders` to search by order number or buyer reference. Use `
 3. Call `planningSetProductionOrderDemand` with the production order `id` and `expectedVersion`, `customerOrderLineId`, `expectedLineVersion` and a positive decimal `quantity` with up to six decimal places. This replaces the allocation for that pair. To remove it, omit `quantity` and send `unlink: true`. The article and recorded unit must match. Neither order nor line can supply more than its quantity. Refresh both versions after a change or `core.version_conflict`.
 4. `planningUpdateCustomerOrder` replaces header fields. Omit `customerOwnNumber` to clear it. `planningUpdateCustomerOrderLine` replaces the article, quantity and delivery date. Both take `id` and `expectedVersion`. Remove allocations before changing a line's article or reducing its quantity below the allocated total.
 
+### Allocation events and versions
+
+`planning.production_order_demand.changed` version 1 belongs to the supplying plant. Its entity ID and version identify the link. The data contains `productionOrderId`, `customerOrderLineId` and the replacement `quantity` as decimal text, or `null` on unlink. An unchanged quantity emits no event.
+
+Each change increments the production order version and the line version in the same transaction. Refresh both records by ID. There is no separate `planning.customer_order_line.changed` event for allocation changes. Readers at sibling plants can see the new aggregate and version on a company line when they reload. They receive no link event. Refresh before editing and reload after a version conflict.
+
 ## Production order materials
 
 `planningOrderMaterials(orderId: ID!)` returns a connection of released operations in sequence order, with the operation ID breaking ties. It requires `planning.productionOrder:read`, `core.article:read` and `core.warehouse:read` at the request plant. A line's `quantity` is decimal text for the whole order.
