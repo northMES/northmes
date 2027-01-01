@@ -36,6 +36,7 @@ import { RoutingsSourceProvider } from '../../../src/modules/core/routings-sourc
 import { CoreArticles } from '../../../src/modules/core/screens/articles/articles.graphql.ts';
 import { shellModules } from '../../../src/modules.ts';
 import { isCompanySettingsPage } from '../../../src/shell/shell-pages.ts';
+import { PageFrameTopBar } from '../../../src/ui/components/page-frame/index.ts';
 import { DataLanguageProvider } from '../../../src/ui/lib/data-language.ts';
 import { companyId } from './access-fixtures.ts';
 
@@ -99,6 +100,7 @@ export function renderCoreAt(
     routingsSource = g1RoutingsSource,
     readsAtPlant = false,
     companyScoped = false,
+    topBar,
   }: {
     readonly contributions?: readonly SlotContribution[];
     readonly examples?: boolean;
@@ -110,6 +112,7 @@ export function renderCoreAt(
     readonly routingsSource?: RoutingsSource | null;
     readonly readsAtPlant?: boolean;
     readonly companyScoped?: boolean;
+    readonly topBar?: HTMLElement;
   } = {},
 ) {
   const router = createRouter({
@@ -128,7 +131,11 @@ export function renderCoreAt(
             <RoutingsSourceProvider value={routingsSource}>
               <DataLanguageProvider value={dataLanguage}>
                 <ExamplePlant.Provider value={examples}>
-                  <RouterProvider router={router} />
+                  <PageFrameTopBar
+                    value={topBar ? { trail: [], breadcrumb: topBar, actions: topBar } : null}
+                  >
+                    <RouterProvider router={router} />
+                  </PageFrameTopBar>
                 </ExamplePlant.Provider>
               </DataLanguageProvider>
             </RoutingsSourceProvider>

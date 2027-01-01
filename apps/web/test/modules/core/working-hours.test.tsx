@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { CalendarMachines } from '../../../src/modules/core/screens/calendars/calendar-machines.graphql.ts';
@@ -88,11 +88,11 @@ async function announced(message: string) {
   await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
 }
 
-it('E06-S09 CA1 hides Plant exceptions while editing and until the version save finishes', async () => {
+it('E06-S09 CA1 hides Calendars and Plant exceptions while editing and until the version save finishes', async () => {
   const held = holdRequests((operation) => operation.operationName === 'CoreUpdateCalendarVersion');
   const saved = hours('core.calendar:manage');
   renderCoreAt(
-    url,
+    coreLinks.settings.calendars.calendar({ plant, calendarId: 'Days' }).href,
     [
       saved,
       {
@@ -105,19 +105,24 @@ it('E06-S09 CA1 hides Plant exceptions while editing and until the version save 
       },
       saved,
     ],
-    { examples: false, hold: held.link },
+    { examples: false, hold: held.link, topBar: render(<header />).container },
   );
   const user = userEvent.setup();
   const exceptions = { name: 'Plant exceptions' };
+  const calendars = { name: 'Calendars', exact: true };
   await screen.findByRole('link', exceptions);
+  expect(screen.getByRole('link', calendars)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Edit version' }));
   const save = await screen.findByRole('button', { name: 'Save working hours' });
   expect(screen.queryByRole('link', exceptions)).toBeNull();
+  expect(screen.queryByRole('link', calendars)).toBeNull();
   await user.click(save);
   await screen.findByRole('button', { name: 'Save working hours', busy: true });
   expect(screen.queryByRole('link', exceptions)).toBeNull();
+  expect(screen.queryByRole('link', calendars)).toBeNull();
   held.release();
   await screen.findByRole('link', exceptions);
+  expect(screen.getByRole('link', calendars)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Save working hours' })).toBeNull();
 });
 

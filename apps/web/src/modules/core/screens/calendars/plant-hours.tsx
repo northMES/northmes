@@ -107,7 +107,7 @@ export function PlantHours({ calendarId }: { calendarId?: string | undefined }) 
   return (
     <PageFrame
       title="Plant working hours"
-      crumbs={calendarId ? [{ label: 'Calendars', href: back }] : []}
+      crumbs={calendarId && !draft ? [{ label: 'Calendars', href: back }] : []}
       actions={
         data &&
         !draft &&
