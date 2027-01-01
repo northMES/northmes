@@ -45,6 +45,28 @@ function rowOf(attribute: 'data-order' | 'data-line', value: string): HTMLElemen
 }
 
 describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => {
+  it('PL1 shows stock numbers and units and omits totals across different or unknown units', async () => {
+    const snapshot = g1Snapshot();
+    const productionOrders = snapshot.productionOrders.map((order) => ({
+      ...order,
+      article:
+        order.number === '1003'
+          ? '30-2011'
+          : order.number === '1004'
+            ? 'Unknown article'
+            : order.article,
+    }));
+    renderGanttRoute({ group: 'status' }, sourceOf({ ...snapshot, productionOrders }), 'orders');
+    const preview = await screen.findByRole('region', { name: /Round bar 36 C45/ });
+    expect(preview.textContent).toContain('600 m');
+    expect(rowOf('data-order', '1003').textContent).toContain('600 m');
+    expect(rowOf('data-order', '1001').textContent).toContain('20-1001');
+    expect(
+      within(rowOf('data-order', '1004')).getByRole('cell', { name: '1\u00a0200' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Planned 6/ }).textContent).toBe('Planned 6 orders');
+  });
+
   it('PL3 returns to the same customer group when an order supplies two customers', async () => {
     renderGanttRoute({ group: 'customer' }, undefined, 'orders');
     const buttons = await screen.findAllByRole('button', { name: 'Preview order 1001' });
@@ -80,14 +102,14 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
 
   it('PL1 previews the article and returns focus to the selected order without navigating', async () => {
     const router = renderGanttRoute({}, undefined, 'orders');
-    const details = await screen.findByRole('region', { name: 'Gear blank 32' });
+    const details = await screen.findByRole('region', { name: 'Gear blank 32 20-1003' });
     expect(details.textContent).toContain('600 pcs');
     expect(details.textContent).toContain('Late 15 h 15 min');
     await userEvent.click(screen.getByRole('button', { name: 'Hide details' }));
-    expect(screen.queryByRole('region', { name: 'Gear blank 32' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Gear blank 32 20-1003' })).toBeNull();
     const preview = screen.getByRole('button', { name: 'Preview order 1001' });
     await userEvent.click(preview);
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Bracket L' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Bracket L 20-1001' }));
     expect(preview.getAttribute('aria-current')).toBe('true');
     expect(rowOf('data-order', '1001').textContent).toContain('Current');
     await userEvent.click(screen.getByRole('button', { name: 'Back to list' }));

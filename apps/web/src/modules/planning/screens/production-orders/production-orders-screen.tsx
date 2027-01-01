@@ -88,31 +88,38 @@ interface CellView {
   readonly plant: string;
 }
 
-function Article({ order }: Pick<OrderListRow, 'order'>) {
+function Article({ row }: { readonly row: OrderListRow }) {
+  const { order, stockArticle } = row;
+  const name = order.articleName?.text ?? stockArticle?.name;
   const language = useDataLanguage();
   return (
     <>
       <strong
         className="font-semibold"
-        lang={order.articleName ? (order.articleName.locale ?? language) : undefined}
+        lang={name ? (order.articleName?.locale ?? language) : undefined}
       >
-        {order.articleName?.text ?? order.article}
+        {name ?? order.article}
       </strong>
-      {order.articleName && (
+      {name && (
         <>
           {' '}
-          <code className="text-muted-foreground">{order.article}</code>
+          <code className="text-muted-foreground">{stockArticle?.number ?? order.article}</code>
         </>
       )}
     </>
   );
 }
 
-function Quantity({ order, formats }: Pick<OrderListRow, 'order'> & Pick<CellView, 'formats'>) {
+function Quantity({ row, formats }: { readonly row: OrderListRow } & Pick<CellView, 'formats'>) {
   return (
     <span className="font-semibold tabular-nums">
-      {formatNumber(order.quantity, formats)}{' '}
-      <span className="text-sm font-normal text-muted-foreground">pcs</span>
+      {formatNumber(row.order.quantity, formats)}
+      {row.stockArticle?.unit && (
+        <>
+          {' '}
+          <span className="text-sm font-normal text-muted-foreground">{row.stockArticle.unit}</span>
+        </>
+      )}
     </span>
   );
 }
@@ -149,13 +156,13 @@ function OrderPreview({
             tabIndex={-1}
             className="mt-1 scroll-mt-24 text-title tracking-tight [&_code]:mt-1 [&_code]:block [&_code]:text-base"
           >
-            <Article order={order} />
+            <Article row={row} />
           </h2>
         </div>
         <div className="@3xl:border-s @3xl:ps-6">
           <p className="text-muted-foreground">Order quantity</p>
           <div className="my-1 text-2xl tracking-tight">
-            <Quantity order={order} formats={view.formats} />
+            <Quantity row={row} formats={view.formats} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <code>{order.number}</code>
@@ -281,7 +288,7 @@ function columnsOf(
       sortable: true,
       cell: (row) => (
         <span className="block min-w-28 max-w-80 text-sm">
-          <Article order={row.order} />
+          <Article row={row} />
         </span>
       ),
     },
@@ -289,7 +296,7 @@ function columnsOf(
       id: 'quantity',
       header: 'Quantity',
       numeric: true,
-      cell: (row) => <Quantity order={row.order} formats={view.formats} />,
+      cell: (row) => <Quantity row={row} formats={view.formats} />,
     },
     {
       id: 'deadline',

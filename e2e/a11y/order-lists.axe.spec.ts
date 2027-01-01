@@ -25,7 +25,7 @@ test.describe('the order lists', () => {
     await checkA11y('production orders with details hidden');
     const preview = table.getByRole('button', { name: 'Preview order 1001' });
     await preview.click();
-    await expect(page.getByRole('heading', { name: 'Bracket L' })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Bracket L 20-1001' })).toBeFocused();
     await checkA11y('the selected production order');
     await page.getByRole('button', { name: 'Back to list' }).click();
     await expect(preview).toBeFocused();

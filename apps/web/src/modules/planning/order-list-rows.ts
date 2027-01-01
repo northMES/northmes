@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatIsoWeek, formatNumber, type Presentation } from '@northmes/contracts/format';
 import type { CustomerOrderLine, GanttOrder, GanttSnapshot, OrderAnalysis } from './gantt-data.ts';
+import type { InventoryArticle } from './inventory-data.ts';
 import { customersOf, demandOf } from './order-facts.ts';
 import {
   type CustomerOrderListSearch,
@@ -19,6 +20,7 @@ import { plantDateOf } from './timeline/time-scale.ts';
 export interface OrderListRow {
   readonly id: string;
   readonly order: GanttOrder;
+  readonly stockArticle?: InventoryArticle;
   readonly analysis: OrderAnalysis | undefined;
   /** The customers of the order's demand by name, each once; none for a stock order. */
   readonly customers: readonly string[];
@@ -44,9 +46,17 @@ export interface FacetValue {
 }
 
 export function orderListRows(snapshot: GanttSnapshot): OrderListRow[] {
+  const articles = snapshot.stock?.articles ?? [];
+  const byNumber = new Map(articles.map((article) => [article.number, article]));
+  // G1 identifies its orders by article name. Never infer a number from an ambiguous name.
+  const byName = new Map<string, InventoryArticle | undefined>();
+  for (const article of articles)
+    byName.set(article.name, byName.has(article.name) ? undefined : article);
   return snapshot.productionOrders.map((order) => ({
     id: order.id,
     order,
+    stockArticle:
+      byNumber.get(order.article) ?? (order.articleName ? undefined : byName.get(order.article)),
     analysis: snapshot.analysis.orders[order.id],
     customers: customersOf(snapshot, order),
     customerCodes: [...new Set(demandOf(snapshot, order).map((line) => line.customerCode))],
@@ -113,6 +123,8 @@ export function orderRowMatches(
       row.order.number,
       row.order.article,
       row.order.articleName?.text ?? '',
+      row.stockArticle?.number ?? '',
+      row.stockArticle?.name ?? '',
       ...row.customers,
     )
   )
@@ -324,8 +336,10 @@ export function groupedOrderRows(
     );
 }
 
-/** "2 orders, 900 pcs": a group's count beside its name. */
+/** Only total quantities with the same known stock unit. */
 export function groupCountText(group: OrderGroup, formats: Presentation): string {
   const orders = group.rows.length === 1 ? '1 order' : `${group.rows.length} orders`;
-  return `${orders}, ${formatNumber(group.quantity, formats)} pcs`;
+  const unit = group.rows[0]?.stockArticle?.unit;
+  if (!unit || group.rows.some((row) => row.stockArticle?.unit !== unit)) return orders;
+  return `${orders}, ${formatNumber(group.quantity, formats)} ${unit}`;
 }
