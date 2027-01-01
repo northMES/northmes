@@ -3,12 +3,13 @@
 import { useMutation } from '@apollo/client/react';
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { v7 as uuidv7 } from 'uuid';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { useZodForm } from '../../../../ui/lib/use-zod-form.ts';
+import { buttonVariants } from '../../../../ui/primitives/button.tsx';
 import {
   MachineForm,
   type MachineValues,
@@ -97,6 +98,26 @@ export function NewMachineScreen() {
       title: 'Could not open New machine',
       error: groupsError,
       onRetry: () => groups.refetch(),
+    };
+  } else if (!groups.data || (groups.loading && !groups.data.coreEquipmentGroups.edges.length)) {
+    state = { status: 'loading' };
+  } else if (groups.data.coreEquipmentGroups.edges.length === 0) {
+    const permission = 'core.equipmentGroup:create';
+    const canCreate = viewer.can(permission) || viewer.canAtCompany(permission);
+    state = {
+      status: 'empty',
+      title: 'No active equipment groups',
+      description: canCreate
+        ? 'Create an equipment group before adding the first machine.'
+        : 'Ask an administrator to create or restore an equipment group for this plant.',
+      action: canCreate ? (
+        <Link
+          to={coreLinks.settings.equipmentGroups.new({ plant }).href}
+          className={buttonVariants()}
+        >
+          New equipment group
+        </Link>
+      ) : undefined,
     };
   }
   return (

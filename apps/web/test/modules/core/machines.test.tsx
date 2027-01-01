@@ -710,6 +710,21 @@ describe("a machine's edit form (design #688, MA4)", () => {
 });
 
 describe('a new machine (design #688)', () => {
+  it.each([true, false])(
+    '#991 requires an active group before machine entry (can create groups: %s)',
+    async (canCreate) => {
+      renderCoreAt(newMachine, [groupsQuery([]), companiesQuery(), admin(canCreate)]);
+      await screen.findByRole('heading', { name: 'No active equipment groups' });
+      expect(screen.queryByRole('button', { name: 'Save machine' })).toBeNull();
+      const link = screen.queryByRole('link', { name: 'New equipment group' });
+      if (canCreate)
+        expect(link?.getAttribute('href')).toBe(
+          coreLinks.settings.equipmentGroups.new({ plant }).href,
+        );
+      else expect(link).toBeNull();
+    },
+  );
+
   it('#991 New machine creates a plannable machine in the picked group with the trimmed code and name, then opens its page', async () => {
     const user = userEvent.setup();
     const sent: Record<string, unknown>[] = [];
