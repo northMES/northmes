@@ -3,6 +3,7 @@
 import { planningLinks } from '@northmes/planning-contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { CustomerEntry } from '../../components/customer-entry/index.ts';
 import { useCustomerAccess } from '../../use-customer-access.ts';
 export function PlantNewCustomerOrder() {
@@ -30,6 +31,7 @@ export function PlantNewCustomerOrder() {
               search: source,
               replace: true,
             });
+            announce('Customer order created.');
           }}
         />
       ) : (

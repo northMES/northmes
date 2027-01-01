@@ -101,6 +101,9 @@ it('E07-S02 sends both saved versions and the exact allocation, then offers relo
   await userEvent.type(await screen.findByLabelText('Allocation quantity'), '6,000001');
   await userEvent.click(screen.getByRole('button', { name: 'Save allocation' }));
   await screen.findByRole('button', { name: 'Reload' });
+  await screen.findByText('The order or line changed. Reload before editing again.', {
+    selector: '#announcer-assertive',
+  });
   expect(seen).toContainEqual({
     operationName: 'PlanningSetProductionOrderDemand',
     plant,
@@ -273,6 +276,11 @@ it('E07-S02 returns to the first line after renaming order Z to A from page two'
   await userEvent.click(screen.getByRole('button', { name: 'Save order' }));
   await screen.findByRole('heading', { name: 'Customer order A' });
   await screen.findByText('Line 10');
+  await screen.findByText('Customer order saved.', { selector: '#announcer-polite' });
+  await userEvent.click(screen.getByRole('button', { name: 'Edit order' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  screen.getByRole('button', { name: 'Edit order' });
+  expect(screen.queryByText('Customer order saved.')).toBeNull();
 });
 it('E07-S02 Previous returns from an empty line page even without a start cursor', async () => {
   const first = page(line);
@@ -316,9 +324,17 @@ it('E07-S02 retries missing choices and preserves the exact first line and saved
   await userEvent.type(screen.getByLabelText('Wanted date'), '2028-04-04');
   await userEvent.click(screen.getByRole('button', { name: 'Create customer order' }));
   await screen.findByText(/header is saved/i);
+  await screen.findByText(
+    'The header is saved. Open saved order or retry the first line. Line refused',
+    {
+      selector: '#announcer-assertive',
+    },
+  );
   saved = true;
   await userEvent.click(screen.getByRole('button', { name: 'Retry line' }));
   await screen.findByText('Plate');
+  await screen.findByText('Customer order created.', { selector: '#announcer-polite' });
+  expect(document.getElementById('announcer-assertive')?.textContent).toBe('');
   expect(seen.filter((r) => r.operationName === 'PlanningCreateCustomerOrder')).toHaveLength(1);
   const lines = seen.filter((r) => r.operationName === 'PlanningCreateCustomerOrderLine');
   expect(lines).toHaveLength(2);

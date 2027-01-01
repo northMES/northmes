@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { z } from 'zod';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { PlanningSetDeliveringPlant } from '../../assign-line.graphql.ts';
 import { CustomerEntry, SaveForm } from '../../components/customer-entry/index.ts';
@@ -38,6 +39,7 @@ export function PlantCustomerOrder() {
   // Line cursors include the order number, which another planner can change.
   const current = paging && paging.number === order?.number ? paging : undefined;
   function page(cursor: Cursor, previous = current?.cursor ?? {}) {
+    setNotice('');
     if (order) setPaging({ number: order.number, cursor, previous });
   }
   const lines = useQuery(PlanningCustomerOrderLines, {
@@ -47,6 +49,10 @@ export function PlantCustomerOrder() {
   });
   const rows = lines.data?.planningCustomerOrderLines;
   const cancel = () => setEditor(undefined);
+  function open(editor: Editor) {
+    setNotice('');
+    setEditor(editor);
+  }
   const refresh = async (reset: boolean) => {
     cancel();
     const changingPage = reset && (current?.cursor.after || current?.cursor.before);
@@ -57,7 +63,10 @@ export function PlantCustomerOrder() {
       ...(order && !changingPage ? [lines.refetch()] : []),
     ]);
   };
-  const reload = () => refresh(false);
+  const reload = () => {
+    setNotice('');
+    return refresh(false);
+  };
   async function saved() {
     setNotice('Customer order saved.');
     await refresh(
@@ -68,6 +77,7 @@ export function PlantCustomerOrder() {
   }
   const editing = { cancel, reload, saved };
   const error = header.error ?? lines.error;
+  useVisibleAnnouncement(order && !error && !header.loading ? notice : undefined);
   const back = (
     <Link
       className="text-link underline"
@@ -108,13 +118,13 @@ export function PlantCustomerOrder() {
             )}
             <span>Reference: {order.customerOwnNumber ?? 'None'}</span>
             {!editor && editHeader && (
-              <Button variant="outline" onClick={() => setEditor('header')}>
+              <Button variant="outline" onClick={() => open('header')}>
                 Edit order
               </Button>
             )}
-            {!editor && addLine && <Button onClick={() => setEditor('add')}>Add line</Button>}
+            {!editor && addLine && <Button onClick={() => open('add')}>Add line</Button>}
           </div>
-          {notice && !editor && <p role="status">{notice}</p>}
+          {notice && <p>{notice}</p>}
           {editor === 'header' && <CustomerEntry mode="header" header={order} {...editing} />}
           {editor === 'add' && <CustomerEntry mode="add" orderId={id} {...editing} />}
           {lines.loading ? (
@@ -123,7 +133,7 @@ export function PlantCustomerOrder() {
             <p>No lines visible at this plant.</p>
           ) : (
             rows.edges.map(({ node }) => (
-              <LineCard key={node.id} line={node} editor={editor} open={setEditor} {...editing} />
+              <LineCard key={node.id} line={node} editor={editor} open={open} {...editing} />
             ))
           )}
           {!editor &&

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
-import { type ReactNode, useContext, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-guard/index.ts';
+import { announceWhileVisible } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { PlantFormatsPending } from '../../../../ui/lib/plant-formats-pending.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
@@ -14,6 +15,7 @@ export function SaveForm({
   cancel,
   disabled = false,
   reload,
+  recovery,
 }: {
   children: ReactNode;
   label: string;
@@ -21,26 +23,33 @@ export function SaveForm({
   cancel?: () => void;
   disabled?: boolean;
   reload?: () => void;
+  recovery?: string;
 }) {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string }>();
+  // A second submit can fail with the same message before React renders the busy state.
+  useEffect(() => {
+    if (!error) return;
+    const message = recovery ? `${recovery} ${error.message}` : error.message;
+    return announceWhileVisible(message, 'assertive');
+  }, [error, recovery]);
   const pending = useContext(PlantFormatsPending);
   async function save(form: FormData) {
     if (pending || disabled || saving) return;
     setSaving(true);
-    setError('');
+    setError(undefined);
     try {
       await submit(form);
       setDirty(false);
     } catch (e) {
-      setError(
-        hasErrorCode(e, 'core.version_conflict')
+      setError({
+        message: hasErrorCode(e, 'core.version_conflict')
           ? 'The order or line changed. Reload before editing again.'
           : CombinedGraphQLErrors.is(e) || e instanceof RangeError
             ? e.message
             : 'Could not confirm the save. Check the order or retry with the same values.',
-      );
+      });
     } finally {
       setSaving(false);
     }
@@ -59,8 +68,8 @@ export function SaveForm({
         {children}
       </fieldset>
       {error && (
-        <div role="alert" className="text-sm text-destructive">
-          {error}{' '}
+        <div className="text-sm text-destructive">
+          {error.message}{' '}
           {reload && (
             <Button type="button" variant="outline" onClick={reload}>
               Reload

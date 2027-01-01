@@ -160,9 +160,13 @@ export function CustomerEntry(props: Props) {
       const { data } = await create({ variables: { input: parsed.data } });
       if (!data) throw new Error();
       customerOrderId = data.planningCreateCustomerOrder.id;
-      setCreated(customerOrderId);
     }
-    await add({ variables: { input: { ...first.data, customerOrderId } } });
+    try {
+      await add({ variables: { input: { ...first.data, customerOrderId } } });
+    } catch (error) {
+      if (needsBuyer) setCreated(customerOrderId);
+      throw error;
+    }
     await props.saved(customerOrderId);
   }
   const label = created
@@ -175,13 +179,16 @@ export function CustomerEntry(props: Props) {
   return (
     <SaveForm
       label={label}
+      recovery={
+        created ? 'The header is saved. Open saved order or retry the first line.' : undefined
+      }
       submit={submit}
       disabled={blocked}
       cancel={props.cancel}
       reload={props.reload}
     >
       {created && (
-        <p role="status">
+        <p>
           The header is saved.{' '}
           <Link
             className="text-link underline"
