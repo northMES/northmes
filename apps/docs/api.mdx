@@ -602,7 +602,7 @@ For example, `planning.production_order.number_taken` identifies a duplicate num
 
 Field errors carry a `path`, a `code` and a `message`. Use the field path relative to the submitted input and the field code for the translation. A field path can include a list index. The GraphQL error's own `path` points to the result field instead. For unknown or missing codes, show a safe fallback and the support reference when available. Never infer the cause by matching text.
 
-GraphQL requests without a required content length return HTTP 411 and `core.length_required`. Requests over the body limit return HTTP 413 and `core.payload_too_large`. Both carry the request ID.
+Malformed JSON returns HTTP 400 and `core.request.malformed`. GraphQL requests without a required content length return HTTP 411 and `core.length_required`. Requests over the body limit return HTTP 413 and `core.request.too_large`. These responses carry the request ID.
 
 A command validator can reject a command with `core.command_rejected`. `details.rejectedBy` identifies the module. The caller's transport determines how the error is presented.
 

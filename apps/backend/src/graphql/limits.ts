@@ -84,7 +84,7 @@ export function bodyRefusal(length: string | null | undefined, maxBytes: number)
   if (!/^\d+$/.test(length) || Number(length) > maxBytes) {
     return bodyError(
       HttpStatus.PAYLOAD_TOO_LARGE,
-      'core.payload_too_large',
+      'core.request.too_large',
       `The request body is over the limit of ${maxBytes} bytes.`,
     );
   }

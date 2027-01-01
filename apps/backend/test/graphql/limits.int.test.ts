@@ -88,6 +88,55 @@ describe('the request limits on the HTTP server (B4)', () => {
     expect((await malformed(withoutLength())).status).toBe(411);
   });
 
+  it('masks malformed JSON in GraphQL and REST using the same request code', async () => {
+    const body = '{"input":invalid-marker}';
+    const graphql = await malformed(body);
+    expect(graphql.status).toBe(400);
+    const id = graphql.headers.get('x-northmes-correlation-id');
+    expect(id).toBeTruthy();
+    expect(await graphql.json()).toEqual({
+      errors: [
+        {
+          message: 'Send a valid request.',
+          extensions: {
+            code: 'BAD_USER_INPUT',
+            errorCode: 'core.request.malformed',
+            correlationId: id,
+          },
+        },
+      ],
+    });
+    const rest = await fetch(new URL('/api/v1/openapi.json', url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(rest.status).toBe(400);
+    expect(rest.headers.get('content-type')).toContain('application/problem+json');
+    const problem = await rest.json();
+    expect(problem).toMatchObject({
+      status: 400,
+      code: 'core.request.malformed',
+      detail: 'Send a valid request.',
+      correlationId: rest.headers.get('x-northmes-correlation-id'),
+    });
+    expect(JSON.stringify(problem)).not.toContain('invalid-marker');
+  });
+
+  it('keeps the HTTP status when the body parser refuses a large account request', async () => {
+    const response = await fetch(new URL('/api/account/password', url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'x'.repeat(150_000),
+    });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({
+      statusCode: 413,
+      errorCode: 'core.request.too_large',
+      correlationId: response.headers.get('x-northmes-correlation-id'),
+    });
+  });
+
   for (const [status, body, message] of [
     [411, withoutLength, 'The request body needs a Content-Length.'],
     [413, () => '{'.padEnd(100_001), 'The request body is over the limit of 100000 bytes.'],
@@ -107,7 +156,7 @@ describe('the request limits on the HTTP server (B4)', () => {
             message,
             extensions: {
               code: 'BAD_USER_INPUT',
-              errorCode: status === 411 ? 'core.length_required' : 'core.payload_too_large',
+              errorCode: status === 411 ? 'core.length_required' : 'core.request.too_large',
               correlationId: response.headers.get('x-northmes-correlation-id'),
             },
           },

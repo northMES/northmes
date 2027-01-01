@@ -715,7 +715,7 @@ describe('sign-in with Better Auth', () => {
     expect(await response.json()).toEqual({
       statusCode: 400,
       error: 'Bad Request',
-      errorCode: 'core.invalid_input',
+      errorCode: 'core.request.malformed',
       message: 'Send a valid request.',
       correlationId,
     });
