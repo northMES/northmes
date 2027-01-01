@@ -162,6 +162,133 @@ test('E05-S15 the first stock order appears in Production orders and Release ord
   await checkPage('first saved job before machine setup');
 });
 
+test('E07-S02 first admin creates customer demand and recovers saved supply after signing out', async ({
+  page,
+  newCompany,
+  checkA11y,
+}) => {
+  test.setTimeout(150000);
+  const { first, signInAgain } = await newCompany('Demand', checkA11y);
+  await first.click();
+  await createPlant(page, 'West Works');
+  await page.getByRole('link', { name: 'West Works', exact: true }).click();
+  await expect(page.getByText('No dashboard tabs yet')).toBeVisible();
+  const link = (name: string) => page.getByRole('link', { name, exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const input = (name: string) => page.getByLabel(name, { exact: true });
+  await link('Customer orders').click();
+  await expect(page.getByText('No customer orders yet')).toBeVisible();
+  await checkA11y('New company without customer orders');
+  await link('New customer order').click();
+  await expect(link('New customer')).toBeVisible();
+  await expect(link('New article')).toBeVisible();
+  await checkA11y('Missing customer and article');
+  const entry = page.url();
+  await link('New customer').click();
+  await input('Customer number').fill('C-1');
+  await input('Name').fill('Valve works');
+  await button('Save customer').click();
+  await expect(page.getByRole('heading', { name: 'Valve works' })).toBeVisible();
+  await page.goto(entry);
+  await link('New article').click();
+  await input('Article number').fill('PL-1');
+  await input('Name').fill('Mounting plate');
+  await input('Stock unit').selectOption({ label: unitOf('PIECE').label });
+  await button('Save article').click();
+  await addPressOperation(page);
+  await link('Release orders').click();
+  await button('New stock order').click();
+  await input('Article').selectOption({ label: 'PL-1, Mounting plate' });
+  await input('Quantity').fill('120');
+  await input('Deadline date').fill('2030-04-04');
+  await page
+    .getByRole('dialog')
+    .getByLabel(/^Order number/)
+    .fill('P-120');
+  await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
+  await checkA11y('First supplying order');
+  await button('Create order').click();
+  await expect(page.getByRole('row').filter({ hasText: 'P-120' })).toBeVisible();
+  await page.goto(entry);
+  await input('Article').selectOption({ label: 'Mounting plate (PL-1), pcs' });
+  await input('Customer').selectOption({ label: 'Valve works (C-1)' });
+  await input('Order number').fill('CO-100');
+  await input('Quantity').fill('100.000001');
+  await input('Wanted date').fill('2030-04-05');
+  await checkA11y('First customer order ready');
+  await button('Create customer order').click();
+  await expect(button('Edit line')).toBeVisible();
+  await checkA11y('Saved company line');
+  await button('Edit order').click();
+  await page.getByLabel(/^Customer reference/).fill('REF-100');
+  await checkA11y('Edit customer order header');
+  await button('Save order').click();
+  await expect(page.getByText('Reference: REF-100')).toBeVisible();
+  await button('Edit line').click();
+  await input('Quantity').fill('104.000001');
+  await checkA11y('Edit company line');
+  await button('Save line').click();
+  await expect(page.getByText(/104[.,]000001 pcs/)).toBeVisible();
+  await button('Change delivering plant').click();
+  await input('Delivering plant').selectOption({ label: 'West Works' });
+  await checkA11y('Assign delivering plant');
+  await button('Save plant').click();
+  await expect(page.getByText('Delivering plant: West Works')).toBeVisible();
+  await button('Allocate supply').click();
+  await input('Production order').selectOption({ label: 'P-120, 120 pcs' });
+  await input('Allocation quantity').fill('89.000001');
+  await checkA11y('Allocate saved production order');
+  await button('Save allocation').click();
+  await expect(link('P-120')).toBeVisible();
+  await checkA11y('Allocated customer order');
+  await button('Allocate supply').click();
+  await input('Production order').selectOption({ label: 'P-120, 120 pcs' });
+  await expect(input('Allocation quantity')).toHaveValue('89,000001');
+  await input('Allocation quantity').fill('104.000002');
+  await button('Save allocation').click();
+  await expect(page.getByText(/exceeds the available production/)).toBeVisible();
+  await checkA11y('Allocation exceeds demand');
+  await input('Allocation quantity').fill('100.000001');
+  await button('Save allocation').click();
+  await expect(page.getByText(/100[.,]000001 pcs/)).toHaveCount(2);
+  await signInAgain();
+  await expect(link('P-120')).toBeVisible();
+  await page.reload();
+  await expect(link('P-120')).toBeVisible();
+  await expect(page.getByText(/100[.,]000001 pcs/)).toHaveCount(2);
+  await expect(page.getByText('Reference: REF-100')).toBeVisible();
+  await link('P-120').click();
+  await expect(link('CO-100, line 10')).toBeVisible();
+  await expect(page.getByText('Valve works (C-1)', { exact: true })).toBeVisible();
+  await checkA11y('Production order with saved customer supply');
+  await link('CO-100, line 10').click();
+  await expect(link('P-120')).toBeVisible();
+  await checkA11y('Customer order opened from production supply');
+  await link('Valve works (C-1)').click();
+  await expect(link('CO-100')).toBeVisible();
+  await checkA11y('Customer with a saved order in history');
+  await link('CO-100').click();
+  await expect(link('P-120')).toBeVisible();
+  await checkA11y('Customer order opened from customer history');
+  await link('Valve works (C-1)').click();
+  await link('View customer orders').click();
+  await expect(button('Clear customer filter')).toBeVisible();
+  await expect(link('CO-100')).toBeVisible();
+  await checkA11y('Customer order register');
+  await button('Order lines').click();
+  await expect(link('CO-100 / 10')).toBeVisible();
+  await checkA11y('Customer order lines');
+  await link('CO-100 / 10').click();
+  await button('Unlink P-120').click();
+  await checkA11y('Confirm unlink');
+  await button('Confirm unlink').click();
+  await expect(page.getByText('No supply linked at this plant.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('No supply linked at this plant.')).toBeVisible();
+  await expect(link('P-120')).toHaveCount(0);
+  await checkA11y('Customer order after unlink');
+});
+
 test('E05-S15 First admin creates a plant, rejects a duplicate slug and recovers the dashboard', async ({
   page,
   newCompany,
@@ -344,12 +471,9 @@ test('E05-S15 Master data opens with all five registers empty', async ({ page, s
   await empty('Customers', 'No customers yet');
 });
 
-test('E05-S15 Planning sidebar opens only live views for a new plant', async ({
-  page,
-  startPlant,
-}) => {
+test('E05-S15 Planning sidebar opens only live views for a new plant', async ({ startPlant }) => {
   const { open, main, empty, checkPage } = await startPlant('Sidebar');
-  await expect(page.getByRole('link', { name: 'Customer orders', exact: true })).toHaveCount(0);
+  await empty('Customer orders', 'No customer orders yet');
   await empty('Stock', 'No warehouses at this plant');
   await empty('Production orders', 'No production orders yet');
   await empty('Job orders', 'No open job orders');

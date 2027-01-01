@@ -6,6 +6,17 @@
 export { changeOrderMaterial } from './change-order-material.ts';
 export { createProductionOrder } from './create-production-order.ts';
 export {
+  createCustomerOrder,
+  createCustomerOrderLine,
+  customerOrderChanged,
+  customerOrderLineChanged,
+  demandChanged,
+  setDeliveringPlant,
+  setProductionOrderDemand,
+  updateCustomerOrder,
+  updateCustomerOrderLine,
+} from './customer-order.ts';
+export {
   breakSoftLock,
   commitScheduleChanges,
   draftChanged,

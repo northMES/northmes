@@ -45,20 +45,19 @@ export async function lockStockArticle<DB>(transaction: Transaction<DB>, article
 /** Lock only visible, assigned articles. Recheck after any competing writer commits. */
 export async function lockArticleForPlanning<DB>(
   transaction: Transaction<DB>,
-  plantId: string,
+  plantId: string | undefined,
   articleId: string,
 ) {
   const tx = transaction as unknown as Transaction<CoreDatabase>;
   await requireArticleAssigned(tx, articleId, plantId);
   await lockReference(tx, articleId);
   await requireArticleAssigned(tx, articleId, plantId);
-  return (
-    await tx
-      .selectFrom('core.article')
-      .select('stock_unit')
-      .where('id', '=', articleId)
-      .executeTakeFirstOrThrow()
-  ).stock_unit;
+  const article = await tx
+    .selectFrom('core.article')
+    .select('stock_unit')
+    .where('id', '=', articleId)
+    .executeTakeFirstOrThrow();
+  return article.stock_unit;
 }
 
 /** Existing references keep their codes after archive. A remapped warehouse stays hidden. */

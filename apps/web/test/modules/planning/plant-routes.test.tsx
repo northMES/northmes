@@ -143,16 +143,53 @@ it.each([
   },
 );
 
-it.each([
+const customerPages = [
   planningLinks.customerOrders({ plant }).href,
   planningLinks.customerOrders.new({ plant }).href,
-  planningLinks.customerOrders.customerOrder({ plant, customerOrderId: '40211' }).href,
-])('E07-S08 keeps example records and forms out of %s', async (href) => {
-  open(href);
-  expect(await screen.findByText('This page is available only in the demo plants.')).toBeTruthy();
-  expect(screen.queryByRole('link', { name: 'Stock' })).toBeNull();
+  planningLinks.customerOrders.customerOrder({ plant, customerOrderId: orderId }).href,
+];
+it.each(customerPages)('E07-S02 blocks direct access without order read at %s', async (href) => {
+  const seen = open(href);
+  await screen.findByText('You cannot read customer orders at this plant.');
   expect(screen.queryByRole('link', { name: 'Customer orders' })).toBeNull();
-  expect(screen.getByRole('link', { name: 'Production orders' })).toBeTruthy();
+  expect(seen.filter((r) => r.operationName.startsWith('PlanningCustomer'))).toEqual([]);
+});
+it.each(customerPages)(
+  'E07-S02 requires explicit navigation from a preview of %s',
+  async (href) => {
+    const seen = open(`${href}?preview=unknown`);
+    const link = await screen.findByRole('link', { name: 'Open live customer orders' });
+    expect(link.getAttribute('href')).toBe(planningLinks.customerOrders({ plant }).href);
+    expect(seen.filter((r) => r.operationName.startsWith('PlanningCustomer'))).toEqual([]);
+  },
+);
+it('E07-S02 opens saved company headers without lines for a reader', async () => {
+  const { fetch } = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => viewer(['planning.customerOrder:read'], []),
+    PlanningCustomerOrders: () => ({
+      planningCustomerOrders: {
+        totalCount: 1,
+        pageInfo: { hasNextPage: false, endCursor: null },
+        edges: [
+          {
+            node: {
+              id: orderId,
+              number: 'CO-715',
+              customerOwnNumber: 'North',
+              customerId: orderId,
+              version: 1,
+            },
+          },
+        ],
+      },
+    }),
+  });
+  renderShellAt(customerPages[0] ?? '', shellModules, { fetch, companyScoped: true });
+  const order = await screen.findByRole('link', { name: 'CO-715' });
+  expect(order.getAttribute('href')).toBe(customerPages[2]);
+  expect(screen.queryByRole('link', { name: 'New customer order' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Customer orders' })).toBeTruthy();
 });
 
 const stock = planningLinks.stock({ plant }).href;

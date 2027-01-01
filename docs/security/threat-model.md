@@ -70,6 +70,7 @@ Each entry point, the conduit it sits on and the credential it accepts. A surfac
 
 | Surface | Status | Conduit | Credential |
 |---|---|---|---|
+| Customer orders and production demand | built | C1 | Company permission controls line reassignment. Row policies and caller privileges on views hide sibling links. Company lines expose the total allocated across plants. A trigger with owner rights and a fixed search path applies only the link delta after checking scope, article, unit and capacity. The application cannot call it directly or write the total. Order and line locks serialize competing allocations. |
 | `planningDeadlineRule` | built | C1 | `planning.productionOrder:read` at the request plant exposes the effective deadline rule and its source. Settings outside `planningTimelineSettings` and overridden company values require `planning.settings:manage`. |
 | Web app: the shell and its static files | built | C1 | none to load; a strict CSP |
 | GraphQL over HTTP, `/graphql` | built | C1 | a five-minute EdDSA JWT as a bearer token (ADR 0070) |

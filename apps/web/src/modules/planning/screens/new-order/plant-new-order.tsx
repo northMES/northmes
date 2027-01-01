@@ -79,7 +79,9 @@ function StockOrderPage({ plant }: { readonly plant: string }) {
             </Link>
             .
           </p>
-          <p>Customer order lines and board colors are unavailable.</p>
+          <p>
+            To supply a customer order, allocate this order from the customer line after saving.
+          </p>
           <UnsavedChangesGuard when={dirty} leavesForm={gatedSearch} />
           <div className="max-w-xl" onChange={() => setDirty(true)}>
             <StockOrderEntry

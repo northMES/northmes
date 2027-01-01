@@ -435,11 +435,11 @@ export function CustomerOrderScreen() {
   // A supply key that names no line without an order does not apply, so it leaves the URL.
   const staleSupply =
     snapshot !== undefined && search.supply !== undefined && supplyLine === undefined;
+  const tab = search.tab;
   useEffect(() => {
     if (!staleSupply) return;
-    const { supply: _, ...rest } = search;
-    navigate({ to: '.', search: rest, replace: true });
-  }, [staleSupply, search, navigate]);
+    navigate({ to: '.', search: tab ? { tab } : {}, replace: true });
+  }, [staleSupply, tab, navigate]);
   // A line that names no delivering plant is the open plant's, as the supply step reads it.
   const deliveringSlug = supplyLine?.deliveringPlant ?? snapshot?.plant.slug ?? plant;
   const plantName =

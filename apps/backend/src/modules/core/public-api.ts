@@ -3,6 +3,7 @@
 // What other modules may import from core. The module boundary check refuses any other file.
 export { availabilityOf as availability } from '@northmes/planning-domain';
 export { Article, StockUnit } from './api/article/types/article.type.ts';
+export { Customer } from './api/customer/types/customer.type.ts';
 export { CycleTimeEntry } from './api/routing/types/cycle-time-entry.type.ts';
 export { DurationEntry } from './api/routing/types/duration-entry.type.ts';
 export { OperationEquipment } from './api/routing/types/operation-equipment.type.ts';
@@ -37,6 +38,11 @@ export {
   workloadDeviations,
 } from './core/calendar.service.ts';
 export { CalendarServiceModule } from './core/calendar-service.module.ts';
+export {
+  type CustomerRecord,
+  customerService,
+  lockCustomerForOrder,
+} from './core/customer.service.ts';
 export { planningMachineCodes } from './core/equipment.service.ts';
 export {
   lockArticleForPlanning,

@@ -325,6 +325,7 @@ describe('the shell', () => {
               'core.warehouse:read',
               'core.article:read',
               'planning.stock:read',
+              'planning.customerOrder:read',
             ],
             [],
           ),

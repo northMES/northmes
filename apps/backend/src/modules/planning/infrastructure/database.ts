@@ -41,6 +41,58 @@ export interface PlanningDatabase {
     counted_by: string;
     counted_at: Generated<Date>;
   };
+  'planning.demand_detail': {
+    id: string;
+    scope_id: string;
+    version: number;
+    production_order_id: string;
+    production_order_number: string;
+    production_order_version: number;
+    customer_order_line_id: string;
+    line_number: number;
+    line_version: number;
+    customer_order_id: string;
+    customer_order_number: string;
+    customer_id: string;
+    article_id: string;
+    quantity: string;
+  };
+  'planning.customer_order': {
+    id: string;
+    scope_id: string;
+    version: Generated<number>;
+    number: string;
+    customer_id: string;
+    customer_own_number: string | null;
+  };
+  'planning.customer_order_line': {
+    id: string;
+    scope_id: string;
+    company_id: string;
+    version: Generated<number>;
+    customer_order_id: string;
+    line_number: number;
+    article_id: string;
+    stock_unit: StockUnitCode;
+    quantity: string;
+    allocated_quantity: Generated<string>;
+    expected_delivery_date: Date;
+  };
+  'planning.customer_order_line_detail': PlanningDatabase['planning.customer_order_line'] & {
+    order_number: string;
+    customer_own_number: string | null;
+    customer_id: string;
+  };
+  'planning.production_order_demand': {
+    id: Generated<string>;
+    scope_id: string;
+    company_id: string;
+    version: Generated<number>;
+    production_order_id: string;
+    customer_order_line_id: string;
+    quantity: string;
+    retired_at: Date | null;
+  };
   'planning.job_order_detail': Pick<
     PlanningDatabase['planning.job_order'],
     | 'id'

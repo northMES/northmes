@@ -4,11 +4,14 @@
 // in one chunk of their own, which the browser loads when it first opens a planning route.
 
 export { BoardFieldsScreen } from './screens/board-fields/index.ts';
-export { CustomerOrderScreen } from './screens/customer-order/index.ts';
-export { CustomerOrdersScreen } from './screens/customer-orders/index.ts';
+export { CustomerOrderScreen, PlantCustomerOrder } from './screens/customer-order/index.ts';
+export { CustomerOrdersScreen, PlantCustomerOrders } from './screens/customer-orders/index.ts';
 export { EditOrderScreen } from './screens/edit-order/index.ts';
 export { JobOrdersScreen } from './screens/job-orders/index.ts';
-export { NewCustomerOrderScreen } from './screens/new-customer-order/index.ts';
+export {
+  NewCustomerOrderScreen,
+  PlantNewCustomerOrder,
+} from './screens/new-customer-order/index.ts';
 export { NewOrderScreen } from './screens/new-order/index.ts';
 export { OrderScreen } from './screens/order/index.ts';
 export { PlanningRulesScreen } from './screens/planning-rules/index.ts';

@@ -97,11 +97,17 @@ describe('the roles of a company and the permission catalog', () => {
     expect(planner).toEqual([
       'core.article:read',
       'core.calendar:read',
+      'core.customer:read',
       'core.equipment:read',
       'core.equipmentGroup:read',
       'core.routing:read',
       'core.tool:read',
       'core.warehouse:read',
+      'planning.customerOrder:assign',
+      'planning.customerOrder:create',
+      'planning.customerOrder:read',
+      'planning.customerOrder:supply',
+      'planning.customerOrder:update',
       'planning.jobOrder:lock',
       'planning.jobOrder:schedule',
       'planning.productionOrder:create',
@@ -184,6 +190,16 @@ describe('the roles of a company and the permission catalog', () => {
     expect(modules[1]).toEqual({
       moduleId: 'planning',
       resources: [
+        {
+          resource: 'planning.customerOrder',
+          permissions: [
+            { key: 'planning.customerOrder:assign', action: 'assign', installed: true },
+            { key: 'planning.customerOrder:create', action: 'create', installed: true },
+            { key: 'planning.customerOrder:read', action: 'read', installed: true },
+            { key: 'planning.customerOrder:supply', action: 'supply', installed: true },
+            { key: 'planning.customerOrder:update', action: 'update', installed: true },
+          ],
+        },
         {
           resource: 'planning.jobOrder',
           permissions: [

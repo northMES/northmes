@@ -209,7 +209,7 @@ export const shellModules: readonly ShellModule[] = [
         label: 'Customer orders',
         icon: 'Handshake',
         link: planningLinks.customerOrders,
-        exampleOnly: true,
+        permission: 'planning.customerOrder:read',
       },
       // Stock follows the order lists: planning owns the stock snapshot (design #729, assumption 1).
       {

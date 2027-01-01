@@ -13,7 +13,9 @@ export async function addPressOperation(page: Page) {
   await operation.getByLabel('Operation name').fill('Press');
   await operation.getByLabel('Cycle time or rate').fill('30');
   await operation.getByRole('button', { name: 'Save operation' }).click();
+  await expect(operation).toBeHidden();
   await expect(panel).toContainText('1 operation.');
+  await expect(panel.getByRole('button', { name: 'Add operation' })).toBeFocused();
 }
 
 export async function createPressOrder(page: Page, code: string, number: string, priority?: number) {
