@@ -253,6 +253,15 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
         : 'The production orders of this plant show here once they exist.',
     };
   }
+  const staleNotice =
+    loading && selected && state.status === 'ready'
+      ? 'Showing previous results while orders load…'
+      : undefined;
+  useEffect(() => {
+    if (!staleNotice) return;
+    const timer = setTimeout(() => announce(staleNotice), 500);
+    return () => clearTimeout(timer);
+  }, [staleNotice]);
   const result =
     !loading && !stalePage && state.status !== 'error' && orders
       ? `${orders.totalCount} matching production orders. Page ${page}.`
@@ -358,7 +367,7 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
                 <span className="font-mono font-semibold wrap-anywhere">{selected.number}</span>
                 <OrderStatus status={selected.status} />
                 {loading ? (
-                  <span>Showing previous results while orders load…</span>
+                  <span>{staleNotice}</span>
                 ) : (
                   <a
                     className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline underline-offset-2"

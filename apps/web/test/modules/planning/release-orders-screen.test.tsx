@@ -390,6 +390,9 @@ describe('ReleaseOrdersScreen', () => {
     await waitFor(() => expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('true'));
     expect(summary.getAttribute('aria-busy')).toBe('true');
     expect(within(summary).queryByRole('link')).toBeNull();
+    await waitFor(() => expect(spoken()).toBe('Showing previous results while orders load…'), {
+      timeout: 2000,
+    });
   });
 
   it('#1226 shows loading instead of an empty plant when clearing a search with no matches', async () => {
