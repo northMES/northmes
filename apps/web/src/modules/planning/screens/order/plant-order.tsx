@@ -13,10 +13,11 @@ import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { OrderArticle } from '../../components/order-article/index.ts';
+import { fromAt } from '../../gantt-search.ts';
 import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
-import { plantDateOf } from '../../timeline/time-scale.ts';
+import { canReadTimeline } from '../../timeline-access.ts';
 import { usePlanningSearch } from '../../use-planning-search.ts';
 import { OrderLinks } from './order-links.tsx';
 import { OrderMaterialList } from './order-material-list.tsx';
@@ -104,7 +105,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
   const timelineSearch = {
     source: 'plant',
     order: id,
-    ...(setup && formats.timeZone && { from: plantDateOf(Date.parse(setup), formats.timeZone) }),
+    ...(setup && formats.timeZone && { from: fromAt(Date.parse(setup), formats.timeZone) }),
   } as const;
   const inherited = rule
     ? `${rule.value === 'startOfDay' ? `Start of day, ${time.formatTime('00:00')}` : 'End of shift'} (${rule.source})`
@@ -148,7 +149,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
                   Edit order
                 </Link>
               )}
-            {state.status === 'ready' && timeline?.id === id && (
+            {state.status === 'ready' && timeline?.id === id && canReadTimeline(permissions) && (
               <>
                 <Link
                   className={buttonVariants({ variant: 'outline' })}

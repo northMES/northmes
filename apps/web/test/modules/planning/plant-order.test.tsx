@@ -272,10 +272,35 @@ function open(
     },
   });
 }
-it('PO1 opens the live timelines on the first saved setup day in plant time', async () => {
-  open(href, undefined, null, undefined, undefined, false, undefined, undefined, {
-    timeZone: 'Europe/Stockholm',
-  });
+it('PO1 hides live timelines from an order reader without calendar access', async () => {
+  open(href, undefined, null, [
+    'planning.productionOrder:read',
+    'core.equipment:read',
+    'core.equipmentGroup:read',
+  ]);
+  await screen.findByRole('heading', { name: 'Order LIVE' });
+  expect(screen.queryByRole('link', { name: 'Show on board' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Open on Gantt' })).toBeNull();
+});
+it('PO1 opens the live timelines at the first saved setup minute in plant time', async () => {
+  open(
+    href,
+    undefined,
+    null,
+    [
+      'planning.productionOrder:read',
+      'core.calendar:read',
+      'core.equipment:read',
+      'core.equipmentGroup:read',
+    ],
+    undefined,
+    false,
+    undefined,
+    undefined,
+    {
+      timeZone: 'Europe/Stockholm',
+    },
+  );
   const order = href.split('?')[0]?.split('/').at(-1);
   for (const [name, path] of [
     ['Show on board', 'board'],
@@ -287,7 +312,7 @@ it('PO1 opens the live timelines on the first saved setup day in plant time', as
     expect(Object.fromEntries(url.searchParams)).toMatchObject({
       source: 'plant',
       order,
-      from: '2027-01-04',
+      from: '2027-01-04T00:30',
     });
   }
 });

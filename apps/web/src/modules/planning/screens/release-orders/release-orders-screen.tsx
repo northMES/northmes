@@ -19,6 +19,7 @@ import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { Label } from '../../../../ui/primitives/label.tsx';
 import { OrderArticle } from '../../components/order-article/index.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
+import { canReadTimeline } from '../../timeline-access.ts';
 import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
 import { OrderDeadline } from './order-deadline.tsx';
 import { ReleaseOrderButton } from './release-order-button.tsx';
@@ -302,9 +303,7 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
                 Plant job orders
               </a>
             )}
-            {['core.calendar:read', 'core.equipment:read', 'core.equipmentGroup:read'].every(
-              (key) => data?.coreViewer.plantPermissions.includes(key),
-            ) && <TimelineLinks />}
+            {canReadTimeline(data?.coreViewer.plantPermissions) && <TimelineLinks />}
           </div>
         </div>
       }

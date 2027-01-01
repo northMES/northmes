@@ -360,10 +360,13 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await expect(filter).toHaveValue('LIVE-42');
   await checkA11y('Saved order opened on its Gantt row');
   await page.goto(savedOrderUrl);
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 480, height: 800 });
   await page.getByRole('link', { name: 'Show on board' }).click();
-  await expect(scheduled).toBeVisible();
+  await expect(scheduled).toBeInViewport();
   await expect(page).toHaveURL(/source=plant/);
   await checkA11y('Saved order opened on the planning board');
+  if (originalViewport) await page.setViewportSize(originalViewport);
   await page.goto(savedOrderUrl);
   await page.getByRole('link', { name: 'Back to Release orders' }).click();
   const editDeadline = row.getByRole('button', { name: 'Edit deadline for order LIVE-42' });
