@@ -365,6 +365,8 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await page.getByRole('link', { name: 'Show on board' }).click();
   await expect(scheduled).toBeInViewport();
   await expect(page).toHaveURL(/source=plant/);
+  const savedDetails = page.getByRole('dialog').filter({ hasText: 'LIVE-42' });
+  await expect(savedDetails).toHaveCSS('opacity', '1');
   await checkA11y('Saved order opened on the planning board');
   if (originalViewport) await page.setViewportSize(originalViewport);
   await page.goto(savedOrderUrl);
