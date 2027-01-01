@@ -97,7 +97,10 @@ export const changeOrderMaterialHandler = {
     const actor = requestScope('planning.productionOrder:update').principal.userId;
     const now = sql<Date>`${order.changed_at}::timestamptz`;
     let line:
-      | Pick<PlanningDatabase['planning.production_order_material'], 'article_id' | 'stock_unit'>
+      | (Pick<
+          PlanningDatabase['planning.production_order_material'],
+          'article_id' | 'stock_unit' | 'source_warehouse_id'
+        > & { sameQuantity: boolean | null })
       | undefined;
     if (materialId) {
       line = await tx
@@ -107,13 +110,31 @@ export const changeOrderMaterialHandler = {
         .where('scope_id', '=', plantId)
         .where('production_order_operation_id', '=', target.id)
         .where('retired_at', 'is', null)
-        .returning(['article_id', 'stock_unit'])
+        .returning([
+          'article_id',
+          'stock_unit',
+          'source_warehouse_id',
+          sql<boolean | null>`quantity = ${quantity ?? null}::numeric`.as('sameQuantity'),
+        ])
         .executeTakeFirst();
       if (!line) throw new NotFoundException('Material not found.');
     }
     if (!retire) {
       if (!articleId || !sourceWarehouseId || !quantity)
         throw new BadRequestException('Complete the material fields.');
+      if (
+        line?.stock_unit === null &&
+        (!line.sameQuantity ||
+          line.article_id !== articleId.toLowerCase() ||
+          line.source_warehouse_id !== sourceWarehouseId.toLowerCase())
+      ) {
+        throw new DomainError({
+          code: 'planning.material_unit_unknown',
+          status: HttpStatus.PRECONDITION_FAILED,
+          message:
+            'The stock unit is unknown. Edit only the note or retire the material and add it again.',
+        });
+      }
       const stockUnit = await lockArticleForPlanning(tx, plantId, articleId);
       if (!(await lockWarehouseForPlanning(tx, plantId, sourceWarehouseId)))
         throw new BadRequestException('Choose an active warehouse at this plant.');

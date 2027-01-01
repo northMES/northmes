@@ -46,7 +46,9 @@ Editing a material for the same article keeps its recorded unit, including an un
 
 `planningOrderMaterials(orderId: ID!)` returns a connection of released operations in sequence order, with the operation ID breaking ties. It requires `planning.productionOrder:read`, `core.article:read` and `core.warehouse:read` at the request plant. A line's `quantity` is decimal text for the whole order.
 
-Read operations from `edges { node { id version displayNumber editable } }`. Pass the operation ID to `planningOrderMaterialLines(operationId: ID!)` to read its active lines in ID order. This connection requires the same three permissions. Select `edges { node { id articleId articleCode sourceWarehouseId warehouseCode quantity note } }`.
+Read operations from `edges { node { id version displayNumber editable } }`. Pass the operation ID to `planningOrderMaterialLines(operationId: ID!)` to read its active lines in ID order. This connection requires the same three permissions. Select `edges { node { id articleId articleCode sourceWarehouseId warehouseCode quantity stockUnit note } }`.
+
+Both nested and paged lines return the stored `stockUnit`. Edits that keep the article retain that unit. When `stockUnit` is null, only the note can change. Send the original article, warehouse and quantity with the note. Other edits fail with `planning.material_unit_unknown`. To use the current article unit, retire the line and add a new one.
 
 Page each connection separately. Request `pageInfo { hasNextPage endCursor hasPreviousPage startCursor }` and pass `endCursor` as `after` for the next page or `startCursor` as `before` for the previous page. Pages default to 25 rows. Use `first` for forward paging or `last` for backward paging, from 1 to 100. Adding, editing or retiring a line keeps the operation in the same position.
 

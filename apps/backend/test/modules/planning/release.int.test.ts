@@ -551,7 +551,7 @@ describe('planningReleaseProductionOrder', () => {
   it.each(['PIECE', null])(
     'E06-S07 keeps the original material unit %s on a note edit until removal and re-addition',
     async (stockUnit) => {
-      const { input, mutation, client, read, plant, company } = await materialFixture();
+      const { input, mutation, client, read, plant, company, orderId } = await materialFixture();
       const materialId = randomUUID();
       await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, async (tx) => {
         await tx.query(
@@ -571,6 +571,20 @@ describe('planningReleaseProductionOrder', () => {
         await tx.query("update core.article set stock_unit='METRE' where id=$1", [input.articleId]);
       });
       const viewer = await clientAt(plant);
+      const readUnits = () =>
+        client.send(
+          `query($id:ID!,$orderId:ID!){
+        planningOrderMaterials(orderId:$orderId){edges{node{lines(first:25,preview:true){stockUnit}}}}
+        planningOrderMaterialLines(operationId:$id){edges{node{stockUnit}}}
+      }`,
+          { id: input.id, orderId },
+        );
+      expect((await readUnits()).data).toEqual({
+        planningOrderMaterials: {
+          edges: [{ node: { lines: [{ stockUnit }] } }, { node: { lines: [] } }],
+        },
+        planningOrderMaterialLines: { edges: [{ node: { stockUnit } }] },
+      });
       const lines = async () =>
         (
           await viewer.send(
@@ -580,6 +594,18 @@ describe('planningReleaseProductionOrder', () => {
             { w: input.sourceWarehouseId, a: input.articleId },
           )
         ).data?.planningStockRequirements;
+      if (stockUnit === null) {
+        for (const change of [
+          { quantity: '2.000002' },
+          { articleId: randomUUID() },
+          { sourceWarehouseId: randomUUID() },
+        ]) {
+          const refused = await client.send(mutation, {
+            input: { ...input, materialId, ...change },
+          });
+          expect(refused.errors?.[0]?.extensions?.errorCode).toBe('planning.material_unit_unknown');
+        }
+      }
       expect(
         (await client.send(mutation, { input: { ...input, materialId, note: 'Updated note' } }))
           .errors,

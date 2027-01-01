@@ -3591,6 +3591,11 @@ type OrderMaterial {
   """Source warehouse ID."""
   sourceWarehouseId: ID!
 
+  """
+  Unit captured for this material quantity. Null for older lines without a recorded unit.
+  """
+  stockUnit: StockUnit
+
   """Warehouse code while mapped to the plant."""
   warehouseCode: String
 }
