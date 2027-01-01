@@ -158,7 +158,7 @@ describe('defineCommand', () => {
     expect(bus.calls).toEqual([]);
   });
 
-  it('E05-S01 an input that fails the contract returns BAD_USER_INPUT with a fieldErrors entry per Zod issue', async () => {
+  it('E05-S01 an input that fails the contract returns BAD_USER_INPUT and core.invalid_input with a fieldErrors entry per Zod issue', async () => {
     const { schema } = await buildPlanningSchema();
 
     const result = await release(schema, {
@@ -171,6 +171,7 @@ describe('defineCommand', () => {
     expect(result.errors?.map(({ extensions }) => extensions)).toEqual([
       {
         code: 'BAD_USER_INPUT',
+        errorCode: 'core.invalid_input',
         fieldErrors: [
           { path: ['id'], message: 'Invalid UUID', code: 'invalid_format' },
           {
