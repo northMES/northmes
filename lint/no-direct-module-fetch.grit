@@ -1,0 +1,10 @@
+language js
+
+or {
+  `fetch($...)`,
+  `window.fetch($...)`,
+  `self.fetch($...)`,
+  `globalThis.fetch($...)`
+} as $request where {
+  register_diagnostic(span=$request, message="Use the configured API client so the request carries the current plant and session.")
+}

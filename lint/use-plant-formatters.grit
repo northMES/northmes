@@ -1,0 +1,17 @@
+language js
+
+or {
+  `new Intl.NumberFormat($...)`,
+  `new Intl.DurationFormat($...)`,
+  `new Intl.DateTimeFormat($...)`,
+  `Intl.NumberFormat($...)`,
+  `Intl.DurationFormat($...)`,
+  `Intl.DateTimeFormat($...)` as $date where {
+    $date <: not within `Intl.DateTimeFormat().resolvedOptions().timeZone`
+  },
+  `$value.toLocaleString($...)`,
+  `$value.toLocaleDateString($...)`,
+  `$value.toLocaleTimeString($...)`
+} as $format where {
+  register_diagnostic(span=$format, message="Use the shared formatters from @northmes/contracts/format with the effective presentation settings (ADR 0061).")
+}

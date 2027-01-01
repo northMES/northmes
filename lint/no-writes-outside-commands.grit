@@ -1,0 +1,9 @@
+language js
+
+or {
+  `$db.$method($...)`,
+  `$db.$method<$type>($...)`
+} where {
+  $method <: r"^(?:insertInto|updateTable|deleteFrom|mergeInto)$",
+  register_diagnostic(span=$method, message="Move this write into a module command handler under core/commands (ADR 0012).")
+}

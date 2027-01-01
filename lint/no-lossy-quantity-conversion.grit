@@ -1,0 +1,10 @@
+language js
+
+or {
+  `Number($value)`,
+  `parseFloat($value)`,
+  `Number.parseFloat($value)`
+} where {
+  $value <: r"^(?:[\w$]+(?:\[[\w$]+\]|\([\w$]*\))?\??\.)*(?:(?:quantity|[\w$]+Quantity)(?:Text)?(?:\.trim\(\))?|stockQuantity\([^()]*\))$",
+  register_diagnostic(span=$value, message="Keep decimal quantities as strings for formatting and API calls. Use scaled integers for arithmetic.")
+}

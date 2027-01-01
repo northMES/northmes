@@ -1,0 +1,16 @@
+language js
+
+or {
+  `import { $name } from $source`,
+  `import $binding from $source`,
+  `import * as $binding from $source`,
+  `import $source`,
+  `export { $name } from $source`,
+  `export * from $source`,
+  `import($source)`,
+  `require($source)`
+} as $statement where {
+  $statement <: not r"(?s)^(?:import|export)\s+type\s.*",
+  $source <: r"^['\x22](?:temporal-polyfill|@js-temporal/polyfill)(?:/[^'\x22]+)?['\x22]$",
+  register_diagnostic(span=$source, message="Use the Temporal implementation installed by the host before startup (ADR 0024).")
+}

@@ -1,0 +1,5 @@
+language js
+
+`$page.waitForTimeout($delay)` as $wait where {
+  register_diagnostic(span=$wait, message="Wait for an observable page state instead of sleeping (docs/agents/testing.md).")
+}

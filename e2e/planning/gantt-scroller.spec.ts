@@ -163,7 +163,14 @@ test.describe('the time scroller of the order Gantt', () => {
       // The blocks come with their time chunks (ADR 0089); the grid is busy until they are in.
       await expect(gantt).not.toHaveAttribute('aria-busy', 'true');
 
+      const start = () => new URL(page.url()).searchParams.get('from') ?? '';
+      const initial = start();
+      const initialLabel = await gantt.getAttribute('aria-label');
       await toRightEdge(gantt, 3);
+      // The first URL update can just normalize the initial date to a minute.
+      await expect(gantt).not.toHaveAttribute('aria-label', initialLabel ?? '');
+      await expect.poll(start).not.toBe(initial);
+      const right = start();
       await gantt.evaluate(async (grid) => {
         for (let step = 0; step < 3; step += 1) {
           grid.scrollLeft = 0;
@@ -172,9 +179,29 @@ test.describe('the time scroller of the order Gantt', () => {
           );
         }
       });
-      // The scroll rests, and the visible start goes to the URL unless the view came back to
-      // the start the URL names.
-      await page.waitForTimeout(400);
+      // The visible range and the debounced URL can update on different frames.
+      await expect
+        .poll(async () => {
+          const from = start();
+          if (!from || from >= right) return false;
+          const [year, month, day] = from.slice(0, 10).split('-').map(Number);
+          const monthName = new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, 1)).toLocaleString(
+            'en-GB',
+            {
+              month: 'long',
+              timeZone: 'UTC',
+            },
+          );
+          const expected =
+            zoom === 'quarter' || zoom === 'year'
+              ? `${monthName} ${year}`
+              : `${day} ${monthName.slice(0, 3)}`;
+          const label = (await gantt.getAttribute('aria-label')) ?? '';
+          return new RegExp(`order Gantt, (?:W\\d+, )?(?:[A-Z][a-z]{2} )?${expected}\\b`).test(
+            label,
+          );
+        })
+        .toBe(true);
 
       const layout = await gantt.evaluate((grid) => {
         const box = (each: Element) => {
@@ -221,19 +248,6 @@ test.describe('the time scroller of the order Gantt', () => {
           ).toBe(false);
         }
       }
-      // The grid's name gives the date of the start in the URL: its day and month, or its month at
-      // the levels that span months.
-      const from = new URL(page.url()).searchParams.get('from') ?? '';
-      const [year, month, day] = from.slice(0, 10).split('-').map(Number);
-      const monthName = new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, 1)).toLocaleString('en-GB', {
-        month: 'long',
-        timeZone: 'UTC',
-      });
-      const expected =
-        zoom === 'quarter' || zoom === 'year'
-          ? `${monthName} ${year}`
-          : `${day} ${monthName.slice(0, 3)}`;
-      await expect(gantt).toHaveAttribute('aria-label', new RegExp(expected));
     });
   }
 

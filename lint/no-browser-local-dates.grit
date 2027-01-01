@@ -1,0 +1,14 @@
+language js
+
+or {
+  or { `new Date($text)`, `Date.parse($text)` } where {
+    $text <: r"^['\x22]\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?['\x22]$"
+  },
+  `$date.$method($...)` where {
+    $method <: r"^(?:get|set)(?:FullYear|Year|Month|Date|Day|Hours|Minutes|Seconds|Milliseconds|TimezoneOffset)$"
+  },
+  `new Date($year, $month, $...)`,
+  `new Date($year, $month)`
+} as $local where {
+  register_diagnostic(span=$local, message="Use an explicit plant time zone or UTC. Browser-local calendar fields vary by planner (ADR 0024).")
+}

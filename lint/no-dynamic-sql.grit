@@ -1,0 +1,12 @@
+language js
+
+or {
+  `sql.$method($arg)`,
+  `sql.$method<$type>($arg)`
+} where {
+  $method <: r"^(?:raw|lit|id|ref)$",
+  $arg <: not r"^`[^`$]*`$",
+  // Biome binds the entire argument list, including every segment of sql.id.
+  $arg <: not r"^(?:(?:^|\s*,\s*)(?:'(?:[^'\\]|\\.)*'|\x22(?:[^\x22\\]|\\.)*\x22|true|false|null|[0-9]+(?:\.[0-9]+)?))+\s*,?$",
+  register_diagnostic(span=$method, message="Use literals for SQL fragments and identifiers. Bind values in a tagged sql template (ADR 0076).")
+}

@@ -1,0 +1,14 @@
+language js
+
+or {
+  `Math.random()`,
+  `globalThis.Math.random()`,
+  `globalThis.crypto.randomUUID()`,
+  `globalThis.crypto.getRandomValues($values)`,
+  `crypto.randomUUID()`,
+  `crypto.getRandomValues($values)`,
+  `randomUUID()`,
+  `randomUUIDv7()`
+} as $random where {
+  register_diagnostic(span=$random, message="Pass a stable identifier or seed into the scheduling calculation (ADR 0057).")
+}

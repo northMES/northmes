@@ -13,6 +13,7 @@
 /scripts/repo/check-ruleset.test.ts @Krister-Johansson
 /turbo.json @Krister-Johansson
 /biome.json @Krister-Johansson
+/lint/ @Krister-Johansson
 /playwright.config.ts @Krister-Johansson
 /vitest.config.ts @Krister-Johansson
 /tsconfig.base.json @Krister-Johansson

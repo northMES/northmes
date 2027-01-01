@@ -127,6 +127,10 @@ function lintErrors(sources: Record<string, string>, rule: string): LintError[] 
   const dir = mkdtempSync(join(tmpdir(), 'northmes-biome-'));
   try {
     writeFileSync(join(dir, 'biome.json'), readText('biome.json'));
+    mkdirSync(join(dir, 'lint'));
+    for (const plugin of globSync('lint/*.grit', { cwd: root })) {
+      writeFileSync(join(dir, plugin), readText(plugin));
+    }
     for (const [path, source] of Object.entries(sources)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), source);
@@ -146,6 +150,137 @@ function lintErrors(sources: Record<string, string>, rule: string): LintError[] 
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+describe('engineering decisions', () => {
+  const modulePath = 'apps/web/src/modules/planning/screen.tsx';
+  const domain = 'modules/planning/domain/src/compare.ts';
+
+  it('keeps scheduling independent of the clock, randomness and machine locale', () => {
+    const source = `Date.now();
+new Date();
+Temporal.Now.instant();
+Math.random();
+crypto.randomUUID();
+a.localeCompare(b);
+new Intl.Collator('sv');
+new Date(savedInstant);
+compare(a, b, now);
+globalThis.Date.now();
+globalThis.crypto.randomUUID();
+globalThis.Math.random();
+globalThis.Temporal.Now.instant();`;
+    expect(
+      lintErrors({ [domain]: source, 'modules/planning/domain/test/suite.ts': source }, 'plugin'),
+    ).toEqual([1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13].map((line) => ({ path: domain, line })));
+  });
+
+  it('routes module requests through the configured client', () => {
+    const source = `fetch(url);
+window.fetch(url);
+globalThis.fetch(url);
+self.fetch(url);
+client.query({ query });
+client.refetch();`;
+    expect(
+      lintErrors({ [modulePath]: source, 'packages/web-sdk/src/client.ts': source }, 'plugin'),
+    ).toEqual([1, 2, 3, 4].map((line) => ({ path: modulePath, line })));
+  });
+
+  it('uses the shell announcement queue for module status changes', () => {
+    const source = `const a = <div role="alert">Failed</div>;
+const b = <span role='status'>Saved</span>;
+const c = <p aria-live="polite">Ready</p>;
+const d = <p aria-live="assertive">Failed</p>;
+const e = <p role="note">Note</p>;
+announce('Saved');`;
+    expect(
+      lintErrors(
+        { [modulePath]: source, 'apps/web/src/ui/primitives/alert.tsx': source },
+        'plugin',
+      ),
+    ).toEqual([1, 2, 3, 4].map((line) => ({ path: modulePath, line })));
+  });
+
+  it('keeps display formatting in contracts and allows browser zone detection', () => {
+    const source = `new Intl.NumberFormat('sv-SE');
+Intl.DateTimeFormat('sv-SE');
+new Intl.DurationFormat();
+amount.toLocaleString('en-GB');
+date.toLocaleDateString();
+date.toLocaleTimeString();
+Intl.DateTimeFormat().resolvedOptions().timeZone;
+formatNumber(amount, formats);`;
+    expect(
+      lintErrors(
+        { [modulePath]: source, 'packages/contracts/src/format/date.ts': source },
+        'plugin',
+      ),
+    ).toEqual([1, 2, 3, 4, 5, 6].map((line) => ({ path: modulePath, line })));
+  });
+
+  it('rejects browser-local Date operations but allows UTC and explicit plant zones', () => {
+    const source = `date.getHours();
+date.setMonth(1);
+date.getTimezoneOffset();
+new Date(2027, 2, 28);
+date.getUTCHours();
+date.getTime();
+instant.toZonedDateTimeISO(zone);
+new Date('2027-03-28T02:30');
+Date.parse("2027-10-31T02:30:00.123");
+new Date('2027-03-28T02:30Z');
+Date.parse('2027-10-31T02:30:00+02:00');`;
+    expect(lintErrors({ [modulePath]: source }, 'plugin')).toEqual(
+      [1, 2, 3, 4, 8, 9].map((line) => ({ path: modulePath, line })),
+    );
+  });
+
+  it('keeps runtime Temporal installation in host entries', () => {
+    const source = `import { Temporal } from 'temporal-polyfill';
+import 'temporal-polyfill/global';
+await import('temporal-polyfill');
+import type {} from 'temporal-polyfill/types/global';
+Temporal.Instant.from(value);
+export { Temporal as Clock } from 'temporal-polyfill';
+import 'temporal-polyfill/full/global';
+import { Temporal as Other } from '@js-temporal/polyfill';
+import impl from 'temporal-polyfill/implementation';
+import type { Temporal as Types } from 'temporal-polyfill';`;
+    expect(lintErrors({ [domain]: source, 'apps/web/src/main.tsx': source }, 'plugin')).toEqual(
+      [1, 2, 3, 6, 7, 8, 9].map((line) => ({ path: domain, line })),
+    );
+  });
+
+  it('keeps public UI and web SDK exports explicit', () => {
+    const source = `export * from './private.ts';\nexport { Button } from './button.ts';`;
+    const paths = ['packages/ui/src/index.ts', 'packages/web-sdk/src/index.ts'];
+    expect(
+      lintErrors(
+        Object.fromEntries(paths.map((path) => [path, source])),
+        'lint/performance/noReExportAll',
+      ),
+    ).toEqual(paths.map((path) => ({ path, line: 1 })));
+  });
+
+  it('keeps transport and routing dependencies out of the shared UI package', () => {
+    const path = 'packages/ui/src/table.tsx';
+    const source = `import '@apollo/client/react';
+import '@tanstack/react-router';
+import 'graphql';
+import '@northmes/contracts';
+import 'react';
+import '@ui-sdk/react';`;
+    expect(lintErrors({ [path]: source }, 'lint/style/noRestrictedImports')).toEqual(
+      [1, 2, 3, 6].map((line) => ({ path, line })),
+    );
+  });
+
+  it('uses observable page conditions instead of Playwright sleeps', () => {
+    const path = 'e2e/workflow.spec.ts';
+    const source = `await page.waitForTimeout(100);\nawait expect(dialog).toBeVisible();`;
+    expect(lintErrors({ [path]: source }, 'plugin')).toEqual([{ path, line: 1 }]);
+  });
+});
 
 describe('tooling', () => {
   it('turbo.json caches build, typecheck and lint and defines no test task', () => {
@@ -716,5 +851,99 @@ describe('tooling', () => {
     const keys = Object.keys((parse(readText('pnpm-lock.yaml')) as Lockfile).snapshots ?? {});
 
     expect(keys.filter((key) => key.startsWith('@module-federation/'))).toEqual([]);
+  });
+});
+
+describe('Quantity precision', () => {
+  it('checks quantity fields on indexed rows without flagging boolean expressions', () => {
+    const path = 'apps/web/src/modules/planning/rows.ts';
+    const source = [
+      'Number(rows[i].quantity);',
+      'parseFloat(rows.at(0)?.scrapQuantity);',
+      'Number(rows[i].quantity === rows[j].quantity);',
+    ].join('\n');
+    expect(lintErrors({ [path]: source }, 'plugin')).toEqual([
+      { path, line: 1 },
+      { path, line: 2 },
+    ]);
+  });
+
+  it('rejects direct decimal conversions in web modules and allows comparisons and rates', () => {
+    const path = 'apps/web/src/modules/planning/screens/orders/orders.tsx';
+    const source = [
+      'Number(order.quantity);',
+      'parseFloat(operation.sendAheadQuantity);',
+      'Number.parseFloat(goodQuantity);',
+      'Number(quantity.trim());',
+      'Number(stockQuantity(units));',
+      'parseFloat(row.job.quantityText);',
+      'Number(a.quantity > 0) - Number(b.quantity > 0);',
+      'Number(quantity === other.quantity);',
+      'Number(operation.piecesPerCycle);',
+      'formatQuantity(job.quantity, unit, formats);',
+      'Number(quantityCount);',
+    ].join('\n');
+
+    expect(
+      lintErrors({ [path]: source, 'apps/web/test/orders.test.ts': source }, 'plugin'),
+    ).toEqual([1, 2, 3, 4, 5, 6].map((line) => ({ path, line })));
+  });
+});
+
+describe('SQL and command boundaries', () => {
+  it('requires literals in SQL escape hatches, including every identifier segment', () => {
+    const handler = 'apps/backend/src/modules/example/core/commands/save.ts';
+    const sdk = 'packages/sdk/src/lists/query.ts';
+    const source = `sql.raw<string>(fragment);
+sql.lit(input.name);
+sql.id('core', table, 'id');
+sql.ref(\`article.\${field}\`);
+sql.raw('a' + input + 'b');
+sql.id('core', 'article');
+sql.ref("article.id");
+sql.lit(1);
+sql.lit(false);
+sql.raw('count(*)');
+sql\`where id = \${id}\`;
+sql.raw(\`count(*)\`);
+sql.id(...segments);
+sql.lit(null);`;
+    expect(
+      lintErrors(
+        {
+          [handler]: source,
+          [sdk]: source,
+          'apps/backend/src/db/query.ts': source,
+          'apps/backend/src/modules/example/core/query.ts': 'sql.raw(input);',
+        },
+        'plugin',
+      ),
+    ).toEqual([
+      ...[1, 2, 3, 4, 5, 13].map((line) => ({ path: handler, line })),
+      { path: 'apps/backend/src/modules/example/core/query.ts', line: 1 },
+      ...[1, 2, 3, 4, 5, 13].map((line) => ({ path: sdk, line })),
+    ]);
+  });
+
+  it('keeps Kysely writes in module commands and allows reads in services', () => {
+    const module = 'apps/backend/src/modules/example';
+    const service = `${module}/core/order.service.ts`;
+    const api = `${module}/api/order.ts`;
+    const source = `tx.insertInto('orders').values(row);
+context.tx.updateTable('orders').set(row);
+db.deleteFrom('orders');
+tx.mergeInto<'orders'>('orders');
+db.selectFrom('orders').selectAll();`;
+    expect(
+      lintErrors(
+        {
+          [service]: source,
+          [api]: source,
+          [`${module}/core/commands/save.handler.ts`]: source,
+          'packages/sdk/src/master-data/service.ts': source,
+        },
+        'plugin',
+      ),
+    ).toEqual([api, service].flatMap((path) => [1, 2, 3, 4].map((line) => ({ path, line }))));
   });
 });

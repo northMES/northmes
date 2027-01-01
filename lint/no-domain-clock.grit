@@ -1,0 +1,16 @@
+language js
+
+or {
+  `Date.now()`,
+  `globalThis.Date.now()`,
+  `new globalThis.Date()`,
+  `globalThis.Date()`,
+  `globalThis.Temporal.Now`,
+  `globalThis.performance.now()`,
+  `Date()`,
+  `new Date()`,
+  `Temporal.Now`,
+  `performance.now()`
+} as $clock where {
+  register_diagnostic(span=$clock, message="Pass the current instant into the scheduling calculation (ADR 0024).")
+}

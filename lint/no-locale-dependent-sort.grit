@@ -1,0 +1,9 @@
+language js
+
+or {
+  `$text.localeCompare($...)`,
+  `new Intl.Collator($...)`,
+  `Intl.Collator($...)`
+} as $sort where {
+  register_diagnostic(span=$sort, message="Compare scheduling keys by code unit so all hosts return the same order (ADR 0028).")
+}
