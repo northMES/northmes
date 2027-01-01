@@ -348,9 +348,11 @@ it('E07-S02 creates the order with the chosen customer and article after unrelat
   await userEvent.selectOptions(await screen.findByLabelText('Article'), article.id);
   await userEvent.type(screen.getByLabelText('Find a customer'), 'x');
   await screen.findByText('No matching customers.', { selector: 'p' });
+  await screen.findByText('No matching customers.', { selector: '#announcer-polite' });
   screen.getByDisplayValue('Buyer (B1)');
   await userEvent.type(screen.getByLabelText('Find an article'), 'x');
   await screen.findByText('Could not load articles.', { selector: 'p' });
+  await screen.findByText('Could not load articles.', { selector: '#announcer-assertive' });
   screen.getByDisplayValue('Plate (P1), pcs');
   await userEvent.type(screen.getByLabelText('Order number'), 'Saved-701');
   await userEvent.type(screen.getByLabelText('Quantity'), '2');
@@ -379,10 +381,12 @@ it('E07-S02 retries missing choices and preserves the exact first line and saved
     write,
     planningLinks.customerOrders.new({ plant }).href,
   );
-  await screen.findByText('No customers yet.');
+  await screen.findByText('No customers yet.', { selector: 'p' });
+  await screen.findByText('No customers yet.', { selector: '#announcer-polite' });
   ready = true;
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
   await userEvent.selectOptions(await screen.findByLabelText('Customer'), buyer.id);
+  expect(screen.queryByText('No customers yet.')).toBeNull();
   await userEvent.selectOptions(screen.getByLabelText('Article'), article.id);
   await userEvent.type(screen.getByLabelText('Order number'), 'Saved-701');
   await userEvent.type(screen.getByLabelText('Quantity'), '999999999999,999999');
