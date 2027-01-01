@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Context, Parent, ResolveField, Resolver } from '@nestjs/graphql';
+import { Context, Info, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
+import type { GraphQLResolveInfo } from 'graphql';
 import { Article, ArticleService, requestScope } from '../../../../core/public-api.ts';
 import { CustomerOrderService } from '../../../core/customer-order.service.ts';
 import { CustomerOrder } from '../types/customer-order.type.ts';
@@ -36,11 +37,19 @@ export class CustomerOrderLineFieldResolver {
   customerOrder(
     @Parent() line: CustomerOrderLine & { authorizedCompanyId?: string },
     @Context() context: RequestContext,
+    @Info() info: GraphQLResolveInfo,
   ) {
     if (line.authorizedCompanyId)
       return this.orders.companyHeader(line.customerOrderId, line.authorizedCompanyId);
-    return loaderFor(context, 'planning.customerOrder', (ids: readonly string[]) =>
-      this.orders.byIds(ids),
-    ).load(line.customerOrderId);
+    // A previous mutation field may have changed the header.
+    let name = 'planning.customerOrder';
+    if (info.operation.operation === 'mutation') {
+      let root = info.path;
+      while (root.prev) root = root.prev;
+      name += `:${root.key}`;
+    }
+    return loaderFor(context, name, (ids: readonly string[]) => this.orders.byIds(ids)).load(
+      line.customerOrderId,
+    );
   }
 }
