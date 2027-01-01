@@ -38,10 +38,13 @@ test('keep saved plant data across planning and calendar links at a demo plant',
   await checkA11y('All pages with plant data');
   await page.getByRole('main').getByRole('link', { name: 'Calendars' }).click();
   await expect(page.getByRole('heading', { name: 'No plant calendar yet' })).toBeVisible();
+  // Settings collapses the sidebar. Audit the labels after the transition in both directions.
+  await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '0');
   await checkA11y('Plant exceptions before calendar setup');
   await sidebar.getByRole('link', { name: 'Planning board' }).click();
   await expect(page).toHaveURL(planningLinks.board({ plant }, { source: 'plant' }).href);
   await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeVisible();
+  await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '1');
   await checkA11y('Planning board before calendar setup');
   await page.getByRole('button', { name: /Plant A, switch plant/ }).click();
   await page.getByRole('menuitem', { name: 'Plant B' }).click();
