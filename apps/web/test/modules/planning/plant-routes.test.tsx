@@ -271,6 +271,46 @@ it('E06-S07 separates requirements with unknown units and unconfirmed times from
     `${planningLinks.orders.order({ plant, orderId }).href}?source=plant`,
   );
 });
+it('E06-S07 flags only a matching-unit requirement above the last count at six decimal places', async () => {
+  const count = '999999999999.000001';
+  const above = '999999999999.000002';
+  const line = (id: string, quantity: string, stockUnit: string | null) => ({
+    node: {
+      id,
+      orderId,
+      orderNumber: 'PO-123',
+      operationNumber: `PO-123.${id}`,
+      quantity,
+      stockUnit,
+      requiredAt: null,
+    },
+  });
+  openStock(detail, [...stockReads, 'planning.productionOrder:read'], {
+    ...stockData,
+    PlanningManualStockItem: () => ({
+      planningManualStockItem: {
+        ...item,
+        quantity: count,
+        version: 1,
+        countedAt: '2027-01-03T11:00:00Z',
+      },
+    }),
+    PlanningStockRequirements: () => ({
+      planningStockRequirements: {
+        pageInfo,
+        totalCount: 4,
+        edges: [
+          line('10', above, 'PIECE'),
+          line('20', count, 'PIECE'),
+          line('30', above, 'METRE'),
+          line('40', above, null),
+        ],
+      },
+    }),
+  });
+  const warning = await screen.findByText('Above last count');
+  expect(warning.closest('tr')?.textContent).toContain('PO-123.10');
+});
 it('E06-S07 never substitutes the first warehouse for an unavailable direct link', async () => {
   const seen = openStock(detail, [...stockReads, 'planning.stock:count'], {
     ...stockData,

@@ -11,6 +11,7 @@ import { type ReactNode, useState } from 'react';
 import { DataTable } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
+import { remainingQuantity } from '../../split-quantity.ts';
 import { CountDialog } from './count-dialog.tsx';
 import {
   PlanningManualStockItem,
@@ -149,7 +150,7 @@ export function StockDetail({
               Planned use on unstarted operations. These quantities do not change the count or
               confirm availability.
             </p>
-            <Requirements {...pair} stockUnit={item.stockUnit} />
+            <Requirements {...pair} stockUnit={item.stockUnit} quantity={item.quantity} />
           </section>
         )}
         <div>{back}</div>
@@ -219,7 +220,11 @@ function History(pair: Pair) {
   );
 }
 
-function Requirements({ stockUnit, ...pair }: Pair & Pick<Item, 'stockUnit'>) {
+function Requirements({
+  stockUnit,
+  quantity,
+  ...pair
+}: Pair & Pick<Item, 'stockUnit' | 'quantity'>) {
   const { plant } = useShell();
   const formats = usePresentation();
   const time = usePlantTime();
@@ -273,10 +278,18 @@ function Requirements({ stockUnit, ...pair }: Pair & Pick<Item, 'stockUnit'>) {
             id: 'quantity',
             header: 'Required',
             numeric: true,
-            cell: (r) =>
-              r.stockUnit
-                ? `${formatQuantity(r.quantity, r.stockUnit, formats)}${r.stockUnit === stockUnit ? '' : ' (different unit)'}`
-                : `${formatNumber(r.quantity, formats)} (unit unknown)`,
+            cell: (r) => {
+              if (!r.stockUnit) return `${formatNumber(r.quantity, formats)} (unit unknown)`;
+              const label = formatQuantity(r.quantity, r.stockUnit, formats);
+              if (r.stockUnit !== stockUnit) return `${label} (different unit)`;
+              if (quantity === null || !remainingQuantity(r.quantity, quantity)) return label;
+              return (
+                <>
+                  {label}
+                  <strong className="block">Above last count</strong>
+                </>
+              );
+            },
           },
           {
             id: 'time',
