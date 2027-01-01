@@ -3,12 +3,21 @@
 import { Inject } from '@nestjs/common';
 import { Query, Resolver } from '@nestjs/graphql';
 import { DashboardService } from '../../../core/dashboard.service.ts';
+import { DashboardMachines } from '../types/dashboard-machines.type.ts';
 import { DashboardTab, toDashboardTab } from '../types/dashboard-tab.type.ts';
 
 /** core's queries on the dashboard (ADR 0078). */
 @Resolver(() => DashboardTab)
 export class DashboardQueryResolver {
   constructor(@Inject(DashboardService) private readonly dashboard: DashboardService) {}
+
+  @Query(() => DashboardMachines, {
+    description:
+      'Active machines and planning counts at the request plant. Needs core.equipment:read.',
+  })
+  coreDashboardMachines(): Promise<DashboardMachines> {
+    return this.dashboard.machines();
+  }
 
   @Query(() => [DashboardTab], {
     description:

@@ -85,6 +85,50 @@ describe('the dashboard tabs at the request plant (ADR 0078)', () => {
     return client.send<TabsAnswer>(tabsQuery);
   }
 
+  it('requires machine read access and counts all active machines at this plant before limiting the table', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const { company, plant, sibling, slug, user } = await given();
+    const url = await testApp.app.getUrl();
+    const machines = (authorization: string) =>
+      gqlClient(url, { headers: { authorization, 'x-northmes-plant': slug } }).send<{
+        coreDashboardMachines: {
+          totalCount: number;
+          plannableCount: number;
+          machines: { code: string; isPlannable: boolean }[];
+        };
+      }>('{ coreDashboardMachines { totalCount plannableCount machines { code isPlannable } } }');
+    const refused = await machines(user.authorization);
+    expect(refused.errors?.[0]?.extensions?.errorCode).toBe('core.forbidden');
+    const reader = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: company, permissions: ['core.equipment:read'] },
+    ]);
+    expect((await machines(reader.authorization)).data?.coreDashboardMachines).toEqual({
+      totalCount: 0,
+      plannableCount: 0,
+      machines: [],
+    });
+    await db.command(
+      { principal, scopes: [company, plant, sibling], reason: 'fixture' },
+      async (tx) => {
+        await tx.query(
+          `with groups as (
+        insert into core.equipment_group(company_id,scope_id,scope_span,code,name,color,color_from)
+        select company_id,id,span,'G','Saws','palette-1','set' from core.scope where id in ($1,$2)
+        returning id,scope_id,scope_span,company_id
+      ) insert into core.equipment(company_id,scope_id,scope_span,code,name,equipment_group_id,is_plannable,archived_at)
+        select company_id,scope_id,scope_span,'S'||n,'Saw',id,n>=15,case when n=21 then now() end
+        from groups cross join generate_series(10,21) n`,
+          [plant, sibling],
+        );
+      },
+    );
+    const result = (await machines(reader.authorization)).data?.coreDashboardMachines;
+    expect(result).toMatchObject({ totalCount: 11, plannableCount: 6 });
+    expect(result?.machines).toHaveLength(10);
+    expect(result?.machines[0]).toEqual({ code: 'S10', isPlannable: false });
+    expect(result?.machines[9]).toEqual({ code: 'S19', isPlannable: true });
+  });
+
   it("answers the company's tabs, then the plant's, then the user's own, each by position", async () => {
     const { company, plant, sibling, slug, user, other } = await given();
     await tab({ company, scopeId: company, ownerId: user.userId }, 'My shift', 0);

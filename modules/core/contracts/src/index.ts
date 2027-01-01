@@ -56,6 +56,7 @@ export {
   updateCustomer,
 } from './customer-queries.ts';
 export {
+  createPersonalDashboardTab,
   type DashboardWidget,
   type DashboardWidgetSize,
   type DashboardWidgetType,

@@ -1658,6 +1658,33 @@ enum CycleTimeUnit {
   SECOND
 }
 
+"""An active machine on the dashboard."""
+type DashboardMachine {
+  """The machine's code at the plant."""
+  code: String!
+
+  """The machine's id."""
+  id: ID!
+
+  """Whether planners can schedule jobs on this machine."""
+  isPlannable: Boolean!
+
+  """The machine's name."""
+  name: String!
+}
+
+"""The machine table and planning counts at one point in time."""
+type DashboardMachines {
+  """The first ten active machines by code."""
+  machines: [DashboardMachine!]!
+
+  """Active machines that planners can schedule jobs on."""
+  plannableCount: Int!
+
+  """All active machines at the plant."""
+  totalCount: Int!
+}
+
 """A tab of the dashboard, with the widgets of its layout."""
 type DashboardTab {
   """
@@ -2746,6 +2773,11 @@ type Mutation {
     """The input of the command core.createIntegrationToken."""
     input: CoreCreateIntegrationTokenInput!
   ): CreatedIntegrationToken!
+
+  """
+  Creates the signed-in user's first personal tab at the current plant's company, or returns their first tab there.
+  """
+  coreCreatePersonalDashboardTab: DashboardTab!
 
   """
   Create a plant without a plant header. Needs core.plant:create at the company.
@@ -4329,6 +4361,11 @@ type Query {
     """
     search: String
   ): CustomerConnection!
+
+  """
+  Active machines and planning counts at the request plant. Needs core.equipment:read.
+  """
+  coreDashboardMachines: DashboardMachines!
 
   """
   The dashboard's tabs at the request's plant: the company's, then the plant's, then the signed-in user's own, each in its order. Needs no permission beyond opening the plant.
