@@ -79,7 +79,7 @@ export function EquipmentGroupScreen() {
     variables: { id: groupId },
     skip: !valid,
   });
-  const { snapshot } = usePlantSettings(undefined);
+  const { snapshot, loading } = usePlantSettings(undefined);
   const plantMachines = usePlantMachines();
   const places = usePlaces();
   const viewer = useViewer();
@@ -93,7 +93,7 @@ export function EquipmentGroupScreen() {
     plant,
     plantName,
     group,
-    restLoaded: snapshot !== undefined && plantMachines.settled && viewer.loaded,
+    restLoaded: !loading && plantMachines.settled && viewer.loaded,
     error: error ?? viewer.error,
     retry: () =>
       Promise.all([
@@ -176,11 +176,13 @@ export function EquipmentGroupScreen() {
                   <TableCaption className="sr-only">Machines in {group.code}</TableCaption>
                   <TableHeader className="bg-muted">
                     <TableRow className="hover:bg-transparent">
-                      {['Code', 'Name', 'Plannable', 'Calendar'].map((label) => (
-                        <TableHead key={label} scope="col" className={head}>
-                          {label}
-                        </TableHead>
-                      ))}
+                      {['Code', 'Name', 'Plannable', ...(snapshot ? ['Calendar'] : [])].map(
+                        (label) => (
+                          <TableHead key={label} scope="col" className={head}>
+                            {label}
+                          </TableHead>
+                        ),
+                      )}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -201,9 +203,11 @@ export function EquipmentGroupScreen() {
                         </TableCell>
                         <TableCell className={cell}>{machine.name}</TableCell>
                         <TableCell className={cell}>{machine.isPlannable ? 'Yes' : 'No'}</TableCell>
-                        <TableCell className={`${cell} font-mono`}>
-                          {(snapshot && calendarOf(snapshot, machine.code)?.name) ?? 'None'}
-                        </TableCell>
+                        {snapshot && (
+                          <TableCell className={`${cell} font-mono`}>
+                            {calendarOf(snapshot, machine.code)?.name ?? 'None'}
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>

@@ -123,6 +123,12 @@ const editOf = (id: string) =>
 const newMachine = coreLinks.settings.machines.new({ plant }).href;
 
 describe('the machines list in plant settings (design #688, MA1 to MA9)', () => {
+  it('E06-S05 MA1 lists saved machines without matching example calendars and operations by code', async () => {
+    renderCoreAt(machines, [machinesQuery(), companiesQuery(), admin(true)], { examples: false });
+    await screen.findByRole('link', { name: 'CNC1' });
+    expect(screen.queryByRole('columnheader', { name: 'Allowed in' })).toBeNull();
+    expect(screen.queryByText('A1')).toBeNull();
+  });
   it('#991 MA1 lists the machines by code with their group, plannable flag, calendar and the operations that allow them, under the equipment groups', async () => {
     renderCoreAt(machines, [machinesQuery(), companiesQuery(), admin(true)]);
     const table = await screen.findByRole('table', { name: 'Machines' });
@@ -354,6 +360,15 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
 });
 
 describe("a machine's page (design #688, MA3)", () => {
+  it('E06-S05 MA3 shows saved machine details without example shifts or jobs', async () => {
+    renderCoreAt(pageOf(cnc1.id), [machineQuery(cnc1), companiesQuery(), admin()], {
+      examples: false,
+    });
+    await screen.findByText('Code', { selector: 'dt' });
+    expect(definition('Name')).toBe('CNC 1');
+    expect(screen.queryByText('A1')).toBeNull();
+    expect(screen.queryByText('This week on CNC 1')).toBeNull();
+  });
   it('#991 MA3 shows the machine, its group, the routing operations that allow it and its job orders this week', async () => {
     renderCoreAt(pageOf(cnc1.id), [machineQuery(cnc1), companiesQuery(), admin()]);
 

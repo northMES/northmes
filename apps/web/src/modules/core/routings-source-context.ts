@@ -4,6 +4,7 @@
 import { useApolloClient } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ExamplePlant } from '../../example-plant.ts';
 import { localPlantSlug } from '../../ui/lib/plant-address.ts';
 import { routingsApi } from './routings-api.ts';
 import type {
@@ -45,7 +46,8 @@ export function useRoutings(
   const { plant } = useShell();
   const client = useApolloClient();
   const api = useMemo(() => routingsApi(client, plant), [client, plant]);
-  const source = supplied ?? (preview ? g1RoutingsSource : api);
+  const examples = useContext(ExamplePlant);
+  const source = examples ? (supplied ?? (preview ? g1RoutingsSource : api)) : api;
   const [attempt, setAttempt] = useState(0);
   const request = useMemo(
     () => () => source.load({ preview, articleNumber, detail, after }),

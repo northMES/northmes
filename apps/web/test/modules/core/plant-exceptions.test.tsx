@@ -43,6 +43,17 @@ function exceptions(equipmentIds?: string[], id: string = crypto.randomUUID()) {
   };
 }
 
+it('#72 CA2 keeps the exceptions editor behind an explicit link for a preview URL', async () => {
+  renderCoreAt(`${href}&preview=empty`, [exceptions([]), machinesQuery([cnc1])], {
+    examples: false,
+  });
+  const open = await screen.findByRole('link', { name: 'Open live data' });
+  expect(open.getAttribute('href')).toBe(href);
+  expect(screen.queryByRole('button', { name: 'Add exception' })).toBeNull();
+  await userEvent.click(open);
+  await screen.findByRole('button', { name: 'Add exception' });
+});
+
 it('#72 retries only the list after saving a copy until the returned id appears', async () => {
   const saved = exceptions([]);
   const created = crypto.randomUUID();

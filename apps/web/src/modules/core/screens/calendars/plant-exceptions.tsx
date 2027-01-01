@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
-import { createCalendarDeviation, deleteCalendarDeviation } from '@northmes/core-contracts';
+import {
+  coreLinks,
+  createCalendarDeviation,
+  deleteCalendarDeviation,
+} from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
+import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
@@ -49,11 +54,24 @@ export function PlantExceptions() {
     state = {
       status: 'empty',
       title: 'No plant calendar yet',
-      description:
-        'Confirm the plant working hours on the planning board before adding exceptions.',
+      description: 'Set the plant working hours before adding exceptions.',
     };
   return (
-    <PageFrame title="Plant exceptions" state={state}>
+    <PageFrame
+      title="Plant exceptions"
+      state={state}
+      actions={
+        data &&
+        !error && (
+          <Link
+            className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
+            to={coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href}
+          >
+            Plant working hours
+          </Link>
+        )
+      }
+    >
       {state.status === 'loading' && <p>Loading plant exceptions…</p>}
       {data && !error && <Exceptions key={plant} initial={data} />}
     </PageFrame>

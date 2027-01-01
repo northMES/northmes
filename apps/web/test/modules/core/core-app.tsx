@@ -21,6 +21,7 @@ import {
 } from '@tanstack/react-router';
 import { render, within } from '@testing-library/react';
 import { from, mergeMap, tap } from 'rxjs';
+import { ExamplePlant } from '../../../src/example-plant.ts';
 import { CoreArticle } from '../../../src/modules/core/article.graphql.ts';
 import type { CustomersSource } from '../../../src/modules/core/customers-data.ts';
 import { g1CustomersSource } from '../../../src/modules/core/customers-data-g1.ts';
@@ -35,6 +36,7 @@ import { RoutingsSourceProvider } from '../../../src/modules/core/routings-sourc
 import { CoreArticles } from '../../../src/modules/core/screens/articles/articles.graphql.ts';
 import { shellModules } from '../../../src/modules.ts';
 import { isCompanySettingsPage } from '../../../src/shell/shell-pages.ts';
+import { PageFrameTopBar } from '../../../src/ui/components/page-frame/index.ts';
 import { DataLanguageProvider } from '../../../src/ui/lib/data-language.ts';
 import { companyId } from './access-fixtures.ts';
 
@@ -92,6 +94,7 @@ export function renderCoreAt(
   mocks: readonly MockLink.MockedResponse[],
   {
     contributions = [],
+    examples = true,
     dataLanguage,
     presentation,
     timeZone = 'UTC',
@@ -101,8 +104,10 @@ export function renderCoreAt(
     routingsSource = g1RoutingsSource,
     readsAtPlant = false,
     companyScoped = false,
+    topBar,
   }: {
     readonly contributions?: readonly SlotContribution[];
+    readonly examples?: boolean;
     readonly dataLanguage?: string;
     readonly presentation?: Presentation;
     readonly timeZone?: string;
@@ -112,6 +117,7 @@ export function renderCoreAt(
     readonly routingsSource?: RoutingsSource | null;
     readonly readsAtPlant?: boolean;
     readonly companyScoped?: boolean;
+    readonly topBar?: HTMLElement;
   } = {},
 ) {
   const router = createRouter({
@@ -131,7 +137,13 @@ export function renderCoreAt(
           <CustomersSourceProvider value={customersSource}>
             <RoutingsSourceProvider value={routingsSource}>
               <DataLanguageProvider value={dataLanguage}>
-                <RouterProvider router={router} />
+                <ExamplePlant.Provider value={examples}>
+                  <PageFrameTopBar
+                    value={topBar ? { trail: [], breadcrumb: topBar, actions: topBar } : null}
+                  >
+                    <RouterProvider router={router} />
+                  </PageFrameTopBar>
+                </ExamplePlant.Provider>
               </DataLanguageProvider>
             </RoutingsSourceProvider>
           </CustomersSourceProvider>

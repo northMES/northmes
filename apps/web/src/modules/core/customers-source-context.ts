@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { ExamplePlant } from '../../example-plant.ts';
 import type { CustomersPreview, CustomersSnapshot, CustomersSource } from './customers-data.ts';
 
 const CustomersSourceContext = createContext<CustomersSource | null>(null);
@@ -11,7 +12,8 @@ const CustomersSourceContext = createContext<CustomersSource | null>(null);
 export const CustomersSourceProvider = CustomersSourceContext.Provider;
 
 export function useCustomerPreview() {
-  return useContext(CustomersSourceContext) !== null;
+  const examples = useContext(ExamplePlant);
+  return useContext(CustomersSourceContext) !== null && examples;
 }
 
 /** What a customers page has of its data. */

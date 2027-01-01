@@ -93,6 +93,21 @@ function openWith(
 }
 
 describe('widgets that plugins contribute to the dashboard (ADR 0068, M-32)', () => {
+  it('M-32 A2 keeps contributed widgets available without displaying or offering demo data at a real plant', async () => {
+    renderCoreAt(coreLinks.dashboard({ plant }).href, [tabsQuery(myShift([late]))], {
+      examples: false,
+      contributions: [count],
+    });
+    const region = await screen.findByRole('region', { name: 'Late orders' });
+    expect(within(region).queryByTestId('widget-value')).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit layout' }));
+    await user.click(screen.getByRole('button', { name: 'Add widget' }));
+    const catalog = await screen.findByRole('dialog', { name: 'Add widget' });
+    expect(within(catalog).getByRole('button', { name: 'Add Article count' })).toBeTruthy();
+    expect(within(catalog).queryByText(/demo data/i)).toBeNull();
+    expect(within(catalog).getAllByRole('listitem')).toHaveLength(1);
+  });
   it("draws a contributed widget with its plugin's component, given the plant, without the Demo badge", async () => {
     openWith(myShift([late, widget('w-count', 'CONTRIBUTION', count.id, 3, 'Articles here')]), [
       count,

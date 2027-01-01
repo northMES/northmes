@@ -102,6 +102,7 @@ export function coreRoutes(plantRoute: PlantRoute) {
   const customersRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.customers).path,
+    component: lazyScreen('PreviewGuard'),
   });
   const customerListRoute = createRoute({
     getParentRoute: () => customersRoute,
@@ -134,6 +135,7 @@ export function coreRoutes(plantRoute: PlantRoute) {
   const routingsRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.routings).path,
+    component: lazyScreen('PreviewGuard'),
   });
   const routingListRoute = createRoute({
     getParentRoute: () => routingsRoute,
@@ -294,7 +296,7 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
     path: linkEntry(coreLinks.settings.equipmentGroups.group.edit).path,
     component: lazyScreen('EditEquipmentGroupScreen'),
   });
-  // The plant's own page in plant settings (design #767), on the fixture G1 until the plant API.
+  // The plant's own page in plant settings (design #767).
   const plantPageRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.settings.plant).path,
@@ -304,6 +306,7 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
   const calendarsRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.settings.calendars).path,
+    component: lazyScreen('PreviewGuard'),
   });
   const calendarListRoute = createRoute({
     getParentRoute: () => calendarsRoute,

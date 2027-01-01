@@ -138,7 +138,13 @@ export interface PlantSettingsSnapshot {
  * ignores it. noCalendar is the plant before its first calendar version, whose zone and production
  * day start may still change (ADR 0066).
  */
-export type PlantSettingsPreview = 'loading' | 'empty' | 'error' | 'forbidden' | 'noCalendar';
+export type PlantSettingsPreview =
+  | 'loading'
+  | 'empty'
+  | 'error'
+  | 'forbidden'
+  | 'noCalendar'
+  | 'example';
 
 export interface PlantSettingsLoadInput {
   readonly preview?: PlantSettingsPreview;

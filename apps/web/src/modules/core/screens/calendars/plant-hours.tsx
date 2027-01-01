@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
-import { type CalendarShift, calendarWeeks } from '@northmes/core-contracts';
+import { type CalendarShift, calendarWeeks, coreLinks } from '@northmes/core-contracts';
+import { useShell } from '@northmes/web-sdk';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -91,15 +93,33 @@ function Pattern({
   );
 }
 
-export function PlantHours() {
+export function PlantHours({ calendarId }: { calendarId?: string | undefined }) {
+  const { plant } = useShell();
   const { data, error, refetch } = useQuery(WorkingHours, { fetchPolicy: 'no-cache' });
   const [draft, setDraft] = useState<VersionDraft>();
   const [refreshAfterSave, setRefreshAfterSave] = useState(false);
   const canEdit = data?.coreViewer.plantPermissions.includes('core.calendar:manage');
   const first = data?.coreCalendars.find((c) => c.isDefault);
+  const selected =
+    data?.coreCalendars.find((c) => c.id === calendarId) ??
+    data?.coreCalendars.find((c) => c.name === calendarId);
+  const back = coreLinks.settings.calendars({ plant }).href;
   return (
     <PageFrame
       title="Plant working hours"
+      crumbs={calendarId && !draft ? [{ label: 'Calendars', href: back }] : []}
+      actions={
+        data &&
+        !draft &&
+        !error && (
+          <Link
+            className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
+            to={coreLinks.settings.calendars({ plant }, { source: 'plant' }).href}
+          >
+            Plant exceptions
+          </Link>
+        )
+      }
       state={
         isForbidden(error)
           ? plantSettingsForbiddenState('calendars')
@@ -117,7 +137,21 @@ export function PlantHours() {
               }
             : !data
               ? { status: 'loading' }
-              : { status: 'ready' }
+              : calendarId && !selected
+                ? {
+                    status: 'empty',
+                    title: 'This calendar does not exist or you cannot see it',
+                    description: 'Open Calendars to see the working hours for this plant.',
+                    action: (
+                      <Link
+                        className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
+                        to={back}
+                      >
+                        Back to Calendars
+                      </Link>
+                    ),
+                  }
+                : { status: 'ready' }
       }
     >
       {!data && <p>Loading working hours…</p>}
@@ -158,7 +192,7 @@ export function PlantHours() {
                 No working hours yet. The first calendar sets the plant clock and default shifts.
               </p>
             )}
-            {canEdit && (
+            {canEdit && !selected && (
               <Button
                 className="justify-self-start"
                 onClick={() =>
@@ -180,7 +214,7 @@ export function PlantHours() {
                 canAssign={data.coreViewer.plantPermissions.includes('core.equipment:update')}
               />
             )}
-            {data.coreCalendars.map((calendar) => (
+            {(selected ? [selected] : data.coreCalendars).map((calendar) => (
               <section key={calendar.id} className="grid gap-3">
                 <h2 className="text-lg font-semibold">
                   {calendar.name}

@@ -75,11 +75,11 @@ function MachineSection({
   snapshot,
   machine,
 }: {
-  readonly snapshot: PlantSettingsSnapshot;
+  readonly snapshot: PlantSettingsSnapshot | undefined;
   readonly machine: Machine;
 }) {
   const { plant } = useShell();
-  const calendar = calendarOf(snapshot, machine.code);
+  const calendar = snapshot && calendarOf(snapshot, machine.code);
   return (
     <PageSection title="Machine">
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -124,28 +124,30 @@ function MachineSection({
               : 'Not on the board; autoplan places nothing on it.'
           }
         />
-        <Definition
-          term="Calendar"
-          value={
-            calendar === undefined ? (
-              <span className="text-muted-foreground">None</span>
-            ) : (
-              <Link
-                to={
-                  coreLinks.settings.calendars.calendar({ plant, calendarId: calendar.name }).href
-                }
-                className="font-mono text-link underline underline-offset-2 hover:no-underline"
-              >
-                {calendar.name}
-              </Link>
-            )
-          }
-          note={
-            calendar === undefined
-              ? 'A machine without a calendar has no working time.'
-              : `${patternText(calendar)}.${calendar.plantDefault ? ' The plant calendar by default.' : ''}`
-          }
-        />
+        {snapshot && (
+          <Definition
+            term="Calendar"
+            value={
+              calendar === undefined ? (
+                <span className="text-muted-foreground">None</span>
+              ) : (
+                <Link
+                  to={
+                    coreLinks.settings.calendars.calendar({ plant, calendarId: calendar.name }).href
+                  }
+                  className="font-mono text-link underline underline-offset-2 hover:no-underline"
+                >
+                  {calendar.name}
+                </Link>
+              )
+            }
+            note={
+              calendar === undefined
+                ? 'A machine without a calendar has no working time.'
+                : `${patternText(calendar)}.${calendar.plantDefault ? ' The plant calendar by default.' : ''}`
+            }
+          />
+        )}
         <Definition
           term="Color stripe"
           value={
@@ -320,7 +322,7 @@ export function MachineScreen() {
     variables: { id: equipmentId },
     skip: !valid,
   });
-  const { snapshot } = usePlantSettings(undefined);
+  const { snapshot, loading } = usePlantSettings(undefined);
   const places = usePlaces();
   const viewer = useViewer();
   // An old link by the machine's code names no machine.
@@ -330,7 +332,7 @@ export function MachineScreen() {
     plant,
     plantName: places.plant?.name ?? 'the plant',
     machine,
-    restLoaded: snapshot !== undefined && viewer.loaded,
+    restLoaded: !loading && viewer.loaded,
     error: error ?? viewer.error,
     retry: () =>
       Promise.all([
@@ -371,7 +373,7 @@ export function MachineScreen() {
       }
       state={state}
     >
-      {state.status === 'ready' && machine && snapshot !== undefined && (
+      {state.status === 'ready' && machine && (
         <>
           {machine.archivedAt !== null && (
             <p>
@@ -381,9 +383,13 @@ export function MachineScreen() {
             </p>
           )}
           <MachineSection snapshot={snapshot} machine={machine} />
-          <AllowedSection snapshot={snapshot} machine={machine} />
-          <WeekSection snapshot={snapshot} machine={machine} />
-          <p className="text-xs text-muted-foreground">{machineFixtureNote}</p>
+          {snapshot && (
+            <>
+              <AllowedSection snapshot={snapshot} machine={machine} />
+              <WeekSection snapshot={snapshot} machine={machine} />
+              <p className="text-xs text-muted-foreground">{machineFixtureNote}</p>
+            </>
+          )}
         </>
       )}
     </PageFrame>

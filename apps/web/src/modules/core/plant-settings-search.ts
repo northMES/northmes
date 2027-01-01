@@ -69,7 +69,7 @@ const preview = z.enum(['loading', 'empty', 'error', 'forbidden']).optional().ca
 
 /** The page states of the plant page (design #767, PP4 to PP7). */
 const plantPreview = z
-  .enum(['loading', 'error', 'forbidden', 'noCalendar'])
+  .enum(['loading', 'error', 'forbidden', 'noCalendar', 'example'])
   .optional()
   .catch(undefined);
 

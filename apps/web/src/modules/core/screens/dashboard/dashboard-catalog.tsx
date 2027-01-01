@@ -7,7 +7,8 @@ import {
 } from '@northmes/core-contracts';
 import { type SlotContribution, useContributions } from '@northmes/web-sdk';
 import { ChartColumn, Hash, List, type LucideIcon, Puzzle, Search, Table2 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useContext, useId, useState } from 'react';
+import { ExamplePlant } from '../../../../example-plant.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
@@ -124,7 +125,8 @@ export function DashboardCatalog({
   const [search, setSearch] = useState('');
   const groupId = useId();
   const words = search.trim().toLowerCase();
-  const shown = entries.filter(({ name, description }) =>
+  const examples = useContext(ExamplePlant);
+  const shown = (examples ? entries : []).filter(({ name, description }) =>
     `${name} ${description}`.toLowerCase().includes(words),
   );
   const offered = useContributions(dashboardWidgetSlot);
@@ -148,9 +150,11 @@ export function DashboardCatalog({
         <SheetHeader className="border-b">
           <SheetTitle className="text-lg">Add widget</SheetTitle>
           <SheetDescription>
-            {offered.length === 0
-              ? `To ${tabName}. In this release every widget shows demo data.`
-              : `To ${tabName}. In this release core's widgets show demo data.`}
+            {!examples
+              ? `To ${tabName}.`
+              : offered.length === 0
+                ? `To ${tabName}. In this release every widget shows demo data.`
+                : `To ${tabName}. In this release core's widgets show demo data.`}
           </SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
@@ -166,12 +170,18 @@ export function DashboardCatalog({
               onChange={(event) => setSearch(event.target.value)}
             />
           </InputGroup>
-          <p id={groupId} className="text-xs text-muted-foreground">
-            <span className="font-semibold text-foreground">Core</span> {entries.length} widgets,
-            demo data
-          </p>
+          {examples && (
+            <p id={groupId} className="text-xs text-muted-foreground">
+              <span className="font-semibold text-foreground">Core</span> {entries.length} widgets,
+              demo data
+            </p>
+          )}
           {shown.length === 0 && contributed.length === 0 && (
-            <p className="text-sm text-muted-foreground">No widget matches “{search.trim()}”.</p>
+            <p className="text-sm text-muted-foreground">
+              {words
+                ? `No widget matches “${search.trim()}”.`
+                : 'No widgets are available at this plant.'}
+            </p>
           )}
           {shown.length > 0 && (
             <ul aria-labelledby={groupId} className="flex flex-col gap-2">

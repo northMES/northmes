@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { ExamplePlant } from '../../example-plant.ts';
 import type {
   PlantSettingsPreview,
   PlantSettingsSnapshot,
@@ -16,12 +17,14 @@ const PlantSettingsSourceContext = createContext<PlantSettingsSource>(g1PlantSet
  */
 export const PlantSettingsSourceProvider = PlantSettingsSourceContext.Provider;
 
-export function usePlantSettingsSource(): PlantSettingsSource {
-  return useContext(PlantSettingsSourceContext);
+function usePlantSettingsSource() {
+  const source = useContext(PlantSettingsSourceContext);
+  return useContext(ExamplePlant) ? source : undefined;
 }
 
 /** What a plant settings page has of its data. */
 export interface PlantSettingsState {
+  readonly loading: boolean;
   readonly snapshot: PlantSettingsSnapshot | undefined;
   /** The error of a failed load, while no snapshot is shown. */
   readonly error: unknown;
@@ -41,6 +44,7 @@ export function usePlantSettings(preview: PlantSettingsPreview | undefined): Pla
   /** Settles the promise of Try again once the load it started has settled. */
   const retryDone = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
+    if (!source) return;
     let cancelled = false;
     setSnapshot(undefined);
     setError(undefined);
@@ -62,8 +66,9 @@ export function usePlantSettings(preview: PlantSettingsPreview | undefined): Pla
     };
   }, [source, preview, attempt]);
   return {
-    snapshot,
-    error,
+    loading: !!source && snapshot === undefined && error === undefined,
+    snapshot: source && snapshot,
+    error: source && error,
     retry: () =>
       new Promise<void>((resolve) => {
         retryDone.current = resolve;
