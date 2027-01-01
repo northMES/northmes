@@ -17,7 +17,7 @@ test.describe('the order lists', () => {
     await signIn(planningLinks.orders({ plant }).href);
     const table = page.getByRole('table', { name: 'Production orders' });
     await expect(table).toBeVisible();
-    await expect(page.getByText(/^Showing fixture G1\./)).toBeVisible();
+    await expect(page.getByText(/^Example G1 ·/)).toBeVisible();
     await expect(table.locator('[data-order="1001"]')).toHaveCount(1);
     await checkA11y('the production orders list');
     await page.getByRole('button', { name: 'Hide details' }).click();

@@ -4,7 +4,6 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
-import { createReason } from '../../../src/modules/planning/mock-reasons.ts';
 import { renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
@@ -125,8 +124,8 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
     expect(statusLine()).toBe('6 production orders, 1 late. Sorted by deadline, then priority.');
     const zone =
       Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Stockholm' ? '' : ' CET';
-    expect(screen.getByText(`ERP data as of 2026-11-02 06:40${zone}`)).toBeTruthy();
-    expect(screen.getByText('Showing fixture G1.')).toBeTruthy();
+    expect(screen.getByText(`Example import: 2026-11-02 06:40${zone}`)).toBeTruthy();
+    expect(screen.getByText(`Example G1 · 2026-11-02 09:40${zone}`)).toBeTruthy();
     expect(
       within(table).getByRole('columnheader', { name: 'Deadline' }).getAttribute('aria-sort'),
     ).toBe('ascending');
@@ -146,7 +145,7 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
     expect(screen.getByRole('link', { name: 'New production order' }).getAttribute('href')).toBe(
       '/plant-a/planning/orders/new',
     );
-    expect(screen.getByText(createReason)).toBeTruthy();
+    expect(screen.getByText('Orders created here stay in this browser tab.')).toBeTruthy();
 
     await userEvent.click(within(row1001).getByRole('button', { name: 'Actions for order 1001' }));
     expect(screen.getByRole('menuitem', { name: 'Open order' }).getAttribute('href')).toBe(

@@ -583,11 +583,11 @@ test.describe('the design rules from computed style', () => {
     await signIn(planningLinks.orders({ plant }).href);
     // The list renders again when its answer arrives; the retrying assertions read the badge that
     // stays.
-    await expect(page.getByText(/^Showing fixture G1\./)).toBeVisible();
-    const badge = page.locator('[data-tone="info"]').first();
+    await expect(page.getByText(/^Example G1 ·/)).toBeVisible();
+    const badge = page.locator('[data-tone="neutral"]').filter({ hasText: 'Planned' }).first();
     await expect(badge).toHaveText('Planned');
-    await expect(badge).toHaveCSS('background-color', await paint(page, 'var(--info-subtle)'));
-    await expect(badge).toHaveCSS('color', await paint(page, 'var(--info)'));
+    await expect(badge).toHaveCSS('background-color', await paint(page, 'var(--muted)'));
+    await expect(badge).toHaveCSS('color', await paint(page, 'var(--muted-foreground)'));
 
     // Calendar B3 has three shifts; each block and its legend key take the shift's edge and fill.
     await page.goto(

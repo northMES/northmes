@@ -37,7 +37,6 @@ import {
   OrderListToolbar,
 } from '../../components/order-list-toolbar/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
-import { createReason } from '../../mock-reasons.ts';
 import { timelineLinks } from '../../order-facts.ts';
 import {
   groupCountText,
@@ -387,7 +386,7 @@ function sortText(sort: { readonly id: OrderSortId; readonly desc: boolean }): s
  * Open on Gantt and the row menu in every row, the search, Late only, the Status, Article and
  * Customer filters with their counts, Group by and Columns above it. Search, Late only, the
  * filters, the grouping and the sort live in the URL (ADR 0062); the columns and the collapsed
- * groups stay local. New order waits for the planning server. The fixture fits one page.
+ * groups stay local.
  */
 export function ProductionOrdersScreen() {
   const { plant } = useShell();
@@ -518,8 +517,7 @@ export function ProductionOrdersScreen() {
     state = {
       status: 'empty',
       title: 'No production orders yet',
-      description:
-        'Production orders come from the ERP or are created here. Create the first one, or wait for the next import.',
+      description: 'Choose New production order to create the first order.',
     };
   }
   const tableGroups: DataTableGroup<OrderListRow>[] | undefined = groups?.map((group) => ({
@@ -541,9 +539,14 @@ export function ProductionOrdersScreen() {
       title="Production orders"
       meta={
         <>
+          {snapshot?.fixture && cellView && (
+            <span>
+              Example {snapshot.fixture} · {cellView.dateTime(snapshot.nowMs)}
+            </span>
+          )}
           {snapshot?.erp && cellView && (
             <span className="text-sm text-muted-foreground">
-              ERP data as of{' '}
+              {snapshot.fixture ? 'Example import: ' : 'ERP data as of '}
               {snapshot.erp.importedAtMs === undefined
                 ? 'Unknown'
                 : cellView.dateTime(snapshot.erp.importedAtMs)}
@@ -562,9 +565,15 @@ export function ProductionOrdersScreen() {
         </>
       }
       actions={
-        <Link to={planningLinks.orders.new({ plant }).href} className={buttonVariants()}>
+        <Link
+          to={planningLinks.orders.new({ plant }).href}
+          className={`${buttonVariants()} max-sm:px-2`}
+          aria-label="New production order"
+        >
           <Plus aria-hidden />
-          New production order
+          <span>
+            New<span className="max-sm:hidden"> production order</span>
+          </span>
         </Link>
       }
       toolbar={
@@ -591,10 +600,7 @@ export function ProductionOrdersScreen() {
             <p className="font-semibold text-foreground" data-list-status>
               {statusLine}
             </p>
-            <p className="flex flex-wrap gap-x-2">
-              {snapshot?.fixture !== undefined && <span>Showing fixture {snapshot.fixture}.</span>}
-              <span>{createReason}</span>
-            </p>
+            {snapshot?.fixture && <p>Orders created here stay in this browser tab.</p>}
           </div>
         </div>
       }
