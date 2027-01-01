@@ -46,6 +46,14 @@ test('E07-S08 live production order filters and selection survive reload', async
   const open = summary.getByRole('link', { name: 'Open order' });
   await expect(open).toHaveAttribute('href', href);
   await checkA11y('Live production order selection');
+  await page.goBack();
+  await expect(page.getByText('Rows 13 to 24 of 1251')).toBeVisible();
+  await expect(open).toHaveAttribute(
+    'href',
+    (await table.getByRole('link').first().getAttribute('href')) ?? '',
+  );
+  await page.goForward();
+  await expect(open).toHaveAttribute('href', href);
   await page.reload();
   await expect(open).toHaveAttribute('href', href, { timeout: 15000 });
   await page.getByRole('searchbox', { name: 'Search production orders' }).fill('VOL-PENDING');

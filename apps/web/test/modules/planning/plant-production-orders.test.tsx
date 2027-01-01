@@ -22,7 +22,7 @@ const order = {
   lateFacts: null,
 };
 
-function open(permissions: string[] = [], page?: (after: unknown) => unknown) {
+function open(permissions: string[] = [], page?: (after: unknown) => unknown, search = '') {
   const access = viewer(['planning.productionOrder:read', ...permissions], []);
   const answer = ({ after }: Record<string, unknown>) => ({
     ...access,
@@ -39,8 +39,60 @@ function open(permissions: string[] = [], page?: (after: unknown) => unknown) {
     CoreViewer: () => access,
     PlantProductionOrders: answer,
   });
-  renderShellAt(planningLinks.orders({ plant }).href, shellModules, { fetch, companyScoped: true });
+  renderShellAt(planningLinks.orders({ plant }).href + search, shellModules, {
+    fetch,
+    companyScoped: true,
+  });
 }
+
+it('E07-S08 opens the page containing a shared order even without a page number', async () => {
+  open(
+    [],
+    () => ({
+      edges: Array.from({ length: 13 }, (_, index) => ({
+        node: { ...order, id: `po-${100 + index}`, number: `PO${100 + index}` },
+      })),
+      totalCount: 13,
+      pageInfo: { hasNextPage: false, endCursor: null },
+    }),
+    '?order=po-112',
+  );
+  await screen.findByRole('link', { name: 'PO112' });
+  expect(screen.queryByRole('link', { name: 'PO100' })).toBeNull();
+});
+
+it('E07-S08 filters and sorts overnight deadlines by their resolved plant day', async () => {
+  const due = (number: string, date: string, hour: string) => ({
+    node: {
+      ...order,
+      id: number,
+      number,
+      deadlineDate: date,
+      lateFacts: {
+        asOf: '2027-01-05T00:00:00Z',
+        deadlineAt: `2027-01-05T${hour}:00:00Z`,
+        late: false,
+        delayS: null,
+        plannedEndAt: null,
+      },
+    },
+  });
+  open(
+    [],
+    () => ({
+      edges: [due('Night', '2027-01-04', '06'), due('Early', '2027-01-05', '01')],
+      totalCount: 2,
+      pageInfo: { hasNextPage: false, endCursor: null },
+    }),
+    '?sort=deadline',
+  );
+  await screen.findByRole('link', { name: 'Night' });
+  const table = within(screen.getByRole('table', { name: 'Production orders' }));
+  const numbers = () => table.getAllByRole('link').map((link) => link.textContent);
+  expect(numbers()).toEqual(['Early', 'Night']);
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Deadline' }), 'today');
+  expect(numbers()).toEqual(['Early', 'Night']);
+});
 
 it('E07-S08 shows the recorded unit and order link without article or create access', async () => {
   open();

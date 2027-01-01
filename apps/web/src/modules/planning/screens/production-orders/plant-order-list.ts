@@ -18,8 +18,6 @@ function sortValue(row: PlantOrder, id: OrderSortId) {
       return row.priority;
     case 'plannedEnd':
       return row.lateFacts?.plannedEndAt ? Date.parse(row.lateFacts.plannedEndAt) : null;
-    case 'deadline':
-      return row.deadlineDate;
   }
 }
 
@@ -33,6 +31,14 @@ export function plantOrderList(
   const now = asOf ? Date.parse(asOf) : Date.now();
   const today = plantDateOf(now, zone);
   const tomorrow = Temporal.PlainDate.from(today).add({ days: 1 }).toString();
+  // An end-of-shift deadline can fall on the following calendar day.
+  const deadlineDays = new Map<PlantOrder, string | null>();
+  const day = (row: PlantOrder) => {
+    const instant = row.lateFacts?.deadlineAt;
+    if (!instant) return row.deadlineDate;
+    if (!deadlineDays.has(row)) deadlineDays.set(row, plantDateOf(Date.parse(instant), zone));
+    return deadlineDays.get(row);
+  };
   const overdue = (row: PlantOrder) =>
     row.lateFacts?.deadlineAt
       ? Date.parse(row.lateFacts.deadlineAt) < now
@@ -50,7 +56,7 @@ export function plantOrderList(
       (!view.due ||
         (view.due === 'overdue'
           ? overdue(row)
-          : row.deadlineDate === (view.due === 'today' ? today : tomorrow)));
+          : day(row) === (view.due === 'today' ? today : tomorrow)));
     const statusMatches = !view.status || view.status.some((s) => s === row.status);
     const articleMatches =
       !showArticles || !view.article || view.article.includes(article?.id ?? '');
@@ -80,15 +86,15 @@ export function plantOrderList(
     });
   const sort = sortOf<OrderSortId>(view, 'order');
   rows.sort((a, b) => {
-    if (sort.id === 'deadline' && a.deadlineDate === b.deadlineDate) {
+    if (sort.id === 'deadline' && day(a) === day(b)) {
       const left = a.lateFacts?.deadlineAt;
       const right = b.lateFacts?.deadlineAt;
       if (!left || !right) return Number(!left) - Number(!right);
       const difference = Date.parse(left) - Date.parse(right);
       return sort.desc ? -difference : difference;
     }
-    const left = sortValue(a, sort.id);
-    const right = sortValue(b, sort.id);
+    const left = sort.id === 'deadline' ? day(a) : sortValue(a, sort.id);
+    const right = sort.id === 'deadline' ? day(b) : sortValue(b, sort.id);
     if (left == null || right == null) return Number(left == null) - Number(right == null);
     const diff =
       typeof left === 'number' && typeof right === 'number'

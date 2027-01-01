@@ -48,11 +48,11 @@ function PlantOrders({ plant }: { plant: string }) {
   const formats = { ...presentation, timeZone: presentation.timeZone ?? 'UTC' };
   const navigate = useNavigate();
   const view = orderListSearch(useSearch({ strict: false }));
-  const setView = (next: OrderListSearch) =>
+  const setView = (next: OrderListSearch, replace = true) =>
     navigate({
       to: '.',
       search: urlSearchOf(orderListSearch({ ...next })),
-      replace: true,
+      replace,
       resetScroll: false,
     });
   const show = (next: OrderListSearch, page = 1) =>
@@ -71,9 +71,11 @@ function PlantOrders({ plant }: { plant: string }) {
   );
   const pageSize = 12;
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
-  const page = Math.min(view.page ?? 1, pages);
+  const selected = view.order ? rows.findIndex((row) => row.id === view.order) : -1;
+  const page =
+    selected >= 0 ? Math.floor(selected / pageSize) + 1 : Math.min(view.page ?? 1, pages);
   const visible = rows.slice((page - 1) * pageSize, page * pageSize);
-  const current = visible.find((row) => row.id === view.order) ?? visible[0];
+  const current = view.order ? rows[selected] : visible[0];
   const expanded = view.details !== 'hidden';
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -132,11 +134,14 @@ function PlantOrders({ plant }: { plant: string }) {
             aria-current={(expanded && current === order) || undefined}
             aria-label={`Preview order ${order.number}`}
             onClick={async () => {
-              await setView({
-                ...view,
-                order: order.id,
-                details: view.details ? 'temporary' : undefined,
-              });
+              await setView(
+                {
+                  ...view,
+                  order: order.id,
+                  details: view.details ? 'temporary' : undefined,
+                },
+                false,
+              );
               heading.current?.focus();
             }}
           >
@@ -242,6 +247,9 @@ function PlantOrders({ plant }: { plant: string }) {
         data &&
         data.rows.length > 0 && (
           <div className="flex min-w-0 flex-col gap-3">
+            {data && view.order && !current && (
+              <p role="status">The selected order is unavailable in this list.</p>
+            )}
             {expanded && current && (
               <section
                 aria-label="Selected order"
