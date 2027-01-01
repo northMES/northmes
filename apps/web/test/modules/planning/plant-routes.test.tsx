@@ -345,6 +345,11 @@ it('E06-S07 checks the exact submitted quantity and reloads a conflict without r
   await userEvent.type(screen.getByLabelText('Reason'), 'Audit');
   await userEvent.click(screen.getByRole('button', { name: 'Save count' }));
   await screen.findByText(/The count or unit changed/);
+  await waitFor(() =>
+    expect(document.getElementById('announcer-assertive')?.textContent).toContain(
+      'The count or unit changed.',
+    ),
+  );
   await userEvent.click(await screen.findByRole('button', { name: 'Reload stock' }));
   await screen.findByText('0 pcs');
   expect(

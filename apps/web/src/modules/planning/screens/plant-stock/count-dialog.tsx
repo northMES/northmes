@@ -8,6 +8,7 @@ import { usePresentation } from '@northmes/ui';
 import { useContext, useRef, useState } from 'react';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode, isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { PlantFormatsPending } from '../../../../ui/lib/plant-formats-pending.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
@@ -40,6 +41,10 @@ export function CountDialog({
   const sending = useRef(false);
   const [failure, setFailure] = useState('');
   const [reload, setReload] = useState(false);
+  function reportFailure(message: string) {
+    setFailure(message);
+    announce(message, 'assertive');
+  }
   function change(open: boolean) {
     if (sending.current || (open && pending)) return;
     setFailure('');
@@ -53,7 +58,7 @@ export function CountDialog({
     try {
       quantity = parseQuantity(String(form.get('quantity')).trim(), draft.formats);
     } catch (error) {
-      setFailure(error instanceof RangeError ? error.message : 'Check the quantity.');
+      reportFailure(error instanceof RangeError ? error.message : 'Check the quantity.');
       return;
     }
     const result = recordStockCount.input.safeParse({
@@ -65,7 +70,7 @@ export function CountDialog({
       reason: form.get('reason'),
     });
     if (!result.success) {
-      setFailure(
+      reportFailure(
         quantity.startsWith('-')
           ? 'Enter zero or a positive quantity.'
           : 'Enter a reason of 1 to 500 characters.',
@@ -78,10 +83,11 @@ export function CountDialog({
       const response = await save({ variables: { input: result.data } });
       if (!response.data?.planningRecordStockCount) throw new Error('Unconfirmed count');
       setDraft(null);
+      announce('Count saved.');
       refresh(true);
     } catch (error) {
       setReload(true);
-      setFailure(
+      reportFailure(
         hasErrorCode(error, 'core.version_conflict')
           ? 'The count or unit changed. Reload stock and check the new value before counting again.'
           : isForbidden(error)
@@ -132,7 +138,7 @@ export function CountDialog({
               required
             />
             {failure && (
-              <p role="alert" className="text-sm text-destructive">
+              <p className="text-sm text-destructive">
                 {failure}
               </p>
             )}

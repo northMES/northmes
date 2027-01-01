@@ -138,7 +138,7 @@ export function StockDetail({
             />
           )}
         </section>
-        {saved && <p role="status">Count saved.</p>}
+        {saved && <p>Count saved.</p>}
         <section aria-label="Count history" className="grid min-w-0 gap-3">
           <h2 className="text-lg font-semibold">Count history</h2>
           <History {...pair} key={item.version} />
