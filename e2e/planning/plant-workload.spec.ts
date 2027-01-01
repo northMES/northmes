@@ -16,6 +16,12 @@ test('keep saved plant data across planning and calendar links at a demo plant',
   await expect(page.getByText('No job orders match these filters')).toBeVisible();
   await checkA11y('Filtered job orders before calendar setup');
   const sidebar = page.getByRole('navigation', { name: 'Main' });
+  await sidebar.getByRole('button', { name: 'Master data' }).click();
+  await sidebar.getByRole('link', { name: 'Articles', exact: true }).click();
+  await page.getByLabel('Search articles').fill('BR-140');
+  await expect(page.getByRole('link', { name: 'BR-140', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/q=BR-140/);
+  await checkA11y('Live article search from planning');
   for (const [link, heading] of [
     ['Production orders', 'Order DEV-1001: Wall bracket BR-140'],
     ['Job orders', 'No open job orders'],

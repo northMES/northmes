@@ -4,9 +4,30 @@ import { describe, expect, it } from 'vitest';
 import {
   articleFilterVariables,
   articleListSearch,
+  filteredBy,
+  nextPage,
+  unfiltered,
+  urlSearchOf,
 } from '../../../src/modules/core/article-list-search.ts';
 
 describe("the articles list's URL search", () => {
+  it('keeps live planning navigation separate from the article source filter', () => {
+    const live = articleListSearch({ source: 'plant' });
+    expect(articleFilterVariables(live)).toEqual({});
+    const filtered = filteredBy(live, 'source', ['NorthMES', 'ERP']);
+    const url = urlSearchOf(nextPage(filtered, 'cursor'));
+    expect(url.source).toBe('plant');
+    const restored = articleListSearch(url);
+    expect(articleFilterVariables(restored)).toEqual({ sources: [null, 'ERP'] });
+    expect(urlSearchOf(unfiltered(restored))).toEqual({ source: 'plant' });
+  });
+
+  it('can still select an integration named plant without switching the shell to live planning', () => {
+    const url = urlSearchOf(filteredBy({}, 'source', ['plant']));
+    expect(url.source).toBeUndefined();
+    expect(articleFilterVariables(articleListSearch(url))).toEqual({ sources: ['plant'] });
+  });
+
   // The API compares group ids as text, which Postgres prints in lowercase, and NorthMES stands
   // for articles without a source in any case, so a hand-edited link still filters.
   it('E06-S06 a link with an article group id in capitals or NorthMES in another case filters as its canonical value', () => {
