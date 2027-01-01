@@ -2597,7 +2597,7 @@ type MachineOperation {
   """Machine id."""
   equipmentId: ID!
 
-  """Routing operation id."""
+  """Local machine assignment id."""
   id: ID!
 
   """Whether this machine is the default for the operation."""
@@ -2608,6 +2608,9 @@ type MachineOperation {
 
   """Operation number."""
   operationNumber: Int!
+
+  """Shared routing operation id."""
+  routingOperationId: ID!
 }
 
 """

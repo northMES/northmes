@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
-import { sql } from 'kysely';
+import { type InferResult, sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import {
   type MachineOperationArgs,
@@ -39,26 +39,43 @@ export class RoutingService {
     requestScope('core.routing:read');
     if (!plantId || !z.uuid().safeParse(id).success)
       throw new BadRequestException('Choose a plant and a valid machine.');
+    // The list uses the assignment id as its cursor tie-breaker, even for shared operations.
+    const assignments = (tx: Transaction<CoreDatabase>) =>
+      tx
+        .selectFrom('core.active_operation_equipment as link')
+        .innerJoin('core.routing_operation as op', 'op.id', 'link.routing_operation_id')
+        .innerJoin('core.routing as route', 'route.id', 'op.routing_id')
+        .innerJoin('core.article as article', 'article.id', 'route.article_id')
+        .where('link.scope_id', '=', plantId)
+        .where('link.equipment_id', '=', id)
+        .where('article.id', 'in', assignedArticles(tx, plantId).select('id'))
+        .select([
+          'link.id',
+          'link.equipment_id as equipmentId',
+          'link.is_default as isDefault',
+          'op.id as routingOperationId',
+          'op.name',
+          'op.operation_number',
+          'article.code as articleNumber',
+        ]);
+    type Derived = { links: InferResult<ReturnType<typeof assignments>>[number] };
+    const db: ScopedDatabase<CoreDatabase & Derived> = {
+      transaction: (fn) => this.db.transaction((tx) => fn(tx.$extendTables<Derived>())),
+    };
     return machineOperationList.page(
-      this.db,
-      (tx) => {
-        const links = tx
-          .selectFrom('core.active_operation_equipment')
-          .where('scope_id', '=', plantId)
-          .where('equipment_id', '=', id)
-          .select('routing_operation_id');
-        return assignedOperations(tx, plantId)
-          .where('id', 'in', links)
-          .select(['id', 'name', 'operation_number as operationNumber'])
-          .select((eb) => [
-            eb.val(id).as('equipmentId'),
-            eb('id', 'in', links.where('is_default', '=', true))
-              .$castTo<boolean>()
-              .as('isDefault'),
-            sql<string>`(select a.code from core.routing r join core.article a on a.id=r.article_id
-            where r.id=core.routing_operation.routing_id)`.as('articleNumber'),
-          ]);
-      },
+      db,
+      (tx) =>
+        tx
+          .selectFrom(assignments(tx).as('links'))
+          .select([
+            'id',
+            'equipmentId',
+            'isDefault',
+            'routingOperationId',
+            'name',
+            'operation_number as operationNumber',
+            'articleNumber',
+          ]),
       args,
     );
   }

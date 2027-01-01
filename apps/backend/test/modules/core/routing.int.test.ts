@@ -818,6 +818,24 @@ describe('company routing operations', () => {
     expect(
       (await plantAdminA.send(restore, { input: { id: local, expectedVersion: 2 } })).errors,
     ).toBeUndefined();
+    const reverse = `query($id:ID!){
+      coreMachineOperations(equipmentId:$id){
+        totalCount edges{node{id routingOperationId isDefault}}
+      }
+    }`;
+    for (const [id, assignmentId, isDefault] of [
+      [local, assignment.id, false],
+      [replacement.equipmentId, replacement.id, true],
+    ] as const) {
+      expect(await plantAdminA.send(reverse, { id })).toMatchObject({
+        data: {
+          coreMachineOperations: {
+            totalCount: 1,
+            edges: [{ node: { id: assignmentId, routingOperationId: input.id, isDefault } }],
+          },
+        },
+      });
+    }
     expect(await plantAdminA.send(machines, { id: input.id })).toMatchObject({
       data: {
         coreOperationEquipment: {

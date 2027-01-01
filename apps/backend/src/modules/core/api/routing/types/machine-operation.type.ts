@@ -4,7 +4,8 @@ import { Field, ID, Int, ObjectType } from '@nestjs/graphql';
 
 @ObjectType({ description: 'A local machine assignment on an active article routing.' })
 export class MachineOperation {
-  @Field(() => ID, { description: 'Routing operation id.' }) id!: string;
+  @Field(() => ID, { description: 'Local machine assignment id.' }) id!: string;
+  @Field(() => ID, { description: 'Shared routing operation id.' }) routingOperationId!: string;
   @Field(() => ID, { description: 'Machine id.' }) equipmentId!: string;
   @Field(() => String, { description: 'Article code.' }) articleNumber!: string;
   @Field(() => Int, { description: 'Operation number.' }) operationNumber!: number;
