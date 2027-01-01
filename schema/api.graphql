@@ -3775,6 +3775,11 @@ input PlanningChangeOrderMaterialInput {
   articleId: String
 
   """
+  Stock unit shown for the quantity. Required when adding a line or changing its article.
+  """
+  expectedStockUnit: String
+
+  """
   The version of the entity that the change was made on; the command is refused when the entity has changed since.
   """
   expectedVersion: Int!

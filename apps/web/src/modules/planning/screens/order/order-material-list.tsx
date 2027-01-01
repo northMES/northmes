@@ -151,6 +151,8 @@ function saveAdvice(error: unknown) {
       return 'Only unstarted operations on released orders accept material changes. Check the operation status.';
     case 'planning.material_unit_unknown':
       return unknownUnitAdvice;
+    case 'planning.material_unit_changed':
+      return 'The article’s stock unit changed. Reload the order and confirm the quantity in the current stock unit before saving.';
     case 'core.version_conflict':
       return 'The operation changed. Reload the order before trying again.';
     case 'core.forbidden':
@@ -226,6 +228,7 @@ function MaterialForm({
         : {
             materialId: line?.id,
             articleId: noteOnly ? line.articleId : form.get('articleId'),
+            expectedStockUnit: sameArticle ? undefined : unit,
             sourceWarehouseId: noteOnly ? line.sourceWarehouseId : form.get('sourceWarehouseId'),
             quantity: noteOnly ? line.quantity : quantity,
             note: form.get('note') || undefined,

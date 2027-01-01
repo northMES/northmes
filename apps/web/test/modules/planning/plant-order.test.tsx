@@ -486,6 +486,7 @@ it.each([
   ['PRECONDITION', 'core.article_not_assigned', /Choose an active article/],
   ['BAD_USER_INPUT', undefined, /Choose an active warehouse/],
   ['PRECONDITION', 'planning.material_started', /Only unstarted operations/],
+  ['PRECONDITION', 'planning.material_unit_changed', /Reload.*confirm the quantity.*stock unit/],
   ['CONFLICT', 'core.version_conflict', /operation changed.*Reload the order/],
   ['FORBIDDEN', 'core.forbidden', /permission to change materials/],
   ['INTERNAL_SERVER_ERROR', 'core.internal', /Could not confirm the change/],
@@ -611,7 +612,9 @@ it('#1196 pages material choices independently and keeps both selections when se
   await user.type(screen.getByLabelText('Total quantity (m)'), '5');
   await user.click(screen.getByRole('button', { name: 'Save material' }));
   await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
-  expect(writes).toMatchObject([{ articleId: paper, sourceWarehouseId: stores }]);
+  expect(writes).toMatchObject([
+    { articleId: paper, expectedStockUnit: 'METRE', sourceWarehouseId: stores },
+  ]);
 });
 it('keeps off-page references and multiline notes, and reports a saved edit when refresh fails', async () => {
   const user = userEvent.setup();
@@ -658,6 +661,7 @@ it('keeps off-page references and multiline notes, and reports a saved edit when
     {
       materialId: lineId,
       articleId: replacement,
+      expectedStockUnit: 'KILOGRAM',
       sourceWarehouseId: stores,
       note: 'Keep dry\nStack flat',
     },

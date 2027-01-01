@@ -58,6 +58,10 @@ To load a mixed page of operations, select `hasMaterials` and `lines(first: 25, 
 
 `planningChangeOrderMaterial` also requires `planning.productionOrder:update`. Send the operation's `id` and `expectedVersion` on every change. To add a line, send `articleId`, `sourceWarehouseId`, a positive `quantity` with up to 12 whole digits and six decimal places, and an optional `note`. To replace a line, include its `materialId`. Omit the note to clear it. To retire a line, send `materialId` and `retire: true` without the material fields. Read the operation again after saving to get current line IDs and the next version.
 
+When adding a line or switching articles, send the article's `stockUnit` shown during entry as `expectedStockUnit`. If it is missing or has changed, `planning.material_unit_changed` leaves the operation and its lines unchanged. Reload the article and confirm the quantity in the current unit before retrying. Do not retry with the new unit alone.
+
+Omit `expectedStockUnit` when keeping the same article or retiring a line. Same-article edits keep the line's original unit. If that unit is unknown, only the note can change. To use the article's current unit, retire the line and add it again.
+
 ## Production order deadlines
 
 On **Release orders**, select **Edit** beside a deadline. Use the plant's local date and time. Leave the time blank to follow the effective rule. The plant override takes precedence over the company rule. The default is start of day (00:00). End of shift depends on the plant calendar. Enter `00:00` to keep midnight even if the rule changes. **Clear deadline** removes both values.

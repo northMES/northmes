@@ -8,6 +8,8 @@ import type { TypedDocumentNode as DocumentNode } from '@apollo/client';
 export type PlanningChangeOrderMaterialInput = {
   /** Assigned article consumed by the operation. */
   readonly articleId?: string | null | undefined;
+  /** Stock unit shown for the quantity. Required when adding a line or changing its article. */
+  readonly expectedStockUnit?: string | null | undefined;
   /** The version of the entity that the change was made on; the command is refused when the entity has changed since. */
   readonly expectedVersion: number;
   /** The id of the entity the command changes. */

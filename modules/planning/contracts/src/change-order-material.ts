@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { defineCommandContract } from '@northmes/contracts';
+import { defineCommandContract, stockUnit } from '@northmes/contracts';
 import { z } from 'zod';
 import { createProductionOrder } from './create-production-order.ts';
 
@@ -15,6 +15,11 @@ export const changeOrderMaterial = defineCommandContract({
       materialId: z.uuid().describe('Active line to edit or retire. Omit to add.').optional(),
       retire: z.boolean().describe('Retire this line without deleting its history.').optional(),
       articleId: z.uuid().describe('Assigned article consumed by the operation.').optional(),
+      expectedStockUnit: stockUnit
+        .describe(
+          'Stock unit shown for the quantity. Required when adding a line or changing its article.',
+        )
+        .optional(),
       sourceWarehouseId: z.uuid().describe('Active warehouse mapped to the plant.').optional(),
       quantity: createProductionOrder.fields.shape.quantity
         .describe('Total for the order, in stock units, with up to six decimal places.')
@@ -28,9 +33,14 @@ export const changeOrderMaterial = defineCommandContract({
         .optional(),
     })
     .refine(
-      ({ retire, materialId, articleId, sourceWarehouseId, quantity, note }) =>
+      ({ retire, materialId, articleId, expectedStockUnit, sourceWarehouseId, quantity, note }) =>
         retire
-          ? !!materialId && !articleId && !sourceWarehouseId && !quantity && note === undefined
+          ? !!materialId &&
+            !articleId &&
+            !expectedStockUnit &&
+            !sourceWarehouseId &&
+            !quantity &&
+            note === undefined
           : !!articleId && !!sourceWarehouseId && !!quantity,
       'Supply a complete material or retire an existing line.',
     ),

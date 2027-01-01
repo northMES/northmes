@@ -59,6 +59,7 @@ export const changeOrderMaterialHandler = {
     {
       materialId,
       articleId,
+      expectedStockUnit,
       sourceWarehouseId,
       quantity,
       retire,
@@ -136,11 +137,20 @@ export const changeOrderMaterialHandler = {
         });
       }
       const stockUnit = await lockArticleForPlanning(tx, plantId, articleId);
+      const original = line?.article_id === articleId.toLowerCase() ? line : undefined;
+      if (!original && expectedStockUnit !== stockUnit) {
+        throw new DomainError({
+          code: 'planning.material_unit_changed',
+          status: HttpStatus.PRECONDITION_FAILED,
+          message:
+            'Reload the article and confirm the quantity in its current stock unit before saving.',
+        });
+      }
       if (!(await lockWarehouseForPlanning(tx, plantId, sourceWarehouseId)))
         throw new BadRequestException('Choose an active warehouse at this plant.');
       const fields = {
         // Even a missing legacy unit belongs to the original quantity.
-        stock_unit: line?.article_id === articleId.toLowerCase() ? line.stock_unit : stockUnit,
+        stock_unit: original ? original.stock_unit : stockUnit,
         article_id: articleId,
         source_warehouse_id: sourceWarehouseId,
         quantity,
