@@ -25,6 +25,30 @@ import ts from 'typescript';
 /** TypeScript and JavaScript sources, the files the TypeScript parser reads. */
 const sourceExtension = /\.[cm]?[jt]sx?$/;
 const appPath = /^apps\/(backend|web)\//;
+const alternatives = /\{[^{}]*,[^{}]*\}/;
+
+/** @param {string} pattern @param {(path: string) => boolean} forbidden */
+function matchesAlternative(pattern, forbidden) {
+  if (!pattern.includes('/') || !pattern.includes('{')) return forbidden(pattern);
+  const pending = [pattern];
+  // Keep the repository check bounded. Require simpler globs beyond this budget.
+  let budget = 256;
+  while (pending.length) {
+    const name = pending.pop() ?? '';
+    const group = alternatives.exec(name);
+    if (!group) {
+      if (forbidden(name)) return true;
+      continue;
+    }
+    const prefix = name.slice(0, group.index);
+    const suffix = name.slice(group.index + group[0].length);
+    for (const choice of group[0].slice(1, -1).split(',')) {
+      if (--budget < 0) return true;
+      pending.push(prefix + choice + suffix);
+    }
+  }
+  return false;
+}
 
 // Check literals as well as imports: a file URL or a glob can read the other app's
 // sources without importing them. Only the backend may read the web build.
@@ -33,7 +57,7 @@ function appReferences({ path, text }) {
   const app = appPath.exec(path)?.[1];
   if (!app) return [];
   const other = app === 'backend' ? 'web' : 'backend';
-  if (!text.includes(other) && !text.includes('\\')) return [];
+  if (!text.includes(other) && !text.includes('\\') && !/\{[\w./-]*,/.test(text)) return [];
   const manifest = path.endsWith('/package.json');
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   /** @type {Finding[]} */
@@ -42,16 +66,23 @@ function appReferences({ path, text }) {
   /** @param {string} imported @param {number} pos @param {boolean} isImport */
   function check(imported, pos, isImport) {
     const name = imported.replace(/^(?:workspace|npm|file|link):/, '').replaceAll('\\', '/');
+    if (matchesAlternative(name, (candidate) => forbidden(candidate, isImport))) {
+      findings.push({ path, line: source.getLineAndCharacterOfPosition(pos).line + 1, imported });
+    }
+  }
+
+  /** @param {string} name @param {boolean} isImport */
+  function forbidden(name, isImport) {
     const pkg = `@northmes/${other}`;
     const target = name.startsWith('.')
       ? posix.join(posix.dirname(path), name)
       : posix.normalize(name.replace(/^\/+/, ''));
     const folder = `apps/${other}`;
     if (name !== pkg && !name.startsWith(`${pkg}/`) && !name.startsWith(`${pkg}@`)) {
-      if (target !== folder && !target.startsWith(`${folder}/`)) return;
-      if (!isImport && other === 'web' && /^apps\/web\/dist(?:\/|$)/.test(target)) return;
+      if (target !== folder && !target.startsWith(`${folder}/`)) return false;
+      if (!isImport && other === 'web' && /^apps\/web\/dist(?:\/|$)/.test(target)) return false;
     }
-    findings.push({ path, line: source.getLineAndCharacterOfPosition(pos).line + 1, imported });
+    return true;
   }
 
   /** @param {ts.Node} node @param {boolean} [isImport] */

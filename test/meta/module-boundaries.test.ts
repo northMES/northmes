@@ -20,6 +20,22 @@ function describeFinding({
 }
 
 describe('module-boundaries', () => {
+  it('ADR 0070 checks brace alternatives in source globs and permits web build reads', () => {
+    const path = 'apps/backend/src/main.ts';
+    const text = [
+      "globSync('../../{backend,web}/src/**/*.ts', { cwd: import.meta.dirname });",
+      "globSync('../../{backend,web}/dist/**/*');",
+      "globSync('../../{backend,web}/{dist,src}/**/*.{js,ts}');",
+      "globSync('../../{backend,docs}/src/**/*.ts');",
+      "globSync('../../{backend,we{b,bs}}/src/**/*.ts');",
+    ].join('\n');
+    expect(scan([{ path, text }]).map(describeFinding)).toEqual([
+      `${path}:1 imports ../../{backend,web}/src/**/*.ts`,
+      `${path}:3 imports ../../{backend,web}/{dist,src}/**/*.{js,ts}`,
+      `${path}:5 imports ../../{backend,we{b,bs}}/src/**/*.ts`,
+    ]);
+  });
+
   it('ADR 0070 resolves source paths after an interpolated module directory', () => {
     const path = 'apps/backend/src/main.ts';
     const text = [
