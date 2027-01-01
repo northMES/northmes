@@ -631,9 +631,11 @@ describe('defineCommand', () => {
     const contract = defineCommandContract({
       name: 'planning.noteProductionOrder',
       target: 'none',
-      fields: z.object({ note: z.string().toUpperCase(), pin: z.int() }).superRefine((data, ctx) => {
-        ctx.addIssue({ code: 'custom', path: ['note'], message: `${data.note}: ${data.pin}` });
-      }),
+      fields: z
+        .object({ note: z.string().toUpperCase(), pin: z.int() })
+        .superRefine((data, ctx) => {
+          ctx.addIssue({ code: 'custom', path: ['note'], message: `${data.note}: ${data.pin}` });
+        }),
       permission: 'planning.productionOrder:note',
     });
     expect(() => parseCommandInput(contract, { note: 'private-marker', pin: 5678 })).toThrow(

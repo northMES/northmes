@@ -3,58 +3,51 @@
 import type { z } from 'zod';
 import type { FieldError } from './domain-error.ts';
 
-/**
- * A refinement can quote a different field from the one it marks. Bound the work on a rejected
- * request, falling back to fixed messages for large or cyclic inputs.
- */
-function submittedText(input: unknown): string[] | undefined {
-  const pending = [input];
-  const text = new Set<string>();
-  for (let index = 0; index < pending.length; index++) {
-    const value = pending[index];
-    // Short labels such as "name" often appear in another field's guidance.
-    if (typeof value === 'string' && value.trim().length >= 6) text.add(value.trim());
-    if (typeof value !== 'object' || value === null) continue;
-    for (const key in value) {
-      if (!Object.hasOwn(value, key)) continue;
-      if (pending.length >= 512) return undefined;
-      const child = (value as Record<string, unknown>)[key];
-      if (
-        typeof child === 'string' &&
-        /password|secret|token|apiKey|pin/i.test(key) &&
-        child.trim()
-      ) {
-        text.add(child.trim());
-      }
-      pending.push(child);
-    }
-  }
-  return [...text];
-}
+/** Only exact, reviewed contract messages may pass through. Refinements can quote any input. */
+const fixedGuidance = new Set([
+  'An article translates only its name.',
+  'Choose a language.',
+  'Choose a stock unit.',
+  'Choose an active article group of the company.',
+  'Enter a name.',
+  'Enter an article number.',
+  'Enter an email address, such as name@example.com.',
+  'The name already has a translation into this language.',
+]);
 
-function fieldMessage(issue: z.ZodIssue, input: unknown, text: string[] | undefined): string {
-  if (issue.code === 'unrecognized_keys') return 'Unexpected field.';
-  if (!text || text.some((value) => issue.message.includes(value))) return 'Invalid value.';
-  let value = input;
-  for (const key of issue.path) {
-    if (typeof value !== 'object' || value === null || !Object.hasOwn(value, key)) break;
-    value = (value as Record<PropertyKey, unknown>)[key];
+function fieldMessage(issue: z.ZodIssue): string {
+  if (fixedGuidance.has(issue.message)) return issue.message;
+  switch (issue.code) {
+    case 'unrecognized_keys':
+      return 'Unexpected field.';
+    case 'invalid_format':
+      return issue.format === 'uuid' ? 'Invalid UUID' : 'Invalid format.';
+    case 'invalid_type':
+      return 'Invalid type.';
+    case 'too_small':
+      if (issue.origin === 'number' && typeof issue.minimum === 'number') {
+        return `Too small: expected number to be ${issue.inclusive ? '>=' : '>'}${issue.minimum}`;
+      }
+      return 'Value is too small.';
+    case 'too_big':
+      if (issue.origin === 'string' && issue.inclusive && typeof issue.maximum === 'number') {
+        const label = issue.path.at(-1) === 'note' ? 'Note' : 'Text';
+        return `${label} can be at most ${issue.maximum} characters.`;
+      }
+      return 'Value is too large.';
+    default:
+      return 'Invalid value.';
   }
-  if (typeof value === 'string' && value.trim() && issue.message.includes(value.trim())) {
-    return 'Invalid value.';
-  }
-  return issue.message;
 }
 
 /** Both transports use input-relative paths. Filter schemas parse one argument at a time. */
-export function fieldErrorsOf(error: z.ZodError, input: unknown, field?: string): FieldError[] {
-  const text = submittedText(input);
+export function fieldErrorsOf(error: z.ZodError, field?: string): FieldError[] {
   return error.issues.map((issue) => ({
     path: [
       ...(field === undefined ? [] : [field]),
       ...issue.path.map((segment) => (typeof segment === 'symbol' ? String(segment) : segment)),
     ],
-    message: fieldMessage(issue, input, text),
+    message: fieldMessage(issue),
     code: issue.code,
   }));
 }

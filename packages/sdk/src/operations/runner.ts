@@ -202,7 +202,7 @@ export async function runOperation(
         HttpStatus.BAD_REQUEST,
         'core.invalid_input',
         `Invalid input for ${contract.name}`,
-        fieldErrorsOf(parsed.error, input),
+        fieldErrorsOf(parsed.error),
       );
     }
     checkPageSize(operation, surface, parsed.data);

@@ -55,5 +55,5 @@ export function parseGraphQLInput<Schema extends z.ZodType>(
 ): z.output<Schema> {
   const parsed = schema.safeParse(input);
   if (parsed.success) return parsed.data;
-  throw invalidGraphQLInput(`Invalid input for ${name}`, fieldErrorsOf(parsed.error, input));
+  throw invalidGraphQLInput(`Invalid input for ${name}`, fieldErrorsOf(parsed.error));
 }

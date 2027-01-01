@@ -257,7 +257,7 @@ export function masterDataService<
       if (values[field] == null) continue;
       const result = schemas[field]?.safeParse(values[field]);
       if (result?.success) parsed[field] = result.data;
-      else if (result) fieldErrors.push(...fieldErrorsOf(result.error, values[field], field));
+      else if (result) fieldErrors.push(...fieldErrorsOf(result.error, field));
     }
     if (fieldErrors.length > 0) {
       throw invalidGraphQLInput(`Invalid filter for ${definition.find.name}`, fieldErrors);
