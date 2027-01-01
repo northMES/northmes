@@ -136,7 +136,7 @@ describe('planningReleaseProductionOrder', () => {
         headers: { authorization, 'x-northmes-plant': slug },
       });
       const document = `mutation ($input: Planning${action}Input!) {
-        ${mutation}(input: $input) { version parentOrderId parentOrder { id } }
+        ${mutation}(input: $input) { version priority manualStockOrder parentOrderId parentOrder { id } }
       }`;
       async function change(client: typeof planner, number: string) {
         const id = await writeOrder(plant, number);
@@ -147,7 +147,15 @@ describe('planningReleaseProductionOrder', () => {
       }
 
       expect(await change(planner, '1011')).toMatchObject({
-        data: { [mutation]: { version: 3, parentOrderId, parentOrder: { id: parentOrderId } } },
+        data: {
+          [mutation]: {
+            version: 3,
+            priority: null,
+            manualStockOrder: false,
+            parentOrderId,
+            parentOrder: { id: parentOrderId },
+          },
+        },
       });
       expect.soft(await change(writer, '1012')).toMatchObject({
         data: null,
