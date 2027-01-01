@@ -10,6 +10,7 @@ import { PageFrame, type PageState } from '../../../../ui/components/page-frame/
 import { isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { OrderDeadline } from '../release-orders/index.ts';
 import { EditableProductionOrder } from './editable-production-order.graphql.ts';
+import { OrderPriority } from './order-priority.tsx';
 
 export function PlantEditOrder({ orderId }: { readonly orderId: string }) {
   const { plant } = useShell();
@@ -54,13 +55,10 @@ export function PlantEditOrder({ orderId }: { readonly orderId: string }) {
       {loading && <p>Loading production order…</p>}
       {state.status === 'ready' && order && (
         <>
-          <FormSection title="Deadline">
+          <FormSection title="Deadline and priority">
             <OrderDeadline order={order} rule={data?.planningDeadlineRule} editable />
-            <p>Priority: {order.priority ?? 'Unassigned'} (read-only)</p>
-            <p>
-              Only the deadline can be changed here. Article, quantity, priority, earliest start,
-              board color and notes cannot be edited.
-            </p>
+            <OrderPriority key={order.id} order={order} />
+            <p>Article, quantity, earliest start, board color and notes cannot be edited.</p>
           </FormSection>
           <Link
             className="text-link underline"
