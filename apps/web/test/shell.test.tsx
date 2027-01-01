@@ -317,7 +317,8 @@ describe('the shell', () => {
     const { fetch } = fakeApi(
       {
         CoreCompanies: demoCompanies,
-        CoreViewer: () => viewer(['core.tool:read', 'core.customer:read'], []),
+        CoreViewer: () =>
+          viewer(['core.tool:read', 'core.customer:read', 'planning.customerOrder:read'], []),
       },
       demoCompanies,
     );

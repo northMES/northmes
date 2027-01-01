@@ -54,6 +54,7 @@ const releaseOnePlantFree = [
   'Mutation.coreUpdateTool',
   'Mutation.coreUpdateWarehouse',
   'Mutation.coreUpsertArticle',
+  'Mutation.planningSetDeliveringPlant',
   'Query.coreArticle',
   'Query.coreArticleFacets',
   'Query.coreArticleGroup',

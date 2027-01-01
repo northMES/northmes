@@ -6,6 +6,7 @@
  * each as `<resource>:<action>` into core.permission.
  */
 export const planningPermissions = {
+  'planning.customerOrder': ['assign', 'create', 'read', 'supply', 'update'],
   'planning.jobOrder': ['breakLock', 'lock', 'schedule'],
   'planning.productionOrder': ['create', 'read', 'release', 'update'],
   'planning.settings': ['manage'],
@@ -20,11 +21,17 @@ export const planningRoles = {
   planner: [
     'core.article:read',
     'core.calendar:read',
+    'core.customer:read',
     'core.equipment:read',
     'core.equipmentGroup:read',
     'core.routing:read',
     'core.tool:read',
     'core.warehouse:read',
+    'planning.customerOrder:assign',
+    'planning.customerOrder:create',
+    'planning.customerOrder:read',
+    'planning.customerOrder:supply',
+    'planning.customerOrder:update',
     'planning.jobOrder:lock',
     'planning.jobOrder:schedule',
     'planning.productionOrder:create',

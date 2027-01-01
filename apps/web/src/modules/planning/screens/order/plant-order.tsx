@@ -20,6 +20,7 @@ import { usePlanningSearch } from '../../use-planning-search.ts';
 import { OrderLinks } from './order-links.tsx';
 import { OrderMaterialList } from './order-material-list.tsx';
 import { PlantOrderDetails, type PlantOrderDetailsQuery } from './plant-order.graphql.ts';
+import { SuppliedCustomerLines } from './supplied-lines.tsx';
 
 type Job = PlantOrderDetailsQuery['planningJobOrders']['edges'][number]['node'];
 const units = {
@@ -195,6 +196,14 @@ export function PlantOrder({ id }: { readonly id: string }) {
               </div>
             </dl>
           </div>
+          {permissions.includes('planning.customerOrder:read') && (
+            <SuppliedCustomerLines
+              showCustomer={permissions.includes('core.customer:read')}
+              key={`${id}:${order.version}`}
+              orderId={id}
+              quantity={quantity}
+            />
+          )}
           {data && (
             <OrderLinks
               key={order.version}
