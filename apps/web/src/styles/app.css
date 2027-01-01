@@ -82,6 +82,17 @@
   initial-value: 1;
 }
 
+/* Switch primary links to the system palette immediately, overriding transition-colors. */
+@media (forced-colors: active) {
+  a.bg-primary {
+    --primary: Canvas;
+    --primary-hover: Canvas;
+    --primary-foreground: LinkText;
+    border-color: LinkText;
+    transition: none;
+  }
+}
+
 @layer components {
   [data-sidebar="content"] {
     --sidebar-entry-height: max(calc(8 * var(--spacing)), var(--nm-target-min));
@@ -145,13 +156,6 @@
 
   /* Forced colors drop the veil and the hatch, so a dashed system-colour edge marks the row. */
   @media (forced-colors: active) {
-    a.bg-primary {
-      --primary: Canvas;
-      --primary-hover: Canvas;
-      --primary-foreground: LinkText;
-      border-color: LinkText;
-    }
-
     a[data-sidebar][data-active] {
       --sidebar-primary: Canvas;
       --sidebar-primary-foreground: LinkText;
