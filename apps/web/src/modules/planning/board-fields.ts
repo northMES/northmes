@@ -258,7 +258,7 @@ export interface BoardFieldOption {
  * The fields the board settings page offers (#762, BF4): the NorthMES fields, the ERP keys found in
  * the snapshot's orders, each with a sample value and how many orders carry it, and the fields the
  * modules contribute to the block fields slot. Only example mode has a snapshot with these
- * sources. Plant orders currently have no customer links or priority either.
+ * sources. Plant orders have a saved priority but no customer links yet.
  */
 export function boardFieldCatalog(snapshot?: GanttSnapshot): {
   readonly plant: boolean;
@@ -278,7 +278,7 @@ export function boardFieldCatalog(snapshot?: GanttSnapshot): {
   return {
     plant: snapshot === undefined,
     core: coreFields
-      .filter(({ id }) => snapshot !== undefined || (id !== 'customer' && id !== 'priority'))
+      .filter(({ id }) => snapshot !== undefined || id !== 'customer')
       .map((field) => ({
         id: field.id,
         label: field.label,
