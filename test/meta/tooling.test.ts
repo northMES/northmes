@@ -110,47 +110,6 @@ interface RdjsonReport {
 
 const biomeBin = createRequire(import.meta.url).resolve('@biomejs/biome/bin/biome');
 
-// Biome's stdin mode prints no diagnostics, so the sources go into a temporary folder under their
-// repository paths, next to a copy of the root biome.json, and Biome lints that folder.
-function processEnvErrors(sources: Record<string, string>): string[] {
-  return lintErrors(sources, 'lint/style/noProcessEnv').map(({ path }) => path);
-}
-
-/** One error of a Biome rule: the file and the line it is on. */
-interface LintError {
-  readonly path: string;
-  readonly line: number;
-}
-
-// The errors of one Biome rule in the sources, sorted by file and line.
-function lintErrors(sources: Record<string, string>, rule: string): LintError[] {
-  const dir = mkdtempSync(join(tmpdir(), 'northmes-biome-'));
-  try {
-    writeFileSync(join(dir, 'biome.json'), readText('biome.json'));
-    mkdirSync(join(dir, 'lint'));
-    for (const plugin of globSync('lint/*.grit', { cwd: root })) {
-      writeFileSync(join(dir, plugin), readText(plugin));
-    }
-    for (const [path, source] of Object.entries(sources)) {
-      mkdirSync(dirname(join(dir, path)), { recursive: true });
-      writeFileSync(join(dir, path), source);
-    }
-    const result = spawnSync(
-      process.execPath,
-      [biomeBin, 'lint', '--reporter=rdjson', ...Object.keys(sources)],
-      { cwd: dir, encoding: 'utf8' },
-    );
-    const report = JSON.parse(result.stdout) as RdjsonReport;
-
-    return (report.diagnostics ?? [])
-      .filter((d) => d.code?.value === rule && d.severity === 'ERROR')
-      .map((d) => ({ path: d.location?.path ?? '', line: d.location?.range?.start?.line ?? 0 }))
-      .sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 describe('engineering decisions', () => {
   const modulePath = 'apps/web/src/modules/planning/screen.tsx';
   const domain = 'modules/planning/domain/src/compare.ts';
@@ -283,6 +242,141 @@ import type { Client } from '@northmes/web-sdk/client';`;
     expect(lintErrors({ [path]: source }, 'plugin')).toEqual([{ path, line: 1 }]);
   });
 });
+
+describe('Quantity precision', () => {
+  it('checks quantity fields on indexed rows without flagging boolean expressions', () => {
+    const path = 'apps/web/src/modules/planning/rows.ts';
+    const source = [
+      'Number(rows[i].quantity);',
+      'parseFloat(rows.at(0)?.scrapQuantity);',
+      'Number(rows[i].quantity === rows[j].quantity);',
+    ].join('\n');
+    expect(lintErrors({ [path]: source }, 'plugin')).toEqual([
+      { path, line: 1 },
+      { path, line: 2 },
+    ]);
+  });
+
+  it('rejects direct decimal conversions in web modules and allows comparisons and rates', () => {
+    const path = 'apps/web/src/modules/planning/screens/orders/orders.tsx';
+    const source = [
+      'Number(order.quantity);',
+      'parseFloat(operation.sendAheadQuantity);',
+      'Number.parseFloat(goodQuantity);',
+      'Number(quantity.trim());',
+      'Number(stockQuantity(units));',
+      'parseFloat(row.job.quantityText);',
+      'Number(a.quantity > 0) - Number(b.quantity > 0);',
+      'Number(quantity === other.quantity);',
+      'Number(operation.piecesPerCycle);',
+      'formatQuantity(job.quantity, unit, formats);',
+      'Number(quantityCount);',
+    ].join('\n');
+
+    expect(
+      lintErrors({ [path]: source, 'apps/web/test/orders.test.ts': source }, 'plugin'),
+    ).toEqual([1, 2, 3, 4, 5, 6].map((line) => ({ path, line })));
+  });
+});
+
+describe('SQL and command boundaries', () => {
+  it('requires literals in SQL escape hatches, including every identifier segment', () => {
+    const handler = 'apps/backend/src/modules/example/core/commands/save.ts';
+    const sdk = 'packages/sdk/src/lists/query.ts';
+    const source = `sql.raw<string>(fragment);
+sql.lit(input.name);
+sql.id('core', table, 'id');
+sql.ref(\`article.\${field}\`);
+sql.raw('a' + input + 'b');
+sql.id('core', 'article');
+sql.ref("article.id");
+sql.lit(1);
+sql.lit(false);
+sql.raw('count(*)');
+sql\`where id = \${id}\`;
+sql.raw(\`count(*)\`);
+sql.id(...segments);
+sql.lit(null);`;
+    expect(
+      lintErrors(
+        {
+          [handler]: source,
+          [sdk]: source,
+          'apps/backend/src/db/query.ts': source,
+          'apps/backend/src/modules/example/core/query.ts': 'sql.raw(input);',
+        },
+        'plugin',
+      ),
+    ).toEqual([
+      ...[1, 2, 3, 4, 5, 13].map((line) => ({ path: handler, line })),
+      { path: 'apps/backend/src/modules/example/core/query.ts', line: 1 },
+      ...[1, 2, 3, 4, 5, 13].map((line) => ({ path: sdk, line })),
+    ]);
+  });
+
+  it('keeps Kysely writes in module commands and allows reads in services', () => {
+    const module = 'apps/backend/src/modules/example';
+    const service = `${module}/core/order.service.ts`;
+    const api = `${module}/api/order.ts`;
+    const source = `tx.insertInto('orders').values(row);
+context.tx.updateTable('orders').set(row);
+db.deleteFrom('orders');
+tx.mergeInto<'orders'>('orders');
+db.selectFrom('orders').selectAll();`;
+    expect(
+      lintErrors(
+        {
+          [service]: source,
+          [api]: source,
+          [`${module}/core/commands/save.handler.ts`]: source,
+          'packages/sdk/src/master-data/service.ts': source,
+        },
+        'plugin',
+      ),
+    ).toEqual([api, service].flatMap((path) => [1, 2, 3, 4].map((line) => ({ path, line }))));
+  });
+});
+
+// Biome's stdin mode prints no diagnostics, so the sources go into a temporary folder under their
+// repository paths, next to a copy of the root biome.json, and Biome lints that folder.
+function processEnvErrors(sources: Record<string, string>): string[] {
+  return lintErrors(sources, 'lint/style/noProcessEnv').map(({ path }) => path);
+}
+
+/** One error of a Biome rule: the file and the line it is on. */
+interface LintError {
+  readonly path: string;
+  readonly line: number;
+}
+
+// The errors of one Biome rule in the sources, sorted by file and line.
+function lintErrors(sources: Record<string, string>, rule: string): LintError[] {
+  const dir = mkdtempSync(join(tmpdir(), 'northmes-biome-'));
+  try {
+    writeFileSync(join(dir, 'biome.json'), readText('biome.json'));
+    mkdirSync(join(dir, 'lint'));
+    for (const plugin of globSync('lint/*.grit', { cwd: root })) {
+      writeFileSync(join(dir, plugin), readText(plugin));
+    }
+    for (const [path, source] of Object.entries(sources)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), source);
+    }
+    const result = spawnSync(
+      process.execPath,
+      [biomeBin, 'lint', '--reporter=rdjson', ...Object.keys(sources)],
+      { cwd: dir, encoding: 'utf8' },
+    );
+    const report = JSON.parse(result.stdout) as RdjsonReport;
+
+    return (report.diagnostics ?? [])
+      .filter((d) => d.code?.value === rule && d.severity === 'ERROR')
+      .map((d) => ({ path: d.location?.path ?? '', line: d.location?.range?.start?.line ?? 0 }))
+      .sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe('tooling', () => {
   it('turbo.json caches build, typecheck and lint and defines no test task', () => {
@@ -853,99 +947,5 @@ describe('tooling', () => {
     const keys = Object.keys((parse(readText('pnpm-lock.yaml')) as Lockfile).snapshots ?? {});
 
     expect(keys.filter((key) => key.startsWith('@module-federation/'))).toEqual([]);
-  });
-});
-
-describe('Quantity precision', () => {
-  it('checks quantity fields on indexed rows without flagging boolean expressions', () => {
-    const path = 'apps/web/src/modules/planning/rows.ts';
-    const source = [
-      'Number(rows[i].quantity);',
-      'parseFloat(rows.at(0)?.scrapQuantity);',
-      'Number(rows[i].quantity === rows[j].quantity);',
-    ].join('\n');
-    expect(lintErrors({ [path]: source }, 'plugin')).toEqual([
-      { path, line: 1 },
-      { path, line: 2 },
-    ]);
-  });
-
-  it('rejects direct decimal conversions in web modules and allows comparisons and rates', () => {
-    const path = 'apps/web/src/modules/planning/screens/orders/orders.tsx';
-    const source = [
-      'Number(order.quantity);',
-      'parseFloat(operation.sendAheadQuantity);',
-      'Number.parseFloat(goodQuantity);',
-      'Number(quantity.trim());',
-      'Number(stockQuantity(units));',
-      'parseFloat(row.job.quantityText);',
-      'Number(a.quantity > 0) - Number(b.quantity > 0);',
-      'Number(quantity === other.quantity);',
-      'Number(operation.piecesPerCycle);',
-      'formatQuantity(job.quantity, unit, formats);',
-      'Number(quantityCount);',
-    ].join('\n');
-
-    expect(
-      lintErrors({ [path]: source, 'apps/web/test/orders.test.ts': source }, 'plugin'),
-    ).toEqual([1, 2, 3, 4, 5, 6].map((line) => ({ path, line })));
-  });
-});
-
-describe('SQL and command boundaries', () => {
-  it('requires literals in SQL escape hatches, including every identifier segment', () => {
-    const handler = 'apps/backend/src/modules/example/core/commands/save.ts';
-    const sdk = 'packages/sdk/src/lists/query.ts';
-    const source = `sql.raw<string>(fragment);
-sql.lit(input.name);
-sql.id('core', table, 'id');
-sql.ref(\`article.\${field}\`);
-sql.raw('a' + input + 'b');
-sql.id('core', 'article');
-sql.ref("article.id");
-sql.lit(1);
-sql.lit(false);
-sql.raw('count(*)');
-sql\`where id = \${id}\`;
-sql.raw(\`count(*)\`);
-sql.id(...segments);
-sql.lit(null);`;
-    expect(
-      lintErrors(
-        {
-          [handler]: source,
-          [sdk]: source,
-          'apps/backend/src/db/query.ts': source,
-          'apps/backend/src/modules/example/core/query.ts': 'sql.raw(input);',
-        },
-        'plugin',
-      ),
-    ).toEqual([
-      ...[1, 2, 3, 4, 5, 13].map((line) => ({ path: handler, line })),
-      { path: 'apps/backend/src/modules/example/core/query.ts', line: 1 },
-      ...[1, 2, 3, 4, 5, 13].map((line) => ({ path: sdk, line })),
-    ]);
-  });
-
-  it('keeps Kysely writes in module commands and allows reads in services', () => {
-    const module = 'apps/backend/src/modules/example';
-    const service = `${module}/core/order.service.ts`;
-    const api = `${module}/api/order.ts`;
-    const source = `tx.insertInto('orders').values(row);
-context.tx.updateTable('orders').set(row);
-db.deleteFrom('orders');
-tx.mergeInto<'orders'>('orders');
-db.selectFrom('orders').selectAll();`;
-    expect(
-      lintErrors(
-        {
-          [service]: source,
-          [api]: source,
-          [`${module}/core/commands/save.handler.ts`]: source,
-          'packages/sdk/src/master-data/service.ts': source,
-        },
-        'plugin',
-      ),
-    ).toEqual([api, service].flatMap((path) => [1, 2, 3, 4].map((line) => ({ path, line }))));
   });
 });
