@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import 'reflect-metadata';
-import { HttpStatus, NotFoundException } from '@nestjs/common';
+import { HttpException, HttpStatus, NotFoundException } from '@nestjs/common';
 import {
   defineCommandContract,
   defineListDeclaration,
@@ -292,6 +292,25 @@ describe('runOperation', () => {
         status: 404,
         code: 'core.not_found',
         message: `Gauge ${GAUGE_ID} was not found`,
+        correlationId: 'corr-1',
+      },
+    });
+  });
+
+  it('ADR0073-W3 a Nest rate limit keeps its status and correlation id', async () => {
+    const result = await run(
+      'get',
+      async () => {
+        throw new HttpException('Try again later.', HttpStatus.TOO_MANY_REQUESTS);
+      },
+      { input: { id: GAUGE_ID } },
+    );
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        status: 429,
+        code: 'core.rate_limited',
+        message: 'Try again later.',
         correlationId: 'corr-1',
       },
     });
