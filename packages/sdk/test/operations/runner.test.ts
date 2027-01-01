@@ -310,12 +310,40 @@ describe('runOperation', () => {
       ok: false,
       error: {
         status: 429,
-        code: 'core.rate_limited',
+        code: 'core.request.rate_limited',
         message: 'Try again later.',
         correlationId: 'corr-1',
       },
     });
   });
+
+  it.each([0, 27, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, '42'])(
+    'ADR0073-W3 WebMCP keeps only safe retry seconds from a Nest 429 (%s)',
+    async (retryAfterSeconds) => {
+      const result = await run(
+        'get',
+        async () => {
+          throw new HttpException(
+            { message: 'Try again later.', details: { retryAfterSeconds, internal: true } },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        },
+        { surface: 'webmcp', input: { id: GAUGE_ID } },
+      );
+      expect(result).toEqual({
+        ok: false,
+        error: {
+          status: 429,
+          code: 'core.request.rate_limited',
+          message: 'Try again later.',
+          correlationId: 'corr-1',
+          ...(retryAfterSeconds === 0 || retryAfterSeconds === 27
+            ? { details: { retryAfterSeconds } }
+            : {}),
+        },
+      });
+    },
+  );
 
   it('ADR0073-W3 an input that fails the contract is 400 core.invalid_input with field errors, and the handler does not run', async () => {
     const handle = vi.fn(async () => storedGauge());
