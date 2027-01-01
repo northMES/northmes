@@ -68,8 +68,12 @@ function StockOrderPage({ plant }: { readonly plant: string }) {
       ) : (
         <FormSection title="Stock order">
           <p>
-            Use plant time. Leave the time blank to follow the plant rule. Release the order
-            separately from the production orders list.
+            Use plant time. Leave the time blank to follow the plant rule. After saving, release the
+            order in{' '}
+            <Link className="text-link underline" to={planningLinks.release({ plant }).href}>
+              Release orders
+            </Link>
+            .
           </p>
           <p>Customer order lines and board colors are unavailable.</p>
           <UnsavedChangesGuard when={dirty} />

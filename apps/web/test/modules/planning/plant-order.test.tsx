@@ -270,6 +270,7 @@ function open(
 it('E02-S05 order details read the article name and full variant code in release list order', async () => {
   open(href, undefined, null, ['planning.productionOrder:read', 'core.article:read']);
   await screen.findByText('LIVE.1');
+  expect(screen.queryByRole('link', { name: 'Edit order' })).toBeNull();
   expect(screen.getByText('Article').nextElementSibling?.textContent).toBe('Styrskena GR-800-R02');
   expect(screen.getByText('Styrskena').lang).toBe('sv');
   expect(screen.getByText('GR-800-R02').closest('[lang="sv"]')).toBeNull();

@@ -26,10 +26,10 @@ test('PO4 a stock order keeps its priority and edited deadline after reload', as
   const link = page.getByRole('link', { name: `Open order ${number}` });
   await expect(link).toBeVisible();
   await checkA11y('Stock order created');
-  const href = await link.getAttribute('href');
-  const orderId = new URL(href ?? '', page.url()).pathname.split('/').at(-1);
-  if (!orderId) throw new Error('Missing order ID');
-  await page.goto(planningLinks.orders.order.edit({ plant, orderId }, { source: 'plant' }).href);
+  await link.click();
+  await expect(page.getByRole('heading', { name: `Order ${number}` })).toBeVisible();
+  await checkA11y('Newly created order details');
+  await page.getByRole('link', { name: 'Edit order' }).click({ timeout: 5000 });
   await expect(page.getByText('Priority: 9 (read-only)')).toBeVisible();
   await checkA11y('Edit plant production order');
   await page.getByRole('button', { name: `Edit deadline for order ${number}` }).click();
