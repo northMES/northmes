@@ -24,6 +24,16 @@ If a request times out, retry with the same ID and scope. For articles, article 
 
 An upsert that matches an existing article number requires `core.article:read` at the request plant or company, even when nothing changes. If an article changes while an upsert waits to write, the server can return `core.version_conflict`. Read the current article and check its status and assignments before submitting the change again.
 
+## Manual warehouse counts
+
+Use the plant header and `planning.stock:read`, `core.article:read` and `core.warehouse:read`. Choose a warehouse from `coreWarehouses`. `planningManualStock(warehouseId: ID!)` lists active articles assigned to this plant, including uncounted articles. Search by article code or name. `planningManualStockItem(warehouseId: ID!, articleId: ID!)` returns one item or null if the article or warehouse is unavailable.
+
+Read `articleId articleCode articleName warehouseId stockUnit quantity countedAt source version`. Before the first count, `version` is 0 and `quantity`, `countedAt` and `source` are null. A recorded zero is `"0.000000"`. When the latest count used a different unit, those three fields are null and the version stays at the latest count.
+
+With `planning.stock:count` as well, call `planningRecordStockCount(input: PlanningRecordStockCountInput!)`. Send `warehouseId`, `articleId`, the current `stockUnit`, `expectedVersion` from the item, a nonnegative `quantity` as decimal text (12 whole digits and six fractional digits at most) and a `reason` of 1 to 500 characters. Enter the physical total. The server records the user and time. On `core.version_conflict`, reload the item and check the quantity and unit before submitting again.
+
+`planningStockCountHistory(warehouseId: ID!, articleId: ID!)` returns observations in descending version order. Select `id version quantity stockUnit countedAt reason source`. Counts have source `manual` and stay separate from ERP data. Both connections support `first` and `after`, `last` and `before`, `pageInfo` and `totalCount`. Moving a warehouse to another plant leaves its earlier observations at the original plant.
+
 ## Production order materials
 
 `planningOrderMaterials(orderId: ID!)` returns a connection of released operations in sequence order, with the operation ID breaking ties. It requires `planning.productionOrder:read`, `core.article:read` and `core.warehouse:read` at the request plant. A line's `quantity` is decimal text for the whole order.

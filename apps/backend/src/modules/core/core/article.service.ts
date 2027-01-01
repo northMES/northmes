@@ -103,8 +103,8 @@ export function searchablePlantArticles() {
     return undefined;
   }
   const { companyId } = requestScope('core.article:read');
-  return sql<{ id: string; code: string; name: string }>`(
-    select id, code, name from core.article
+  return sql<{ id: string; code: string; name: string; stock_unit: StockUnitCode }>`(
+    select id, code, name, stock_unit from core.article
     where company_id = ${companyId} and archived_at is null and ${plantAssignment(principal.plantId)}
   )`;
 }

@@ -9,6 +9,7 @@ export const planningPermissions = {
   'planning.jobOrder': ['breakLock', 'lock', 'schedule'],
   'planning.productionOrder': ['create', 'read', 'release', 'update'],
   'planning.settings': ['manage'],
+  'planning.stock': ['count', 'read'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 /**

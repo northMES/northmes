@@ -72,6 +72,8 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `planning.productionOrder:create` | Create stock orders | At the plant or the company |
 | `planning.productionOrder:read` | Read production orders | At the plant or the company |
 | `planning.productionOrder:release` | Release production orders. Also requires `planning.productionOrder:read`. | At the plant or the company |
+| `planning.stock:read` | Read manual counts and count history with article and warehouse read access. | At the plant or the company |
+| `planning.stock:count` | Record a physical count. Also requires stock, article and warehouse read access. | At the plant or the company |
 | `planning.jobOrder:lock` | Edit a private draft and reserve its production orders | At the plant or the company |
 | `planning.jobOrder:schedule` | Save the draft to the plant schedule | At the plant or the company |
 | `planning.jobOrder:breakLock` | Transfer another planner's reservation with a reason. The Planner role excludes this permission. | At the plant or the company |

@@ -2584,6 +2584,79 @@ type MachineAvailability {
   windows: [AvailabilityWindow!]!
 }
 
+"""An eligible article and its latest physical count at one warehouse."""
+type ManualStockItem {
+  """Current article code."""
+  articleCode: String!
+
+  """Assigned article ID."""
+  articleId: ID!
+
+  """Current article name."""
+  articleName: String!
+
+  """Server time of the usable count, if known."""
+  countedAt: DateTime
+
+  """Six-place decimal count. Null before a count in the current unit."""
+  quantity: String
+
+  """manual for a usable count, otherwise null."""
+  source: String
+
+  """Current article stock unit."""
+  stockUnit: StockUnit!
+
+  """Latest count version or zero before the first count."""
+  version: Int!
+
+  """Active warehouse ID."""
+  warehouseId: ID!
+}
+
+"""
+One page of the ManualStockItem list, with keyset paging over opaque cursors.
+"""
+type ManualStockItemConnection {
+  """The items of the page in the list's order."""
+  edges: [ManualStockItemEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One ManualStockItem of a page, with its cursor."""
+type ManualStockItemEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The ManualStockItem."""
+  node: ManualStockItem!
+}
+
+"""One entry of the ManualStockItem list's orderBy."""
+input ManualStockItemOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: ManualStockItemSortField!
+}
+
+"""The fields the ManualStockItem list sorts by."""
+enum ManualStockItemSortField {
+  """Sorts by code."""
+  CODE
+
+  """Sorts by name."""
+  NAME
+}
+
 """The version of a released operation after a material change."""
 type MaterialRevision {
   """Released operation ID."""
@@ -3080,6 +3153,14 @@ type Mutation {
     """The input of the command planning.linkChildProductionOrder."""
     input: PlanningLinkChildProductionOrderInput!
   ): ProductionOrder!
+
+  """
+  Record an absolute manual count. Needs planning.stock:count and read access to stock, articles and warehouses.
+  """
+  planningRecordStockCount(
+    """The input of the command planning.recordStockCount."""
+    input: PlanningRecordStockCountInput!
+  ): StockCount!
 
   """
   Releases a planned production order. Needs planning.productionOrder:read and planning.productionOrder:release at its plant. Command validators of other modules and plugins may veto it.
@@ -3781,6 +3862,29 @@ input PlanningLinkChildProductionOrderInput {
 
   """Parent production order at the same plant."""
   parentOrderId: String
+}
+
+"""The input of planningRecordStockCount."""
+input PlanningRecordStockCountInput {
+  """Active article assigned to this plant."""
+  articleId: ID!
+
+  """Last observed count version, zero before the first count."""
+  expectedVersion: Int!
+
+  """
+  Nonnegative physical quantity as decimal text, up to six fractional digits.
+  """
+  quantity: String!
+
+  """Reason for the count, up to 500 characters."""
+  reason: String!
+
+  """Current article stock unit: PIECE, METRE, KILOGRAM or LITRE."""
+  stockUnit: String!
+
+  """Active warehouse mapped to this plant."""
+  warehouseId: ID!
 }
 
 """The input of planningReleaseProductionOrder."""
@@ -5119,6 +5223,53 @@ type Query {
   ): JobOrderConnection!
 
   """
+  Eligible articles including uncounted stock. Needs planning.stock:read, core.article:read and core.warehouse:read.
+  """
+  planningManualStock(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [ManualStockItemOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+
+    """Active warehouse mapped to the request plant."""
+    warehouseId: ID!
+  ): ManualStockItemConnection!
+
+  """
+  Latest count for an eligible warehouse and article pair. Needs planning.stock:read, core.article:read and core.warehouse:read.
+  """
+  planningManualStockItem(
+    """Active article assigned to the plant."""
+    articleId: ID!
+
+    """Active warehouse mapped to the request plant."""
+    warehouseId: ID!
+  ): ManualStockItem
+
+  """
   Current planner draft at the request plant. Needs planning.jobOrder:lock and planning.productionOrder:read.
   """
   planningMyDraft: ScheduleDraft!
@@ -5290,6 +5441,45 @@ type Query {
 
   """Rules at the request plant. Needs planning.settings:manage."""
   planningSettings: PlanningSettings!
+
+  """
+  Manual observations, newest version first. Needs planning.stock:read, core.article:read and core.warehouse:read.
+  """
+  planningStockCountHistory(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """Active article assigned to the plant."""
+    articleId: ID!
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [StockCountOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+
+    """Active warehouse mapped to the request plant."""
+    warehouseId: ID!
+  ): StockCountConnection!
 
   """Effective timeline rules. Needs planning.productionOrder:read."""
   planningTimelineSettings: TimelineSettings!
@@ -5654,6 +5844,76 @@ type SourceCount {
 
   """The integration that created the articles, or null for NorthMES."""
   source: String
+}
+
+"""An immutable manual observation of stock at one warehouse."""
+type StockCount {
+  """Counted article ID."""
+  articleId: ID!
+
+  """Server time of the count."""
+  countedAt: DateTime!
+
+  """Observation ID."""
+  id: ID!
+
+  """Physical count as decimal text with six fractional digits."""
+  quantity: String!
+
+  """Reason supplied by the counter."""
+  reason: String!
+
+  """Always manual."""
+  source: String!
+
+  """Stock unit at count time."""
+  stockUnit: StockUnit!
+
+  """Revision for this article and warehouse at this plant."""
+  version: Int!
+
+  """Warehouse ID."""
+  warehouseId: ID!
+}
+
+"""
+One page of the StockCount list, with keyset paging over opaque cursors.
+"""
+type StockCountConnection {
+  """The items of the page in the list's order."""
+  edges: [StockCountEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One StockCount of a page, with its cursor."""
+type StockCountEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The StockCount."""
+  node: StockCount!
+}
+
+"""One entry of the StockCount list's orderBy."""
+input StockCountOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: StockCountSortField!
+}
+
+"""The fields the StockCount list sorts by."""
+enum StockCountSortField {
+  """Sorts by version."""
+  VERSION
 }
 
 """

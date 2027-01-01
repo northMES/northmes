@@ -5,6 +5,7 @@ import { BoardQueryResolver } from './api/board/queries/board.query.resolver.ts'
 import { JobOrderModule } from './api/job-order/job-order.module.ts';
 import { ProductionOrderModule } from './api/production-order/production-order.module.ts';
 import { SettingsModule } from './api/settings/settings.module.ts';
+import { StockModule } from './api/stock/stock.module.ts';
 import { BoardChangesService } from './core/board-changes.service.ts';
 
 /**
@@ -12,7 +13,7 @@ import { BoardChangesService } from './core/board-changes.service.ts';
  * its GraphQL surface (ADR 0070).
  */
 @Module({
-  imports: [JobOrderModule, ProductionOrderModule, SettingsModule],
+  imports: [JobOrderModule, ProductionOrderModule, SettingsModule, StockModule],
   providers: [BoardChangesService, BoardQueryResolver],
 })
 export class PlanningModule {}
