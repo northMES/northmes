@@ -206,6 +206,10 @@ test('E05-S15 Plant settings open without machines or equipment groups', async (
   const { open, main, empty, checkPage } = await startPlant('Equipment');
   await open('Settings');
   await empty('Machines', 'No machines yet');
+  await main.getByRole('link', { name: 'New machine', exact: true }).first().click();
+  await expect(main.getByRole('heading', { name: 'No active equipment groups' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'New equipment group' })).toBeVisible();
+  await checkPage('first machine needs an equipment group');
   await empty('Equipment groups', 'No equipment groups yet');
   await open('Plant formats');
   await expect(main.getByRole('combobox', { name: 'Date format' })).toBeVisible();
