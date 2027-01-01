@@ -53,8 +53,14 @@ function open() {
       window.dispatchEvent(new Event('online'));
       await screen.findByText(/Editing is paused/);
     },
-    async retry() {
+    async omitPlant() {
       directory = companies();
+      directory.coreCompanies[0].plants.shift();
+      await userEvent.click(await screen.findByRole('button', { name: 'Retry plant formats' }));
+      await screen.findByRole('button', { name: 'Retry plant formats' });
+    },
+    async retry(target: 'original' | 'replacement' = 'original') {
+      directory = target === 'original' ? companies() : replacement;
       await userEvent.click(await screen.findByRole('button', { name: 'Retry plant formats' }));
       await waitFor(() => expect(screen.queryByText(/Editing is paused/)).toBeNull());
     },
@@ -62,7 +68,7 @@ function open() {
 }
 
 it('E07-S02 keeps the draft and saved header retry when verification restores the plant', async () => {
-  const { pause, retry, seen } = open();
+  const { pause, omitPlant, retry, seen } = open();
   await userEvent.selectOptions(await screen.findByLabelText('Customer'), buyer.id);
   await userEvent.selectOptions(await screen.findByLabelText('Article'), article.id);
   await userEvent.type(screen.getByLabelText('Order number'), 'CO-12');
@@ -71,19 +77,34 @@ it('E07-S02 keeps the draft and saved header retry when verification restores th
   await userEvent.click(screen.getByRole('button', { name: 'Create customer order' }));
   const form = screen.getByLabelText('Quantity').closest('form');
   if (!form) throw new Error('Missing customer order form');
-  await waitFor(() => expect(form.textContent).toContain('Retry line'));
+  await screen.findByRole('button', { name: 'Retry line' });
   const requests = seen.length;
   await pause();
+  await omitPlant();
   fireEvent.submit(form);
   await retry();
   expect(screen.getByDisplayValue('14')).toBe(screen.getByLabelText('Quantity'));
   expect(screen.getByRole('link', { name: 'Open saved order' }).getAttribute('href')).toBe(
     planningLinks.customerOrders.customerOrder({ plant, customerOrderId }).href,
   );
-  expect(seen.slice(requests).map((r) => r.operationName)).toEqual(['CoreCompanies']);
+  expect(seen.slice(requests).map((r) => r.operationName)).toEqual([
+    'CoreCompanies',
+    'CoreCompanies',
+  ]);
   await userEvent.click(screen.getByRole('button', { name: 'Retry line' }));
   const lines = seen.filter((r) => r.operationName === 'PlanningCreateCustomerOrderLine');
   expect(lines).toHaveLength(2);
   expect(lines[1]?.variables).toEqual(lines[0]?.variables);
   expect(seen.filter((r) => r.operationName === 'PlanningCreateCustomerOrder')).toHaveLength(1);
+});
+
+it('E07-S02 discards an unsaved order when another plant takes the same address', async () => {
+  const { pause, retry, seen } = open();
+  await screen.findByLabelText('Customer');
+  await userEvent.type(screen.getByLabelText('Order number'), 'CO-12');
+  await pause();
+  await retry('replacement');
+  await screen.findByLabelText('Customer');
+  expect(seen.filter((r) => r.operationName === 'OrderBuyers')).toHaveLength(2);
+  expect(screen.queryByDisplayValue('CO-12')).toBeNull();
 });

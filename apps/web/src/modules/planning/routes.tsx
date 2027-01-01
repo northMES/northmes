@@ -11,10 +11,11 @@ import {
   type RouteComponent,
   useLocation,
 } from '@tanstack/react-router';
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 import { ExamplePlant } from '../../example-plant.ts';
 import { PlantAccessContext } from '../../plant-access.ts';
 import { PageFrame } from '../../ui/components/page-frame/index.ts';
+import { PlantFormatsPending } from '../../ui/lib/plant-formats-pending.ts';
 import { boardFieldsSearch } from './board-fields-search.ts';
 import { customerOrderPageSearch } from './customer-order-page-search.ts';
 import { boardSearch, ganttSearch } from './gantt-search.ts';
@@ -44,7 +45,6 @@ function customerPage(Example: RouteComponent, page: 'list' | 'detail' | 'new') 
     const examples = useContext(ExamplePlant);
     const { plant } = useShell();
     const { search, pathname } = useLocation();
-    const access = useContext(PlantAccessContext);
     if (examples && search.source !== 'plant') return <Example />;
     if (
       ['preview', 'volume', 'supply', 'line'].some((k) => Object.hasOwn(search, k)) ||
@@ -61,6 +61,18 @@ function customerPage(Example: RouteComponent, page: 'list' | 'detail' | 'new') 
           </Link>
         </PageFrame>
       );
+    return <LivePage key={pathname} />;
+  }
+  function LivePage() {
+    const current = useContext(PlantAccessContext);
+    const pending = useContext(PlantFormatsPending);
+    // The shell blocks events and requests during verification and remounts
+    // the outlet on a new plant ID. Keep only this page's editor mounted.
+    const [verified, setVerified] = useState<typeof current>();
+    const allowed = current?.permissions?.has('planning.customerOrder:read') && !current.error;
+    const next = allowed ? current : undefined;
+    if (!pending && verified !== next) setVerified(next);
+    const access = pending ? verified : current;
     if (access?.error)
       return (
         <PageFrame
@@ -87,7 +99,11 @@ function customerPage(Example: RouteComponent, page: 'list' | 'detail' | 'new') 
           You cannot read customer orders at this plant.
         </PageFrame>
       );
-    return <Live key={pathname} />;
+    return (
+      <PlantAccessContext.Provider value={access}>
+        <Live />
+      </PlantAccessContext.Provider>
+    );
   }
   CustomerPage.preload = async () => {
     await Promise.all([Example.preload?.(), Live.preload?.()]);
