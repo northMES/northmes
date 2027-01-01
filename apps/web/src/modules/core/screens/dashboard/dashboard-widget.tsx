@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cn } from 'cn';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useContext, useId } from 'react';
+import { ExamplePlant } from '../../../../example-plant.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { ContributedWidget } from './dashboard-contributed-widget.tsx';
 import { demoChartBars, demoListItems, demoTableRows, demoValue } from './dashboard-demo-data.ts';
@@ -123,6 +124,7 @@ export interface DashboardWidgetProps {
  */
 export function DashboardWidget({ widget, className, leading, trailing }: DashboardWidgetProps) {
   const titleId = useId();
+  const examples = useContext(ExamplePlant);
   const contributed = widget.type === 'CONTRIBUTION';
   return (
     <section
@@ -137,7 +139,7 @@ export function DashboardWidget({ widget, className, leading, trailing }: Dashbo
         <h2 id={titleId} className="mr-auto self-center text-sm leading-snug font-semibold">
           {widget.title}
         </h2>
-        {!contributed && (
+        {examples && !contributed && (
           <Badge variant="outline" className="self-center">
             Demo
           </Badge>
@@ -147,8 +149,10 @@ export function DashboardWidget({ widget, className, leading, trailing }: Dashbo
       <div className="min-h-0 flex-1 overflow-auto">
         {contributed ? (
           <ContributedWidget contribution={widget.contribution} title={widget.title} />
-        ) : (
+        ) : examples ? (
           <DemoContent widget={widget} type={widget.type} />
+        ) : (
+          <p>This widget is unavailable at this plant.</p>
         )}
       </div>
     </section>
