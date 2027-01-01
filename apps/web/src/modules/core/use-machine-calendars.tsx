@@ -19,10 +19,15 @@ export function useMachineCalendars(viewer: Viewer) {
   const calendars = useMemo(() => {
     if (!enabled || !data || error) return undefined;
     const byId = new Map(data.coreCalendars.map((c) => [c.id, c]));
+    const uniqueNames = new Map<string, string | undefined>();
+    for (const { id, name } of data.coreCalendars) {
+      uniqueNames.set(name, uniqueNames.has(name) ? undefined : id);
+    }
     const inherited = data.coreCalendars.find((c) => c.isDefault);
     return {
       timeZone: data.corePlantClock?.timeZone ?? inherited?.timeZone,
       byId,
+      uniqueNames,
       assigned: (id: string | null) => (id === null ? inherited : byId.get(id)),
     };
   }, [enabled, data, error]);

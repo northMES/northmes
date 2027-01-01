@@ -140,22 +140,43 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
     expect(screen.queryByRole('columnheader', { name: 'Allowed in' })).toBeNull();
     expect(screen.queryByText('A1')).toBeNull();
   });
-  it('filters by saved calendar id and shows the name without routing access', async () => {
-    renderCoreAt(
-      coreLinks.settings.machines({ plant }, { calendar: 'night' }).href,
-      [
-        machinesQuery(),
-        companiesQuery(),
-        viewerQuery(['core.equipment:read', 'core.calendar:read']),
-        calendarsQuery(),
-      ],
-      { examples: false },
-    );
-    const table = await screen.findByRole('table', { name: 'Machines' });
-    await within(table).findByRole('link', { name: 'LATHE1' });
-    expect(machineRows()).toEqual(['LATHE1', 'LATHE2']);
-    expect(within(table).getAllByRole('link', { name: 'Night shift' })).toHaveLength(2);
-    expect(within(table).queryByRole('columnheader', { name: 'Allowed in' })).toBeNull();
+  it.each(['night', 'Night shift', 'Night shift,night'])(
+    'filters by calendar %s and shows the name without routing access',
+    async (calendar) => {
+      renderCoreAt(
+        coreLinks.settings.machines({ plant }, { calendar }).href,
+        [
+          machinesQuery(),
+          companiesQuery(),
+          viewerQuery(['core.equipment:read', 'core.calendar:read']),
+          calendarsQuery(),
+        ],
+        { examples: false },
+      );
+      const table = await screen.findByRole('table', { name: 'Machines' });
+      await within(table).findByRole('link', { name: 'LATHE1' });
+      expect(machineRows()).toEqual(['LATHE1', 'LATHE2']);
+      expect(within(table).getAllByRole('link', { name: 'Night shift' })).toHaveLength(2);
+      expect(within(table).queryByRole('columnheader', { name: 'Allowed in' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Calendar, 1 selected' })).toBeTruthy();
+    },
+  );
+  it('does not guess which calendar an ambiguous legacy name means', async () => {
+    const calendars = calendarsQuery();
+    calendars.result.data.coreCalendars.push({
+      id: 'another',
+      name: 'Night shift',
+      isDefault: false,
+      timeZone: 'Europe/Stockholm',
+    });
+    renderCoreAt(coreLinks.settings.machines({ plant }, { calendar: 'Night shift' }).href, [
+      machinesQuery(),
+      companiesQuery(),
+      viewerQuery(['core.equipment:read', 'core.calendar:read']),
+      calendars,
+    ]);
+    await screen.findByText('No machines match these filters');
+    expect(machineRows()).toEqual([]);
   });
   it('#991 MA1 lists the machines by code with their group, plannable flag, calendar and the operations that allow them, under the equipment groups', async () => {
     renderCoreAt(
@@ -446,6 +467,25 @@ function relations(equipmentId: string, empty = false) {
   ];
 }
 describe("a machine's page (design #688, MA3)", () => {
+  it('refreshes an externally reassigned calendar when reopening the same machine', async () => {
+    const router = renderCoreAt(pageOf(cnc1.id), [
+      machineQuery(cnc1),
+      machineQuery(cnc2),
+      machineQuery(cnc1, { ...cnc1, calendarId: 'night', version: 2 }),
+      companiesQuery(),
+      viewerQuery(['core.equipment:read', 'core.calendar:read']),
+      calendarsQuery(),
+      calendarsQuery(),
+      calendarsQuery(),
+    ]);
+    await screen.findByRole('link', { name: 'Day shift' });
+    await router.navigate({ to: pageOf(cnc2.id) });
+    await screen.findByRole('heading', { name: 'Machine CNC2' });
+    await router.navigate({ to: pageOf(cnc1.id) });
+    await screen.findByRole('heading', { name: 'Machine CNC1' });
+    await screen.findByRole('link', { name: 'Night shift' });
+    expect(definition('Calendar')).toContain('Assigned directly to this machine.');
+  });
   it('pages saved jobs on request without needing calendar or routing access', async () => {
     const jobs = (after?: string) => ({
       request: { query: MachineJobs, variables: { equipmentId: cnc1.id, ...(after && { after }) } },
@@ -667,6 +707,7 @@ describe("a machine's edit form (design #688, MA4)", () => {
       recorded(CoreUpdateEquipment, sent, () => ({
         coreUpdateEquipment: { ...cnc1, name: 'CNC 1 hall', version: 2 },
       })),
+      machineQuery(cnc1, { ...cnc1, name: 'CNC 1 hall', version: 2 }),
     ]);
     await screen.findByRole('heading', { level: 1, name: 'Edit machine CNC1' });
 
@@ -734,6 +775,7 @@ describe("a machine's edit form (design #688, MA4)", () => {
       recorded(CoreUpdateEquipment, sent, () => ({
         coreUpdateEquipment: { ...own, color: null, version: 2 },
       })),
+      machineQuery(own, { ...own, color: null, version: 2 }),
     ]);
     const stripe = await screen.findByRole('radiogroup', { name: 'Color stripe' });
     const ownColors = screen.getByRole('radiogroup', { name: 'Own color' });
@@ -760,6 +802,7 @@ describe("a machine's edit form (design #688, MA4)", () => {
       recorded(CoreUpdateEquipment, sent, () => ({
         coreUpdateEquipment: { ...saved, version: 3 },
       })),
+      machineQuery(saved, { ...saved, version: 3 }),
     ]);
     const name = await screen.findByRole('textbox', { name: 'Name' });
     await user.clear(name);
@@ -876,6 +919,10 @@ describe('a new machine (design #688)', () => {
       recorded(CoreCreateEquipment, sent, (input) => ({
         coreCreateEquipment: { ...press, id: input.id },
       })),
+      {
+        request: { query: CoreEquipment, variables: ({ id }) => id === sent[0]?.id },
+        result: ({ id }) => ({ data: { coreEquipment: { ...press, id } } }),
+      },
     ]);
     expect(
       (await screen.findByRole('checkbox', { name: /^Plannable/ })).getAttribute('aria-checked'),

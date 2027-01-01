@@ -316,7 +316,17 @@ export function MachinesScreen() {
   } = useMachineCalendars(viewer);
   const allowed = viewer.can('core.routing:read') && viewer.can('core.article:read');
   const { calendar, ...search } = machineListSearch(useSearch({ strict: false }));
-  const view: MachineListSearch = calendars && calendar ? { ...search, calendar } : search;
+  const selected =
+    calendar && calendars
+      ? calendar.map((value) =>
+          value === noCalendar || calendars.byId.has(value)
+            ? value
+            : (calendars.uniqueNames.get(value) ?? value),
+        )
+      : undefined;
+  const view: MachineListSearch = selected
+    ? { ...search, calendar: [...new Set(selected)] }
+    : search;
   const navigate = useNavigate();
   const show = (next: MachineListSearch) =>
     navigate({ to: '.', search: urlSearchOf(next), replace: true });

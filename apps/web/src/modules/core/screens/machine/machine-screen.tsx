@@ -140,6 +140,8 @@ export function MachineScreen() {
   const { data, error, refetch } = useQuery(CoreEquipment, {
     variables: { id: equipmentId },
     skip: !valid,
+    // Calendar assignments can change outside this tab.
+    fetchPolicy: 'cache-and-network',
   });
 
   const places = usePlaces();
@@ -151,7 +153,7 @@ export function MachineScreen() {
     refetch: retryCalendars,
   } = useMachineCalendars(viewer);
   // An old link by the machine's code names no machine.
-  const machine = !valid ? null : data === undefined ? undefined : data.coreEquipment;
+  const machine = !valid ? null : error || data === undefined ? undefined : data.coreEquipment;
   const back = coreLinks.settings.machines({ plant }).href;
   const state = machinePageState({
     plant,
