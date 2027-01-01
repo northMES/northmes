@@ -486,16 +486,34 @@ describe('planningProductionOrders', () => {
     expect(await send({ deadlineDate: '2028-03-01', deadlineTime: '00:00' })).toMatchObject({
       errors: [{ extensions: { code: 'CONFLICT' } }],
     });
+    expect(
+      await client.send(
+        `mutation ($input:PlanningSetProductionOrderPriorityInput!){
+        planningSetProductionOrderPriority(input:$input){version priority status}
+      }`,
+        { input: { id: input.id, expectedVersion: 3, priority: null } },
+      ),
+    ).toMatchObject({
+      data: {
+        planningSetProductionOrderPriority: { version: 4, priority: null, status: 'released' },
+      },
+    });
+    expect(await send()).toMatchObject({
+      data: { planningCreateProductionOrder: { version: 4, priority: null } },
+    });
+    expect(await send({ priority: null })).toMatchObject({
+      errors: [{ extensions: { code: 'CONFLICT' } }],
+    });
     const revision = await db.command(fixtureAt(plant), (tx) =>
       tx.query('select revision from planning.plant_plan_state'),
     );
-    expect(revision.rows).toEqual([{ revision: '3' }]);
+    expect(revision.rows).toEqual([{ revision: '4' }]);
     const revisions = await db.command(fixtureAt(plant), (tx) =>
       tx.query(`select entity_version, data from core.event
         where event = 'planning.plan.revised' and entity_id = scope_id order by entity_version`),
     );
     expect(revisions.rows).toEqual(
-      ['1', '2', '3'].map((version) => ({
+      ['1', '2', '3', '4'].map((version) => ({
         entity_version: version,
         data: { changedJobOrderIds: null },
       })),
@@ -843,6 +861,94 @@ describe('planningProductionOrders', () => {
     expect(rows).toEqual([
       { version: 1, deadline_date: null, deadline_time: null, revision: null },
     ]);
+  });
+
+  it('PO4 protects priority edits and revises the plan once per actual change', async () => {
+    if (!testApp) throw new Error('Missing host');
+    const {
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    const article = await writeArticle(plant, 'P4', 'Plate');
+    const legacy = await writeOrder(plant, 'legacy', article, '1');
+    const id = randomUUID();
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.production_order (scope_id, number, article_id, quantity, id, creation_deadline_date)
+       values ($1, 'manual', $2, 1, $3, '2028-02-29')`,
+        [plant, article, id],
+      ),
+    );
+    const mutation = `mutation ($input:PlanningSetProductionOrderPriorityInput!){
+      planningSetProductionOrderPriority(input:$input){priority version}
+    }`;
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:read'] },
+    ]);
+    const reader = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    const input = { id, expectedVersion: 1, priority: 1 };
+    expect(await reader.send(mutation, { input })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.forbidden' } }],
+    });
+    const client = await clientAt(plant);
+    const save = (changes: object) => client.send(mutation, { input: { ...input, ...changes } });
+    expect(await save({ id: legacy })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'planning.production_order.not_manual' } }],
+    });
+    for (const priority of [0, 10000]) {
+      expect(await save({ priority })).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      });
+    }
+    for (const priority of [1.5, '1']) {
+      expect(await save({ priority })).toMatchObject({
+        status: 400,
+        errors: [{ message: expect.stringContaining('input.priority') }],
+      });
+    }
+    expect(await save({})).toMatchObject({
+      data: { planningSetProductionOrderPriority: { priority: 1, version: 2 } },
+    });
+    expect(await save({ priority: null })).toMatchObject({
+      errors: [{ extensions: { errorCode: 'core.version_conflict' } }],
+    });
+    expect(await save({ expectedVersion: 2 })).toMatchObject({
+      data: { planningSetProductionOrderPriority: { version: 2 } },
+    });
+    const retry = (priority: number | null) =>
+      client.send(
+        `mutation ($input:PlanningCreateProductionOrderInput!){
+          planningCreateProductionOrder(input:$input){priority version}
+        }`,
+        {
+          input: {
+            id,
+            number: 'manual',
+            articleId: article,
+            quantity: '1',
+            deadlineDate: '2028-02-29',
+            priority,
+          },
+        },
+      );
+    expect(await retry(null)).toMatchObject({
+      data: { planningCreateProductionOrder: { priority: 1, version: 2 } },
+    });
+    expect(await save({ expectedVersion: 2, priority: null })).toMatchObject({
+      data: { planningSetProductionOrderPriority: { priority: null, version: 3 } },
+    });
+    expect(await retry(1)).toMatchObject({ errors: [{ extensions: { code: 'CONFLICT' } }] });
+    const events = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `select entity_version,data from core.event where event='planning.plan.revised' order by entity_version`,
+      ),
+    );
+    expect(events.rows).toEqual(
+      ['1', '2'].map((entity_version) => ({ entity_version, data: { changedJobOrderIds: null } })),
+    );
   });
 
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {

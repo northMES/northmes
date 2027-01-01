@@ -3120,6 +3120,14 @@ type Mutation {
     """The input of the command planning.setProductionOrderDeadline."""
     input: PlanningSetProductionOrderDeadlineInput!
   ): ProductionOrder!
+
+  """
+  Replace a manual stock order priority or clear it with null or omission. Needs planning.productionOrder:update.
+  """
+  planningSetProductionOrderPriority(
+    """The input of the command planning.setProductionOrderPriority."""
+    input: PlanningSetProductionOrderPriorityInput!
+  ): ProductionOrder!
 }
 
 """
@@ -3877,6 +3885,22 @@ input PlanningSetProductionOrderDeadlineInput {
   id: ID!
 }
 
+"""The input of planningSetProductionOrderPriority."""
+input PlanningSetProductionOrderPriorityInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """
+  Priority from 1 to 9999. For equal deadlines, lower numbers come first and unassigned orders come last.
+  """
+  priority: Int
+}
+
 """Planning rules and the versions to send when saving them."""
 type PlanningSettings {
   """Company settings version."""
@@ -3959,6 +3983,9 @@ type ProductionOrder {
 
   """Committed order timing at the request plant, if visible."""
   lateFacts: OrderLateFacts
+
+  """Whether NorthMES recorded manual stock order creation."""
+  manualStockOrder: Boolean!
 
   """The order number."""
   number: String!

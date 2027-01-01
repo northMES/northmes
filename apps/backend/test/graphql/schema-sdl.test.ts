@@ -195,6 +195,7 @@ describe('schemaSdl', () => {
       'planningSaveSettings',
       'planningSetOperationLocked',
       'planningSetProductionOrderDeadline',
+      'planningSetProductionOrderPriority',
     ]);
     expect(sdl.endsWith('}\n')).toBe(true);
   });

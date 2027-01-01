@@ -38,6 +38,8 @@ export class ProductionOrder {
     description: 'For equal deadlines, lower numbers come first and null comes last.',
   })
   priority!: number | null;
+  @Field(() => Boolean, { description: 'Whether NorthMES recorded manual stock order creation.' })
+  manualStockOrder!: boolean;
   @Field(() => String, { description: 'Where the order stands: planned or released.' })
   status!: string;
   @Field(() => String, {

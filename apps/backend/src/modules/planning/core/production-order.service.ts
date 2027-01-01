@@ -59,6 +59,7 @@ export interface ProductionOrderRecord {
   readonly deadlineDate: string | null;
   readonly deadlineTime: string | null;
   readonly priority: number | null;
+  readonly manualStockOrder: boolean;
   readonly status: ProductionOrderStatus;
   readonly routingSnapshotStatus: 'pending' | 'recorded' | 'missing';
   /** Grows by one with every change to the order. */
@@ -77,6 +78,8 @@ export const recordColumns = [
   sql<string | null>`to_char(deadline_date, 'YYYY-MM-DD')`.as('deadlineDate'),
   sql<string | null>`to_char(deadline_time, 'HH24:MI')`.as('deadlineTime'),
   'priority',
+  // Only createProductionOrder records the required original date, even after deadline removal.
+  sql<boolean>`creation_deadline_date is not null`.as('manualStockOrder'),
   'status',
   'version',
   sql<ProductionOrderRecord['routingSnapshotStatus']>`case
