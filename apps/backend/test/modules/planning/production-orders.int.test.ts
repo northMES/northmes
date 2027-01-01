@@ -340,7 +340,38 @@ describe('planningProductionOrders', () => {
       });
     }
     expect(await send({ id: randomUUID(), number })).toMatchObject({
-      errors: [{ extensions: { code: 'CONFLICT' } }],
+      errors: [
+        {
+          extensions: {
+            code: 'CONFLICT',
+            errorCode: 'planning.production_order.number_taken',
+            fieldErrors: [
+              {
+                path: ['number'],
+                code: 'planning.production_order.number_taken',
+                message: 'This order number is in use at the plant.',
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(await send({ number: 'PO-OTHER' })).toMatchObject({
+      errors: [
+        {
+          extensions: {
+            code: 'CONFLICT',
+            errorCode: 'planning.production_order.id_taken',
+            fieldErrors: [
+              {
+                path: ['id'],
+                code: 'planning.production_order.id_taken',
+                message: 'This order ID is in use.',
+              },
+            ],
+          },
+        },
+      ],
     });
     expect(await send({ quantity: '7' })).toMatchObject({
       errors: [{ extensions: { code: 'CONFLICT' } }],

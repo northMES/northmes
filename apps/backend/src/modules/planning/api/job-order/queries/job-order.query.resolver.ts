@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject } from '@nestjs/common';
+import { Inject } from '@nestjs/common';
 import {
   Args,
   ArgsType,
@@ -17,6 +17,7 @@ import {
 } from '@nestjs/graphql';
 import { CycleTimeUnit, loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import { ArticleService, OperationEquipment } from '../../../../core/public-api.ts';
+import { invalidInput } from '../../../core/input-error.ts';
 import { type JobFacetRequest, JobOrderService } from '../../../core/job-order.service.ts';
 import {
   type ProductionOrderRecord,
@@ -65,7 +66,12 @@ function unpack(
   if (packed == null) return ids;
   const none = machine && packed.startsWith('none:');
   const encoded = none ? packed.slice(5) : packed;
-  const invalid = () => new BadRequestException('Choose a valid job order filter.');
+  const invalid = () =>
+    invalidInput(
+      'planning.job_order.invalid_packed_filter',
+      'Choose a valid job order filter.',
+      machine ? 'equipmentPacked' : 'articlePacked',
+    );
   if (ids != null || !encoded || encoded.length > 4 * Math.ceil((2000 * 16) / 3)) throw invalid();
   const bytes = Buffer.from(encoded, 'base64');
   if (bytes.length % 16 || bytes.toString('base64') !== encoded) throw invalid();

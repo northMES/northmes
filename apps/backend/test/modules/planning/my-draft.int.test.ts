@@ -1953,7 +1953,15 @@ describe('E07-S03 planner drafts', () => {
       data: { planningMyDraft: { version: 0, changes: [] } },
     });
     expect(await client.send(replace, input(0, { jobOrderId: randomUUID() }))).toMatchObject({
-      errors: [{ extensions: { code: 'BAD_USER_INPUT' } }],
+      errors: [
+        {
+          extensions: {
+            code: 'BAD_USER_INPUT',
+            errorCode: 'planning.draft.invalid_moves',
+            fieldErrors: [{ path: ['moves'] }],
+          },
+        },
+      ],
     });
   });
   it('keeps moves private, reserves the whole order, and releases it on discard', async () => {

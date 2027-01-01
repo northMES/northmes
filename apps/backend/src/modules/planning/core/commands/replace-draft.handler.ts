@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException } from '@nestjs/common';
+
 import {
   draftChanged,
   draftMoves,
@@ -23,6 +23,7 @@ import {
   lockDraft,
   readDraft,
 } from '../draft.service.ts';
+import { invalidInput } from '../input-error.ts';
 import { matchesDraftStart, preparePlacement } from '../placement.ts';
 import { advancePlanRevision } from '../plan-revision.ts';
 import { loadSettings } from '../settings.service.ts';
@@ -53,8 +54,10 @@ function decode(text: string) {
       equipmentId: move.equipmentId.toLowerCase(),
     }));
   } catch {
-    throw new BadRequestException(
+    throw invalidInput(
+      'planning.draft.invalid_moves',
       'Provide one move per job with its version, machine and UTC setup start.',
+      'moves',
     );
   }
 }
@@ -74,8 +77,10 @@ function decodeSplits(text: string) {
       quantity: canonicalQuantity(row.quantity),
     }));
   } catch {
-    throw new BadRequestException(
+    throw invalidInput(
+      'planning.draft.invalid_splits',
       'Provide the source job, version, new job ID and positive decimal quantity.',
+      'splits',
     );
   }
 }
@@ -258,7 +263,10 @@ export const replaceDraftHandler = {
     if (!edits.length && !current.id) return current;
     const ids = [...edits.map((row) => row.jobOrderId), ...splits.map((row) => row.newJobOrderId)];
     if (edits.length > 5000 || new Set(ids).size !== ids.length)
-      throw new BadRequestException('Provide up to 5,000 changes with distinct job IDs.');
+      throw invalidInput(
+        'planning.draft.invalid_changes',
+        'Provide up to 5,000 changes with distinct job IDs.',
+      );
     const locksChanged = await writeDraft(context, scope, edits, current);
     const next = await readDraft(context.tx, scope);
     if (locksChanged) await advancePlanRevision(context.tx, scope.plantId);

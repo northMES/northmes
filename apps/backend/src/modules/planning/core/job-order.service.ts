@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
 import { type InferResult, sql, type Transaction } from 'kysely';
@@ -21,6 +21,7 @@ import { type GanttRowArgs, ganttRowList } from '../api/job-order/queries/gantt-
 import { type JobOrderArgs, jobOrderList } from '../api/job-order/queries/job-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { type DraftScope, draftRows, draftScope } from './draft.service.ts';
+import { invalidInput, plantRequired } from './input-error.ts';
 import {
   deadlines,
   lateFactsForOrders,
@@ -83,7 +84,12 @@ const chunkInput = z.object({
 
 function parseOrderIds(ids: readonly string[]) {
   const parsed = ganttOrderIds.safeParse(ids);
-  if (!parsed.success) throw new BadRequestException('Choose one to 100 production orders.');
+  if (!parsed.success)
+    throw invalidInput(
+      'planning.gantt.invalid_order_ids',
+      'Choose one to 100 production orders.',
+      'orderIds',
+    );
   return parsed.data;
 }
 
@@ -174,7 +180,7 @@ export class JobOrderService {
   async reservations(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');
     const plant = scope.plantId;
-    if (!plant) throw new BadRequestException('Choose a plant.');
+    if (!plant) throw plantRequired();
     const { rows } = await readIn(scope, () =>
       this.db.transaction((tx) =>
         sql<{
@@ -203,7 +209,7 @@ export class JobOrderService {
     requestScope('core.routing:read');
     requestScope('core.equipment:read');
     const plant = scope.plantId;
-    if (!plant) throw new BadRequestException('Choose a plant.');
+    if (!plant) throw plantRequired();
     const rows = await readIn(scope, () =>
       this.db.transaction((tx) => assignmentsForPlanning(tx, plant, ids)),
     );
@@ -214,7 +220,7 @@ export class JobOrderService {
   async operations(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');
     const plant = scope.plantId;
-    if (!plant) throw new BadRequestException('Choose a plant.');
+    if (!plant) throw plantRequired();
     const records = await readIn(scope, () =>
       this.db.transaction((tx) =>
         tx
@@ -234,7 +240,7 @@ export class JobOrderService {
     const requireJob = z.boolean().parse(withJobsOnly);
     const ids = orderIds == null ? [] : parseOrderIds(orderIds);
     const plant = scope.plantId;
-    if (!plant) throw new BadRequestException('Choose a plant.');
+    if (!plant) throw plantRequired();
     return readIn(scope, async () => {
       const filtered = (tx: Transaction<PlanningDatabase>) =>
         tx
@@ -316,7 +322,7 @@ export class JobOrderService {
   async spans(ids: readonly string[]) {
     const scope = requestScope('planning.productionOrder:read');
     const plant = scope.plantId;
-    if (!plant) throw new BadRequestException('Choose a plant.');
+    if (!plant) throw plantRequired();
     const spans = await readIn(scope, () =>
       this.db.transaction((tx) =>
         tx
@@ -346,7 +352,11 @@ export class JobOrderService {
     requestScope('core.tool:read');
     const plant = scope.plantId;
     if (!plant || !jobLimit.safeParse(first).success)
-      throw new BadRequestException('Choose a plant and 1 to 5,000 tools.');
+      throw invalidInput(
+        'planning.gantt.invalid_tool_limit',
+        'Choose a plant and 1 to 5,000 tools.',
+        plant ? 'first' : undefined,
+      );
     const jobs = await this.pageJobs(ids, maxJobs);
     const operations = [...new Set(jobs.map((job) => job.sourceOperationId))];
     const rows = await readIn(scope, () =>
@@ -362,7 +372,11 @@ export class JobOrderService {
     requestScope('core.equipment:read');
     const plant = scope.plantId;
     if (!plant || !jobLimit.safeParse(first).success)
-      throw new BadRequestException('Choose a plant and 1 to 5,000 assignments.');
+      throw invalidInput(
+        'planning.gantt.invalid_assignment_limit',
+        'Choose a plant and 1 to 5,000 assignments.',
+        plant ? 'first' : undefined,
+      );
     const jobs = await this.pageJobs(ids, maxJobs);
     const operations = [...new Set(jobs.map((job) => job.sourceOperationId))];
     if (!operations.length) return [];
@@ -381,10 +395,10 @@ export class JobOrderService {
   async forOrders(ids: readonly string[], first: number, shared = false) {
     const scope = requestScope('planning.productionOrder:read');
     if (!jobLimit.safeParse(first).success)
-      throw new BadRequestException('Choose 1 to 5,000 jobs.');
+      throw invalidInput('planning.job_order.invalid_limit', 'Choose 1 to 5,000 jobs.', 'first');
     const limit = shared ? first : Math.min(maxJobs, ids.length * first);
     const plant = scope.plantId;
-    if (!plant) throw new BadRequestException('Choose a plant.');
+    if (!plant) throw plantRequired();
     const jobs = await readIn(scope, () =>
       this.db.transaction((tx) =>
         tx
@@ -459,7 +473,10 @@ export class JobOrderService {
       })
       .safeParse(input);
     if (!parsed.success)
-      throw new BadRequestException('Choose a valid workload range, bucket and machines.');
+      throw invalidInput(
+        'planning.workload.invalid_input',
+        'Choose a valid workload range, bucket and machines.',
+      );
     const { from, to, plantId } = parsed.data;
     if (plantId && plantId.toLowerCase() !== plant.toLowerCase())
       throw new DomainError({
@@ -473,7 +490,10 @@ export class JobOrderService {
       from.getUTCFullYear() < 1 ||
       to.getUTCFullYear() > 9999
     )
-      throw new BadRequestException('Choose a workload range of up to 93 days.');
+      throw invalidInput(
+        'planning.workload.invalid_range',
+        'Choose a workload range of up to 93 days.',
+      );
     if (parsed.data.equipmentIds?.length === 0) return [];
     return readIn(scope, () =>
       this.db.transaction((tx) => savedWorkload(tx, plant, parsed.data), 'repeatable read'),
@@ -485,7 +505,10 @@ export class JobOrderService {
     const plant = scope.plantId;
     const parsed = chunkInput.safeParse(input);
     if (!plant || !parsed.success || parsed.data.to <= parsed.data.from)
-      throw new BadRequestException('Choose a plant and a valid time range.');
+      throw invalidInput(
+        'planning.timeline.invalid_range',
+        'Choose a plant and a valid time range.',
+      );
     const { from, to, equipmentIds, first } = parsed.data;
     if (to.getTime() - from.getTime() > maxChunkMs) throw oversized();
     if (equipmentIds?.length === 0) return [];
@@ -514,7 +537,10 @@ export class JobOrderService {
     const { plantId, companyId } = requestScope('planning.productionOrder:read');
     const parsed = jobFilters.safeParse(filter === 'unplaced' ? { equipmentId: 'none' } : filter);
     if (!plantId || !parsed.success)
-      throw new BadRequestException('Choose a plant and valid job order filters.');
+      throw invalidInput(
+        'planning.job_order.invalid_filters',
+        'Choose a plant and valid job order filters.',
+      );
     const { productionOrderId, equipmentId, articleId, status, late } = parsed.data;
     const equipmentIds = parsed.data.equipmentIds ?? (equipmentId && [equipmentId]);
     const articleIds = parsed.data.articleIds ?? (articleId && [articleId]);
@@ -599,9 +625,11 @@ export class JobOrderService {
         } catch (error) {
           // A loader error rejects only this alias. Database failures still abort the snapshot.
           if (
-            error instanceof BadRequestException ||
-            (error instanceof DomainError &&
-              (error.code === 'core.forbidden' || error.code === 'core.list.bad_argument'))
+            error instanceof DomainError &&
+            (error.code === 'planning.job_order.invalid_facet' ||
+              error.code === 'planning.job_order.invalid_filters' ||
+              error.code === 'core.forbidden' ||
+              error.code === 'core.list.bad_argument')
           ) {
             results.push(error);
           } else throw error;
@@ -617,7 +645,8 @@ export class JobOrderService {
     { filter, field, search }: JobFacetRequest,
   ) {
     const parsed = facetField.safeParse(field);
-    if (!parsed.success) throw new BadRequestException('Choose a job filter.');
+    if (!parsed.success)
+      throw invalidInput('planning.job_order.invalid_facet', 'Choose a job filter.', 'field');
     const { filtered, plantId, companyId, late } = this.selection(filter, { search }, parsed.data);
     const snapshot = tx.$extendTables<Derived>();
     const listed = jobOrderList.listed(

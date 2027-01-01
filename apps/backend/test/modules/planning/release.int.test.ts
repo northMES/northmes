@@ -781,7 +781,12 @@ describe('planningReleaseProductionOrder', () => {
       return { pending };
     });
     const error = (await pending).errors?.[0]?.extensions;
-    if (kind.startsWith('warehouse')) expect(error?.code).toBe('BAD_USER_INPUT');
+    if (kind.startsWith('warehouse'))
+      expect(error).toMatchObject({
+        code: 'BAD_USER_INPUT',
+        errorCode: 'planning.material.invalid_warehouse',
+        fieldErrors: [{ path: ['sourceWarehouseId'] }],
+      });
     else expect(error?.errorCode).toBe('core.article_not_assigned');
     expect(materialNodes(await read())).toMatchObject([{ version: 1, lines: [] }, { lines: [] }]);
   });
