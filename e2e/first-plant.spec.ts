@@ -170,6 +170,23 @@ test('E05-S15 Master data opens with all five registers empty', async ({ page, s
   await empty('Customers', 'No customers yet');
 });
 
+test('E05-S15 Planning sidebar opens only live views for a new plant', async ({
+  page,
+  startPlant,
+}) => {
+  const { open, main, empty, checkPage } = await startPlant('Sidebar');
+  await expect(page.getByRole('link', { name: 'Customer orders', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Stock', exact: true })).toHaveCount(0);
+  await empty('Production orders', 'No production orders yet');
+  await empty('Job orders', 'No open job orders');
+  for (const name of ['Order Gantt', 'Planning board']) {
+    await open(name);
+    await expect(main.getByRole('heading', { name: 'Confirm plant working hours' })).toBeVisible();
+    await expect(main.getByText(/06:00 in Europe\/Stockholm/)).toBeVisible();
+    await checkPage(`${name} defaults to the new plant`);
+  }
+});
+
 test('E05-S15 Planning shows missing prerequisites before the first calendar', async ({
   page,
   startPlant,
@@ -200,6 +217,23 @@ test('E05-S15 Planning shows missing prerequisites before the first calendar', a
     ).toBeVisible();
     await checkPage(`${timeline} before calendar setup`);
   }
+});
+
+test('E05-S15 A calendar preview requires a deliberate switch to live working hours', async ({
+  page,
+  startPlant,
+}) => {
+  const { main, checkPage } = await startPlant('Preview');
+  const url = coreLinks.settings.calendars({ plant: 'preview-works/plant-a' }).href;
+  await page.goto(`${url}?preview=empty`);
+  const live = main.getByRole('link', { name: 'Open live data' });
+  await expect(live).toHaveAttribute('href', url);
+  const create = main.getByRole('button', { name: 'New calendar' });
+  await expect(create).toHaveCount(0);
+  await checkPage('blocked calendar preview');
+  await live.press('Enter');
+  await expect(create).toBeVisible();
+  await checkPage('live calendar after leaving preview');
 });
 
 test('E05-S15 Plant settings open without machines or equipment groups', async ({ startPlant }) => {
@@ -243,13 +277,17 @@ test('E05-S15 The first calendar in Settings opens planning without machines or 
 }) => {
   const { open, main, release, empty, checkPage } = await startPlant('Calendar');
   await open('Settings');
-  await page.getByRole('link', { name: 'Calendars', exact: true }).click();
+  await open('Plant');
+  await expect(main.getByRole('heading', { name: 'West Works' })).toBeVisible();
+  await expect(main.getByText('Europe/Stockholm')).toBeVisible();
+  await checkPage('saved plant overview');
   const hours = page.getByRole('link', { name: 'Plant working hours' });
-  await expect(hours).toBeVisible();
+  await hours.click();
+  await expect(main.getByRole('heading', { name: 'Plant working hours' })).toBeVisible();
   await checkA11y('First plant calendars');
   await empty('Plant exceptions', 'No plant calendar yet');
-  await open('Calendars');
   await hours.click();
+  await open('Calendars');
   await expect(page.getByText(/production day starts at 06:00 in Europe\/Stockholm/)).toBeVisible();
   await checkA11y('First plant clock before shifts');
   await page.getByRole('button', { name: 'New calendar' }).click();
@@ -330,7 +368,7 @@ test('E05-S15 Planning saves Monday in Stockholm while the UTC browser is still 
   // Settings collapses the main sidebar. Check contrast after its labels finish fading.
   await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '0');
   await page.getByRole('link', { name: 'Calendars', exact: true }).click();
-  await page.getByRole('link', { name: 'Plant working hours' }).click();
+  await expect(page.getByRole('heading', { name: 'Plant working hours' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'From 2027-01-04' })).toBeVisible();
   await expect(
     page.getByText(/Europe\/Stockholm. The production day starts at 05:30/),
