@@ -467,6 +467,43 @@ function relations(equipmentId: string, empty = false) {
   ];
 }
 describe("a machine's page (design #688, MA3)", () => {
+  it('queues both simultaneous reads and identifies each failed section', async () => {
+    const variables = { equipmentId: cnc1.id };
+    const held = holdRequests(
+      ({ operationName }) =>
+        operationName === 'CoreMachineOperations' || operationName === 'MachineJobs',
+    );
+    renderCoreAt(
+      pageOf(cnc1.id),
+      [
+        machineQuery(cnc1),
+        companiesQuery(),
+        viewerQuery([
+          'core.equipment:read',
+          'core.routing:read',
+          'core.article:read',
+          'planning.productionOrder:read',
+        ]),
+        { ...forbidden({ query: CoreMachineOperations, variables }), delay: 0 },
+        { ...forbidden({ query: MachineJobs, variables }), delay: 0 },
+      ],
+      { hold: held.link },
+    );
+    for (const message of ['Loading operations…', 'Loading jobs…']) {
+      const visible = await screen.findByText(message, { selector: 'p' });
+      await waitFor(() => expect(spoken()).toBe(message));
+      expect(visible.closest('[role="status"], [aria-live]')).toBeNull();
+    }
+    held.release();
+    await waitFor(() =>
+      expect(screen.getAllByText('Could not load this section.')).toHaveLength(2),
+    );
+    for (const retry of screen.getAllByRole('button', { name: 'Try again' })) {
+      expect(retry.closest('[role="alert"], [aria-live]')).toBeNull();
+    }
+    await waitFor(() => expect(spoken()).toBe('Could not load operations.'));
+    await waitFor(() => expect(spoken()).toBe('Could not load jobs.'));
+  });
   it('refreshes an externally reassigned calendar when reopening the same machine', async () => {
     const router = renderCoreAt(pageOf(cnc1.id), [
       machineQuery(cnc1),
