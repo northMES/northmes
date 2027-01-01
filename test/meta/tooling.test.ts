@@ -148,6 +148,27 @@ function lintErrors(sources: Record<string, string>, rule: string): LintError[] 
 }
 
 describe('tooling', () => {
+  it('ADR 0070 Biome flags imports across apps and accepts shared packages', () => {
+    const backend = 'apps/backend/src/modules/core/api/request.ts';
+    const web = 'apps/web/test/page.tsx';
+    expect(
+      lintErrors(
+        {
+          [backend]:
+            "import '@northmes/web';\nimport '../../../../../web/src/main.ts';\nimport '@northmes/web-sdk';",
+          [web]:
+            "import type { Host } from '@northmes/backend/testing';\nimport '../../backend/src/main.ts';\nimport '@northmes/contracts';",
+        },
+        'lint/style/noRestrictedImports',
+      ),
+    ).toEqual([
+      { path: backend, line: 1 },
+      { path: backend, line: 2 },
+      { path: web, line: 1 },
+      { path: web, line: 2 },
+    ]);
+  });
+
   it('turbo.json caches build, typecheck and lint and defines no test task', () => {
     const tasks = readJson<TurboConfig>('turbo.json').tasks ?? {};
 
