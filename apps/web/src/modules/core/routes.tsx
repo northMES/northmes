@@ -294,7 +294,7 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
     path: linkEntry(coreLinks.settings.equipmentGroups.group.edit).path,
     component: lazyScreen('EditEquipmentGroupScreen'),
   });
-  // The plant's own page in plant settings (design #767), on the fixture G1 until the plant API.
+  // The plant's own page in plant settings (design #767).
   const plantPageRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.settings.plant).path,

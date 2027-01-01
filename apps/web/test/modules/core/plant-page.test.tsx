@@ -4,6 +4,7 @@ import { coreLinks } from '@northmes/core-contracts';
 import { cleanup, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { PlantOverview } from '../../../src/modules/core/screens/plant/plant-overview.graphql.ts';
 import { plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(cleanup);
@@ -25,8 +26,74 @@ function field(name: string, role: 'textbox' | 'combobox' = 'textbox') {
 }
 
 describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () => {
+  it('uses the saved clock and the plant hour cycle before shifts exist', async () => {
+    renderCoreAt(
+      coreLinks.settings.plant({ plant: 'blank-works/west' }).href,
+      [
+        {
+          request: { query: PlantOverview },
+          result: {
+            data: {
+              coreCompanies: [
+                {
+                  id: '2',
+                  name: 'Blank Works',
+                  slug: 'blank-works',
+                  plants: [{ id: 'p2', slug: 'west', name: 'West Works' }],
+                },
+              ],
+              corePlantClock: { timeZone: 'America/New_York', productionDayStart: '14:05' },
+            },
+          },
+        },
+      ],
+      {
+        companyScoped: true,
+        presentation: { dateFormat: 'iso', hourCycle: 'h12', numberFormat: 'spaceComma' },
+      },
+    );
+    expect(await screen.findByText('America/New_York')).toBeTruthy();
+    expect(screen.getByText('2:05 pm')).toBeTruthy();
+  });
+  it('uses the full company and plant address even when a new plant shares the example slug', async () => {
+    renderCoreAt(
+      coreLinks.settings.plant({ plant: 'blank-works/plant-a' }).href,
+      [
+        {
+          request: { query: PlantOverview },
+          result: {
+            data: {
+              corePlantClock: null,
+              coreCompanies: [
+                {
+                  id: '1',
+                  name: 'Demo Works',
+                  slug: 'demo-works',
+                  plants: [{ id: 'p1', slug: 'plant-a', name: 'Plant A' }],
+                },
+                {
+                  id: '2',
+                  name: 'Blank Works',
+                  slug: 'blank-works',
+                  plants: [{ id: 'p2', slug: 'plant-a', name: 'West Works' }],
+                },
+              ],
+            },
+          },
+        },
+      ],
+      { companyScoped: true },
+    );
+    expect(await screen.findByText('West Works')).toBeTruthy();
+    expect(screen.getByText(/^No plant clock yet/)).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Plant working hours' }).getAttribute('href'),
+    ).toContain('/blank-works/plant-a/settings/calendars?source=plant');
+    expect(screen.queryByText(/fixture G1/)).toBeNull();
+    expect(screen.queryByText(/Calendar A1/)).toBeNull();
+  });
   it("PP1 shows the name editable, the slug read-only, and the zone and the day start fixed since the plant's first calendar version", async () => {
-    renderCoreAt(coreLinks.settings.plant({ plant }).href, []);
+    renderCoreAt(coreLinks.settings.plant({ plant }, { preview: 'example' }).href, []);
     await screen.findByRole('heading', { level: 1, name: 'Plant' });
 
     expect(screen.getByText('Plant A, plant-a')).toBeTruthy();
@@ -84,7 +151,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
   });
 
   it('PP1 at another plant than the fixture names the fixture instead of showing Plant A as this plant', async () => {
-    renderCoreAt(coreLinks.settings.plant({ plant: 'plant-b' }).href, []);
+    renderCoreAt(coreLinks.settings.plant({ plant: 'plant-b' }, { preview: 'example' }).href, []);
     await screen.findByRole('heading', { level: 1, name: 'Plant' });
 
     expect(await screen.findByText(/^The mock data holds Plant A only, at plant-a\./)).toBeTruthy();

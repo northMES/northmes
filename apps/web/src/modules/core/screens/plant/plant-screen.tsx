@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 
+import { useQuery } from '@apollo/client/react';
 import { formatDuration, formatPlantDateTime, formatPlantDay } from '@northmes/contracts/format';
-import { useShell } from '@northmes/web-sdk';
+import { coreLinks } from '@northmes/core-contracts';
+import { usePlantTime, useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
 import { Info, Lock } from 'lucide-react';
 import { useState } from 'react';
@@ -13,7 +15,8 @@ import { ReadOnlyField } from '../../../../ui/components/read-only-field/index.t
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
-import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
+import { isForbidden } from '../../../../ui/lib/graphql-errors.ts';
+import { localPlantSlug, plantAddress } from '../../../../ui/lib/plant-address.ts';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/primitives/alert.tsx';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
@@ -22,7 +25,9 @@ import { machineNamer } from '../../plant-settings-facts.ts';
 import { plantSaveReason } from '../../plant-settings-reasons.ts';
 import { plantPageSearch } from '../../plant-settings-search.ts';
 import { usePlantSettings } from '../../plant-settings-source-context.ts';
+import { plantSettingsForbiddenState } from '../../plant-settings-states.ts';
 import { nextUnevenProductionDay, productionDayStartClash } from '../../production-day-start.ts';
+import { PlantOverview } from './plant-overview.graphql.ts';
 
 /** The tag of a field that is set once and cannot change on this page. */
 const fixed = 'Fixed';
@@ -169,7 +174,7 @@ function PlantForm({ snapshot }: { readonly snapshot: PlantSettingsSnapshot }) {
             label="Slug"
             value={snapshot.plant.slug}
             tag={fixed}
-            hint="Set when the plant was created under Plants in company settings. It is unique in the installation and is in every address of the plant. Whether it can be renamed is still open (E05-S03)."
+            hint="Set when the plant was created. It is unique within the company."
           />
         </div>
       </FormSection>
@@ -292,7 +297,7 @@ function FormSkeleton() {
  * plant API. The preview key opens the plant without a calendar version (PP4) and the loading,
  * failed and no-access states.
  */
-export function PlantScreen() {
+function ExamplePlant() {
   const { plant } = useShell();
   const search = plantPageSearch(useSearch({ strict: false }));
   const { snapshot, error, retry } = usePlantSettings(search.preview);
@@ -332,4 +337,70 @@ export function PlantScreen() {
       {shown && <PlantForm snapshot={snapshot} />}
     </PageFrame>
   );
+}
+
+function SavedPlant({ plant }: { plant: string }) {
+  const time = usePlantTime();
+  const { data, error, refetch } = useQuery(PlantOverview, { fetchPolicy: 'network-only' });
+  const company = data?.coreCompanies.find((c) =>
+    c.plants.some((p) => plantAddress(c.slug, p.slug) === plant),
+  );
+  const current = company?.plants.find((p) => p.slug === localPlantSlug(plant));
+  const clock = data?.corePlantClock;
+  let state: PageState = { status: 'ready' };
+  if (isForbidden(error)) state = plantSettingsForbiddenState('calendars');
+  else if (error)
+    state = { status: 'error', title: 'Could not load the plant', error, onRetry: () => refetch() };
+  else if (!data) state = { status: 'loading' };
+  else if (!current)
+    state = {
+      status: 'empty',
+      title: 'Plant unavailable',
+      description: 'Choose an available plant in the plant switcher.',
+    };
+  return (
+    <PageFrame title="Plant" state={state}>
+      {state.status === 'loading' && <FormSkeleton />}
+      {state.status === 'ready' && current && company && (
+        <section className="grid max-w-4xl gap-5 rounded-lg border border-border border-t-4 border-t-link bg-card p-5 wrap-anywhere">
+          <div>
+            <p className="text-sm text-muted-foreground">{company.name}</p>
+            <h2 className="text-2xl font-semibold">{current.name}</h2>
+            <p className="font-mono text-sm text-muted-foreground">/{plant}</p>
+          </div>
+          {clock ? (
+            <dl className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
+              <div>
+                <dt className="text-sm text-muted-foreground">Time zone</dt>
+                <dd className="font-semibold">{clock.timeZone}</dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted-foreground">Production day start</dt>
+                <dd className="font-semibold tabular-nums">
+                  {time.formatTime(clock.productionDayStart)}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p>
+              No plant clock yet. Set the time zone and production day start when you create the
+              first calendar.
+            </p>
+          )}
+          <a
+            className="inline-flex min-h-(--nm-target-min) items-center justify-self-start text-link underline"
+            href={coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href}
+          >
+            Plant working hours
+          </a>
+        </section>
+      )}
+    </PageFrame>
+  );
+}
+
+export function PlantScreen() {
+  const { plant } = useShell();
+  const { preview } = plantPageSearch(useSearch({ strict: false }));
+  return preview ? <ExamplePlant /> : <SavedPlant key={plant} plant={plant} />;
 }

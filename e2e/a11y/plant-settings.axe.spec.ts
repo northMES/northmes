@@ -273,6 +273,11 @@ test.describe('the plant settings pages', () => {
   }) => {
     const plantPage = coreLinks.settings.plant({ plant }).href;
     await signIn(plantPage);
+    await expect(page.getByRole('heading', { name: 'Plant A', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Plant working hours' })).toBeVisible();
+    await expect(page.getByText('Showing fixture G1.')).toHaveCount(0);
+    await checkA11y('the saved plant page');
+    await page.goto(withSearch(plantPage, { preview: 'example' }));
     // The h1 is the page, Plant; the plant's name and slug stand beside it (#767).
     await expect(page.getByRole('heading', { level: 1, name: 'Plant' })).toBeVisible();
     await expect(page.getByText('Plant A, plant-a')).toBeVisible();
