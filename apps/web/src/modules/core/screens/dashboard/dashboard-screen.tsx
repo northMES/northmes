@@ -3,18 +3,56 @@
 import { useQuery } from '@apollo/client/react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { ExamplePlant } from '../../../../example-plant.ts';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { dashboardSearch } from '../../access-search.ts';
+import { useViewer } from '../../use-viewer.ts';
 import { DashboardEditor } from './dashboard-editor.tsx';
 import { DashboardGrid } from './dashboard-grid.tsx';
+import { plantWidgetPrefix, sources } from './dashboard-sources.ts';
 import { DashboardTabPicker, scopeIcons } from './dashboard-tab-picker.tsx';
 import { CoreDashboardTabs, type DashboardTab } from './dashboard-tabs.graphql.ts';
+import { DashboardWidget } from './dashboard-widget.tsx';
 
 /** The DOM id of Edit layout, which takes focus again when edit mode ends. */
 const editLayoutId = 'dashboard-edit-layout';
+
+function PlantOverview() {
+  const viewer = useViewer();
+  const available = Object.values(sources).filter(({ permission }) => viewer.can(permission));
+  return (
+    <>
+      <h2 className="font-semibold">No dashboard tabs yet</h2>
+      {viewer.error ? (
+        <div role="alert">
+          Could not load widget permissions.{' '}
+          <Button onClick={() => void viewer.retry().catch(() => {})}>Try again</Button>
+        </div>
+      ) : !viewer.loaded ? (
+        <p role="status">Loading widgets…</p>
+      ) : available.length === 0 ? (
+        <p>No widgets are available at this plant.</p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {available.map(({ type, name }) => (
+            <DashboardWidget
+              key={type}
+              className="h-auto min-h-40"
+              widget={{
+                id: plantWidgetPrefix + type,
+                type: type.toUpperCase() as keyof typeof sources,
+                title: name,
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 
 /** Who sees each kind of tab, in the scope line above the grid (design shell-454, A1). */
 const scopeLines: Readonly<Record<DashboardTab['scope'], string>> = {
@@ -42,6 +80,7 @@ function ScopeLine({ tab }: { readonly tab: DashboardTab }) {
  * not hold; opening another tab over unsaved changes asks first.
  */
 export function DashboardScreen() {
+  const examples = useContext(ExamplePlant);
   const navigate = useNavigate();
   const search = dashboardSearch(useSearch({ strict: false }));
   const { data, error, refetch } = useQuery(CoreDashboardTabs);
@@ -77,7 +116,7 @@ export function DashboardScreen() {
     };
   } else if (tabs === undefined) {
     state = { status: 'loading' };
-  } else if (open === undefined) {
+  } else if (open === undefined && examples) {
     state = {
       status: 'empty',
       title: 'No dashboard tabs yet',
@@ -97,6 +136,7 @@ export function DashboardScreen() {
         ) : undefined
       }
     >
+      {!examples && tabs?.length === 0 && <PlantOverview />}
       {open !== undefined && tabs !== undefined && (
         <div className="flex flex-col gap-4">
           <DashboardTabPicker

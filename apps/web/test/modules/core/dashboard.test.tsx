@@ -5,9 +5,12 @@ import { coreLinks } from '@northmes/core-contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { DashboardArticles } from '../../../src/modules/core/screens/dashboard/dashboard-articles.graphql.ts';
+import { DashboardMachines } from '../../../src/modules/core/screens/dashboard/dashboard-machines.graphql.ts';
+import { DashboardOrders } from '../../../src/modules/core/screens/dashboard/dashboard-orders.graphql.ts';
 import { CoreDashboardTabs } from '../../../src/modules/core/screens/dashboard/dashboard-tabs.graphql.ts';
-import { setViewport } from './access-fixtures.ts';
-import { plant, renderCoreAt } from './core-app.tsx';
+import { setViewport, viewerQuery } from './access-fixtures.ts';
+import { holdRequests, plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -71,6 +74,75 @@ function tabsQuery(...tabs: ReturnType<typeof tab>[]): MockLink.MockedResponse {
 const dashboard = coreLinks.dashboard({ plant });
 
 describe('the dashboard at the plant root (design shell-454, option A)', () => {
+  it('retries a failed count on a saved tab without showing a stale or fictional number', async () => {
+    const user = userEvent.setup();
+    const hold = holdRequests(({ operationName }) => operationName === 'DashboardArticles');
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(tab('Work', 'OWN', [widget('plant-v1-a', 'VALUE', 'SMALL', 0, 0, 'Our parts')])),
+        viewerQuery(['core.article:read']),
+        { request: { query: DashboardArticles }, error: new Error('internal detail') },
+        {
+          request: { query: DashboardArticles },
+          result: { data: { coreArticles: { totalCount: 18 } } },
+        },
+      ],
+      { examples: false, hold: hold.link },
+    );
+    expect(await screen.findByText('Source: Active articles')).toBeDefined();
+    expect(screen.getByText('Loading widget…').getAttribute('aria-busy')).toBe('true');
+    hold.release();
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByText(/internal detail/)).toBeNull();
+    await user.click(retry);
+    expect(await screen.findByText('18')).toBeDefined();
+  });
+  it('shows plant records and full counts even before a tab exists', async () => {
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(),
+        viewerQuery(['core.article:read', 'core.equipment:read', 'planning.productionOrder:read']),
+        {
+          request: { query: DashboardArticles },
+          result: { data: { coreArticles: { totalCount: 97 } } },
+        },
+        {
+          request: { query: DashboardOrders },
+          result: {
+            data: {
+              planningProductionOrderList: {
+                totalCount: 14,
+                edges: [{ node: { id: 'o', number: 'PO-238', status: 'released' } }],
+              },
+            },
+          },
+        },
+        {
+          request: { query: DashboardMachines },
+          result: {
+            data: {
+              coreEquipmentList: {
+                totalCount: 42,
+                edges: [{ node: { id: 'm', code: 'M-75', name: 'Lathe', isPlannable: true } }],
+              },
+              plannable: { totalCount: 38 },
+              excluded: { totalCount: 4 },
+            },
+          },
+        },
+      ],
+      { examples: false },
+    );
+    expect(await screen.findByText('97')).toBeDefined();
+    expect((await screen.findByText('PO-238')).closest('li')?.textContent).toContain('released');
+    expect(await screen.findByRole('row', { name: 'M-75 Lathe Yes' })).toBeDefined();
+    expect(await screen.findByText('Plannable: 38')).toBeDefined();
+    expect(screen.getByText('Not plannable: 4')).toBeDefined();
+    expect(screen.queryByText('Demo')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit layout' })).toBeNull();
+  });
   it('shows the tabs under the h1 Dashboard, the company’s first, then the plant’s, then the user’s own', async () => {
     renderCoreAt(dashboard.href, [tabsQuery(companyOverview, shiftOverview, myShift)]);
 

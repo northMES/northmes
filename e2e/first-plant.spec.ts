@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
+import { unitOf } from '@northmes/contracts';
 import { coreLinks } from '@northmes/core-contracts';
 import type { Locator, Page } from '@playwright/test';
 import { landingPath } from '../apps/web/src/ui/lib/landing-link.ts';
@@ -34,9 +35,9 @@ function plantPages(page: Page, checkA11y: Check) {
   return { main, open, empty, checkPage, release };
 }
 
-async function createPlant(page: Page, name: string) {
+async function createPlant(page: Page, name: string, slug = 'plant-a') {
   await page.getByLabel('Plant name').fill(name);
-  await page.getByLabel('Slug', { exact: true }).fill('plant-a');
+  await page.getByLabel('Slug', { exact: true }).fill(slug);
   await page.getByLabel('Time zone', { exact: true }).selectOption('Europe/Stockholm');
   await page.getByLabel('Production day start').fill('06:00');
   await page.getByRole('button', { name: 'Create plant' }).click();
@@ -157,6 +158,72 @@ test('E05-S15 First admin creates a plant, rejects a duplicate slug and recovers
   await expect(page).toHaveTitle('Plants · West Works · NorthMES');
   await expect(page.getByRole('navigation', { name: 'West Works settings' })).toBeVisible();
   await checkA11y('Plants deep link');
+});
+
+test('ADR0078 saves a plant widget without assigning a source to inherited demo widgets', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(coreLinks.settings.plants({ plant }).href);
+  const name = uniqueCode('Widgets');
+  await createPlant(page, name, name.toLowerCase());
+  const main = page.getByRole('main');
+  await main.getByRole('link', { name, exact: true }).click();
+  await expect(main.getByRole('region', { name: 'Late orders' })).toContainText(
+    'This example widget has no plant data source.',
+  );
+  await checkA11y('Inherited example layout at a new plant');
+  await page.getByRole('button', { name: 'Edit layout' }).click();
+  await page.getByRole('button', { name: 'Add widget' }).click();
+  const catalog = page.getByRole('dialog', { name: 'Add widget' });
+  await expect(catalog.getByRole('button', { name: 'Add Active articles' })).toBeVisible();
+  await expect
+    .poll(() => catalog.evaluate((element) => element.getAnimations({ subtree: true }).length))
+    .toBe(0);
+  await checkA11y('Plant widget catalog');
+  await catalog.getByRole('button', { name: 'Add Production orders' }).click();
+  const orders = main.getByRole('region', { name: 'Production orders' });
+  await expect(orders).toContainText('No production orders yet.');
+  await checkA11y('Plant widget in edit mode');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeVisible();
+  await page.reload();
+  await expect(orders).toContainText('No production orders yet.');
+  await checkA11y('Saved plant widget');
+  await page.getByRole('button', { name: 'Edit layout' }).click();
+  await page.getByRole('button', { name: 'Widget actions, Production orders' }).click();
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeVisible();
+});
+
+test('ADR0078 the dashboard counts a new plant article after reload', async ({
+  page,
+  startPlant,
+  checkA11y,
+}) => {
+  const { main, open, checkPage } = await startPlant('Dashboard');
+  const articles = main.getByRole('region', { name: 'Active articles' });
+  await expect(articles.getByText('0')).toBeVisible();
+  await expect(main.getByText('No active machines.')).toHaveCount(2);
+  await expect(main.getByText('No production orders yet.')).toBeVisible();
+  await checkPage('empty dashboard widgets');
+  await page.getByRole('button', { name: 'Master data' }).click();
+  await open('Articles');
+  await page.getByRole('link', { name: 'New article' }).click();
+  await page.getByLabel('Article number').fill(uniqueCode('DB'));
+  await page.getByLabel('Name', { exact: true }).fill('Base plate');
+  await page.getByLabel('Stock unit').selectOption({ label: unitOf('PIECE').label });
+  await checkA11y('Dashboard article form');
+  await page.getByRole('button', { name: 'Save article' }).click();
+  await expect(main.getByRole('heading', { level: 1, name: /Base plate/ })).toBeVisible();
+  await checkPage('dashboard article');
+  await open('Dashboard');
+  await expect(articles.getByText('1')).toBeVisible();
+  await page.reload();
+  await expect(articles.getByText('1')).toBeVisible();
+  await checkPage('dashboard with an article');
 });
 
 test('E05-S15 Master data opens with all five registers empty', async ({ page, startPlant }) => {
