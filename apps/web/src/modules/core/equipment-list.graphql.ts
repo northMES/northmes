@@ -36,6 +36,8 @@ if (false) {
             code
             name
             groupId
+            calendarId
+            allowedOperationCount
             group {
               id
               code

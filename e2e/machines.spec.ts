@@ -8,6 +8,7 @@ test.describe('machines', () => {
   test('#991 a machine is created in a group, changed, archived and restored, and its group lists it', async ({
     page,
     signIn,
+    checkA11y,
   }) => {
     const groupCode = uniqueCode('EG');
     const code = uniqueCode('M');
@@ -30,9 +31,9 @@ test.describe('machines', () => {
     await expect(page.getByRole('heading', { level: 1, name: `Machine ${code}` })).toBeVisible();
     const machinePage = page.url();
     await expect(page.getByText(`Press ${code}, Line ${groupCode}`)).toBeVisible();
-    // ADR 0096: the machine is persisted, but the calendar still comes from G1.
-    await expect(page.getByRole('link', { name: 'A1', exact: true })).toBeVisible();
-    await expect(page.getByText(/The plant calendar by default\./)).toBeVisible();
+    await expect(page.getByText('No routing operation names this machine.')).toBeVisible();
+    await expect(page.getByText('No open jobs are scheduled on this machine.')).toBeVisible();
+    await checkA11y('New machine without assignments');
 
     await page.getByRole('link', { name: 'Edit machine' }).click();
     await expect(page.getByRole('checkbox', { name: /^Plannable/ })).toBeChecked();

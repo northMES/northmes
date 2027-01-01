@@ -20,17 +20,19 @@ import { Field, FieldLabel } from '../../../../ui/primitives/field.tsx';
 import { GroupColor } from '../../components/group-color/index.ts';
 import { machineCountText } from '../../equipment-group-facts.ts';
 import type { MachineRow as Machine } from '../../equipment-list.graphql.ts';
-import { calendarOf, stripeColorOf } from '../../machine-facts.ts';
+import { stripeColorOf } from '../../machine-facts.ts';
 import { readForbiddenState } from '../../no-access.tsx';
-import type { PlantSettingsSnapshot } from '../../plant-settings-data.ts';
-import { allowedIn, allowedInText } from '../../plant-settings-facts.ts';
-import { machineFixtureNote } from '../../plant-settings-reasons.ts';
+import { allowedInText } from '../../plant-settings-facts.ts';
 import {
   type MachineListSearch,
   machineListSearch,
   urlSearchOf,
 } from '../../plant-settings-search.ts';
-import { usePlantSettings } from '../../plant-settings-source-context.ts';
+import {
+  CalendarLink,
+  type MachineCalendarsIndex,
+  useMachineCalendars,
+} from '../../use-machine-calendars.tsx';
 import { useMachines } from '../../use-machines.ts';
 import { usePlaces } from '../../use-places.ts';
 import { useViewer, type Viewer } from '../../use-viewer.ts';
@@ -50,9 +52,7 @@ interface MachineRow {
   /** The group's code, which the Group filter keeps in the URL; empty where it is not shown. */
   readonly groupCode: string;
   readonly groupName: string;
-  /** The calendar's name from the fixture G1, or none. */
-  readonly calendar: string | null;
-  readonly allowedCount: number;
+  readonly calendar: ReturnType<MachineCalendarsIndex['assigned']>;
 }
 
 interface CellView {
@@ -123,27 +123,18 @@ function columnsOf(view: CellView): readonly DataTableColumn<MachineRow>[] {
     {
       id: 'calendar',
       header: 'Calendar',
-      cell: (row) =>
-        row.calendar === null ? (
-          <span className="text-muted-foreground">None</span>
-        ) : (
-          <Link
-            to={
-              coreLinks.settings.calendars.calendar({
-                plant: view.plant,
-                calendarId: row.calendar,
-              }).href
-            }
-            className="font-mono text-link underline underline-offset-2 hover:no-underline"
-          >
-            {row.calendar}
-          </Link>
-        ),
+      cell: (row) => <CalendarLink calendar={row.calendar} />,
     },
     {
       id: 'allowedIn',
       header: 'Allowed in',
-      cell: (row) => <span className="font-mono">{allowedInText(row.allowedCount)}</span>,
+      cell: (row) => (
+        <span className="font-mono">
+          {row.machine.allowedOperationCount === null
+            ? 'Not shown'
+            : allowedInText(row.machine.allowedOperationCount)}
+        </span>
+      ),
     },
     {
       id: 'actions',
@@ -180,20 +171,15 @@ const columnChoices = [
   { id: 'allowedIn', label: 'Allowed in' },
 ] as const;
 
-/**
- * The rows of the machines in the API's order, by code, each with its calendar and the routing
- * operations that allow it from the fixture G1.
- */
 function rowsOf(
   machines: readonly Machine[],
-  snapshot: PlantSettingsSnapshot | undefined,
+  calendars: MachineCalendarsIndex | undefined,
 ): MachineRow[] {
   return machines.map((machine) => ({
     machine,
     groupCode: machine.group?.code ?? '',
     groupName: machine.group?.name ?? '',
-    calendar: (snapshot && calendarOf(snapshot, machine.code)?.name) ?? null,
-    allowedCount: snapshot ? allowedIn(snapshot, machine.code).length : 0,
+    calendar: calendars?.assigned(machine.calendarId),
   }));
 }
 
@@ -213,7 +199,7 @@ function matches(row: MachineRow, view: MachineListSearch, except?: 'group' | 'c
   if (except !== 'group' && view.group !== undefined && !view.group.includes(row.groupCode)) {
     return false;
   }
-  const calendar = row.calendar ?? noCalendar;
+  const calendar = row.calendar?.id ?? noCalendar;
   return except === 'calendar' || view.calendar === undefined || view.calendar.includes(calendar);
 }
 
@@ -317,24 +303,27 @@ function NewMachineLink() {
  * The machines of the plant in plant settings (design #688, MA1 to MA9): the equipment groups
  * above the table, the search, the Group and Calendar filters with their counts, Plannable only,
  * Show archived and Columns, and one row per machine with its code, name with its color stripe,
- * group, plannable flag, calendar and the count of routing operations that allow it. The machines
- * come from the API, every page of them; their calendars and routing operations still come from
- * the fixture G1 by code. Search, the filters, Plannable only and Show archived live in the URL
- * (ADR 0062); the columns stay local. Edit shows on a machine the user may change, New machine to
- * a user who may create one.
+ * group, calendar and operation count. The filters live in the URL (ADR 0062).
  */
 export function MachinesScreen() {
   const { plant } = useShell();
-  const { snapshot, loading } = usePlantSettings(undefined);
+  const viewer = useViewer();
+  const {
+    calendars,
+    loading,
+    error: calendarError,
+    refetch: retryCalendars,
+  } = useMachineCalendars(viewer);
+  const allowed = viewer.can('core.routing:read') && viewer.can('core.article:read');
   const { calendar, ...search } = machineListSearch(useSearch({ strict: false }));
-  const view: MachineListSearch = snapshot && calendar ? { ...search, calendar } : search;
+  const view: MachineListSearch = calendars && calendar ? { ...search, calendar } : search;
   const navigate = useNavigate();
   const show = (next: MachineListSearch) =>
     navigate({ to: '.', search: urlSearchOf(next), replace: true });
   const showArchived = view.archived === 1;
   const { data, previousData, error, refetch, pageError, retryPage } = useMachines(showArchived);
   const places = usePlaces();
-  const viewer = useViewer();
+
   const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
   const plannableId = `${searchFieldId}-plannable`;
   const plantName = places.plant?.name ?? 'the plant';
@@ -344,20 +333,23 @@ export function MachinesScreen() {
   const page = data?.coreEquipmentList ?? (failed ? undefined : previousData?.coreEquipmentList);
   // The list counts as loaded once every page is in, so the status line never counts one page.
   const loaded =
-    page !== undefined && !loading && (!page.pageInfo.hasNextPage || pageError !== undefined);
+    page !== undefined &&
+    viewer.loaded &&
+    !loading &&
+    (!page.pageInfo.hasNextPage || pageError !== undefined);
   const allRows = useMemo(
     () =>
       page === undefined
         ? []
         : rowsOf(
             page.edges.map(({ node }) => node),
-            snapshot,
+            calendars,
           ),
-    [page, snapshot],
+    [page, calendars],
   );
   const rows = allRows.filter((row) => matches(row, view));
   const visible = ({ id }: { id: string }) =>
-    !!snapshot || (id !== 'calendar' && id !== 'allowedIn');
+    (id !== 'calendar' || !!calendars) && (id !== 'allowedIn' || allowed);
   const columns = columnsOf({ plant, viewer }).filter(visible);
   const groupNames = new Map(allRows.map((row) => [row.groupCode, row.groupName]));
   const facets = (key: 'group' | 'calendar') => {
@@ -365,7 +357,7 @@ export function MachinesScreen() {
     const counts = new Map<string, number>((view[key] ?? []).map((value) => [value, 0]));
     for (const row of allRows) {
       if (!matches(row, view, key)) continue;
-      const value = key === 'group' ? row.groupCode : (row.calendar ?? noCalendar);
+      const value = key === 'group' ? row.groupCode : (row.calendar?.id ?? noCalendar);
       // A group the user cannot read has no code to filter by.
       if (value === '') continue;
       counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -378,7 +370,7 @@ export function MachinesScreen() {
             ? (groupNames.get(value) ?? value)
             : value === noCalendar
               ? 'None'
-              : value,
+              : (calendars?.byId.get(value)?.name ?? value),
         count,
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
@@ -397,7 +389,7 @@ export function MachinesScreen() {
       remove: 'Remove the calendar filter',
     },
   ]
-    .filter((field) => snapshot || field.key !== 'calendar')
+    .filter((field) => calendars || field.key !== 'calendar')
     .map((field) => ({ ...field, values: facets(field.key), picked: view[field.key] ?? [] }));
   const filtered = view.group !== undefined || view.calendar !== undefined;
   const withFilter = (key: 'group' | 'calendar', values: readonly string[]) => {
@@ -414,7 +406,7 @@ export function MachinesScreen() {
   const groupCount = groupsHere(allRows).length;
   const statusLine = `${rows.length} machine${rows.length === 1 ? '' : 's'}, ${plannable} plannable, ${groupCount} equipment group${groupCount === 1 ? '' : 's'}${
     view.plannable === 1 ? ', plannable only' : ''
-  }. Sorted by code.${snapshot ? ' Allowed in counts the routing operations that may run on the machine.' : ''}`;
+  }. Sorted by code.${allowed ? ' Allowed in counts the routing operations that may run on the machine.' : ''}`;
   const announced = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!loaded) return;
@@ -425,6 +417,13 @@ export function MachinesScreen() {
   let state: PageState = { status: 'ready' };
   if (forbidden) {
     state = readForbiddenState('machines', plantName);
+  } else if (viewer.error || calendarError) {
+    state = {
+      status: 'error',
+      title: 'Could not load machines',
+      error: viewer.error ?? calendarError,
+      onRetry: () => (viewer.error ? viewer.retry() : retryCalendars()),
+    };
   } else if (failed) {
     state = { status: 'error', title: 'Could not load machines', error, onRetry: () => refetch() };
   } else if (pageError !== undefined) {
@@ -549,7 +548,6 @@ export function MachinesScreen() {
               <p data-list-status>
                 {failed || pageError !== undefined ? '' : loaded ? statusLine : 'Loading machines.'}
               </p>
-              {snapshot && <p>{machineFixtureNote}</p>}
             </div>
           </div>
         )

@@ -23,6 +23,7 @@ import {
 } from './core-app.tsx';
 import {
   asm,
+  calendarsQuery,
   forbidden,
   group,
   groupQuery,
@@ -73,11 +74,14 @@ function renderGroupsAt(
 }
 
 /** Every equipment group permission at the plant, and at the company with company. */
-function admin(company = false): MockLink.MockedResponse {
+function admin(company = false, calendars = false): MockLink.MockedResponse {
   const all = ['read', 'create', 'update', 'archive'].map(
     (action) => `core.equipmentGroup:${action}`,
   );
-  return viewerQuery(all, company ? all : []);
+  return viewerQuery(
+    calendars ? [...all, 'core.calendar:read', 'core.equipment:read'] : all,
+    company ? all : [],
+  );
 }
 
 const groups = coreLinks.settings.equipmentGroups({ plant }).href;
@@ -249,7 +253,12 @@ describe("an equipment group's page (design #729, EG4)", () => {
     expect(bodyRows(table)[0]).toEqual(['CNC1', 'CNC 1', 'Yes']);
   });
   it('#983 EG4 shows MACH with its color from the ERP, its machines, and the band of its plannable machines it draws on the board', async () => {
-    renderGroupsAt(machPage, [groupQuery(mach), companiesQuery(), admin()]);
+    renderGroupsAt(machPage, [
+      groupQuery(mach),
+      companiesQuery(),
+      admin(false, true),
+      calendarsQuery(),
+    ]);
     await screen.findByRole('heading', { level: 1, name: 'Equipment group MACH' });
 
     await waitFor(() => expect(definition('Code')).toBe('MACH'));
@@ -263,11 +272,11 @@ describe("an equipment group's page (design #729, EG4)", () => {
     ).toBeTruthy();
     const machines = screen.getByRole('table', { name: 'Machines in MACH' });
     expect(bodyRows(machines)).toEqual([
-      ['CNC1', 'CNC 1', 'Yes', 'A1'],
-      ['CNC2', 'CNC 2', 'Yes', 'A1'],
-      ['LATHE1', 'Lathe 1', 'No', 'B3'],
-      ['LATHE2', 'Lathe 2', 'No', 'B3'],
-      ['MILL1', 'Mill 1', 'Yes', 'A1'],
+      ['CNC1', 'CNC 1', 'Yes', 'Day shift'],
+      ['CNC2', 'CNC 2', 'Yes', 'Day shift'],
+      ['LATHE1', 'Lathe 1', 'No', 'Night shift'],
+      ['LATHE2', 'Lathe 2', 'No', 'Night shift'],
+      ['MILL1', 'Mill 1', 'Yes', 'Day shift'],
     ]);
     expect(screen.getByRole('figure', { name: 'Machining on the board' }).textContent).toBe(
       'Machining3 machinesCNC 1CNC 2Mill 1',

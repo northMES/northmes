@@ -476,7 +476,12 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await expect(page.getByRole('heading', { name: 'Order LIVE-42', exact: true })).toBeVisible();
   await expect(page.getByText(/^Late by /)).toBeVisible();
   await checkA11y('Late order opened from the job table');
+  const orderPath = new URL(page.url());
   await page.goto(machinePage);
+  const machineJob = page.getByRole('link', { name: 'Production order for job LIVE-42.10' });
+  await expect(machineJob).toHaveAttribute('href', orderPath.pathname + orderPath.search);
+  await expect(page.getByRole('table', { name: 'Scheduled jobs on Bench' })).toContainText('Press');
+  await checkA11y('Machine with a committed job');
   await confirmMachine(page, 'Archive', 'machine');
   await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
   await expect(scheduled).toBeVisible();

@@ -11,6 +11,8 @@ import { CoreEquipmentGroups } from '../../../src/modules/core/equipment-groups.
 import { CoreEquipmentList } from '../../../src/modules/core/equipment-list.graphql.ts';
 import { CoreUpdateEquipment } from '../../../src/modules/core/screens/edit-machine/update-machine.graphql.ts';
 import { CoreArchiveEquipment } from '../../../src/modules/core/screens/machine/archive-machine.graphql.ts';
+import { MachineJobs } from '../../../src/modules/core/screens/machine/machine-jobs.graphql.ts';
+import { CoreMachineOperations } from '../../../src/modules/core/screens/machine/machine-operations.graphql.ts';
 import { CoreRestoreEquipment } from '../../../src/modules/core/screens/machine/restore-machine.graphql.ts';
 import { CoreCreateEquipment } from '../../../src/modules/core/screens/new-machine/create-machine.graphql.ts';
 import { companiesQuery, viewerQuery } from './access-fixtures.ts';
@@ -25,6 +27,7 @@ import {
 import {
   asm,
   asm1,
+  calendarsQuery,
   cnc1,
   cnc2,
   forbidden,
@@ -73,10 +76,18 @@ function field(label: string): HTMLInputElement {
 }
 
 /** Every machine permission at the plant, and with groups the permission to create a group. */
-function admin(groups = false): MockLink.MockedResponse {
+function admin(groups = false, relations = false): MockLink.MockedResponse {
   return viewerQuery([
     ...['read', 'create', 'update', 'archive'].map((action) => `core.equipment:${action}`),
     ...(groups ? ['core.equipmentGroup:read', 'core.equipmentGroup:create'] : []),
+    ...(relations
+      ? [
+          'core.calendar:read',
+          'core.article:read',
+          'core.routing:read',
+          'planning.productionOrder:read',
+        ]
+      : []),
   ]);
 }
 
@@ -129,8 +140,29 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
     expect(screen.queryByRole('columnheader', { name: 'Allowed in' })).toBeNull();
     expect(screen.queryByText('A1')).toBeNull();
   });
+  it('filters by saved calendar id and shows the name without routing access', async () => {
+    renderCoreAt(
+      coreLinks.settings.machines({ plant }, { calendar: 'night' }).href,
+      [
+        machinesQuery(),
+        companiesQuery(),
+        viewerQuery(['core.equipment:read', 'core.calendar:read']),
+        calendarsQuery(),
+      ],
+      { examples: false },
+    );
+    const table = await screen.findByRole('table', { name: 'Machines' });
+    await within(table).findByRole('link', { name: 'LATHE1' });
+    expect(machineRows()).toEqual(['LATHE1', 'LATHE2']);
+    expect(within(table).getAllByRole('link', { name: 'Night shift' })).toHaveLength(2);
+    expect(within(table).queryByRole('columnheader', { name: 'Allowed in' })).toBeNull();
+  });
   it('#991 MA1 lists the machines by code with their group, plannable flag, calendar and the operations that allow them, under the equipment groups', async () => {
-    renderCoreAt(machines, [machinesQuery(), companiesQuery(), admin(true)]);
+    renderCoreAt(
+      machines,
+      [machinesQuery(), companiesQuery(), admin(true, true), calendarsQuery()],
+      { examples: false },
+    );
     const table = await screen.findByRole('table', { name: 'Machines' });
 
     await waitFor(() =>
@@ -145,7 +177,7 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
       'Assembly bench',
       'Assembly',
       'No',
-      'None',
+      'Day shift',
       'No operations',
     ]);
     expect(rows[1]?.slice(0, 6)).toEqual([
@@ -153,15 +185,15 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
       'CNC 1',
       'Machining',
       'Yes',
-      'A1',
-      '3 operations',
+      'Day shift',
+      '1 operation',
     ]);
     expect(rows[3]?.slice(0, 6)).toEqual([
       'LATHE1',
       'Lathe 1',
       'Machining',
       'No',
-      'B3',
+      'Night shift',
       'No operations',
     ]);
     expect(within(table).getByRole('link', { name: 'CNC1' }).getAttribute('href')).toBe(
@@ -171,9 +203,10 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
     expect(
       (await within(table).findByRole('link', { name: 'Edit CNC1' })).getAttribute('href'),
     ).toBe(editOf(cnc1.id));
-    expect(within(table).getAllByRole('link', { name: 'A1' })[0]?.getAttribute('href')).toBe(
-      '/plant-a/settings/calendars/A1',
+    expect(within(table).getAllByRole('link', { name: 'Day shift' })[0]?.getAttribute('href')).toBe(
+      coreLinks.settings.calendars.calendar({ plant, calendarId: 'day' }, { source: 'plant' }).href,
     );
+
     const groups = screen.getByRole('region', { name: 'Equipment groups' });
     expect(within(groups).getByRole('link', { name: /^Machining/ }).textContent).toBe(
       'Machining MACH 5 machines',
@@ -185,11 +218,8 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
       within(groups).getByRole('link', { name: 'New equipment group' }).getAttribute('href'),
     ).toBe(coreLinks.settings.equipmentGroups.new({ plant }).href);
     expect(screen.getByRole('link', { name: 'New machine' }).getAttribute('href')).toBe(newMachine);
-    expect(
-      screen.getByText(
-        'Calendars, routing operations and job orders show the fixture G1 until they have their API.',
-      ),
-    ).toBeTruthy();
+    expect(screen.queryByText(/fixture G1/)).toBeNull();
+
     expect(screen.queryByText(/ERP data as of/)).toBeNull();
   });
 
@@ -359,7 +389,102 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
   });
 });
 
+function relations(equipmentId: string, empty = false) {
+  const variables = { equipmentId };
+  const pageInfo = { hasNextPage: false, endCursor: null };
+  return [
+    calendarsQuery(),
+    {
+      request: { query: CoreMachineOperations, variables },
+      result: {
+        data: {
+          coreMachineOperations: {
+            pageInfo,
+            edges: empty
+              ? []
+              : [
+                  {
+                    node: {
+                      id: 'op',
+                      articleNumber: 'AXLE',
+                      operationNumber: 20,
+                      name: 'Cut',
+                      isDefault: true,
+                    },
+                  },
+                ],
+          },
+        },
+      },
+    },
+    {
+      request: { query: MachineJobs, variables },
+      result: {
+        data: {
+          planningJobOrders: {
+            pageInfo,
+            edges: empty
+              ? []
+              : [
+                  {
+                    node: {
+                      id: 'job',
+                      productionOrderId: 'order',
+                      displayNumber: '568.20',
+                      name: 'Cut',
+                      quantity: '25',
+                      status: 'planned',
+                      setupStartAt: '2027-01-05T07:00:00Z',
+                      endAt: '2027-01-05T09:00:00Z',
+                    },
+                  },
+                ],
+          },
+        },
+      },
+    },
+  ];
+}
 describe("a machine's page (design #688, MA3)", () => {
+  it('pages saved jobs on request without needing calendar or routing access', async () => {
+    const jobs = (after?: string) => ({
+      request: { query: MachineJobs, variables: { equipmentId: cnc1.id, ...(after && { after }) } },
+      result: {
+        data: {
+          planningJobOrders: {
+            pageInfo: { hasNextPage: !after, endCursor: after ? null : 'next' },
+            edges: [
+              {
+                node: {
+                  id: after ?? 'first',
+                  displayNumber: after ? '502.10' : '501.10',
+                  productionOrderId: 'order',
+                  name: 'Mill',
+                  status: 'planned',
+                  quantity: '1',
+                  setupStartAt: '2027-01-05T07:00:00Z',
+                  endAt: '2027-01-05T08:00:00Z',
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+    renderCoreAt(pageOf(cnc1.id), [
+      machineQuery(cnc1),
+      companiesQuery(),
+      viewerQuery(['core.equipment:read', 'planning.productionOrder:read']),
+      jobs(),
+      jobs('next'),
+    ]);
+    await screen.findByRole('link', { name: /501\.10/ });
+    expect(screen.queryByText('Allowed in')).toBeNull();
+    expect(screen.queryByRole('link', { name: /502\.10/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Next jobs' }));
+    await screen.findByRole('link', { name: /502\.10/ });
+    expect(screen.queryByRole('link', { name: /501\.10/ })).toBeNull();
+  });
   it('E06-S05 MA3 shows saved machine details without example shifts or jobs', async () => {
     renderCoreAt(pageOf(cnc1.id), [machineQuery(cnc1), companiesQuery(), admin()], {
       examples: false,
@@ -367,10 +492,16 @@ describe("a machine's page (design #688, MA3)", () => {
     await screen.findByText('Code', { selector: 'dt' });
     expect(definition('Name')).toBe('CNC 1');
     expect(screen.queryByText('A1')).toBeNull();
-    expect(screen.queryByText('This week on CNC 1')).toBeNull();
+    expect(screen.queryByText('Scheduled jobs')).toBeNull();
+    expect(screen.queryByText('Allowed in')).toBeNull();
+    expect(screen.queryByText('Calendar', { selector: 'dt' })).toBeNull();
   });
-  it('#991 MA3 shows the machine, its group, the routing operations that allow it and its job orders this week', async () => {
-    renderCoreAt(pageOf(cnc1.id), [machineQuery(cnc1), companiesQuery(), admin()]);
+  it('#991 MA3 links the assigned routing and saved job on a machine', async () => {
+    renderCoreAt(
+      pageOf(cnc1.id),
+      [machineQuery(cnc1), companiesQuery(), admin(true, true), ...relations(cnc1.id)],
+      { examples: false },
+    );
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Machine CNC1' })).toBeTruthy();
     await screen.findByText('Code', { selector: 'dt' });
@@ -382,51 +513,45 @@ describe("a machine's page (design #688, MA3)", () => {
       coreLinks.settings.equipmentGroups.group({ plant, groupId: mach.id }).href,
     );
     expect(definition('Plannable')).toContain('Yes');
-    expect(definition('Calendar')).toContain('A1');
-    expect(definition('Calendar')).toContain(
-      'Mon to Fri 06:00 to 15:00, breaks 08:30 to 08:45 and 11:00 to 11:30.',
-    );
+    expect(definition('Calendar')).toContain('Day shift');
+
     expect(definition('Color stripe')).toContain('From the group, Color 3');
 
-    const allowed = screen.getByRole('table', { name: 'Routing operations that may run on CNC 1' });
-    expect(bodyRows(allowed)).toEqual([
-      ['Bracket L', '10 Turn', 'CNC 2', '1001, 1005'],
-      ['Gear blank 32', '10 Turn', 'None, only machine', '1003'],
-      ['Hub 12', '10 Turn', 'None, only machine', '1004'],
-    ]);
-    const week = screen.getByRole('table', {
-      name: 'Job orders on CNC 1 in W45, Mon 2 Nov to Sun 8 Nov',
-    });
-    expect(bodyRows(week).map((row) => row[0])).toEqual([
-      '1001.10 Turn',
-      '1003.10 Turn',
-      '1004.10 Turn',
-    ]);
-    expect(screen.getByRole('link', { name: 'Show on board' }).getAttribute('href')).toBe(
-      '/plant-a/planning/board?zoom=week&from=2026-11-02',
+    expect((await screen.findByRole('link', { name: /AXLE/ })).getAttribute('href')).toBe(
+      coreLinks.routings.routing({ plant, articleNumber: 'AXLE' }).href,
     );
+    expect((await screen.findByRole('link', { name: /568.20/ })).getAttribute('href')).toContain(
+      'order?source=plant',
+    );
+    expect(screen.getByText(/08:00/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show on board' }).getAttribute('href')).toContain(
+      'source=plant',
+    );
+
     expect(screen.getByRole('link', { name: 'Edit machine' }).getAttribute('href')).toBe(
       editOf(cnc1.id),
     );
     expect(screen.getByRole('button', { name: 'Archive' })).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Calendars, routing operations and job orders show the fixture G1 until they have their API.',
-      ),
-    ).toBeTruthy();
+    expect(screen.queryByText(/fixture G1/)).toBeNull();
   });
 
-  it('#991 MA3 a machine the fixture does not know is on the plant calendar with an empty week, and its own color shows', async () => {
+  it('#991 MA3 shows inherited hours and empty assignments on a new machine', async () => {
     const press = machine('PRESS9', 'Press 9', asm, { isPlannable: false, color: 'palette-5' });
-    renderCoreAt(pageOf(press.id), [machineQuery(press), companiesQuery(), admin()]);
+    renderCoreAt(pageOf(press.id), [
+      machineQuery(press),
+      companiesQuery(),
+      admin(false, true),
+      ...relations(press.id, true),
+    ]);
     await screen.findByText('Plannable', { selector: 'dt' });
 
     expect(definition('Plannable')).toContain('No');
-    expect(definition('Calendar')).toContain('A1');
+    expect(definition('Calendar')).toContain('Day shift');
     expect(definition('Calendar')).toContain('The plant calendar by default.');
     expect(definition('Color stripe')).toContain('Color 5, its own');
-    expect(screen.getByText('No routing operation names this machine.')).toBeTruthy();
-    expect(screen.getByText('No job order on this machine this week.')).toBeTruthy();
+    expect(await screen.findByText('No routing operation names this machine.')).toBeTruthy();
+    expect(await screen.findByText('No open jobs are scheduled on this machine.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Show on board' })).toBeNull();
   });
 
   it('#991 MA3 an unknown id and an old link by code show the not-found state, the code without asking the API', async () => {

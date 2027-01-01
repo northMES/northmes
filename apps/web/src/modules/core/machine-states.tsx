@@ -30,7 +30,7 @@ export function machinePageState({
   readonly plantName: string;
   /** The machine, null for an id the plant does not have, undefined until the answer is in. */
   readonly machine: Machine | null | undefined;
-  /** The rest the page shows is in: the fixture's calendars and the user's permissions. */
+  /** The calendars and the user's permissions have loaded. */
   readonly restLoaded: boolean;
   /** The error of the machine's read, or of the user's permissions. */
   readonly error: unknown;
