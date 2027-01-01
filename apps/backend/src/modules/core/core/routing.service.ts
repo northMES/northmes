@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -16,6 +16,7 @@ import {
 } from '../api/routing/queries/routing-operation.list.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { requestScope } from './access/request-scope.ts';
+import { invalidInput } from './invalid-input.ts';
 import {
   assignedArticles,
   assignedOperations,
@@ -34,7 +35,12 @@ export class RoutingService {
     const number = z.string().min(1).nullish().safeParse(articleNumber);
     const required = z.boolean().nullish().safeParse(withOperations);
     if (!plantId || !number.success || !required.success)
-      throw new BadRequestException('Choose a plant and a valid article number.');
+      throw invalidInput(
+        'core.invalid_routing_filter',
+        'Choose a plant and a valid article number.',
+        !number.success && 'articleNumber',
+        !required.success && 'withOperations',
+      );
     return routingList.page(
       this.db,
       (tx) => {
@@ -66,7 +72,11 @@ export class RoutingService {
     requestScope('core.equipment:read');
     const id = 'operationId' in target ? target.operationId : target.articleId;
     if (!plantId || !z.uuid().safeParse(id).success)
-      throw new BadRequestException('Choose a plant and a valid operation or article.');
+      throw invalidInput(
+        'core.invalid_operation_equipment_target',
+        'Choose a plant and a valid operation or article.',
+        Boolean(plantId) && ('operationId' in target ? 'routingOperationId' : 'articleId'),
+      );
     return operationEquipmentList.page(
       this.db,
       (tx) =>
@@ -90,12 +100,13 @@ export class RoutingService {
     const { plantId } = requestScope('core.routing:read');
     requestScope('core.tool:read');
     requestScope('core.article:read');
-    if (
-      !plantId ||
-      (articleId == null) === (toolId == null) ||
-      !z.uuid().safeParse(articleId ?? toolId).success
-    )
-      throw new BadRequestException('Choose a plant and one article or tool.');
+    const oneTarget = (articleId == null) !== (toolId == null);
+    if (!plantId || !oneTarget || !z.uuid().safeParse(articleId ?? toolId).success)
+      throw invalidInput(
+        'core.invalid_operation_tool_target',
+        'Choose a plant and one article or tool.',
+        Boolean(plantId) && oneTarget && (articleId == null ? 'toolId' : 'articleId'),
+      );
     return operationToolList.page(
       this.db,
       (tx) => {
@@ -109,7 +120,11 @@ export class RoutingService {
   operations(articleId: string, args: RoutingArgs) {
     const { plantId } = requestScope('core.routing:read');
     if (!plantId || !z.uuid().safeParse(articleId).success)
-      throw new BadRequestException('Choose a plant and a valid article.');
+      throw invalidInput(
+        'core.invalid_routing_article',
+        'Choose a plant and a valid article.',
+        Boolean(plantId) && 'articleId',
+      );
     return routingOperationList.page(
       this.db,
       (tx) => assignedOperations(tx, plantId, articleId).select(operationColumns),

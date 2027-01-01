@@ -103,8 +103,12 @@ describe('#89 company data language', () => {
       slugs: [slug],
     } = await givenCompany(db.ownerUrl);
     const admin = await at(company, slug);
+    expect((await admin.read('invalid')).errors?.[0]?.extensions).toMatchObject({
+      code: 'BAD_USER_INPUT',
+      errorCode: 'core.invalid_company_id',
+      fieldErrors: [{ path: ['companyId'], code: 'core.invalid_company_id' }],
+    });
     for (const result of [
-      await admin.read('invalid'),
       await admin.save(company, 'en_US'),
       await admin.save(company, 'sv', 0, '  '),
     ]) {

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { readCalendars } from '../calendar.service.ts';
+import { invalidInput } from '../invalid-input.ts';
 import {
   lockCalendarPlant,
   refuse,
@@ -37,7 +38,12 @@ export const createCalendarVersionHandler = {
       .execute();
     const { calendarId, calendarName } = input;
     if (calendarId && calendarName)
-      throw new BadRequestException('Choose an existing calendar or name a new one.');
+      throw invalidInput(
+        'core.calendar_selection_conflict',
+        'Choose an existing calendar or name a new one.',
+        'calendarId',
+        'calendarName',
+      );
     let calendar = calendars.find((c) => (calendarId ? c.id === calendarId : c.is_default));
     if (calendarId && !calendar) throw new NotFoundException('Calendar not found.');
     if (!calendar || calendarName) {

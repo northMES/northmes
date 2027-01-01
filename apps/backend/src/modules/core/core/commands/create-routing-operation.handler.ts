@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { HttpStatus, NotFoundException } from '@nestjs/common';
 import type { createRoutingOperation } from '@northmes/core-contracts';
+import { DomainError } from '@northmes/sdk/errors';
 import type { z } from 'zod';
 import { assignedArticles, operationColumns } from '../routing-record.ts';
 import { requestCompany } from './company-scope.ts';
@@ -63,7 +64,12 @@ export const createRoutingOperationHandler = {
       .where('routing_id', '=', routing.id)
       .where('operation_number', '=', input.operationNumber)
       .executeTakeFirst();
-    if (!operation) throw new ConflictException('Operation id or number already in use.');
+    if (!operation)
+      throw new DomainError({
+        code: 'core.routing_operation_conflict',
+        status: HttpStatus.CONFLICT,
+        message: 'Operation id or number already in use.',
+      });
     return operation;
   },
 };

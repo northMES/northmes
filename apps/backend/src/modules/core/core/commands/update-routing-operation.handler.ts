@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException } from '@nestjs/common';
+
 import type { updateRoutingOperation } from '@northmes/core-contracts';
 import type { Selectable } from 'kysely';
 import type { z } from 'zod';
 import type { CoreDatabase } from '../../infrastructure/database.ts';
+import { invalidInput } from '../invalid-input.ts';
 import { assignedOperations, operationColumns } from '../routing-record.ts';
 import type { CoreContext } from './context.ts';
 
@@ -37,7 +38,12 @@ export const updateRoutingOperationHandler = {
     { tx, target }: CoreContext<Operation>,
   ) {
     if (input.clearOeeTarget && input.oeeTargetRatio !== undefined)
-      throw new BadRequestException('Set or clear the OEE target, not both.');
+      throw invalidInput(
+        'core.oee_target_conflict',
+        'Set or clear the OEE target, not both.',
+        'oeeTargetRatio',
+        'clearOeeTarget',
+      );
     if (input.sendAheadQuantity !== undefined) {
       await tx
         .selectFrom('core.article')

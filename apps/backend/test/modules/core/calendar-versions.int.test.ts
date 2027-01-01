@@ -558,7 +558,10 @@ describe('E06-S09 calendar versions', () => {
       const to = '2027-03-10T16:00Z';
       // Starting a day earlier also needs the preceding version and its night shift.
       const over = await client.send(board, { ids, from: '2027-03-01T00:00+01:00', to });
-      expect(over.errors?.[0]?.extensions).toMatchObject({ code: 'BAD_USER_INPUT' });
+      expect(over.errors?.[0]?.extensions).toMatchObject({
+        code: 'BAD_USER_INPUT',
+        errorCode: 'core.calendar_pattern_limit',
+      });
       const atLimit = await client.send(board, { ids, from: '2027-03-02T00:00+01:00', to });
       expect(atLimit.errors).toBeUndefined();
       expect(atLimit.data).toMatchObject({
@@ -911,19 +914,40 @@ describe('E06-S09 calendar versions', () => {
 
   it('CAL8 refuses ambiguous day starts, invalid patterns and changes to a configured clock', async () => {
     const { client } = await place();
-    for (const invalid of [
-      { timeZone: 'Unknown/Zone' },
-      { productionDayStart: '02:30' },
-      { weeksJson: '[[]]' },
-      { weeksJson: JSON.stringify([[{ ...shift, end: '22:00' }]]) },
-      { weeksJson: JSON.stringify([[{ ...shift, breaks: [{ start: '05:45', end: '06:15' }] }]]) },
-      { weeksJson: JSON.stringify([[{ ...shift, end: '24:00' }]]) },
-      { weeksJson: JSON.stringify([[shift]]), weekRule: 'isoParity' },
-    ]) {
+    for (const [invalid, errorCode, field] of [
+      [{ timeZone: 'Unknown/Zone' }, 'core.invalid_time_zone', 'timeZone'],
+      [{ productionDayStart: '02:30' }, 'core.invalid_production_day_start', null],
+      [{ weeksJson: '[' }, 'core.invalid_weeks_json', 'weeksJson'],
+      [{ weeksJson: '[[]]' }, 'core.invalid_shift_pattern', 'weeksJson'],
+      [
+        { weeksJson: JSON.stringify([[{ ...shift, end: '22:00' }]]) },
+        'core.invalid_shift_pattern',
+        'weeksJson',
+      ],
+      [
+        { weeksJson: JSON.stringify([[{ ...shift, breaks: [{ start: '05:45', end: '06:15' }] }]]) },
+        'core.invalid_shift_pattern',
+        'weeksJson',
+      ],
+      [
+        { weeksJson: JSON.stringify([[{ ...shift, end: '24:00' }]]) },
+        'core.invalid_shift_pattern',
+        'weeksJson',
+      ],
+      [
+        { weeksJson: JSON.stringify([[shift]]), weekRule: 'isoParity' },
+        'core.calendar_parity_weeks_required',
+        'weeksJson',
+      ],
+    ] as const) {
       const result = await client.send(create, {
         input: { ...setup, id: randomUUID(), ...invalid },
       });
-      expect(result.errors?.[0]?.extensions).toMatchObject({ code: 'BAD_USER_INPUT' });
+      expect(result.errors?.[0]?.extensions).toMatchObject({
+        code: 'BAD_USER_INPUT',
+        errorCode,
+        ...(field && { fieldErrors: [{ path: [field], code: errorCode }] }),
+      });
     }
     expect(
       (await client.send(create, { input: { ...setup, id: randomUUID() } })).errors,

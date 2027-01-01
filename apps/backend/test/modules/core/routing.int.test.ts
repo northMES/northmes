@@ -177,7 +177,7 @@ describe('company routing operations', () => {
       data: { coreAddOperationTool: { id: link.id, version: 1 } },
     });
     expect(await companyAdmin.send(add, { input: { ...link, id: randomUUID() } })).toMatchObject({
-      errors: [{ extensions: { code: 'CONFLICT' } }],
+      errors: [{ extensions: { code: 'CONFLICT', errorCode: 'core.operation_tool_conflict' } }],
     });
     const reads = ['core.tool:read', 'core.article:read', 'core.routing:read'];
     for (const missing of reads) {
@@ -852,7 +852,7 @@ describe('company routing operations', () => {
     expect(
       await companyAdmin.send(create, { input: { ...input, id: randomUUID() } }),
     ).toMatchObject({
-      errors: [{ extensions: { code: 'CONFLICT' } }],
+      errors: [{ extensions: { code: 'CONFLICT', errorCode: 'core.routing_operation_conflict' } }],
     });
     expect(await companyAdmin.send(read, { articleId: input.articleId })).toMatchObject({
       data: { coreRoutingOperations: { edges: [{ node: { id: input.id, version: 1 } }] } },

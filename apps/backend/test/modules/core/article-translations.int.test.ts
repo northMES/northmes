@@ -89,6 +89,14 @@ describe("an article's name translations", () => {
       ['malformed', 'BAD_USER_INPUT'],
       ['oversized', 'BAD_USER_INPUT'],
     ]);
+    for (const error of result.errors ?? []) {
+      expect(error.extensions).toMatchObject({
+        errorCode: 'core.invalid_article_locale',
+        fieldErrors: [
+          { path: ['locale'], code: 'core.invalid_article_locale', message: 'Choose a language.' },
+        ],
+      });
+    }
     expect(result.data).toMatchObject({
       coreArticles: {
         edges: [
