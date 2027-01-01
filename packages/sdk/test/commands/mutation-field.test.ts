@@ -162,7 +162,7 @@ describe('defineCommand', () => {
     const { schema } = await buildPlanningSchema();
 
     const result = await release(schema, {
-      id: 'po-1',
+      id: 'a',
       expectedVersion: 0,
       note: 'Rush order',
       quantity: 120,
@@ -612,6 +612,7 @@ describe('defineCommand', () => {
   it.each([
     ['reasonText', 'private-marker'],
     ['pin', '0425'],
+    ['name', 'Jo'],
   ])('E05-S01 a cross-field check cannot echo %s in the GraphQL response', (key, value) => {
     const contract = defineCommandContract({
       name: 'planning.noteProductionOrder',
@@ -623,6 +624,25 @@ describe('defineCommand', () => {
     });
     expect(() => parseCommandInput(contract, { note: 'example', [key]: value })).toThrow(
       expect.objectContaining({ message: expect.stringContaining('note: Invalid value.') }),
+    );
+  });
+
+  it('E05-S01 a transformed value and numeric PIN stay out of both validation messages', () => {
+    const contract = defineCommandContract({
+      name: 'planning.noteProductionOrder',
+      target: 'none',
+      fields: z.object({ note: z.string().toUpperCase(), pin: z.int() }).superRefine((data, ctx) => {
+        ctx.addIssue({ code: 'custom', path: ['note'], message: `${data.note}: ${data.pin}` });
+      }),
+      permission: 'planning.productionOrder:note',
+    });
+    expect(() => parseCommandInput(contract, { note: 'private-marker', pin: 5678 })).toThrow(
+      expect.objectContaining({
+        message: 'Invalid input for planning.noteProductionOrder: note: Invalid value.',
+        extensions: expect.objectContaining({
+          fieldErrors: [{ path: ['note'], code: 'custom', message: 'Invalid value.' }],
+        }),
+      }),
     );
   });
 
