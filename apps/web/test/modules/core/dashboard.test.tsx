@@ -210,6 +210,32 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
     await user.click(retry);
     expect(await screen.findByText('18')).toBeDefined();
   });
+  it('opens a saved order without requesting article data for an order-only reader', async () => {
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(
+          tab('Work', 'OWN', [widget('plant-v1-orders', 'LIST', 'MEDIUM', 0, 0, 'Orders')]),
+        ),
+        viewerQuery(['planning.productionOrder:read']),
+        {
+          request: { query: DashboardOrders, variables: { showArticle: false } },
+          result: {
+            data: {
+              planningProductionOrderList: {
+                totalCount: 1,
+                edges: [{ node: { id: 'order-41', number: 'PO-41', status: 'planned' } }],
+              },
+            },
+          },
+        },
+      ],
+      { examples: false },
+    );
+    const link = await screen.findByRole('link', { name: 'PO-41' });
+    expect(link.getAttribute('href')).toBe('/plant-a/planning/orders/order-41?source=plant');
+    expect(link.closest('li')?.textContent).toContain('Planned');
+  });
   it('shows plant records and full counts even before a tab exists', async () => {
     renderCoreAt(
       dashboard.href,
