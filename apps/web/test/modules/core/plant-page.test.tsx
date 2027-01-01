@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CorePlantClock } from '../../../src/modules/core/screens/plant/plant-clock.graphql.ts';
 import { PlantOverview } from '../../../src/modules/core/screens/plant/plant-overview.graphql.ts';
 import { CoreRenamePlant } from '../../../src/modules/core/screens/plant/rename-plant.graphql.ts';
-import { plant, renderCoreAt } from './core-app.tsx';
+import { holdRequests, plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(cleanup);
 
@@ -33,6 +33,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
   it('PP1 a rename-only user can edit without calendar access and keeps the draft on conflict', async () => {
     const user = userEvent.setup();
     const requests: string[] = [];
+    const rename = holdRequests((operation) => operation.operationName === 'CoreRenamePlant');
     const capture = new ApolloLink((operation, forward) => {
       requests.push(print(operation.query));
       return forward(operation);
@@ -71,14 +72,18 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
           },
         },
       ],
-      { companyScoped: true, examples: false, hold: capture },
+      { companyScoped: true, examples: false, hold: ApolloLink.from([capture, rename.link]) },
     );
     await user.type(await screen.findByRole('textbox', { name: 'Plant name' }), ' Mill');
     expect(screen.queryByText('Time zone')).toBeNull();
     expect(screen.queryByText(/^No plant clock yet/)).toBeNull();
     expect(screen.queryByRole('link', { name: 'Plant working hours' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Save plant name' }));
+    const save = screen.getByRole('button', { name: 'Save plant name' });
+    await user.click(save);
+    expect(save.getAttribute('aria-busy')).toBe('true');
+    rename.release();
     expect(await screen.findByRole('button', { name: 'Reload plant' })).toBeTruthy();
+    expect(save.hasAttribute('aria-busy')).toBe(false);
     expect(field('Plant name').value).toBe('West Mill');
     expect(requests.join('\n')).not.toContain('corePlantClock');
   });

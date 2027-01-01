@@ -80,7 +80,8 @@ export function PlantNameForm({ plant }: { plant: Plant }) {
       <Button
         className="justify-self-start"
         type="submit"
-        disabled={!isDirty || isSubmitting || conflict}
+        loading={isSubmitting}
+        disabled={!isDirty || conflict}
       >
         Save plant name
       </Button>
