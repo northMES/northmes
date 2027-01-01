@@ -9,9 +9,15 @@ const fixedGuidance = new Set([
   'Choose a language.',
   'Choose a stock unit.',
   'Choose an active article group of the company.',
+  'Choose each machine once.',
+  'Choose plants or All plants, not both.',
+  'End must follow start.',
   'Enter a name.',
+  'Enter a plant-local date and time, YYYY-MM-DDTHH:mm.',
+  'Enter a positive count.',
   'Enter an article number.',
   'Enter an email address, such as name@example.com.',
+  'Invalid machine id.',
   'The name already has a translation into this language.',
 ]);
 
