@@ -258,7 +258,7 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
                       id: 'o',
                       number: 'PO-238',
                       status: 'released',
-                      article: { id: 'a', name: 'Mounting plate', code: 'BR-100' },
+                      article: { id: 'a', name: 'Monteringsplatta', code: 'BR-100' },
                     },
                   },
                 ],
@@ -279,12 +279,13 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
           },
         },
       ],
-      { examples: false },
+      { examples: false, dataLanguage: 'sv' },
     );
     expect(await screen.findByText('97')).toBeDefined();
     const link = await screen.findByRole('link', { name: 'PO-238' });
     expect(link.getAttribute('href')).toBe('/plant-a/planning/orders/o?source=plant');
-    expect(link.closest('li')?.textContent).toMatch(/Mounting plate.*BR-100.*PO-238.*Released/);
+    expect(link.closest('li')?.textContent).toMatch(/Monteringsplatta.*BR-100.*PO-238.*Released/);
+    expect(screen.getByText('Monteringsplatta').getAttribute('lang')).toBe('sv');
     expect(await screen.findByRole('row', { name: 'M-75 Lathe Yes' })).toBeDefined();
     expect(await screen.findByText('Plannable: 38')).toBeDefined();
     expect(screen.getByText('Not plannable: 4')).toBeDefined();
