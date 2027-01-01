@@ -89,7 +89,12 @@ const codesByStatus: Readonly<Record<number, string>> = {
 };
 
 /** A refusal the runner raises itself. */
-function refusal(status: 400 | 404, code: string, message: string, fieldErrors?: FieldError[]) {
+function refusal(
+  status: HttpStatus.BAD_REQUEST | HttpStatus.NOT_FOUND,
+  code: string,
+  message: string,
+  fieldErrors?: FieldError[],
+) {
   return new DomainError({ status, code, message, ...(fieldErrors ? { fieldErrors } : {}) });
 }
 
@@ -119,7 +124,12 @@ export function operationError(
     if (code) return { status: error.getStatus(), code, message: error.message, correlationId };
   }
   report?.(error, correlationId);
-  return { status: 500, code: 'core.internal', message: 'Unexpected error.', correlationId };
+  return {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    code: 'core.internal',
+    message: 'Unexpected error.',
+    correlationId,
+  };
 }
 
 /** The field errors of a Zod failure, with paths relative to the input. */
@@ -135,13 +145,13 @@ function fieldErrorsOf(error: z.ZodError): FieldError[] {
 function checkSurface(operation: Operation, surface: Surface): void {
   const { name } = operation.contract;
   if (surface === 'api' && !operation.rest) {
-    throw refusal(404, 'core.not_found', `${name} has no REST route`);
+    throw refusal(HttpStatus.NOT_FOUND, 'core.not_found', `${name} has no REST route`);
   }
   if (surface === 'webmcp' && !operation.webmcp) {
-    throw refusal(404, 'core.not_found', `${name} has no webmcp tool`);
+    throw refusal(HttpStatus.NOT_FOUND, 'core.not_found', `${name} has no webmcp tool`);
   }
   if ((surface === 'mcp' || surface === 'assistant') && !operation.tool) {
-    throw refusal(404, 'core.not_found', `${name} has no ${surface} tool`);
+    throw refusal(HttpStatus.NOT_FOUND, 'core.not_found', `${name} has no ${surface} tool`);
   }
 }
 
@@ -153,13 +163,19 @@ function checkPageSize(operation: Operation, surface: Surface, input: unknown): 
   const max = (binding ? binding.maxPageSize : undefined) ?? fallback;
   const first = (input as { first?: number }).first ?? LIST_DEFAULT_PAGE_SIZE;
   if (first > max) {
-    throw refusal(400, 'core.list.bad_argument', `first must be between 1 and ${max}`);
+    throw refusal(
+      HttpStatus.BAD_REQUEST,
+      'core.list.bad_argument',
+      `first must be between 1 and ${max}`,
+    );
   }
 }
 
 /** The answer of a successful call, with the status of its REST binding. */
 function statusOf(operation: Operation, created: boolean): 200 | 201 {
-  return operation.rest && operation.rest.status === 201 && created ? 201 : 200;
+  return operation.rest && operation.rest.status === HttpStatus.CREATED && created
+    ? HttpStatus.CREATED
+    : HttpStatus.OK;
 }
 
 /**
@@ -181,7 +197,7 @@ export async function runOperation(
   try {
     if (!operation) {
       throw refusal(
-        404,
+        HttpStatus.NOT_FOUND,
         'core.not_found',
         `${declaration.module}.${declaration.resource} has no operation ${key}`,
       );
@@ -191,7 +207,7 @@ export async function runOperation(
     const parsed = contract.input.safeParse(input);
     if (!parsed.success) {
       throw refusal(
-        400,
+        HttpStatus.BAD_REQUEST,
         'core.invalid_input',
         `Invalid input for ${contract.name}`,
         fieldErrorsOf(parsed.error),
