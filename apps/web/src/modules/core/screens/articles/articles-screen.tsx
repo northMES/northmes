@@ -69,7 +69,7 @@ function ArticleLink({ article }: { readonly article: ArticleRow }) {
   return (
     <Link
       to={coreLinks.articles.article({ plant, articleId: article.id }).href}
-      className="inline-flex min-h-(--nm-target-min) max-w-56 items-center rounded-sm font-mono text-sm font-medium wrap-anywhere text-link underline underline-offset-2 hover:no-underline"
+      className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) max-w-56 items-center rounded-sm font-mono text-sm font-medium wrap-anywhere text-link underline underline-offset-2 hover:no-underline"
     >
       {article.code}
     </Link>
@@ -355,6 +355,7 @@ export function ArticlesScreen() {
       {view.group === undefined ? (
         <DataTable
           label="Articles"
+          scrollLabel="Articles, scrolls sideways"
           columns={columns}
           rows={shownPage?.edges.map(({ node }) => node) ?? []}
           hiddenColumns={hiddenColumns}

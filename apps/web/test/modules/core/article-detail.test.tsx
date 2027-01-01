@@ -38,7 +38,9 @@ describe('article page', () => {
       viewerQuery(['core.article:read', 'core.article:update']),
     ]);
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 20 mm Article AX-500' }),
+    ).toBeDefined();
     expect(document.title).toBe('Article AX-500 · NorthMES');
     const identity = screen.getByRole('region', { name: 'Identity' });
     expect(definitions(identity)).toEqual([
@@ -60,7 +62,7 @@ describe('article page', () => {
       presentation: { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'pointComma' },
     });
 
-    await screen.findByRole('heading', { level: 1, name: 'Article AX-20410' });
+    await screen.findByRole('heading', { level: 1, name: 'Fläns DN50 rostfri Article AX-20410' });
     expect(definitions(screen.getByRole('region', { name: 'Identity' }))[0]).toEqual([
       'Name',
       'Fläns DN50 rostfri',
@@ -92,7 +94,11 @@ describe('article page', () => {
     } as const;
     renderCoreAt(articleHref(flange.id), [articleQuery(flange)], { dataLanguage: 'sv' });
 
-    await screen.findByRole('heading', { level: 1, name: 'Article AX-20410' });
+    const heading = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Fläns DN50 rostfri Article AX-20410',
+    });
+    expect(within(heading).getByText('Fläns DN50 rostfri').lang).toBe('sv');
     const identity = screen.getByRole('region', { name: 'Identity' });
     expect(within(identity).getByText('Fläns DN50 rostfri').getAttribute('lang')).toBe('sv');
     expect(definitions(identity)).toEqual([
@@ -107,7 +113,7 @@ describe('article page', () => {
     const hose = { ...article('AX-31007', 'Hydraulslang 12 mm'), source: 'Pyramid' };
     renderCoreAt(articleHref(hose.id), [articleQuery(hose)]);
 
-    await screen.findByRole('heading', { level: 1, name: 'Article AX-31007' });
+    await screen.findByRole('heading', { level: 1, name: 'Hydraulslang 12 mm Article AX-31007' });
     const note = screen.getByRole('region', { name: 'Note' });
     expect(note.textContent).toBe('NoteNo note.');
     const origin = screen.getByRole('region', { name: 'Origin' });
@@ -123,7 +129,9 @@ describe('article page', () => {
 
     await user.click(await screen.findByRole('link', { name: 'AX-500' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 20 mm Article AX-500' }),
+    ).toBeDefined();
     expect(router.state.location.href).toBe(articleHref(axle.id));
   });
 
@@ -132,7 +140,9 @@ describe('article page', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Article' })).toBeDefined();
     expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 20 mm Article AX-500' }),
+    ).toBeDefined();
   });
 
   it('E06-S06 an article that does not exist shows the not-found state with Back to Articles', async () => {
@@ -178,7 +188,9 @@ describe('article page', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined(),
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Axle 20 mm Article AX-500' }),
+      ).toBeDefined(),
     );
   });
 

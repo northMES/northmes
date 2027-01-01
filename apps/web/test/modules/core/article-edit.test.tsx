@@ -111,7 +111,9 @@ describe('edit article', () => {
     await user.type(field('Name'), ', steel');
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 20 mm, steel Article AX-500' }),
+    ).toBeDefined();
     expect(router.state.location.pathname).toBe(
       coreLinks.articles.article({ plant, articleId: axle.id }).href,
     );
@@ -140,7 +142,9 @@ describe('edit article', () => {
     await user.clear(field('Note (optional)'));
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 20 mm Article AX-500' }),
+    ).toBeDefined();
     const classification = screen.getByRole('region', { name: 'Classification' });
     expect(within(classification).getByText('Kilograms (kg)')).toBeDefined();
   });
@@ -187,7 +191,9 @@ describe('edit article', () => {
     await user.type(field('Translation 2'), 'Axel 20 mm');
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 20 mm Article AX-500' }),
+    ).toBeDefined();
   });
 
   it('E06-S06 Remove announces the translation it took out, by its language or else by its number', async () => {
@@ -265,7 +271,12 @@ describe('edit article', () => {
     await user.type(field('Name'), ' steel');
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Axle 20 mm, hardened steel Article AX-500',
+      }),
+    ).toBeDefined();
     await waitFor(() => expect(spoken()).toBe('Article AX-500 saved'));
   });
 

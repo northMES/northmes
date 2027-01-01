@@ -17,6 +17,13 @@ test('ADR0021 a planner can open the routing by keyboard at 320 px in forced col
   await page.emulateMedia({ forcedColors: 'active' });
   await checkA11y('Planner article search at 320 px in forced colors');
   await article.click();
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Cabinet hinge 165 degrees Article HG-520',
+      exact: true,
+    }),
+  ).toBeFocused();
   const routing = page.getByRole('link', { name: 'Open the routing of Cabinet hinge 165 degrees' });
   await expect(routing).toBeVisible();
   await routing.focus();

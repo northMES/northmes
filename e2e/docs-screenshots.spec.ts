@@ -108,7 +108,9 @@ test.describe('the docs screenshots', () => {
     await docsImage(page, 'use/articles-grouped');
 
     await page.getByRole('link', { name: 'BR-140' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Article BR-140' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Wall bracket Article BR-140', exact: true }),
+    ).toBeVisible();
     await docsImage(page, 'use/article');
   });
 

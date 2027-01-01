@@ -55,6 +55,56 @@ async function routeArticles(page: Page) {
 }
 
 test.describe('articles', () => {
+  for (const grouped of [false, true]) {
+    test(`ADR0021 the ${grouped ? 'grouped' : 'flat'} articles table scrolls by keyboard at 320 px`, async ({
+      page,
+      signIn,
+      checkA11y,
+    }) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await signIn(
+        `${coreLinks.articles({ plant }).href}?q=BR-140${grouped ? '&group=stockUnit' : ''}`,
+      );
+      if (grouped) {
+        const group = page.getByRole('button', { name: unitOf('PIECE').label });
+        await expect(group).toBeVisible();
+        await checkA11y('Collapsed article group at 320 px');
+        await group.click();
+      }
+      await expect(page.getByRole('link', { name: 'BR-140' })).toBeVisible();
+      const region = page.getByRole('region', { name: 'Articles, scrolls sideways' });
+      await page.getByRole('button', { name: 'Name', exact: true }).focus();
+      await page.keyboard.press('Shift+Tab');
+      await expect(region).toBeFocused();
+      const before = await region.evaluate((el) => el.scrollLeft);
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(before);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+      await checkA11y(`${grouped ? 'Grouped' : 'Flat'} articles scrolled by keyboard at 320 px`);
+    });
+  }
+
+  test('ADR0021 a one-character article number has a 24 px link target', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await page.route('**/graphql', async (route) => {
+      if (operationOf(route.request()) !== 'CoreArticles') return route.continue();
+      const response = await route.fetch();
+      const body = await response.json();
+      body.data.coreArticles.edges[0].node.code = 'Q';
+      await route.fulfill({ response, json: body });
+    });
+    await signIn(`${coreLinks.articles({ plant }).href}?q=BR-140`);
+    const link = page.getByRole('link', { name: 'Q', exact: true });
+    await expect(link).toBeVisible();
+    const box = await link.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(24);
+    expect(box?.height).toBeGreaterThanOrEqual(24);
+    await checkA11y('One-character article number');
+  });
+
   test("E06-S06 the articles list shows the plant's seeded articles", async ({ page, signIn }) => {
     await signIn(coreLinks.articles({ plant }).href);
 
@@ -76,7 +126,9 @@ test.describe('articles', () => {
     await page.getByLabel('Stock unit').selectOption({ label: unitOf('PIECE').label });
     await page.getByRole('button', { name: 'Save article' }).click();
 
-    await expect(page.getByRole('heading', { level: 1, name: `Article ${code}` })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: `Mounting plate Article ${code}`, exact: true }),
+    ).toBeVisible();
     await page.goto(coreLinks.articles({ plant }).href);
     await page.getByLabel('Search articles').fill(code);
     await expect(
@@ -92,7 +144,11 @@ test.describe('articles', () => {
     await page.getByRole('button', { name: 'Save article' }).click();
 
     await expect(
-      page.getByRole('heading', { level: 1, name: `Article ${article.code}` }),
+      page.getByRole('heading', {
+        level: 1,
+        name: `Mounting plate, long Article ${article.code}`,
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByRole('region', { name: 'Identity' })).toContainText(
       'Mounting plate, long',
@@ -203,7 +259,9 @@ test.describe('articles', () => {
     await checkA11y('the new article form, filled in');
     await page.getByRole('button', { name: 'Save article' }).click();
 
-    await expect(page.getByRole('heading', { level: 1, name: `Article ${code}` })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: `Corner bracket Article ${code}`, exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('region', { name: 'Classification' })).toContainText(
       `Brackets ${groupCode}`,
     );

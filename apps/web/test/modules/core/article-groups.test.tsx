@@ -329,7 +329,7 @@ describe('article groups', () => {
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Article AX-20410' }),
+      await screen.findByRole('heading', { level: 1, name: 'Fläns DN50 rostfri Article AX-20410' }),
     ).toBeDefined();
     expect(sent[0]).toMatchObject({ articleGroupId: flanges.id });
   });
@@ -340,7 +340,7 @@ describe('article groups', () => {
       articleQuery(grouped),
     ]);
 
-    await screen.findByRole('heading', { level: 1, name: 'Article AX-20410' });
+    await screen.findByRole('heading', { level: 1, name: 'Fläns Article AX-20410' });
     const classification = screen.getByRole('region', { name: 'Classification' });
     expect(within(classification).getByText('Flanges')).toBeDefined();
     cleanup();
@@ -349,7 +349,7 @@ describe('article groups', () => {
     renderCoreAt(coreLinks.articles.article({ plant, articleId: plain.id }).href, [
       articleQuery(plain),
     ]);
-    await screen.findByRole('heading', { level: 1, name: 'Article AX-500' });
+    await screen.findByRole('heading', { level: 1, name: 'Axle Article AX-500' });
     expect(
       within(screen.getByRole('region', { name: 'Classification' })).getByText('No article group'),
     ).toBeDefined();

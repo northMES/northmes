@@ -346,7 +346,9 @@ describe("an article's plants", () => {
     await user.click(within(plantsSection).getByRole('checkbox', { name: 'Plant B' }));
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 20 mm Article AX-500' }),
+    ).toBeDefined();
     expect(sent).toEqual([
       { id: axle.id, expectedVersion: 4, allPlants: false, plants: ['plant-a', 'plant-b'] },
     ]);
@@ -374,7 +376,9 @@ describe("an article's plants", () => {
     await user.type(name, 'Axle 22 mm');
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 22 mm Article AX-500' }),
+    ).toBeDefined();
     await waitFor(() => expect(spoken()).toBe('Article AX-500 saved'));
   });
 
@@ -551,7 +555,9 @@ describe("an article's plants", () => {
     await user.type(name, 'Axle 22 mm');
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 22 mm Article AX-500' }),
+    ).toBeDefined();
   });
 
   it('ADR0073-W2 Edit article saves another change to an article without plants for a holder of core.article:assign, and leaves its plants as they are', async () => {
@@ -574,7 +580,9 @@ describe("an article's plants", () => {
     await user.type(name, 'Axle 22 mm');
     await user.click(screen.getByRole('button', { name: 'Save article' }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Article AX-500' })).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Axle 22 mm Article AX-500' }),
+    ).toBeDefined();
   });
 
   it('ADR0073-W2 Edit article lists a save without a plant in the error summary and sends nothing', async () => {

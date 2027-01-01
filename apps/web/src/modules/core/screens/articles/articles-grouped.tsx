@@ -85,6 +85,7 @@ export function ArticlesGrouped({
   return (
     <DataTable
       label="Articles"
+      scrollLabel="Articles, scrolls sideways"
       columns={columns}
       rows={[]}
       getRowId={(article) => `${article.id}`}

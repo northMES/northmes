@@ -45,7 +45,7 @@ function ArticleName({ article }: { readonly article: Article | undefined }) {
   if (article === undefined) return <Value text={undefined} />;
   return (
     <>
-      <span className="block text-3xl font-bold tracking-tight text-foreground" lang={language}>
+      <span className="block text-xl font-semibold text-foreground" lang={language}>
         {article.name}
       </span>
       {article.translations.map(({ locale, text }) => (
@@ -183,7 +183,7 @@ function ArticleSections({ article }: { readonly article: Article | undefined })
 }
 
 /**
- * An article's page (design ui-222, DE1): its number in the h1, its name first in the summary, and its
+ * An article's page (design ui-222, DE1): its name and number in the h1, and its
  * sections and its routing (design #729), with Archive and Edit in the page actions; an archived article carries the Archived
  * badge and offers Restore. Its plants show in Origin, and Edit changes them (ADR 0073). While
  * it loads the h1 reads Article (A12); an
@@ -191,19 +191,24 @@ function ArticleSections({ article }: { readonly article: Article | undefined })
  * a failed load an error with Try again (ST8).
  */
 export function ArticleScreen() {
+  const language = useDataLanguage();
   const { plant } = useShell();
   const { article, state, reload } = useArticle();
   const viewer = useViewer();
   return (
-    <div
-      className={
-        article === undefined
-          ? undefined
-          : 'wrap-anywhere [&_h1]:text-base [&_h1]:text-muted-foreground'
-      }
-    >
+    <div className="wrap-anywhere">
       <PageFrame
         title={article === undefined ? 'Article' : `Article ${article.code}`}
+        headingContent={
+          article === undefined ? undefined : (
+            <>
+              <span lang={language}>{article.name}</span>{' '}
+              <span className="block text-base font-medium text-muted-foreground">
+                Article <span className="font-mono">{article.code}</span>
+              </span>
+            </>
+          )
+        }
         crumbs={[{ label: 'Articles', href: coreLinks.articles({ plant }).href }]}
         actions={
           article === undefined ? undefined : (
