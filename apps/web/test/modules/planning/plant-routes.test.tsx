@@ -45,6 +45,19 @@ function open(href: string) {
   const { fetch, seen } = fakeApi({
     CoreCompanies: companies,
     CoreViewer: () => access,
+    StockOrderAccess: () => access,
+    EditableProductionOrder: () => ({
+      ...access,
+      planningProductionOrder: {
+        id: orderId,
+        number: 'PO-99',
+        version: 3,
+        priority: 2,
+        deadlineDate: null,
+        deadlineTime: null,
+      },
+      planningDeadlineRule: { value: 'startOfDay', source: 'default' },
+    }),
     PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
     PlantJobPage: () => ({
       machineCounts: [],
@@ -52,7 +65,7 @@ function open(href: string) {
       statusCounts: [],
       planningJobOrders: empty,
     }),
-    PlanningBoard: () => ({
+    PlantProductionOrders: () => ({
       ...access,
       planningDeadlineRule: { value: 'startOfDay', source: 'default' },
       planningProductionOrderList: empty,
@@ -82,12 +95,25 @@ it('E07-S08 keeps empty lists empty when navigating from jobs to production orde
   expect(screen.queryByRole('table')).toBeNull();
 });
 
+it('E07-S08 a reader cannot create a stock order at this plant', async () => {
+  const seen = open(planningLinks.orders.new({ plant }).href);
+  await screen.findByText('You cannot create stock orders at this plant.');
+  expect(screen.queryByRole('button', { name: 'Create order' })).toBeNull();
+  expect(seen.map(({ operationName }) => operationName)).not.toContain('StockArticles');
+});
+
+it('E07-S08 a reader cannot change a production order deadline', async () => {
+  open(planningLinks.orders.order.edit({ plant, orderId }).href);
+  await screen.findByText('You cannot edit production orders at this plant.');
+  expect(screen.queryByRole('button', { name: /Edit deadline/ })).toBeNull();
+});
+
 it.each([
   [planningLinks.board({ plant }).href, 'TimelineFrame'],
   [`${planningLinks.gantt({ plant }).href}?volume=pilot`, 'TimelineFrame'],
   [`${planningLinks.board({ plant }).href}?view=table`, 'PlantJobAccess'],
   [planningLinks.jobOrders({ plant }).href, 'PlantJobAccess'],
-  [planningLinks.orders({ plant }).href, 'PlanningBoard'],
+  [planningLinks.orders({ plant }).href, 'PlantProductionOrders'],
   [planningLinks.orders.order({ plant, orderId }).href, 'PlantOrderDetails'],
 ])('E07-S08 reads the current plant when opening %s', async (href, operationName) => {
   const seen = open(href);
@@ -121,8 +147,6 @@ it.each([
   planningLinks.customerOrders({ plant }).href,
   planningLinks.customerOrders.new({ plant }).href,
   planningLinks.customerOrders.customerOrder({ plant, customerOrderId: '40211' }).href,
-  planningLinks.orders.new({ plant }).href,
-  planningLinks.orders.order.edit({ plant, orderId }).href,
 ])('E07-S08 keeps example records and forms out of %s', async (href) => {
   open(href);
   expect(await screen.findByText('This page is available only in the demo plants.')).toBeTruthy();

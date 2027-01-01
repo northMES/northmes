@@ -36,6 +36,7 @@ export type AnyListFilterKey = ListFilterKey | 'equipment';
 export type SortKey<Id extends string> = Id | `-${Id}`;
 
 export interface OrderListSearch {
+  readonly source?: 'plant';
   readonly order?: string;
   readonly occurrence?: number;
   readonly details?: 'hidden' | 'temporary';
@@ -112,6 +113,7 @@ export function sortKeys<Id extends string>(ids: readonly Id[]) {
 }
 
 const orderKeys = z.object({
+  source: z.literal('plant').optional().catch(undefined),
   order: z
     .string()
     .regex(/^[A-Za-z0-9][\w-]{0,63}$/)

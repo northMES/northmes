@@ -220,7 +220,7 @@ function BoardFieldsForm({
             </p>
             <p className="text-xs text-muted-foreground">
               {api
-                ? 'Plant orders do not supply customer, priority, CustomData or module fields yet. Saved entries stay in the lists but are skipped on the plan.'
+                ? 'Plant orders do not supply customer, CustomData or module fields yet. Saved entries stay in the lists but are skipped on the plan.'
                 : `Showing fixture ${snapshot?.fixture}. Example changes last until you reload this tab.`}
             </p>
             <fieldset disabled={busy || reloading} className="flex min-w-0 flex-col gap-4">

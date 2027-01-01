@@ -27,12 +27,17 @@ import {
 import type { BoardOrder, PlanningBoardQuery } from './board.graphql.ts';
 import { PlanningSetProductionOrderDeadline } from './set-deadline.graphql.ts';
 
+type DeadlineOrder = Pick<
+  BoardOrder,
+  'id' | 'number' | 'version' | 'deadlineDate' | 'deadlineTime'
+>;
+
 export function OrderDeadline({
   order,
   rule,
   editable,
 }: {
-  readonly order: BoardOrder;
+  readonly order: DeadlineOrder;
   readonly rule: PlanningBoardQuery['planningDeadlineRule'] | undefined;
   readonly editable: boolean;
 }) {
@@ -44,7 +49,7 @@ export function OrderDeadline({
     : 'Deadline rule unavailable';
   // Keep the interpretation of a typed slash date stable across reconnects.
   const [editing, setEditing] = useState<
-    (BoardOrder & { formats: Presentation; clock: PlantTime; rule: string }) | null
+    (DeadlineOrder & { formats: Presentation; clock: PlantTime; rule: string }) | null
   >(null);
   const [save, { loading }] = useMutation(PlanningSetProductionOrderDeadline);
   const [failure, setFailure] = useState('');

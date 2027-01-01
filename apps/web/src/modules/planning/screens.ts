@@ -17,7 +17,10 @@ export {
   BoardRouteScreen as BoardScreen,
   GanttRouteScreen as GanttScreen,
 } from './screens/plant-timeline/index.ts';
-export { ProductionOrdersScreen } from './screens/production-orders/index.ts';
+export {
+  PlantProductionOrdersScreen,
+  ProductionOrdersScreen,
+} from './screens/production-orders/index.ts';
 export { ReleaseOrdersScreen } from './screens/release-orders/index.ts';
 export { StockScreen } from './screens/stock/index.ts';
 export { StockArticleScreen } from './screens/stock-article/index.ts';
