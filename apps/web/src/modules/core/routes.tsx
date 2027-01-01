@@ -109,7 +109,7 @@ export function coreRoutes(plantRoute: PlantRoute) {
     getParentRoute: () => customersRoute,
     path: '/',
     validateSearch: (raw: Record<string, unknown>) =>
-      urlSearchOfCustomerList(customerListSearch(raw)),
+      urlSearchOfCustomerList(customerListSearch(raw), raw),
     component: lazyScreen('CustomersScreen'),
   });
   const newCustomerRoute = createRoute({

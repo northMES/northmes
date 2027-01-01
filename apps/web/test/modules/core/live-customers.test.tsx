@@ -301,7 +301,7 @@ it('#69 Next keeps focus while loading and announces the last page when ready', 
 it('#69 a pending search keeps the newer archived filter', async () => {
   const user = userEvent.setup();
   const router = renderCoreAt(
-    coreLinks.customers({ plant }).href,
+    coreLinks.customers({ plant }, { source: 'plant' }).href,
     [
       viewerQuery(rights, rights),
       list('Valve works'),
@@ -314,7 +314,7 @@ it('#69 a pending search keeps the newer archived filter', async () => {
   await user.type(screen.getByRole('searchbox'), 'Valve');
   await user.click(screen.getByRole('checkbox', { name: 'Show archived' }));
   await waitFor(() => expect(router.state.location.search).toMatchObject({ q: 'Valve' }));
-  expect(router.state.location.search).toMatchObject({ archived: 1 });
+  expect(router.state.location.search).toMatchObject({ archived: 1, source: 'plant' });
   await screen.findByText('Valve foundry');
 });
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { z } from 'zod';
+import { plantSource } from '../../plant-source.ts';
 import type { CustomerOwner, CustomersPreview } from './customers-data.ts';
 
 // The view state of the customers list and a customer's page in the URL (ADR 0062; design #728):
@@ -104,7 +105,9 @@ const listKeys = z.object({
 });
 
 export function customerListSearch(raw: Record<string, unknown>): CustomerListSearch {
-  const { page, after, before, ...filters } = listKeys.parse(raw);
+  const { page, after, before, ...filters } = listKeys.parse(
+    raw.source === 'plant' ? { ...raw, source: raw.customerSource } : raw,
+  );
   if (!page || Boolean(after) === Boolean(before)) return defined(filters);
   return defined({ ...filters, page, after, before });
 }
@@ -123,16 +126,22 @@ export function customerPageSearch(raw: Record<string, unknown>): CustomerPageSe
   );
 }
 
-/** A view as the URL holds it: the Source filter's picked owners as a comma list. */
+/** Keep the legacy Source filter key unless plant data already uses it. */
 export function urlSearchOf(
   view: CustomerListSearch | CustomerPageSearch,
+  current: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  return Object.fromEntries(
+  const filters = Object.fromEntries(
     Object.entries(view).map(([key, value]) => [
-      key,
+      key === 'source' && current.source === 'plant' ? 'customerSource' : key,
       Array.isArray(value) ? value.join(',') : value,
     ]),
   );
+  return { ...plantSource(current), ...filters };
+}
+
+export function customerViewSearch(next: CustomerListSearch | CustomerPageSearch) {
+  return (current: Record<string, unknown>) => urlSearchOf(next, current);
 }
 
 /** The list's sort as a column and a direction; by name ascending when the URL names none. */
