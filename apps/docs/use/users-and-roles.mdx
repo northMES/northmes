@@ -15,7 +15,7 @@ Each company has the default roles of its modules. A default role cannot be edit
 |---|---|---|
 | Company admin | Core | Every installed permission. |
 | Plant admin | Core | Every installed permission except `core.settings:manage` and the company-only permissions in the table below. |
-| Planner | Planning | Read articles, warehouses, routings, calendars, machines, machine groups and tools. Create and read production orders, set or clear deadlines, release orders, change operation materials, reserve orders in a private draft and save the schedule. |
+| Planner | Planning | Read customers, articles, warehouses, routings, calendars, machines, machine groups and tools. Read customer orders, edit visible plant lines and allocate supply. At company scope, create and edit orders and assign delivering plants. Create and read production orders, set or clear deadlines, release orders, change operation materials, reserve orders in a private draft and save the schedule. |
 | Viewer | Planning | Read articles and read production orders. |
 
 ## Permissions
@@ -69,6 +69,11 @@ Each permission has an id, such as `core.article:read`, which the role pages sho
 | `core.user:create` | Create users | Company only |
 | `core.user:block` | Block and unblock users | Company only |
 | `core.user:resetPassword` | Reset passwords | Company only |
+| `planning.customerOrder:read` | Read headers and visible lines. Reading links also needs production order read access. | At the plant or the company |
+| `planning.customerOrder:create` | Create headers and lines | At the company |
+| `planning.customerOrder:update` | Edit headers and lines | At the company for headers and unassigned lines, or the delivering plant for assigned lines |
+| `planning.customerOrder:assign` | Set, change or clear the delivering plant | At the company |
+| `planning.customerOrder:supply` | Allocate, replace or remove supply. Also needs production order read and update, customer order read and article read access. | At the supplying plant or the company |
 | `planning.productionOrder:create` | Create stock orders | At the plant or the company |
 | `planning.productionOrder:read` | Read production orders | At the plant or the company |
 | `planning.productionOrder:release` | Release production orders. Also requires `planning.productionOrder:read`. | At the plant or the company |
