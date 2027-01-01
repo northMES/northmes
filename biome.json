@@ -83,6 +83,8 @@
                   {
                     "group": [
                       "@apollo/**",
+                      "@northmes/web-sdk",
+                      "@northmes/web-sdk/**",
                       "@tanstack/react-router",
                       "@tanstack/react-router/**",
                       "graphql",

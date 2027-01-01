@@ -21,7 +21,7 @@ import { PlantFormatsPending } from '../../../src/ui/lib/plant-formats-pending.t
 // Load the lazy module before the first assertion's timeout starts on a cold build.
 import '../../../src/modules/core/screens.ts';
 import { viewerQuery } from './access-fixtures.ts';
-import { article, articleQuery, plant, renderCoreAt, spoken } from './core-app.tsx';
+import { article, articleQuery, holdRequests, plant, renderCoreAt, spoken } from './core-app.tsx';
 
 afterEach(cleanup);
 

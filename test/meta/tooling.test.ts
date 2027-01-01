@@ -269,9 +269,11 @@ import '@tanstack/react-router';
 import 'graphql';
 import '@northmes/contracts';
 import 'react';
-import '@ui-sdk/react';`;
+import '@ui-sdk/react';
+import '@northmes/web-sdk';
+import type { Client } from '@northmes/web-sdk/client';`;
     expect(lintErrors({ [path]: source }, 'lint/style/noRestrictedImports')).toEqual(
-      [1, 2, 3, 6].map((line) => ({ path, line })),
+      [1, 2, 3, 6, 7, 8].map((line) => ({ path, line })),
     );
   });
 
