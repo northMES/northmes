@@ -18,6 +18,7 @@ import {
   runOperation,
   type Surface,
 } from '@northmes/sdk/operations';
+import { problemOf } from '@northmes/sdk/rest';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -39,7 +40,7 @@ const gauge = z.object({
 
 const getGauge = defineQueryContract({
   name: 'tools.getGauge',
-  input: z.object({ id: z.uuid() }),
+  input: z.strictObject({ id: z.uuid() }),
   output: gauge,
   permission: 'tools.gauge:read',
 });
@@ -333,6 +334,20 @@ describe('runOperation', () => {
         ],
       },
     });
+  });
+
+  it('ADR0073-W3 an unknown key stays out of the REST problem', async () => {
+    const result = await run('get', async () => storedGauge(), {
+      input: { id: GAUGE_ID, 'private-marker': true },
+    });
+    if (result.ok) throw new Error('Expected a rejected query');
+    const problem = problemOf(result.error, '/api/v1/tools/gauges');
+    expect(problem).toMatchObject({
+      code: 'core.invalid_input',
+      correlationId: 'corr-1',
+      errors: [{ path: [], code: 'unrecognized_keys' }],
+    });
+    expect(JSON.stringify(problem)).not.toContain('private-marker');
   });
 
   it('ADR0073-W3 the permission gate runs before the handler and its refusal is the answer', async () => {

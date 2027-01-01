@@ -587,6 +587,28 @@ describe('defineCommand', () => {
     );
   });
 
+  it('E05-S01 a validator cannot echo a rejected value in the GraphQL message or field errors', () => {
+    const contract = defineCommandContract({
+      name: 'planning.noteProductionOrder',
+      target: 'none',
+      fields: z.object({
+        note: z.string().superRefine((value, ctx) => {
+          ctx.addIssue({ code: 'custom', message: `Rejected: ${value}` });
+        }),
+      }),
+      permission: 'planning.productionOrder:note',
+    });
+    expect(() => parseCommandInput(contract, { note: 'private-marker' })).toThrow(
+      expect.objectContaining({
+        message: 'Invalid input for planning.noteProductionOrder: note: Invalid value.',
+        extensions: expect.objectContaining({
+          errorCode: 'core.invalid_input',
+          fieldErrors: [{ path: ['note'], code: 'custom', message: 'Invalid value.' }],
+        }),
+      }),
+    );
+  });
+
   it('E05-S01 defineCommand refuses a contract field of a kind the generated input cannot carry, naming it', () => {
     const fieldsWith = {
       note: z.object({ note: z.number().optional() }),
