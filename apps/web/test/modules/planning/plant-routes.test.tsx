@@ -50,7 +50,7 @@ function open(href: string) {
       statusCounts: [],
       planningJobOrders: empty,
     }),
-    PlanningBoard: () => ({
+    PlantProductionOrders: () => ({
       ...access,
       planningDeadlineRule: { value: 'startOfDay', source: 'default' },
       planningProductionOrderList: empty,
@@ -85,7 +85,7 @@ it.each([
   [`${planningLinks.gantt({ plant }).href}?volume=pilot`, 'TimelineFrame'],
   [`${planningLinks.board({ plant }).href}?view=table`, 'PlantJobAccess'],
   [planningLinks.jobOrders({ plant }).href, 'PlantJobAccess'],
-  [planningLinks.orders({ plant }).href, 'PlanningBoard'],
+  [planningLinks.orders({ plant }).href, 'PlantProductionOrders'],
   [planningLinks.orders.order({ plant, orderId }).href, 'PlantOrderDetails'],
 ])('E07-S08 reads the current plant when opening %s', async (href, operationName) => {
   const seen = open(href);

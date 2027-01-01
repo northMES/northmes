@@ -43,15 +43,17 @@ function exampleScreen(Screen: RouteComponent) {
   return ExampleOnly;
 }
 
-// The release list reads the plant's production orders. Keep both URLs working until
-// the richer list can read them too.
+const PlantProductionOrders = lazyRouteComponent(
+  () => import('./screens.ts'),
+  'PlantProductionOrdersScreen',
+);
 const ProductionOrders = lazyRouteComponent(() => import('./screens.ts'), 'ProductionOrdersScreen');
 const ReleaseOrders = lazyRouteComponent(() => import('./screens.ts'), 'ReleaseOrdersScreen');
 Orders.preload = async () => {
-  await Promise.all([ProductionOrders.preload?.(), ReleaseOrders.preload?.()]);
+  await Promise.all([ProductionOrders.preload?.(), PlantProductionOrders.preload?.()]);
 };
 function Orders() {
-  return useContext(ExamplePlant) ? <ProductionOrders /> : <ReleaseOrders />;
+  return useContext(ExamplePlant) ? <ProductionOrders /> : <PlantProductionOrders />;
 }
 
 /**
@@ -115,10 +117,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
     getParentRoute: () => ordersRoute,
     path: '/',
     staticData: { plantScopedPaging: true },
-    validateSearch: (raw: Record<string, unknown>) => ({
-      ...urlSearchOf(orderListSearch(raw)),
-      ...linkEntry(planningLinks.release).search(raw),
-    }),
+    validateSearch: (raw: Record<string, unknown>) => urlSearchOf(orderListSearch(raw)),
     component: Orders,
   });
   // The customer orders: the list of their lines and each customer order's page (design #728),
