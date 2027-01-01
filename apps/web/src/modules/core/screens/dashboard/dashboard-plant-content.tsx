@@ -77,7 +77,7 @@ function Orders({ title, showArticle }: { title: string; showArticle: boolean })
               </div>
             )}
             <Link
-              className="font-mono wrap-anywhere text-link underline"
+              className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center font-mono wrap-anywhere text-link underline"
               to={planningLinks.orders.order({ plant, orderId: node.id }, { source: 'plant' }).href}
             >
               {node.number}

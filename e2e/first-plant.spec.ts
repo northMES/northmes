@@ -137,38 +137,42 @@ test('E05-S15 the first stock order appears in Production orders and Release ord
     .selectOption({ label: 'BR-100, Mounting plate' });
   await page.getByLabel('Quantity', { exact: true }).fill('120');
   await page.getByLabel('Deadline date', { exact: true }).fill('2030-01-02');
-  await page.getByLabel(/^Order number/).fill('FIRST-120');
+  // A short identifier still needs a 24 px wide target on the dashboard.
+  await page.getByLabel(/^Order number/).fill('A1');
   await checkPage('first valid stock order');
   await page.getByRole('button', { name: 'Create order' }).click();
-  await main.getByRole('link', { name: 'Open order FIRST-120' }).click();
-  await expect(main.getByRole('heading', { name: 'Order FIRST-120' })).toBeVisible();
+  await main.getByRole('link', { name: 'Open order A1' }).click();
+  await expect(main.getByRole('heading', { name: 'Order A1' })).toBeVisible();
   await checkPage('first saved order');
   await page.reload();
   await expect(main.getByText('Mounting plate', { exact: true })).toBeVisible();
   await open('Production orders');
-  await expect(main.getByRole('link', { name: 'FIRST-120' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'A1' })).toBeVisible();
   await checkPage('first production order in list');
   await release.click();
-  await expect(main.getByRole('button', { name: 'Release order FIRST-120' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Release order A1' })).toBeVisible();
   await checkPage('first production order ready for release');
-  await main.getByRole('button', { name: 'Release order FIRST-120' }).click();
-  await expect(main.getByRole('row').filter({ hasText: 'FIRST-120' })).toContainText('Released');
+  await main.getByRole('button', { name: 'Release order A1' }).click();
+  await expect(main.getByRole('row').filter({ hasText: 'A1' })).toContainText('Released');
   await checkPage('first released production order');
   await open('Job orders');
-  const job = main.getByRole('row').filter({ hasText: 'FIRST-120.10' });
+  const job = main.getByRole('row').filter({ hasText: 'A1.10' });
   await expect(job).toContainText('Not placed');
   await signInAgain();
   await expect(job).toContainText('Mounting plate');
   await checkPage('first saved job before machine setup');
   await open('Dashboard');
-  const saved = main.getByRole('link', { name: 'FIRST-120' });
+  const saved = main.getByRole('link', { name: 'A1', exact: true });
   await expect(saved).toBeVisible();
-  await expect(main.getByRole('listitem').filter({ hasText: 'FIRST-120' })).toContainText(
+  const target = await saved.boundingBox();
+  expect(target?.height).toBeGreaterThanOrEqual(24);
+  expect(target?.width).toBeGreaterThanOrEqual(24);
+  await expect(main.getByRole('listitem').filter({ hasText: 'A1' })).toContainText(
     'Mounting plate',
   );
   await checkPage('first released order on the dashboard');
   await saved.click();
-  await expect(main.getByRole('heading', { name: 'Order FIRST-120' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Order A1' })).toBeVisible();
   await checkPage('saved order opened from the dashboard');
 });
 
