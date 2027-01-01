@@ -9,9 +9,10 @@ if (false) {
     query PlantOverview {
       coreCompanies {
         id name slug
-        plants { id name slug }
+        plants { id name slug version }
       }
       corePlantClock { timeZone productionDayStart }
+      coreViewer { plantPermissions }
     }
   `;
 }

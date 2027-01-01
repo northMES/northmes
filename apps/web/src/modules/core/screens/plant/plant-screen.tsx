@@ -3,7 +3,7 @@
 
 import { useQuery } from '@apollo/client/react';
 import { formatDuration, formatPlantDateTime, formatPlantDay } from '@northmes/contracts/format';
-import { coreLinks } from '@northmes/core-contracts';
+import { coreLinks, renamePlant } from '@northmes/core-contracts';
 import { usePlantTime, useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
 import { Info, Lock } from 'lucide-react';
@@ -28,6 +28,7 @@ import { plantPageSearch } from '../../plant-settings-search.ts';
 import { usePlantSettings } from '../../plant-settings-source-context.ts';
 import { plantSettingsForbiddenState } from '../../plant-settings-states.ts';
 import { nextUnevenProductionDay, productionDayStartClash } from '../../production-day-start.ts';
+import { PlantNameForm } from './plant-name-form.tsx';
 import { PlantOverview } from './plant-overview.graphql.ts';
 
 /** The tag of a field that is set once and cannot change on this page. */
@@ -369,6 +370,9 @@ function SavedPlant({ plant }: { plant: string }) {
             <h2 className="text-2xl font-semibold">{current.name}</h2>
             <p className="font-mono text-sm text-muted-foreground">/{plant}</p>
           </div>
+          {data?.coreViewer.plantPermissions.includes(renamePlant.permission) && (
+            <PlantNameForm key={current.id} plant={current} />
+          )}
           {clock ? (
             <dl className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
               <div>
@@ -379,6 +383,13 @@ function SavedPlant({ plant }: { plant: string }) {
                 <dt className="text-sm text-muted-foreground">Production day start</dt>
                 <dd className="font-semibold tabular-nums">
                   {time.formatTime(clock.productionDayStart)}
+                </dd>
+              </div>
+              <div className="text-sm text-muted-foreground sm:col-span-2">
+                <dt className="sr-only">Why the clock is read-only</dt>
+                <dd>
+                  The time zone and production day start are fixed because schedules and deadlines
+                  depend on the plant clock.
                 </dd>
               </div>
             </dl>

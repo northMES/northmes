@@ -5,6 +5,7 @@ import { cleanup, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PlantOverview } from '../../../src/modules/core/screens/plant/plant-overview.graphql.ts';
+import { CoreRenamePlant } from '../../../src/modules/core/screens/plant/rename-plant.graphql.ts';
 import { plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(cleanup);
@@ -26,6 +27,50 @@ function field(name: string, role: 'textbox' | 'combobox' = 'textbox') {
 }
 
 describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () => {
+  it('PP1 keeps the draft and offers reload when another editor renamed the plant', async () => {
+    const user = userEvent.setup();
+    renderCoreAt(
+      coreLinks.settings.plant({ plant: 'blank-works/west' }).href,
+      [
+        {
+          request: { query: PlantOverview },
+          result: {
+            data: {
+              coreViewer: { plantPermissions: ['core.plant:update'] },
+              corePlantClock: null,
+              coreCompanies: [
+                {
+                  id: '2',
+                  name: 'Blank Works',
+                  slug: 'blank-works',
+                  plants: [{ id: 'p2', slug: 'west', name: 'West', version: 3 }],
+                },
+              ],
+            },
+          },
+        },
+        {
+          request: {
+            query: CoreRenamePlant,
+            variables: { input: { id: 'p2', expectedVersion: 3, name: 'West Mill' } },
+          },
+          result: {
+            errors: [
+              {
+                message: 'Conflict',
+                extensions: { code: 'CONFLICT', errorCode: 'core.version_conflict' },
+              },
+            ],
+          },
+        },
+      ],
+      { companyScoped: true, examples: false },
+    );
+    await user.type(await screen.findByRole('textbox', { name: 'Plant name' }), ' Mill');
+    await user.click(screen.getByRole('button', { name: 'Save plant name' }));
+    expect(await screen.findByRole('button', { name: 'Reload plant' })).toBeTruthy();
+    expect(field('Plant name').value).toBe('West Mill');
+  });
   it('PP1 hides the clock and working hours link when the plant is missing', async () => {
     renderCoreAt(
       coreLinks.settings.plant({ plant: 'blank-works/west' }).href,
@@ -35,6 +80,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
           result: {
             data: {
               coreCompanies: [],
+              coreViewer: { plantPermissions: [] },
               corePlantClock: { timeZone: 'America/New_York', productionDayStart: '14:05' },
             },
           },
@@ -84,9 +130,10 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
                   id: '2',
                   name: 'Blank Works',
                   slug: 'blank-works',
-                  plants: [{ id: 'p2', slug: 'west', name: 'West Works' }],
+                  plants: [{ id: 'p2', slug: 'west', name: 'West Works', version: 1 }],
                 },
               ],
+              coreViewer: { plantPermissions: ['core.settings:manage'] },
               corePlantClock: { timeZone: 'America/New_York', productionDayStart: '14:05' },
             },
           },
@@ -100,6 +147,8 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
     );
     expect(await screen.findByText('America/New_York')).toBeTruthy();
     expect(screen.getByText('2:05 pm')).toBeTruthy();
+    expect(screen.getByText(/fixed because schedules and deadlines/)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Plant name' })).toBeNull();
   });
   it('PP1 uses the full company and plant address even when a new plant shares the example slug', async () => {
     renderCoreAt(
@@ -110,18 +159,19 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
           result: {
             data: {
               corePlantClock: null,
+              coreViewer: { plantPermissions: ['core.plant:update'] },
               coreCompanies: [
                 {
                   id: '1',
                   name: 'Demo Works',
                   slug: 'demo-works',
-                  plants: [{ id: 'p1', slug: 'plant-a', name: 'Plant A' }],
+                  plants: [{ id: 'p1', slug: 'plant-a', name: 'Plant A', version: 1 }],
                 },
                 {
                   id: '2',
                   name: 'Blank Works',
                   slug: 'blank-works',
-                  plants: [{ id: 'p2', slug: 'plant-a', name: 'West Works' }],
+                  plants: [{ id: 'p2', slug: 'plant-a', name: 'West Works', version: 1 }],
                 },
               ],
             },
@@ -131,6 +181,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
       { companyScoped: true },
     );
     expect(await screen.findByText('West Works')).toBeTruthy();
+    expect(field('Plant name').value).toBe('West Works');
     expect(screen.getByText(/^No plant clock yet/)).toBeTruthy();
     expect(
       screen.getByRole('link', { name: 'Plant working hours' }).getAttribute('href'),
