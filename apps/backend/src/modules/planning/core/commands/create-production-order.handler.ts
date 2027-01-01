@@ -19,6 +19,17 @@ interface CreateContext {
   require(permission: string, scopeId: string): void;
 }
 
+function idTaken() {
+  const code = 'planning.production_order.id_taken';
+  const message = 'This order ID is in use.';
+  return new DomainError({
+    code,
+    status: HttpStatus.CONFLICT,
+    message,
+    fieldErrors: [{ path: ['id'], code, message }],
+  });
+}
+
 export const createProductionOrderHandler = {
   async handle(
     input: z.output<typeof createProductionOrder.input>,
@@ -43,6 +54,7 @@ export const createProductionOrderHandler = {
       .where('creation_deadline_time', input.deadlineTime ? '=' : 'is', input.deadlineTime ?? null)
       .executeTakeFirst();
     if (existing) return existing;
+    if (await orders.select('id').where('id', '=', input.id).executeTakeFirst()) throw idTaken();
     if (await orders.select('id').where('number', '=', number).executeTakeFirst()) {
       const code = 'planning.production_order.number_taken';
       const message = 'This order number is in use at the plant.';
@@ -78,16 +90,7 @@ export const createProductionOrderHandler = {
       .onConflict((c) => c.column('id').doNothing())
       .returning(recordColumns)
       .executeTakeFirst();
-    if (!order) {
-      const code = 'planning.production_order.id_taken';
-      const message = 'This order ID is in use.';
-      throw new DomainError({
-        code,
-        status: HttpStatus.CONFLICT,
-        message,
-        fieldErrors: [{ path: ['id'], code, message }],
-      });
-    }
+    if (!order) throw idTaken();
     await advancePlanRevision(tx, plantId, publish);
     return order;
   },
