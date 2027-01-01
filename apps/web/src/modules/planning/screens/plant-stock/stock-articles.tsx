@@ -8,7 +8,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { usePresentation } from '@northmes/ui';
 import { usePlantTime, useShell } from '@northmes/web-sdk';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import { DataTable } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
@@ -24,13 +24,17 @@ const view = z.object({
   before: cursor,
 });
 
+export type ArticlePageFocus = Cursor & { warehouseId: string; q: string };
+
 export function StockArticles({
+  pageFocus,
   warehouseId,
   toolbar,
   preview,
   canCreate,
 }: {
   warehouseId: string;
+  pageFocus: React.RefObject<ArticlePageFocus | null>;
   toolbar: ReactNode;
   preview: ReactNode;
   canCreate: boolean;
@@ -55,6 +59,26 @@ export function StockArticles({
     fetchPolicy: 'no-cache',
   });
   const page = data?.planningManualStock;
+  const pager = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!page && !error) return;
+    const target = pageFocus.current;
+    pageFocus.current = null;
+    if (
+      !target ||
+      target.warehouseId !== warehouseId ||
+      target.q !== q ||
+      target.after !== after ||
+      target.before !== before ||
+      document.activeElement !== document.body
+    )
+      return;
+    const buttons = pager.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+    const button = after ? buttons?.[buttons.length - 1] : buttons?.[0];
+    requestAnimationFrame(() => {
+      if (button?.isConnected && document.activeElement === document.body) button.focus();
+    });
+  }, [pageFocus, warehouseId, q, after, before, page, error]);
   let state: PageState = { status: 'ready' };
   const reset = (
     <Button variant="outline" onClick={() => show({}, '')}>
@@ -170,7 +194,16 @@ export function StockArticles({
               },
             ]}
           />
-          <StockPages connection={page} label="Articles" show={show} />
+          <div ref={pager}>
+            <StockPages
+              connection={page}
+              label="Articles"
+              show={(next) => {
+                pageFocus.current = { warehouseId, q, ...next };
+                show(next);
+              }}
+            />
+          </div>
         </div>
       ) : (
         'Loading stock…'

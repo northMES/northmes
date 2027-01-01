@@ -59,10 +59,6 @@ export function StockDetail({
   });
   const item = data?.planningManualStockItem;
   const [saved, setSaved] = useState(false);
-  const reload = () =>
-    void refetch().catch(() => {
-      /* PageFrame shows the failed read. */
-    });
   if (error)
     return (
       <PageFrame
@@ -78,7 +74,7 @@ export function StockDetail({
         {null}
       </PageFrame>
     );
-  if (loading)
+  if (loading && !item)
     return (
       <PageFrame title="Stock" state={{ status: 'loading' }}>
         Loading stock item…
@@ -111,40 +107,47 @@ export function StockDetail({
           aria-label="Manual stock"
           className="flex flex-wrap items-center justify-between gap-4 rounded-lg border bg-card p-5"
         >
-          <div className="grid gap-1">
-            <h2 className="text-sm font-semibold">Last manual count</h2>
-            <p className="text-2xl font-semibold tabular-nums">
-              {item.quantity === null
-                ? 'Unknown'
-                : formatQuantity(item.quantity, item.stockUnit, formats)}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {item.countedAt ? (
-                <time dateTime={item.countedAt}>{time.formatDateTime(item.countedAt)}</time>
-              ) : item.version ? (
-                `The last count used a different unit. Count again in ${unitOf(item.stockUnit).symbol}.`
-              ) : (
-                `No count recorded in ${unitOf(item.stockUnit).symbol}.`
-              )}
-            </p>
-          </div>
+          {loading ? (
+            <p>Loading stock item…</p>
+          ) : (
+            <div className="grid gap-1">
+              <h2 className="text-sm font-semibold">Last manual count</h2>
+              <p className="text-2xl font-semibold tabular-nums">
+                {item.quantity === null
+                  ? 'Unknown'
+                  : formatQuantity(item.quantity, item.stockUnit, formats)}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {item.countedAt ? (
+                  <time dateTime={item.countedAt}>{time.formatDateTime(item.countedAt)}</time>
+                ) : item.version ? (
+                  `The last count used a different unit. Count again in ${unitOf(item.stockUnit).symbol}.`
+                ) : (
+                  `No count recorded in ${unitOf(item.stockUnit).symbol}.`
+                )}
+              </p>
+            </div>
+          )}
           {canCount && (
             <CountDialog
               item={item}
+              refreshing={loading}
               warehouse={`${warehouse.code}, ${warehouse.name}`}
-              refresh={(confirmed) => {
+              refresh={async (confirmed) => {
                 setSaved(confirmed);
-                reload();
+                await refetch();
               }}
             />
           )}
         </section>
         {saved && <p>Count saved.</p>}
-        <section aria-label="Count history" className="grid min-w-0 gap-3">
-          <h2 className="text-lg font-semibold">Count history</h2>
-          <History {...pair} key={item.version} />
-        </section>
-        {canReadOrders && (
+        {!loading && (
+          <section aria-label="Count history" className="grid min-w-0 gap-3">
+            <h2 className="text-lg font-semibold">Count history</h2>
+            <History {...pair} key={item.version} />
+          </section>
+        )}
+        {!loading && canReadOrders && (
           <section aria-label="Projected requirements" className="grid min-w-0 gap-3">
             <h2 className="text-lg font-semibold">Projected requirements</h2>
             <p className="text-sm text-muted-foreground">

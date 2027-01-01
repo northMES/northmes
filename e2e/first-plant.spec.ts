@@ -260,6 +260,7 @@ test('E06-S07 first admin sets up Stock, counts zero and reloads a recount', asy
     await checkA11y(`Stock entry ${reason}`);
     await dialog.getByRole('button', { name: 'Save count' }).click();
     await expect(main.getByText(reason, { exact: true })).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Record count' })).toBeFocused();
     await checkPage(reason);
     await page.reload();
     await expect(main.getByText(reason, { exact: true })).toBeVisible();

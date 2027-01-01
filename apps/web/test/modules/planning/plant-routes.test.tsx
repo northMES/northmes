@@ -217,6 +217,10 @@ it('E06-S07 restores the article search and page from detail and resets paging o
     }),
   });
   await userEvent.click(await screen.findByRole('button', { name: 'Next articles' }));
+  await screen.findByRole('link', { name: /A-1/ });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Previous articles' })),
+  );
   await userEvent.click(await screen.findByRole('link', { name: /A-1/ }));
   await userEvent.click(await screen.findByRole('link', { name: 'Back to Stock' }));
   await screen.findByText('A-1');
@@ -369,6 +373,9 @@ it('E06-S07 checks the exact submitted quantity and reloads a conflict without r
   expect(screen.queryByRole('button', { name: 'Save count' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Reload stock' }));
   await screen.findByText('0 pcs');
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Record count' })),
+  );
   await userEvent.click(screen.getByRole('button', { name: 'Record count' }));
   await screen.findByRole('button', { name: 'Save count' });
   expect(

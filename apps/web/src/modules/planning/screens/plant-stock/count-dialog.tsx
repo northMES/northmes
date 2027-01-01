@@ -28,11 +28,13 @@ type Item = NonNullable<PlanningManualStockItemQuery['planningManualStockItem']>
 export function CountDialog({
   item,
   warehouse,
+  refreshing,
   refresh,
 }: {
   item: Item;
   warehouse: string;
-  refresh: (confirmed: boolean) => void;
+  refreshing: boolean;
+  refresh: (confirmed: boolean) => Promise<void>;
 }) {
   const presentation = usePresentation();
   const pending = useContext(PlantFormatsPending);
@@ -46,7 +48,7 @@ export function CountDialog({
     announce(message, 'assertive');
   }
   function change(open: boolean) {
-    if (sending.current || (open && pending)) return;
+    if (sending.current || (open && (pending || refreshing))) return;
     if (!reload) setFailure('');
     setDraft(open ? { formats: presentation, item } : null);
   }
@@ -83,7 +85,9 @@ export function CountDialog({
       if (!response.data?.planningRecordStockCount) throw new Error('Unconfirmed count');
       setDraft(null);
       announce('Count saved.');
-      refresh(true);
+      void refresh(true).catch(() => {
+        /* StockDetail shows the failed read. */
+      });
     } catch (error) {
       setReload(true);
       reportFailure(
@@ -99,7 +103,7 @@ export function CountDialog({
   }
   return (
     <Dialog open={!!draft} onOpenChange={change}>
-      <DialogTrigger disabled={pending} render={<Button />}>
+      <DialogTrigger aria-disabled={refreshing} disabled={pending} render={<Button />}>
         Record count
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
@@ -151,7 +155,11 @@ export function CountDialog({
                   type="button"
                   onClick={() => {
                     change(false);
-                    refresh(false);
+                    void refresh(false)
+                      .then(() => setReload(false))
+                      .catch(() => {
+                        /* StockDetail shows the failed read. */
+                      });
                   }}
                 >
                   Reload stock

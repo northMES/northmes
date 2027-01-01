@@ -5,7 +5,7 @@ import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router';
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { z } from 'zod';
 import { ExamplePlant } from '../../../../example-plant.ts';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
@@ -13,13 +13,15 @@ import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { StockAccess, type StockAccessQuery } from './stock-access.graphql.ts';
-import { StockArticles } from './stock-articles.tsx';
+import { type ArticlePageFocus, StockArticles } from './stock-articles.tsx';
 import { StockDetail } from './stock-detail.tsx';
 import { StockWarehouses } from './stock-warehouses.graphql.ts';
 
 type Viewer = StockAccessQuery['coreViewer'];
 const selection = z.object({ warehouseId: z.uuid().optional(), articleId: z.uuid().optional() });
 export function PlantStockScreen() {
+  // The first page change adds the default warehouse to the URL and remounts WarehouseStock.
+  const pageFocus = useRef<ArticlePageFocus | null>(null);
   const { plant } = useShell();
   const examples = useContext(ExamplePlant);
   const { search } = useLocation();
@@ -86,6 +88,7 @@ export function PlantStockScreen() {
   return (
     <WarehouseStock
       key={selected.data.warehouseId}
+      pageFocus={pageFocus}
       viewer={viewer}
       {...selected.data}
       preview={
@@ -100,12 +103,14 @@ export function PlantStockScreen() {
 }
 
 function WarehouseStock({
+  pageFocus,
   viewer,
   warehouseId,
   articleId,
   preview,
 }: {
   viewer: Viewer;
+  pageFocus: React.RefObject<ArticlePageFocus | null>;
   warehouseId?: string | undefined;
   articleId?: string | undefined;
   preview: React.ReactNode;
@@ -234,6 +239,7 @@ function WarehouseStock({
     />
   ) : (
     <StockArticles
+      pageFocus={pageFocus}
       warehouseId={active.id}
       toolbar={toolbar}
       preview={preview}
