@@ -28,7 +28,7 @@ function field(name: string, role: 'textbox' | 'combobox' = 'textbox') {
 describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () => {
   it('uses the saved clock and the plant hour cycle before shifts exist', async () => {
     renderCoreAt(
-      coreLinks.settings.plant({ plant: 'blank-works/west' }).href,
+      coreLinks.settings.plant({ plant: 'blank-works/west' }, { preview: 'example' }).href,
       [
         {
           request: { query: PlantOverview },
@@ -49,6 +49,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
       ],
       {
         companyScoped: true,
+        examples: false,
         presentation: { dateFormat: 'iso', hourCycle: 'h12', numberFormat: 'spaceComma' },
       },
     );

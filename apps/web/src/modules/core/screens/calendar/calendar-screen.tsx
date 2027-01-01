@@ -7,7 +7,8 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { cn } from 'cn';
 import { ChevronLeft, ChevronRight, Pencil, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { ExamplePlant } from '../../../../example-plant.ts';
 import { IconButton } from '../../../../ui/components/icon-button/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
@@ -45,6 +46,7 @@ import { plantSettingsActionReason } from '../../plant-settings-reasons.ts';
 import { calendarPageSearch } from '../../plant-settings-search.ts';
 import { usePlantSettings } from '../../plant-settings-source-context.ts';
 import { plantSettingsForbiddenState } from '../../plant-settings-states.ts';
+import { PlantHours } from '../calendars/index.ts';
 
 const head = 'h-auto px-3 py-2 text-xs font-semibold text-muted-foreground';
 const cell = 'px-3 py-2 whitespace-normal';
@@ -791,6 +793,16 @@ function WeekSection({
  * the equipment API.
  */
 export function CalendarScreen() {
+  const { plant } = useShell();
+  const { calendarId } = useParams({ strict: false });
+  return useContext(ExamplePlant) ? (
+    <ExampleCalendar />
+  ) : (
+    <PlantHours key={`${plant}:${calendarId}`} calendarId={calendarId} />
+  );
+}
+
+function ExampleCalendar() {
   const { plant } = useShell();
   const { calendarId = '' } = useParams({ strict: false });
   const search = calendarPageSearch(useSearch({ strict: false }));

@@ -3,7 +3,8 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useSearch } from '@tanstack/react-router';
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
+import { ExamplePlant } from '../../../../example-plant.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import {
@@ -76,7 +77,8 @@ function columnsOf(
 export function CalendarsScreen() {
   const { plant } = useShell();
   const search = calendarPageSearch(useSearch({ strict: false }));
-  if (search.view === 'hours') return <PlantHours key={plant} />;
+  const examples = useContext(ExamplePlant);
+  if (search.view === 'hours' || (!examples && !search.source)) return <PlantHours key={plant} />;
   return search.source === 'plant' ? <PlantExceptions key={plant} /> : <ExampleCalendars />;
 }
 

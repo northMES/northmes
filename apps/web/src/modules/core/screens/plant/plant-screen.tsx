@@ -7,8 +7,9 @@ import { coreLinks } from '@northmes/core-contracts';
 import { usePlantTime, useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
 import { Info, Lock } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Temporal } from 'temporal-polyfill';
+import { ExamplePlant } from '../../../../example-plant.ts';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { ReadOnlyField } from '../../../../ui/components/read-only-field/index.ts';
@@ -297,7 +298,7 @@ function FormSkeleton() {
  * plant API. The preview key opens the plant without a calendar version (PP4) and the loading,
  * failed and no-access states.
  */
-function ExamplePlant() {
+function PlantPreview() {
   const { plant } = useShell();
   const search = plantPageSearch(useSearch({ strict: false }));
   const { snapshot, error, retry } = usePlantSettings(search.preview);
@@ -402,5 +403,9 @@ function SavedPlant({ plant }: { plant: string }) {
 export function PlantScreen() {
   const { plant } = useShell();
   const { preview } = plantPageSearch(useSearch({ strict: false }));
-  return preview ? <ExamplePlant /> : <SavedPlant key={plant} plant={plant} />;
+  return useContext(ExamplePlant) && preview ? (
+    <PlantPreview />
+  ) : (
+    <SavedPlant key={plant} plant={plant} />
+  );
 }

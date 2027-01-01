@@ -14,6 +14,18 @@ afterEach(cleanup);
 const url = coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href;
 const request = { query: WorkingHours };
 
+it.each([
+  coreLinks.settings.calendars({ plant }).href,
+  coreLinks.settings.calendars.calendar({ plant, calendarId: 'Days' }, { preview: 'empty' }).href,
+])('opens saved hours with a link to exceptions at %s', async (href) => {
+  renderCoreAt(href, [hours()], { examples: false });
+  expect(await screen.findByText('Days (plant default)')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Plant exceptions' }).getAttribute('href')).toBe(
+    coreLinks.settings.calendars({ plant }, { source: 'plant' }).href,
+  );
+  expect(screen.queryByRole('button', { name: 'Edit version' })).toBeNull();
+});
+
 it('CA1 refuses direct calendar access without calendar read permission', async () => {
   renderCoreAt(url, [{ request, result: { errors: [forbiddenError(['coreCalendars'])] } }]);
   expect(

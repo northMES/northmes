@@ -412,6 +412,14 @@ describe('#68 persisted plant routings', () => {
     if (granted) await screen.findByRole('button', action);
     else expect(screen.queryByRole('button', action)).toBeNull();
   });
+  it('ignores a G1 routing link outside the example plant', async () => {
+    renderCoreAt(
+      withSearch(routings, { preview: 'g1' }),
+      [{ request: { query: CoreRoutings }, result: register.result }],
+      { examples: false, routingsSource: null },
+    );
+    await screen.findByRole('link', { name: 'BOARD' });
+  });
   it('#68 keeps the G1 register and its routing links in explicit preview mode', async () => {
     renderCoreAt(withSearch(routings, { preview: 'g1' }), [], { routingsSource: null });
     const link = await screen.findByRole('link', { name: '20-1001' });

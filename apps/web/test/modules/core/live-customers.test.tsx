@@ -65,7 +65,7 @@ it('#69 returning to cached customer pages reads company changes to both list an
       list('Updated works'),
       { request, result: { data: { coreCustomer: { ...buyer, name: 'Updated again' } } } },
     ],
-    { customersSource: null },
+    { examples: false },
   );
   await screen.findByText('Valve works');
   await act(() => router.navigate({ to: detail }));

@@ -21,6 +21,7 @@ import {
 } from '@tanstack/react-router';
 import { render, within } from '@testing-library/react';
 import { from, mergeMap, tap } from 'rxjs';
+import { ExamplePlant } from '../../../src/example-plant.ts';
 import { CoreArticle } from '../../../src/modules/core/article.graphql.ts';
 import type { CustomersSource } from '../../../src/modules/core/customers-data.ts';
 import { g1CustomersSource } from '../../../src/modules/core/customers-data-g1.ts';
@@ -89,6 +90,7 @@ export function renderCoreAt(
   mocks: readonly MockLink.MockedResponse[],
   {
     contributions = [],
+    examples = true,
     dataLanguage,
     presentation,
     hold,
@@ -99,6 +101,7 @@ export function renderCoreAt(
     companyScoped = false,
   }: {
     readonly contributions?: readonly SlotContribution[];
+    readonly examples?: boolean;
     readonly dataLanguage?: string;
     readonly presentation?: Presentation;
     readonly hold?: ApolloLink;
@@ -124,7 +127,9 @@ export function renderCoreAt(
           <CustomersSourceProvider value={customersSource}>
             <RoutingsSourceProvider value={routingsSource}>
               <DataLanguageProvider value={dataLanguage}>
-                <RouterProvider router={router} />
+                <ExamplePlant.Provider value={examples}>
+                  <RouterProvider router={router} />
+                </ExamplePlant.Provider>
               </DataLanguageProvider>
             </RoutingsSourceProvider>
           </CustomersSourceProvider>
