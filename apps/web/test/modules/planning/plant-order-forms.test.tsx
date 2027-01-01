@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, assert, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
 
 afterEach(cleanup);
@@ -110,6 +111,35 @@ it.each(['preview=loading', 'line=40211-2'])(
     await screen.findByRole('link', { name: 'Open live stock order form' });
   },
 );
+
+it('NO1 announces a recovered stock order before the planner continues', async () => {
+  const key = `northmes.stock-order:${access().coreViewer.userId}:${plantId}`;
+  sessionStorage.setItem(key, orderId);
+  try {
+    const { fetch } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: access,
+      StockOrderAccess: access,
+      PendingStockOrder: ({ id }) => ({
+        planningProductionOrder: id === orderId ? { id, number: 'PO-99' } : null,
+      }),
+    });
+    renderShellAt(planningLinks.orders.new({ plant }).href, shellModules, {
+      fetch,
+      companyScoped: true,
+    });
+    const confirm = await screen.findByRole('button', { name: 'Confirm and continue' });
+    await waitFor(() =>
+      expect(document.getElementById(politeRegionId)?.textContent).toBe('Order PO-99 was created.'),
+    );
+    expect(sessionStorage.getItem(key)).toBe(orderId);
+    await userEvent.click(confirm);
+    await screen.findByRole('link', { name: 'Open order PO-99' });
+    expect(sessionStorage.getItem(key)).toBeNull();
+  } finally {
+    sessionStorage.removeItem(key);
+  }
+});
 
 it('NO1 creates a stock order with priority and links to the confirmed plant order', async () => {
   const { fetch, seen } = fakeApi({

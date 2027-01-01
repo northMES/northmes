@@ -320,12 +320,15 @@ export function StockOrderEntry({
   });
   const recovered = lookup.data?.planningProductionOrder;
   const [formOpened, setFormOpened] = useState(false);
+  const message =
+    recovered && !lookup.loading && !formatsPending ? confirmation(recovered.number) : undefined;
+  useReadFeedback(message);
   if (lookup.loading) return <p>Checking the previous order…</p>;
   if (!formOpened && formatsPending) return <p>Loading plant formats…</p>;
   if (recovered)
     return (
       <>
-        <p>{confirmation(recovered.number)}</p>
+        <p>{message}</p>
         <Button
           onClick={() => {
             clear();
