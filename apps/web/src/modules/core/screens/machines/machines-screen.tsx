@@ -184,13 +184,16 @@ const columnChoices = [
  * The rows of the machines in the API's order, by code, each with its calendar and the routing
  * operations that allow it from the fixture G1.
  */
-function rowsOf(machines: readonly Machine[], snapshot: PlantSettingsSnapshot): MachineRow[] {
+function rowsOf(
+  machines: readonly Machine[],
+  snapshot: PlantSettingsSnapshot | undefined,
+): MachineRow[] {
   return machines.map((machine) => ({
     machine,
     groupCode: machine.group?.code ?? '',
     groupName: machine.group?.name ?? '',
-    calendar: calendarOf(snapshot, machine.code)?.name ?? null,
-    allowedCount: allowedIn(snapshot, machine.code).length,
+    calendar: (snapshot && calendarOf(snapshot, machine.code)?.name) ?? null,
+    allowedCount: snapshot ? allowedIn(snapshot, machine.code).length : 0,
   }));
 }
 
@@ -322,13 +325,14 @@ function NewMachineLink() {
  */
 export function MachinesScreen() {
   const { plant } = useShell();
-  const view = machineListSearch(useSearch({ strict: false }));
+  const { snapshot, loading } = usePlantSettings(undefined);
+  const { calendar, ...search } = machineListSearch(useSearch({ strict: false }));
+  const view: MachineListSearch = snapshot && calendar ? { ...search, calendar } : search;
   const navigate = useNavigate();
   const show = (next: MachineListSearch) =>
     navigate({ to: '.', search: urlSearchOf(next), replace: true });
   const showArchived = view.archived === 1;
   const { data, previousData, error, refetch, pageError, retryPage } = useMachines(showArchived);
-  const { snapshot } = usePlantSettings(undefined);
   const places = usePlaces();
   const viewer = useViewer();
   const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
@@ -340,12 +344,10 @@ export function MachinesScreen() {
   const page = data?.coreEquipmentList ?? (failed ? undefined : previousData?.coreEquipmentList);
   // The list counts as loaded once every page is in, so the status line never counts one page.
   const loaded =
-    page !== undefined &&
-    snapshot !== undefined &&
-    (!page.pageInfo.hasNextPage || pageError !== undefined);
+    page !== undefined && !loading && (!page.pageInfo.hasNextPage || pageError !== undefined);
   const allRows = useMemo(
     () =>
-      page === undefined || snapshot === undefined
+      page === undefined
         ? []
         : rowsOf(
             page.edges.map(({ node }) => node),
@@ -354,7 +356,9 @@ export function MachinesScreen() {
     [page, snapshot],
   );
   const rows = allRows.filter((row) => matches(row, view));
-  const columns = columnsOf({ plant, viewer });
+  const visible = ({ id }: { id: string }) =>
+    !!snapshot || (id !== 'calendar' && id !== 'allowedIn');
+  const columns = columnsOf({ plant, viewer }).filter(visible);
   const groupNames = new Map(allRows.map((row) => [row.groupCode, row.groupName]));
   const facets = (key: 'group' | 'calendar') => {
     // A picked value stays in the menu and names its chip even when no row passes with it.
@@ -392,7 +396,9 @@ export function MachinesScreen() {
       heading: 'Show machines on these calendars',
       remove: 'Remove the calendar filter',
     },
-  ].map((field) => ({ ...field, values: facets(field.key), picked: view[field.key] ?? [] }));
+  ]
+    .filter((field) => snapshot || field.key !== 'calendar')
+    .map((field) => ({ ...field, values: facets(field.key), picked: view[field.key] ?? [] }));
   const filtered = view.group !== undefined || view.calendar !== undefined;
   const withFilter = (key: 'group' | 'calendar', values: readonly string[]) => {
     const { [key]: _, ...rest } = view;
@@ -408,7 +414,7 @@ export function MachinesScreen() {
   const groupCount = groupsHere(allRows).length;
   const statusLine = `${rows.length} machine${rows.length === 1 ? '' : 's'}, ${plannable} plannable, ${groupCount} equipment group${groupCount === 1 ? '' : 's'}${
     view.plannable === 1 ? ', plannable only' : ''
-  }. Sorted by code. Allowed in counts the routing operations that may run on the machine.`;
+  }. Sorted by code.${snapshot ? ' Allowed in counts the routing operations that may run on the machine.' : ''}`;
   const announced = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!loaded) return;
@@ -543,7 +549,7 @@ export function MachinesScreen() {
               <p data-list-status>
                 {failed || pageError !== undefined ? '' : loaded ? statusLine : 'Loading machines.'}
               </p>
-              <p>{machineFixtureNote}</p>
+              {snapshot && <p>{machineFixtureNote}</p>}
             </div>
           </div>
         )
@@ -560,7 +566,7 @@ export function MachinesScreen() {
         headerMenu={
           <ColumnsMenu
             compact
-            columns={columnChoices}
+            columns={columnChoices.filter(visible)}
             hidden={hiddenColumns}
             onChange={setHiddenColumns}
           />

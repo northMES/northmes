@@ -243,6 +243,11 @@ describe('the equipment groups in plant settings (design #729, EG1 to EG9)', () 
 });
 
 describe("an equipment group's page (design #729, EG4)", () => {
+  it('shows the saved group without example machine calendars', async () => {
+    renderGroupsAt(machPage, [groupQuery(mach), companiesQuery(), admin()], { examples: false });
+    const table = await screen.findByRole('table', { name: 'Machines in MACH' });
+    expect(bodyRows(table)[0]).toEqual(['CNC1', 'CNC 1', 'Yes']);
+  });
   it('#983 EG4 shows MACH with its color from the ERP, its machines, and the band of its plannable machines it draws on the board', async () => {
     renderGroupsAt(machPage, [groupQuery(mach), companiesQuery(), admin()]);
     await screen.findByRole('heading', { level: 1, name: 'Equipment group MACH' });
