@@ -8,7 +8,13 @@ import {
   signIn,
   signInAt,
 } from '@northmes/backend/testing';
-import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northmes/testing';
+import {
+  type CommandTransaction,
+  createTestApp,
+  gqlClient,
+  type TestApp,
+  useTestDatabase,
+} from '@northmes/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const record = `mutation($input:PlanningRecordStockCountInput!){
@@ -95,8 +101,47 @@ describe('manual stock counts', () => {
     ).toBe('core.forbidden');
   });
 
+  async function waitForWriters(
+    tx: CommandTransaction,
+    requests: Promise<unknown>[],
+    lock: string,
+  ) {
+    let finished = false;
+    const done = () => {
+      finished = true;
+    };
+    void Promise.race(requests).then(done, done);
+    const deadline = Date.now() + 10000;
+    while (!finished && Date.now() < deadline) {
+      const { rows } = await tx.query(
+        `select distinct pid from pg_locks
+        where not granted and locktype=$1 and pg_backend_pid()=any(pg_blocking_pids(pid))`,
+        [lock],
+      );
+      if (rows.length === requests.length) return;
+    }
+    throw new Error(`Expected ${requests.length} writers waiting on ${lock}`);
+  }
+
+  it('E06-S07 rechecks the stock unit after waiting for a competing unit change', async () => {
+    const { client, input, fixture } = await place();
+    const { pending } = await db.command(fixture, async (tx) => {
+      await tx.query("update core.article set stock_unit='METRE' where id=$1", [input.articleId]);
+      const pending = client.send(record, { input });
+      await waitForWriters(tx, [pending], 'advisory');
+      return { pending };
+    });
+    expect((await pending).errors?.[0]?.extensions?.errorCode).toBe('core.version_conflict');
+    expect(await client.send(detail, input)).toMatchObject({
+      data: { planningManualStockItem: { stockUnit: 'METRE', quantity: null, version: 0 } },
+    });
+    expect(await client.send(history, input)).toMatchObject({
+      data: { planningStockCountHistory: { totalCount: 0 } },
+    });
+  });
+
   it('E06-S07 serializes two first counts and preserves zero and an exact recount in history', async () => {
-    const { restricted, input } = await place();
+    const { restricted, input, fixture, plant } = await place();
     const client = await restricted([...reads, 'planning.stock:count']);
     expect(await client.send(detail, input)).toMatchObject({
       data: {
@@ -111,10 +156,20 @@ describe('manual stock counts', () => {
         },
       },
     });
-    const results = await Promise.all([
-      client.send(record, { input }),
-      client.send(record, { input }),
-    ]);
+    // Both commands must have read version zero and reached the unique index before either wins.
+    const requests = await db.command(fixture, async (tx) => {
+      await tx.query('savepoint hold_version');
+      await tx.query(
+        `insert into planning.stock_count(scope_id,warehouse_id,article_id,version,quantity,stock_unit,reason,counted_by)
+        values($1,$2,$3,1,7,'PIECE','Temporary observation',uuidv7())`,
+        [plant, input.warehouseId, input.articleId],
+      );
+      const pending = [client.send(record, { input }), client.send(record, { input })];
+      await waitForWriters(tx, pending, 'transactionid');
+      await tx.query('rollback to savepoint hold_version');
+      return pending;
+    });
+    const results = await Promise.all(requests);
     expect(results.filter((result) => !result.errors)).toHaveLength(1);
     expect(results.find((result) => result.errors)?.errors?.[0]?.extensions?.errorCode).toBe(
       'core.version_conflict',
