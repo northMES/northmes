@@ -414,6 +414,13 @@ test.describe('the design rules from computed style', () => {
 
     // The Group by and Columns icons in the header row are 24 px targets (WCAG 2.5.8, #875).
     await expectTargets(table.getByRole('button', { name: /^(Columns|Group by)/ }));
+    const orderLinks = table.locator('a[data-order]');
+    await expectTargets(orderLinks);
+    const minimum = await orderLinks
+      .first()
+      .evaluate((link) => getComputedStyle(link).getPropertyValue('--nm-target-min').trim());
+    await expect(orderLinks.first()).toHaveCSS('min-width', minimum);
+    await expect(orderLinks.first()).toHaveCSS('min-height', minimum);
 
     const focused = page.locator(':focus');
     // The Article filter's menu holds checkbox items; the filter button, apart from the sort header.
@@ -583,11 +590,15 @@ test.describe('the design rules from computed style', () => {
     await signIn(planningLinks.orders({ plant }).href);
     // The list renders again when its answer arrives; the retrying assertions read the badge that
     // stays.
-    await expect(page.getByText(/^Showing fixture G1\./)).toBeVisible();
-    const badge = page.locator('[data-tone="info"]').first();
+    await expect(page.getByText(/^Example G1 ·/)).toBeVisible();
+    const badge = page
+      .getByRole('table', { name: 'Production orders' })
+      .locator('[data-tone="neutral"]')
+      .filter({ hasText: 'Planned' })
+      .first();
     await expect(badge).toHaveText('Planned');
-    await expect(badge).toHaveCSS('background-color', await paint(page, 'var(--info-subtle)'));
-    await expect(badge).toHaveCSS('color', await paint(page, 'var(--info)'));
+    await expect(badge).toHaveCSS('background-color', await paint(page, 'var(--muted)'));
+    await expect(badge).toHaveCSS('color', await paint(page, 'var(--muted-foreground)'));
 
     // Calendar B3 has three shifts; each block and its legend key take the shift's edge and fill.
     await page.goto(

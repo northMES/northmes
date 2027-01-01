@@ -3,8 +3,8 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createReason } from '../../../src/modules/planning/mock-reasons.ts';
-import { renderGanttRoute } from './gantt-fixtures.tsx';
+import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
+import { renderGanttRoute, renderPlanningAt, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -44,6 +44,233 @@ function rowOf(attribute: 'data-order' | 'data-line', value: string): HTMLElemen
 }
 
 describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => {
+  it('PL3 opens the page containing a shared order and clears its selection on a new sort', async () => {
+    const snapshot = g1Snapshot();
+    const sample = snapshot.productionOrders[0];
+    if (!sample) throw new Error('Missing example order');
+    const productionOrders = Array.from({ length: 14 }, (_, index) => ({
+      ...sample,
+      number: String(2000 + index),
+      id: `po-${2000 + index}`,
+    }));
+    const router = renderGanttRoute(
+      { order: 'po-2013', sort: 'order' },
+      sourceOf({ ...snapshot, productionOrders }),
+      'orders',
+    );
+    await screen.findByText('Rows 13 to 14 of 14');
+    expect(
+      screen.getByRole('button', { name: 'Preview order 2013' }).getAttribute('aria-current'),
+    ).toBe('true');
+    const table = screen.getByRole('table', { name: 'Production orders' });
+    await userEvent.click(within(table).getByRole('button', { name: 'Article' }));
+    await screen.findByText('Rows 1 to 12 of 14');
+    expect(router.state.location.search.order).toBeUndefined();
+    expect(router.state.location.search.occurrence).toBeUndefined();
+  });
+
+  it('PL3 pages a large group by 12 without losing filters, totals or row spacing', async () => {
+    const snapshot = g1Snapshot();
+    const sample = snapshot.productionOrders.find((order) => order.number === '1001');
+    if (!sample) throw new Error('Missing example order');
+    const productionOrders = Array.from({ length: 14 }, (_, index) => ({
+      ...sample,
+      number: String(2000 + index),
+      id: `po-${2000 + index}`,
+    }));
+    const router = renderGanttRoute(
+      { group: 'article', status: 'planned', sort: 'order' },
+      sourceOf({ ...snapshot, productionOrders }),
+      'orders',
+    );
+    await screen.findByText('Rows 1 to 12 of 14');
+    expect(orderRows()).toHaveLength(12);
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Rows 13 to 14 of 14');
+    expect(orderRows()).toEqual(['2012', '2013']);
+    expect(screen.getByRole('button', { name: /^Bracket L 14 orders/ })).toBeTruthy();
+    expect(router.state.location.search).toMatchObject({
+      group: 'article',
+      status: 'planned',
+      sort: 'order',
+      page: 2,
+    });
+    const density = screen.getByRole('combobox', { name: 'Rows' });
+    await userEvent.selectOptions(density, 'Roomy');
+    expect(orderRows()).toEqual(['2012', '2013']);
+    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    await screen.findByText('Rows 1 to 12 of 14');
+    expect(within(density).getByRole('option', { selected: true }).textContent).toBe('Roomy');
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Rows 13 to 14 of 14');
+    await userEvent.type(
+      screen.getByRole('searchbox', { name: 'Search production orders' }),
+      '2000',
+    );
+    await waitFor(() => expect(orderRows()).toEqual(['2000']));
+    expect(router.state.location.search.page).toBeUndefined();
+  });
+
+  it('PL1 filters by the example plant day, keeping overdue separate from projected lateness', async () => {
+    const snapshot = g1Snapshot();
+    const productionOrders = snapshot.productionOrders.map((order) =>
+      order.number === '1002' ? { ...order, deadlineMs: undefined } : order,
+    );
+    const router = renderGanttRoute(
+      {},
+      sourceOf({ ...snapshot, productionOrders, nowMs: Date.parse('2026-11-04T23:30:00Z') }),
+      'orders',
+    );
+    await screen.findByRole('heading', { name: /Gear blank/ });
+    const due = screen.getByRole('combobox', { name: 'Deadline' });
+    expect(screen.getByText('Deadline', { selector: 'label' }).getAttribute('for')).toBe(due.id);
+    await userEvent.selectOptions(due, 'Due today');
+    await waitFor(() => expect(orderRows()).toEqual(['1002']));
+    expect(rowOf('data-order', '1002').textContent).toContain('2026-11-05');
+    expect(rowOf('data-order', '1002').textContent).not.toContain('Overdue');
+    await userEvent.selectOptions(due, 'Due tomorrow');
+    await waitFor(() => expect(orderRows()).toEqual(['1001', '1004']));
+    await userEvent.selectOptions(due, 'Overdue');
+    await waitFor(() => expect(orderRows()).toEqual(['1003']));
+    expect(router.state.location.search).toEqual({ due: 'overdue' });
+    expect(rowOf('data-order', '1003').textContent).toContain('Overdue');
+    await userEvent.selectOptions(due, 'Due today');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Late only' }));
+    await screen.findByRole('heading', { name: 'No production orders match these filters' });
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(orderRows()).toHaveLength(6));
+  });
+
+  it('PL1 pairs operation placement with its cycle only after release', async () => {
+    const snapshot = g1Snapshot();
+    const productionOrders = snapshot.productionOrders.map((order) =>
+      order.number === '1001' ? { ...order, status: 'released' as const } : order,
+    );
+    renderGanttRoute({}, sourceOf({ ...snapshot, productionOrders }), 'orders');
+    const planned = await screen.findByRole('region', { name: /Gear blank/ });
+    expect(planned.textContent).toContain('MILL1');
+    expect(planned.textContent).not.toContain('Cycle at release');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview order 1001' }));
+    const released = screen.getByRole('region', { name: /Bracket L/ });
+    const operations = within(released).getAllByRole('listitem');
+    expect(operations[0]?.textContent).toMatch(
+      /Turn.*1001\.10.*Placement.*CNC1.*Cycle at release.*30 s/,
+    );
+    expect(operations[1]?.textContent).toMatch(
+      /Mill.*1001\.20.*Placement.*CNC2.*Cycle at release.*60 s/,
+    );
+  });
+
+  it('PL1 shows stock numbers and units and omits totals across different or unknown units', async () => {
+    const snapshot = g1Snapshot();
+    const productionOrders = snapshot.productionOrders.map((order) => ({
+      ...order,
+      article:
+        order.number === '1003'
+          ? '30-2011'
+          : order.number === '1004'
+            ? 'Unknown article'
+            : order.article,
+    }));
+    renderGanttRoute({ group: 'status' }, sourceOf({ ...snapshot, productionOrders }), 'orders');
+    const preview = await screen.findByRole('region', { name: /Round bar 36 C45/ });
+    expect(preview.textContent).toContain('600 m');
+    expect(rowOf('data-order', '1003').textContent).toContain('600 m');
+    expect(rowOf('data-order', '1001').textContent).toContain('20-1001');
+    expect(
+      within(rowOf('data-order', '1004')).getByRole('cell', { name: '1\u00a0200' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Planned 6/ }).textContent).toBe('Planned 6 orders');
+  });
+
+  it('PL3 returns to the same customer group when an order supplies two customers', async () => {
+    const router = renderGanttRoute({ group: 'customer' }, undefined, 'orders');
+    const buttons = await screen.findAllByRole('button', { name: 'Preview order 1001' });
+    expect(buttons).toHaveLength(2);
+    const second = buttons[1];
+    if (!second) throw new Error('Missing second customer group');
+    await userEvent.click(second);
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        group: 'customer',
+        order: 'po-1001',
+        occurrence: 2,
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Back to list' }));
+    expect(document.activeElement === second).toBe(true);
+    const shared = router.state.location.href;
+    cleanup();
+    renderPlanningAt(shared);
+    await screen.findByRole('region', { name: 'Bracket L 20-1001' });
+    const restored = screen.getAllByRole('button', { name: 'Preview order 1001' });
+    expect(restored.map((button) => button.getAttribute('aria-current'))).toEqual([null, 'true']);
+  });
+
+  it('PL1 opens the linked order and ignores a malformed occurrence without dropping the sort', async () => {
+    const router = renderGanttRoute(
+      { order: 'po-1004', occurrence: 'bad', sort: 'order' },
+      undefined,
+      'orders',
+    );
+    await screen.findByRole('region', { name: 'Hub 12 20-1004' });
+    expect(orderRows()[0]).toBe('1001');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview order 1001' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ order: 'po-1001', sort: 'order' }),
+    );
+    router.history.back();
+    await screen.findByRole('region', { name: 'Hub 12 20-1004' });
+  });
+
+  it('PL1 finds a translated article by name and shows its full code in both views', async () => {
+    const snapshot = g1Snapshot();
+    const source = sourceOf({
+      ...snapshot,
+      productionOrders: snapshot.productionOrders.map((order) =>
+        order.number === '1001'
+          ? {
+              ...order,
+              article: 'BR-140-SS-316L-R02',
+              articleName: { text: 'Fäste', locale: 'sv' },
+            }
+          : order,
+      ),
+    });
+    renderGanttRoute({ q: 'fäste' }, source, 'orders');
+    const heading = await screen.findByRole('heading', { name: 'Fäste BR-140-SS-316L-R02' });
+    const table = screen.getByRole('table', { name: 'Production orders' });
+    expect(orderRows()).toEqual(['1001']);
+    expect(within(table).getByRole('cell', { name: 'Fäste BR-140-SS-316L-R02' })).toBeTruthy();
+    expect(within(heading).getByText('Fäste').lang).toBe('sv');
+  });
+
+  it('PL1 previews the article and returns focus to the selected order without navigating', async () => {
+    const router = renderGanttRoute({}, undefined, 'orders');
+    const details = await screen.findByRole('region', { name: 'Gear blank 32 20-1003' });
+    expect(details.textContent).toContain('600 pcs');
+    expect(details.textContent).toContain('Late 15 h 15 min');
+    await userEvent.click(screen.getByRole('button', { name: 'Hide details' }));
+    expect(screen.queryByRole('region', { name: 'Gear blank 32 20-1003' })).toBeNull();
+    const preview = screen.getByRole('button', { name: 'Preview order 1001' });
+    await userEvent.click(preview);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Bracket L 20-1001' }));
+    expect(preview.getAttribute('aria-current')).toBe('true');
+    expect(rowOf('data-order', '1001').textContent).toContain('Current');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to list' }));
+    expect(document.activeElement).toBe(preview);
+    expect(screen.getByRole('button', { name: 'Show details' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    await userEvent.click(preview);
+    await userEvent.keyboard('{Escape}');
+    expect(document.activeElement).toBe(preview);
+    expect(screen.getByRole('button', { name: 'Show details' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    expect(router.state.location.pathname).toBe('/plant-a/planning/orders');
+  });
+
   it('PL1 lists the orders by deadline, then priority, with their customers, status and the planning actions', async () => {
     renderGanttRoute({}, undefined, 'orders');
     const table = await screen.findByRole('table', { name: 'Production orders' });
@@ -52,8 +279,8 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
     expect(statusLine()).toBe('6 production orders, 1 late. Sorted by deadline, then priority.');
     const zone =
       Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Stockholm' ? '' : ' CET';
-    expect(screen.getByText(`ERP data as of 2026-11-02 06:40${zone}`)).toBeTruthy();
-    expect(screen.getByText('Showing fixture G1.')).toBeTruthy();
+    expect(screen.getByText(`Example import: 2026-11-02 06:40${zone}`)).toBeTruthy();
+    expect(screen.getByText(`Example G1 · 2026-11-02 09:40${zone}`)).toBeTruthy();
     expect(
       within(table).getByRole('columnheader', { name: 'Deadline' }).getAttribute('aria-sort'),
     ).toBe('ascending');
@@ -73,7 +300,7 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
     expect(screen.getByRole('link', { name: 'New production order' }).getAttribute('href')).toBe(
       '/plant-a/planning/orders/new',
     );
-    expect(screen.getByText(createReason)).toBeTruthy();
+    expect(screen.getByText('Orders created here stay in this browser tab.')).toBeTruthy();
 
     await userEvent.click(within(row1001).getByRole('button', { name: 'Actions for order 1001' }));
     expect(screen.getByRole('menuitem', { name: 'Open order' }).getAttribute('href')).toBe(

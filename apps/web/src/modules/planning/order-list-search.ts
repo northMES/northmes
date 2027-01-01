@@ -36,6 +36,11 @@ export type AnyListFilterKey = ListFilterKey | 'equipment';
 export type SortKey<Id extends string> = Id | `-${Id}`;
 
 export interface OrderListSearch {
+  readonly order?: string;
+  readonly occurrence?: number;
+  readonly details?: 'hidden' | 'temporary';
+  readonly page?: number;
+  readonly due?: 'overdue' | 'today' | 'tomorrow';
   readonly q?: string;
   /** 1 keeps the orders late at now. */
   readonly late?: 1;
@@ -107,6 +112,15 @@ export function sortKeys<Id extends string>(ids: readonly Id[]) {
 }
 
 const orderKeys = z.object({
+  order: z
+    .string()
+    .regex(/^[A-Za-z0-9][\w-]{0,63}$/)
+    .optional()
+    .catch(undefined),
+  occurrence: z.coerce.number().int().min(2).optional().catch(undefined),
+  details: z.enum(['hidden', 'temporary']).optional().catch(undefined),
+  page: z.coerce.number().int().min(2).optional().catch(undefined),
+  due: z.enum(['overdue', 'today', 'tomorrow']).optional().catch(undefined),
   q: searchText,
   late: lateOnlyKey,
   status: commaList(z.enum(orderStatusValues)),
@@ -182,6 +196,7 @@ export function unfiltered<View extends object>(view: View): View {
     article: _a,
     customer: _c,
     equipment: _e,
+    due: _d,
     ...rest
   } = view as Record<string, unknown>;
   return rest as View;

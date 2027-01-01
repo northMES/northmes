@@ -68,7 +68,7 @@ test('E06-S13 live order deadlines follow the company and plant across a same-do
     .filter({ has: page.getByRole('link', { name: '1001', exact: true }) });
   await expect(order).toContainText(/06\.11\.2026 3:00 pm (CET|GMT\+1)/);
   await expect(order).toContainText(/05\.11\.2026 10:45 am (CET|GMT\+1)/);
-  await expect(page.getByText(/ERP data as of/)).toContainText(/6:40 am (CET|GMT\+1)/);
+  await expect(page.getByText(/Example import:/)).toContainText(/6:40 am (CET|GMT\+1)/);
   await checkA11y('Plant A production order dates');
   await page.getByRole('button', { name: /Plant A, switch plant/ }).click();
   await page.getByRole('menuitem', { name: 'Plant B' }).click();

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatIsoWeek, formatNumber, type Presentation } from '@northmes/contracts/format';
+import { Temporal } from 'temporal-polyfill';
 import type { CustomerOrderLine, GanttOrder, GanttSnapshot, OrderAnalysis } from './gantt-data.ts';
+import type { InventoryArticle } from './inventory-data.ts';
 import { customersOf, demandOf } from './order-facts.ts';
 import {
   type CustomerOrderListSearch,
@@ -19,6 +21,10 @@ import { plantDateOf } from './timeline/time-scale.ts';
 export interface OrderListRow {
   readonly id: string;
   readonly order: GanttOrder;
+  readonly stockArticle?: InventoryArticle;
+  readonly overdue: boolean;
+  readonly deadlineDay?: string;
+  readonly dueDay?: 'today' | 'tomorrow';
   readonly analysis: OrderAnalysis | undefined;
   /** The customers of the order's demand by name, each once; none for a stock order. */
   readonly customers: readonly string[];
@@ -43,14 +49,40 @@ export interface FacetValue {
   readonly count: number;
 }
 
+function deadlineDay(order: GanttOrder, snapshot: GanttSnapshot) {
+  return order.deadlineMs === undefined
+    ? order.deadlineDate
+    : plantDateOf(order.deadlineMs, snapshot.plant.timeZone);
+}
+
 export function orderListRows(snapshot: GanttSnapshot): OrderListRow[] {
-  return snapshot.productionOrders.map((order) => ({
-    id: order.id,
-    order,
-    analysis: snapshot.analysis.orders[order.id],
-    customers: customersOf(snapshot, order),
-    customerCodes: [...new Set(demandOf(snapshot, order).map((line) => line.customerCode))],
-  }));
+  const today = plantDateOf(snapshot.nowMs, snapshot.plant.timeZone);
+  const tomorrow = Temporal.PlainDate.from(today).add({ days: 1 }).toString();
+  const articles = snapshot.stock?.articles ?? [];
+  const byNumber = new Map(articles.map((article) => [article.number, article]));
+  // G1 identifies its orders by article name. Never infer a number from an ambiguous name.
+  const byName = new Map<string, InventoryArticle | undefined>();
+  for (const article of articles)
+    byName.set(article.name, byName.has(article.name) ? undefined : article);
+  return snapshot.productionOrders.map((order) => {
+    const date = deadlineDay(order, snapshot);
+    return {
+      deadlineDay: date,
+      dueDay: date === today ? 'today' : date === tomorrow ? 'tomorrow' : undefined,
+      // A date alone cannot tell us whether today's deadline has passed.
+      overdue:
+        order.deadlineMs === undefined
+          ? date !== undefined && date < today
+          : order.deadlineMs < snapshot.nowMs,
+      id: order.id,
+      order,
+      stockArticle:
+        byNumber.get(order.article) ?? (order.articleName ? undefined : byName.get(order.article)),
+      analysis: snapshot.analysis.orders[order.id],
+      customers: customersOf(snapshot, order),
+      customerCodes: [...new Set(demandOf(snapshot, order).map((line) => line.customerCode))],
+    };
+  });
 }
 
 export function lineListRows(snapshot: GanttSnapshot): LineListRow[] {
@@ -107,7 +139,19 @@ export function orderRowMatches(
   except?: ListFilterKey,
 ): boolean {
   if (view.late === 1 && row.analysis?.late !== true) return false;
-  if (!matches(view.q, row.order.number, row.order.article, ...row.customers)) return false;
+  if (view.due && (view.due === 'overdue' ? !row.overdue : row.dueDay !== view.due)) return false;
+  if (
+    !matches(
+      view.q,
+      row.order.number,
+      row.order.article,
+      row.order.articleName?.text ?? '',
+      row.stockArticle?.number ?? '',
+      row.stockArticle?.name ?? '',
+      ...row.customers,
+    )
+  )
+    return false;
   return filterKeys.every((key) => {
     const picked = key === except ? undefined : view[key];
     return picked === undefined || orderFieldValues(row, key).some((v) => picked.includes(v));
@@ -220,10 +264,18 @@ export function sortedOrderRows(
       const left = orderSortKey(a, sort.id);
       const right = orderSortKey(b, sort.id);
       if (left !== right) return (left < right ? -1 : 1) * direction;
-    } else if ((a.order.deadlineMs === undefined) !== (b.order.deadlineMs === undefined)) {
+    }
+    const tieDirection = sort.id === 'deadline' ? direction : 1;
+    if (a.deadlineDay !== b.deadlineDay) {
+      if (a.deadlineDay === undefined) return 1;
+      if (b.deadlineDay === undefined) return -1;
+      return (a.deadlineDay < b.deadlineDay ? -1 : 1) * tieDirection;
+    }
+    // On one plant day, put untimed orders after the known times in either direction.
+    if ((a.order.deadlineMs === undefined) !== (b.order.deadlineMs === undefined)) {
       return a.order.deadlineMs === undefined ? 1 : -1;
     }
-    return compareOrders(a.order, b.order) * (sort.id === 'deadline' ? direction : 1);
+    return compareOrders(a.order, b.order) * tieDirection;
   });
 }
 
@@ -280,8 +332,9 @@ function groupValues(
     case 'status':
       return [{ id: row.order.status, label: statusLabel(row.order.status) }];
     case 'deadlineWeek': {
-      if (row.order.deadlineMs === undefined) return [{ id: 'unknown', label: 'Unknown deadline' }];
-      const week = formatIsoWeek(plantDateOf(row.order.deadlineMs, snapshot.plant.timeZone));
+      const date = deadlineDay(row.order, snapshot);
+      if (!date) return [{ id: 'unknown', label: 'Unknown deadline' }];
+      const week = formatIsoWeek(date);
       return [{ id: week, label: week }];
     }
   }
@@ -309,14 +362,14 @@ export function groupedOrderRows(
       quantity: members.reduce((sum, row) => sum + row.order.quantity, 0),
     }))
     .sort((a, b) =>
-      key === 'deadlineWeek'
-        ? (a.rows[0]?.order.deadlineMs ?? Infinity) - (b.rows[0]?.order.deadlineMs ?? Infinity)
-        : a.label.localeCompare(b.label),
+      key === 'deadlineWeek' ? a.id.localeCompare(b.id) : a.label.localeCompare(b.label),
     );
 }
 
-/** "2 orders, 900 pcs": a group's count beside its name. */
+/** Only total quantities with the same known stock unit. */
 export function groupCountText(group: OrderGroup, formats: Presentation): string {
   const orders = group.rows.length === 1 ? '1 order' : `${group.rows.length} orders`;
-  return `${orders}, ${formatNumber(group.quantity, formats)} pcs`;
+  const unit = group.rows[0]?.stockArticle?.unit;
+  if (!unit || group.rows.some((row) => row.stockArticle?.unit !== unit)) return orders;
+  return `${orders}, ${formatNumber(group.quantity, formats)} ${unit}`;
 }

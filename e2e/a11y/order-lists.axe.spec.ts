@@ -9,6 +9,50 @@ import { expect, plant, test } from '../fixtures.ts';
 // Late only. The lists read the fixture G1, so every state is the same in every run.
 
 test.describe('the order lists', () => {
+  test('ADR0021 previews an order by keyboard and restores the list at 320 px', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signIn(planningLinks.orders({ plant }).href);
+    const navigation = page.getByRole('button', { name: 'Open navigation' });
+    await expect(navigation).toBeVisible();
+    await expect.poll(() => navigation.evaluate((button) => button.getAnimations().length)).toBe(0);
+    const checkState = async (label: string) => {
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+        label,
+      ).toBeLessThanOrEqual(0);
+      await checkA11y(label);
+    };
+    const preview = page.getByRole('button', { name: 'Preview order 1001' });
+    await expect(preview).toBeVisible();
+    await checkState('production orders at 320 px');
+    await page.getByRole('button', { name: 'Hide details' }).press('Enter');
+    const show = page.getByRole('button', { name: 'Show details' });
+    await expect(show).toBeVisible();
+    await checkState('production orders with preview hidden at 320 px');
+    await preview.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Bracket L 20-1001' })).toBeFocused();
+    await expect(preview).toHaveAttribute('aria-current', 'true');
+    await checkState('production order preview at 320 px');
+    await page.goBack();
+    await expect(show).toBeVisible();
+    await expect(preview).toBeFocused();
+    await expect(preview).toBeInViewport();
+    await checkState('browser Back restored preview focus at 320 px');
+    await preview.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Bracket L 20-1001' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(show).toBeVisible();
+    await expect(preview).toBeFocused();
+    await expect(preview).toBeInViewport();
+    await checkState('keyboard focus restored to the order at 320 px');
+  });
+
   test('ADR0021 each state of the production orders list passes the WCAG 2.2 AA rules', async ({
     page,
     signIn,
@@ -17,9 +61,35 @@ test.describe('the order lists', () => {
     await signIn(planningLinks.orders({ plant }).href);
     const table = page.getByRole('table', { name: 'Production orders' });
     await expect(table).toBeVisible();
-    await expect(page.getByText(/^Showing fixture G1\./)).toBeVisible();
+    await expect(page.getByText(/^Example G1 ·/)).toBeVisible();
     await expect(table.locator('[data-order="1001"]')).toHaveCount(1);
     await checkA11y('the production orders list');
+    await page.getByRole('button', { name: 'Hide details' }).click();
+    await expect(page.getByRole('button', { name: 'Show details' })).toBeVisible();
+    await checkA11y('production orders with details hidden');
+    const preview = table.getByRole('button', { name: 'Preview order 1001' });
+    await preview.click();
+    await expect(page.getByRole('heading', { name: 'Bracket L 20-1001' })).toBeFocused();
+    await checkA11y('the selected production order');
+    await page.getByRole('button', { name: 'Back to list' }).click();
+    await expect(preview).toBeFocused();
+    const deadline = page.getByRole('combobox', { name: 'Deadline' });
+    await deadline.selectOption('overdue');
+    await expect(
+      page.getByRole('heading', { name: 'No production orders match these filters' }),
+    ).toBeVisible();
+    await checkA11y('no overdue orders at the example clock');
+    await deadline.selectOption('');
+    await expect(table).toBeVisible();
+    const density = page.getByRole('combobox', { name: 'Rows' });
+    const row = table.locator('tr:has([data-order="1001"])');
+    const compact = await row.evaluate((element) => element.getBoundingClientRect().height);
+    await density.selectOption('roomy');
+    expect(await row.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(
+      compact,
+    );
+    await checkA11y('roomy production order rows');
+    await density.selectOption('compact');
 
     // The filter menu's button, apart from the Article sort header.
     await page.locator('button[aria-haspopup="menu"]', { hasText: /^Article$/ }).click();
