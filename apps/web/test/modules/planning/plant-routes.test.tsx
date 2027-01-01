@@ -40,7 +40,7 @@ function open(href: string) {
   return seen;
 }
 
-it('keeps empty lists empty when navigating from jobs to production orders', async () => {
+it('E07-S08 keeps empty lists empty when navigating from jobs to production orders', async () => {
   open(planningLinks.jobOrders({ plant }).href);
   await screen.findByRole('heading', { name: 'No open job orders' });
   await userEvent.click(screen.getByRole('link', { name: 'Production orders' }));
@@ -55,13 +55,25 @@ it.each([
   [planningLinks.jobOrders({ plant }).href, 'PlantJobAccess'],
   [planningLinks.orders({ plant }).href, 'PlanningBoard'],
   [planningLinks.orders.order({ plant, orderId }).href, 'PlantOrderDetails'],
-  [`${planningLinks.settings.rules({ plant }).href}?preview=g1`, 'PlanningSettings'],
-  [`${planningLinks.settings.boardFields({ plant }).href}?preview=g1`, 'PlanningSettings'],
-])('reads the current plant when opening %s', async (href, operationName) => {
+])('E07-S08 reads the current plant when opening %s', async (href, operationName) => {
   const seen = open(href);
   await waitFor(() =>
     expect(seen).toContainEqual(expect.objectContaining({ operationName, plant })),
   );
+});
+
+it.each([
+  [planningLinks.settings.rules({ plant }).href, 'Planning rules'],
+  [planningLinks.settings.boardFields({ plant }).href, 'Board fields'],
+])('E07-S08 opening a preview at %s requires a separate choice to edit live settings', async (href, page) => {
+  const seen = open(`${href}?preview=g1`);
+  const link = await screen.findByRole('link', { name: `Open live ${page}` });
+  expect(link.getAttribute('href')).toBe(href);
+  expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+  expect(seen.map(({ operationName }) => operationName)).not.toContain('PlanningSettings');
+  expect(seen.filter(({ operationName }) => operationName.includes('Save'))).toEqual([]);
+  await userEvent.click(link);
+  await waitFor(() => expect(seen).toContainEqual(expect.objectContaining({ operationName: 'PlanningSettings', plant })));
 });
 
 it.each([
@@ -72,7 +84,7 @@ it.each([
   planningLinks.stock.article({ plant, articleId: 'example' }).href,
   planningLinks.orders.new({ plant }).href,
   planningLinks.orders.order.edit({ plant, orderId }).href,
-])('keeps example records and forms out of %s', async (href) => {
+])('E07-S08 keeps example records and forms out of %s', async (href) => {
   open(href);
   expect(await screen.findByText('This page is available only in the demo plants.')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Stock' })).toBeNull();
