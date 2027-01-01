@@ -72,7 +72,7 @@ function StockOrderForm({
     fetchPolicy: 'no-cache',
   });
   const [create] = useMutation(PlanningCreateProductionOrder);
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState<{ message: string; field?: 'priority' | 'number' }>();
   const options =
     data?.coreRoutings.edges.map(({ node }) => ({
       value: node.articleId,
@@ -97,8 +97,8 @@ function StockOrderForm({
     return () => clearTimeout(timer);
   }, [pendingSearch]);
 
-  function fail(message: string) {
-    setFailure(message);
+  function fail(message: string, field?: 'priority' | 'number') {
+    setFailure(field ? { message, field } : { message });
     announce(message);
   }
 
@@ -108,7 +108,7 @@ function StockOrderForm({
     const number = form.get('number');
     const priority = String(form.get('priority') ?? '');
     if (priority !== '' && !/^[1-9]\d{0,3}$/.test(priority.trim())) {
-      fail(priorityError);
+      fail(priorityError, 'priority');
       return;
     }
     let parsed: ReturnType<typeof createProductionOrder.input.safeParse>;
@@ -137,7 +137,7 @@ function StockOrderForm({
       );
       return;
     }
-    setFailure('');
+    setFailure(undefined);
     if (!remember()) {
       fail(
         'This tab cannot remember the order ID. Enable session storage before creating an order.',
@@ -159,8 +159,24 @@ function StockOrderForm({
               String(extensions?.code),
             ) && extensions?.errorCode !== 'core.internal',
         );
-      if (definite) rejected();
-      fail(definite ? cause.message : 'Could not confirm creation. Retry with the same entries.');
+      if (!definite) {
+        fail('Could not confirm creation. Retry with the same entries.');
+        return;
+      }
+      rejected();
+      switch (cause.errors[0]?.extensions?.errorCode) {
+        case 'planning.production_order.number_taken':
+          fail(
+            'This order number is already in use at this plant. Enter a different number.',
+            'number',
+          );
+          break;
+        case 'planning.production_order.id_taken':
+          fail('This order ID is already in use. Check Production orders before trying again.');
+          break;
+        default:
+          fail(cause.message);
+      }
     } finally {
       setSaving(false);
     }
@@ -236,10 +252,10 @@ function StockOrderForm({
           inputMode="numeric"
           optional
           hint="Same deadline: lower numbers first, blanks last."
-          error={failure === priorityError ? priorityError : undefined}
+          error={failure?.field === 'priority' ? failure.message : undefined}
           disabled={saving}
           onChange={() => {
-            if (failure === priorityError) setFailure('');
+            if (failure?.field === 'priority') setFailure(undefined);
           }}
         />
         <TextField
@@ -247,12 +263,14 @@ function StockOrderForm({
           label="Order number"
           optional
           placeholder={`PO-${id.slice(-12).toUpperCase()}`}
+          error={failure?.field === 'number' ? failure.message : undefined}
+          onChange={() => {
+            if (failure?.field === 'number') setFailure(undefined);
+          }}
           disabled={saving}
         />
       </div>
-      {failure && failure !== priorityError && (
-        <p className="text-sm text-destructive">{failure}</p>
-      )}
+      {failure && !failure.field && <p className="text-sm text-destructive">{failure.message}</p>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={close} disabled={saving}>
           Cancel
