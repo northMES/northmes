@@ -3,6 +3,7 @@
 import { Navigate } from '@tanstack/react-router';
 import { createContext, useContext } from 'react';
 import { PageFrame, type PageState } from '../ui/components/page-frame/index.ts';
+import { shellSearch } from './shell-pages.ts';
 
 /** Where the settings landing leads: the first settings page the user may open, once known. */
 export interface SettingsLandingState {
@@ -34,7 +35,7 @@ export const SettingsLandingProvider = SettingsLandingContext.Provider;
  */
 export function ShellSettingsLanding() {
   const { href, loading, failed, retry } = useContext(SettingsLandingContext);
-  if (href !== undefined) return <Navigate to={href} replace />;
+  if (href !== undefined) return <Navigate to={href} search={shellSearch} replace />;
   const state: PageState =
     failed !== undefined
       ? { status: 'error', title: 'Could not load settings', error: failed, onRetry: retry }

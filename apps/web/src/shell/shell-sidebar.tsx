@@ -21,7 +21,7 @@ import {
 } from '../ui/primitives/sidebar.tsx';
 import type { ShellCompany } from './companies.graphql.ts';
 import { ShellNavGroup, useNavGroupsOpen } from './shell-nav-group.tsx';
-import { currentOf, isMenuGroup, shownTo, sidebarItems } from './shell-pages.ts';
+import { currentOf, isMenuGroup, shellSearch, shownTo, sidebarItems } from './shell-pages.ts';
 import { ShellPlantSwitcher } from './shell-plant-switcher.tsx';
 import { type ShellUser, ShellUserMenu } from './shell-user-menu.tsx';
 
@@ -97,6 +97,7 @@ export function ShellSidebar({
           render={
             <Link
               to={href}
+              search={shellSearch}
               activeOptions={{ exact: true }}
               aria-current={current === 'true' ? 'true' : undefined}
               onClick={() => setOpenMobile(false)}

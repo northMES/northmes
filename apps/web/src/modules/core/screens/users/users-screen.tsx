@@ -16,6 +16,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
@@ -335,7 +336,7 @@ export function UsersScreen() {
     [self, canReset, canBlock, rowPlant],
   );
   const show = (next: UserListSearch) => {
-    navigate({ to: '.', search: next, replace: true });
+    navigate({ to: '.', search: keepPlantSource(next), replace: true });
   };
   const forbidden = page === undefined && isForbidden(error);
   // The API checks core.user:create at the company (its scope hook).

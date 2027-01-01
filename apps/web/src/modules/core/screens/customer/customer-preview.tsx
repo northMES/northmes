@@ -32,7 +32,7 @@ import {
 import {
   type CustomerPageSearch,
   customerPageSearch,
-  urlSearchOf,
+  customerViewSearch,
 } from '../../customer-list-search.ts';
 import type { Customer, CustomerLine, CustomersSnapshot } from '../../customers-data.ts';
 import { useCustomers } from '../../customers-source-context.ts';
@@ -446,7 +446,7 @@ export function CustomerPreview() {
   const view = customerPageSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const show = (next: CustomerPageSearch) =>
-    navigate({ to: '.', search: urlSearchOf(next), replace: true });
+    navigate({ to: '.', search: customerViewSearch(next), replace: true });
   const { snapshot, error, retry } = useCustomers(view.preview);
   const customer = snapshot?.customers.find((each) => each.code === customerId);
 
@@ -497,7 +497,7 @@ export function CustomerPreview() {
               // A tab is a step Back undoes, so it pushes (ADR 0062).
               navigate({
                 to: '.',
-                search: urlSearchOf(
+                search: customerViewSearch(
                   tab === 'history' ? { ...view, tab: 'history' } : withoutTab(view),
                 ),
               })

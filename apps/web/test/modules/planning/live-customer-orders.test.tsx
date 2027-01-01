@@ -51,6 +51,29 @@ const write = [
   'planning.customerOrder:update',
   'planning.customerOrder:assign',
 ];
+it('E07-S02 keeps an explicit plant source when changing views and clearing the customer filter', async () => {
+  const { fetch } = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: () => viewer(['planning.customerOrder:read', 'core.customer:read'], []),
+    PlanningCustomerOrders: () => ({ planningCustomerOrders: page(header) }),
+    PlanningCustomerOrderLines: () => ({ planningCustomerOrderLines: page(line) }),
+  });
+  const router = renderShellAt(
+    planningLinks.customerOrders({ plant }, { source: 'plant', customer: buyer.id }).href,
+    shellModules,
+    { fetch, companyScoped: true },
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Order lines' }));
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      source: 'plant',
+      customer: buyer.id,
+      view: 'lines',
+    }),
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Clear customer filter' }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
+});
 it('E07-S02 keeps the order search and drops the plant cursor on a plant switch', async () => {
   const seen = open(
     { PlanningCustomerOrders: () => ({ planningCustomerOrders: page(header) }) },

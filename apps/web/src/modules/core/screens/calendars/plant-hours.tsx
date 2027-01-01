@@ -103,7 +103,7 @@ export function PlantHours({ calendarId }: { calendarId?: string | undefined }) 
   const selected =
     data?.coreCalendars.find((c) => c.id === calendarId) ??
     data?.coreCalendars.find((c) => c.name === calendarId);
-  const back = coreLinks.settings.calendars({ plant }).href;
+  const back = coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href;
   return (
     <PageFrame
       title="Plant working hours"

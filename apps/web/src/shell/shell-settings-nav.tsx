@@ -7,7 +7,7 @@ import { type ReactNode, useId } from 'react';
 import { NavIcon } from '../ui/components/nav-icon/index.ts';
 import type { NavIconName } from '../ui/lib/nav-icon-names.ts';
 import { useIsMobile } from '../ui/lib/use-mobile.ts';
-import { currentOf } from './shell-pages.ts';
+import { currentOf, shellSearch } from './shell-pages.ts';
 
 /** One entry of a settings navigation: its label, its icon and its page. */
 export interface SettingsEntry {
@@ -34,6 +34,7 @@ export function BackLink({ label, href, className }: WayLink & { readonly classN
   return (
     <Link
       to={href}
+      search={shellSearch}
       className={cn(
         'inline-flex min-h-(--nm-target-min) items-center gap-2 self-start text-sm text-link underline underline-offset-2 hover:no-underline',
         className,
@@ -77,6 +78,7 @@ export function ShellSettingsNav({ company, title, groups, pathname }: ShellSett
       <li key={href}>
         <Link
           to={href}
+          search={shellSearch}
           // The router marks a link active on its descendants too; exact leaves the marking to
           // current, which names one entry.
           activeOptions={{ exact: true }}

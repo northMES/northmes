@@ -16,6 +16,8 @@ export interface Crumb {
 export interface PageFrameTopBarValue {
   /** The crumbs before the page's own: the plant, then the module. */
   readonly trail: readonly Crumb[];
+  /** Search keys shared by the shell's and the page's breadcrumb links. */
+  readonly breadcrumbSearch?: Readonly<Record<string, string>>;
   /** The middle part of the document title, such as the plant: "Articles · Plant A · NorthMES". */
   readonly titleContext?: string;
   /** The top bar's breadcrumb slot, where the page frame renders the trail. */

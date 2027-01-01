@@ -592,7 +592,10 @@ test('E05-S15 The first calendar in Settings opens planning without machines or 
   await checkA11y('First plant calendars');
   await empty('Plant exceptions', 'No plant calendar yet');
   await hours.click();
+  await expect(main.getByRole('heading', { name: 'Plant working hours' })).toBeVisible();
   await open('Calendars');
+  await expect(main.getByRole('heading', { name: 'No plant calendar yet' })).toBeVisible();
+  await hours.click();
   await expect(page.getByText(/production day starts at 06:00 in Europe\/Stockholm/)).toBeVisible();
   await checkA11y('First plant clock before shifts');
   await page.getByRole('button', { name: 'New calendar' }).click();
@@ -673,6 +676,9 @@ test('E05-S15 Planning saves Monday in Stockholm while the UTC browser is still 
   // Settings collapses the main sidebar. Check contrast after its labels finish fading.
   await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '0');
   await page.getByRole('link', { name: 'Calendars', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Saved exceptions' })).toBeVisible();
+  await checkA11y('Plant exceptions after saving the first planning calendar');
+  await page.getByRole('link', { name: 'Plant working hours' }).click();
   await expect(page.getByRole('heading', { name: 'Plant working hours' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'From 2027-01-04' })).toBeVisible();
   await expect(

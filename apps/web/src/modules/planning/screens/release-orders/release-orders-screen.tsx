@@ -9,6 +9,7 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { PanelTop } from 'lucide-react';
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
@@ -159,7 +160,7 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
     before,
   } = linkEntry(planningLinks.release).search(useSearch({ strict: false }));
   const show = (search: Record<string, unknown>) =>
-    navigate({ to: '.', search, replace: true, resetScroll: false });
+    navigate({ to: '.', search: keepPlantSource(search), replace: true, resetScroll: false });
   const firstPage = (value?: string) => show(value ? { q: value } : {});
   const {
     data: current,

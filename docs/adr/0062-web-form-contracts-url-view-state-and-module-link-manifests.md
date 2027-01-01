@@ -93,6 +93,7 @@ Chosen options: one `fields` schema per command, `defineSearch` with one flat se
 * No app path is written as a string literal in `to=`, `href=`, `navigate({ to })`, `redirect({ to })` or `page.goto()` in `modules/*/web`, `examples/*/web`, `apps/web` and `e2e`; paths come from link builders. A pattern check script next to the styling check enforces this, and an allowlist entry needs a reason. End-to-end specs build URLs with the builders, for example `page.goto(planningLinks.orders.order({ plant, orderId }).href)`.
 * `useBreadcrumbs()` in `@northmes/web-sdk` returns `{ label, href }` for each route match whose route has a title. `PageFrame` takes `crumbs` and an optional `entityLabel`, which replaces the last crumb and the specific part of the document title ("Order 1001 · Plant A · NorthMES").
 * Each link in the plant switcher keeps the current route and its search when the route's only path param is `$plant`. On a route with entity params, the link goes to the nearest ancestor route without them and drops the search, because entity ids belong to one plant. The full navigation that a different module set causes uses the same target.
+  * Implementation note for 0.2: the switcher keeps `source=plant` even on the ancestor route so a planner viewing saved records stays on saved records. On a change of plant, routes can declare `plantSelection` keys to clear and `plantScopedPaging` to reset the page, cursors and warehouse. A cursor from one plant cannot locate the same page in another plant.
 
 ### Parts of accepted ADRs this decision changes
 

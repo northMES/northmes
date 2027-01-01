@@ -774,14 +774,16 @@ function PlantLayout({
       : [{ label: `${found.company.name} settings`, entries: companyEntries }]),
   ].filter(({ entries }) => entries.length > 0);
   const help = <ShellHelpMenu modules={modules} allPagesHref={allPagesHref(plant)} />;
+  const live = useRouterState({ select: (state) => state.location.search.source === 'plant' });
   const topBar = useMemo<PageFrameTopBarValue>(
     () => ({
       trail: shellTrail(modules, plant, companies, pathname, inSettings),
+      ...(live && { breadcrumbSearch: { source: 'plant' } }),
       titleContext: plantName,
       breadcrumb,
       actions,
     }),
-    [modules, plant, companies, pathname, inSettings, plantName, breadcrumb, actions],
+    [modules, plant, companies, pathname, inSettings, live, plantName, breadcrumb, actions],
   );
   // A cached miss is provisional until modules refuses the plant or the fresh
   // directory also omits it. A timeout is a retryable failure.

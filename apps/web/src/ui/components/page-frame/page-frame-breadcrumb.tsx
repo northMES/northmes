@@ -11,7 +11,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '../../primitives/breadcrumb.tsx';
-import type { Crumb } from './page-frame-top-bar.tsx';
+import { type Crumb, usePageFrameTopBar } from './page-frame-top-bar.tsx';
 
 /**
  * A router link that never claims aria-current: the router marks a link active when the page is
@@ -41,6 +41,7 @@ export function PageFrameBreadcrumb({
   readonly current: string;
 }) {
   const isMobile = useIsMobile();
+  const search = usePageFrameTopBar()?.breadcrumbSearch;
   const shown = isMobile ? crumbs.slice(0, 1) : crumbs;
   return (
     <Breadcrumb aria-label="Breadcrumb" className="min-w-0">
@@ -52,7 +53,12 @@ export function PageFrameBreadcrumb({
                 <span className="truncate">{crumb.label}</span>
               ) : (
                 <BreadcrumbLink
-                  render={<CrumbLink to={crumb.href} search={crumb.search} />}
+                  render={
+                    <CrumbLink
+                      to={crumb.href}
+                      search={search ? { ...search, ...crumb.search } : crumb.search}
+                    />
+                  }
                   className="inline-flex min-h-(--nm-target-min) min-w-0 items-center rounded-sm"
                 >
                   <span className="truncate">{crumb.label}</span>

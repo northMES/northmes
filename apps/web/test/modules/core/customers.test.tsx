@@ -124,25 +124,33 @@ describe('the customers register (design #728, CU1 to CU5)', () => {
     expect(bodyRows(table).map((row) => row[1])).toEqual(['K-1211']);
 
     cleanup();
-    const router = renderCoreAt(withSearch(customers, { q: 'nobody' }), []);
+    const router = renderCoreAt(withSearch(customers, { q: 'nobody', source: 'plant' }), []);
     await screen.findByRole('heading', { level: 2, name: 'No customers match these filters' });
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
     expect(document.activeElement).toBe(
       screen.getByRole('searchbox', { name: 'Search customers' }),
     );
   });
 
-  it('#728 CU1 filters by Source with the count of each owner', async () => {
-    const router = renderCoreAt(customers, []);
-    await screen.findByRole('table', { name: 'Customers' });
+  it.each([
+    [customers, { source: 'erp' }],
+    [withSearch(customers, { source: 'plant' }), { source: 'plant', customerSource: 'erp' }],
+  ] as const)(
+    '#728 CU1 filters by Source with the count of each owner at %s',
+    async (href, expected) => {
+      const router = renderCoreAt(href, []);
+      await screen.findByRole('table', { name: 'Customers' });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Source' }));
-    const erp = await screen.findByRole('menuitemcheckbox', { name: /^From the ERP/ });
-    expect(erp.textContent).toContain('4');
-    await userEvent.click(erp);
-    await waitFor(() => expect(router.state.location.search).toEqual({ source: 'erp' }));
-  });
+      await userEvent.click(screen.getByRole('button', { name: 'Source' }));
+      const erp = await screen.findByRole('menuitemcheckbox', { name: /^From the ERP/ });
+      expect(erp.textContent).toContain('4');
+      await userEvent.click(erp);
+      await waitFor(() => expect(router.state.location.search).toEqual(expected));
+      await userEvent.keyboard('{Escape}');
+      expect(screen.getByRole('button', { name: 'Remove the source filter' })).toBeDefined();
+    },
+  );
 
   it('#728 CU1 shows the Source filter as a chip and keeps a key that applies when another does not', async () => {
     renderCoreAt(withSearch(customers, { source: 'erp', sort: 'bogus', q: 'svea' }), []);
@@ -344,19 +352,21 @@ describe("a customer's page (design #728, CC1 to CC6)", () => {
   });
 
   it('#728 CC1 keeps the lines not supplied, and says when no line matches', async () => {
-    const router = renderCoreAt(withSearch(hallberg, { unsupplied: '1' }), []);
+    const router = renderCoreAt(withSearch(hallberg, { source: 'plant', unsupplied: '1' }), []);
     const table = await screen.findByRole('table', {
       name: 'Customer order lines of Hallberg Verkstad AB',
     });
     expect(bodyRows(table).map((row) => row[2])).toEqual(['Hub 12']);
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Late only' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({ unsupplied: 1, late: 1 }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ source: 'plant', unsupplied: 1, late: 1 }),
+    );
     expect(
       screen.getByText('Clear the filters to see every open line of Hallberg Verkstad AB.'),
     ).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
     expect(bodyRows(table)).toHaveLength(3);
   });
 
@@ -390,13 +400,15 @@ describe("a customer's page (design #728, CC1 to CC6)", () => {
   });
 
   it('#728 CC1 opens the History tab from the URL, and Back returns to General', async () => {
-    const router = renderCoreAt(hallberg, []);
+    const router = renderCoreAt(withSearch(hallberg, { source: 'plant' }), []);
     await screen.findByRole('heading', { level: 1, name: 'Hallberg Verkstad AB' });
 
     await userEvent.click(screen.getByRole('tab', { name: 'History' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'history' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ source: 'plant', tab: 'history' }),
+    );
     router.history.back();
-    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
     expect(screen.getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true');
 
     cleanup();
