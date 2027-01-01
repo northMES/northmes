@@ -67,6 +67,7 @@ test('PO4 a stock order keeps its priority and edited deadline after reload', as
   await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
   await checkA11y('Edit plant production order deadline');
   await page.getByRole('button', { name: 'Save deadline' }).click();
+  await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(0);
   await expect(page.getByText(`${date} 13:00`)).toBeVisible();
   const edit = page.getByRole('button', { name: `Edit priority for order ${number}` });
   await edit.click();
