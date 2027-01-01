@@ -548,6 +548,61 @@ describe('planningReleaseProductionOrder', () => {
     };
   }
 
+  it.each(['PIECE', null])(
+    'E06-S07 keeps the original material unit %s on a note edit until removal and re-addition',
+    async (stockUnit) => {
+      const { input, mutation, client, read, plant, company } = await materialFixture();
+      const materialId = randomUUID();
+      await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, async (tx) => {
+        await tx.query(
+          `insert into planning.production_order_material
+      (id,scope_id,production_order_operation_id,article_id,source_warehouse_id,quantity,created_by,stock_unit)
+      values ($1,$2,$3,$4,$5,$6,uuidv7(),$7)`,
+          [
+            materialId,
+            plant,
+            input.id,
+            input.articleId,
+            input.sourceWarehouseId,
+            input.quantity,
+            stockUnit,
+          ],
+        );
+        await tx.query("update core.article set stock_unit='METRE' where id=$1", [input.articleId]);
+      });
+      const viewer = await clientAt(plant);
+      const lines = async () =>
+        (
+          await viewer.send(
+            `query($w:ID!,$a:ID!){
+      planningStockRequirements(warehouseId:$w,articleId:$a){edges{node{quantity stockUnit}}}
+    }`,
+            { w: input.sourceWarehouseId, a: input.articleId },
+          )
+        ).data?.planningStockRequirements;
+      expect(
+        (await client.send(mutation, { input: { ...input, materialId, note: 'Updated note' } }))
+          .errors,
+      ).toBeUndefined();
+      expect(await lines()).toEqual({ edges: [{ node: { quantity: '2.000001', stockUnit } }] });
+      const replacement = materialNodes(await read())[0]?.lines[0]?.id;
+      expect(
+        (
+          await client.send(mutation, {
+            input: { id: input.id, materialId: replacement, expectedVersion: 2, retire: true },
+          })
+        ).errors,
+      ).toBeUndefined();
+      expect(
+        (await client.send(mutation, { input: { ...input, quantity: '7', expectedVersion: 3 } }))
+          .errors,
+      ).toBeUndefined();
+      expect(await lines()).toEqual({
+        edges: [{ node: { quantity: '7.000000', stockUnit: 'METRE' } }],
+      });
+    },
+  );
+
   it('E06-S07 exposes unstarted requirements once per material without treating them as actual stock', async () => {
     const { input, client, mutation, plant, outside, orderId, second, slug } =
       await materialFixture();

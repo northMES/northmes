@@ -96,15 +96,18 @@ export const changeOrderMaterialHandler = {
     }
     const actor = requestScope('planning.productionOrder:update').principal.userId;
     const now = sql<Date>`${order.changed_at}::timestamptz`;
+    let line:
+      | Pick<PlanningDatabase['planning.production_order_material'], 'article_id' | 'stock_unit'>
+      | undefined;
     if (materialId) {
-      const line = await tx
+      line = await tx
         .updateTable('planning.production_order_material')
         .set({ retired_at: now, retired_by: actor })
         .where('id', '=', materialId)
         .where('scope_id', '=', plantId)
         .where('production_order_operation_id', '=', target.id)
         .where('retired_at', 'is', null)
-        .returning('id')
+        .returning(['article_id', 'stock_unit'])
         .executeTakeFirst();
       if (!line) throw new NotFoundException('Material not found.');
     }
@@ -115,7 +118,8 @@ export const changeOrderMaterialHandler = {
       if (!(await lockWarehouseForPlanning(tx, plantId, sourceWarehouseId)))
         throw new BadRequestException('Choose an active warehouse at this plant.');
       const fields = {
-        stock_unit: stockUnit,
+        // Even a missing legacy unit belongs to the original quantity.
+        stock_unit: line?.article_id === articleId.toLowerCase() ? line.stock_unit : stockUnit,
         article_id: articleId,
         source_warehouse_id: sourceWarehouseId,
         quantity,

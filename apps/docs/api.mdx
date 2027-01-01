@@ -40,6 +40,8 @@ With `planning.stock:count` as well, call `planningRecordStockCount(input: Plann
 
 These are planned requirements. They do not confirm a reservation, issue, receipt or available balance. Keep lines with an unknown or different unit separate from the count. Operations with started jobs are excluded because their remaining requirements are unknown.
 
+Editing a material for the same article keeps its recorded unit, including an unknown unit. To use the article's current unit, remove the line and add it again with the quantity in that unit.
+
 ## Production order materials
 
 `planningOrderMaterials(orderId: ID!)` returns a connection of released operations in sequence order, with the operation ID breaking ties. It requires `planning.productionOrder:read`, `core.article:read` and `core.warehouse:read` at the request plant. A line's `quantity` is decimal text for the whole order.
