@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { unitOf } from '@northmes/contracts';
+import { formatNumber, type Presentation } from '@northmes/contracts/format';
 import {
   type ArticleGroupKey,
   type ArticleListSearch,
@@ -8,6 +9,10 @@ import {
   northmesSource,
 } from '../../article-list-search.ts';
 import type { ArticleFacets } from './article-facets.graphql.ts';
+
+export function articleCount(count: number, formats: Presentation): string {
+  return `${formatNumber(count, formats)} ${count === 1 ? 'article' : 'articles'}`;
+}
 
 /** One value of a filter field as the menus, the chips and the groups show it. */
 export interface FieldValue {

@@ -203,10 +203,10 @@ describe("an article's plants", () => {
 
     await waitFor(() =>
       expect(bodyRows(table)).toEqual([
-        ['AX-500', 'Axle 20 mm', 'All plants', '', 'pcs', 'NorthMES', lastChangedText],
-        ['AX-510', 'Axle 25 mm', 'Plant A', '', 'pcs', 'NorthMES', lastChangedText],
-        ['AX-520', 'Axle 30 mm', 'Plant A, Plant B', '', 'pcs', 'NorthMES', lastChangedText],
-        ['AX-530', 'Axle 35 mm', '3 plants', '', 'pcs', 'NorthMES', lastChangedText],
+        ['Axle 20 mm', 'AX-500', 'pcs', 'All plants', '', 'NorthMES', lastChangedText],
+        ['Axle 25 mm', 'AX-510', 'pcs', 'Plant A', '', 'NorthMES', lastChangedText],
+        ['Axle 30 mm', 'AX-520', 'pcs', 'Plant A, Plant B', '', 'NorthMES', lastChangedText],
+        ['Axle 35 mm', 'AX-530', 'pcs', '3 plants', '', 'NorthMES', lastChangedText],
       ]),
     );
     expect(

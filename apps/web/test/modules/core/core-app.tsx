@@ -234,12 +234,6 @@ export const lastChanged = new Date(2026, 9, 5, 14, 7).toISOString();
 /** lastChanged as the Last changed column shows it. */
 export const lastChangedText = '2026-10-05 14:07';
 
-/** When the fixtures' articles were created: 2026-09-12 07:15 in the browser's time zone. */
-export const createdAt = new Date(2026, 8, 12, 7, 15).toISOString();
-
-/** createdAt as the article's page shows it. */
-export const createdAtText = '2026-09-12 07:15';
-
 /**
  * A fictional article with an id made from its code, active unless archivedAt says otherwise,
  * assigned to Plant A.
@@ -249,7 +243,7 @@ export function article(
   name: string,
   version = 1,
   archivedAt: string | null = null,
-  updatedAt = lastChanged,
+  updatedAt = '2026-10-05T14:07:00.000Z',
 ): ArticleNode {
   const digits = [...code].map((char) => char.charCodeAt(0).toString(16)).join('');
   const id = `019a0000-0000-7000-8000-${digits.padStart(12, '0').slice(-12)}`;
@@ -265,7 +259,7 @@ export function article(
     source: null,
     version,
     archivedAt,
-    createdAt,
+    createdAt: '2026-09-12T07:15:00.000Z',
     updatedAt,
     allPlants: false,
     plants: [plants.a],

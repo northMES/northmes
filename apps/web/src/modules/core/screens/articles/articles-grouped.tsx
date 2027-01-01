@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient } from '@apollo/client/react';
+import { usePresentation } from '@northmes/ui';
 import { type ReactNode, useState } from 'react';
 import {
   DataTable,
@@ -11,15 +12,10 @@ import { announce } from '../../../../ui/lib/announce.ts';
 import { type ArticleListSearch, groupRowsVariables } from '../../article-list-search.ts';
 import type { ArticleFacets } from './article-facets.graphql.ts';
 import { CoreArticles, type CoreArticlesQuery } from './articles.graphql.ts';
-import { valuesOf } from './articles-values.ts';
+import { articleCount, valuesOf } from './articles-values.ts';
 
 /** One row of the list. */
 type ArticleRow = CoreArticlesQuery['coreArticles']['edges'][number]['node'];
-
-/** "1 article" or "12 articles". */
-function articles(count: number): string {
-  return `${count} ${count === 1 ? 'article' : 'articles'}`;
-}
 
 interface ArticlesGroupedProps {
   readonly view: ArticleListSearch;
@@ -50,6 +46,7 @@ export function ArticlesGrouped({
   headerMenu,
 }: ArticlesGroupedProps) {
   const client = useApolloClient();
+  const formats = usePresentation();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [rows, setRows] = useState<ReadonlyMap<string, readonly ArticleRow[]>>(new Map());
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
@@ -99,7 +96,7 @@ export function ArticlesGrouped({
       groups={values.map(({ value, label, count }) => ({
         id: value,
         label,
-        count: articles(count),
+        count: articleCount(count, formats),
         rows: rows.get(value) ?? [],
         empty: emptyOf(value, label),
         expanded: open.has(value),
@@ -108,7 +105,7 @@ export function ArticlesGrouped({
       footer={
         facets === undefined
           ? undefined
-          : `${values.length} ${values.length === 1 ? 'group' : 'groups'}, ${articles(facets.total)}`
+          : `${values.length} ${values.length === 1 ? 'group' : 'groups'}, ${articleCount(facets.total, formats)}`
       }
     />
   );

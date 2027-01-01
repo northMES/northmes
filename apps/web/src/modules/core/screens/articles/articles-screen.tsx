@@ -5,7 +5,8 @@ import { CombinedGraphQLErrors, type ErrorLike } from '@apollo/client';
 import { useQuery } from '@apollo/client/react';
 import { unitOf } from '@northmes/contracts';
 import { coreLinks } from '@northmes/core-contracts';
-import { useShell } from '@northmes/web-sdk';
+import { usePresentation } from '@northmes/ui';
+import { usePlantTime, useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Archive, Plus } from 'lucide-react';
 import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
@@ -14,7 +15,6 @@ import { PageFrame, type PageState } from '../../../../ui/components/page-frame/
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
-import { formatDateTime } from '../../../../ui/lib/date-time.ts';
 import { isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { shownListPage } from '../../../../ui/lib/shown-list-page.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
@@ -49,6 +49,7 @@ import {
   ArticlesGroupMenu,
 } from './articles-filters.tsx';
 import { ArticlesGrouped } from './articles-grouped.tsx';
+import { articleCount } from './articles-values.ts';
 
 /** One page of the list, as CoreArticles answers it. */
 type ArticlesPage = CoreArticlesQuery['coreArticles'];
@@ -68,7 +69,7 @@ function ArticleLink({ article }: { readonly article: ArticleRow }) {
   return (
     <Link
       to={coreLinks.articles.article({ plant, articleId: article.id }).href}
-      className="font-mono text-link underline underline-offset-2 hover:no-underline"
+      className="inline-flex min-h-(--nm-target-min) max-w-56 items-center rounded-sm font-mono text-sm font-medium wrap-anywhere text-link underline underline-offset-2 hover:no-underline"
     >
       {article.code}
     </Link>
@@ -76,7 +77,14 @@ function ArticleLink({ article }: { readonly article: ArticleRow }) {
 }
 
 function ArticleName({ article }: { article: ArticleRow }) {
-  const name = <span lang={useDataLanguage()}>{article.name}</span>;
+  const name = (
+    <span
+      lang={useDataLanguage()}
+      className="block min-w-36 max-w-80 font-semibold wrap-anywhere text-foreground"
+    >
+      {article.name}
+    </span>
+  );
   if (article.archivedAt === null) return name;
   return (
     <span className="flex flex-wrap items-center gap-2">
@@ -88,7 +96,23 @@ function ArticleName({ article }: { article: ArticleRow }) {
   );
 }
 
+function LastChanged({ value }: { readonly value: string }) {
+  const time = usePlantTime();
+  return (
+    <time dateTime={value} className="text-muted-foreground tabular-nums">
+      {time.formatDateTime(value)}
+    </time>
+  );
+}
+
 const columns: readonly DataTableColumn<ArticleRow>[] = [
+  {
+    id: 'name',
+    header: 'Name',
+    sortable: true,
+    // An archived article, listed with Show archived, carries the Archived badge (LI31).
+    cell: (article) => <ArticleName article={article} />,
+  },
   {
     id: 'code',
     header: 'Article number',
@@ -96,11 +120,9 @@ const columns: readonly DataTableColumn<ArticleRow>[] = [
     cell: (article) => <ArticleLink article={article} />,
   },
   {
-    id: 'name',
-    header: 'Name',
-    sortable: true,
-    // An archived article, listed with Show archived, carries the Archived badge (LI31).
-    cell: (article) => <ArticleName article={article} />,
+    id: 'stockUnit',
+    header: 'Stock unit',
+    cell: (article) => <span className="font-medium">{unitOf(article.stockUnit).symbol}</span>,
   },
   {
     // Where the article is used (ADR 0073); no design frame draws this column yet.
@@ -114,11 +136,6 @@ const columns: readonly DataTableColumn<ArticleRow>[] = [
     cell: (article) => article.articleGroup?.name ?? '',
   },
   {
-    id: 'stockUnit',
-    header: 'Stock unit',
-    cell: (article) => unitOf(article.stockUnit).symbol,
-  },
-  {
     // An article created in NorthMES has no source (LI1).
     id: 'source',
     header: 'Source',
@@ -128,11 +145,7 @@ const columns: readonly DataTableColumn<ArticleRow>[] = [
     id: 'changed',
     header: 'Last changed',
     sortable: true,
-    cell: (article) => (
-      <time dateTime={article.updatedAt} className="font-mono">
-        {formatDateTime(article.updatedAt)}
-      </time>
-    ),
+    cell: (article) => <LastChanged value={article.updatedAt} />,
   },
 ];
 
@@ -240,6 +253,7 @@ function listState({
  * history entry and leaves focus where it is.
  */
 export function ArticlesScreen() {
+  const formats = usePresentation();
   const view = articleListSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const { data, previousData, error, refetch } = useQuery(CoreArticles, {
@@ -298,6 +312,13 @@ export function ArticlesScreen() {
   return (
     <PageFrame
       title="Articles"
+      meta={
+        state.status === 'ready' && shownPage ? (
+          <span className="font-medium tabular-nums">
+            {articleCount(shownPage.totalCount, formats)}
+          </span>
+        ) : undefined
+      }
       actions={forbidden ? undefined : <NewArticleLink />}
       toolbar={
         forbidden ? undefined : (

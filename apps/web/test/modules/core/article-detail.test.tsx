@@ -11,9 +11,7 @@ import {
   articleQuery,
   articlesPage,
   articlesQuery,
-  createdAtText,
   firstPage,
-  lastChangedText,
   plant,
   renderCoreAt,
 } from './core-app.tsx';
@@ -44,27 +42,32 @@ describe('article page', () => {
     expect(document.title).toBe('Article AX-500 · NorthMES');
     const identity = screen.getByRole('region', { name: 'Identity' });
     expect(definitions(identity)).toEqual([
-      ['Article number', 'AX-500'],
       ['Name', 'Axle 20 mm'],
+      ['Article number', 'AX-500'],
     ]);
     expect((await screen.findByRole('link', { name: 'Edit' })).getAttribute('href')).toBe(
       coreLinks.articles.article.edit({ plant, articleId: axle.id }).href,
     );
   });
 
-  it("E06-S06 an article's page shows its name beside the h1, then Classification, Note and Origin as DE1 draws them", async () => {
+  it('E06-S06 the summary leads with name and stock unit, and Origin uses the plant date and clock', async () => {
     const flange = {
       ...article('AX-20410', 'Fläns DN50 rostfri'),
       stockUnit: 'METRE',
       note: 'Ritning rev C gäller från vecka 2026-W41.',
     } as const;
-    renderCoreAt(articleHref(flange.id), [articleQuery(flange)]);
+    renderCoreAt(articleHref(flange.id), [articleQuery(flange)], {
+      presentation: { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'pointComma' },
+    });
 
-    const h1 = await screen.findByRole('heading', { level: 1, name: 'Article AX-20410' });
-    expect(h1.parentElement?.textContent).toContain('Fläns DN50 rostfri');
+    await screen.findByRole('heading', { level: 1, name: 'Article AX-20410' });
+    expect(definitions(screen.getByRole('region', { name: 'Identity' }))[0]).toEqual([
+      'Name',
+      'Fläns DN50 rostfri',
+    ]);
     expect(definitions(screen.getByRole('region', { name: 'Classification' }))).toEqual([
-      ['Article group', 'No article group'],
       ['Stock unit', 'Metres (m)'],
+      ['Article group', 'No article group'],
     ]);
     expect(
       within(screen.getByRole('region', { name: 'Note' })).getByText(
@@ -74,8 +77,8 @@ describe('article page', () => {
     expect(definitions(screen.getByRole('region', { name: 'Origin' }))).toEqual([
       ['Plants', 'Plant A'],
       ['Source', 'NorthMES'],
-      ['Created', createdAtText],
-      ['Last changed', lastChangedText],
+      ['Created', '12.09.2026 7:15 am'],
+      ['Last changed', '05.10.2026 2:07 pm'],
     ]);
   });
 
@@ -93,8 +96,8 @@ describe('article page', () => {
     const identity = screen.getByRole('region', { name: 'Identity' });
     expect(within(identity).getByText('Fläns DN50 rostfri').getAttribute('lang')).toBe('sv');
     expect(definitions(identity)).toEqual([
-      ['Article number', 'AX-20410'],
       ['Name', 'Fläns DN50 rostfriEnglish: Flange DN50 stainlessGerman: Flansch DN50 Edelstahl'],
+      ['Article number', 'AX-20410'],
     ]);
     expect(within(identity).getByText('Flange DN50 stainless').getAttribute('lang')).toBe('en');
     expect(within(identity).getByText('Flansch DN50 Edelstahl').getAttribute('lang')).toBe('de');

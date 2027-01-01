@@ -30,20 +30,20 @@ describe('articles list', () => {
     const table = await screen.findByRole('table', { name: 'Articles' });
     await waitFor(() => expect(bodyRows(table)).toHaveLength(25));
     expect(bodyRows(table)[0]).toEqual([
-      'AX-500',
       'Axle 500 mm',
+      'AX-500',
+      'pcs',
       'Plant A',
       '',
-      'pcs',
       'NorthMES',
       lastChangedText,
     ]);
     expect(bodyRows(table)[24]).toEqual([
-      'AX-524',
       'Axle 524 mm',
+      'AX-524',
+      'pcs',
       'Plant A',
       '',
-      'pcs',
       'NorthMES',
       lastChangedText,
     ]);
@@ -55,6 +55,7 @@ describe('articles list', () => {
     expect(sortOf('Last changed')).toBe('descending');
     expect(sortOf('Article number')).toBe('none');
     expect(screen.getByText('Rows 1 to 25 of 60')).toBeDefined();
+    expect(screen.getByText('60 articles')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Previous' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Next' }).hasAttribute('disabled')).toBe(false);
     expect(screen.getByRole('heading', { level: 1, name: 'Articles' })).toBeDefined();
@@ -64,31 +65,34 @@ describe('articles list', () => {
     );
   });
 
-  it("E06-S06 the list shows each article's stock unit by its symbol and its source", async () => {
+  it('E06-S06 the list shows the full code, stock unit, source and plant-formatted change time', async () => {
     const hose = {
-      ...article('AX-31007', 'Hydraulslang 12 mm'),
+      ...article('AX-31007-SS-316L-R02', 'Hydraulslang 12 mm'),
       stockUnit: 'METRE',
       source: 'Pyramid',
     } as const;
-    renderCoreAt(coreLinks.articles({ plant }).href, [
-      articlesQuery(firstPage, articlesPage([hose], { totalCount: 1 })),
-    ]);
+    renderCoreAt(
+      coreLinks.articles({ plant }).href,
+      [articlesQuery(firstPage, articlesPage([hose], { totalCount: 1 }))],
+      { presentation: { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'pointComma' } },
+    );
 
     const table = await screen.findByRole('table', { name: 'Articles' });
     await waitFor(() => expect(bodyRows(table)).toHaveLength(1));
+    expect(screen.getByText('1 article')).toBeDefined();
     expect(
       within(table)
         .getAllByRole('columnheader')
         .map((cell) => cell.textContent?.trim()),
     ).toEqual(expect.arrayContaining(['Article group', 'Stock unit', 'Source']));
     expect(bodyRows(table)[0]).toEqual([
-      'AX-31007',
       'Hydraulslang 12 mm',
+      'AX-31007-SS-316L-R02',
+      'm',
       'Plant A',
       '',
-      'm',
       'Pyramid',
-      lastChangedText,
+      '05.10.2026 2:07 pm',
     ]);
   });
 
@@ -101,7 +105,7 @@ describe('articles list', () => {
     expect(table.getAttribute('aria-busy')).toBe('true');
     expect(within(table).getByRole('button', { name: 'Article number' })).toBeDefined();
     await waitFor(() => expect(table.getAttribute('aria-busy')).toBeNull());
-    expect(bodyRows(table).map(([code]) => code)).toEqual(['AX-500', 'AX-501', 'AX-502']);
+    expect(bodyRows(table).map(([, code]) => code)).toEqual(['AX-500', 'AX-501', 'AX-502']);
   });
 
   it('E06-S06 a plant without articles shows No articles yet with New article', async () => {
