@@ -3,6 +3,7 @@
 import type { ApolloCache } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { coreLinks } from '@northmes/core-contracts';
+import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useParams } from '@tanstack/react-router';
 import { z } from 'zod';
@@ -94,6 +95,15 @@ function CustomerDetail() {
       actions={
         row ? (
           <>
+            {viewer.can('planning.customerOrder:read') && (
+              <Link
+                className={buttonVariants({ variant: 'outline' })}
+                to={planningLinks.customerOrders({ plant }).href}
+                search={{ source: 'plant', customer: row.id }}
+              >
+                View customer orders
+              </Link>
+            )}
             {row.archivedAt === null && viewer.canAtCompany('core.customer:update') && (
               <Link
                 className={buttonVariants({ variant: 'outline' })}

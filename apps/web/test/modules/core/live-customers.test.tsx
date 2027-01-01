@@ -295,7 +295,10 @@ it.each([false, true])(
     renderCoreAt(
       '/acme/plant-a/customers/P-1',
       [
-        viewerQuery(rights, company ? rights : []),
+        viewerQuery(
+          company ? [...rights, 'planning.customerOrder:read'] : rights,
+          company ? rights : [],
+        ),
         {
           request: { query: CoreCustomerByCode, variables: { code: 'P-1' } },
           result: { data: { coreCustomerByCode: buyer } },
@@ -305,6 +308,9 @@ it.each([false, true])(
     );
     await screen.findByRole('heading', { name: 'Valve works', level: 1 });
     expect(screen.queryByText('Customer order lines')).toBeNull();
+    const orders = screen.queryByRole('link', { name: 'View customer orders' });
+    if (company) expect(orders?.getAttribute('href')).toContain(`customer=${buyer.id}`);
+    else expect(orders).toBeNull();
     expect(Boolean(screen.queryByRole('button', { name: 'Archive' }))).toBe(company);
     expect(Boolean(screen.queryByRole('link', { name: 'Edit' }))).toBe(company);
     if (company) {

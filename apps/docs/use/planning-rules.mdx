@@ -20,6 +20,25 @@ If another administrator saved first, the form keeps your entries. Copy any edit
 4. Choose **Create order**. Follow the order number in the confirmation to check the saved record. If the connection drops before confirmation, retry with the same entries.
 5. In **Release orders**, find the order by number and choose **Release order** to create its jobs.
 
+## Enter a customer order
+
+Open **Planning > Customer orders**. **All orders** shows company orders, including orders with no lines visible here. **Order lines** shows the articles due from this plant and lines with no delivering plant. **Outstanding lines** shows those that still need supply. Search by order number or customer reference.
+
+1. Choose **New customer order**. Select the article, enter the quantity in its stock unit and enter the wanted date. Use the date and decimal formats shown in the form. Quantities accept up to six decimal places.
+2. Select the customer, enter a unique order number and add the customer's reference if needed. If a register is empty, use the setup link when available. Return to the form and choose **Try again**.
+3. Choose **Create customer order**. NorthMES saves the header before the first line. If the line fails, correct it and choose **Retry line**. If you left the page, open the saved order and check its lines before choosing **Add line**.
+4. Choose **Change delivering plant** on the line. An unassigned line is visible across the company. An assigned line appears only at its delivering plant. You need company permission to change the plant.
+
+Use **Edit order** to change the buyer, order number or reference. Use **Edit line** to change the article, quantity or wanted date. If another planner changed the record, reload it and check the new values before saving again.
+
+## Allocate a saved production order
+
+On the customer order line, choose **Allocate supply**. Find a production order by number. Its article and recorded stock unit must match the line. If you need a new production order, create a stock order under **Production orders** first. The article needs a routing operation.
+
+Enter the quantity to allocate and choose **Save allocation**. The maximum accounts for the other lines the production order supplies and the supply already committed to this line. To replace a quantity, select the same production order and enter the new total for that link.
+
+**Supply at this plant** lists the local links. On an unassigned line, the allocated total also counts supply from other plants. Choose **Unlink** and confirm to remove a link and keep the production order. Remove conflicting links at their supplying plants before moving the line, changing its article or reducing its quantity below the allocated total.
+
 ## Edit an order deadline
 
 You need permission to read and update production orders at the plant.

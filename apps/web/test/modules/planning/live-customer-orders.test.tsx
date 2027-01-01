@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { planningLinks } from '@northmes/planning-contracts';
+import { cleanup, screen, waitFor } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, expect, it } from 'vitest';
+import { shellModules } from '../../../src/modules.ts';
+import {
+  type Answers,
+  companies,
+  demoCompanies,
+  fakeApi,
+  Refusal,
+  renderShellAt,
+  viewer,
+} from '../../settings-fixtures.tsx';
+
+afterEach(cleanup);
+const plant = 'acme/plant-a';
+const id = '019a0000-0000-7000-8000-000000000022';
+const buyer = { id: crypto.randomUUID(), code: 'B1', name: 'Buyer' };
+const article = { id: crypto.randomUUID(), code: 'P1', name: 'Plate', stockUnit: 'PIECE' };
+const header = {
+  id,
+  version: 2,
+  number: 'Saved-701',
+  customerId: buyer.id,
+  customer: buyer,
+  customerOwnNumber: null,
+};
+const line = {
+  id: crypto.randomUUID(),
+  customerOrderId: id,
+  lineNumber: 10,
+  version: 7,
+  articleId: article.id,
+  article,
+  quantity: '999999999999.999999',
+  allocatedQuantity: '0.000000',
+  stockUnit: 'PIECE',
+  expectedDeliveryDate: '2028-04-04',
+  deliveringPlantId: null,
+  customerOrder: header,
+};
+const detail = planningLinks.customerOrders.customerOrder(
+  { plant, customerOrderId: id },
+  { source: 'plant' },
+).href;
+const write = [
+  'planning.customerOrder:create',
+  'planning.customerOrder:update',
+  'planning.customerOrder:assign',
+];
+it('E07-S02 keeps the order search and drops the plant cursor on a plant switch', async () => {
+  const seen = open(
+    { PlanningCustomerOrders: () => ({ planningCustomerOrders: page(header) }) },
+    [],
+    `${planningLinks.customerOrders({ plant }).href}?q=Saved&after=old`,
+  );
+  await screen.findByRole('link', { name: header.number });
+  await userEvent.click(screen.getByRole('button', { name: /switch plant$/ }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Plant B' }));
+  await waitFor(() =>
+    expect(seen.filter((r) => r.operationName === 'PlanningCustomerOrders').at(-1)).toEqual({
+      operationName: 'PlanningCustomerOrders',
+      plant: 'acme/plant-b',
+      variables: { buyers: true, search: 'Saved' },
+    }),
+  );
+});
+it('E07-S02 sends both saved versions and the exact allocation, then offers reload on conflict', async () => {
+  const order = {
+    id: crypto.randomUUID(),
+    number: 'PO-420',
+    version: 12,
+    quantity: '100.000000',
+    stockUnit: 'PIECE',
+    article,
+  };
+  const seen = open(
+    {
+      CustomerLineSupply: () => ({ planningProductionOrderDemands: page() }),
+      CustomerSupplyCandidates: () => ({ planningProductionOrderList: page(order) }),
+      PlanningSetProductionOrderDemand: () =>
+        new Refusal({
+          message: 'Old',
+          extensions: { errorCode: 'core.version_conflict', code: 'CONFLICT' },
+        }),
+    },
+    [],
+    detail,
+    companies,
+    [
+      'planning.productionOrder:read',
+      'planning.productionOrder:update',
+      'planning.customerOrder:supply',
+    ],
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Allocate supply' }));
+  await userEvent.selectOptions(await screen.findByLabelText('Production order'), order.id);
+  await userEvent.type(await screen.findByLabelText('Allocation quantity'), '6,000001');
+  await userEvent.click(screen.getByRole('button', { name: 'Save allocation' }));
+  await screen.findByRole('button', { name: 'Reload' });
+  expect(seen).toContainEqual({
+    operationName: 'PlanningSetProductionOrderDemand',
+    plant,
+    variables: {
+      input: {
+        id: order.id,
+        expectedVersion: 12,
+        expectedLineVersion: 7,
+        customerOrderLineId: line.id,
+        quantity: '6.000001',
+      },
+    },
+  });
+});
+it('E07-S02 counts later pages of supply and credits only the allocation being replaced', async () => {
+  const order = {
+    id: crypto.randomUUID(),
+    number: 'P-18',
+    version: 12,
+    quantity: '999999999999.999999',
+    stockUnit: 'PIECE',
+    article,
+  };
+  const current = {
+    id: crypto.randomUUID(),
+    productionOrderId: order.id,
+    productionOrderVersion: 12,
+    productionOrderNumber: order.number,
+    customerOrderLineId: line.id,
+    lineVersion: 7,
+    quantity: '1.000001',
+  };
+  const other = {
+    ...current,
+    id: crypto.randomUUID(),
+    customerOrderLineId: crypto.randomUUID(),
+    quantity: '999999999997.999998',
+  };
+  const seen = open(
+    {
+      PlanningCustomerOrderLines: () => ({
+        planningCustomerOrderLines: page({ ...line, allocatedQuantity: current.quantity }),
+      }),
+      CustomerSupplyCandidates: () => ({ planningProductionOrderList: page(order) }),
+      CustomerLineSupply: ({ order, after }) => ({
+        planningProductionOrderDemands: after
+          ? page(other)
+          : order
+            ? {
+                ...page(current),
+                pageInfo: { ...page().pageInfo, hasNextPage: true, endCursor: 'next' },
+              }
+            : page(current),
+      }),
+    },
+    [],
+    detail,
+    companies,
+    [
+      'planning.productionOrder:read',
+      'planning.productionOrder:update',
+      'planning.customerOrder:supply',
+    ],
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Allocate supply' }));
+  await userEvent.selectOptions(await screen.findByLabelText('Production order'), order.id);
+  const quantity = await screen.findByLabelText('Allocation quantity');
+  expect(screen.getByText(/Maximum 2,000001 pcs/)).toBeTruthy();
+  expect(screen.getByDisplayValue('1,000001')).toBe(quantity);
+  await userEvent.clear(quantity);
+  await userEvent.type(quantity, '2,000002');
+  await userEvent.click(screen.getByRole('button', { name: 'Save allocation' }));
+  await screen.findByText(/exceeds the available production/);
+  expect(seen.some((r) => r.operationName === 'PlanningSetProductionOrderDemand')).toBe(false);
+});
+function page<T>(...nodes: T[]) {
+  return {
+    totalCount: nodes.length,
+    edges: nodes.map((node) => ({ node })),
+    pageInfo: { hasNextPage: false, hasPreviousPage: false, startCursor: null, endCursor: null },
+  };
+}
+function open(
+  answers: Answers = {},
+  company: string[] = [],
+  href = detail,
+  directory = companies,
+  extra: string[] = [],
+) {
+  const { fetch, seen } = fakeApi(
+    {
+      CoreCompanies: directory,
+      CoreViewer: () =>
+        viewer(
+          [
+            'planning.customerOrder:read',
+            'core.customer:read',
+            'core.article:read',
+            ...write,
+            ...extra,
+          ],
+          company,
+        ),
+      PlanningCustomerOrder: () => ({ planningCustomerOrder: header }),
+      PlanningCustomerOrderLines: () => ({ planningCustomerOrderLines: page(line) }),
+      OrderBuyers: () => ({ coreCustomers: page(buyer) }),
+      OrderArticles: () => ({ coreArticles: page(article) }),
+      ...answers,
+    },
+    directory,
+  );
+  renderShellAt(href, shellModules, { fetch, companyScoped: true });
+  return seen;
+}
+it('E07-S02 the production order link reads a saved order even at an example plant and hides company actions from plant writers', async () => {
+  open({}, [], detail, demoCompanies);
+  await screen.findByText('Plate');
+  expect(screen.getByText('999 999 999 999,999999 pcs')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Edit|Add line|Change plant|Allocate/ })).toBeNull();
+});
+it('E07-S02 retries missing choices and preserves the exact first line and saved header on retry', async () => {
+  let ready = false;
+  let saved = false;
+  const seen = open(
+    {
+      OrderBuyers: () => ({ coreCustomers: ready ? page(buyer) : page() }),
+      PlanningCreateCustomerOrder: () => ({ planningCreateCustomerOrder: header }),
+      PlanningCreateCustomerOrderLine: () =>
+        saved
+          ? { planningCreateCustomerOrderLine: line }
+          : new Refusal({ message: 'Line refused', extensions: { code: 'CONFLICT' } }),
+    },
+    write,
+    planningLinks.customerOrders.new({ plant }).href,
+  );
+  await screen.findByText('No customers yet.');
+  ready = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await userEvent.selectOptions(await screen.findByLabelText('Customer'), buyer.id);
+  await userEvent.selectOptions(screen.getByLabelText('Article'), article.id);
+  await userEvent.type(screen.getByLabelText('Order number'), 'Saved-701');
+  await userEvent.type(screen.getByLabelText('Quantity'), '999999999999,999999');
+  await userEvent.type(screen.getByLabelText('Wanted date'), '2028-04-04');
+  await userEvent.click(screen.getByRole('button', { name: 'Create customer order' }));
+  await screen.findByText(/header is saved/i);
+  saved = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Retry line' }));
+  await screen.findByText('Plate');
+  expect(seen.filter((r) => r.operationName === 'PlanningCreateCustomerOrder')).toHaveLength(1);
+  const lines = seen.filter((r) => r.operationName === 'PlanningCreateCustomerOrderLine');
+  expect(lines).toHaveLength(2);
+  expect(lines[0]?.variables).toMatchObject({
+    input: {
+      quantity: '999999999999.999999',
+      expectedDeliveryDate: '2028-04-04',
+      customerOrderId: id,
+    },
+  });
+  expect(lines[1]?.variables).toEqual(lines[0]?.variables);
+});
+it('E07-S02 a direct sibling move sends the line version to the company client', async () => {
+  const company = companies().coreCompanies[0];
+  const seen = open(
+    {
+      PlanningSetDeliveringPlant: () => ({
+        planningSetDeliveringPlant: {
+          id: line.id,
+          version: 8,
+          deliveringPlantId: company.plants[1].id,
+        },
+      }),
+    },
+    [...write, 'planning.customerOrder:read', 'core.article:read'],
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Change delivering plant' }));
+  await userEvent.selectOptions(screen.getByLabelText('Delivering plant'), company.plants[1].id);
+  await userEvent.click(screen.getByRole('button', { name: 'Save plant' }));
+  await waitFor(() =>
+    expect(seen).toContainEqual({
+      operationName: 'PlanningSetDeliveringPlant',
+      plant: null,
+      variables: {
+        input: {
+          companyId: company.id,
+          id: line.id,
+          expectedVersion: 7,
+          deliveringPlantId: company.plants[1].id,
+        },
+      },
+    }),
+  );
+});
