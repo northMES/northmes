@@ -12,11 +12,19 @@ Open **Settings** at the plant and choose **Planning rules**. You need `planning
 
 If another administrator saved first, the form keeps your entries. Copy any edits you want to keep before choosing **Reload planning rule set**. Reload replaces the form with the saved rules. Review them and make your change again.
 
+## Create the first stock order
+
+1. In **Articles**, assign the article to the plant and add a routing operation.
+2. Open **Production orders** and choose **New production order**. Select the article and enter the quantity in its stock unit.
+3. Enter the deadline in plant time. If you enter a priority, use a whole number from 1 to 9999. Lower numbers come first when deadlines match.
+4. Choose **Create order**. Follow the order number in the confirmation to check the saved record. If the connection drops before confirmation, retry with the same entries.
+5. In **Release orders**, find the order by number and choose **Release order** to create its jobs.
+
 ## Edit an order deadline
 
 You need permission to read and update production orders at the plant.
 
-Open **Release orders** and choose **Edit** beside the deadline. Enter the date and time in the plant's format. You can always enter an ISO date such as `2026-10-25` and a 24-hour time such as `14:05`. If the plant's format changes while the editor is open, keep using the examples shown in the editor.
+In **Production orders**, open the order number and choose **Edit order**, then **Edit deadline**. You can also open **Release orders** and choose **Edit** beside the deadline. Enter the date and time in the plant's format. You can always enter an ISO date such as `2026-10-25` and a 24-hour time such as `14:05`. If the plant's format changes while the editor is open, keep using the examples shown in the editor.
 
 Leave the time blank to follow the displayed deadline rule. Enter `00:00` to keep midnight even if the rule changes. Choose **Save deadline** to apply the change or **Clear deadline** to remove the date and time.
 
