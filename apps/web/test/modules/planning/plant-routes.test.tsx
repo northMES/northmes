@@ -227,6 +227,19 @@ it('E06-S07 restores the article search and page from detail and resets paging o
   await screen.findByText('B-1');
   expect(last()).toMatchObject({ warehouseId: second, after: null, before: null });
 });
+it('E06-S07 announces a history failure without hiding the stock item', async () => {
+  openStock(detail, stockReads, {
+    ...stockData,
+    PlanningStockCountHistory: () => new Refusal({ message: 'Unavailable', extensions: {} }),
+  });
+  await screen.findByRole('button', { name: 'Retry history' });
+  screen.getByText('No count recorded in pcs.');
+  await waitFor(() =>
+    expect(document.getElementById('announcer-polite')?.textContent ?? '').toContain(
+      'Could not load count history.',
+    ),
+  );
+});
 it('E06-S07 keeps a stock reader out of counts and order data on direct links', async () => {
   const seen = openStock(detail, stockReads, stockData);
   await screen.findByText('No counts yet');

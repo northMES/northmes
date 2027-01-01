@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { ExamplePlant } from '../../../../example-plant.ts';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { StockAccess, type StockAccessQuery } from './stock-access.graphql.ts';
 import { StockArticles } from './stock-articles.tsx';
@@ -210,6 +211,7 @@ function WarehouseStock({
                 }),
               });
             } catch {
+              announce('Could not load more warehouses. Try again.');
               setMoreError(true);
             }
           }}
@@ -217,7 +219,7 @@ function WarehouseStock({
           Load more warehouses
         </Button>
       )}
-      {moreError && <p role="alert">Could not load more warehouses. Try again.</p>}
+      {moreError && <p>Could not load more warehouses. Try again.</p>}
     </div>
   );
   const permissions = viewer.plantPermissions;

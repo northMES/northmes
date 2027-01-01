@@ -137,11 +137,7 @@ export function CountDialog({
               maxLength={500}
               required
             />
-            {failure && (
-              <p className="text-sm text-destructive">
-                {failure}
-              </p>
-            )}
+            {failure && <p className="text-sm text-destructive">{failure}</p>}
             <DialogFooter>
               <Button
                 type="button"

@@ -7,9 +7,10 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { usePresentation } from '@northmes/ui';
 import { usePlantTime, useShell } from '@northmes/web-sdk';
 import { Link, useLocation } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { DataTable } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { remainingQuantity } from '../../split-quantity.ts';
 import { CountDialog } from './count-dialog.tsx';
@@ -159,6 +160,16 @@ export function StockDetail({
   );
 }
 
+function useSectionFeedback(name: string, loading: boolean, failed: boolean) {
+  useEffect(() => {
+    if (failed) announce(`Could not load ${name}.`);
+    else if (loading) {
+      const timer = setTimeout(() => announce(`Loading ${name}…`), 300);
+      return () => clearTimeout(timer);
+    }
+  }, [name, loading, failed]);
+}
+
 function History(pair: Pair) {
   const formats = usePresentation();
   const time = usePlantTime();
@@ -168,6 +179,7 @@ function History(pair: Pair) {
     fetchPolicy: 'no-cache',
   });
   const page = data?.planningStockCountHistory;
+  useSectionFeedback('count history', !page, !!error);
   if (error)
     return (
       <div>
@@ -177,7 +189,7 @@ function History(pair: Pair) {
         </Button>
       </div>
     );
-  if (!page) return <p role="status">Loading count history…</p>;
+  if (!page) return <p>Loading count history…</p>;
   if (!page.edges.length)
     return cursor.after || cursor.before ? (
       <Button variant="outline" onClick={() => show({})}>
@@ -234,6 +246,7 @@ function Requirements({
     fetchPolicy: 'no-cache',
   });
   const page = data?.planningStockRequirements;
+  useSectionFeedback('requirements', !page, !!error);
   if (error)
     return (
       <div>
@@ -243,7 +256,7 @@ function Requirements({
         </Button>
       </div>
     );
-  if (!page) return <p role="status">Loading requirements…</p>;
+  if (!page) return <p>Loading requirements…</p>;
   if (!page.edges.length)
     return Object.keys(cursor).length ? (
       <Button variant="outline" onClick={() => show({})}>
