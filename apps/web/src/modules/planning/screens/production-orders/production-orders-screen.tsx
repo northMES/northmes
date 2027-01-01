@@ -68,6 +68,7 @@ import { statusLabel } from '../gantt/gantt-rows.ts';
 
 /** The id of the search input, where Clear filters moves focus. */
 const searchFieldId = 'production-orders-search';
+const pageSize = 12;
 
 /** The choices of Group by (design #687, PL3). */
 const groupChoices: readonly {
@@ -331,7 +332,7 @@ function columnsOf(
       header: 'Article',
       sortable: true,
       cell: (row) => (
-        <span className="block min-w-28 max-w-80 text-sm">
+        <span className="block min-w-28 max-w-80">
           <Article row={row} />
         </span>
       ),
@@ -431,17 +432,24 @@ function sortText(sort: { readonly id: OrderSortId; readonly desc: boolean }): s
  * Open on Gantt and the row menu in every row, the search, Late only, the Status, Article and
  * Customer filters with their counts, Group by and Columns above it. Search, Late only, the
  * filters, the grouping and the sort live in the URL (ADR 0062); the columns and the collapsed
- * groups stay local.
+ * groups and row spacing stay local. The page number counts rows, including one occurrence
+ * per customer when grouped by customer.
+ *
+ * G1 supplies a fixed clock. Overdue compares the deadline with that clock, while Late
+ * compares the planned finish with the deadline. The example has no article artwork.
+ * Stock supplies units; operations supply cycle times only labelled at release for released
+ * orders. Placement comes from each job, never from the operation's eligible machines.
  */
 export function ProductionOrdersScreen() {
   const { plant } = useShell();
   const presentation = usePresentation();
   const view = orderListSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
-  const show = (next: OrderListSearch) =>
-    navigate({ to: '.', search: urlSearchOf(next), replace: true });
+  const show = ({ page: _previousPage, ...next }: OrderListSearch, page = 1) =>
+    navigate({ to: '.', search: urlSearchOf(page > 1 ? { ...next, page } : next), replace: true });
   const { snapshot, error, retry } = usePlanningSnapshot();
   const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
+  const [roomy, setRoomy] = useState(false);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
   const allRows = useMemo(
@@ -503,8 +511,19 @@ export function ProductionOrdersScreen() {
   const [selected, setSelected] = useState<string>();
   const [details, setDetails] = useState<'hidden' | 'open' | 'temporary'>('open');
   const expanded = details !== 'hidden';
+  // Page the grouped occurrences before collapsing them. A disclosure must not move
+  // other orders to a different page or change a group's total.
+  const occurrences = groups?.flatMap((group) => group.rows) ?? rows;
+  const pageCount = Math.max(1, Math.ceil(occurrences.length / pageSize));
+  const page = Math.min(view.page ?? 1, pageCount);
+  const start = (page - 1) * pageSize;
+  const pageRows = occurrences.slice(start, start + pageSize);
+  const pageIds = new Set(pageRows.map((row) => row.id));
+  const pageGroups = groups?.filter((group) => group.rows.some((row) => pageIds.has(row.id)));
   const visibleRows =
-    groups?.flatMap((group) => (collapsed.has(group.id) ? [] : group.rows)) ?? rows;
+    pageGroups?.flatMap((group) =>
+      collapsed.has(group.id) ? [] : group.rows.filter((row) => pageIds.has(row.id)),
+    ) ?? pageRows;
   const current = visibleRows.find((row) => row.id === selected) ?? visibleRows[0];
   const preview = (id: string) => {
     flushSync(() => {
@@ -521,6 +540,7 @@ export function ProductionOrdersScreen() {
     lateCount > 0 ? `${lateCount} late` : undefined,
     notPlaced > 0 ? `${notPlaced} not placed` : undefined,
     view.late === 1 ? 'late only' : undefined,
+    pageCount > 1 ? `page ${page} of ${pageCount}` : undefined,
   ]
     .filter((part) => part !== undefined)
     .join(', ')}. ${
@@ -566,11 +586,11 @@ export function ProductionOrdersScreen() {
       description: 'Choose New production order to create the first order.',
     };
   }
-  const tableGroups: DataTableGroup<OrderListRow>[] | undefined = groups?.map((group) => ({
+  const tableGroups: DataTableGroup<OrderListRow>[] | undefined = pageGroups?.map((group) => ({
     id: group.id,
     label: group.label,
     count: groupCountText(group, presentation),
-    rows: group.rows,
+    rows: group.rows.filter((row) => pageIds.has(row.id)),
     expanded: !collapsed.has(group.id),
     onExpandedChange: (expanded) =>
       setCollapsed((current) => {
@@ -635,7 +655,7 @@ export function ProductionOrdersScreen() {
               }}
             />
           )}
-          <div className="flex flex-wrap items-start gap-2">
+          <div className="flex flex-wrap items-start gap-2 [&>div:first-child]:min-w-0">
             <OrderListToolbar
               searchId={searchFieldId}
               searchLabel="Search production orders"
@@ -659,6 +679,17 @@ export function ProductionOrdersScreen() {
               <NativeSelectOption value="today">Due today</NativeSelectOption>
               <NativeSelectOption value="tomorrow">Due tomorrow</NativeSelectOption>
             </NativeSelect>
+            <div className="ms-auto flex items-center gap-2 text-sm">
+              <label htmlFor="order-density">Rows</label>
+              <NativeSelect
+                id="order-density"
+                value={roomy ? 'roomy' : 'compact'}
+                onChange={(event) => setRoomy(event.currentTarget.value === 'roomy')}
+              >
+                <NativeSelectOption value="compact">Compact</NativeSelectOption>
+                <NativeSelectOption value="roomy">Roomy</NativeSelectOption>
+              </NativeSelect>
+            </div>
           </div>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-data text-muted-foreground">
             <p className="font-semibold text-foreground" data-list-status>
@@ -670,12 +701,15 @@ export function ProductionOrdersScreen() {
       }
       state={state}
     >
-      <div className="@container min-w-0 tabular-nums [&_td:not([aria-hidden])]:px-2 [&_td]:py-1.5 [&_td]:wrap-anywhere [&_th[aria-sort]]:text-link [&_tr:has(#current-order-preview)]:bg-info-subtle [&_td:has(#current-order-preview)]:border-s-4 [&_td:has(#current-order-preview)]:border-link forced-colors:[&_tr:has(#current-order-preview)]:outline-2 forced-colors:[&_tr:has(#current-order-preview)]:-outline-offset-2">
+      <div
+        data-roomy={roomy || undefined}
+        className="@container min-w-0 tabular-nums [&_td:not([aria-hidden])]:px-2 [&_td]:py-1.5 data-roomy:[&_td]:py-4 data-roomy:[&_td]:text-base [&_td]:wrap-anywhere [&_th[aria-sort]]:text-link [&_tr:has(#current-order-preview)]:bg-info-subtle [&_td:has(#current-order-preview)]:border-s-4 [&_td:has(#current-order-preview)]:border-link forced-colors:[&_tr:has(#current-order-preview)]:outline-2 forced-colors:[&_tr:has(#current-order-preview)]:-outline-offset-2"
+      >
         <DataTable
           label="Production orders"
           scrollLabel="Production orders, scrolls sideways"
           columns={columns}
-          rows={rows}
+          rows={pageRows}
           groups={tableGroups}
           getRowId={(row) => row.id}
           hiddenColumns={hiddenColumns}
@@ -702,13 +736,13 @@ export function ProductionOrdersScreen() {
             show(sortedBy<OrderListSearch, OrderSortId>(view, next, 'deadline'))
           }
           paging={{
-            page: 1,
-            pageSize: Math.max(25, rows.length),
-            totalCount: rows.length,
-            hasPreviousPage: false,
-            hasNextPage: false,
-            onPrevious: () => {},
-            onNext: () => {},
+            page,
+            pageSize,
+            totalCount: occurrences.length,
+            hasPreviousPage: page > 1,
+            hasNextPage: page < pageCount,
+            onPrevious: () => show(view, page - 1),
+            onNext: () => show(view, page + 1),
           }}
         />
       </div>

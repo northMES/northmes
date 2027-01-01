@@ -36,6 +36,7 @@ export type AnyListFilterKey = ListFilterKey | 'equipment';
 export type SortKey<Id extends string> = Id | `-${Id}`;
 
 export interface OrderListSearch {
+  readonly page?: number;
   readonly due?: 'overdue' | 'today' | 'tomorrow';
   readonly q?: string;
   /** 1 keeps the orders late at now. */
@@ -108,6 +109,7 @@ export function sortKeys<Id extends string>(ids: readonly Id[]) {
 }
 
 const orderKeys = z.object({
+  page: z.coerce.number().int().min(2).optional().catch(undefined),
   due: z.enum(['overdue', 'today', 'tomorrow']).optional().catch(undefined),
   q: searchText,
   late: lateOnlyKey,

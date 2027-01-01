@@ -44,6 +44,48 @@ function rowOf(attribute: 'data-order' | 'data-line', value: string): HTMLElemen
 }
 
 describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => {
+  it('PL3 pages a large group by 12 without losing filters, totals or row spacing', async () => {
+    const snapshot = g1Snapshot();
+    const sample = snapshot.productionOrders.find((order) => order.number === '1001');
+    if (!sample) throw new Error('Missing example order');
+    const productionOrders = Array.from({ length: 14 }, (_, index) => ({
+      ...sample,
+      number: String(2000 + index),
+      id: `po-${2000 + index}`,
+    }));
+    const router = renderGanttRoute(
+      { group: 'article', status: 'planned', sort: 'order' },
+      sourceOf({ ...snapshot, productionOrders }),
+      'orders',
+    );
+    await screen.findByText('Rows 1 to 12 of 14');
+    expect(orderRows()).toHaveLength(12);
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Rows 13 to 14 of 14');
+    expect(orderRows()).toEqual(['2012', '2013']);
+    expect(screen.getByRole('button', { name: /^Bracket L 14 orders/ })).toBeTruthy();
+    expect(router.state.location.search).toMatchObject({
+      group: 'article',
+      status: 'planned',
+      sort: 'order',
+      page: 2,
+    });
+    const density = screen.getByRole('combobox', { name: 'Rows' });
+    await userEvent.selectOptions(density, 'Roomy');
+    expect(orderRows()).toEqual(['2012', '2013']);
+    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    await screen.findByText('Rows 1 to 12 of 14');
+    expect(within(density).getByRole('option', { selected: true }).textContent).toBe('Roomy');
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Rows 13 to 14 of 14');
+    await userEvent.type(
+      screen.getByRole('searchbox', { name: 'Search production orders' }),
+      '2000',
+    );
+    await waitFor(() => expect(orderRows()).toEqual(['2000']));
+    expect(router.state.location.search.page).toBeUndefined();
+  });
+
   it('PL1 filters by the example plant day, keeping overdue separate from projected lateness', async () => {
     const snapshot = g1Snapshot();
     const productionOrders = snapshot.productionOrders.map((order) =>

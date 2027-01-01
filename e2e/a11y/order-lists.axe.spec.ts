@@ -37,6 +37,15 @@ test.describe('the order lists', () => {
     await checkA11y('no overdue orders at the example clock');
     await deadline.selectOption('');
     await expect(table).toBeVisible();
+    const density = page.getByRole('combobox', { name: 'Rows' });
+    const row = table.locator('tr:has([data-order="1001"])');
+    const compact = await row.evaluate((element) => element.getBoundingClientRect().height);
+    await density.selectOption('roomy');
+    expect(await row.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(
+      compact,
+    );
+    await checkA11y('roomy production order rows');
+    await density.selectOption('compact');
 
     // The filter menu's button, apart from the Article sort header.
     await page.locator('button[aria-haspopup="menu"]', { hasText: /^Article$/ }).click();
