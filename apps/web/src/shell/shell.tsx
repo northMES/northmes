@@ -37,6 +37,7 @@ import { Subject, takeUntil, throwError } from 'rxjs';
 import type { AuthSession } from '../auth/auth-session.ts';
 import { returnPathOf, signInPath, signInSearch } from '../auth/sign-in-link.ts';
 import { SignInScreen } from '../auth/sign-in-screen/index.ts';
+import { ExamplePlant } from '../example-plant.ts';
 import { PlantsScreen } from '../modules/core/index.ts';
 import type { ShellModule } from '../modules.ts';
 import {
@@ -542,7 +543,7 @@ function PlantLayout({
   auth,
   apiUrl,
   fetch,
-  modules,
+  modules: installed,
   companiesClient,
   session,
   onSignOut,
@@ -562,7 +563,7 @@ function PlantLayout({
     context: { queryDeduplication: false },
   });
   // The permissions at the plant and its company, read only when an entry needs one.
-  const gated = modules.some(
+  const gated = installed.some(
     (module) =>
       menuLinks(module).some(({ permission }) => permission !== undefined) ||
       (module.settingsLinks ?? []).length > 0 ||
@@ -597,6 +598,17 @@ function PlantLayout({
     fetch,
   );
   const locked = mismatch || (!!current && !found);
+  const examples = current?.examples === true;
+  const modules = useMemo(
+    () =>
+      examples
+        ? installed
+        : installed.map((module) => ({
+            ...module,
+            links: module.links?.filter((item) => !('exampleOnly' in item && item.exampleOnly)),
+          })),
+    [installed, examples],
+  );
   const client = usePlantClient(plant, current?.id, locked, companiesClient, auth, apiUrl, fetch);
   const {
     data: viewer,
@@ -818,7 +830,9 @@ function PlantLayout({
             onClickCapture={locked ? blockEdit : undefined}
             onKeyDownCapture={locked ? blockEdit : undefined}
           >
-            <Outlet />
+            <ExamplePlant.Provider value={examples}>
+              <Outlet />
+            </ExamplePlant.Provider>
           </div>
         </PageMounted.Provider>
       )}

@@ -13,6 +13,7 @@ import type { GanttOrder, GanttSnapshot } from '../../gantt-data.ts';
 import { planReason } from '../../mock-reasons.ts';
 import { orderById, plantTime, timelineLinks } from '../../order-facts.ts';
 import { orderPageSearch } from '../../order-page-search.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { usePlanningSnapshot } from '../../use-planning-snapshot.ts';
 import { quantityText, statusLabel } from '../gantt/gantt-rows.ts';
 import { OrderGeneral } from './order-general.tsx';
@@ -88,7 +89,7 @@ function OrderBadges({
  */
 export function OrderScreen() {
   const { orderId = '' } = useParams({ strict: false });
-  const search = orderPageSearch(useSearch({ strict: false }));
+  const search = orderPageSearch(usePlanningSearch());
   return search.source === 'plant' ? <PlantOrder key={orderId} id={orderId} /> : <PreviewOrder />;
 }
 

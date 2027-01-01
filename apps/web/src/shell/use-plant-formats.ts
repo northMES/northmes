@@ -20,6 +20,7 @@ const passwordRequired = z.union([
 
 const plantFormats = z.object({
   id: z.string().min(1),
+  examples: z.boolean().optional(),
   slug: z.string(),
   timeZone: z.string().nullable(),
   presentation: z.object({ dateFormat, hourCycle, numberFormat }),

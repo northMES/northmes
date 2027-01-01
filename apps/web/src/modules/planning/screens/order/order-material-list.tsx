@@ -5,7 +5,7 @@ import { useMutation, useQuery } from '@apollo/client/react';
 import { formatNumber, type Presentation, parseQuantity } from '@northmes/contracts/format';
 import { changeOrderMaterial } from '@northmes/planning-contracts';
 import { usePresentation } from '@northmes/ui';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
@@ -22,6 +22,7 @@ import {
   DialogTrigger,
 } from '../../../../ui/primitives/dialog.tsx';
 import { orderPageSearch } from '../../order-page-search.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { ChangeOrderMaterial } from './change-order-material.graphql.ts';
 import { MaterialChoices } from './material-choices.graphql.ts';
 import {
@@ -525,7 +526,7 @@ export function OrderMaterialList({ orderId, writable }: { orderId: string; writ
     materialAfter,
     materialBefore,
     ...orderSearch
-  } = orderPageSearch(useSearch({ strict: false }));
+  } = orderPageSearch(usePlanningSearch());
   const navigate = useNavigate();
   const focus = useRef<string | null>(null);
   const section = useRef<HTMLElement>(null);

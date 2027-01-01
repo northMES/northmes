@@ -27,7 +27,7 @@ import {
 import { shellModules } from '../../../src/modules.ts';
 import { createShellRouter } from '../../../src/shell/index.ts';
 import { fakeSession } from '../../auth/fake-session.ts';
-import { companies, fakeApi, mockLegacyDirectory, viewer } from '../../settings-fixtures.tsx';
+import { demoCompanies, fakeApi, mockLegacyDirectory, viewer } from '../../settings-fixtures.tsx';
 
 export function renderWithBoardFormats(
   href: string,
@@ -111,15 +111,18 @@ export function renderPlanningAt(
   language?: string,
   presentation?: Presentation,
 ) {
-  const { fetch } = fakeApi({
-    CoreCompanies: () => ({
-      coreCompanies: companies().coreCompanies.map((company) => ({
-        ...company,
-        dataLanguage: language ?? null,
-      })),
-    }),
-    CoreViewer: () => viewer(['planning.productionOrder:read'], []),
-  });
+  const { fetch } = fakeApi(
+    {
+      CoreCompanies: () => ({
+        coreCompanies: demoCompanies().coreCompanies.map((company) => ({
+          ...company,
+          dataLanguage: language ?? null,
+        })),
+      }),
+      CoreViewer: () => viewer(['planning.productionOrder:read'], []),
+    },
+    demoCompanies,
+  );
   mockLegacyDirectory();
   const router = createShellRouter(shellModules, {
     companyScoped: false,

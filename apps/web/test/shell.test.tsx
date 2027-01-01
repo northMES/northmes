@@ -31,6 +31,7 @@ import { Button } from '../src/ui/primitives/button.tsx';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../src/ui/primitives/dialog.tsx';
 import {
   companies,
+  demoCompanies,
   fakeApi,
   focusedName,
   linksIn,
@@ -312,11 +313,14 @@ describe('the shell', () => {
     ]);
   });
 
-  it("E04-S02 #728 the web's sidebar has Dashboard, Articles, Article groups, Routings, Tools and Customers in the Core group before the timeline pages and the order lists and Stock in the Planning group", async () => {
-    const { fetch } = fakeApi({
-      CoreCompanies: companies,
-      CoreViewer: () => viewer(['core.tool:read', 'core.customer:read'], []),
-    });
+  it('E04-S02 #728 the demo sidebar lists Core before Planning, including Customer orders and Stock', async () => {
+    const { fetch } = fakeApi(
+      {
+        CoreCompanies: demoCompanies,
+        CoreViewer: () => viewer(['core.tool:read', 'core.customer:read'], []),
+      },
+      demoCompanies,
+    );
     renderShellAt('/plant-a/articles', shellModules, { fetch });
 
     await screen.findByRole('link', { name: 'Customers' });

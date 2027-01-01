@@ -44,6 +44,7 @@ import {
   usePlanningRulesPreview,
   usePlanningRulesStore,
 } from '../../planning-rules-store.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { usePlanningSnapshot } from '../../use-planning-snapshot.ts';
 import { PlanningRuleCard, type RuleDraft } from './planning-rule-card.tsx';
 import { formSettings, usePlanningSettings } from './use-planning-settings.ts';
@@ -602,7 +603,7 @@ function PlanningRulesForm({
 
 export function PlanningRulesScreen() {
   const { plant } = useShell();
-  const { preview } = planningRulesSearch(useSearch({ strict: false }));
+  const { preview } = planningRulesSearch(usePlanningSearch());
   const fixture = usePlanningRulesPreview();
   return preview || fixture ? (
     <PreviewRules key={plant} />

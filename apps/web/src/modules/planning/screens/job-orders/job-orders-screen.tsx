@@ -41,6 +41,7 @@ import {
   withLateOnly,
 } from '../../order-list-search.ts';
 import { usePlanningDraft } from '../../planning-draft.tsx';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { usePlanningSnapshot } from '../../use-planning-snapshot.ts';
 import { statusLabel } from '../gantt/gantt-rows.ts';
 import {
@@ -89,7 +90,7 @@ function sortText(sort: ReturnType<typeof sortOf>): string {
  */
 export function JobOrdersScreen() {
   const { plant } = useShell();
-  const search = useSearch({ strict: false });
+  const search = usePlanningSearch();
   return search.source === 'plant' ? <PlantJobs key={plant} /> : <FixtureJobs />;
 }
 

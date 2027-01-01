@@ -74,6 +74,7 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
     expect(within(hover).getAllByText('Not available')).toHaveLength(2);
     const preview = within(screen.getByRole('region', { name: 'Preview' }));
     expect(preview.getByText('Machine')).toBeTruthy();
+    expect(preview.queryAllByText(/1001\.10/)).toHaveLength(0);
     expect(preview.queryByText('DRAWING_REV')).toBeNull();
     expect(preview.queryByText('ERP change')).toBeNull();
     await userEvent.click(within(hover).getByRole('button', { name: 'Add hover fields' }));

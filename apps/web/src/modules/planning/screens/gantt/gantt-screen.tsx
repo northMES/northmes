@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useShell } from '@northmes/web-sdk';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import type { ExpandedState } from '@tanstack/react-table';
 import {
   type KeyboardEvent,
@@ -71,6 +71,7 @@ import type { ZoomPlant } from '../../timeline/zoom-view.ts';
 import { useGanttRows } from '../../use-gantt-rows.ts';
 import { useMeasuredWidth, useViewportFill } from '../../use-grid-size.ts';
 import { useMoveActions } from '../../use-move-actions.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { chainOf } from './gantt-chain.ts';
 import { type GanttRunActions, type GanttViewContext, GanttViewProvider } from './gantt-context.ts';
 import { GanttDetailDrawer } from './gantt-detail-panel.tsx';
@@ -150,7 +151,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
   const { plant } = useShell();
   // The router keeps its search object while the URL stays, so the parsed keys keep their identity
   // and the callbacks below that read them stay stable across renders.
-  const rawSearch = useSearch({ strict: false });
+  const rawSearch = usePlanningSearch();
   const search = useMemo(() => ganttSearch(rawSearch), [rawSearch]);
   const fromContext = useGanttSource(search.volume);
   const source = given ?? fromContext;

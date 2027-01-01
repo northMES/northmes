@@ -8,6 +8,7 @@ import { shellModules } from '../../../src/modules.ts';
 import {
   type Answers,
   companies,
+  demoCompanies,
   fakeApi,
   forbidden,
   Refusal,
@@ -18,14 +19,15 @@ import {
 
 afterEach(cleanup);
 const plant = 'acme/plant-a';
-function open(answers: Answers, preview = '', modules?: () => Response) {
-  const { fetch, seen } = fakeApi({
-    CoreCompanies: () => ({
-      coreCompanies: companies().coreCompanies.map((company) => ({ ...company, slug: 'acme' })),
-    }),
-    CoreViewer: () => viewer(['planning.settings:manage'], []),
-    ...answers,
-  });
+function open(answers: Answers, preview = '', modules?: () => Response, directory = companies) {
+  const { fetch, seen } = fakeApi(
+    {
+      CoreCompanies: directory,
+      CoreViewer: () => viewer(['planning.settings:manage'], []),
+      ...answers,
+    },
+    directory,
+  );
   renderShellAt(planningLinks.settings.rules({ plant }).href + preview, shellModules, {
     companyScoped: true,
     fetch: async (url, init) =>
@@ -477,7 +479,7 @@ describe('E07-S08 persisted planning rules', () => {
     ).toMatchObject({ input: { version: 3, changes: '{"frozenHours":18}' } });
   });
   it('keeps G1 preview saves local', async () => {
-    const seen = open({}, '?preview=g1');
+    const seen = open({}, '?preview=g1', undefined, demoCompanies);
     expect((await frozen()).value).toBe('24');
     await save();
     await screen.findByText('Planning rules saved.', { selector: 'form p' });

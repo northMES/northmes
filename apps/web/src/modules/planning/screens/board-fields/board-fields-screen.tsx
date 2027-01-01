@@ -8,7 +8,6 @@ import {
 } from '@northmes/planning-contracts';
 import { type SettingsEditor, SettingsForm } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
-import { useSearch } from '@tanstack/react-router';
 import { Lock } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
@@ -35,6 +34,7 @@ import {
   useBoardFieldsStore,
 } from '../../board-fields-store.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { usePlanningSnapshot } from '../../use-planning-snapshot.ts';
 import { BoardFieldsListCard, type BoardFieldsListText } from './board-fields-list-card.tsx';
 import { BoardFieldsPreview } from './board-fields-preview.tsx';
@@ -80,7 +80,7 @@ function BoardFieldsForm({
   initial,
   api,
 }: {
-  readonly snapshot: GanttSnapshot;
+  readonly snapshot: GanttSnapshot | undefined;
   readonly plant: string;
   readonly initial: BoardSettings;
   readonly api: ReturnType<typeof useBoardSettings> | undefined;
@@ -96,9 +96,10 @@ function BoardFieldsForm({
   const example = api ? undefined : snapshot;
   const catalog = useMemo(() => boardFieldCatalog(example), [example]);
   const optionOf = (id: string) => boardFieldOption(id, catalog);
-  const plantName = api
-    ? plant
-    : (snapshot.plants?.find((each) => each.slug === localPlantSlug(plant))?.name ?? plant);
+  const plantName =
+    api || !snapshot
+      ? plant
+      : (snapshot.plants?.find((each) => each.slug === localPlantSlug(plant))?.name ?? plant);
   function reset(next: BoardSettings) {
     setSaved(next);
     setFailure('');
@@ -181,7 +182,6 @@ function BoardFieldsForm({
               : error.message
             : undefined);
         const errors = message ? [{ message }] : [];
-        // The sample job illustrates layout only. It must not supply unavailable plant values.
         const available = (id: string) =>
           !catalog.plant || catalog.core.some((field) => field.id === id);
         const shown: BoardFieldLists = {
@@ -220,8 +220,8 @@ function BoardFieldsForm({
             </p>
             <p className="text-xs text-muted-foreground">
               {api
-                ? 'The preview uses a sample job. Plant orders do not supply customer, priority, CustomData or module fields yet. Saved entries stay in the lists but are skipped on the plan.'
-                : `Showing fixture ${snapshot.fixture}. Example changes last until you reload this tab.`}
+                ? 'Plant orders do not supply customer, priority, CustomData or module fields yet. Saved entries stay in the lists but are skipped on the plan.'
+                : `Showing fixture ${snapshot?.fixture}. Example changes last until you reload this tab.`}
             </p>
             <fieldset disabled={busy || reloading} className="flex min-w-0 flex-col gap-4">
               <BoardFieldsListCard
@@ -244,7 +244,18 @@ function BoardFieldsForm({
                 catalog={catalog}
                 onChange={(hover) => editor.change('boardHoverFields', hover)}
               />
-              <BoardFieldsPreview snapshot={snapshot} lists={shown} saved={!dirty} />
+              {snapshot ? (
+                <BoardFieldsPreview snapshot={snapshot} lists={shown} saved={!dirty} />
+              ) : (
+                <FormSection title="Preview">
+                  <dl>
+                    <dt>Block fields</dt>
+                    <dd>{shown.block.map((id) => optionOf(id).label).join(', ') || 'None'}</dd>
+                    <dt>Hover fields</dt>
+                    <dd>{shown.hover.map((id) => optionOf(id).label).join(', ') || 'None'}</dd>
+                  </dl>
+                </FormSection>
+              )}
               <FormSection title="Reason for change">
                 <BoardReason editor={editor} optional={!api} />
               </FormSection>
@@ -300,9 +311,14 @@ function BoardReason({ editor, optional }: { editor: SettingsEditor; optional: b
 
 export function BoardFieldsScreen() {
   const { plant } = useShell();
-  const { preview } = boardFieldsSearch(useSearch({ strict: false }));
+  const { preview } = boardFieldsSearch(usePlanningSearch());
   const fixture = useBoardFieldsPreview();
-  return preview || fixture ? <FieldsPage key={plant} /> : <PersistedFields key={plant} />;
+  return preview || fixture ? <PreviewFields key={plant} /> : <PersistedFields key={plant} />;
+}
+
+function PreviewFields() {
+  const example = usePlanningSnapshot();
+  return <FieldsPage example={example} />;
 }
 
 function PersistedFields() {
@@ -310,10 +326,16 @@ function PersistedFields() {
   return <FieldsPage api={api} />;
 }
 
-function FieldsPage({ api }: { readonly api?: ReturnType<typeof useBoardSettings> }) {
+function FieldsPage({
+  api,
+  example,
+}: {
+  readonly api?: ReturnType<typeof useBoardSettings>;
+  readonly example?: ReturnType<typeof usePlanningSnapshot>;
+}) {
   const { plant } = useShell();
-  const search = boardFieldsSearch(useSearch({ strict: false }));
-  const { snapshot, error, retry } = usePlanningSnapshot();
+  const search = boardFieldsSearch(usePlanningSearch());
+  const snapshot = example?.snapshot;
   const settings = useBoardFieldSettings();
   const { preview } = search;
   const company = settings.company;
@@ -335,15 +357,15 @@ function FieldsPage({ api }: { readonly api?: ReturnType<typeof useBoardSettings
   } else if (
     preview === 'error' ||
     api?.query.error ||
-    (snapshot === undefined && error !== undefined)
+    (snapshot === undefined && example?.error !== undefined)
   ) {
     state = {
       status: 'error',
       title: 'Could not load the board fields',
-      error: api?.query.error ?? error ?? new Error('Previewed failure'),
-      onRetry: api?.query.error ? () => api.query.refetch() : retry,
+      error: api?.query.error ?? example?.error ?? new Error('Previewed failure'),
+      onRetry: async () => (api ? api.query.refetch() : example?.retry()),
     };
-  } else if (preview === 'loading' || snapshot === undefined || (api && !api.query.data)) {
+  } else if (preview === 'loading' || (api ? !api.query.data : !snapshot)) {
     state = { status: 'loading' };
   }
   return (
@@ -355,7 +377,7 @@ function FieldsPage({ api }: { readonly api?: ReturnType<typeof useBoardSettings
           <p className="text-sm text-muted-foreground">Loading the board fields</p>
         </div>
       )}
-      {state.status === 'ready' && snapshot !== undefined && (
+      {state.status === 'ready' && (
         <BoardFieldsForm
           // A changed preview starts the form again. Save keeps the form mounted.
           key={preview ?? 'saved'}

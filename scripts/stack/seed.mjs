@@ -10,13 +10,14 @@
 import { randomBytes, scrypt } from 'node:crypto';
 import { promisify } from 'node:util';
 import pg from 'pg';
+import { exampleCompanyId, examplePlantIds } from '../../apps/backend/src/example-plants.ts';
 
 /**
  * The seed's company: a Better Auth organization, whose slug is the company's id (ADR 0066), and
  * the root of the scope tree.
  */
 export const seedCompany = {
-  id: '019a0000-0000-7000-8000-00000000c001',
+  id: exampleCompanyId,
   organizationId: '019a0000-0000-7000-8000-00000000c002',
   name: 'Demo Works',
   slug: 'demo-works',
@@ -24,8 +25,8 @@ export const seedCompany = {
 
 /** The seed's plants, plant number 1 first: each one's scope id, URL slug and name. */
 export const seedPlants = [
-  { id: '019a0000-0000-7000-8000-00000000a001', slug: 'plant-a', name: 'Plant A' },
-  { id: '019a0000-0000-7000-8000-00000000a002', slug: 'plant-b', name: 'Plant B' },
+  { id: examplePlantIds[0], slug: 'plant-a', name: 'Plant A' },
+  { id: examplePlantIds[1], slug: 'plant-b', name: 'Plant B' },
 ];
 
 const [plantA, plantB] = seedPlants.map(({ id }) => id);
