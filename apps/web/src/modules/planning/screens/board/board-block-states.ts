@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import {
-  formatPlantDate,
-  formatPlantDateTime,
-  formatPlantTime,
-  type Presentation,
-} from '@northmes/contracts/format';
+import { formatPlantDate, type Presentation } from '@northmes/contracts/format';
+import { boardDateTime } from '../../board-fields.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { reservationText } from '../../reservation-text.ts';
 import { blockStates } from '../gantt/gantt-block-states.ts';
@@ -77,8 +73,8 @@ export function boardBlockStates(
             text: `overdue, planned ${
               formatPlantDate(placement.setupStartMs, snapshot.plant.timeZone) ===
               formatPlantDate(snapshot.nowMs, snapshot.plant.timeZone)
-                ? formatPlantTime(placement.setupStartMs, snapshot.plant.timeZone)
-                : formatPlantDateTime(placement.setupStartMs, snapshot.plant.timeZone)
+                ? boardDateTime(placement.setupStartMs, snapshot, formats, 'time')
+                : boardDateTime(placement.setupStartMs, snapshot, formats)
             }, not started`,
           },
         ]

@@ -116,8 +116,10 @@ describe('the Details drawer leads with the move decision (#917)', () => {
     const glance = within(panel).getByRole('region', { name: 'At a glance' });
     expect((within(glance).getByLabelText('Machine') as HTMLSelectElement).value).toBe('CNC2');
     expect(entriesOf(glance).slice(1)).toEqual([
-      'Time: Wed 4 Nov 09:00 to Thu 5 Nov 10:4510 h working, 25 h 45 min elapsed',
-      'Deadline: Fri 6 Nov 15:00, free float 15 min',
+      expect.stringMatching(
+        /^Time: 2026-11-04 09:00( CET)? to 2026-11-05 10:45( CET)?10 h working, 25 h 45 min elapsed$/,
+      ),
+      expect.stringMatching(/^Deadline: 2026-11-06 15:00( CET)?, free float 15 min$/),
       'Customer: Hallberg Verkstad AB, Svea Komponent AB',
       'Before: 1001.10 on CNC 1, ends Wed 4 Nov 08:00',
     ]);
@@ -174,12 +176,12 @@ describe('the Details drawer leads with the move decision (#917)', () => {
     const gantt = await findGantt();
     const snapshot = g1Snapshot();
     const deadlines: Record<string, string> = {
-      '1001': 'Fri 6 Nov 15:00',
-      '1002': 'Thu 5 Nov 15:00',
-      '1003': 'Wed 4 Nov 15:00',
-      '1004': 'Fri 6 Nov 15:00',
-      '1005': 'Fri 13 Nov 15:00',
-      '1006': 'Fri 13 Nov 15:00',
+      '1001': '2026-11-06 15:00',
+      '1002': '2026-11-05 15:00',
+      '1003': '2026-11-04 15:00',
+      '1004': '2026-11-06 15:00',
+      '1005': '2026-11-13 15:00',
+      '1006': '2026-11-13 15:00',
     };
     const visited: string[] = [];
     for (const order of snapshot.productionOrders) {
@@ -192,7 +194,8 @@ describe('the Details drawer leads with the move decision (#917)', () => {
         const deadline = deadlines[order.number] ?? '';
         // 1002.10 ends at its deadline: the end and the deadline are two facts with one value.
         const endsAtDeadline = jobOrder.id === 'jo-1002-10' ? 1 : 0;
-        expect(countOf(panel, `${jobOrder.quantity} pcs`), jobOrder.id).toBe(1);
+        const quantity = jobOrder.quantity === 1200 ? '1\u00a0200' : String(jobOrder.quantity);
+        expect(countOf(panel, `${quantity} pcs`), jobOrder.id).toBe(1);
         expect(countOf(panel, order.article), jobOrder.id).toBe(1);
         expect(countOf(panel, deadline), `${jobOrder.id} ${deadline}`).toBe(1 + endsAtDeadline);
         visited.push(jobOrder.id);

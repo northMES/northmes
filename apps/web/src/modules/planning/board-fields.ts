@@ -5,16 +5,24 @@
 // (`article`), an ERP free-field key (`erp:DRAWING_REV`) or a module's contribution to the block
 // fields slot (`slot:connector.erpChange`). The board and the order Gantt read the lists through
 // effectiveBoardFields and draw them with blockLines and shownFields.
-import { formatDuration, formatPlantDateTime } from '@northmes/contracts/format';
+import {
+  DEFAULT_PRESENTATION,
+  formatDuration,
+  formatPlantDateTime,
+  formatPlantTime,
+  formatQuantity,
+  type Presentation,
+} from '@northmes/contracts/format';
 import { maxBlockFields } from '@northmes/planning-contracts';
+import { Temporal } from 'temporal-polyfill';
 import type {
   GanttJobOrder,
   GanttOperation,
   GanttOrder,
+  GanttPlacement,
   GanttSnapshot,
   JobOrderAnalysis,
 } from './gantt-data.ts';
-import { jobQuantityText } from './stock-facts.ts';
 
 /** The field ids of a block and of its hover card, in order (plan 07, Settings). */
 export interface BoardFieldLists {
@@ -63,19 +71,41 @@ interface CoreField {
     row: BoardFieldRow,
     snapshot: GanttSnapshot,
     machineName: MachineName,
+    formats: Presentation,
   ) => string | undefined;
   /** The text on a block, when it differs from the value. */
-  readonly block?: (
-    row: BoardFieldRow,
-    snapshot: GanttSnapshot,
-    machineName: MachineName,
-  ) => string | undefined;
+  readonly block?: (value: string, row: BoardFieldRow) => string;
   /** Whether the block's name already says it, so a block field adds no words to the name. */
   readonly named?: boolean;
 }
 
-const at = (ms: number | undefined, snapshot: GanttSnapshot) =>
-  ms === undefined ? undefined : formatPlantDateTime(ms, snapshot.plant.timeZone);
+/** The snapshot owns the plan clock, including when the example uses another plant. */
+export function boardDateTime(
+  ms: number,
+  snapshot: GanttSnapshot,
+  formats: Presentation,
+  parts: 'dateTime' | 'time' = 'dateTime',
+) {
+  const timeZone = snapshot.plant.timeZone;
+  const format = parts === 'time' ? formatPlantTime : formatPlantDateTime;
+  return format(
+    ms,
+    { ...formats, timeZone },
+    { zoneName: Temporal.Now.timeZoneId() === timeZone ? 'auto' : 'always' },
+  );
+}
+
+export function boardSpan(
+  placement: GanttPlacement,
+  snapshot: GanttSnapshot,
+  formats: Presentation,
+) {
+  return `${boardDateTime(placement.setupStartMs, snapshot, formats)} to ${boardDateTime(placement.endMs, snapshot, formats)}`;
+}
+
+export function boardQuantity(job: GanttJobOrder, formats: Presentation) {
+  return formatQuantity(job.quantityText ?? String(job.quantity), 'PIECE', formats);
+}
 
 const coreFields: readonly CoreField[] = [
   {
@@ -83,7 +113,7 @@ const coreFields: readonly CoreField[] = [
     label: 'Operation',
     description: 'The operation number and name',
     value: ({ operation }) => `${operation.sequence}, ${operation.name}`,
-    block: ({ operation }) => operation.name,
+    block: (_, { operation }) => operation.name,
     named: true,
   },
   {
@@ -97,7 +127,7 @@ const coreFields: readonly CoreField[] = [
     id: 'quantity',
     label: 'Quantity',
     description: 'The job order quantity',
-    value: ({ jobOrder }) => jobQuantityText(jobOrder),
+    value: ({ jobOrder }, _snapshot, _machine, formats) => boardQuantity(jobOrder, formats),
     named: true,
   },
   {
@@ -112,32 +142,26 @@ const coreFields: readonly CoreField[] = [
     id: 'setupStart',
     label: 'Setup start',
     description: 'When setup starts',
-    value: ({ jobOrder }, snapshot) => at(jobOrder.placement?.setupStartMs, snapshot),
-    block: ({ jobOrder }, snapshot) => {
-      const text = at(jobOrder.placement?.setupStartMs, snapshot);
-      return text === undefined ? undefined : `from ${text}`;
-    },
+    value: ({ jobOrder }, snapshot, _machine, formats) =>
+      jobOrder.placement && boardDateTime(jobOrder.placement.setupStartMs, snapshot, formats),
+    block: (value) => `from ${value}`,
     named: true,
   },
   {
     id: 'runStart',
     label: 'Run start',
     description: 'When the run starts after setup',
-    value: ({ jobOrder }, snapshot) => at(jobOrder.placement?.runStartMs, snapshot),
-    block: ({ jobOrder }, snapshot) => {
-      const text = at(jobOrder.placement?.runStartMs, snapshot);
-      return text === undefined ? undefined : `run from ${text}`;
-    },
+    value: ({ jobOrder }, snapshot, _machine, formats) =>
+      jobOrder.placement && boardDateTime(jobOrder.placement.runStartMs, snapshot, formats),
+    block: (value) => `run from ${value}`,
   },
   {
     id: 'end',
     label: 'End',
     description: 'When the job order ends',
-    value: ({ jobOrder }, snapshot) => at(jobOrder.placement?.endMs, snapshot),
-    block: ({ jobOrder }, snapshot) => {
-      const text = at(jobOrder.placement?.endMs, snapshot);
-      return text === undefined ? undefined : `ends ${text}`;
-    },
+    value: ({ jobOrder }, snapshot, _machine, formats) =>
+      jobOrder.placement && boardDateTime(jobOrder.placement.endMs, snapshot, formats),
+    block: (value) => `ends ${value}`,
     named: true,
   },
   {
@@ -161,8 +185,11 @@ const coreFields: readonly CoreField[] = [
     id: 'orderDeadline',
     label: 'Order deadline',
     description: 'The deadline of the production order',
-    value: ({ order }, snapshot) => at(order.deadlineMs, snapshot) ?? 'Unknown',
-    block: ({ order }, snapshot) => `due ${at(order.deadlineMs, snapshot) ?? 'unknown'}`,
+    value: ({ order }, snapshot, _machine, formats) =>
+      order.deadlineMs === undefined
+        ? 'Unknown'
+        : boardDateTime(order.deadlineMs, snapshot, formats),
+    block: (value, { order }) => `due ${order.deadlineMs === undefined ? 'unknown' : value}`,
   },
   {
     id: 'lateBy',
@@ -321,6 +348,7 @@ function shownField(
   row: BoardFieldRow,
   snapshot: GanttSnapshot,
   machineName: MachineName,
+  formats: Presentation,
 ): ShownField | undefined {
   if (id.startsWith('erp:')) {
     const key = id.slice(4);
@@ -349,9 +377,9 @@ function shownField(
     };
   }
   const field = coreById.get(id);
-  const value = field?.value(row, snapshot, machineName);
+  const value = field?.value(row, snapshot, machineName, formats);
   if (field === undefined || value === undefined) return undefined;
-  const text = field.block?.(row, snapshot, machineName) ?? value;
+  const text = field.block?.(value, row) ?? value;
   return {
     id,
     label: field.label,
@@ -368,9 +396,10 @@ export function shownFields(
   row: BoardFieldRow,
   snapshot: GanttSnapshot,
   machineName: MachineName,
+  formats: Presentation = DEFAULT_PRESENTATION,
 ): ShownField[] {
   return ids.flatMap((id) => {
-    const field = shownField(id, row, snapshot, machineName);
+    const field = shownField(id, row, snapshot, machineName, formats);
     return field === undefined ? [] : [field];
   });
 }
@@ -399,8 +428,9 @@ export function blockLines(
   snapshot: GanttSnapshot,
   machineName: MachineName,
   view: 'gantt' | 'board' = 'gantt',
+  formats: Presentation = DEFAULT_PRESENTATION,
 ): BlockLines {
-  const fields = shownFields(ids.slice(0, maxBlockFields), row, snapshot, machineName);
+  const fields = shownFields(ids.slice(0, maxBlockFields), row, snapshot, machineName, formats);
   const inline = fields.filter((field) => !field.trailing);
   return {
     inline,

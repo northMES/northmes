@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { describe, expect, it } from 'vitest';
+import { Temporal } from 'temporal-polyfill';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type BoardFieldRow,
   blockLines,
@@ -31,6 +32,35 @@ const machineName = (code: string | undefined) =>
 const company = { block: ['article', 'quantity', 'end'], hover: ['operation', 'article'] };
 
 describe('the board fields a plant shows (plan 07, Board settings; #762)', () => {
+  it('uses the plan clock for both repeated hours and keeps the saved six-place quantity', () => {
+    using browser = vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Europe/Stockholm');
+    const row = rowOf('jo-1001-10');
+    const placement = {
+      segments: [],
+      setupStartMs: Date.parse('2026-10-25T00:30Z'),
+      runStartMs: Date.parse('2026-10-25T01:30Z'),
+      endMs: Date.parse('2026-10-25T13:05Z'),
+    };
+    const fields = shownFields(
+      ['setupStart', 'runStart', 'quantity', 'end', 'orderDeadline'],
+      { ...row, jobOrder: { ...row.jobOrder, placement, quantityText: '123456789012.123456' } },
+      snapshot,
+      machineName,
+      { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'commaPoint' },
+    );
+    expect(fields.map((field) => field.text)).toEqual([
+      'from 25.10.2026 2:30 am CEST',
+      'run from 25.10.2026 2:30 am CET',
+      '123,456,789,012.123456 pcs',
+      'ends 25.10.2026 2:05 pm',
+      'due 06.11.2026 3:00 pm',
+    ]);
+    expect(fields[1]?.accessibleText).toBe('run start 25.10.2026 2:30 am CET');
+    browser.mockReturnValue('UTC');
+    const [deadline] = shownFields(['orderDeadline'], row, snapshot, machineName);
+    expect(deadline?.accessibleText).toBe('order deadline 2026-11-06 15:00 CET');
+  });
+
   it('#762 a plant without its own lists uses the company value of both', () => {
     expect(effectiveBoardFields({ company, plants: {} }, 'plant-a')).toEqual(company);
   });
@@ -89,7 +119,7 @@ describe('the board fields a plant shows (plan 07, Board settings; #762)', () =>
       machineName,
     );
     expect(lines.first).toBe('Bracket L');
-    expect(lines.second).toBe('600 pcs, ends Wed 4 Nov 08:00');
+    expect(lines.second).toMatch(/^600 pcs, ends 2026-11-04 08:00( CET)?$/);
     expect(lines.trailing.map((field) => field.text)).toEqual(['ERP change']);
     expect(lines.extraNames).toEqual(['pending ERP change, quantity 600 to 640 pcs']);
   });

@@ -69,7 +69,7 @@ export function blockContent(
   const { snapshot, machineName, draftRowIds, boardFields, materialShortages } = view;
   const inDraft = draftRowIds?.has(row.jobOrder.id) === true;
   const material = materialShortages?.get(row.operation.displayNumber);
-  const lines = blockLines(boardFields.block, row, snapshot, machineName);
+  const lines = blockLines(boardFields.block, row, snapshot, machineName, 'gantt', formats);
   const facts = blockFacts(row, snapshot, machineName(row.jobOrder.equipment), formats, {
     onChain,
     inDraft,

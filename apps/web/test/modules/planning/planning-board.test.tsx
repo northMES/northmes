@@ -7,7 +7,15 @@ import { createG1BoardFieldsStore } from '../../../src/modules/planning/board-fi
 import type { GanttDataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1DataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
-import { detailsOpen, findDetails, plant, renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
+import {
+  detailsOpen,
+  findDetails,
+  planningHref,
+  plant,
+  renderGanttRoute,
+  renderWithBoardFormats,
+  sourceOf,
+} from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -35,7 +43,8 @@ function machineRow(board: HTMLElement, machine: string): HTMLElement {
  * where a browser joins inline spans without one.
  */
 function named(text: string): (name: string) => boolean {
-  return (name) => name.replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim() === text;
+  return (name) =>
+    name.replaceAll(' CET', '').replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim() === text;
 }
 
 /** The job numbers of a row's job order cells, in DOM order. */
@@ -127,7 +136,7 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     expect(jobNumbers(machineRow(board, 'Mill 1'))).toEqual(['1003.20', '1004.20', '1006.10']);
     expect(
       within(machineRow(board, 'CNC 1')).getByRole('gridcell', {
-        name: named('1001.10 Bracket L, 600 pcs, CNC 1, Tue 3 Nov 11:30 to Wed 4 Nov 08:00'),
+        name: named('1001.10 Bracket L, 600 pcs, CNC 1, 2026-11-03 11:30 to 2026-11-04 08:00'),
       }),
     ).toBeTruthy();
   });
@@ -322,7 +331,7 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     expect(
       within(board).getByRole('gridcell', {
         name: named(
-          '1002.10 Housing P, 420 pcs, CNC 2, Thu 5 Nov 11:30 to Thu 5 Nov 15:00, locked',
+          '1002.10 Housing P, 420 pcs, CNC 2, 2026-11-05 11:30 to 2026-11-05 15:00, locked',
         ),
       }),
     ).toBe(block('1002.10'));
@@ -330,7 +339,7 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     expect(
       within(board).getByRole('gridcell', {
         name: named(
-          '1003.20 Gear blank 32, 600 pcs, Mill 1, Wed 4 Nov 12:45 to Thu 5 Nov 06:15, late by 15 h 15 min',
+          '1003.20 Gear blank 32, 600 pcs, Mill 1, 2026-11-04 12:45 to 2026-11-05 06:15, late by 15 h 15 min',
         ),
       }),
     ).toBe(block('1003.20'));
@@ -375,7 +384,11 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
         ),
       })),
     };
-    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, sourceOf(snapshot), 'board');
+    renderWithBoardFormats(
+      planningHref('board', { zoom: 'week', from: '2026-11-02' }),
+      createG1BoardFieldsStore(),
+      sourceOf(snapshot),
+    );
     const board = await findBoard();
     const block = (job: string) =>
       board.querySelector<HTMLElement>(`[role="gridcell"][data-job-order="${job}"]`) as HTMLElement;
@@ -386,7 +399,7 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     expect(
       within(board).getByRole('gridcell', {
         name: named(
-          '1001.20 Bracket L, 600 pcs, CNC 2, Wed 4 Nov 09:00 to Thu 5 Nov 10:45, being edited by another planner',
+          '1001.20 Bracket L, 600 pcs, CNC 2, 04.11.2026 9:00 am to 05.11.2026 10:45 am, being edited by another planner',
         ),
       }),
     ).toBe(block('1001.20'));
@@ -395,7 +408,7 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     expect(
       within(board).getByRole('gridcell', {
         name: named(
-          '1001.10 Bracket L, 600 pcs, CNC 1, Tue 3 Nov 11:30 to Wed 4 Nov 08:00, overdue, planned 11:30, not started',
+          '1001.10 Bracket L, 600 pcs, CNC 1, 03.11.2026 11:30 am to 04.11.2026 8:00 am, overdue, planned 11:30 am, not started',
         ),
       }),
     ).toBe(block('1001.10'));
@@ -477,16 +490,23 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
     const snapshot = withJobOrder(g1Snapshot(), '1001.10', {
       quantityText: '999999999999.999999',
     });
-    renderGanttRoute({ zoom: 'day', from: '2026-11-03' }, sourceOf(snapshot), 'board');
+    const store = createG1BoardFieldsStore();
+    store.save(plant, { block: ['quantity', 'runStart'], hover: ['quantity', 'orderDeadline'] });
+    renderWithBoardFormats(
+      planningHref('board', { zoom: 'day', from: '2026-11-03' }),
+      store,
+      sourceOf(snapshot),
+    );
     const block = within(await findBoard()).getByRole('gridcell', {
-      name: /^1001\.10 Bracket L\s*, 999999999999\.999999 pcs,/,
+      name: /^1001\.10 Bracket L\s*, 999,999,999,999\.999999 pcs, CNC 1, 03\.11\.2026 11:30 am( CET)? to 04\.11\.2026 8:00 am( CET)?, run start 03\.11\.2026 11:30 am/,
     });
+    expect(block.textContent).toContain('run from 03.11.2026 11:30 am');
     block.focus();
-    expect(
-      within(await screen.findByRole('tooltip')).getByText('999999999999.999999 pcs'),
-    ).toBeTruthy();
+    const card = within(await screen.findByRole('tooltip'));
+    expect(card.getByText('999,999,999,999.999999 pcs')).toBeTruthy();
+    expect(card.getByText(/^06\.11\.2026 3:00 pm( CET)?$/)).toBeTruthy();
     await userEvent.keyboard('{Enter}');
-    expect((await findDetails()).textContent).toContain('999999999999.999999 pcs');
+    expect((await findDetails()).textContent).toContain('999,999,999,999.999999 pcs');
   });
 
   it('IN1 opens the hover card on hover and on focus with the job order, its states and its fields', async () => {
@@ -505,11 +525,11 @@ describe('the planning board (plan 07, Planning board in release 1; design D3)',
         ?.nextElementSibling?.textContent;
     expect(field('Operation')).toBe('20, Mill');
     expect(field('Quantity')).toBe('600 pcs');
-    expect(field('Setup start')).toBe('Wed 4 Nov 12:45');
-    expect(field('End')).toBe('Thu 5 Nov 06:15');
+    expect(field('Setup start')).toMatch(/^2026-11-04 12:45( CET)?$/);
+    expect(field('End')).toMatch(/^2026-11-05 06:15( CET)?$/);
     expect(field('Planned')).toBe('Setup 0 min, run 2 h 30 min');
     expect(field('Machine')).toBe('Mill 1');
-    expect(field('Order deadline')).toBe('Wed 4 Nov 15:00');
+    expect(field('Order deadline')).toMatch(/^2026-11-04 15:00( CET)?$/);
     expect(field('Status')).toBe('Planned');
     await user.unhover(block('1003.20'));
     // The pointer moves on over the page, which is what closes a hover card that the pointer could

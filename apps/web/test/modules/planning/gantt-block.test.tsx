@@ -100,8 +100,8 @@ describe('the block of a job order row (plan 18, Blocks across closed time)', ()
     const gantt = await findGantt();
 
     const block = blockOf(gantt, 'jo-1006-10');
-    expect(block.getAttribute('aria-label')).toBe(
-      '1006.10 Mill, Shaft 8, 600 pcs, Mill 1, Fri 6 Nov 13:00 to Mon 9 Nov 07:00, setup 0 min, run 3 h, planned',
+    expect(block.getAttribute('aria-label')?.replaceAll(' CET', '')).toBe(
+      '1006.10 Mill, Shaft 8, 600 pcs, Mill 1, 2026-11-06 13:00 to 2026-11-09 07:00, setup 0 min, run 3 h, planned',
     );
     const hollows = block.querySelectorAll('[data-hollow]');
     expect(hollows).toHaveLength(1);
@@ -157,7 +157,7 @@ describe('the block of a job order row (plan 18, Blocks across closed time)', ()
     const card = await screen.findByRole('tooltip');
     expect(within(card).getByText('3 h working')).toBeTruthy();
     expect(within(card).getByText('66 h elapsed')).toBeTruthy();
-    expect(within(card).getByText('Fri 6 Nov 13:00')).toBeTruthy();
+    expect(within(card).getByText(/^2026-11-06 13:00( CET)?$/)).toBeTruthy();
     expect(within(card).getByText('4 hold')).toBeTruthy();
   });
 

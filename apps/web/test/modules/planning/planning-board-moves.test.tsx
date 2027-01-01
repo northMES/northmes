@@ -156,7 +156,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
     const gantt = await findGantt();
     await waitFor(() => {
       const ganttBlock = gantt.querySelector('[data-block="jo-1001-10"]');
-      expect(ganttBlock?.getAttribute('aria-label')).toContain('CNC 2, Wed 4 Nov 06:00');
+      expect(ganttBlock?.getAttribute('aria-label')).toContain('CNC 2, 2026-11-04 06:00');
       expect(ganttBlock?.getAttribute('data-states')).toContain('draft');
     });
     expect(screen.getByRole('button', { name: 'My draft, 2 changes' })).toBeTruthy();

@@ -18,7 +18,7 @@ import {
   renderShellAt,
   viewer,
 } from '../../settings-fixtures.tsx';
-import { findGantt, plant, renderPlanningAt } from './gantt-fixtures.tsx';
+import { findGantt, plant, renderPlanningAt, renderWithBoardFormats } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -527,12 +527,22 @@ describe('the board fields page in plant settings (plan 07, Board settings; #762
   });
 
   it('#762 previews job order 1001.10 with the chosen fields as the Gantt draws it', async () => {
-    renderBoardFields();
+    const store = createG1BoardFieldsStore();
+    store.save(plant, { block: ['article', 'quantity', 'runStart'] });
+    renderWithBoardFormats(planningLinks.settings.boardFields({ plant }).href, store);
     const preview = await screen.findByRole('region', { name: 'Preview' });
 
     // The first field follows the number inside both wider blocks and beside the narrow bar.
     expect(within(preview).getAllByText('1001.10 Bracket L')).toHaveLength(3);
-    expect(within(preview).getByText('600 pcs, ends Wed 4 Nov 08:00')).toBeTruthy();
+    expect(
+      within(preview).getByText(/^600 pcs, run from 03\.11\.2026 12:00 pm( CET)?$/),
+    ).toBeTruthy();
+    expect(
+      within(preview).getByText(
+        /^Board: screen readers also announce run start 03\.11\.2026 12:00 pm/,
+      ),
+    ).toBeTruthy();
+    expect(within(preview).getByText(/^04\.11\.2026 8:00 am( CET)?$/)).toBeTruthy();
     expect(within(preview).getByText('Hallberg Verkstad AB, Svea Komponent AB')).toBeTruthy();
     expect(
       within(preview).getByText('Details lists the same 9 fields in this order.'),

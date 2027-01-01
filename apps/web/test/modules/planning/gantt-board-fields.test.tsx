@@ -4,7 +4,14 @@ import { cleanup, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createG1BoardFieldsStore } from '../../../src/modules/planning/board-fields-store.ts';
-import { findDetails, findGantt, plant, renderGanttRoute } from './gantt-fixtures.tsx';
+import {
+  findDetails,
+  findGantt,
+  planningHref,
+  plant,
+  renderGanttRoute,
+  renderWithBoardFormats,
+} from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -22,14 +29,21 @@ function termsOf(element: HTMLElement): string[] {
 
 describe('board fields on the order Gantt (plan 07, Board settings; #762)', () => {
   it("#762 draws the company's block fields: the article beside the job number, quantity and end below", async () => {
-    renderGanttRoute({ zoom: 'day', from: '2026-11-03' });
+    renderWithBoardFormats(
+      planningHref('gantt', { zoom: 'day', from: '2026-11-03' }),
+      createG1BoardFieldsStore(),
+    );
     const gantt = await findGantt();
 
     const block = blockOf(gantt, 'jo-1001-10');
     expect(block.querySelector('[data-block-line="1"]')?.textContent).toBe('1001.10 Bracket L');
-    expect(block.querySelector('[data-block-line="2"]')?.textContent).toBe(
-      '600 pcs, ends Wed 4 Nov 08:00',
+    expect(block.querySelector('[data-block-line="2"]')?.textContent).toMatch(
+      /^600 pcs, ends 04\.11\.2026 8:00 am( CET)?$/,
     );
+    expect(block.getAttribute('aria-label')).toContain('03.11.2026 11:30 am');
+    await userEvent.hover(block);
+    const card = within(await screen.findByRole('tooltip'));
+    expect(card.getByText(/^06\.11\.2026 3:00 pm( CET)?$/)).toBeTruthy();
   });
 
   it('#762 draws the block fields Plant A saved, a module field at the trailing edge and in the name', async () => {
