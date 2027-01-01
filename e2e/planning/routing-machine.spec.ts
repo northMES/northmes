@@ -1,8 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
+import { devUsers } from '../../scripts/stack/seed.mjs';
 import { newGroup, newMachine } from '../equipment.ts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+
+test('#68 a plant admin can return from a read-only operation with a full-size target', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  const routing = { plant, articleNumber: 'BR-140' };
+  await signIn(
+    coreLinks.routings.routing.editOperation({ ...routing, sequence: '10' }).href,
+    devUsers.plantAdmin,
+  );
+  const back = page.getByRole('link', { name: 'Back to the routing' });
+  await expect(back).toBeVisible();
+  await expect(back).toHaveAttribute('href', coreLinks.routings.routing(routing).href);
+  expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(24);
+  await page.addStyleTag({ content: ':root { --nm-target-min: var(--nm-target-min-station); }' });
+  expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await checkA11y('Read-only routing operation');
+});
 
 test('#68 assign a plant machine with inherited rates and keep it after reload', async ({
   page,

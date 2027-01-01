@@ -164,7 +164,14 @@ function LiveOperation({
             status: 'empty',
             title: 'Routing operations are read-only here',
             description: 'Ask your company admin for permission to manage shared routings.',
-            action: <Link to={back}>Back to the routing</Link>,
+            action: (
+              <Link
+                to={back}
+                className={cn(buttonVariants({ variant: 'outline' }), 'min-h-(--nm-target-min)')}
+              >
+                Back to the routing
+              </Link>
+            ),
           }
         : { status: 'ready' };
   return (
