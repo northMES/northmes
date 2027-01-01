@@ -1,16 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { customerFields, customerRegister } from '@northmes/core-contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { type MasterDataRecord, masterDataService } from '@northmes/sdk/master-data';
-import { sql } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import { customerList } from '../api/customer/queries/customer.list.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { masterDataAccess } from './access/master-data-access.ts';
 import { readIn, requestScope } from './access/request-scope.ts';
 
 export type CustomerRecord = MasterDataRecord<typeof customerRegister>;
+
+/** A new company order must reference an active customer through commit. */
+export async function lockCustomerForOrder<DB>(
+  transaction: Transaction<DB>,
+  companyId: string,
+  id: string,
+) {
+  const tx = transaction as unknown as Transaction<CoreDatabase>;
+  const customer = await tx
+    .selectFrom('core.customer')
+    .select('id')
+    .where('company_id', '=', companyId)
+    .where('id', '=', id)
+    .where('archived_at', 'is', null)
+    .forShare()
+    .executeTakeFirst();
+  if (!customer) throw new NotFoundException('Choose an active customer in this company.');
+}
 export const customerService = masterDataService(customerRegister, {
   table: 'core.customer',
   list: customerList,
