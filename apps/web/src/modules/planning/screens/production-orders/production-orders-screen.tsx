@@ -13,7 +13,6 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ArrowDown, ChartNoAxesGantt, Clock, Ellipsis, Eye, PanelTop, Plus } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { ChoiceMenu } from '../../../../ui/components/choice-menu/index.ts';
 import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
 import {
@@ -298,7 +297,7 @@ function RowActions({ row, view }: { readonly row: OrderListRow; readonly view: 
 function columnsOf(
   view: CellView,
   current: string | undefined,
-  preview: (id: string) => void,
+  preview: (row: OrderListRow) => void,
 ): readonly DataTableColumn<OrderListRow>[] {
   const customerName = (code: string) =>
     view.snapshot.customers?.find((customer) => customer.code === code)?.name ?? code;
@@ -317,7 +316,7 @@ function columnsOf(
             id={current === row.id ? 'current-order-preview' : undefined}
             aria-label={`Preview order ${row.order.number}`}
             aria-current={current === row.id || undefined}
-            onClick={() => preview(row.id)}
+            onClick={() => preview(row)}
           >
             <Eye aria-hidden />
           </Button>
@@ -508,9 +507,7 @@ export function ProductionOrdersScreen() {
         formatPlantDateTime(instant, formats, { zoneName: local ? 'auto' : 'always' }),
     };
   }, [snapshot, plant, presentation]);
-  const [selected, setSelected] = useState<string>();
-  const [details, setDetails] = useState<'hidden' | 'open' | 'temporary'>('open');
-  const expanded = details !== 'hidden';
+  const expanded = view.details !== 'hidden';
   // Page the grouped occurrences before collapsing them. A disclosure must not move
   // other orders to a different page or change a group's total.
   const occurrences = groups?.flatMap((group) => group.rows) ?? rows;
@@ -524,11 +521,27 @@ export function ProductionOrdersScreen() {
     pageGroups?.flatMap((group) =>
       collapsed.has(group.id) ? [] : group.rows.filter((row) => pageIds.has(row.id)),
     ) ?? pageRows;
-  const current = visibleRows.find((row) => row.id === selected) ?? visibleRows[0];
-  const preview = (id: string) => {
-    flushSync(() => {
-      setSelected(id);
-      setDetails(expanded ? 'open' : 'temporary');
+  // Count across pages before collapsing groups. The internal row id includes the
+  // customer name, so only share the order id and its one-based occurrence.
+  const copies = (id: string) => occurrences.filter((row) => row.order.id === id);
+  const selected = view.order ? copies(view.order)[(view.occurrence ?? 1) - 1] : undefined;
+  const current =
+    visibleRows.find((row) => row.id === selected?.id) ??
+    visibleRows.find((row) => row.order.id === view.order) ??
+    visibleRows[0];
+  const panel = (selection: OrderListSearch, replace = false) =>
+    navigate({
+      to: '.',
+      search: urlSearchOf(orderListSearch({ ...view, ...selection })),
+      replace,
+      resetScroll: false,
+    });
+  const preview = async (row: OrderListRow) => {
+    const occurrence = copies(row.order.id).findIndex((copy) => copy.id === row.id) + 1;
+    await panel({
+      order: row.order.id,
+      occurrence: occurrence > 1 ? occurrence : undefined,
+      details: expanded ? undefined : 'temporary',
     });
     document.getElementById('preview-article')?.focus();
   };
@@ -622,7 +635,7 @@ export function ProductionOrdersScreen() {
             <Button
               variant="outline"
               aria-expanded={expanded}
-              onClick={() => setDetails(expanded ? 'hidden' : 'open')}
+              onClick={() => panel({ details: expanded ? 'hidden' : undefined }, expanded)}
             >
               <PanelTop aria-hidden />
               {expanded ? 'Hide details' : 'Show details'}
@@ -648,9 +661,9 @@ export function ProductionOrdersScreen() {
             <OrderPreview
               row={current}
               view={cellView}
-              back={() => {
+              back={async () => {
                 const trigger = document.getElementById('current-order-preview');
-                if (details === 'temporary') flushSync(() => setDetails('hidden'));
+                if (view.details === 'temporary') await panel({ details: 'hidden' }, true);
                 trigger?.focus();
               }}
             />

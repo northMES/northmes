@@ -4,7 +4,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
-import { renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
+import { renderGanttRoute, renderPlanningAt, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -158,14 +158,43 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
   });
 
   it('PL3 returns to the same customer group when an order supplies two customers', async () => {
-    renderGanttRoute({ group: 'customer' }, undefined, 'orders');
+    const router = renderGanttRoute({ group: 'customer' }, undefined, 'orders');
     const buttons = await screen.findAllByRole('button', { name: 'Preview order 1001' });
     expect(buttons).toHaveLength(2);
     const second = buttons[1];
     if (!second) throw new Error('Missing second customer group');
     await userEvent.click(second);
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        group: 'customer',
+        order: 'po-1001',
+        occurrence: 2,
+      }),
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Back to list' }));
     expect(document.activeElement === second).toBe(true);
+    const shared = router.state.location.href;
+    cleanup();
+    renderPlanningAt(shared);
+    await screen.findByRole('region', { name: 'Bracket L 20-1001' });
+    const restored = screen.getAllByRole('button', { name: 'Preview order 1001' });
+    expect(restored.map((button) => button.getAttribute('aria-current'))).toEqual([null, 'true']);
+  });
+
+  it('PL1 opens the linked order and ignores a malformed occurrence without dropping the sort', async () => {
+    const router = renderGanttRoute(
+      { order: 'po-1004', occurrence: 'bad', sort: 'order' },
+      undefined,
+      'orders',
+    );
+    await screen.findByRole('region', { name: 'Hub 12 20-1004' });
+    expect(orderRows()[0]).toBe('1001');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview order 1001' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ order: 'po-1001', sort: 'order' }),
+    );
+    router.history.back();
+    await screen.findByRole('region', { name: 'Hub 12 20-1004' });
   });
 
   it('PL1 finds a translated article by name and shows its full code in both views', async () => {
