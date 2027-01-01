@@ -12,7 +12,7 @@ import {
   shiftsOn,
 } from '@northmes/planning-domain';
 import type { BoardRange } from './board-refresh.ts';
-import { analyzeGantt, placementWithSegments } from './gantt-analysis.ts';
+import { analyzeGantt, placementWithSegments, timelineQuantity } from './gantt-analysis.ts';
 import {
   type GanttDataSource,
   type GanttFrame,
@@ -229,16 +229,18 @@ export function releasedJob(
     return machineTimes;
   };
   const machineTimes = timesForTool(job.toolId);
+  const sendAhead = timelineQuantity(operation.sendAheadQuantity);
   const step: GanttOperation = {
     id: operation.id,
     // A job adds a split suffix to the shared order.operation number.
     displayNumber: job.displayNumber.replace(/^([^.]+\.\d+)\.\d+$/, '$1'),
     sequence: job.sequence,
     name: job.name,
-    quantity: Number(operation.quantity),
+    ...timelineQuantity(operation.quantity),
     rates,
     leadTimeS: operation.leadTimeS,
-    sendAheadQuantity: Number(operation.sendAheadQuantity),
+    sendAheadQuantity: sendAhead.quantity,
+    sendAheadQuantityText: sendAhead.quantityText,
     isLocked: operation.isLocked,
     version: operation.version,
     assignmentsUnavailable: job.assignments === undefined,
@@ -309,8 +311,7 @@ function timelineRow(
       }),
     operationId,
     orderId: job.productionOrderId,
-    quantity: Number(job.quantity),
-    quantityText: job.quantity,
+    ...timelineQuantity(job.quantity),
     ...(frozen && {
       frozenCounts: {
         piecesPerCycle: frozen.piecesPerCycle,
@@ -853,7 +854,7 @@ export function plantTimeline(
         ...(order.article && {
           articleName: order.article.nameTranslation ?? { text: order.article.name },
         }),
-        quantity: Number(order.quantity),
+        ...timelineQuantity(order.quantity),
         status: order.status,
         ...(order.routingSnapshotStatus === 'missing' && { missingOperations: true as const }),
         priority: order.priority ?? null,

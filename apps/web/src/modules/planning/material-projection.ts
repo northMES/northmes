@@ -79,6 +79,12 @@ function previewUnits(quantity: number) {
   return BigInt(quantity.toFixed(6).replace('.', ''));
 }
 
+// Only the numeric preview may round. Keep the running balance and minimum in millionths.
+function previewBalance(units: bigint): number {
+  const decimal = stockQuantity(units);
+  return Number(decimal);
+}
+
 /** The projected balance of an article over the plant's warehouses, or over those picked. */
 export function projectionOf(
   snapshot: InventorySnapshot,
@@ -90,7 +96,8 @@ export function projectionOf(
     (sum, row) => sum + previewUnits(row.quantity),
     0n,
   );
-  const start = Number(stockQuantity(units));
+  const start = previewBalance(units);
+  let lowestUnits = units;
   let lowest = { balance: start, atMs: snapshot.stockAsOfMs, dateOnly: false };
   const steps = snapshot.movements
     .filter((movement) => movement.article === article && picked.has(movement.warehouse))
@@ -98,8 +105,9 @@ export function projectionOf(
     .map((movement) => {
       if (!movement.counted) return { movement, balance: undefined };
       units += previewUnits(movement.quantity);
-      const balance = Number(stockQuantity(units));
-      if (balance < lowest.balance) {
+      const balance = previewBalance(units);
+      if (units < lowestUnits) {
+        lowestUnits = units;
         lowest = { balance, atMs: movement.atMs, dateOnly: movement.dateOnly };
       }
       return { movement, balance };

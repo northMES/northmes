@@ -168,8 +168,9 @@ function SupplyStep({
   const [quantity, setQuantity] = useState(String(line.quantity));
   const [reason, setReason] = useState('');
   const candidate = candidates.find((each) => each.order.id === picked);
-  const parsed = /^\d+$/.test(quantity.trim()) ? Number(quantity.trim()) : Number.NaN;
-  const valid = Number.isInteger(parsed) && parsed > 0 && parsed <= line.quantity;
+  const pieces = quantity.trim();
+  const parsed = /^\d+$/.test(pieces) ? Number.parseInt(pieces, 10) : Number.NaN;
+  const valid = Number.isSafeInteger(parsed) && parsed > 0 && parsed <= line.quantity;
   const fits = valid && candidate !== undefined && parsed <= candidate.free;
   const outcome = fits ? outcomeText(snapshot, line, candidate, parsed) : undefined;
   // The field's error is no live region, so the step announces a refusal as it does the outcome.

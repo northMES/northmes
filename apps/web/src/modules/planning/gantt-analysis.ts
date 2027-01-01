@@ -42,6 +42,11 @@ import { windowsForRange } from './timeline/availability-shading.ts';
 /** A snapshot before its analysis. */
 export type GanttSnapshotBase = Omit<GanttSnapshot, 'analysis'>;
 
+/** Timeline geometry can round. Keep the saved decimal for labels, splits and run times. */
+export function timelineQuantity(decimal: string) {
+  return { quantity: Number(decimal), quantityText: decimal };
+}
+
 /** A half-open range in epoch milliseconds. */
 export interface AnalysisRange {
   readonly fromMs: number;
@@ -393,8 +398,7 @@ function orderForReview(
     }
     return {
       ...row,
-      quantityText: remaining,
-      quantity: Number(remaining),
+      ...timelineQuantity(remaining),
       plannedRunS,
       placement: { ...row.placement, endMs: work.endMs, segments: work.segments },
     };
