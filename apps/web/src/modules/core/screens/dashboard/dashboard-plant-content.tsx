@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useQuery } from '@apollo/client/react';
+import { planningLinks } from '@northmes/planning-contracts';
+import { useShell } from '@northmes/web-sdk';
+import { Link } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { announceWhileVisible } from '../../../../ui/lib/announce.ts';
+import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import { isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { useViewer } from '../../use-viewer.ts';
@@ -46,8 +50,13 @@ function Articles({ title }: { title: string }) {
   );
 }
 
-function Orders({ title }: { title: string }) {
-  const { data, error, refetch } = useQuery(DashboardOrders, { fetchPolicy: 'network-only' });
+function Orders({ title, showArticle }: { title: string; showArticle: boolean }) {
+  const { plant } = useShell();
+  const lang = useDataLanguage();
+  const { data, error, refetch } = useQuery(DashboardOrders, {
+    fetchPolicy: 'network-only',
+    variables: { showArticle },
+  });
   if (!data) return <Pending title={title} error={error} retry={refetch} />;
   const { edges, totalCount } = data.planningProductionOrderList;
   if (!totalCount) return <p>No production orders yet.</p>;
@@ -59,8 +68,27 @@ function Orders({ title }: { title: string }) {
       <ul className="divide-y divide-border">
         {edges.map(({ node }) => (
           <li className="flex flex-wrap justify-between gap-2 py-2" key={node.id}>
-            <span className="font-mono wrap-anywhere">{node.number}</span>
-            {node.status}
+            {showArticle && node.article && (
+              <div className="w-full wrap-anywhere">
+                <span lang={lang} className="font-semibold">
+                  {node.article.name}
+                </span>{' '}
+                <span className="font-mono text-muted-foreground">{node.article.code}</span>
+              </div>
+            )}
+            <Link
+              className="font-mono wrap-anywhere text-link underline"
+              to={planningLinks.orders.order({ plant, orderId: node.id }, { source: 'plant' }).href}
+            >
+              {node.number}
+            </Link>
+            <span className="capitalize">
+              {node.status === 'released'
+                ? 'Released'
+                : node.status === 'planned'
+                  ? 'Planned'
+                  : node.status}
+            </span>
           </li>
         ))}
       </ul>
@@ -137,7 +165,7 @@ export function DashboardPlantContent({
       {type === 'VALUE' ? (
         <Articles title={title} />
       ) : type === 'LIST' ? (
-        <Orders title={title} />
+        <Orders title={title} showArticle={viewer.can('core.article:read')} />
       ) : (
         <Machines title={title} chart={type === 'CHART'} />
       )}

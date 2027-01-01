@@ -160,6 +160,16 @@ test('E05-S15 the first stock order appears in Production orders and Release ord
   await signInAgain();
   await expect(job).toContainText('Mounting plate');
   await checkPage('first saved job before machine setup');
+  await open('Dashboard');
+  const saved = main.getByRole('link', { name: 'FIRST-120' });
+  await expect(saved).toBeVisible();
+  await expect(main.getByRole('listitem').filter({ hasText: 'FIRST-120' })).toContainText(
+    'Mounting plate',
+  );
+  await checkPage('first released order on the dashboard');
+  await saved.click();
+  await expect(main.getByRole('heading', { name: 'Order FIRST-120' })).toBeVisible();
+  await checkPage('saved order opened from the dashboard');
 });
 
 test('E05-S15 First admin creates a plant, rejects a duplicate slug and recovers the dashboard', async ({
