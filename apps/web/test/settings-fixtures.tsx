@@ -126,10 +126,19 @@ export function companies() {
   } satisfies directory.CoreCompaniesQuery;
 }
 
-export function demoCompanies() {
+export function seedCompanies() {
   const directory = companies();
-  directory.coreCompanies[0].plants[0].id = '019a0000-0000-7000-8000-00000000a001';
-  directory.coreCompanies[0].plants[1].id = '019a0000-0000-7000-8000-00000000a002';
+  const company = directory.coreCompanies[0];
+  company.id = '019a0000-0000-7000-8000-00000000c001';
+  company.plants[0].id = '019a0000-0000-7000-8000-00000000a001';
+  company.plants[1].id = '019a0000-0000-7000-8000-00000000a002';
+  return directory;
+}
+
+export function demoCompanies() {
+  const directory = seedCompanies();
+  const company = directory.coreCompanies[0];
+  company.plants = company.plants.map((plant) => ({ ...plant, examples: true }));
   return directory;
 }
 

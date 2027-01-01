@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
 import {
   presentationSettings,
   resolvePresentationSettings,
   savePresentationSettings,
 } from '@northmes/core-contracts';
+import type { ServerEnv } from '@northmes/sdk/config';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { readSettings as effectiveSettings } from '@northmes/sdk/settings';
 import type { Transaction } from 'kysely';
 import { z } from 'zod';
+import { isExamplePlant } from '../../../example-plants.ts';
 import { type Principal, runAs } from '../../../principal.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { accessOf, atPlant, canOpen } from './access/access.ts';
@@ -72,6 +75,7 @@ export function presentationRecord({
 export class PresentationService {
   constructor(
     @Inject(DATABASE) private readonly db: ScopedDatabase<SettingsDatabase & CoreDatabase>,
+    @Inject(ConfigService) private readonly config: ConfigService<ServerEnv, true>,
   ) {}
 
   async boot(principal: Principal, address: string) {
@@ -102,7 +106,17 @@ export class PresentationService {
         ),
       ),
     );
-    return { plant: { id, slug, name, timeZone, presentation: values } };
+    const examples = isExamplePlant(this.config.get('NODE_ENV', { infer: true }), companyId, id);
+    return {
+      plant: {
+        id,
+        slug,
+        name,
+        timeZone,
+        presentation: values,
+        ...(examples && { examples: true }),
+      },
+    };
   }
 
   read(companyId?: string) {

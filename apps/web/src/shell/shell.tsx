@@ -34,7 +34,6 @@ import {
   useState,
 } from 'react';
 import { Subject, takeUntil, throwError } from 'rxjs';
-import { examplePlantIds } from '../../../../scripts/stack/example-plants.ts';
 import type { AuthSession } from '../auth/auth-session.ts';
 import { returnPathOf, signInPath, signInSearch } from '../auth/sign-in-link.ts';
 import { SignInScreen } from '../auth/sign-in-screen/index.ts';
@@ -599,7 +598,7 @@ function PlantLayout({
     fetch,
   );
   const locked = mismatch || (!!current && !found);
-  const examples = examplePlantIds.some((id) => id === current?.id);
+  const examples = current?.examples === true;
   const modules = useMemo(
     () =>
       examples

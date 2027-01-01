@@ -5,8 +5,8 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { type PlantRoute, type SettingsRoute, useShell } from '@northmes/web-sdk';
 import {
   createRoute,
-  lazyRouteComponent,
   Link,
+  lazyRouteComponent,
   Outlet,
   type RouteComponent,
   useLocation,
@@ -218,7 +218,10 @@ function PlanningSettings() {
   const href = fields ? board : planningLinks.settings.rules({ plant }).href;
   return (
     <PageFrame title="Preview unavailable">
-      <p>This link cannot show example settings at this plant. Changes on the live page affect the plant.</p>
+      <p>
+        This link cannot show example settings at this plant. Changes on the live page affect the
+        plant.
+      </p>
       <Link to={href} search={{}} className="text-link underline">
         Open live {fields ? 'Board fields' : 'Planning rules'}
       </Link>

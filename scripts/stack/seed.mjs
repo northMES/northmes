@@ -10,14 +10,14 @@
 import { randomBytes, scrypt } from 'node:crypto';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { examplePlantIds } from './example-plants.ts';
+import { exampleCompanyId, examplePlantIds } from '../../apps/backend/src/example-plants.ts';
 
 /**
  * The seed's company: a Better Auth organization, whose slug is the company's id (ADR 0066), and
  * the root of the scope tree.
  */
 export const seedCompany = {
-  id: '019a0000-0000-7000-8000-00000000c001',
+  id: exampleCompanyId,
   organizationId: '019a0000-0000-7000-8000-00000000c002',
   name: 'Demo Works',
   slug: 'demo-works',
