@@ -151,7 +151,9 @@ describe('planningReleaseProductionOrder', () => {
       });
       expect.soft(await change(writer, '1012')).toMatchObject({
         data: null,
-        errors: [{ path: [mutation], extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
+        errors: [
+          { path: [mutation], extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } },
+        ],
       });
       const { rows } = await db.command(fixtureAt(plant), (tx) =>
         tx.query(

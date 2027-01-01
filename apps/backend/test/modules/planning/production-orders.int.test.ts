@@ -840,7 +840,9 @@ describe('planningProductionOrders', () => {
         [id],
       ),
     );
-    expect(rows).toEqual([{ version: 1, deadline_date: null, deadline_time: null, revision: null }]);
+    expect(rows).toEqual([
+      { version: 1, deadline_date: null, deadline_time: null, revision: null },
+    ]);
   });
 
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {

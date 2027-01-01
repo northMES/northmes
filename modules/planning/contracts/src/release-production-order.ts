@@ -11,7 +11,7 @@ import { z } from 'zod';
 export const releaseProductionOrder = defineCommandContract({
   name: 'planning.releaseProductionOrder',
   description:
-    'Releases a planned production order. Needs planning.productionOrder:release; command validators of other modules and plugins may veto it.',
+    'Releases a planned production order. Needs planning.productionOrder:read and planning.productionOrder:release at its plant. Command validators of other modules and plugins may veto it.',
   target: 'existing',
   fields: z.object({
     verifiedStockUnit: stockUnit

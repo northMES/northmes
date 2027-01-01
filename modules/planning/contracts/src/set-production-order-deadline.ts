@@ -5,7 +5,8 @@ import { z } from 'zod';
 
 export const setProductionOrderDeadline = defineCommandContract({
   name: 'planning.setProductionOrderDeadline',
-  description: 'Replace or clear a plant-local deadline. Needs planning.productionOrder:update.',
+  description:
+    'Replace or clear a plant-local deadline. Needs planning.productionOrder:read and planning.productionOrder:update at its plant.',
   target: 'existing',
   permission: 'planning.productionOrder:update',
   fields: z
