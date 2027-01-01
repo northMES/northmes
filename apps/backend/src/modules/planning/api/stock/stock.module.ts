@@ -3,7 +3,7 @@
 import { Module } from '@nestjs/common';
 import { StockServiceModule } from '../../core/stock-service.module.ts';
 import { RecordStockCount } from './mutations/record-stock-count.mutation.ts';
-import { countList, stockList } from './queries/stock.list.ts';
+import { countList, requirementList, stockList } from './queries/stock.list.ts';
 import { StockQueryResolver } from './queries/stock.query.resolver.ts';
 
 @Module({
@@ -13,6 +13,7 @@ import { StockQueryResolver } from './queries/stock.query.resolver.ts';
     StockQueryResolver,
     stockList.ConnectionResolver,
     countList.ConnectionResolver,
+    requirementList.ConnectionResolver,
   ],
 })
 export class StockModule {}

@@ -126,6 +126,7 @@ describe('schemaSdl', () => {
       'planningProductionOrders',
       'planningSettings',
       'planningStockCountHistory',
+      'planningStockRequirements',
       'planningTimelineSettings',
       'planningUnplacedJobOrders',
       'planningWorkload',

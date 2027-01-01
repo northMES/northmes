@@ -3,6 +3,7 @@
 import { defineList } from '@northmes/sdk/lists';
 import { ManualStockItem } from '../types/manual-stock-item.type.ts';
 import { StockCount } from '../types/stock-count.type.ts';
+import { StockRequirement } from '../types/stock-requirement.type.ts';
 
 export const stockList = defineList({
   name: 'ManualStockItem',
@@ -21,3 +22,15 @@ export const countList = defineList({
   search: ['reason'],
 });
 export type CountArgs = Parameters<typeof countList.page>[2];
+
+export const requirementList = defineList({
+  name: 'StockRequirement',
+  node: () => StockRequirement,
+  sortFields: {
+    ORDER: { column: 'order_number', type: 'text' },
+    SEQUENCE: { column: 'sequence', type: 'integer' },
+  },
+  defaultOrderBy: [{ field: 'ORDER' }, { field: 'SEQUENCE' }],
+  search: ['order_number', 'operation_number'],
+});
+export type RequirementArgs = Parameters<typeof requirementList.page>[2];

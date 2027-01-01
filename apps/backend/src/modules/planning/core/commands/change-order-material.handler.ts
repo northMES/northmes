@@ -111,10 +111,11 @@ export const changeOrderMaterialHandler = {
     if (!retire) {
       if (!articleId || !sourceWarehouseId || !quantity)
         throw new BadRequestException('Complete the material fields.');
-      await lockArticleForPlanning(tx, plantId, articleId);
+      const stockUnit = await lockArticleForPlanning(tx, plantId, articleId);
       if (!(await lockWarehouseForPlanning(tx, plantId, sourceWarehouseId)))
         throw new BadRequestException('Choose an active warehouse at this plant.');
       const fields = {
+        stock_unit: stockUnit,
         article_id: articleId,
         source_warehouse_id: sourceWarehouseId,
         quantity,

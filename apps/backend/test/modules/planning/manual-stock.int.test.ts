@@ -255,6 +255,25 @@ describe('manual stock counts', () => {
     });
   });
 
+  it('E06-S07 isolates observations in Postgres and denies history edits by the runtime role', async () => {
+    const { client, input, fixture, other } = await place();
+    expect((await client.send(record, { input })).errors).toBeUndefined();
+    const select = 'select version from planning.stock_count where warehouse_id=$1';
+    const versions = (scopes: string[]) =>
+      db.command(
+        { ...fixture, scopes },
+        async (tx) => (await tx.query(select, [input.warehouseId])).rows,
+      );
+    expect(await versions(fixture.scopes)).toEqual([{ version: 1 }]);
+    expect(await versions([other])).toEqual([]);
+    await expect(
+      db.command(fixture, (tx) => tx.query('update planning.stock_count set quantity=1')),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      db.command(fixture, (tx) => tx.query('delete from planning.stock_count')),
+    ).rejects.toThrow(/permission denied/);
+  });
+
   it('E06-S07 requires all three reads even for a counter', async () => {
     const { restricted, input } = await place();
     for (const missing of reads) {

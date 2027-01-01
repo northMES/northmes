@@ -93,6 +93,7 @@ export interface PlanningDatabase {
     revision: Generated<string>;
   };
   'planning.production_order_material': {
+    stock_unit: StockUnitCode | null;
     created_by: string;
     created_at: Generated<Date>;
     retired_by: string | null;

@@ -548,6 +548,117 @@ describe('planningReleaseProductionOrder', () => {
     };
   }
 
+  it('E06-S07 exposes unstarted requirements once per material without treating them as actual stock', async () => {
+    const { input, client, mutation, plant, outside, orderId, second, slug } =
+      await materialFixture();
+    const query = `query($warehouseId:ID!,$articleId:ID!){
+      planningStockRequirements(warehouseId:$warehouseId,articleId:$articleId){
+        totalCount edges{node{id orderId orderNumber operationId operationNumber stockUnit quantity requiredAt}}
+      }
+    }`;
+    const args = { warehouseId: input.sourceWarehouseId, articleId: input.articleId };
+    expect((await client.send(query, args)).errors?.[0]?.extensions?.errorCode).toBe(
+      'core.forbidden',
+    );
+    if (!testApp) throw new Error('Missing app');
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      {
+        scopeId: plant,
+        permissions: ['core.article:read', 'core.warehouse:read', 'planning.stock:read'],
+      },
+    ]);
+    const stockReader = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    expect((await stockReader.send(query, args)).errors?.[0]?.extensions?.errorCode).toBe(
+      'core.forbidden',
+    );
+    const reader = await clientAt(plant);
+    expect((await client.send(mutation, { input })).errors).toBeUndefined();
+    await db.command(fixtureAt(plant), async (tx) => {
+      await tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity,split_number) values($1,$2,1,2)`,
+        [plant, input.id],
+      );
+      await tx.query(
+        `insert into planning.production_order_material
+        (scope_id,production_order_operation_id,article_id,source_warehouse_id,quantity,created_by)
+        values ($1,$2,$3,$4,3,uuidv7())`,
+        [plant, second.id, input.articleId, input.sourceWarehouseId],
+      );
+    });
+    expect(await outside.send(query, args)).toMatchObject({
+      data: { planningStockRequirements: { totalCount: 0, edges: [] } },
+    });
+    expect(await reader.send(query, args)).toMatchObject({
+      data: {
+        planningStockRequirements: {
+          totalCount: 2,
+          edges: [
+            {
+              node: {
+                orderId,
+                orderNumber: 'M40',
+                operationId: input.id,
+                operationNumber: 'M40.10',
+                quantity: '2.000001',
+                stockUnit: 'PIECE',
+                requiredAt: null,
+              },
+            },
+            {
+              node: {
+                operationId: second.id,
+                quantity: '3.000000',
+                stockUnit: null,
+                requiredAt: null,
+              },
+            },
+          ],
+        },
+      },
+    });
+    await db.command(fixtureAt(plant), async (tx) => {
+      await tx.query(
+        `with grp as (
+        insert into core.equipment_group(company_id,scope_id,scope_span,code,name,color,color_from)
+        select company_id,id,span,'G','Saws','palette-1','set' from core.scope where id=$1
+        returning id,scope_id,scope_span,company_id
+      ), machine as (
+        insert into core.equipment(company_id,scope_id,scope_span,code,name,equipment_group_id)
+        select company_id,scope_id,scope_span,'S','Saw',id from grp returning id
+      ) update planning.job_order set equipment_id=(select id from machine),
+        setup_start_at=case when split_number=2 then timestamptz '2027-02-01 08:00Z' else timestamptz '2027-02-01 09:00Z' end,
+        run_start_at='2027-02-01 09:00Z',end_at='2027-02-01 10:00Z',
+        cycle_time_entry_value=600,cycle_time_entry_unit='SECOND',cycle_time_s=600,
+        pieces_per_cycle=1,cycles_per_piece=1,retool_time_s=0,fixed_time_s=0,planning_factor=1,planned_run_s=3600
+        where production_order_operation_id=$2`,
+        [plant, input.id],
+      );
+    });
+    expect(await reader.send(query, args)).toMatchObject({
+      data: {
+        planningStockRequirements: {
+          edges: [
+            { node: { operationId: input.id, requiredAt: '2027-02-01T08:00:00.000Z' } },
+            { node: { requiredAt: null } },
+          ],
+        },
+      },
+    });
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity,status) values($1,$2,1,'active')`,
+        [plant, input.id],
+      ),
+    );
+    expect(await reader.send(query, args)).toMatchObject({
+      data: {
+        planningStockRequirements: { totalCount: 1, edges: [{ node: { operationId: second.id } }] },
+      },
+    });
+  });
+
   it('keeps the 101st released operation editable across cursor reads and changes', async () => {
     const { initial, read, input, client, mutation } = await materialFixture(true);
     expect(materialNodes(initial).map((node) => node.displayNumber)).toEqual(

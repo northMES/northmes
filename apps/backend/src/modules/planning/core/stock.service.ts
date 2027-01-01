@@ -5,10 +5,12 @@ import type { StockUnitCode } from '@northmes/contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
-import { readIn, stockArticles } from '../../core/public-api.ts';
+import { readIn, requestScope, stockArticles } from '../../core/public-api.ts';
 import {
   type CountArgs,
   countList,
+  type RequirementArgs,
+  requirementList,
   type StockArgs,
   stockList,
 } from '../api/stock/queries/stock.list.ts';
@@ -16,6 +18,17 @@ import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { countColumns, stockScope } from './stock-scope.ts';
 
 type StockDatabase = PlanningDatabase & {
+  requirements: {
+    id: string;
+    order_id: string;
+    order_number: string;
+    operation_id: string;
+    operation_number: string;
+    sequence: number;
+    quantity: string;
+    stock_unit: StockUnitCode | null;
+    required_at: Date | null;
+  };
   items: { id: string; code: string; name: string; stock_unit: StockUnitCode };
   latest: {
     quantity: string | null;
@@ -96,6 +109,50 @@ export class StockService {
             .where('warehouse_id', '=', warehouseId)
             .where('article_id', '=', articleId)
             .where(sql<boolean>`exists(select 1 from ${articles} a where a.id=${articleId})`),
+        args,
+      ),
+    );
+  }
+
+  requirements(warehouseId: string, articleId: string, args: RequirementArgs) {
+    const { scope, articles } = eligible(warehouseId, articleId);
+    requestScope('planning.productionOrder:read');
+    // One row per active material. Splits affect timing, never the line quantity.
+    // Exclude operations with started jobs because the remaining consumption is unknown.
+    const lines = sql<StockDatabase['requirements']>`(
+      select m.id,po.id as order_id,po.number as order_number,op.id as operation_id,
+        op.display_number as operation_number,op.sequence,m.quantity,m.stock_unit,jobs.required_at
+      from planning.production_order_material m
+      join planning.production_order_operation op
+        on op.scope_id=m.scope_id and op.id=m.production_order_operation_id
+      join planning.production_order po on po.scope_id=op.scope_id and po.id=op.production_order_id
+      join lateral (
+        select case when bool_and(j.setup_start_at is not null) then min(j.setup_start_at) end as required_at
+        from planning.job_order j
+        where j.scope_id=op.scope_id and j.production_order_operation_id=op.id
+        having bool_and(j.status='planned')
+      ) jobs on true
+      where m.scope_id=${scope.plantId} and m.source_warehouse_id=${warehouseId}
+        and m.article_id=${articleId} and m.retired_at is null
+        and po.status='released' and op.status in ('registered','planned')
+        and exists(select 1 from ${articles} a where a.id=m.article_id)
+    )`;
+    return readIn(scope, () =>
+      requirementList.page(
+        this.db,
+        (tx) =>
+          tx
+            .selectFrom(lines.as('requirements'))
+            .select([
+              'id',
+              'order_id as orderId',
+              'order_number as orderNumber',
+              'operation_id as operationId',
+              'operation_number as operationNumber',
+              'quantity',
+              'stock_unit as stockUnit',
+              'required_at as requiredAt',
+            ]),
         args,
       ),
     );

@@ -34,6 +34,12 @@ With `planning.stock:count` as well, call `planningRecordStockCount(input: Plann
 
 `planningStockCountHistory(warehouseId: ID!, articleId: ID!)` returns observations in descending version order. Select `id version quantity stockUnit countedAt reason source`. Counts have source `manual` and stay separate from ERP data. Both connections support `first` and `after`, `last` and `before`, `pageInfo` and `totalCount`. Moving a warehouse to another plant leaves its earlier observations at the original plant.
 
+### Projected material requirements
+
+`planningStockRequirements(warehouseId: ID!, articleId: ID!)` also requires `planning.productionOrder:read`. Page through `edges { node { id orderId orderNumber operationId operationNumber quantity stockUnit requiredAt } }`. Each active line appears once for a released operation whose jobs are all planned. The quantity is for the whole operation, including splits. `requiredAt` is the earliest saved setup start, or null until all jobs are placed. A null `stockUnit` means the line predates unit recording.
+
+These are planned requirements. They do not confirm a reservation, issue, receipt or available balance. Keep lines with an unknown or different unit separate from the count. Operations with started jobs are excluded because their remaining requirements are unknown.
+
 ## Production order materials
 
 `planningOrderMaterials(orderId: ID!)` returns a connection of released operations in sequence order, with the operation ID breaking ties. It requires `planning.productionOrder:read`, `core.article:read` and `core.warehouse:read` at the request plant. A line's `quantity` is decimal text for the whole order.
