@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { coreLinks } from '@northmes/core-contracts';
 import type { Locator, Page } from '@playwright/test';
 import { landingPath } from '../apps/web/src/ui/lib/landing-link.ts';
-import { test as base, expect, plant, uniqueCode } from './fixtures.ts';
+import { test as base, expect, freshSignInClient, plant, uniqueCode } from './fixtures.ts';
 
 type Check = (state: string) => Promise<void>;
 
@@ -55,6 +55,7 @@ const test = base.extend<{
     await use(async (prefix, audit) => {
       const admin = stack.createFirstAdmin?.(prefix);
       if (!admin) throw new Error('Expected the new company admin');
+      await freshSignInClient(page);
       await page.goto(landingPath);
       await expect(page.getByLabel('Email')).toBeVisible();
       await audit?.('First admin sign in');
