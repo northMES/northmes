@@ -39,6 +39,13 @@ test.describe('the order lists', () => {
     await expect(page.getByRole('heading', { name: 'Bracket L 20-1001' })).toBeFocused();
     await expect(preview).toHaveAttribute('aria-current', 'true');
     await checkState('production order preview at 320 px');
+    await page.goBack();
+    await expect(show).toBeVisible();
+    await expect(preview).toBeFocused();
+    await expect(preview).toBeInViewport();
+    await checkState('browser Back restored preview focus at 320 px');
+    await preview.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Bracket L 20-1001' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(show).toBeVisible();
     await expect(preview).toBeFocused();

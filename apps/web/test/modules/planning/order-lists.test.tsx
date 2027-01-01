@@ -44,6 +44,31 @@ function rowOf(attribute: 'data-order' | 'data-line', value: string): HTMLElemen
 }
 
 describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => {
+  it('PL3 opens the page containing a shared order and clears its selection on a new sort', async () => {
+    const snapshot = g1Snapshot();
+    const sample = snapshot.productionOrders[0];
+    if (!sample) throw new Error('Missing example order');
+    const productionOrders = Array.from({ length: 14 }, (_, index) => ({
+      ...sample,
+      number: String(2000 + index),
+      id: `po-${2000 + index}`,
+    }));
+    const router = renderGanttRoute(
+      { order: 'po-2013', sort: 'order' },
+      sourceOf({ ...snapshot, productionOrders }),
+      'orders',
+    );
+    await screen.findByText('Rows 13 to 14 of 14');
+    expect(
+      screen.getByRole('button', { name: 'Preview order 2013' }).getAttribute('aria-current'),
+    ).toBe('true');
+    const table = screen.getByRole('table', { name: 'Production orders' });
+    await userEvent.click(within(table).getByRole('button', { name: 'Article' }));
+    await screen.findByText('Rows 1 to 12 of 14');
+    expect(router.state.location.search.order).toBeUndefined();
+    expect(router.state.location.search.occurrence).toBeUndefined();
+  });
+
   it('PL3 pages a large group by 12 without losing filters, totals or row spacing', async () => {
     const snapshot = g1Snapshot();
     const sample = snapshot.productionOrders.find((order) => order.number === '1001');
@@ -98,6 +123,7 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
     );
     await screen.findByRole('heading', { name: /Gear blank/ });
     const due = screen.getByRole('combobox', { name: 'Deadline' });
+    expect(screen.getByText('Deadline', { selector: 'label' }).getAttribute('for')).toBe(due.id);
     await userEvent.selectOptions(due, 'Due today');
     await waitFor(() => expect(orderRows()).toEqual(['1002']));
     expect(rowOf('data-order', '1002').textContent).toContain('2026-11-05');

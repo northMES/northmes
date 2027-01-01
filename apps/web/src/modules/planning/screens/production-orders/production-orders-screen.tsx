@@ -444,8 +444,25 @@ export function ProductionOrdersScreen() {
   const presentation = usePresentation();
   const view = orderListSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
-  const show = ({ page: _previousPage, ...next }: OrderListSearch, page = 1) =>
-    navigate({ to: '.', search: urlSearchOf(page > 1 ? { ...next, page } : next), replace: true });
+  const show = (
+    {
+      page: _previousPage,
+      order: _order,
+      occurrence: _occurrence,
+      details,
+      ...next
+    }: OrderListSearch,
+    page = 1,
+  ) =>
+    navigate({
+      to: '.',
+      search: urlSearchOf({
+        ...next,
+        ...(page > 1 && { page }),
+        ...(details && { details: 'hidden' }),
+      }),
+      replace: true,
+    });
   const { snapshot, error, retry } = usePlanningSnapshot();
   const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
   const [roomy, setRoomy] = useState(false);
@@ -512,7 +529,12 @@ export function ProductionOrdersScreen() {
   // other orders to a different page or change a group's total.
   const occurrences = groups?.flatMap((group) => group.rows) ?? rows;
   const pageCount = Math.max(1, Math.ceil(occurrences.length / pageSize));
-  const page = Math.min(view.page ?? 1, pageCount);
+  // Resolve a shared selection before paging. The same order can supply several customers.
+  const copies = (id: string) => occurrences.filter((row) => row.order.id === id);
+  const selected = view.order ? copies(view.order)[(view.occurrence ?? 1) - 1] : undefined;
+  const page = selected
+    ? Math.floor(occurrences.indexOf(selected) / pageSize) + 1
+    : Math.min(view.page ?? 1, pageCount);
   const start = (page - 1) * pageSize;
   const pageRows = occurrences.slice(start, start + pageSize);
   const pageIds = new Set(pageRows.map((row) => row.id));
@@ -521,14 +543,20 @@ export function ProductionOrdersScreen() {
     pageGroups?.flatMap((group) =>
       collapsed.has(group.id) ? [] : group.rows.filter((row) => pageIds.has(row.id)),
     ) ?? pageRows;
-  // Count across pages before collapsing groups. The internal row id includes the
-  // customer name, so only share the order id and its one-based occurrence.
-  const copies = (id: string) => occurrences.filter((row) => row.order.id === id);
-  const selected = view.order ? copies(view.order)[(view.occurrence ?? 1) - 1] : undefined;
-  const current =
-    visibleRows.find((row) => row.id === selected?.id) ??
-    visibleRows.find((row) => row.order.id === view.order) ??
-    visibleRows[0];
+  const current = view.order ? visibleRows.find((row) => row === selected) : visibleRows[0];
+  const temporaryTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (view.details === 'temporary') {
+      temporaryTrigger.current = document.getElementById('current-order-preview');
+      return;
+    }
+    // Browser Back can remove the focused panel and restore a different URL selection.
+    const trigger = temporaryTrigger.current;
+    temporaryTrigger.current = null;
+    if (!expanded && trigger?.isConnected && document.activeElement === document.body) {
+      trigger.focus();
+    }
+  }, [view.details, expanded, current?.id]);
   const panel = (selection: OrderListSearch, replace = false) =>
     navigate({
       to: '.',
@@ -680,18 +708,21 @@ export function ProductionOrdersScreen() {
               onFilterChange={(key, values) => show(filteredBy(view, key, values))}
               onClearFilters={() => show(unfiltered(view))}
             />
-            <NativeSelect
-              aria-label="Deadline"
-              value={view.due ?? ''}
-              onChange={(event) =>
-                show(orderListSearch({ ...view, due: event.currentTarget.value }))
-              }
-            >
-              <NativeSelectOption value="">All deadlines</NativeSelectOption>
-              <NativeSelectOption value="overdue">Overdue</NativeSelectOption>
-              <NativeSelectOption value="today">Due today</NativeSelectOption>
-              <NativeSelectOption value="tomorrow">Due tomorrow</NativeSelectOption>
-            </NativeSelect>
+            <div className="flex items-center gap-2 text-sm">
+              <label htmlFor="order-deadline">Deadline</label>
+              <NativeSelect
+                id="order-deadline"
+                value={view.due ?? ''}
+                onChange={(event) =>
+                  show(orderListSearch({ ...view, due: event.currentTarget.value }))
+                }
+              >
+                <NativeSelectOption value="">All deadlines</NativeSelectOption>
+                <NativeSelectOption value="overdue">Overdue</NativeSelectOption>
+                <NativeSelectOption value="today">Due today</NativeSelectOption>
+                <NativeSelectOption value="tomorrow">Due tomorrow</NativeSelectOption>
+              </NativeSelect>
+            </div>
             <div className="ms-auto flex items-center gap-2 text-sm">
               <label htmlFor="order-density">Rows</label>
               <NativeSelect
