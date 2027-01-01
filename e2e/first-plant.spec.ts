@@ -205,6 +205,7 @@ test('E07-S02 first admin creates customer demand and recovers saved supply afte
     .getByRole('dialog')
     .getByLabel(/^Order number/)
     .fill('P-120');
+  await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
   await checkA11y('First supplying order');
   await button('Create order').click();
   await expect(page.getByRole('row').filter({ hasText: 'P-120' })).toBeVisible();
