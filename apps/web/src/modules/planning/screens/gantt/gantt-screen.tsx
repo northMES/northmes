@@ -852,7 +852,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     state = {
       status: 'empty',
       title: 'No open orders',
-      description: 'Every order of this plant is finished or cancelled.',
+      description: 'Open production orders will appear here.',
     };
   }
 

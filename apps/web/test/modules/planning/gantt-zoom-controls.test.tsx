@@ -267,6 +267,7 @@ describe('the smooth zoom of the order Gantt (ADR 0090, Gestures, buttons and ke
       sourceOf({ ...g1Snapshot(), productionOrders: [] }),
     );
     await screen.findByText('No open orders');
+    expect(screen.getByText('Open production orders will appear here.')).toBeTruthy();
     // No time area is drawn, so the zoom buttons over it are not either.
     expect(screen.queryByRole('group', { name: 'Zoom' })).toBeNull();
 
