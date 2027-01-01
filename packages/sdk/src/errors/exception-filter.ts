@@ -51,7 +51,9 @@ export function toGraphQLError(exception: unknown): GraphQLError | undefined {
 
 /** Parsers also run without Nest's filter, so return the same GraphQL error to direct callers. */
 export function invalidGraphQLInput(label: string, fieldErrors: FieldError[]): GraphQLError {
-  const problems = fieldErrors.map(({ path, message }) => `${path.join('.') || 'input'}: ${message}`);
+  const problems = fieldErrors.map(
+    ({ path, message }) => `${path.join('.') || 'input'}: ${message}`,
+  );
   const error = new DomainError({
     status: HttpStatus.BAD_REQUEST,
     code: 'core.invalid_input',
