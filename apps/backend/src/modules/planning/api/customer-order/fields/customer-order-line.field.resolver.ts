@@ -18,7 +18,12 @@ export class CustomerOrderLineFieldResolver {
     nullable: true,
     description: 'Requested article when visible at this plant. Needs core.article:read.',
   })
-  article(@Parent() line: CustomerOrderLine, @Context() context: RequestContext) {
+  article(
+    @Parent() line: CustomerOrderLine & { authorizedCompanyId?: string },
+    @Context() context: RequestContext,
+  ) {
+    if (line.authorizedCompanyId)
+      return this.articles.byId(line.articleId, line.authorizedCompanyId);
     requestScope('core.article:read');
     return loaderFor(context, 'core.article', (ids: readonly string[]) =>
       this.articles.byIds(ids),
@@ -28,7 +33,12 @@ export class CustomerOrderLineFieldResolver {
     nullable: true,
     description: 'Header at the request plant. Needs planning.customerOrder:read.',
   })
-  customerOrder(@Parent() line: CustomerOrderLine, @Context() context: RequestContext) {
+  customerOrder(
+    @Parent() line: CustomerOrderLine & { authorizedCompanyId?: string },
+    @Context() context: RequestContext,
+  ) {
+    if (line.authorizedCompanyId)
+      return this.orders.companyHeader(line.customerOrderId, line.authorizedCompanyId);
     return loaderFor(context, 'planning.customerOrder', (ids: readonly string[]) =>
       this.orders.byIds(ids),
     ).load(line.customerOrderId);

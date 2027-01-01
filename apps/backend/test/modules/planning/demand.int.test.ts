@@ -199,6 +199,30 @@ describe('E07-S02 customer orders', () => {
     ).toMatchObject({ data: { planningSetProductionOrderDemand: { version: 3 } } });
     for (const [sql, id, value] of edits) expect((await edit(sql, id, value)).rowCount).toBe(1);
   });
+  it('E07-S02 a company move resolves the destination article, header and buyer in the authorized company', async () => {
+    const { seed, a, b, company, companyClient, lineId, articleId, orderId, customerId, sibling } =
+      await setup();
+    await seed(a);
+    const result = await companyClient.send(
+      `mutation($input:PlanningSetDeliveringPlantInput!){
+      planningSetDeliveringPlant(input:$input){version article{id code} customerOrder{id number customer{id code}}}
+    }`,
+      { input: { id: lineId, companyId: company, expectedVersion: 1, deliveringPlantId: b } },
+    );
+    expect(
+      await sibling.send(`query($id:ID!){planningCustomerOrderLine(id:$id){version}}`, {
+        id: lineId,
+      }),
+    ).toMatchObject({ data: { planningCustomerOrderLine: { version: 2 } } });
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toMatchObject({
+      planningSetDeliveringPlant: {
+        version: 2,
+        article: { id: articleId, code: 'A1' },
+        customerOrder: { id: orderId, number: 'CO1', customer: { id: customerId, code: 'C1' } },
+      },
+    });
+  });
   it('E07-S02 refuses demand on another plant’s line', async () => {
     const { client, po, lineId, seed, b } = await setup();
     await seed(b);

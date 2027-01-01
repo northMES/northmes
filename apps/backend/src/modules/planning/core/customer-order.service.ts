@@ -3,7 +3,7 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { z } from 'zod';
-import { requestScope } from '../../core/public-api.ts';
+import { readIn, requestScope } from '../../core/public-api.ts';
 import {
   type DemandArgs,
   demandList,
@@ -48,14 +48,21 @@ export class CustomerOrderService {
   header(id: string) {
     const { companyId } = readOrders();
     if (!z.uuid().safeParse(id).success) throw new BadRequestException('Choose a customer order.');
-    return this.db.transaction((tx) =>
-      tx
-        .selectFrom('planning.customer_order')
-        .select(headerColumns)
-        .where('scope_id', '=', companyId)
-        .where('id', '=', id)
-        .executeTakeFirst(),
+    return this.companyHeader(id, companyId);
+  }
+  async companyHeader(id: string, companyId: string) {
+    const scope = requestScope('planning.customerOrder:read', companyId);
+    const header = await readIn(scope, () =>
+      this.db.transaction((tx) =>
+        tx
+          .selectFrom('planning.customer_order')
+          .select(headerColumns)
+          .where('scope_id', '=', companyId)
+          .where('id', '=', id)
+          .executeTakeFirst(),
+      ),
     );
+    return header && !scope.plantId ? { ...header, authorizedCompanyId: companyId } : header;
   }
   headers(args: HeaderArgs, customerId?: string | null) {
     const { companyId } = readOrders();

@@ -64,12 +64,16 @@ export const setDeliveringPlantHandler = {
       await lockArticleForPlanning(tx, next, target.article_id);
     }
     const scopeId = next ?? companyId;
-    if (scopeId === target.scope_id)
-      return tx
+    // Field resolvers run after the transaction, outside its company settings.
+    const context = plantId ? {} : { authorizedCompanyId: companyId };
+    if (scopeId === target.scope_id) {
+      const current = await tx
         .selectFrom('planning.customer_order_line')
         .select(lineColumns)
         .where('id', '=', target.id)
         .executeTakeFirstOrThrow();
+      return { ...current, ...context };
+    }
     const line = await tx
       .updateTable('planning.customer_order_line')
       .set({ scope_id: scopeId })
@@ -77,6 +81,6 @@ export const setDeliveringPlantHandler = {
       .returning(lineColumns)
       .executeTakeFirstOrThrow();
     await publishLine(publish, scopeId, line);
-    return line;
+    return { ...line, ...context };
   },
 };

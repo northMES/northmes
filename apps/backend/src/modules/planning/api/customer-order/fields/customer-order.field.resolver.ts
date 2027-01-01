@@ -21,7 +21,12 @@ export class CustomerOrderFieldResolver {
     nullable: true,
     description: 'The buyer, including archived customers. Needs core.customer:read.',
   })
-  customer(@Parent() order: CustomerOrder, @Context() context: RequestContext) {
+  customer(
+    @Parent() order: CustomerOrder & { authorizedCompanyId?: string },
+    @Context() context: RequestContext,
+  ) {
+    if (order.authorizedCompanyId)
+      return this.customers.byId(order.customerId, order.authorizedCompanyId);
     requestScope('core.customer:read');
     return loaderFor(context, 'planning.customer', (ids: readonly string[]) =>
       this.customers.byIds(ids),
