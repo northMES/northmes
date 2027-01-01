@@ -389,7 +389,7 @@ function SavedPlant({ plant }: { plant: string }) {
             </p>
           )}
           <a
-            className="inline-flex min-h-(--nm-target-min) items-center justify-self-start text-link underline"
+            className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center justify-self-start text-link underline"
             href={coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href}
           >
             Plant working hours

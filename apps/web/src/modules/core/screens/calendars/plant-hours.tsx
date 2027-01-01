@@ -110,9 +110,10 @@ export function PlantHours({ calendarId }: { calendarId?: string | undefined }) 
       crumbs={calendarId ? [{ label: 'Calendars', href: back }] : []}
       actions={
         data &&
+        !draft &&
         !error && (
           <Link
-            className="text-link underline"
+            className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
             to={coreLinks.settings.calendars({ plant }, { source: 'plant' }).href}
           >
             Plant exceptions
@@ -142,7 +143,10 @@ export function PlantHours({ calendarId }: { calendarId?: string | undefined }) 
                     title: 'This calendar does not exist or you cannot see it',
                     description: 'Open Calendars to see the working hours for this plant.',
                     action: (
-                      <Link className="text-link underline" to={back}>
+                      <Link
+                        className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
+                        to={back}
+                      >
                         Back to Calendars
                       </Link>
                     ),

@@ -64,7 +64,7 @@ export function PlantExceptions() {
         data &&
         !error && (
           <Link
-            className="text-link underline"
+            className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
             to={coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href}
           >
             Plant working hours

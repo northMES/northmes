@@ -5,10 +5,11 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { CalendarMachines } from '../../../src/modules/core/screens/calendars/calendar-machines.graphql.ts';
+import { CoreUpdateCalendarVersion } from '../../../src/modules/core/screens/calendars/update-calendar-version.graphql.ts';
 import { WorkingHours } from '../../../src/modules/core/screens/calendars/working-hours.graphql.ts';
 import { politeRegionId } from '../../../src/ui/lib/announce.ts';
 import { forbiddenError } from './access-fixtures.ts';
-import { plant, renderCoreAt } from './core-app.tsx';
+import { holdRequests, plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(cleanup);
 const url = coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href;
@@ -68,7 +69,7 @@ function hours(...plantPermissions: string[]) {
             productionDayStart: '06:00',
             versions: [
               {
-                id: 'version',
+                id: '01999999-9999-7999-8999-999999999999',
                 effectiveFrom: '2099-01-05',
                 version: 2,
                 frozen: false,
@@ -86,6 +87,39 @@ function hours(...plantPermissions: string[]) {
 async function announced(message: string) {
   await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
 }
+
+it('E06-S09 CA1 hides Plant exceptions while editing and until the version save finishes', async () => {
+  const held = holdRequests((operation) => operation.operationName === 'CoreUpdateCalendarVersion');
+  const saved = hours('core.calendar:manage');
+  renderCoreAt(
+    url,
+    [
+      saved,
+      {
+        request: { query: CoreUpdateCalendarVersion, variables: () => true },
+        result: {
+          data: {
+            coreUpdateCalendarVersion: { id: '01999999-9999-7999-8999-999999999999', version: 3 },
+          },
+        },
+      },
+      saved,
+    ],
+    { examples: false, hold: held.link },
+  );
+  const user = userEvent.setup();
+  const exceptions = { name: 'Plant exceptions' };
+  await screen.findByRole('link', exceptions);
+  await user.click(screen.getByRole('button', { name: 'Edit version' }));
+  const save = await screen.findByRole('button', { name: 'Save working hours' });
+  expect(screen.queryByRole('link', exceptions)).toBeNull();
+  await user.click(save);
+  await screen.findByRole('button', { name: 'Save working hours', busy: true });
+  expect(screen.queryByRole('link', exceptions)).toBeNull();
+  held.release();
+  await screen.findByRole('link', exceptions);
+  expect(screen.queryByRole('button', { name: 'Save working hours' })).toBeNull();
+});
 
 it('CA1 announces the same rotation error on each keyboard save and keeps it visible', async () => {
   renderCoreAt(url, [hours('core.calendar:manage')]);
