@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { ApolloLink } from '@apollo/client/link';
 import { coreLinks } from '@northmes/core-contracts';
 import { cleanup, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { print } from 'graphql';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CorePlantClock } from '../../../src/modules/core/screens/plant/plant-clock.graphql.ts';
 import { PlantOverview } from '../../../src/modules/core/screens/plant/plant-overview.graphql.ts';
 import { CoreRenamePlant } from '../../../src/modules/core/screens/plant/rename-plant.graphql.ts';
 import { plant, renderCoreAt } from './core-app.tsx';
@@ -29,6 +32,11 @@ function field(name: string, role: 'textbox' | 'combobox' = 'textbox') {
 describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () => {
   it('PP1 a rename-only user can edit without calendar access and keeps the draft on conflict', async () => {
     const user = userEvent.setup();
+    const requests: string[] = [];
+    const capture = new ApolloLink((operation, forward) => {
+      requests.push(print(operation.query));
+      return forward(operation);
+    });
     renderCoreAt(
       coreLinks.settings.plant({ plant: 'blank-works/west' }).href,
       [
@@ -63,7 +71,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
           },
         },
       ],
-      { companyScoped: true, examples: false },
+      { companyScoped: true, examples: false, hold: capture },
     );
     await user.type(await screen.findByRole('textbox', { name: 'Plant name' }), ' Mill');
     expect(screen.queryByText('Time zone')).toBeNull();
@@ -72,6 +80,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
     await user.click(screen.getByRole('button', { name: 'Save plant name' }));
     expect(await screen.findByRole('button', { name: 'Reload plant' })).toBeTruthy();
     expect(field('Plant name').value).toBe('West Mill');
+    expect(requests.join('\n')).not.toContain('corePlantClock');
   });
   it('PP1 hides the clock and working hours link when the plant is missing', async () => {
     renderCoreAt(
@@ -82,8 +91,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
           result: {
             data: {
               coreCompanies: [],
-              coreViewer: { plantPermissions: [] },
-              corePlantClock: { timeZone: 'America/New_York', productionDayStart: '14:05' },
+              coreViewer: { plantPermissions: ['core.calendar:read'] },
             },
           },
         },
@@ -100,6 +108,22 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
       [
         {
           request: { query: PlantOverview },
+          result: {
+            data: {
+              coreViewer: { plantPermissions: ['core.calendar:read'] },
+              coreCompanies: [
+                {
+                  id: '2',
+                  name: 'Blank Works',
+                  slug: 'blank-works',
+                  plants: [{ id: 'p2', slug: 'west', name: 'West', version: 3 }],
+                },
+              ],
+            },
+          },
+        },
+        {
+          request: { query: CorePlantClock },
           result: {
             errors: [
               {
@@ -135,7 +159,14 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
                   plants: [{ id: 'p2', slug: 'west', name: 'West Works', version: 1 }],
                 },
               ],
-              coreViewer: { plantPermissions: ['core.settings:manage'] },
+              coreViewer: { plantPermissions: ['core.settings:manage', 'core.calendar:read'] },
+            },
+          },
+        },
+        {
+          request: { query: CorePlantClock },
+          result: {
+            data: {
               corePlantClock: { timeZone: 'America/New_York', productionDayStart: '14:05' },
             },
           },
@@ -160,8 +191,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
           request: { query: PlantOverview },
           result: {
             data: {
-              corePlantClock: null,
-              coreViewer: { plantPermissions: ['core.plant:update'] },
+              coreViewer: { plantPermissions: ['core.plant:update', 'core.calendar:read'] },
               coreCompanies: [
                 {
                   id: '1',
@@ -179,6 +209,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
             },
           },
         },
+        { request: { query: CorePlantClock }, result: { data: { corePlantClock: null } } },
       ],
       { companyScoped: true },
     );

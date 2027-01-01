@@ -15,11 +15,8 @@ export interface MenuLink {
   readonly icon: NavIconName;
   /** Builds the link for a plant, such as the entry planningLinks.board of a link manifest. */
   readonly link: (params: { readonly plant: string }) => { readonly href: string };
-  /**
-   * The permission the entry's page reads with: the shell shows the entry only to a user who holds
-   * it at the plant.
-   */
-  readonly permission?: string;
+  /** Show the entry if the user holds any listed permission at the plant. */
+  readonly permission?: string | readonly string[];
   /**
    * settings puts the entry in the plant settings navigation instead of the main sidebar, and the
    * shell draws the settings layout around its page (ADR 0066).
@@ -117,12 +114,11 @@ export const shellModules: readonly ShellModule[] = [
           },
         ],
       },
-      // The Plant page keeps its existing navigation gate. Renaming needs core.plant:update.
       {
         label: 'Plant',
         icon: 'Factory',
         link: coreLinks.settings.plant,
-        permission: 'core.roleAssignment:manage',
+        permission: ['core.roleAssignment:manage', 'core.plant:update'],
         area: 'settings',
       },
       // Plant settings (ADR 0066; design shell-313, #688 and #729): the machines and the

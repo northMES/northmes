@@ -11,7 +11,6 @@ if (false) {
         id name slug
         plants { id name slug version }
       }
-      corePlantClock { timeZone productionDayStart }
       coreViewer { plantPermissions }
     }
   `;

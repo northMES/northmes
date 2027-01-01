@@ -28,6 +28,7 @@ import { plantPageSearch } from '../../plant-settings-search.ts';
 import { usePlantSettings } from '../../plant-settings-source-context.ts';
 import { plantSettingsForbiddenState } from '../../plant-settings-states.ts';
 import { nextUnevenProductionDay, productionDayStartClash } from '../../production-day-start.ts';
+import { CorePlantClock } from './plant-clock.graphql.ts';
 import { PlantNameForm } from './plant-name-form.tsx';
 import { PlantOverview } from './plant-overview.graphql.ts';
 
@@ -348,12 +349,26 @@ function SavedPlant({ plant }: { plant: string }) {
     c.plants.some((p) => plantAddress(c.slug, p.slug) === plant),
   );
   const current = company?.plants.find((p) => p.slug === localPlantSlug(plant));
-  const clock = data?.corePlantClock;
+  const canReadClock =
+    !!current && data?.coreViewer.plantPermissions.includes('core.calendar:read');
+  const clockQuery = useQuery(CorePlantClock, {
+    skip: !canReadClock,
+    fetchPolicy: 'network-only',
+  });
+  const clock = clockQuery.data?.corePlantClock;
   let state: PageState = { status: 'ready' };
-  if (isForbidden(error)) state = plantSettingsForbiddenState('calendars');
-  else if (error)
+  if (error)
     state = { status: 'error', title: 'Could not load the plant', error, onRetry: () => refetch() };
-  else if (!data) state = { status: 'loading' };
+  else if (canReadClock && isForbidden(clockQuery.error))
+    state = plantSettingsForbiddenState('calendars');
+  else if (canReadClock && clockQuery.error)
+    state = {
+      status: 'error',
+      title: 'Could not load the plant clock',
+      error: clockQuery.error,
+      onRetry: () => clockQuery.refetch(),
+    };
+  else if (!data || (canReadClock && !clockQuery.data)) state = { status: 'loading' };
   else if (!current)
     state = {
       status: 'empty',
@@ -373,38 +388,44 @@ function SavedPlant({ plant }: { plant: string }) {
           {data?.coreViewer.plantPermissions.includes(renamePlant.permission) && (
             <PlantNameForm key={current.id} plant={current} />
           )}
-          {clock ? (
-            <dl className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
-              <div>
-                <dt className="text-sm text-muted-foreground">Time zone</dt>
-                <dd className="font-semibold">{clock.timeZone}</dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">Production day start</dt>
-                <dd className="font-semibold tabular-nums">
-                  {time.formatTime(clock.productionDayStart)}
-                </dd>
-              </div>
-              <div className="text-sm text-muted-foreground sm:col-span-2">
-                <dt className="sr-only">Why the clock is read-only</dt>
-                <dd>
-                  The time zone and production day start are fixed because schedules and deadlines
-                  depend on the plant clock.
-                </dd>
-              </div>
-            </dl>
-          ) : (
-            <p>
-              No plant clock yet. Set the time zone and production day start when you create the
-              first calendar.
-            </p>
+          {canReadClock && (
+            <>
+              {clock ? (
+                <dl className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-sm text-muted-foreground">Time zone</dt>
+                    <dd className="font-semibold">{clock.timeZone}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-muted-foreground">Production day start</dt>
+                    <dd className="font-semibold tabular-nums">
+                      {time.formatTime(clock.productionDayStart)}
+                    </dd>
+                  </div>
+                  <div className="text-sm text-muted-foreground sm:col-span-2">
+                    <dt className="sr-only">Why the clock is read-only</dt>
+                    <dd>
+                      The time zone and production day start are fixed because schedules and
+                      deadlines depend on the plant clock.
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <p>
+                  No plant clock yet. Set the time zone and production day start when you create the
+                  first calendar.
+                </p>
+              )}
+              <a
+                className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center justify-self-start text-link underline"
+                href={
+                  coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href
+                }
+              >
+                Plant working hours
+              </a>
+            </>
           )}
-          <a
-            className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center justify-self-start text-link underline"
-            href={coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href}
-          >
-            Plant working hours
-          </a>
         </section>
       )}
     </PageFrame>
