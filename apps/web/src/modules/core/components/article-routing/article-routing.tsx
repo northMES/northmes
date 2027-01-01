@@ -3,6 +3,7 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
+import { cn } from 'cn';
 import { useId } from 'react';
 import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import { buttonVariants } from '../../../../ui/primitives/button.tsx';
@@ -71,9 +72,14 @@ export function ArticleRouting({
           </p>
           <Link
             to={coreLinks.routings.routing({ plant, articleNumber: routing.articleNumber }).href}
-            className={`${buttonVariants({ variant: 'outline' })} self-start`}
+            className={cn(
+              buttonVariants({ variant: 'outline' }),
+              'h-auto min-h-(--nm-control-height) max-w-full self-start py-1.5 wrap-anywhere whitespace-normal',
+            )}
           >
-            Open the routing of <span lang={language}>{routing.articleName}</span>
+            <span>
+              Open the routing of <span lang={language}>{routing.articleName}</span>
+            </span>
           </Link>
         </>
       )}
