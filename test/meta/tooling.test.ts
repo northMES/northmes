@@ -335,6 +335,32 @@ db.selectFrom('orders').selectAll();`;
       ),
     ).toEqual([api, service].flatMap((path) => [1, 2, 3, 4].map((line) => ({ path, line }))));
   });
+
+  it('flags typed and untyped SQL writes but permits locking reads and command writes', () => {
+    const core = 'apps/backend/src/modules/example/core';
+    const path = `${core}/placement.ts`;
+    const source = `await sql\`insert into orders (id) values (\${id})\`.execute(tx);
+sql<{ id: string }>\`UPDATE orders o SET name = \${name} returning id\`;
+sql\`delete from orders where id = \${id}\`;
+sql<Row>\`merge into orders using changes on orders.id = changes.id when matched then delete\`;
+sql<Row>\`INSERT INTO orders default values returning id\`;
+sql\`update orders set name = \${name}\`;
+sql<Row>\`DELETE FROM orders returning id\`;
+sql\`MERGE INTO orders using changes on true when matched then delete\`;
+sql\`select id from orders for update\`;
+sql<Row>\`select * from orders for update of orders skip locked\`;
+other\`delete from orders\`;
+sql\`
+  update orders set status = \${status}\`.execute(tx);
+sql\`/* archive */ DELETE FROM orders\`;
+sql\`with ids as (select id from orders for update) update orders set active = false\`;
+sql\`with removed as (delete from orders returning id) select id from removed\`;
+sql\`with locked as (select id from orders for update) select id from locked\`;
+sql\`select true as updated\`;`;
+    expect(lintErrors({ [path]: source, [`${core}/commands/save.ts`]: source }, 'plugin')).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8, 12, 14, 15, 16].map((line) => ({ path, line })),
+    );
+  });
 });
 
 // Biome's stdin mode prints no diagnostics, so the sources go into a temporary folder under their

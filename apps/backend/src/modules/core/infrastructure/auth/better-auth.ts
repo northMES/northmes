@@ -63,18 +63,22 @@ export class BetterAuth implements OnApplicationShutdown {
   async setPassword(userId: string, hash: string, temporary: boolean): Promise<void> {
     if (!this.#db) throw new Error('Better Auth has not initialized its pool');
     await this.#db.transaction().execute(async (tx) => {
+      // biome-ignore lint/plugin/no-writes-outside-commands: nm_auth locks the user for the credential reset (ADR 0010).
       await sql`update auth."user" set "mustChangePassword" = ${temporary}, "updatedAt" = now()
                  where id = ${userId}`.execute(tx);
+      // biome-ignore lint/plugin/no-writes-outside-commands: Better Auth owns the credential in this nm_auth reset transaction.
       const { rows } = await sql`
         update auth.account set password = ${hash}, "updatedAt" = now()
          where "userId" = ${userId} and "providerId" = 'credential'
          returning id`.execute(tx);
       if (rows.length === 0) {
+        // biome-ignore lint/plugin/no-writes-outside-commands: nm_auth creates the missing credential under the same user lock.
         await sql`
           insert into auth.account ("userId", "accountId", "providerId", password, "updatedAt")
           values (${userId}, ${userId}, 'credential', ${hash}, now())`.execute(tx);
       }
       if (temporary) {
+        // biome-ignore lint/plugin/no-writes-outside-commands: nm_auth revokes sessions atomically with the temporary password reset.
         await sql`delete from auth.session where "userId" = ${userId}`.execute(tx);
       }
     });
@@ -93,6 +97,7 @@ export class BetterAuth implements OnApplicationShutdown {
         select id from auth."user" where id = ${userId} and "mustChangePassword"
          for update`.execute(tx);
       if (user.rows.length === 0) return false;
+      // biome-ignore lint/plugin/no-writes-outside-commands: nm_auth replaces only the verified credential for the active session.
       const { rows } = await sql`
         update auth.account set password = ${newHash}, "updatedAt" = now()
          where "userId" = ${userId} and "providerId" = 'credential'
@@ -100,8 +105,10 @@ export class BetterAuth implements OnApplicationShutdown {
            and exists (select 1 from auth.session where id = ${sessionId} and "userId" = ${userId})
          returning id`.execute(tx);
       if (rows.length === 0) return false;
+      // biome-ignore lint/plugin/no-writes-outside-commands: nm_auth clears the reset flag in the credential replacement transaction.
       await sql`update auth."user" set "mustChangePassword" = false, "updatedAt" = now()
                  where id = ${userId}`.execute(tx);
+      // biome-ignore lint/plugin/no-writes-outside-commands: nm_auth revokes other sessions in the credential replacement transaction.
       await sql`delete from auth.session where "userId" = ${userId} and id <> ${sessionId}`.execute(
         tx,
       );

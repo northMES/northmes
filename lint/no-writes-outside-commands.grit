@@ -1,9 +1,16 @@
 language js
 
 or {
-  `$db.$method($...)`,
-  `$db.$method<$type>($...)`
-} where {
-  $method <: r"^(?:insertInto|updateTable|deleteFrom|mergeInto)$",
-  register_diagnostic(span=$method, message="Move this write into a module command handler under core/commands (ADR 0012).")
+  or {
+    `$db.$method($...)`,
+    `$db.$method<$type>($...)`
+  } where {
+    $method <: r"^(?:insertInto|updateTable|deleteFrom|mergeInto)$",
+    register_diagnostic(span=$method, message="Move this write into a module command handler under core/commands (ADR 0012).")
+  },
+  JsTemplateExpression(tag=`sql`, elements=$body) as $query where {
+    // Match statement starts and CTE boundaries. FOR UPDATE is a read lock.
+    $body <: r"(?is)(?:^|.*[();])(?:\s|--[^\n]*\n|/\*.*?\*/)*(?:(?:insert|merge)\s+into|delete\s+from|update)\b.*$",
+    register_diagnostic(span=$query, message="Move this SQL write into a module command handler under core/commands (ADR 0012).")
+  }
 }
