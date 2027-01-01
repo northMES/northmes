@@ -151,6 +151,16 @@ describe('the request limits on the HTTP server (B4)', () => {
     expect(JSON.stringify(problem)).not.toContain('invalid-marker');
   });
 
+  it('B4 keeps the REST instance path case and trailing slash without the query', async () => {
+    const response = await fetch(new URL('/api/v1/core/articles/PartA/?q=private', url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{',
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ instance: '/api/v1/core/articles/PartA/' });
+  });
+
   it('B4 lets the web origin read the 413 for a large account request', async () => {
     const origin = 'https://web.example.com';
     const response = await fetch(new URL('/api/account/password', url), {

@@ -126,7 +126,7 @@ export class AppErrorFilter extends DomainErrorFilter {
           } else {
             response
               .type(PROBLEM_CONTENT_TYPE)
-              .json(problemOf({ ...failure, correlationId }, path));
+              .json(problemOf({ ...failure, correlationId }, request.path));
           }
         };
         // Nest parses bodies before its origin and browser middleware run (ADR 0011).
