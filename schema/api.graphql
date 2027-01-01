@@ -979,6 +979,20 @@ input CoreRemoveRoleAssignmentInput {
   reason: String
 }
 
+"""The input of coreRenamePlant."""
+input CoreRenamePlantInput {
+  """
+  The version of the entity that the change was made on; the command is refused when the entity has changed since.
+  """
+  expectedVersion: Int!
+
+  """The id of the entity the command changes."""
+  id: ID!
+
+  """Plant name."""
+  name: String!
+}
+
 """The input of coreResetPassword."""
 input CoreResetPasswordInput {
   """
@@ -2857,6 +2871,12 @@ type Mutation {
     input: CoreRemoveRoleAssignmentInput!
   ): RoleAssignment!
 
+  """Rename the selected plant. Needs core.plant:update at that plant."""
+  coreRenamePlant(
+    """The input of the command core.renamePlant."""
+    input: CoreRenamePlantInput!
+  ): Plant!
+
   """
   Gives a user of the company a new temporary password, which the answer shows once, and ends the user's sessions. Needs core.user:resetPassword at every company the user belongs to.
   """
@@ -3933,6 +3953,9 @@ type Plant {
   The plant's URL segment, unique within its company. Use companySlug/plantSlug in x-northmes-plant.
   """
   slug: String!
+
+  """Plant name version for coreRenamePlant."""
+  version: Int!
 }
 
 """The clock shared by the plant calendars."""

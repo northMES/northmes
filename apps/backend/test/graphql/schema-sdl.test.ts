@@ -160,6 +160,7 @@ describe('schemaSdl', () => {
       'coreDeleteRole',
       'coreRemoveOperationTool',
       'coreRemoveRoleAssignment',
+      'coreRenamePlant',
       'coreResetPassword',
       'coreRestoreArticle',
       'coreRestoreArticleGroup',

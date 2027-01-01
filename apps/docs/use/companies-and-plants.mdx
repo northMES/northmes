@@ -103,3 +103,11 @@ To check the saved plant, open **Settings** and choose **Plant**. Check the comp
 New plants start without example records. A preview link for calendars, customers or routings opens **Preview unavailable**. Choose **Open live data** to work with the plant's records. Changes you save there affect the plant.
 
 The company name cannot be changed here.
+
+## Rename a plant
+
+Open **Settings** and choose **Plant**. Check the address, enter a **Plant name** of up to 80 characters and choose **Save plant name**. The page reloads with the new name. Existing links still work because the company and plant slugs stay the same.
+
+The name field requires `core.plant:update` at this plant. If another administrator saves first, choose **Reload plant** to see their change before editing again.
+
+The time zone and production day start are read-only once set. Changing them could shift deadlines or move work into a different production day, even before you create the first calendar.
