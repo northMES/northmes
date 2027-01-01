@@ -404,6 +404,10 @@ function JobList({
   const lastUnavailable = useRef('');
   const lastResult = useRef<string | undefined>(undefined);
   const wasConnected = useRef(connected);
+  const presentation = usePresentation();
+  const matching = jobs
+    ? `${formatNumber(String(jobs.totalCount), presentation)} matching ${jobs.totalCount === 1 ? 'job' : 'jobs'}`
+    : undefined;
   useEffect(() => {
     const messages: string[] = [];
     if (wasConnected.current !== connected) {
@@ -413,9 +417,7 @@ function JobList({
     if (jobs && !loading && !error) {
       const key = JSON.stringify([view, jobs.totalCount]);
       if (lastResult.current !== undefined && key !== lastResult.current)
-        messages.push(
-          `${jobs.totalCount} matching ${jobs.totalCount === 1 ? 'job' : 'jobs'}. Page ${page}.`,
-        );
+        messages.push(`${matching}. Page ${page}.`);
       lastResult.current = key;
     }
     if (!loading && (overLimit || (jobs && !error)) && unavailable !== lastUnavailable.current) {
@@ -423,9 +425,8 @@ function JobList({
       lastUnavailable.current = unavailable;
     }
     if (messages.length) announce(messages.join(' '));
-  }, [connected, jobs, loading, error, overLimit, view, page, unavailable]);
+  }, [connected, jobs, loading, error, overLimit, view, page, unavailable, matching]);
   const defaultCalendar = result?.coreCalendars?.find((c) => c.isDefault);
-  const presentation = usePresentation();
   const zone = rows[0]?.startDayTimeZone ?? defaultCalendar?.timeZone ?? presentation.timeZone;
   const formats = useMemo(
     () => ({ ...presentation, timeZone: zone ?? 'UTC' }),
@@ -803,8 +804,7 @@ function JobList({
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
               {jobs && (
                 <strong className="text-sm font-semibold text-foreground tabular-nums">
-                  {formatNumber(String(jobs.totalCount), formats)} matching{' '}
-                  {jobs.totalCount === 1 ? 'job' : 'jobs'}
+                  {matching}
                 </strong>
               )}
               <span>

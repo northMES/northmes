@@ -422,7 +422,7 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   await page.getByRole('link', { name: 'Plant job orders' }).click();
   const table = page.getByRole('table', { name: 'Job orders' });
   const links = table.getByRole('link');
-  await expect(page.getByText(/5000 matching jobs/)).toBeVisible();
+  await expect(page.getByText('5 000 matching jobs', { exact: true })).toBeVisible();
   const machineFilter = page
     .getByRole('button', { name: 'Machine', exact: true })
     .and(page.locator('[aria-haspopup]'));
