@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { coreLinks } from '@northmes/core-contracts';
 import { landingPath } from '../apps/web/src/ui/lib/landing-link.ts';
-import { expect, test } from './fixtures.ts';
+import { expect, plant, test, uniqueCode } from './fixtures.ts';
 
 // Both passwords are single-run values. Keep them out of browser traces.
 test.use({ firstPlant: true, trace: 'off', actionTimeout: 10000 });
@@ -128,6 +128,9 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
     await release.click();
     await open(timeline);
     await expect(main.getByRole('heading', { name: 'Confirm plant working hours' })).toBeVisible();
+    await expect(
+      main.getByText(/production day starts at 06:00 in Europe\/Stockholm/),
+    ).toBeVisible();
     await checkPage(`${timeline} before calendar setup`);
   }
   await settings.click();
@@ -206,4 +209,46 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
   await page.getByRole('tab', { name: 'Workload' }).click();
   await expect(main.getByText('No plannable machines')).toBeVisible();
   await checkPage('workload after calendar setup');
+});
+
+test('E05-S15 Planning saves the first calendar with the plant clock in a UTC browser', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(coreLinks.settings.plants({ plant }).href);
+  const name = uniqueCode('West');
+  await page.getByLabel('Plant name').fill(name);
+  await page.getByLabel('Slug', { exact: true }).fill(name.toLowerCase());
+  await page.getByLabel('Time zone', { exact: true }).selectOption('Europe/Stockholm');
+  await page.getByLabel('Production day start').fill('05:30');
+  await checkA11y('New plant with an early production day');
+  await page.getByRole('button', { name: 'Create plant' }).click();
+  const created = page.getByRole('main').getByRole('link', { name, exact: true });
+  await expect(created).toBeVisible();
+  await checkA11y('Created plant for planning');
+  await created.click();
+  await expect(page.getByRole('tab', { name: 'Company overview' })).toBeVisible();
+  await checkA11y('Planning plant dashboard');
+  await page.getByRole('link', { name: 'Release orders' }).click();
+  await expect(page.getByText('No production orders yet')).toBeVisible();
+  await checkA11y('Planning plant without orders');
+  await page.getByRole('link', { name: 'Plant order Gantt' }).click();
+  const save = page.getByRole('button', { name: 'Save plant calendar' });
+  await expect(save).toBeVisible();
+  await checkA11y('Planning first calendar with an early production day');
+  const saved = page.waitForResponse(
+    (response) => response.request().postData()?.includes('FirstCalendar') === true,
+  );
+  await save.click();
+  expect((await (await saved).json()).errors).toBeUndefined();
+  await expect(page.getByText('No open orders')).toBeVisible();
+  await checkA11y('Planning first calendar saved');
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Calendars', exact: true }).click();
+  await page.getByRole('link', { name: 'Plant working hours' }).click();
+  await expect(
+    page.getByText(/Europe\/Stockholm. The production day starts at 05:30/),
+  ).toBeVisible();
+  await checkA11y('Planning calendar clock in Settings');
 });
