@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
+import { DomainError } from '@northmes/sdk/errors';
 import { requestScope } from '../../core/public-api.ts';
 
 export function stockScope() {
   const scope = requestScope('planning.stock:read');
   requestScope('core.article:read');
   requestScope('core.warehouse:read');
-  if (!scope.plantId) throw new BadRequestException('Choose a plant.');
+  if (!scope.plantId)
+    throw new DomainError({
+      status: HttpStatus.BAD_REQUEST,
+      code: 'planning.plant_required',
+      message: 'Choose a plant.',
+    });
   return { ...scope, plantId: scope.plantId };
 }
 

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { StockUnitCode } from '@northmes/contracts';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { DomainError } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { readIn, requestScope, stockArticles } from '../../core/public-api.ts';
@@ -38,13 +39,22 @@ type StockDatabase = PlanningDatabase & {
   };
 };
 
+const stockLookup = z.object({ warehouseId: z.uuid(), articleId: z.uuid().optional() });
+
 function eligible(warehouseId: string, articleId?: string) {
   const scope = stockScope();
-  if (
-    !z.uuid().safeParse(warehouseId).success ||
-    (articleId !== undefined && !z.uuid().safeParse(articleId).success)
-  )
-    throw new BadRequestException('Choose valid warehouse and article IDs.');
+  const parsed = stockLookup.safeParse({ warehouseId, articleId });
+  if (!parsed.success)
+    throw new DomainError({
+      status: HttpStatus.BAD_REQUEST,
+      code: 'planning.stock.invalid_lookup',
+      message: 'Choose valid warehouse and article IDs.',
+      fieldErrors: parsed.error.issues.map(({ path, code }) => ({
+        path: path.map(String),
+        code,
+        message: 'Choose a valid ID.',
+      })),
+    });
   const articles = stockArticles(warehouseId);
   const items = (tx: Transaction<StockDatabase>) =>
     tx

@@ -123,6 +123,23 @@ describe('manual stock counts', () => {
     throw new Error(`Expected ${requests.length} writers waiting on ${lock}`);
   }
 
+  it('E06-S07 identifies each invalid stock key without echoing the submitted values', async () => {
+    const { client } = await place();
+    const result = await client.send(detail, {
+      warehouseId: 'invalid-marker',
+      articleId: 'invalid-marker',
+    });
+    expect(result.errors?.[0]?.extensions).toMatchObject({
+      code: 'BAD_USER_INPUT',
+      errorCode: 'planning.stock.invalid_lookup',
+      fieldErrors: [
+        { path: ['warehouseId'], code: 'invalid_format' },
+        { path: ['articleId'], code: 'invalid_format' },
+      ],
+    });
+    expect(JSON.stringify(result.errors)).not.toContain('invalid-marker');
+  });
+
   it('E06-S07 rechecks the stock unit after waiting for a competing unit change', async () => {
     const { client, input, fixture } = await place();
     const { pending } = await db.command(fixture, async (tx) => {
