@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { DomainError } from '@northmes/sdk/errors';
 import { z } from 'zod';
 import { readIn, requestScope } from '../../core/public-api.ts';
 import {
@@ -21,9 +22,26 @@ const lineFilters = z.object({
   customerId: z.uuid().nullish(),
   outstandingOnly: z.boolean().optional(),
 });
+
+function invalidQuery(code: string, message: string, fields: string | z.ZodError) {
+  const paths =
+    typeof fields === 'string' ? [[fields]] : fields.issues.map(({ path }) => path.map(String));
+  return new DomainError({
+    code,
+    status: HttpStatus.BAD_REQUEST,
+    message,
+    fieldErrors: paths.map((path) => ({ path, code, message })),
+  });
+}
+
 function readOrders() {
   const { companyId, plantId } = requestScope('planning.customerOrder:read');
-  if (!plantId) throw new BadRequestException('Choose a plant.');
+  if (!plantId)
+    throw new DomainError({
+      code: 'planning.plant_required',
+      status: HttpStatus.BAD_REQUEST,
+      message: 'Choose a plant.',
+    });
   return { companyId, plantId };
 }
 
@@ -47,7 +65,8 @@ export class CustomerOrderService {
 
   header(id: string) {
     const { companyId } = readOrders();
-    if (!z.uuid().safeParse(id).success) throw new BadRequestException('Choose a customer order.');
+    if (!z.uuid().safeParse(id).success)
+      throw invalidQuery('planning.invalid_customer_order_id', 'Choose a customer order.', 'id');
     return this.companyHeader(id, companyId);
   }
   async companyHeader(id: string, companyId: string) {
@@ -67,7 +86,7 @@ export class CustomerOrderService {
   headers(args: HeaderArgs, customerId?: string | null) {
     const { companyId } = readOrders();
     if (!z.uuid().nullish().safeParse(customerId).success)
-      throw new BadRequestException('Choose a valid customer.');
+      throw invalidQuery('planning.invalid_customer_id', 'Choose a valid customer.', 'customerId');
     return headerList.page(
       this.db,
       (tx) => {
@@ -84,7 +103,11 @@ export class CustomerOrderService {
   line(id: string) {
     const { companyId } = readOrders();
     if (!z.uuid().safeParse(id).success)
-      throw new BadRequestException('Choose a customer order line.');
+      throw invalidQuery(
+        'planning.invalid_customer_order_line_id',
+        'Choose a customer order line.',
+        'id',
+      );
     return this.db.transaction((tx) =>
       tx
         .selectFrom('planning.customer_order_line')
@@ -97,8 +120,13 @@ export class CustomerOrderService {
 
   lines(args: LineArgs, filters: z.input<typeof lineFilters>) {
     const { companyId } = readOrders();
-    if (!lineFilters.safeParse(filters).success)
-      throw new BadRequestException('Choose valid customer order filters.');
+    const parsed = lineFilters.safeParse(filters);
+    if (!parsed.success)
+      throw invalidQuery(
+        'planning.invalid_customer_order_filters',
+        'Choose valid customer order filters.',
+        parsed.error,
+      );
     return lineList.page(
       this.db,
       (tx) => {
@@ -128,8 +156,13 @@ export class CustomerOrderService {
       productionOrderId: z.uuid().nullish(),
       customerOrderLineId: z.uuid().nullish(),
     });
-    if (!filters.safeParse({ productionOrderId, customerOrderLineId }).success)
-      throw new BadRequestException('Choose a valid order or line.');
+    const parsed = filters.safeParse({ productionOrderId, customerOrderLineId });
+    if (!parsed.success)
+      throw invalidQuery(
+        'planning.invalid_demand_filters',
+        'Choose a valid order or line.',
+        parsed.error,
+      );
     return demandList.page(
       this.db,
       (tx) => {

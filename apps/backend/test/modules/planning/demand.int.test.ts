@@ -306,6 +306,33 @@ describe('E07-S02 customer orders', () => {
       data: { planningCustomerOrderLine: { version: 4 } },
     });
   });
+  it.each([
+    ['planningCustomerOrder(id:"bad"){id}', 'planning.invalid_customer_order_id', 'id'],
+    [
+      'planningCustomerOrders(customerId:"bad"){totalCount}',
+      'planning.invalid_customer_id',
+      'customerId',
+    ],
+    ['planningCustomerOrderLine(id:"bad"){id}', 'planning.invalid_customer_order_line_id', 'id'],
+    [
+      'planningCustomerOrderLines(articleId:"bad"){totalCount}',
+      'planning.invalid_customer_order_filters',
+      'articleId',
+    ],
+    [
+      'planningProductionOrderDemands(customerOrderLineId:"bad"){totalCount}',
+      'planning.invalid_demand_filters',
+      'customerOrderLineId',
+    ],
+  ] as const)('E07-S02 identifies the invalid argument in %s', async (query, errorCode, field) => {
+    const { client } = await setup();
+    const result = await client.send(`query { ${query} }`);
+    expect(result.errors?.[0]?.extensions).toMatchObject({
+      code: 'BAD_USER_INPUT',
+      errorCode,
+      fieldErrors: [{ path: [field], code: errorCode }],
+    });
+  });
   it('E07-S02 reports order and line conflicts without blaming a specific field', async () => {
     const { client, seed, orderId, customerId, articleId } = await setup();
     await seed();
