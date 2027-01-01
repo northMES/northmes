@@ -11,10 +11,14 @@ import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-g
 import { StockOrderEntry } from '../release-orders/index.ts';
 import { StockOrderAccess } from './stock-order-access.graphql.ts';
 
+function gatedSearch(search: object) {
+  return Object.hasOwn(search, 'preview') || Object.hasOwn(search, 'line');
+}
+
 export function PlantNewOrder() {
   const { plant } = useShell();
   const { search } = useLocation();
-  if (Object.hasOwn(search, 'preview') || Object.hasOwn(search, 'line'))
+  if (gatedSearch(search))
     return (
       <PageFrame title="New production order">
         <p>Previews and customer order lines are unavailable for live stock orders.</p>
@@ -76,7 +80,7 @@ function StockOrderPage({ plant }: { readonly plant: string }) {
             .
           </p>
           <p>Customer order lines and board colors are unavailable.</p>
-          <UnsavedChangesGuard when={dirty} />
+          <UnsavedChangesGuard when={dirty} leavesForm={gatedSearch} />
           <div className="max-w-xl" onChange={() => setDirty(true)}>
             <StockOrderEntry
               recoveryKey={`northmes.stock-order:${viewer.userId}:${plantId}`}

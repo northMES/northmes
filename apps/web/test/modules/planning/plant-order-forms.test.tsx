@@ -92,7 +92,7 @@ it.each(['preview=loading', 'line=40211-2'])(
       StockOrderAccess: access,
     });
     const href = planningLinks.orders.new({ plant }).href;
-    renderShellAt(`${href}?${search}`, shellModules, { fetch, companyScoped: true });
+    const router = renderShellAt(`${href}?${search}`, shellModules, { fetch, companyScoped: true });
     const link = await screen.findByRole('link', { name: 'Open live stock order form' });
     expect(link.getAttribute('href')).toBe(
       planningLinks.orders.new({ plant }, { source: 'plant' }).href,
@@ -100,6 +100,14 @@ it.each(['preview=loading', 'line=40211-2'])(
     expect(seen.map((r) => r.operationName)).not.toContain('StockArticles');
     await userEvent.click(link);
     await screen.findByRole('button', { name: 'Create order' });
+    await userEvent.type(screen.getByRole('textbox', { name: /^Quantity/ }), '17');
+    // Memory history only runs blockers for push and replace. Revisit the Back destination.
+    router.history.push(`${href}?${search}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Stay on page' }));
+    expect(screen.getByDisplayValue('17')).toBeTruthy();
+    router.history.push(`${href}?${search}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave page' }));
+    await screen.findByRole('link', { name: 'Open live stock order form' });
   },
 );
 
