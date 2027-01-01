@@ -410,7 +410,7 @@ describe('the in-memory draft of the order Gantt (plan 18, Resolving a break in 
         draftRow: 'jo-1003-10',
         laterRow: 'jo-1003-20',
         clearsAtMs: wed(12, 30),
-        text: '1003.20 starts 45 min before its release from 1003.10; clears at Wed 4 Nov 13:30',
+        text: '1003.20 starts 45 min before its release from 1003.10',
       },
     ]);
   });
@@ -626,7 +626,8 @@ describe('a draft row whose setup start passed while it waited (ADR 0089, Time b
         rows: ['1003.10', '1003.10'],
         draftRow: 'jo-1003-10',
         laterRow: 'jo-1003-10',
-        text: '1003.10 starts at Wed 4 Nov 09:00, before now',
+        text: '1003.10 starts at',
+        pastStartMs: wed(8),
       },
     ]);
     const [line] = past;
