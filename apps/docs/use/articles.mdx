@@ -5,7 +5,7 @@ description: Find articles with search, filters and grouping, create and edit th
 
 An article is a part or a product that a plant makes, buys or keeps in stock. Articles belong to the company, and each article is assigned to the plants that use it, or to all plants. A plant's lists and pickers show the articles assigned to it. Article groups sort the company's articles into families, such as brackets or fasteners.
 
-Both registers sit under **Master data** in the sidebar: **Articles** at `/<plant>/articles` and **Article groups** at `/<plant>/article-groups`.
+Both registers sit under **Master data** in the sidebar: **Articles** at `/<companySlug>/<plantSlug>/articles` and **Article groups** at `/<companySlug>/<plantSlug>/article-groups`.
 
 The list, article page and Name field use the company's [data language](/use/companies-and-plants#data-language) for screen readers. Each translation keeps its own language.
 
@@ -13,7 +13,9 @@ The list, article page and Name field use the company's [data language](/use/com
 
 ![The articles of Plant A, newest change first](/images/use/articles.png)
 
-The list shows the articles of the plant, 25 to a page, the most recently changed first. Each row shows the article number, the name, the plants, the article group, the stock unit, the source and when it last changed. The article number opens the article's page.
+The list shows 25 articles per page, with the most recently changed first. Each row starts with the name, article number and stock unit. The other columns show the plants, article group, source and last change in plant time. Choose the article number to open the article. Its heading gives the name and full number so you can check the variant.
+
+On a narrow screen, press Tab to focus the table, then use the left and right arrow keys to see more columns.
 
 - **Search articles** finds the articles whose text contains what you type, ignoring case.
 - **Article number**, **Name** and **Last changed** sort the list. **Previous** and **Next** page through it.
