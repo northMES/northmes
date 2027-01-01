@@ -22,12 +22,13 @@ import {
   keyedWidth,
   widthWithin,
 } from '../../components/column-resizer/index.ts';
+import { MoveOutline } from '../../components/move-outline/index.ts';
 import { zoomOverlayReserve } from '../../components/range-controls/index.ts';
 import type { GanttSnapshot } from '../../gantt-data.ts';
 import { reservationText } from '../../reservation-text.ts';
 import type { TimeScale } from '../../timeline/time-scale.ts';
 import { GanttMarkerLayer, overlayMarkers } from '../gantt/gantt-marker-layer.tsx';
-import { type MovePreview, type NotAllowed, tooltipText } from '../gantt/gantt-move.ts';
+import type { MovePreview, NotAllowed } from '../gantt/gantt-move.ts';
 import {
   GanttTimeHeader,
   TimeCellShading,
@@ -75,6 +76,7 @@ export interface BoardGridProps {
   readonly tabStop: string | undefined;
   /** The move in progress, which draws its outline in the row of its target machine. */
   readonly preview?: MovePreview;
+  readonly keyboardMove?: boolean;
   /** The machines the job order in a move may not go to, whose rows are greyed out (#944). */
   readonly notAllowed?: NotAllowed;
   /** The selected order, by id, whose job orders carry aria-selected. */
@@ -101,52 +103,6 @@ export interface BoardGridProps {
    * the buffer has no job orders, why, so a week not loaded never reads as empty (ADR 0089).
    */
   readonly emptyText?: string;
-}
-
-/**
- * The outline of a move in progress (plan 07, Moving without dragging; design D3, IN4 and IN6):
- * the span the move would write on its target machine, in the draft style, with the tooltip that
- * names it. Decorative: the step messages and the block's name carry the words.
- */
-function MoveOutline({
-  preview,
-  scale,
-  snapshot,
-}: {
-  readonly preview: MovePreview;
-  readonly scale: TimeScale;
-  readonly snapshot: GanttSnapshot;
-}) {
-  const formats = usePresentation();
-  const left = scale.x(preview.span.setupStartMs);
-  return (
-    <>
-      <span
-        aria-hidden
-        data-move-preview={preview.jobOrderId}
-        data-from-ms={preview.span.setupStartMs}
-        data-to-ms={preview.span.endMs}
-        data-refused={preview.refused}
-        className={cn(
-          'pointer-events-none absolute top-1.5 z-[3] h-7 rounded-sm border-3 border-double border-foreground',
-          // A refused move, such as one before now, outlines where it was asked for, dashed.
-          preview.refused !== undefined && 'border-dashed',
-        )}
-        style={{
-          left: `${left}px`,
-          width: `${Math.max(2, scale.x(preview.span.endMs) - left)}px`,
-        }}
-      />
-      <span
-        aria-hidden
-        data-drag-tooltip
-        className="pointer-events-none absolute bottom-0 z-[4] rounded-sm bg-popover px-1.5 py-0.5 font-mono text-tick whitespace-nowrap text-popover-foreground shadow-sm"
-        style={{ left: `${left}px` }}
-      >
-        {tooltipText(preview, snapshot, formats)}
-      </span>
-    </>
-  );
 }
 
 /**
@@ -246,6 +202,7 @@ export function BoardGrid({
   onToggleGroup,
   tabStop,
   preview,
+  keyboardMove = false,
   notAllowed,
   selectedOrderId,
   orderFilter,
@@ -427,7 +384,12 @@ export function BoardGrid({
               />
             )}
             {preview !== undefined && preview.equipment === code && (
-              <MoveOutline preview={preview} scale={scale} snapshot={snapshot} />
+              <MoveOutline
+                preview={preview}
+                scale={scale}
+                snapshot={snapshot}
+                keyboard={keyboardMove}
+              />
             )}
             {ghosts
               .filter((ghost) => ghost.equipment === code)
