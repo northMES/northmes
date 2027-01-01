@@ -26,6 +26,7 @@ function open(
   paged = false,
   saveMaterial?: () => Promise<Response>,
   numberFormat?: () => string,
+  storedUnit: 'PIECE' | null = 'PIECE',
 ) {
   const api = fakeApi({
     CoreCompanies: () => ({
@@ -86,12 +87,12 @@ function open(
         ) {
           if (after === cursor)
             return {
-              edges: [{ node: { id, code, name: 'Later' } }],
+              edges: [{ node: { id, code, name: 'Later', stockUnit: 'METRE' } }],
               pageInfo: { hasNextPage: false, endCursor: 'last' },
             };
           if (search) return { edges: [], pageInfo: { hasNextPage: false, endCursor: null } };
           return {
-            edges: [{ node: { id: replacement, code: 'BOX', name: 'Box' } }],
+            edges: [{ node: { id: replacement, code: 'BOX', name: 'Box', stockUnit: 'KILOGRAM' } }],
             pageInfo: { hasNextPage: true, endCursor: cursor },
           };
         }
@@ -129,6 +130,7 @@ function open(
           sourceWarehouseId: stores,
           warehouseCode: 'STORES',
           quantity: '2.000001',
+          stockUnit: 'PIECE',
           note: 'Keep dry\nStack flat',
         };
         return Response.json({
@@ -186,6 +188,7 @@ function open(
                                 sourceWarehouseId: stores,
                                 warehouseCode: 'STORES',
                                 quantity: '123456789012.000001',
+                                stockUnit: storedUnit,
                                 note: 'Keep dry\nStack flat',
                               },
                             ],
@@ -364,18 +367,68 @@ async function editMaterial(saveMaterial?: () => Promise<Response>, numberFormat
     user,
     writes,
     save: screen.getByRole('button', { name: 'Save material' }),
-    quantity: screen.getByLabelText<HTMLInputElement>('Total quantity'),
+    quantity: screen.getByLabelText<HTMLInputElement>('Total quantity (pcs)'),
   };
 }
 
+it('E06-S07 allows only a note edit for an unknown material unit', async () => {
+  const user = userEvent.setup();
+  const writes: unknown[] = [];
+  open(
+    href,
+    undefined,
+    null,
+    [
+      'core.article:read',
+      'core.warehouse:read',
+      'planning.productionOrder:read',
+      'planning.productionOrder:update',
+    ],
+    writes,
+    false,
+    undefined,
+    undefined,
+    null,
+  );
+  await screen.findByText(/PAPER.*123 456 789 012,000001 \(unit unknown\) total from STORES/);
+  await user.click(screen.getByRole('button', { name: 'Edit PAPER on LIVE.10' }));
+  screen.getByText(/retire the material and add it again/i);
+  expect(screen.queryByLabelText(/^Total quantity/)).toBeNull();
+  expect(screen.queryByLabelText('Source warehouse')).toBeNull();
+  expect(screen.queryByLabelText('Material article')).toBeNull();
+  const note = screen.getByLabelText(/^Note/);
+  await user.clear(note);
+  await user.type(note, 'Keep flat');
+  await user.click(screen.getByRole('button', { name: 'Save material' }));
+  await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
+  expect(writes).toMatchObject([
+    {
+      materialId: lineId,
+      articleId: paper,
+      sourceWarehouseId: stores,
+      quantity: '123456789012.000001',
+      note: 'Keep flat',
+    },
+  ]);
+});
+it('E06-S07 restores the stored unit when reselecting the original article after a unit change', async () => {
+  const { user } = await editMaterial();
+  const article = screen.getByLabelText('Material article');
+  await user.selectOptions(article, replacement);
+  screen.getByLabelText('Total quantity (kg)');
+  await user.click(screen.getByRole('button', { name: 'Next articles' }));
+  await screen.findByRole('option', { name: 'PAPER, Later' });
+  await user.selectOptions(article, paper);
+  screen.getByLabelText('Total quantity (pcs)');
+});
 it('#75 keeps the exact material total in the opening format across reconnect', async () => {
   let format = 'pointComma';
   const { user, quantity, save, writes } = await editMaterial(undefined, () => format);
-  screen.getByText(/PAPER.*123\.456\.789\.012,000001 total from STORES/);
+  screen.getByText(/PAPER.*123\.456\.789\.012,000001 pcs total from STORES/);
   expect(quantity.value).toBe('123.456.789.012,000001');
   format = 'commaPoint';
   window.dispatchEvent(new Event('online'));
-  await screen.findByText(/PAPER.*123,456,789,012\.000001 total from STORES/);
+  await screen.findByText(/PAPER.*123,456,789,012\.000001 pcs total from STORES/);
   expect(quantity.value).toBe('123.456.789.012,000001');
   await user.click(save);
   await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
@@ -394,7 +447,7 @@ it('#75 refuses misplaced groups and keeps the decimal comma of an in-progress e
   await user.type(quantity, '1,234');
   format = 'commaPoint';
   window.dispatchEvent(new Event('online'));
-  await screen.findByText(/PAPER.*123,456,789,012\.000001 total from STORES/);
+  await screen.findByText(/PAPER.*123,456,789,012\.000001 pcs total from STORES/);
   await user.click(save);
   await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
   expect(writes).toMatchObject([{ quantity: '1.234' }]);
@@ -476,7 +529,7 @@ it('#1196 pages the lines of one operation without changing operations', async (
     true,
   );
   await user.click(await screen.findByRole('button', { name: 'Show materials for LIVE.10' }));
-  await screen.findByText(/PAPER.*2,000001.*STORES/);
+  await screen.findByText(/PAPER.*2,000001 pcs total from STORES/);
   await user.click(screen.getByRole('button', { name: 'Next materials for LIVE.10' }));
   await screen.findByRole('button', { name: 'Edit ROLL on LIVE.10' });
   expect(screen.queryByText(/PAPER.*STORES/)).toBeNull();
@@ -516,7 +569,7 @@ it('pages material operations independently and keeps the edited page and focus 
   await screen.findAllByRole('option', { name: 'BOX, Box' });
   await user.selectOptions(screen.getByLabelText('Material article'), replacement);
   await user.selectOptions(screen.getByLabelText('Source warehouse'), replacement);
-  await user.type(screen.getByLabelText('Total quantity'), '5');
+  await user.type(screen.getByLabelText('Total quantity (kg)'), '5');
   await user.click(screen.getByRole('button', { name: 'Save material' }));
   await screen.findByText('Material operations, page 2', { selector: 'span' });
   expect(writes).toMatchObject([{ id: 'later', expectedVersion: 4, quantity: '5' }]);
@@ -555,7 +608,7 @@ it('#1196 pages material choices independently and keeps both selections when se
   await user.selectOptions(screen.getByLabelText('Source warehouse'), stores);
   await user.click(screen.getByRole('button', { name: 'Previous warehouses' }));
   await screen.findByRole('option', { name: 'BOX, Box' });
-  await user.type(screen.getByLabelText('Total quantity'), '5');
+  await user.type(screen.getByLabelText('Total quantity (m)'), '5');
   await user.click(screen.getByRole('button', { name: 'Save material' }));
   await screen.findByText(/Material saved.*could not refresh/i, { selector: 'p' });
   expect(writes).toMatchObject([{ articleId: paper, sourceWarehouseId: stores }]);

@@ -59,7 +59,11 @@ Find the operation that consumes the article. Choose **Add material**, then sele
 
 **Total quantity** uses the plant's number format. For example, with a decimal comma, enter `2,000001` for two stock units plus one millionth. If the format changes while the dialog is open, keep using the example shown under the field. Reopen the dialog to use the new format.
 
-Choose **Save material**. You can edit or retire a line before work starts. Retirement removes the line from the list and keeps its history. If someone else changed the operation, reload the order before trying again. Material changes leave jobs, private drafts, stock balances and the ERP unchanged.
+Choose **Save material**. The list and the edit form show the unit saved with the quantity. If the article later changes from pieces to metres, edits for that same article still use pieces. To use metres, choose **Retire**, then **Add material** and enter the total in metres. NorthMES does not convert the quantity.
+
+On older lines marked **unit unknown**, you can edit only the note. To change the quantity, article or warehouse, retire the line and add it again. Check the unit beside **Total quantity** before saving.
+
+You can edit or retire a line before work starts. Retirement removes the line from the list and keeps its history. If someone else changed the operation, reload the order before trying again. Material changes leave jobs, private drafts, stock balances and the ERP unchanged.
 
 Searching the article or warehouse list keeps your selection until you choose a replacement. Notes can span several lines. If the screen confirms the save but cannot refresh, choose **Retry** to reload the list. You do not need to submit the change again.
 

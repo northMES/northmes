@@ -8,7 +8,7 @@ if (false) {
   gql`
     query MaterialChoices($article: String!, $warehouse: String!, $articleAfter: String, $warehouseAfter: String) {
       coreArticles(first: 100, search: $article, after: $articleAfter) {
-        edges { node { id code name } }
+        edges { node { id code name stockUnit } }
         pageInfo { hasNextPage endCursor }
       }
       coreWarehouses(first: 100, search: $warehouse, after: $warehouseAfter) {
