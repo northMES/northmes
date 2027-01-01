@@ -153,6 +153,52 @@ describe('E07-S02 customer orders', () => {
       ),
     ).toEqual([{ allocated_quantity: '0.000000', version: 1 }]);
   });
+  it('E07-S02 protects both ends of active demand from direct edits and releases them on unlink', async () => {
+    const { fixture, client, seed, po, lineId, a, b, company } = await setup();
+    await seed();
+    const different = await givenArticle(db.ownerUrl, {
+      code: 'A3',
+      name: 'Spacer',
+      plants: [a, b],
+    });
+    const link = {
+      id: po,
+      customerOrderLineId: lineId,
+      expectedVersion: 1,
+      expectedLineVersion: 1,
+      quantity: '4.000001',
+    };
+    expect(await client.send(setDemand, { input: link })).toMatchObject({
+      data: { planningSetProductionOrderDemand: { version: 2 } },
+    });
+    const edit = (sql: string, id: string, value: string) =>
+      db.command({ ...fixture, scopes: id === lineId ? [company, b] : [company, b, a] }, (tx) =>
+        tx.query(sql, [id, value]),
+      );
+    const edits = [
+      ['update planning.customer_order_line set scope_id=$2 where id=$1', lineId, b],
+      ['update planning.customer_order_line set stock_unit=$2 where id=$1', lineId, 'METRE'],
+      ['update planning.customer_order_line set article_id=$2 where id=$1', lineId, different],
+      ['update planning.production_order set quantity=$2 where id=$1', po, '4'],
+      ['update planning.production_order set stock_unit=$2 where id=$1', po, 'METRE'],
+      ['update planning.production_order set article_id=$2 where id=$1', po, different],
+      ['update planning.production_order set scope_id=$2 where id=$1', po, b],
+    ] as const;
+    for (const [sql, id, value] of edits)
+      await expect(edit(sql, id, value)).rejects.toMatchObject({ code: '23514' });
+    expect(
+      await client.send(setDemand, {
+        input: {
+          id: po,
+          customerOrderLineId: lineId,
+          expectedVersion: 2,
+          expectedLineVersion: 2,
+          unlink: true,
+        },
+      }),
+    ).toMatchObject({ data: { planningSetProductionOrderDemand: { version: 3 } } });
+    for (const [sql, id, value] of edits) expect((await edit(sql, id, value)).rowCount).toBe(1);
+  });
   it('E07-S02 refuses demand on another plant’s line', async () => {
     const { client, po, lineId, seed, b } = await setup();
     await seed(b);
