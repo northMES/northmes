@@ -267,6 +267,22 @@ describe('Quantity precision', () => {
     );
   });
 
+  it('rejects defaulted quantities in float and integer parsers with or without a radix', () => {
+    const path = 'apps/web/src/modules/planning/rows.ts';
+    const source = [
+      "parseFloat(order.quantity ?? '0');",
+      "Number.parseFloat(order.quantity ?? '0');",
+      "parseInt(order.quantity ?? '0');",
+      "Number.parseInt(order.quantity ?? '0');",
+      "parseInt(order.quantity ?? '0', 10);",
+      "Number.parseInt(order.quantity ?? '0', 10);",
+      "Number.parseInt(order.priority ?? '0', 10);",
+    ].join('\n');
+    expect(lintErrors({ [path]: source }, 'plugin')).toEqual(
+      [1, 2, 3, 4, 5, 6].map((line) => ({ path, line })),
+    );
+  });
+
   it('checks quantity fields on indexed rows without flagging boolean expressions', () => {
     const path = 'apps/web/src/modules/planning/rows.ts';
     const source = [
