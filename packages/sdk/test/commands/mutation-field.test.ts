@@ -609,6 +609,20 @@ describe('defineCommand', () => {
     );
   });
 
+  it('E05-S01 a cross-field check cannot put a sibling value into the GraphQL response', () => {
+    const contract = defineCommandContract({
+      name: 'planning.noteProductionOrder',
+      target: 'none',
+      fields: z.object({ note: z.string(), reasonText: z.string() }).superRefine((data, ctx) => {
+        ctx.addIssue({ code: 'custom', path: ['note'], message: `Rejected: ${data.reasonText}` });
+      }),
+      permission: 'planning.productionOrder:note',
+    });
+    expect(() =>
+      parseCommandInput(contract, { note: 'example', reasonText: 'private-marker' }),
+    ).toThrow(expect.objectContaining({ message: expect.stringContaining('note: Invalid value.') }));
+  });
+
   it('E05-S01 defineCommand refuses a contract field of a kind the generated input cannot carry, naming it', () => {
     const fieldsWith = {
       note: z.object({ note: z.number().optional() }),
