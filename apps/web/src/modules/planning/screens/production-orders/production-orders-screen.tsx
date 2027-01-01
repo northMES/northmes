@@ -255,7 +255,7 @@ function OrderLink({ row, view }: { readonly row: OrderListRow; readonly view: C
   return (
     <Link
       to={timelineLinks(view.snapshot, row.order, view.plant).order}
-      className="inline-flex min-h-8 min-w-[4ch] max-w-36 items-center font-mono font-semibold text-link underline underline-offset-2 hover:no-underline"
+      className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) max-w-36 shrink-0 items-center font-mono font-semibold text-link underline underline-offset-2 hover:no-underline"
       data-order={row.order.number}
     >
       {row.order.number}

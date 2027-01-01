@@ -9,6 +9,43 @@ import { expect, plant, test } from '../fixtures.ts';
 // Late only. The lists read the fixture G1, so every state is the same in every run.
 
 test.describe('the order lists', () => {
+  test('ADR0021 previews an order by keyboard and restores the list at 320 px', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signIn(planningLinks.orders({ plant }).href);
+    const navigation = page.getByRole('button', { name: 'Open navigation' });
+    await expect(navigation).toBeVisible();
+    await expect.poll(() => navigation.evaluate((button) => button.getAnimations().length)).toBe(0);
+    const checkState = async (label: string) => {
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+        label,
+      ).toBeLessThanOrEqual(0);
+      await checkA11y(label);
+    };
+    const preview = page.getByRole('button', { name: 'Preview order 1001' });
+    await expect(preview).toBeVisible();
+    await checkState('production orders at 320 px');
+    await page.getByRole('button', { name: 'Hide details' }).press('Enter');
+    const show = page.getByRole('button', { name: 'Show details' });
+    await expect(show).toBeVisible();
+    await checkState('production orders with preview hidden at 320 px');
+    await preview.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Bracket L 20-1001' })).toBeFocused();
+    await expect(preview).toHaveAttribute('aria-current', 'true');
+    await checkState('production order preview at 320 px');
+    await page.keyboard.press('Escape');
+    await expect(show).toBeVisible();
+    await expect(preview).toBeFocused();
+    await expect(preview).toBeInViewport();
+    await checkState('keyboard focus restored to the order at 320 px');
+  });
+
   test('ADR0021 each state of the production orders list passes the WCAG 2.2 AA rules', async ({
     page,
     signIn,
