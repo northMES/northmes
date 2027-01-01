@@ -27,7 +27,7 @@ function field(name: string, role: 'textbox' | 'combobox' = 'textbox') {
 }
 
 describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () => {
-  it('PP1 keeps the draft and offers reload when another editor renamed the plant', async () => {
+  it('PP1 a rename-only user can edit without calendar access and keeps the draft on conflict', async () => {
     const user = userEvent.setup();
     renderCoreAt(
       coreLinks.settings.plant({ plant: 'blank-works/west' }).href,
@@ -37,7 +37,6 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
           result: {
             data: {
               coreViewer: { plantPermissions: ['core.plant:update'] },
-              corePlantClock: null,
               coreCompanies: [
                 {
                   id: '2',
@@ -67,6 +66,9 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
       { companyScoped: true, examples: false },
     );
     await user.type(await screen.findByRole('textbox', { name: 'Plant name' }), ' Mill');
+    expect(screen.queryByText('Time zone')).toBeNull();
+    expect(screen.queryByText(/^No plant clock yet/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Plant working hours' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save plant name' }));
     expect(await screen.findByRole('button', { name: 'Reload plant' })).toBeTruthy();
     expect(field('Plant name').value).toBe('West Mill');
