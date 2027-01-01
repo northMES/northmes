@@ -2,7 +2,41 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
-import { groupedOrderRows, orderListRows } from '../../../src/modules/planning/order-list-rows.ts';
+import {
+  groupedOrderRows,
+  orderListRows,
+  sortedOrderRows,
+} from '../../../src/modules/planning/order-list-rows.ts';
+
+it('sorts a date-only deadline by plant day and groups it with timed deadlines in its ISO week', () => {
+  const g1 = g1Snapshot();
+  const sample = g1.productionOrders[0];
+  if (!sample) throw new Error('Missing example order');
+  const snapshot = {
+    ...g1,
+    productionOrders: [
+      { ...sample, number: 'unknown', deadlineMs: undefined, deadlineDate: undefined },
+      { ...sample, number: 'tuesday', deadlineMs: Date.parse('2026-11-02T23:30Z') },
+      { ...sample, number: 'monday', deadlineMs: undefined, deadlineDate: '2026-11-02' },
+      { ...sample, number: 'sunday', deadlineMs: Date.parse('2026-11-01T11:00Z') },
+    ],
+  };
+  const rows = orderListRows(snapshot);
+  const sorted = (desc: boolean) =>
+    sortedOrderRows(rows, { id: 'deadline', desc }).map((row) => row.order.number);
+  expect(sorted(false)).toEqual(['sunday', 'monday', 'tuesday', 'unknown']);
+  expect(sorted(true)).toEqual(['tuesday', 'monday', 'sunday', 'unknown']);
+  expect(
+    groupedOrderRows(rows, 'deadlineWeek', snapshot).map((group) => [
+      group.label,
+      group.rows.length,
+    ]),
+  ).toEqual([
+    ['2026-W44', 1],
+    ['2026-W45', 2],
+    ['Unknown deadline', 1],
+  ]);
+});
 
 it('totals deadline weeks separately by ISO year in plant time, earliest first', () => {
   const g1 = g1Snapshot();

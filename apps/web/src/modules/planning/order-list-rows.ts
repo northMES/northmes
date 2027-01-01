@@ -23,6 +23,7 @@ export interface OrderListRow {
   readonly order: GanttOrder;
   readonly stockArticle?: InventoryArticle;
   readonly overdue: boolean;
+  readonly deadlineDay?: string;
   readonly dueDay?: 'today' | 'tomorrow';
   readonly analysis: OrderAnalysis | undefined;
   /** The customers of the order's demand by name, each once; none for a stock order. */
@@ -48,6 +49,12 @@ export interface FacetValue {
   readonly count: number;
 }
 
+function deadlineDay(order: GanttOrder, snapshot: GanttSnapshot) {
+  return order.deadlineMs === undefined
+    ? order.deadlineDate
+    : plantDateOf(order.deadlineMs, snapshot.plant.timeZone);
+}
+
 export function orderListRows(snapshot: GanttSnapshot): OrderListRow[] {
   const today = plantDateOf(snapshot.nowMs, snapshot.plant.timeZone);
   const tomorrow = Temporal.PlainDate.from(today).add({ days: 1 }).toString();
@@ -58,11 +65,9 @@ export function orderListRows(snapshot: GanttSnapshot): OrderListRow[] {
   for (const article of articles)
     byName.set(article.name, byName.has(article.name) ? undefined : article);
   return snapshot.productionOrders.map((order) => {
-    const date =
-      order.deadlineMs === undefined
-        ? order.deadlineDate
-        : plantDateOf(order.deadlineMs, snapshot.plant.timeZone);
+    const date = deadlineDay(order, snapshot);
     return {
+      deadlineDay: date,
       dueDay: date === today ? 'today' : date === tomorrow ? 'tomorrow' : undefined,
       // A date alone cannot tell us whether today's deadline has passed.
       overdue:
@@ -259,10 +264,18 @@ export function sortedOrderRows(
       const left = orderSortKey(a, sort.id);
       const right = orderSortKey(b, sort.id);
       if (left !== right) return (left < right ? -1 : 1) * direction;
-    } else if ((a.order.deadlineMs === undefined) !== (b.order.deadlineMs === undefined)) {
+    }
+    const tieDirection = sort.id === 'deadline' ? direction : 1;
+    if (a.deadlineDay !== b.deadlineDay) {
+      if (a.deadlineDay === undefined) return 1;
+      if (b.deadlineDay === undefined) return -1;
+      return (a.deadlineDay < b.deadlineDay ? -1 : 1) * tieDirection;
+    }
+    // On one plant day, put untimed orders after the known times in either direction.
+    if ((a.order.deadlineMs === undefined) !== (b.order.deadlineMs === undefined)) {
       return a.order.deadlineMs === undefined ? 1 : -1;
     }
-    return compareOrders(a.order, b.order) * (sort.id === 'deadline' ? direction : 1);
+    return compareOrders(a.order, b.order) * tieDirection;
   });
 }
 
@@ -319,8 +332,9 @@ function groupValues(
     case 'status':
       return [{ id: row.order.status, label: statusLabel(row.order.status) }];
     case 'deadlineWeek': {
-      if (row.order.deadlineMs === undefined) return [{ id: 'unknown', label: 'Unknown deadline' }];
-      const week = formatIsoWeek(plantDateOf(row.order.deadlineMs, snapshot.plant.timeZone));
+      const date = deadlineDay(row.order, snapshot);
+      if (!date) return [{ id: 'unknown', label: 'Unknown deadline' }];
+      const week = formatIsoWeek(date);
       return [{ id: week, label: week }];
     }
   }
@@ -348,9 +362,7 @@ export function groupedOrderRows(
       quantity: members.reduce((sum, row) => sum + row.order.quantity, 0),
     }))
     .sort((a, b) =>
-      key === 'deadlineWeek'
-        ? (a.rows[0]?.order.deadlineMs ?? Infinity) - (b.rows[0]?.order.deadlineMs ?? Infinity)
-        : a.label.localeCompare(b.label),
+      key === 'deadlineWeek' ? a.id.localeCompare(b.id) : a.label.localeCompare(b.label),
     );
 }
 
