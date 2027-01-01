@@ -211,11 +211,14 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
   await checkPage('workload after calendar setup');
 });
 
-test('E05-S15 Planning saves the first calendar with the plant clock in a UTC browser', async ({
+test('E05-S15 Planning saves Monday in Stockholm while the UTC browser is still on Sunday', async ({
   page,
   signIn,
   checkA11y,
 }) => {
+  // Playwright controls Date, but Chromium's native Temporal reads the system clock.
+  // Use the app's Temporal polyfill so both read the same fixed instant.
+  await page.addInitScript(() => Reflect.deleteProperty(globalThis, 'Temporal'));
   await signIn(coreLinks.settings.plants({ plant }).href);
   const name = uniqueCode('West');
   await page.getByLabel('Plant name').fill(name);
@@ -233,9 +236,12 @@ test('E05-S15 Planning saves the first calendar with the plant clock in a UTC br
   await page.getByRole('link', { name: 'Release orders' }).click();
   await expect(page.getByText('No production orders yet')).toBeVisible();
   await checkA11y('Planning plant without orders');
+  // Sunday 23:30 UTC is already Monday 00:30 in Stockholm.
+  await page.clock.setFixedTime(new Date('2027-01-03T23:30:00Z'));
   await page.getByRole('link', { name: 'Plant order Gantt' }).click();
   const save = page.getByRole('button', { name: 'Save plant calendar' });
   await expect(page.getByText(/production day starts at 05:30 in Europe\/Stockholm/)).toBeVisible();
+  await expect(page.getByLabel('First Monday')).toHaveValue('2027-01-04');
   await checkA11y('Planning first calendar with an early production day');
   const saved = page.waitForResponse(
     (response) =>
@@ -244,12 +250,14 @@ test('E05-S15 Planning saves the first calendar with the plant clock in a UTC br
   );
   await save.click();
   const result = await saved;
+  expect(result.request().postDataJSON().variables.input.effectiveFrom).toBe('2027-01-04');
   expect(await result.json()).not.toHaveProperty('errors');
   await expect(page.getByText('No open orders')).toBeVisible();
   await checkA11y('Planning first calendar saved');
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('link', { name: 'Calendars', exact: true }).click();
   await page.getByRole('link', { name: 'Plant working hours' }).click();
+  await expect(page.getByRole('region', { name: 'From 2027-01-04' })).toBeVisible();
   await expect(
     page.getByText(/Europe\/Stockholm. The production day starts at 05:30/),
   ).toBeVisible();
