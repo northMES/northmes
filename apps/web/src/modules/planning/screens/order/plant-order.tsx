@@ -149,22 +149,6 @@ export function PlantOrder({ id }: { readonly id: string }) {
                   Edit order
                 </Link>
               )}
-            {state.status === 'ready' && timeline?.id === id && canReadTimeline(permissions) && (
-              <>
-                <Link
-                  className={buttonVariants({ variant: 'outline' })}
-                  to={planningLinks.gantt({ plant }, { ...timelineSearch, q: order.number }).href}
-                >
-                  Open on Gantt
-                </Link>
-                <Link
-                  className={buttonVariants({ variant: 'outline' })}
-                  to={planningLinks.board({ plant }, timelineSearch).href}
-                >
-                  Show on board
-                </Link>
-              </>
-            )}
             {back}
           </>
         )
@@ -172,6 +156,22 @@ export function PlantOrder({ id }: { readonly id: string }) {
     >
       {state.status === 'ready' && order && jobs && (
         <div className="grid gap-6">
+          {timeline?.id === id && canReadTimeline(permissions) && (
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <Link
+                className={buttonVariants({ variant: 'outline' })}
+                to={planningLinks.gantt({ plant }, { ...timelineSearch, q: order.number }).href}
+              >
+                Open on Gantt
+              </Link>
+              <Link
+                className={buttonVariants({ variant: 'outline' })}
+                to={planningLinks.board({ plant }, timelineSearch).href}
+              >
+                Show on board
+              </Link>
+            </div>
+          )}
           <div className="@container min-w-0 overflow-hidden rounded-xl border border-t-4 border-t-link bg-card text-sm">
             <dl className="grid gap-5 p-5 @lg:grid-cols-2 @3xl:grid-cols-3">
               <div className="min-w-0 @lg:col-span-2 @3xl:col-span-1">
