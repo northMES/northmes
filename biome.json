@@ -68,22 +68,6 @@
   },
   "overrides": [
     {
-      "includes": ["apps/backend/src/modules/**"],
-      "plugins": [
-        "./lint/no-direct-graphql-error.grit",
-        "./lint/coded-validation.grit",
-        "./lint/no-raw-response.grit"
-      ]
-    },
-    {
-      "includes": ["apps/web/src/**", "packages/web-sdk/src/**"],
-      "plugins": ["./lint/no-error-text-branch.grit"]
-    },
-    {
-      "includes": ["apps/backend/src/**"],
-      "plugins": ["./lint/use-http-status.grit"]
-    },
-    {
       "includes": ["apps/web/src/ui/primitives/**"],
       "linter": {
         "rules": {
@@ -328,6 +312,22 @@
           }
         }
       }
+    },
+    {
+      "includes": ["apps/backend/src/modules/**"],
+      "plugins": [
+        "./lint/no-direct-graphql-error.grit",
+        "./lint/coded-validation.grit",
+        "./lint/no-raw-response.grit"
+      ]
+    },
+    {
+      "includes": ["apps/web/src/**", "packages/web-sdk/src/**"],
+      "plugins": ["./lint/no-error-text-branch.grit"]
+    },
+    {
+      "includes": ["apps/backend/src/**"],
+      "plugins": ["./lint/use-http-status.grit"]
     }
   ]
 }
