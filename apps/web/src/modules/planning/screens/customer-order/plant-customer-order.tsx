@@ -25,7 +25,7 @@ type Editor = 'header' | 'add' | { action: 'edit' | 'assign' | 'supply'; line: S
 export function PlantCustomerOrder() {
   const { customerOrderId: id = '' } = useParams({ strict: false });
   const { plant, source, articles, buyers, editHeader, addLine } = useCustomerAccess();
-  const [cursor, page] = useState<Cursor>({});
+  const [paging, setPaging] = useState<{ number: string; cursor: Cursor; previous: Cursor }>();
   const [editor, setEditor] = useState<Editor>();
   const [notice, setNotice] = useState('');
   const skip = !z.uuid().safeParse(id).success;
@@ -35,21 +35,36 @@ export function PlantCustomerOrder() {
     fetchPolicy: 'no-cache',
   });
   const order = header.data?.planningCustomerOrder;
+  // Line cursors include the order number, which another planner can change.
+  const current = paging && paging.number === order?.number ? paging : undefined;
+  function page(cursor: Cursor, previous = current?.cursor ?? {}) {
+    if (order) setPaging({ number: order.number, cursor, previous });
+  }
   const lines = useQuery(PlanningCustomerOrderLines, {
-    variables: { id, ...cursor, buyers: false, articles, outstanding: false },
+    variables: { id, ...current?.cursor, buyers: false, articles, outstanding: false },
     skip: !order,
     fetchPolicy: 'no-cache',
   });
   const rows = lines.data?.planningCustomerOrderLines;
   const cancel = () => setEditor(undefined);
-  const reload = async () => {
+  const refresh = async (reset: boolean) => {
     cancel();
-    await Promise.allSettled([header.refetch(), ...(order ? [lines.refetch()] : [])]);
+    const changingPage = reset && (current?.cursor.after || current?.cursor.before);
+    if (reset) setPaging(undefined);
+    // Changing variables fetches page one. Do not refetch the old cursor.
+    await Promise.allSettled([
+      header.refetch(),
+      ...(order && !changingPage ? [lines.refetch()] : []),
+    ]);
   };
+  const reload = () => refresh(false);
   async function saved() {
     setNotice('Customer order saved.');
-    if (editor === 'add' || (typeof editor === 'object' && editor.action === 'assign')) page({});
-    await reload();
+    await refresh(
+      editor === 'header' ||
+        editor === 'add' ||
+        (typeof editor === 'object' && editor.action === 'assign'),
+    );
   }
   const editing = { cancel, reload, saved };
   const error = header.error ?? lines.error;
@@ -111,7 +126,17 @@ export function PlantCustomerOrder() {
               <LineCard key={node.id} line={node} editor={editor} open={setEditor} {...editing} />
             ))
           )}
-          {!editor && <OrderPager info={rows?.pageInfo} change={page} />}
+          {!editor &&
+            rows &&
+            (rows.edges.length === 0 &&
+            current &&
+            (current.cursor.after || current.cursor.before) ? (
+              <Button variant="outline" onClick={() => page(current.previous, {})}>
+                Previous
+              </Button>
+            ) : (
+              <OrderPager info={rows.pageInfo} change={page} />
+            ))}
         </div>
       )}
     </PageFrame>

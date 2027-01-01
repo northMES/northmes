@@ -240,6 +240,57 @@ it.each([true, false])(
     expect(selected()).toBe('Plate (P1), pcs');
   },
 );
+it('E07-S02 returns to the first line after renaming order Z to A from page two', async () => {
+  let order = { ...header, number: 'Z' };
+  const first = page(line);
+  const second = page({ ...line, id: crypto.randomUUID(), lineNumber: 20 });
+  open(
+    {
+      PlanningCustomerOrder: () => ({ planningCustomerOrder: order }),
+      PlanningCustomerOrderLines: ({ after }) => ({
+        planningCustomerOrderLines: after
+          ? order.number === 'Z'
+            ? second
+            : page()
+          : {
+              ...first,
+              pageInfo: { ...first.pageInfo, hasNextPage: true, endCursor: `${order.number}-10` },
+            },
+      }),
+      PlanningUpdateCustomerOrder: ({ input }) => {
+        order = { ...order, number: (input as { number: string }).number, version: 3 };
+        return { planningUpdateCustomerOrder: order };
+      },
+    },
+    write,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+  await screen.findByText('Line 20');
+  await userEvent.click(screen.getByRole('button', { name: 'Edit order' }));
+  const number = screen.getByLabelText('Order number');
+  await userEvent.clear(number);
+  await userEvent.type(number, 'A');
+  await userEvent.click(screen.getByRole('button', { name: 'Save order' }));
+  await screen.findByRole('heading', { name: 'Customer order A' });
+  await screen.findByText('Line 10');
+});
+it('E07-S02 Previous returns from an empty line page even without a start cursor', async () => {
+  const first = page(line);
+  open({
+    PlanningCustomerOrderLines: ({ after }) => ({
+      planningCustomerOrderLines: after
+        ? page()
+        : {
+            ...first,
+            pageInfo: { ...first.pageInfo, hasNextPage: true, endCursor: 'Z-10' },
+          },
+    }),
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+  await screen.findByText('No lines visible at this plant.');
+  await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  await screen.findByText('Line 10');
+});
 it('E07-S02 retries missing choices and preserves the exact first line and saved header on retry', async () => {
   let ready = false;
   let saved = false;
