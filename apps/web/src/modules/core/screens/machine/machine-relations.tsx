@@ -30,6 +30,10 @@ const link =
 function usePage(equipmentId: string, noun: string) {
   const [cursors, setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);
+  function changePage(updated: string[]) {
+    setCursors(updated);
+    announce(`${noun.charAt(0).toUpperCase()}${noun.slice(1)}, page ${updated.length + 1}.`);
+  }
   return {
     variables: { equipmentId, ...(after && { after }) },
     controls: (info: { hasNextPage: boolean; endCursor: string | null } | undefined) => {
@@ -40,15 +44,15 @@ function usePage(equipmentId: string, noun: string) {
           <Button
             variant="outline"
             disabled={!after}
-            onClick={() => setCursors(cursors.slice(0, -1))}
+            onClick={() => changePage(cursors.slice(0, -1))}
           >
             Previous {noun}
           </Button>
-          <span role="status">Page {cursors.length + 1}</span>
+          <span>Page {cursors.length + 1}</span>
           <Button
             variant="outline"
             disabled={!next}
-            onClick={() => next && setCursors([...cursors, next])}
+            onClick={() => next && changePage([...cursors, next])}
           >
             Next {noun}
           </Button>
