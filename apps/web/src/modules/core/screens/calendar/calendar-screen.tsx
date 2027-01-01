@@ -795,7 +795,8 @@ function WeekSection({
 export function CalendarScreen() {
   const { plant } = useShell();
   const { calendarId } = useParams({ strict: false });
-  return useContext(ExamplePlant) ? (
+  const search = calendarPageSearch(useSearch({ strict: false }));
+  return useContext(ExamplePlant) && search.source !== 'plant' ? (
     <ExampleCalendar />
   ) : (
     <PlantHours key={`${plant}:${calendarId}`} calendarId={calendarId} />
