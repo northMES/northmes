@@ -375,6 +375,36 @@ describe('E07-S02 customer orders', () => {
       },
     });
   });
+  it('E07-S02 reads the current customer order on each line created in one plant request', async () => {
+    const { client, seed, orderId, customerId, articleId } = await setup();
+    await seed();
+    const line = {
+      customerOrderId: orderId,
+      articleId,
+      quantity: '4',
+      expectedDeliveryDate: '2028-04-04',
+    };
+    const result = await client.send(
+      `mutation($first: PlanningCreateCustomerOrderLineInput!,
+                $change: PlanningUpdateCustomerOrderInput!,
+                $second: PlanningCreateCustomerOrderLineInput!) {
+        first: planningCreateCustomerOrderLine(input: $first) { customerOrder { id number version } }
+        change: planningUpdateCustomerOrder(input: $change) { id number version }
+        second: planningCreateCustomerOrderLine(input: $second) { customerOrder { id number version } }
+      }`,
+      {
+        first: { ...line, id: randomUUID(), lineNumber: 2 },
+        change: { id: orderId, customerId, number: 'CO2', expectedVersion: 1 },
+        second: { ...line, id: randomUUID(), lineNumber: 3 },
+      },
+    );
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      first: { customerOrder: { id: orderId, number: 'CO1', version: 1 } },
+      change: { id: orderId, number: 'CO2', version: 2 },
+      second: { customerOrder: { id: orderId, number: 'CO2', version: 2 } },
+    });
+  });
   it('E07-S02 refuses delivering plant changes without company permission', async () => {
     const { login, a, slugA, seed, lineId } = await setup();
     await seed(a);
