@@ -56,18 +56,68 @@ describe('companies, plants and the request plant', () => {
     return gqlClient(await app().getUrl(), { headers }).send<Data>(document, variables);
   }
 
-  it('E05-S15 refuses a rename without settings rights or outside the selected plant', async () => {
-    const { company, plants: [west = '', east = ''], slugs: [slug] } = await givenCompany(db.ownerUrl, {
+  it('E05-S15 refuses a rename with format rights alone or outside the selected plant', async () => {
+    const {
+      company,
+      plants: [west = '', east = ''],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl, {
       plantNames: ['West', 'East'],
     });
-    const reader = await signIn(app(), db.ownerUrl, [{ scopeId: west, permissions: ['core.calendar:read'] }]);
-    const admin = await signIn(app(), db.ownerUrl, [{ scopeId: company, permissions: ['core.settings:manage'] }]);
+    const reader = await signIn(app(), db.ownerUrl, [
+      { scopeId: west, permissions: ['core.settings:manage'] },
+    ]);
+    const admin = await signIn(app(), db.ownerUrl, [
+      { scopeId: company, permissions: ['core.plant:update'] },
+    ]);
     const input = { id: west, expectedVersion: 1, name: 'Changed' };
-    expect((await send(reader.authorization, slug, rename, { input })).errors?.[0]?.extensions?.errorCode).toBe('core.forbidden');
-    expect((await send(admin.authorization, slug, rename, { input: {...input, id: east} })).errors?.[0]?.extensions?.code).toBe('NOT_FOUND');
-    expect((await send(admin.authorization, undefined, rename, { input })).errors?.[0]?.extensions?.errorCode).toBe('core.plant_forbidden');
+    expect(
+      (await send(reader.authorization, slug, rename, { input })).errors?.[0]?.extensions
+        ?.errorCode,
+    ).toBe('core.forbidden');
+    expect(
+      (await send(admin.authorization, slug, rename, { input: { ...input, id: east } })).errors?.[0]
+        ?.extensions?.code,
+    ).toBe('NOT_FOUND');
+    expect(
+      (await send(admin.authorization, undefined, rename, { input })).errors?.[0]?.extensions
+        ?.errorCode,
+    ).toBe('core.plant_forbidden');
     expect((await send(admin.authorization, slug, companiesQuery)).data).toMatchObject({
-      coreCompanies: [{ plants: [{id:east,name:'East'}, {id:west,name:'West'}] }],
+      coreCompanies: [
+        {
+          plants: [
+            { id: east, name: 'East' },
+            { id: west, name: 'West' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('E05-S15 saves one concurrent rename and preserves the plant address', async () => {
+    const {
+      plants: [id = ''],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl, { plantNames: ['West'] });
+    const { authorization } = await signIn(app(), db.ownerUrl, [
+      { scopeId: id, permissions: ['core.plant:update'] },
+    ]);
+    const save = (name: string) =>
+      send<{ coreRenamePlant: { name: string } }>(authorization, slug, rename, {
+        input: { id, expectedVersion: 1, name },
+      });
+    const results = await Promise.all([save('  North '), save('South')]);
+    const saved = results.find((r) => r.data?.coreRenamePlant)?.data?.coreRenamePlant;
+    expect(['North', 'South']).toContain(saved?.name);
+    expect(
+      results.filter((r) => r.errors?.[0]?.extensions?.errorCode === 'core.version_conflict'),
+    ).toHaveLength(1);
+    expect(
+      (await send(authorization, slug, '{ coreCompanies { plants { id slug name version } } }'))
+        .data,
+    ).toEqual({
+      coreCompanies: [{ plants: [{ id, slug, name: saved?.name, version: 2 }] }],
     });
   });
 

@@ -58,7 +58,7 @@ const recordColumns = [
 
 /** The plants of the article on the row being read, sorted by name, as a JSON array. */
 const plantsColumn = sql<PlantRecord[]>`coalesce((
-  select jsonb_agg(jsonb_build_object('id', p.id, 'slug', p.slug, 'name', p.name)
+  select jsonb_agg(jsonb_build_object('id', p.id, 'slug', p.slug, 'name', p.name, 'version', p.version)
                    order by p.name, p.slug)
     from core.article_plant ap
     join core.plant p on p.id = ap.plant_id
