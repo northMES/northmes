@@ -222,7 +222,11 @@ function PlanningSettings() {
         This link cannot show example settings at this plant. Changes on the live page affect the
         plant.
       </p>
-      <Link to={href} search={{}} className="text-link underline">
+      <Link
+        to={href}
+        search={{}}
+        className="inline-flex min-h-(--nm-target-min) items-center text-link underline"
+      >
         Open live {fields ? 'Board fields' : 'Planning rules'}
       </Link>
     </PageFrame>
