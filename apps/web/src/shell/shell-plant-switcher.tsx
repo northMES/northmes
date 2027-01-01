@@ -18,7 +18,7 @@ import {
   useSidebar,
 } from '../ui/primitives/sidebar.tsx';
 import type { ShellCompany, ShellPlant } from './companies.graphql.ts';
-import { plantKey, plantOf } from './shell-pages.ts';
+import { plantKey, plantOf, shellSearch } from './shell-pages.ts';
 
 function withoutEntity(fullPath: string): boolean {
   const params = fullPath.split('/').filter((segment) => segment.startsWith('$'));
@@ -37,7 +37,7 @@ export interface PlantSwitchTarget {
 /**
  * The target of a link to the same page at another plant (ADR 0062, ADR 0067): the page on screen
  * with its search when it has no entity params, else the nearest page above it without
- * entity params, without the search, as /plant-a/planning/orders/1001 leads to
+ * entity params, keeping only the data source, as /plant-a/planning/orders/1001 leads to
  * /plant-b/planning/orders.
  */
 export function usePlantSwitchTarget(): (plant: string) => PlantSwitchTarget | undefined {
@@ -49,15 +49,23 @@ export function usePlantSwitchTarget(): (plant: string) => PlantSwitchTarget | u
     while (index >= 0 && !withoutEntity(matches[index]?.fullPath ?? '')) index--;
     const match = matches[index];
     if (match === undefined) return undefined;
-    const targetSearch = index === leaf ? { ...search } : {};
-    if (
-      plant !== match.params.plant &&
-      'plantScopedPaging' in match.staticData &&
-      match.staticData.plantScopedPaging
-    ) {
-      delete targetSearch.page;
-      delete targetSearch.after;
-      delete targetSearch.before;
+    const targetSearch: Record<string, unknown> =
+      index === leaf ? { ...search } : shellSearch(search);
+    if (plant !== match.params.plant) {
+      const { staticData } = match;
+      if ('plantScopedPaging' in staticData && staticData.plantScopedPaging) {
+        delete targetSearch.page;
+        delete targetSearch.after;
+        delete targetSearch.before;
+        delete targetSearch.warehouseId;
+      }
+      if (
+        targetSearch.source === 'plant' &&
+        'plantSelection' in staticData &&
+        Array.isArray(staticData.plantSelection)
+      ) {
+        for (const key of staticData.plantSelection) delete targetSearch[key];
+      }
     }
     return {
       to: match.fullPath,

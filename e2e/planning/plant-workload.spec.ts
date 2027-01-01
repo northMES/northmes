@@ -7,6 +7,43 @@ import { fillFirstCalendar } from './calendar-frame.ts';
 
 test.use({ plugins: [], actionTimeout: 10000 });
 
+test('keep saved plant data across planning and calendar links at a demo plant', async ({
+  page,
+  signIn,
+  checkA11y,
+}) => {
+  await signIn(planningLinks.jobOrders({ plant }, { source: 'plant', q: 'nothing' }).href);
+  await expect(page.getByText('No job orders match these filters')).toBeVisible();
+  await checkA11y('Filtered job orders before calendar setup');
+  const sidebar = page.getByRole('navigation', { name: 'Main' });
+  for (const [link, heading] of [
+    ['Production orders', 'Order DEV-1001: Wall bracket BR-140'],
+    ['Job orders', 'No open job orders'],
+    ['Order Gantt', 'Confirm plant working hours'],
+  ] as const) {
+    await sidebar.getByRole('link', { name: link }).click();
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(page).toHaveURL(/\?source=plant$/);
+    await checkA11y(`${link} before calendar setup`);
+  }
+  await page.getByRole('button', { name: 'Help' }).click();
+  await page.getByRole('menuitem', { name: 'All pages' }).click();
+  await expect(page.getByRole('heading', { name: 'All pages' })).toBeVisible();
+  await checkA11y('All pages with plant data');
+  await page.getByRole('main').getByRole('link', { name: 'Calendars' }).click();
+  await expect(page.getByRole('heading', { name: 'No plant calendar yet' })).toBeVisible();
+  await checkA11y('Plant exceptions before calendar setup');
+  await sidebar.getByRole('link', { name: 'Planning board' }).click();
+  await expect(page).toHaveURL(planningLinks.board({ plant }, { source: 'plant' }).href);
+  await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeVisible();
+  await checkA11y('Planning board before calendar setup');
+  await page.getByRole('button', { name: /Plant A, switch plant/ }).click();
+  await page.getByRole('menuitem', { name: 'Plant B' }).click();
+  await expect(page.getByRole('button', { name: /Plant B, switch plant/ })).toBeVisible();
+  await expect(page).toHaveURL(/\?source=plant$/);
+  await checkA11y('Planning board after switching plants');
+});
+
 test('GT5 read plant workload independently of the filtered job list', async ({
   page,
   signIn,

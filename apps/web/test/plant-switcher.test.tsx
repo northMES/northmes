@@ -280,6 +280,26 @@ describe('the plant switcher', () => {
     );
   });
 
+  it('keeps only the plant source when leaving an order for another plant', async () => {
+    renderAt('/plant-a/planning/orders/1001?source=plant&tab=jobs&q=1001', twoCompanies);
+    const { menu } = await openSwitcher(userEvent.setup(), /switch plant$/);
+    expect(within(menu).getByRole('menuitem', { name: 'Plant B' }).getAttribute('href')).toBe(
+      '/plant-b/planning/orders?source=plant',
+    );
+  });
+
+  it('drops the selected order and its chain but keeps the live timeline range across plants', async () => {
+    renderAt(
+      '/plant-a/planning/board?source=plant&order=1001&chain=1&from=2030-01-01',
+      twoCompanies,
+      shellModules,
+    );
+    const { menu } = await openSwitcher(userEvent.setup(), /switch plant$/);
+    expect(within(menu).getByRole('menuitem', { name: 'Plant B' }).getAttribute('href')).toBe(
+      '/plant-b/planning/board?source=plant&from=2030-01-01',
+    );
+  });
+
   it('ADR0092 on Users with Place set to the plant, the link to Plant B keeps place=plant', async () => {
     const user = userEvent.setup();
     renderAt('/plant-a/settings/users?place=plant', twoCompanies, shellModules);

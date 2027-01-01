@@ -15,6 +15,16 @@ afterEach(cleanup);
 const url = coreLinks.settings.calendars({ plant }, { source: 'plant', view: 'hours' }).href;
 const request = { query: WorkingHours };
 
+it('returns from a missing live calendar to saved working hours through both links', async () => {
+  const detail = coreLinks.settings.calendars.calendar({ plant, calendarId: 'Missing' }).href;
+  renderCoreAt(`${detail}?source=plant`, [hours()], { topBar: render(<header />).container });
+  const back = await screen.findByRole('link', { name: 'Back to Calendars' });
+  expect(back.getAttribute('href')).toBe('/plant-a/settings/calendars?source=plant&view=hours');
+  expect(screen.getByRole('link', { name: 'Calendars' }).getAttribute('href')).toBe(
+    '/plant-a/settings/calendars?source=plant&view=hours',
+  );
+});
+
 it.each([
   coreLinks.settings.calendars({ plant }).href,
   coreLinks.settings.calendars.calendar({ plant, calendarId: 'Days' }).href,

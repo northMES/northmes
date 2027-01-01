@@ -13,6 +13,11 @@ export const mainId = 'main';
 /** The id of the sidebar, which the sidebar trigger controls. */
 export const sidebarId = 'shell-sidebar';
 
+/** Shell links keep the explicit data source, leaving filters and selections on their page. */
+export function shellSearch(search: Record<string, unknown>): Record<string, string> {
+  return search.source === 'plant' ? { source: 'plant' } : {};
+}
+
 /**
  * Moves focus to the page's h1 after each path change, one frame after the new route rendered, and
  * to main when the page has no h1 that takes focus (ADR 0021). The first load moves no focus, so

@@ -329,9 +329,12 @@ function shellTrail(
   companies: readonly ShellCompany[],
   pathname: string,
   inSettings: boolean,
+  live: boolean,
 ): readonly Crumb[] {
   const crumb = (label: string, href: string | undefined): Crumb =>
-    href === undefined || href === pathname ? { label } : { label, href };
+    href === undefined || href === pathname
+      ? { label }
+      : { label, href, ...(live && { search: { source: 'plant' } }) };
   const found = plantOf(companies, plant);
   const spansCompanies = companies.filter(({ plants }) => plants.length > 0).length > 1;
   const head = [
@@ -773,14 +776,15 @@ function PlantLayout({
       : [{ label: `${found.company.name} settings`, entries: companyEntries }]),
   ].filter(({ entries }) => entries.length > 0);
   const help = <ShellHelpMenu modules={modules} allPagesHref={allPagesHref(plant)} />;
+  const live = useRouterState({ select: (state) => state.location.search.source === 'plant' });
   const topBar = useMemo<PageFrameTopBarValue>(
     () => ({
-      trail: shellTrail(modules, plant, companies, pathname, inSettings),
+      trail: shellTrail(modules, plant, companies, pathname, inSettings, live),
       titleContext: plantName,
       breadcrumb,
       actions,
     }),
-    [modules, plant, companies, pathname, inSettings, plantName, breadcrumb, actions],
+    [modules, plant, companies, pathname, inSettings, live, plantName, breadcrumb, actions],
   );
   // A cached miss is provisional until modules refuses the plant or the fresh
   // directory also omits it. A timeout is a retryable failure.

@@ -8,6 +8,7 @@ import { wayOutOf } from '../src/shell/shell-pages.ts';
 import {
   companies,
   crumbs,
+  demoCompanies,
   equipment,
   fakeApi,
   isBefore,
@@ -28,6 +29,36 @@ function api() {
 const articleId = '019a0000-0000-7000-8000-0000000a0001';
 
 describe("core's pages at the plant root (ADR 0074)", () => {
+  it('keeps plant data through the sidebar, Help, All pages and Settings without copying page filters', async () => {
+    const user = userEvent.setup();
+    const { fetch } = fakeApi(
+      {
+        CoreCompanies: demoCompanies,
+        CoreViewer: () => viewer(['core.calendar:read', 'core.equipment:read'], []),
+      },
+      demoCompanies,
+    );
+    renderShellAt('/plant-a/articles?source=plant&q=bolt', shellModules, { fetch });
+    const sidebar = await screen.findByRole('navigation', { name: 'Main' });
+    for (const name of ['Production orders', 'Job orders', 'Planning board', 'Order Gantt']) {
+      expect(within(sidebar).getByRole('link', { name }).getAttribute('href')).toMatch(
+        /\?source=plant$/,
+      );
+    }
+    await user.click(screen.getByRole('button', { name: 'Help' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'All pages' }));
+    await screen.findByRole('heading', { name: 'All pages' });
+    const main = within(screen.getByRole('main'));
+    expect(main.getByRole('link', { name: 'Production orders' }).getAttribute('href')).toBe(
+      '/plant-a/planning/orders?source=plant',
+    );
+    await user.click(screen.getByRole('link', { name: 'Settings' }));
+    const settings = await screen.findByRole('navigation', { name: 'Plant A settings' });
+    expect(within(settings).getByRole('link', { name: 'Calendars' }).getAttribute('href')).toBe(
+      '/plant-a/settings/calendars?source=plant',
+    );
+  });
+
   it('E04-S02 the breadcrumb of a core page has no module crumb: Plant A, Master data, then the page', async () => {
     renderShellAt('/plant-a/articles', shellModules, { fetch: api().fetch });
     await screen.findByRole('heading', { level: 1, name: 'Articles' });

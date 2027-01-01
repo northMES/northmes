@@ -3,7 +3,7 @@
 import { Link } from '@tanstack/react-router';
 import { createContext, useContext } from 'react';
 import { PageFrame } from '../ui/components/page-frame/index.ts';
-import type { PageEntry } from './shell-pages.ts';
+import { type PageEntry, shellSearch } from './shell-pages.ts';
 
 /** One group of the All pages index: a module's pages, or the plant's settings. */
 export interface PageGroup {
@@ -37,6 +37,7 @@ export function ShellAllPages() {
                 <li key={href}>
                   <Link
                     to={href}
+                    search={shellSearch}
                     className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) items-center text-link underline"
                   >
                     {page}
