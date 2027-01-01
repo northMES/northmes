@@ -44,6 +44,18 @@ function open(href: string) {
     CoreCompanies: companies,
     CoreViewer: () => access,
     StockOrderAccess: () => access,
+    EditableProductionOrder: () => ({
+      ...access,
+      planningProductionOrder: {
+        id: orderId,
+        number: 'PO-99',
+        version: 3,
+        priority: 2,
+        deadlineDate: null,
+        deadlineTime: null,
+      },
+      planningDeadlineRule: { value: 'startOfDay', source: 'default' },
+    }),
     PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
     PlantJobPage: () => ({
       machineCounts: [],
@@ -88,6 +100,12 @@ it('E07-S08 a reader cannot create a stock order at this plant', async () => {
   expect(seen.map(({ operationName }) => operationName)).not.toContain('StockArticles');
 });
 
+it('E07-S08 a reader cannot change a production order deadline', async () => {
+  open(planningLinks.orders.order.edit({ plant, orderId }).href);
+  await screen.findByText('You cannot edit production orders at this plant.');
+  expect(screen.queryByRole('button', { name: /Edit deadline/ })).toBeNull();
+});
+
 it.each([
   [planningLinks.board({ plant }).href, 'TimelineFrame'],
   [`${planningLinks.gantt({ plant }).href}?volume=pilot`, 'TimelineFrame'],
@@ -129,7 +147,6 @@ it.each([
   planningLinks.customerOrders.customerOrder({ plant, customerOrderId: '40211' }).href,
   planningLinks.stock({ plant }).href,
   planningLinks.stock.article({ plant, articleId: 'example' }).href,
-  planningLinks.orders.order.edit({ plant, orderId }).href,
 ])('E07-S08 keeps example records and forms out of %s', async (href) => {
   open(href);
   expect(await screen.findByText('This page is available only in the demo plants.')).toBeTruthy();

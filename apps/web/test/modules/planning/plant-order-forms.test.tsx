@@ -12,6 +12,7 @@ afterEach(cleanup);
 const plant = 'acme/plant-a';
 const plantId = '019a0000-0000-7000-8000-00000000a1a0';
 const articleId = '019a0000-0000-7000-8000-000000000003';
+const orderId = '019a0000-0000-7000-8000-000000000002';
 const permissions = [
   'planning.productionOrder:read',
   'planning.productionOrder:create',
@@ -19,6 +20,68 @@ const permissions = [
   'core.article:read',
 ];
 const access = () => viewer(permissions, [], { [plantId]: permissions });
+
+it('PO4 saves the displayed version and clears the deadline with the returned version', async () => {
+  const editor = () =>
+    viewer(['planning.productionOrder:read', 'planning.productionOrder:update'], []);
+  const order = {
+    __typename: 'ProductionOrder',
+    id: orderId,
+    number: 'PO-123',
+    version: 7,
+    priority: 9,
+    deadlineDate: '2027-12-01',
+    deadlineTime: null,
+  };
+  const { fetch, seen } = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: editor,
+    EditableProductionOrder: () => ({
+      ...editor(),
+      planningProductionOrder: order,
+      planningDeadlineRule: {
+        __typename: 'PlanningDeadlineRule',
+        value: 'startOfDay',
+        source: 'default',
+      },
+    }),
+    PlanningSetProductionOrderDeadline: ({ input }) => ({
+      planningSetProductionOrderDeadline: (input as { clear?: boolean }).clear
+        ? { ...order, version: 9, deadlineDate: null }
+        : { ...order, version: 8, deadlineTime: '13:00' },
+    }),
+  });
+  renderShellAt(planningLinks.orders.order.edit({ plant, orderId }).href, shellModules, {
+    fetch,
+    companyScoped: true,
+  });
+  const user = userEvent.setup();
+  const edit = await screen.findByRole('button', { name: 'Edit deadline for order PO-123' });
+  expect(screen.getByText('Priority: 9 (read-only)')).toBeTruthy();
+  await user.click(edit);
+  await user.type(screen.getByLabelText(/Deadline time/), '13:00');
+  await user.click(screen.getByRole('button', { name: 'Save deadline' }));
+  await screen.findByText('2027-12-01 13:00');
+  await user.click(edit);
+  await user.click(screen.getByRole('button', { name: 'Clear deadline' }));
+  await screen.findByText('No deadline');
+  expect(
+    seen.filter((r) => r.operationName === 'PlanningSetProductionOrderDeadline'),
+  ).toMatchObject([
+    {
+      plant,
+      variables: {
+        input: {
+          id: orderId,
+          expectedVersion: 7,
+          deadlineDate: '2027-12-01',
+          deadlineTime: '13:00',
+        },
+      },
+    },
+    { plant, variables: { input: { id: orderId, expectedVersion: 8, clear: true } } },
+  ]);
+});
 
 it.each(['preview=loading', 'line=40211-2'])(
   'NO1 keeps %s separate from live stock creation',

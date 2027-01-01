@@ -165,7 +165,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const editOrderRoute = createRoute({
     getParentRoute: () => orderRoute,
     path: linkEntry(planningLinks.orders.order.edit).path,
-    component: exampleScreen(lazyRouteComponent(() => import('./screens.ts'), 'EditOrderScreen')),
+    component: lazyRouteComponent(() => import('./screens.ts'), 'EditOrderScreen'),
   });
   // The stock of the plant and of one article (design #729), read-only, on the fixture G1.
   const stockRoute = createRoute({
