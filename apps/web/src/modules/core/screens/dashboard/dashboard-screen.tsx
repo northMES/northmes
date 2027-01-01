@@ -9,7 +9,7 @@ import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announceWhileVisible } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
-import { dashboardSearch } from '../../access-search.ts';
+import { dashboardSearch, keepPlantSource } from '../../access-search.ts';
 import { useViewer } from '../../use-viewer.ts';
 import { CoreCreatePersonalDashboardTab } from './create-personal-dashboard-tab.graphql.ts';
 import { DashboardEditor } from './dashboard-editor.tsx';
@@ -131,7 +131,7 @@ export function DashboardScreen() {
   const created = creation.data?.coreCreatePersonalDashboardTab.id;
   useEffect(() => {
     if (!created) return;
-    void navigate({ to: '.', search: { tab: created } });
+    void navigate({ to: '.', search: keepPlantSource({ tab: created }) });
     setFocusEditLayout(true);
     creation.reset();
   }, [created, navigate, creation.reset]);
@@ -143,7 +143,7 @@ export function DashboardScreen() {
   const openTab = (tab: string) => {
     setEditing(undefined);
     setDirty(false);
-    void navigate({ to: '.', search: { tab } });
+    void navigate({ to: '.', search: keepPlantSource({ tab }) });
   };
   const stopEditing = () => {
     setEditing(undefined);

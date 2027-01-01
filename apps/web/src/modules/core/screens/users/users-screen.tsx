@@ -32,6 +32,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '../../../../ui/primitives/dropdown-menu.tsx';
+import { keepPlantSource } from '../../access-search.ts';
 import { noAccessState } from '../../no-access.tsx';
 import { CoreRoles } from '../../roles.graphql.ts';
 import { placeName, useCompanyId, useCompanyVariables, usePlaces } from '../../use-places.ts';
@@ -335,7 +336,7 @@ export function UsersScreen() {
     [self, canReset, canBlock, rowPlant],
   );
   const show = (next: UserListSearch) => {
-    navigate({ to: '.', search: next, replace: true });
+    navigate({ to: '.', search: keepPlantSource(next), replace: true });
   };
   const forbidden = page === undefined && isForbidden(error);
   // The API checks core.user:create at the company (its scope hook).

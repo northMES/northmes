@@ -160,7 +160,7 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
   it('lets a viewer retry creating their own tab alongside a read-only shared tab and selects it', async () => {
     const user = userEvent.setup();
     const router = renderCoreAt(
-      dashboard.href,
+      coreLinks.dashboard({ plant }, { source: 'plant' }).href,
       [
         tabsQuery(tab('Team', 'PLANT')),
         viewerQuery(['core.article:read']),
@@ -180,7 +180,9 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
     await announced(failure);
     expect(screen.queryByText(/private details/)).toBeNull();
     await user.click(create);
-    await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'tab-my-dashboard' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ source: 'plant', tab: 'tab-my-dashboard' }),
+    );
     expect((await screen.findByRole('tab', { selected: true })).textContent).toBe('My dashboard');
     expect(screen.getByRole('tab', { name: 'Team' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Create personal tab' })).toBeNull();
@@ -277,16 +279,19 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
 
   it('opens the tab the URL names, and a tab the user picks goes into the URL', async () => {
     const user = userEvent.setup();
-    const router = renderCoreAt(coreLinks.dashboard({ plant }, { tab: shiftOverview.id }).href, [
-      tabsQuery(companyOverview, shiftOverview, myShift),
-    ]);
+    const router = renderCoreAt(
+      coreLinks.dashboard({ plant }, { tab: shiftOverview.id, source: 'plant' }).href,
+      [tabsQuery(companyOverview, shiftOverview, myShift)],
+    );
 
     expect((await screen.findByRole('tab', { selected: true })).textContent).toBe('Shift overview');
     expect(await screen.findByText('Everyone at this plant sees this tab.')).toBeDefined();
 
     await user.click(screen.getByRole('tab', { name: 'My shift' }));
 
-    await waitFor(() => expect(router.state.location.search).toEqual({ tab: myShift.id }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ source: 'plant', tab: myShift.id }),
+    );
     expect((await screen.findByRole('tab', { selected: true })).textContent).toBe('My shift');
     expect(
       await screen.findByText('Only you see this tab, at every plant of the company.'),

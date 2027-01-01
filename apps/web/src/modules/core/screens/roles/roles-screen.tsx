@@ -33,6 +33,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '../../../../ui/primitives/sheet.tsx';
+import { keepPlantSource } from '../../access-search.ts';
 import {
   CorePermissionCatalog,
   type CorePermissionCatalogQuery,
@@ -336,7 +337,7 @@ export function RolesScreen() {
   const companyName = places.company?.name ?? 'the company';
   const forbidden = roles === undefined && isForbidden(error);
   const show = (next: RoleListSearch) => {
-    navigate({ to: '.', search: next, replace: true });
+    navigate({ to: '.', search: keepPlantSource(next), replace: true });
   };
   const shown = rolesOfView(roles ?? [], view);
   const filtered = view.q !== undefined || view.definedBy !== undefined;

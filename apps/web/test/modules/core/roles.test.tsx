@@ -304,12 +304,15 @@ describe('roles', () => {
     const user = userEvent.setup();
     setViewport(320, 640);
     try {
-      const router = renderCoreAt(coreLinks.settings.roles({ plant: 'plant-a' }).href, [
-        managerQuery(),
-        companiesQuery(),
-        rolesQuery([shiftLead, planner, viewerRole]),
-        catalogQuery(),
-      ]);
+      const router = renderCoreAt(
+        coreLinks.settings.roles({ plant: 'plant-a' }, { source: 'plant' }).href,
+        [
+          managerQuery(),
+          companiesQuery(),
+          rolesQuery([shiftLead, planner, viewerRole]),
+          catalogQuery(),
+        ],
+      );
 
       const region = await screen.findByRole('region', { name: 'Roles table, scrolls sideways' });
       expect(region.getAttribute('tabindex')).toBe('0');
@@ -319,7 +322,9 @@ describe('roles', () => {
       await user.click(screen.getByRole('button', { name: 'Filters' }));
       const sheet = await screen.findByRole('dialog', { name: 'Filters' });
       await user.click(within(sheet).getByRole('radio', { name: 'Acme AB' }));
-      await waitFor(() => expect(router.state.location.search).toEqual({ definedBy: 'custom' }));
+      await waitFor(() =>
+        expect(router.state.location.search).toEqual({ source: 'plant', definedBy: 'custom' }),
+      );
     } finally {
       setViewport(1440, 900);
     }

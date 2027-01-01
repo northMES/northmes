@@ -2,6 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { z } from 'zod';
 
+/** Replace the page's view while keeping an explicit choice of plant data. */
+export function keepPlantSource<T extends object>(next: T) {
+  return (previous: Record<string, unknown>) =>
+    previous.source === 'plant' ? { ...next, source: 'plant' } : next;
+}
+
 /** A user's page in the URL: its open tab, General unless tab says Access (design core-304). */
 export interface UserPageSearch {
   readonly tab?: 'access';
