@@ -26,7 +26,52 @@ function field(name: string, role: 'textbox' | 'combobox' = 'textbox') {
 }
 
 describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () => {
-  it('uses the saved clock and the plant hour cycle before shifts exist', async () => {
+  it('PP1 hides the clock and working hours link when the plant is missing', async () => {
+    renderCoreAt(
+      coreLinks.settings.plant({ plant: 'blank-works/west' }).href,
+      [
+        {
+          request: { query: PlantOverview },
+          result: {
+            data: {
+              coreCompanies: [],
+              corePlantClock: { timeZone: 'America/New_York', productionDayStart: '14:05' },
+            },
+          },
+        },
+      ],
+      { companyScoped: true, examples: false },
+    );
+    expect(await screen.findByText('Plant unavailable')).toBeTruthy();
+    expect(screen.queryByText('America/New_York')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Plant working hours' })).toBeNull();
+  });
+  it('PP1 explains a refused clock read without offering calendar setup', async () => {
+    renderCoreAt(
+      coreLinks.settings.plant({ plant: 'blank-works/west' }).href,
+      [
+        {
+          request: { query: PlantOverview },
+          result: {
+            errors: [
+              {
+                message: 'Forbidden',
+                path: ['corePlantClock'],
+                extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' },
+              },
+            ],
+          },
+        },
+      ],
+      { companyScoped: true, examples: false },
+    );
+    expect(
+      await screen.findByText('You need the permission to read calendars at this plant'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^No plant clock yet/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Plant working hours' })).toBeNull();
+  });
+  it('PP1 uses the saved clock and the plant hour cycle before shifts exist', async () => {
     renderCoreAt(
       coreLinks.settings.plant({ plant: 'blank-works/west' }, { preview: 'example' }).href,
       [
@@ -56,7 +101,7 @@ describe("the plant's own page in plant settings (design #767, PP1 to PP7)", () 
     expect(await screen.findByText('America/New_York')).toBeTruthy();
     expect(screen.getByText('2:05 pm')).toBeTruthy();
   });
-  it('uses the full company and plant address even when a new plant shares the example slug', async () => {
+  it('PP1 uses the full company and plant address even when a new plant shares the example slug', async () => {
     renderCoreAt(
       coreLinks.settings.plant({ plant: 'blank-works/plant-a' }).href,
       [
