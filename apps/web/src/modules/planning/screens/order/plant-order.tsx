@@ -16,6 +16,7 @@ import { OrderArticle } from '../../components/order-article/index.ts';
 import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
+import { plantDateOf } from '../../timeline/time-scale.ts';
 import { usePlanningSearch } from '../../use-planning-search.ts';
 import { OrderLinks } from './order-links.tsx';
 import { OrderMaterialList } from './order-material-list.tsx';
@@ -98,6 +99,13 @@ export function PlantOrder({ id }: { readonly id: string }) {
   const jobs = data?.planningJobOrders;
   const permissions = data?.coreViewer?.plantPermissions ?? [];
   const rule = data?.planningDeadlineRule;
+  const timeline = data?.planningGanttRows?.edges[0]?.node;
+  const setup = timeline?.firstSetupStartAt;
+  const timelineSearch = {
+    source: 'plant',
+    order: id,
+    ...(setup && formats.timeZone && { from: plantDateOf(Date.parse(setup), formats.timeZone) }),
+  } as const;
   const inherited = rule
     ? `${rule.value === 'startOfDay' ? `Start of day, ${time.formatTime('00:00')}` : 'End of shift'} (${rule.source})`
     : 'Deadline rule unavailable';
@@ -140,6 +148,22 @@ export function PlantOrder({ id }: { readonly id: string }) {
                   Edit order
                 </Link>
               )}
+            {state.status === 'ready' && timeline?.id === id && (
+              <>
+                <Link
+                  className={buttonVariants({ variant: 'outline' })}
+                  to={planningLinks.gantt({ plant }, { ...timelineSearch, q: order.number }).href}
+                >
+                  Open on Gantt
+                </Link>
+                <Link
+                  className={buttonVariants({ variant: 'outline' })}
+                  to={planningLinks.board({ plant }, timelineSearch).href}
+                >
+                  Show on board
+                </Link>
+              </>
+            )}
             {back}
           </>
         )

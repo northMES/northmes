@@ -354,6 +354,17 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await expect(savedJob.getByRole('cell', { name: 'Placed', exact: true })).toBeVisible();
   await expect(savedJob.getByRole('cell', { name: 'planned', exact: true })).toHaveCount(2);
   await checkA11y('Saved placement opened from the board');
+  const savedOrderUrl = page.url();
+  await page.getByRole('link', { name: 'Open on Gantt' }).click();
+  await expect(page.getByRole('button', { name: 'Actions for order LIVE-42' })).toBeVisible();
+  await expect(filter).toHaveValue('LIVE-42');
+  await checkA11y('Saved order opened on its Gantt row');
+  await page.goto(savedOrderUrl);
+  await page.getByRole('link', { name: 'Show on board' }).click();
+  await expect(scheduled).toBeVisible();
+  await expect(page).toHaveURL(/source=plant/);
+  await checkA11y('Saved order opened on the planning board');
+  await page.goto(savedOrderUrl);
   await page.getByRole('link', { name: 'Back to Release orders' }).click();
   const editDeadline = row.getByRole('button', { name: 'Edit deadline for order LIVE-42' });
   await editDeadline.click();

@@ -26,6 +26,7 @@ function open(
   paged = false,
   saveMaterial?: () => Promise<Response>,
   numberFormat?: () => string,
+  { timeZone }: { timeZone?: string } = {},
 ) {
   const api = fakeApi({
     CoreCompanies: () => ({
@@ -38,9 +39,10 @@ function open(
   });
   return renderShellAt(path, shellModules, {
     fetch: async (url, init) => {
-      if (numberFormat && String(url).includes('/web/modules?')) {
+      if ((numberFormat || timeZone) && String(url).includes('/web/modules?')) {
         const data = await (await api.fetch(url, init)).json();
-        data.plant.presentation.numberFormat = numberFormat();
+        if (timeZone) data.plant.timeZone = timeZone;
+        if (numberFormat) data.plant.presentation.numberFormat = numberFormat();
         data.plant.presentation.dateFormat = 'dmyDot';
         data.plant.presentation.hourCycle = 'h12';
         return Response.json(data);
@@ -209,6 +211,9 @@ function open(
       const second = variables.after === 'cursor-one';
       const data = {
         coreViewer: { plantPermissions: permissions },
+        planningGanttRows: {
+          edges: [{ node: { id: variables.id, firstSetupStartAt: '2027-01-03T23:30:00Z' } }],
+        },
         planningProductionOrder: {
           version: 3,
           parentOrder: { id: 'parent', number: 'ROOT' },
@@ -267,6 +272,25 @@ function open(
     },
   });
 }
+it('PO1 opens the live timelines on the first saved setup day in plant time', async () => {
+  open(href, undefined, null, undefined, undefined, false, undefined, undefined, {
+    timeZone: 'Europe/Stockholm',
+  });
+  const order = href.split('?')[0]?.split('/').at(-1);
+  for (const [name, path] of [
+    ['Show on board', 'board'],
+    ['Open on Gantt', 'order-gantt'],
+  ] as const) {
+    const link = await screen.findByRole('link', { name });
+    const url = new URL(link.getAttribute('href') ?? '', 'https://example.test');
+    expect(url.pathname).toBe(`/plant-a/planning/${path}`);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      source: 'plant',
+      order,
+      from: '2027-01-04',
+    });
+  }
+});
 it('E02-S05 order details read the article name and full variant code in release list order', async () => {
   open(href, undefined, null, ['planning.productionOrder:read', 'core.article:read']);
   await screen.findByText('LIVE.1');
