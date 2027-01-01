@@ -554,6 +554,7 @@ describe("a machine's page (design #688, MA3)", () => {
       viewerQuery(['core.equipment:read', 'planning.productionOrder:read']),
       jobs(),
       jobs('next'),
+      jobs(),
     ]);
     await screen.findByRole('link', { name: /501\.10/ });
     expect(screen.queryByText('Allowed in')).toBeNull();
@@ -561,6 +562,11 @@ describe("a machine's page (design #688, MA3)", () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next jobs' }));
     await screen.findByRole('link', { name: /502\.10/ });
     expect(screen.queryByRole('link', { name: /501\.10/ })).toBeNull();
+    await waitFor(() => expect(spoken()).toBe('Jobs, page 2.'));
+    expect(screen.getByText('Page 2').closest('[role="status"], [aria-live]')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Previous jobs' }));
+    await screen.findByRole('link', { name: /501\.10/ });
+    await waitFor(() => expect(spoken()).toBe('Jobs, page 1.'));
   });
   it('E06-S05 MA3 shows saved machine details without example shifts or jobs', async () => {
     renderCoreAt(pageOf(cnc1.id), [machineQuery(cnc1), companiesQuery(), admin()], {
