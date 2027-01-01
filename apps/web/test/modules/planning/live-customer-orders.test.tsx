@@ -68,6 +68,55 @@ it('E07-S02 keeps the order search and drops the plant cursor on a plant switch'
     }),
   );
 });
+it('E07-S02 announces failed supply reads and explains how to recover before saving', async () => {
+  const refusal = new Refusal({ message: 'Unavailable', extensions: {} });
+  const order = {
+    id: crypto.randomUUID(),
+    number: 'PO-420',
+    version: 1,
+    quantity: '10',
+    stockUnit: 'PIECE',
+    article,
+  };
+  let candidates = false;
+  let links = false;
+  open(
+    {
+      PlanningCustomerOrderLines: () => ({
+        planningCustomerOrderLines: page({ ...line, allocatedQuantity: '1' }),
+      }),
+      CustomerLineSupply: ({ order }) =>
+        order || !links ? refusal : { planningProductionOrderDemands: page() },
+      CustomerSupplyCandidates: () =>
+        candidates ? { planningProductionOrderList: page(order) } : refusal,
+    },
+    [],
+    detail,
+    companies,
+    [
+      'planning.productionOrder:read',
+      'planning.productionOrder:update',
+      'planning.customerOrder:supply',
+    ],
+  );
+  const announced = (message: string) =>
+    screen.findByText(message, { selector: '#announcer-assertive' });
+  await announced('Could not load supply. Try again.');
+  links = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('No supply linked at this plant.');
+  await userEvent.click(screen.getByRole('button', { name: 'Allocate supply' }));
+  await announced('Could not load production orders. Try again.');
+  candidates = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await userEvent.selectOptions(await screen.findByLabelText('Production order'), order.id);
+  await announced('Could not verify available supply. Reload.');
+  expect(screen.getByRole('button', { name: 'Save allocation' }).hasAttribute('disabled')).toBe(
+    true,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(document.getElementById('announcer-assertive')?.textContent).toBe('');
+});
 it('E07-S02 sends both saved versions and the exact allocation, then offers reload on conflict', async () => {
   const order = {
     id: crypto.randomUUID(),

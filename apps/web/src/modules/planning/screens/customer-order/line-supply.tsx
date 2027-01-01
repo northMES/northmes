@@ -8,6 +8,7 @@ import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { SaveForm } from '../../components/customer-entry/index.ts';
 import { type Cursor, OrderPager } from '../../components/order-pager/index.ts';
@@ -51,6 +52,10 @@ export function LineSupply({
     fetchPolicy: 'no-cache',
   });
   const links = data?.planningProductionOrderDemands;
+  useVisibleAnnouncement(
+    !loading && error ? 'Could not load supply. Try again.' : undefined,
+    'assertive',
+  );
   async function retire() {
     if (!remove) return;
     await unlink({
@@ -154,6 +159,14 @@ function Allocation({ line, cancel, saved, reload }: Actions) {
       .filter((o) => o.article?.id === line.articleId && o.stockUnit === line.stockUnit) ?? [];
   const selected = choices.find((o) => o.id === id);
   const limit = useCapacity(line, selected);
+  useVisibleAnnouncement(
+    !candidates.loading && candidates.error
+      ? 'Could not load production orders. Try again.'
+      : selected && limit?.error
+        ? 'Could not verify available supply. Reload.'
+        : undefined,
+    'assertive',
+  );
   const [allocate] = useMutation(PlanningSetProductionOrderDemand);
   async function save(form: FormData) {
     if (!selected || !limit || limit.error) return;
