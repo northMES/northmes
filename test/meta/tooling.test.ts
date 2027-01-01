@@ -147,7 +147,7 @@ function lintErrors(sources: Record<string, string>, rule: string): LintError[] 
   }
 }
 
-describe('tooling', () => {
+describe('application imports', () => {
   it('ADR 0070 Biome flags imports across apps and accepts shared packages', () => {
     const backend = 'apps/backend/src/modules/core/api/request.ts';
     const web = 'apps/web/test/page.tsx';
@@ -168,7 +168,9 @@ describe('tooling', () => {
       { path: web, line: 2 },
     ]);
   });
+});
 
+describe('tooling', () => {
   it('turbo.json caches build, typecheck and lint and defines no test task', () => {
     const tasks = readJson<TurboConfig>('turbo.json').tasks ?? {};
 
