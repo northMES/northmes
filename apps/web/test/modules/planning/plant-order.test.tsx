@@ -13,6 +13,7 @@ const paper = crypto.randomUUID();
 const stores = crypto.randomUUID();
 const replacement = crypto.randomUUID();
 const lineId = crypto.randomUUID();
+const customerOrderId = crypto.randomUUID();
 const href = planningLinks.orders.order(
   { plant: 'plant-a', orderId: crypto.randomUUID() },
   { source: 'plant' },
@@ -47,6 +48,32 @@ function open(
       }
       if (!init?.body) return api.fetch(url, init);
       const { operationName, variables } = JSON.parse(String(init?.body));
+      if (operationName === 'SuppliedLines') {
+        const later = variables.after === 'demand-end';
+        return Response.json({
+          data: {
+            planningProductionOrderDemands: {
+              edges: href.includes(variables.productionOrderId)
+                ? [
+                    {
+                      node: {
+                        id: lineId,
+                        customerOrderId,
+                        customerOrderNumber: 'CO-702',
+                        ...(variables.showCustomer && {
+                          customer: { id: 'buyer', code: 'V1', name: 'Valve works' },
+                        }),
+                        lineNumber: later ? 20 : 10,
+                        quantity: '123.000001',
+                      },
+                    },
+                  ]
+                : [],
+              pageInfo: { endCursor: 'demand-end', hasNextPage: !later },
+            },
+          },
+        });
+      }
       if (operationName === 'PlanningOrderLinks') {
         const second = variables.after === 'cursor-links';
         const number = variables.parents
@@ -267,10 +294,45 @@ function open(
     },
   });
 }
+it('#78 identifies the waiting customer when the planner can read customers', async () => {
+  open(href, undefined, null, [
+    'planning.productionOrder:read',
+    'planning.customerOrder:read',
+    'core.customer:read',
+  ]);
+  const link = await screen.findByRole('link', { name: 'CO-702, line 10' });
+  expect(link.closest('li')?.textContent).toContain('Valve works (V1)');
+});
+it('#78 follows a supplied customer line from the production order and pages exact quantities', async () => {
+  open(
+    href,
+    undefined,
+    null,
+    ['planning.productionOrder:read', 'planning.customerOrder:read'],
+    undefined,
+    false,
+    undefined,
+    () => 'pointComma',
+  );
+  const link = await screen.findByRole('link', { name: 'CO-702, line 10' });
+  expect(link.getAttribute('href')).toBe(
+    planningLinks.customerOrders.customerOrder(
+      { plant: 'plant-a', customerOrderId },
+      { source: 'plant' },
+    ).href,
+  );
+  screen.getByText('123,000001 m');
+  expect(screen.queryByText(/Valve works/)).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Next supplied lines' }));
+  await screen.findByRole('link', { name: 'CO-702, line 20' });
+  await screen.findByText('Supplied lines, page 2', { selector: '#announcer-polite' });
+  expect(screen.queryByText('CO-702, line 10')).toBeNull();
+});
 it('E02-S05 order details read the article name and full variant code in release list order', async () => {
   open(href, undefined, null, ['planning.productionOrder:read', 'core.article:read']);
   await screen.findByText('LIVE.1');
   expect(screen.queryByRole('link', { name: 'Edit order' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Supplied customer lines' })).toBeNull();
   expect(screen.getByText('Article').nextElementSibling?.textContent).toBe('Styrskena GR-800-R02');
   expect(screen.getByText('Styrskena').lang).toBe('sv');
   expect(screen.getByText('GR-800-R02').closest('[lang="sv"]')).toBeNull();

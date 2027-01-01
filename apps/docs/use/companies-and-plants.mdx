@@ -19,6 +19,8 @@ Open **Master data** > **Customers** at any plant. Search by customer number or 
 
 Open a number to **Edit** or **Archive** the customer. Changes apply to every plant. Archiving hides the customer and reserves its number. To bring it back, select **Show archived**, open its number and choose **Restore**. These changes require [permissions at the company](/use/users-and-roles).
 
+If you can read customer orders at this plant, **Customer orders** lists the customer's orders across the company, including after you archive the customer. Each order shows the customer's reference when available. Choose an order number to open it, or use **Next orders** and **Previous orders** to browse the list.
+
 If someone archives the customer while you edit it, choose **Save customer**. The form shows a conflict. Keep it open until a company admin restores the customer, then choose **Reload customer**. If the saved number and name are unchanged, you can save your entries. Otherwise, reload shows the latest saved values so you can make your changes again.
 
 ## Settings
@@ -103,3 +105,11 @@ To check the saved plant, open **Settings** and choose **Plant**. Check the comp
 New plants start without example records. A preview link for calendars, customers or routings opens **Preview unavailable**. Choose **Open live data** to work with the plant's records. Changes you save there affect the plant.
 
 The company name cannot be changed here.
+
+## Rename a plant
+
+Open **Settings** and choose **Plant**. Check the address, enter a **Plant name** of up to 80 characters and choose **Save plant name**. The page reloads with the new name. Existing links still work because the company and plant slugs stay the same.
+
+The name field requires `core.plant:update` at this plant. If another administrator saves first, choose **Reload plant** to see their change before editing again.
+
+The time zone and production day start are read-only once set. Changing them could shift deadlines or move work into a different production day, even before you create the first calendar.

@@ -5,9 +5,14 @@ import { coreLinks } from '@northmes/core-contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CoreCreatePersonalDashboardTab } from '../../../src/modules/core/screens/dashboard/create-personal-dashboard-tab.graphql.ts';
+import { DashboardArticles } from '../../../src/modules/core/screens/dashboard/dashboard-articles.graphql.ts';
+import { DashboardMachines } from '../../../src/modules/core/screens/dashboard/dashboard-machines.graphql.ts';
+import { DashboardOrders } from '../../../src/modules/core/screens/dashboard/dashboard-orders.graphql.ts';
 import { CoreDashboardTabs } from '../../../src/modules/core/screens/dashboard/dashboard-tabs.graphql.ts';
-import { setViewport } from './access-fixtures.ts';
-import { plant, renderCoreAt } from './core-app.tsx';
+import { politeRegionId } from '../../../src/ui/lib/announce.ts';
+import { setViewport, viewerQuery } from './access-fixtures.ts';
+import { holdRequests, plant, renderCoreAt } from './core-app.tsx';
 
 afterEach(() => {
   cleanup();
@@ -46,6 +51,7 @@ function tab(name: string, scope: Scope, widgets: ReturnType<typeof widget>[] = 
     id: `tab-${name.toLowerCase().replaceAll(' ', '-')}`,
     name,
     scope,
+    canEdit: scope === 'OWN',
     version: 1,
     widgets,
   };
@@ -70,7 +76,184 @@ function tabsQuery(...tabs: ReturnType<typeof tab>[]): MockLink.MockedResponse {
 
 const dashboard = coreLinks.dashboard({ plant });
 
+async function announced(message: string) {
+  await waitFor(() => expect(document.getElementById(politeRegionId)?.textContent).toBe(message));
+}
+
 describe('the dashboard at the plant root (design shell-454, option A)', () => {
+  it.each(['overview', 'catalog'])(
+    'announces widget permission requests in the %s',
+    async (view) => {
+      const user = userEvent.setup();
+      const hold = holdRequests(({ operationName }) => operationName === 'CoreViewer');
+      renderCoreAt(
+        dashboard.href,
+        [
+          view === 'overview' ? tabsQuery() : tabsQuery(myShift),
+          { request: viewerQuery([]).request, error: new Error('offline') },
+          viewerQuery([]),
+        ],
+        { examples: false, hold: hold.link },
+      );
+      if (view === 'catalog') {
+        await user.click(await screen.findByRole('button', { name: 'Edit layout' }));
+        await user.click(await screen.findByRole('button', { name: 'Add widget' }));
+      }
+      const panel = within(await screen.findByRole(view === 'catalog' ? 'dialog' : 'main'));
+      expect((await panel.findByText('Loading widgets…')).getAttribute('aria-busy')).toBe('true');
+      await announced('Loading widgets…');
+      hold.release();
+      await announced('Could not load widget permissions.');
+      await user.click(panel.getByRole('button', { name: 'Try again' }));
+      expect(await panel.findByText('No widgets are available at this plant.')).toBeDefined();
+      expect(document.getElementById(politeRegionId)?.textContent).not.toContain('Could not load');
+    },
+  );
+  it('announces both machine widgets through the shared region while loading and on failure', async () => {
+    const hold = holdRequests(({ operationName }) => operationName === 'DashboardMachines');
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(),
+        viewerQuery(['core.equipment:read']),
+        { request: { query: DashboardMachines }, error: new Error('offline') },
+      ],
+      { examples: false, hold: hold.link },
+    );
+    const main = within(await screen.findByRole('main'));
+    await announced('Machines: Loading widget…');
+    await announced('Machine planning: Loading widget…');
+    expect(main.getAllByText('Loading widget…')).toHaveLength(2);
+    expect(main.queryByRole('status')).toBeNull();
+    hold.release();
+    await announced('Machines: Could not load widget.');
+    await announced('Machine planning: Could not load widget.');
+    expect(main.getAllByRole('button', { name: 'Try again' })).toHaveLength(2);
+    expect(main.queryByRole('alert')).toBeNull();
+  });
+  it('keeps a personal plant widget live when the tab follows its owner to an example plant', async () => {
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(
+          tab('Work', 'OWN', [
+            widget('plant-v1-parts', 'VALUE', 'SMALL', 0, 0, 'Parts'),
+            widget('legacy', 'VALUE', 'SMALL', 3, 0, 'Example count'),
+          ]),
+        ),
+        viewerQuery(['core.article:read']),
+        {
+          request: { query: DashboardArticles },
+          result: { data: { coreArticles: { totalCount: 83 } } },
+        },
+      ],
+      { examples: true },
+    );
+    await screen.findByText('83');
+    const live = within(screen.getByRole('region', { name: 'Parts' }));
+    expect(live.getByText('83')).toBeDefined();
+    expect(live.queryByText('Demo')).toBeNull();
+    expect(
+      within(screen.getByRole('region', { name: 'Example count' })).getByText('Demo'),
+    ).toBeDefined();
+  });
+  it('lets a viewer retry creating their own tab alongside a read-only shared tab and selects it', async () => {
+    const user = userEvent.setup();
+    const router = renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(tab('Team', 'PLANT')),
+        viewerQuery(['core.article:read']),
+        { request: { query: CoreCreatePersonalDashboardTab }, error: new Error('private details') },
+        {
+          request: { query: CoreCreatePersonalDashboardTab },
+          result: { data: { coreCreatePersonalDashboardTab: tab('My dashboard', 'OWN') } },
+        },
+      ],
+      { examples: false },
+    );
+    const create = await screen.findByRole('button', { name: 'Create personal tab' });
+    expect(screen.queryByRole('button', { name: 'Edit layout' })).toBeNull();
+    await user.click(create);
+    const failure = 'Could not create your personal tab. Try again.';
+    expect(await within(screen.getByRole('main')).findByText(failure)).toBeDefined();
+    await announced(failure);
+    expect(screen.queryByText(/private details/)).toBeNull();
+    await user.click(create);
+    await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'tab-my-dashboard' }));
+    expect((await screen.findByRole('tab', { selected: true })).textContent).toBe('My dashboard');
+    expect(screen.getByRole('tab', { name: 'Team' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Create personal tab' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit layout' })).toBeDefined();
+  });
+  it('retries a failed count on a saved tab without showing a stale or fictional number', async () => {
+    const user = userEvent.setup();
+    const hold = holdRequests(({ operationName }) => operationName === 'DashboardArticles');
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(tab('Work', 'OWN', [widget('plant-v1-a', 'VALUE', 'SMALL', 0, 0, 'Our parts')])),
+        viewerQuery(['core.article:read']),
+        { request: { query: DashboardArticles }, error: new Error('internal detail') },
+        {
+          request: { query: DashboardArticles },
+          result: { data: { coreArticles: { totalCount: 18 } } },
+        },
+      ],
+      { examples: false, hold: hold.link },
+    );
+    expect(await screen.findByText('Source: Active articles')).toBeDefined();
+    expect(screen.getByText('Loading widget…').getAttribute('aria-busy')).toBe('true');
+    hold.release();
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByText(/internal detail/)).toBeNull();
+    await user.click(retry);
+    expect(await screen.findByText('18')).toBeDefined();
+  });
+  it('shows plant records and full counts even before a tab exists', async () => {
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(),
+        viewerQuery(['core.article:read', 'core.equipment:read', 'planning.productionOrder:read']),
+        {
+          request: { query: DashboardArticles },
+          result: { data: { coreArticles: { totalCount: 97 } } },
+        },
+        {
+          request: { query: DashboardOrders },
+          result: {
+            data: {
+              planningProductionOrderList: {
+                totalCount: 14,
+                edges: [{ node: { id: 'o', number: 'PO-238', status: 'released' } }],
+              },
+            },
+          },
+        },
+        {
+          request: { query: DashboardMachines },
+          result: {
+            data: {
+              coreDashboardMachines: {
+                totalCount: 42,
+                plannableCount: 38,
+                machines: [{ id: 'm', code: 'M-75', name: 'Lathe', isPlannable: true }],
+              },
+            },
+          },
+        },
+      ],
+      { examples: false },
+    );
+    expect(await screen.findByText('97')).toBeDefined();
+    expect((await screen.findByText('PO-238')).closest('li')?.textContent).toContain('released');
+    expect(await screen.findByRole('row', { name: 'M-75 Lathe Yes' })).toBeDefined();
+    expect(await screen.findByText('Plannable: 38')).toBeDefined();
+    expect(screen.getByText('Not plannable: 4')).toBeDefined();
+    expect(screen.queryByText('Demo')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit layout' })).toBeNull();
+  });
   it('shows the tabs under the h1 Dashboard, the company’s first, then the plant’s, then the user’s own', async () => {
     renderCoreAt(dashboard.href, [tabsQuery(companyOverview, shiftOverview, myShift)]);
 

@@ -129,6 +129,16 @@ export const dashboardLayout = z
 /** The most characters of a layout's JSON, 40 widgets with long titles and room to spare. */
 const layoutJsonMax = 32_000;
 
+/** The owner and company come from the request. A retry returns the existing tab. */
+export const createPersonalDashboardTab = defineCommandContract({
+  name: 'core.createPersonalDashboardTab',
+  description:
+    "Creates the signed-in user's first personal tab at the current plant's company, or returns their first tab there.",
+  target: 'none',
+  fields: z.strictObject({}),
+  permission: 'core.dashboardTab:manage',
+});
+
 /**
  * Saves the layout of one dashboard tab, one edit session from Edit layout to Done (design
  * shell-454, option A): its widgets as JSON, since a generated mutation input carries no list of

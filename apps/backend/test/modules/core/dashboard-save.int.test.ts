@@ -111,6 +111,64 @@ describe('core.saveDashboardTab, one edit session of a tab (ADR 0078)', () => {
     return (await client.send<TabsAnswer>(tabsQuery)).data?.coreDashboardTabs ?? [];
   }
 
+  it('creates one private tab per viewer and company, including concurrent requests from two plants', async () => {
+    if (!testApp) throw new Error('the test app did not start');
+    const { company, slugs } = await givenCompany(db.ownerUrl, { plants: 2 });
+    const grants = [{ scopeId: company, permissions: ['core.article:read'] }];
+    const viewer = await signIn(testApp.app, db.ownerUrl, grants);
+    const other = await signIn(testApp.app, db.ownerUrl, grants);
+    const [west = '', east = ''] = slugs;
+    const create = async (slug: string) =>
+      (await clientAs(viewer.authorization, slug)).send<{
+        coreCreatePersonalDashboardTab: { id: string };
+      }>(
+        'mutation { coreCreatePersonalDashboardTab { id name scope canEdit version widgets { id } } }',
+      );
+    const [first, second] = await Promise.all([create(west), create(east)]);
+    expect(first.errors).toBeUndefined();
+    expect(second.errors).toBeUndefined();
+    expect(first.data?.coreCreatePersonalDashboardTab).toEqual({
+      id: expect.any(String),
+      name: 'My dashboard',
+      scope: 'OWN',
+      canEdit: true,
+      version: 1,
+      widgets: [],
+    });
+    expect(second.data).toEqual(first.data);
+    const id = first.data?.coreCreatePersonalDashboardTab.id ?? '';
+    expect((await save(viewer.authorization, west, id, [milling])).errors).toBeUndefined();
+    expect((await create(east)).data?.coreCreatePersonalDashboardTab).toMatchObject({
+      id,
+      version: 2,
+      widgets: [{ id: 'w2' }],
+    });
+    expect((await tabs(viewer.authorization, east)).map((tab) => tab.id)).toEqual([id]);
+    const stranger = await clientAs(other.authorization, west);
+    expect((await stranger.send(tabsQuery)).data).toEqual({ coreDashboardTabs: [] });
+    expect((await save(other.authorization, west, id, [])).errors?.[0]?.extensions?.code).toBe(
+      'NOT_FOUND',
+    );
+  });
+
+  it('returns an existing personal tab unchanged, even alongside shared tabs', async () => {
+    const { slug, viewer, viewerTab } = await given();
+    const client = await clientAs(viewer.authorization, slug);
+    const answer = await client.send(
+      'mutation { coreCreatePersonalDashboardTab { id name scope version widgets { id } } }',
+    );
+    expect(answer.data).toEqual({
+      coreCreatePersonalDashboardTab: {
+        id: viewerTab,
+        name: 'My shift',
+        scope: 'OWN',
+        version: 1,
+        widgets: [{ id: 'w1' }],
+      },
+    });
+    expect(await tabs(viewer.authorization, slug)).toHaveLength(3);
+  });
+
   it('lets a user save the layout of an own tab without a dashboard permission', async () => {
     const { slug, viewer, viewerTab } = await given();
 

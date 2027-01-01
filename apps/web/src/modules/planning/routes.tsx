@@ -11,9 +11,11 @@ import {
   type RouteComponent,
   useLocation,
 } from '@tanstack/react-router';
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 import { ExamplePlant } from '../../example-plant.ts';
+import { PlantAccessContext } from '../../plant-access.ts';
 import { PageFrame } from '../../ui/components/page-frame/index.ts';
+import { PlantFormatsPending } from '../../ui/lib/plant-formats-pending.ts';
 import { boardFieldsSearch } from './board-fields-search.ts';
 import { customerOrderPageSearch } from './customer-order-page-search.ts';
 import { boardSearch, ganttSearch } from './gantt-search.ts';
@@ -30,6 +32,84 @@ import {
 } from './stock-search.ts';
 import { usePlanningSearch } from './use-planning-search.ts';
 
+function customerPage(Example: RouteComponent, page: 'list' | 'detail' | 'new') {
+  const Live = lazyRouteComponent(
+    () => import('./screens.ts'),
+    page === 'list'
+      ? 'PlantCustomerOrders'
+      : page === 'new'
+        ? 'PlantNewCustomerOrder'
+        : 'PlantCustomerOrder',
+  );
+  function CustomerPage() {
+    const examples = useContext(ExamplePlant);
+    const { plant } = useShell();
+    const { search, pathname } = useLocation();
+    if (examples && search.source !== 'plant') return <Example />;
+    if (
+      ['preview', 'volume', 'supply', 'line'].some((k) => Object.hasOwn(search, k)) ||
+      (Object.hasOwn(search, 'source') && search.source !== 'plant')
+    )
+      return (
+        <PageFrame title="Customer order preview unavailable">
+          <Link
+            className="text-link underline"
+            to={planningLinks.customerOrders({ plant }).href}
+            search={examples ? { source: 'plant' } : {}}
+          >
+            Open live customer orders
+          </Link>
+        </PageFrame>
+      );
+    return <LivePage key={pathname} />;
+  }
+  function LivePage() {
+    const current = useContext(PlantAccessContext);
+    const pending = useContext(PlantFormatsPending);
+    // The shell blocks events and requests during verification and remounts
+    // the outlet on a new plant ID. Keep only this page's editor mounted.
+    const [verified, setVerified] = useState<typeof current>();
+    const allowed = current?.permissions?.has('planning.customerOrder:read') && !current.error;
+    const next = allowed ? current : undefined;
+    if (!pending && verified !== next) setVerified(next);
+    const access = pending ? verified : current;
+    if (access?.error)
+      return (
+        <PageFrame
+          title="Customer orders"
+          state={{
+            status: 'error',
+            title: 'Could not load permissions',
+            error: access.error,
+            onRetry: access.retry,
+          }}
+        >
+          {null}
+        </PageFrame>
+      );
+    if (!access?.permissions)
+      return (
+        <PageFrame title="Customer orders" state={{ status: 'loading' }}>
+          Loading permissions…
+        </PageFrame>
+      );
+    if (!access.permissions.has('planning.customerOrder:read'))
+      return (
+        <PageFrame title="No access to customer orders">
+          You cannot read customer orders at this plant.
+        </PageFrame>
+      );
+    return (
+      <PlantAccessContext.Provider value={access}>
+        <Live />
+      </PlantAccessContext.Provider>
+    );
+  }
+  CustomerPage.preload = async () => {
+    await Promise.all([Example.preload?.(), Live.preload?.()]);
+  };
+  return CustomerPage;
+}
 function exampleScreen(Screen: RouteComponent) {
   function ExampleOnly() {
     return useContext(ExamplePlant) ? (
@@ -129,26 +209,31 @@ export function planningRoutes(plantRoute: PlantRoute) {
     validateSearch: (raw: Record<string, unknown>) => urlSearchOf(orderListSearch(raw)),
     component: Orders,
   });
-  // The customer orders: the list of their lines and each customer order's page (design #728),
-  // with its open tab and its Supply from an order step in the URL.
+  // The demo and live pages share URLs. Line cursors belong to the current plant.
   const customerOrdersRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.customerOrders).path,
-    component: exampleScreen(Outlet),
+    component: Outlet,
   });
   const customerOrderListRoute = createRoute({
     getParentRoute: () => customerOrdersRoute,
     path: '/',
+    staticData: { plantScopedPaging: true },
     validateSearch: (raw: Record<string, unknown>) => urlSearchOf(customerOrderListSearch(raw)),
-    component: lazyRouteComponent(() => import('./screens.ts'), 'CustomerOrdersScreen'),
+    component: customerPage(
+      lazyRouteComponent(() => import('./screens.ts'), 'CustomerOrdersScreen'),
+      'list',
+    ),
   });
   const customerOrderRoute = createRoute({
     getParentRoute: () => customerOrdersRoute,
     path: linkEntry(planningLinks.customerOrders.customerOrder).path,
     validateSearch: customerOrderPageSearch,
-    component: lazyRouteComponent(() => import('./screens.ts'), 'CustomerOrderScreen'),
+    component: customerPage(
+      lazyRouteComponent(() => import('./screens.ts'), 'CustomerOrderScreen'),
+      'detail',
+    ),
   });
-  // Only demo plants can use the example order forms.
   const newOrderRoute = createRoute({
     getParentRoute: () => ordersRoute,
     path: linkEntry(planningLinks.orders.new).path,
@@ -159,7 +244,10 @@ export function planningRoutes(plantRoute: PlantRoute) {
     getParentRoute: () => customerOrdersRoute,
     path: linkEntry(planningLinks.customerOrders.new).path,
     validateSearch: newCustomerOrderSearch,
-    component: lazyRouteComponent(() => import('./screens.ts'), 'NewCustomerOrderScreen'),
+    component: customerPage(
+      lazyRouteComponent(() => import('./screens.ts'), 'NewCustomerOrderScreen'),
+      'new',
+    ),
   });
   const orderRoute = createRoute({
     getParentRoute: () => ordersRoute,
