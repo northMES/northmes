@@ -2,13 +2,15 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { Temporal } from 'temporal-polyfill';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import {
   detailsOpen,
   findGantt,
   planningHref,
   renderGanttRoute,
+  renderWithBoardFormats,
   sourceOf,
 } from './gantt-fixtures.tsx';
 
@@ -80,7 +82,8 @@ function greyedRows(board: HTMLElement): string[] {
 describe('moves on the planning board (plan 07, Moving without dragging; design D3, IN6)', () => {
   it('IN6 M enters move mode; Right steps a snap, Down the next allowed machine, Enter puts the move in my draft', async () => {
     const user = userEvent.setup();
-    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');
+    using _browser = vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('America/New_York');
+    renderWithBoardFormats(planningHref('board', { zoom: 'week', from: '2026-11-02' }));
     const board = await findBoard();
     block(board, '1001.10').focus();
 
@@ -93,22 +96,20 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
         board.querySelector('[data-move-preview="jo-1001-10"]')?.getAttribute('data-from-ms'),
       ).toBe(String(Date.UTC(2026, 10, 4, 5)));
     });
+    const span = '04.11.2026 6:00 am CET to 04.11.2026 12:15 pm CET';
+    expect(board.querySelector('[data-drag-tooltip]')?.textContent).toBe(`${span}, +1 row moves`);
     await waitFor(() => {
-      expect(spoken()).toBe(
-        'CNC 1, Wed 4 Nov 06:00 to Wed 4 Nov 12:15. 1 row moves with it. Not saved.',
-      );
+      expect(spoken()).toBe(`CNC 1, ${span}. 1 row moves with it. Not saved.`);
     });
 
     await user.keyboard('{ArrowDown}');
-    await waitFor(() => expect(spoken()).toContain('CNC 2, Wed 4 Nov 06:00'));
+    await waitFor(() => expect(spoken()).toContain(`CNC 2, ${span}`));
     const preview = board.querySelector<HTMLElement>('[data-move-preview="jo-1001-10"]');
     expect(preview === null ? '' : machineOf(preview)).toBe('CNC 2');
 
     await user.keyboard('{Enter}');
     await waitFor(() => {
-      expect(spoken()).toBe(
-        '1001.10 moved to CNC 2, Wed 4 Nov 06:00 to Wed 4 Nov 12:15. 1 row moves with it. Not saved.',
-      );
+      expect(spoken()).toBe(`1001.10 moved to CNC 2, ${span}. 1 row moves with it. Not saved.`);
     });
     const moved = block(board, '1001.10');
     await waitFor(() => expect(document.activeElement).toBe(block(board, '1001.10')));
@@ -173,6 +174,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
   });
 
   it('IN4 a pointer drag previews the snapped span and the drop puts the move in my draft', async () => {
+    using _browser = vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Europe/Stockholm');
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');
     const board = await findBoard();
     const cell = block(board, '1001.10');
@@ -187,12 +189,12 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
       ).toBe(String(Date.UTC(2026, 10, 4, 5)));
     });
     expect(board.querySelector('[data-drag-tooltip]')?.textContent).toBe(
-      'Wed 4 Nov 06:00 to Wed 4 Nov 12:15, +1 row moves',
+      '2026-11-04 06:00 to 2026-11-04 12:15, +1 row moves',
     );
     fireEvent.pointerUp(cell, { clientX: 164, clientY: 10, pointerId: 1, button: 0 });
     await waitFor(() => {
       expect(spoken()).toBe(
-        '1001.10 moved to CNC 1, Wed 4 Nov 06:00 to Wed 4 Nov 12:15. 1 row moves with it. Not saved.',
+        '1001.10 moved to CNC 1, 2026-11-04 06:00 to 2026-11-04 12:15. 1 row moves with it. Not saved.',
       );
     });
     expect(block(board, '1001.10').getAttribute('data-states')).toContain('draft');
@@ -216,6 +218,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
   });
 
   it('IN7 IN8 Shift+F10 opens the block menu, and Move opens the Move dialog with every allowed machine and a start', async () => {
+    using _browser = vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Europe/Stockholm');
     const user = userEvent.setup();
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');
     const board = await findBoard();
@@ -266,7 +269,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
 
     await waitFor(() => {
       expect(spoken()).toBe(
-        '1001.10 moved to CNC 2, Wed 4 Nov 06:00 to Wed 4 Nov 12:15. 1 row moves with it. Not saved.',
+        '1001.10 moved to CNC 2, 2026-11-04 06:00 to 2026-11-04 12:15. 1 row moves with it. Not saved.',
       );
     });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -358,7 +361,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
 
     // Fri 13:00 plus the 4 h step is Fri 17:00, closed, so the move lands on Mon 9 Nov 06:00.
     await user.keyboard('m{ArrowRight}{Enter}');
-    await waitFor(() => expect(spoken()).toContain('1006.10 moved to Mill 1, Mon 9 Nov 06:00'));
+    await waitFor(() => expect(spoken()).toContain('1006.10 moved to Mill 1, 2026-11-09 06:00'));
     // The buffer is rebuilt with the block at the centre of the view, so from is the visible
     // start before it (ADR 0089).
     await waitFor(() => expect(router.state.location.search.from).toMatch(/^2026-11-0[789]T/));
@@ -414,7 +417,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
     block(board, '1001.10').focus();
 
     await user.keyboard('m{ArrowDown}');
-    await waitFor(() => expect(spoken()).toContain('CNC 1, Tue 3 Nov 11:30'));
+    await waitFor(() => expect(spoken()).toContain('CNC 1, 2026-11-03 11:30'));
     expect(spoken()).not.toContain('CNC 2');
   });
 
@@ -514,7 +517,7 @@ describe('moves on the planning board (plan 07, Moving without dragging; design 
     fireEvent.pointerUp(cell, { clientX: 100, clientY: 70, pointerId: 1, button: 0 });
     fireEvent.click(cell);
     // The drop snaps to the Week step first: Tue 11:30 becomes Tue 12:00, on CNC 2.
-    await waitFor(() => expect(spoken()).toContain('1001.10 moved to CNC 2, Tue 3 Nov 12:00'));
+    await waitFor(() => expect(spoken()).toContain('1001.10 moved to CNC 2, 2026-11-03 12:00'));
     expect(router.state.location.search).toEqual({ zoom: 16, from: '2026-11-02' });
   });
 

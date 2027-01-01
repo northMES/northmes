@@ -96,7 +96,7 @@ export function boardDateTime(
 }
 
 export function boardSpan(
-  placement: GanttPlacement,
+  placement: Pick<GanttPlacement, 'setupStartMs' | 'endMs'>,
   snapshot: GanttSnapshot,
   formats: Presentation,
 ) {

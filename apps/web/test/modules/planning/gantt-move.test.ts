@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
 import { describe, expect, it } from 'vitest';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import {
@@ -303,12 +304,12 @@ describe('a move before now is refused with PAST (ADR 0089, Time before now)', (
     expect(refusalMessage('1001.10', 'PAST')).toBe(
       'Cannot move 1001.10: it would start before now.',
     );
-    expect(preview === undefined ? '' : tooltipText(preview, 'Europe/Stockholm')).toBe(
+    expect(preview === undefined ? '' : tooltipText(preview, committed, DEFAULT_PRESENTATION)).toBe(
       'Cannot move 1001.10: it would start before now.',
     );
-    expect(preview === undefined ? '' : stepMessage(preview, 'CNC 1', 'Europe/Stockholm')).toBe(
-      'Cannot move 1001.10: it would start before now.',
-    );
+    expect(
+      preview === undefined ? '' : stepMessage(preview, 'CNC 1', committed, DEFAULT_PRESENTATION),
+    ).toBe('Cannot move 1001.10: it would start before now.');
   });
 
   it('ADR0089 the refused preview outlines the place the pointer asks for, as long as the row', () => {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { useNavigate } from '@tanstack/react-router';
 import type { ExpandedState } from '@tanstack/react-table';
@@ -558,6 +559,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     !rowList.refreshing &&
     !drawnList.refreshing &&
     !chunks.refreshing;
+  const formats = usePresentation();
   const { actions: moveActions, store: moveStore } = useMoveActions({
     committed: canMove ? committed : undefined,
     snapshot,
@@ -565,7 +567,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     setDraft,
     cascadeOn: options.cascade,
     zoom,
-    timeZone,
+    formats,
     focusBlock,
   });
   const rowById = useMemo(() => {

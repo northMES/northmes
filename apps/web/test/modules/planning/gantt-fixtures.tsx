@@ -31,7 +31,7 @@ import { demoCompanies, fakeApi, mockLegacyDirectory, viewer } from '../../setti
 
 export function renderWithBoardFormats(
   href: string,
-  store: BoardFieldsStore,
+  store?: BoardFieldsStore,
   source?: GanttDataSource,
 ) {
   return renderPlanningAt(href, source, store, undefined, undefined, undefined, {

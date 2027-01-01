@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { Temporal } from 'temporal-polyfill';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { g1DataSource } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import {
@@ -262,6 +263,7 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
   });
 
   it("Details' Move, a step and Apply put the move in the draft and return focus to the block", async () => {
+    using _browser = vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Europe/Stockholm');
     const user = userEvent.setup();
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, undefined, 'board');
     const board = await findBoard();
@@ -274,7 +276,7 @@ describe('Details on the planning board (Krister, 2026-10-21: the Gantt drawer)'
     await user.click(within(drawer).getByRole('button', { name: 'Apply' }));
     await waitFor(() =>
       expect(spoken()).toBe(
-        '1001.10 moved to CNC 1, Wed 4 Nov 06:00 to Wed 4 Nov 12:15. 1 row moves with it. Not saved.',
+        '1001.10 moved to CNC 1, 2026-11-04 06:00 to 2026-11-04 12:15. 1 row moves with it. Not saved.',
       ),
     );
     await waitFor(() => expect(detailsOpen()).toBe(false));

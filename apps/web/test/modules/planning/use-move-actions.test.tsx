@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { DEFAULT_PRESENTATION } from '@northmes/contracts/format';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GanttSnapshot } from '../../../src/modules/planning/gantt-data.ts';
@@ -21,16 +22,14 @@ const hour = 3_600_000;
 function renderMoveActions(committed: GanttSnapshot = g1Snapshot()) {
   let renders = 0;
   const drafts: GanttDraft[] = [];
+  const initialProps = {
+    snapshot: committed,
+    cascadeOn: true,
+    canEdit: true,
+    formats: DEFAULT_PRESENTATION,
+  };
   const hook = renderHook(
-    ({
-      snapshot,
-      cascadeOn,
-      canEdit,
-    }: {
-      snapshot: GanttSnapshot;
-      cascadeOn: boolean;
-      canEdit: boolean;
-    }) => {
+    ({ snapshot, cascadeOn, canEdit, formats }: typeof initialProps) => {
       renders += 1;
       return useMoveActions({
         committed: canEdit ? committed : undefined,
@@ -39,13 +38,19 @@ function renderMoveActions(committed: GanttSnapshot = g1Snapshot()) {
         setDraft: (draft) => drafts.push(draft),
         cascadeOn,
         zoom: 'day',
-        timeZone: committed.plant.timeZone,
+        formats,
         focusBlock: () => {},
       });
     },
-    { initialProps: { snapshot: committed, cascadeOn: true, canEdit: true } },
+    { initialProps },
   );
-  return { ...hook, renders: () => renders, drafts, committed };
+  return {
+    ...hook,
+    rerender: (props: Partial<typeof initialProps>) => hook.rerender({ ...initialProps, ...props }),
+    renders: () => renders,
+    drafts,
+    committed,
+  };
 }
 
 /** The text of the polite live region that announce() speaks through. */
@@ -57,14 +62,14 @@ describe('the move actions during a drag (ADR 0030; #898)', () => {
   it.each(['pointer', 'keyboard'] as const)(
     'ends a %s move when editing stops and ignores a late commit',
     (source) => {
-      const { result, rerender, committed, drafts } = renderMoveActions();
+      const { result, rerender, drafts } = renderMoveActions();
       const actions = result.current.actions;
       act(() => {
         expect(actions?.begin('jo-1003-10', source)).toBe(true);
         actions?.stepTime(1);
       });
       expect(result.current.store.get()?.state.source).toBe(source);
-      rerender({ snapshot: committed, cascadeOn: true, canEdit: false });
+      rerender({ canEdit: false });
       expect(result.current.store.get()).toBeUndefined();
       act(() => actions?.commit());
       expect(drafts).toEqual([]);
@@ -121,7 +126,7 @@ describe('the move actions during a drag (ADR 0030; #898)', () => {
   });
 
   it('a new cascade switch during a move previews the move again', () => {
-    const { result, rerender, committed } = renderMoveActions();
+    const { result, rerender } = renderMoveActions();
     act(() => {
       result.current.actions?.begin('jo-1003-10', 'pointer');
     });
@@ -132,9 +137,26 @@ describe('the move actions during a drag (ADR 0030; #898)', () => {
     });
     expect(result.current.store.get()?.preview?.count).toBe(1);
 
-    rerender({ snapshot: committed, cascadeOn: false, canEdit: true });
+    rerender({ cascadeOn: false });
 
     expect(result.current.store.get()?.preview?.count).toBe(0);
+  });
+
+  it('refreshes the keyboard preview and applied announcement when formats change during a move', async () => {
+    const { result, rerender } = renderMoveActions();
+    act(() => {
+      result.current.actions?.begin('jo-1001-10', 'keyboard');
+    });
+    await waitFor(() => expect(announced()).toContain('CNC 1, 2026-11-03 11:30'));
+    rerender({
+      formats: { ...DEFAULT_PRESENTATION, dateFormat: 'mdySlash', hourCycle: 'h12' },
+    });
+    await waitFor(() => expect(announced()).toContain('CNC 1, 11/03/2026 11:30 am'));
+    act(() => result.current.actions?.stepTime(1));
+    act(() => result.current.actions?.commit());
+    await waitFor(() =>
+      expect(announced()).toContain('1001.10 moved to CNC 1, 11/03/2026 12:30 pm'),
+    );
   });
 
   it('a step in keyboard move mode is announced also when the plan changes before its message', async () => {
@@ -144,7 +166,7 @@ describe('the move actions during a drag (ADR 0030; #898)', () => {
       result.current.actions?.stepTime(1);
     });
 
-    rerender({ snapshot: g1Snapshot(), cascadeOn: true, canEdit: true });
+    rerender({ snapshot: g1Snapshot() });
 
     await waitFor(() => {
       expect(announced()).toContain('Not saved.');

@@ -229,8 +229,17 @@ test('#91 keyboard Move skips the mill, cancels and then saves the new machine a
   await page.keyboard.press('ArrowDown');
   await expect(preview).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  await expect(spoken).toHaveText(/^Lathe 2, Tue .* 09:00 to Tue .* 13:00\. Not saved\.$/);
-  const step = await spoken.innerText();
+  const zone = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Stockholm',
+    timeZoneName: 'short',
+  })
+    .formatToParts(new Date(`${from}T10:00:00Z`))
+    .find((part) => part.type === 'timeZoneName')?.value;
+  expect(zone).toMatch(/^CES?T$/);
+  const span = `${from} 09:00 ${zone} to ${from} 13:00 ${zone}`;
+  const step = `Lathe 2, ${span}. Not saved.`;
+  await expect(target.locator('[data-drag-tooltip]')).toHaveText(span);
+  await expect(spoken).toHaveText(step);
   await page.keyboard.press('Enter');
   await expect(spoken).toHaveText(`${job} moved to ${step}`);
   await expect(moved).toBeFocused();

@@ -2,13 +2,16 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { Temporal } from 'temporal-polyfill';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   chooseDetailsAction,
   detailsOpen,
   findDetails,
   findGantt,
+  planningHref,
   renderGanttRoute,
+  renderWithBoardFormats,
 } from './gantt-fixtures.tsx';
 
 afterEach(() => {
@@ -29,7 +32,8 @@ function spoken(): string {
 
 describe('keyboard move mode on the order Gantt (plan 18, Tree grid semantics)', () => {
   it('M enters move mode; Right steps a snap then forward to working time; Down steps the machine; Enter commits and keeps focus on the block', async () => {
-    renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
+    using _browser = vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('America/New_York');
+    renderWithBoardFormats(planningHref('gantt', { zoom: 'week', from: '2026-11-02' }));
     const gantt = await findGantt();
     rowOf(gantt, 'jo-1001-10').focus();
     await userEvent.keyboard('{ArrowRight}');
@@ -45,22 +49,20 @@ describe('keyboard move mode on the order Gantt (plan 18, Tree grid semantics)',
         gantt.querySelector('[data-move-preview="jo-1001-10"]')?.getAttribute('data-from-ms'),
       ).toBe(String(Date.UTC(2026, 10, 4, 5)));
     });
+    const span = '04.11.2026 6:00 am CET to 04.11.2026 12:15 pm CET';
+    expect(gantt.querySelector('[data-drag-tooltip]')?.textContent).toBe(`${span}, +1 row moves`);
     await waitFor(() => {
-      expect(spoken()).toBe(
-        'CNC 1, Wed 4 Nov 06:00 to Wed 4 Nov 12:15. 1 row moves with it. Not saved.',
-      );
+      expect(spoken()).toBe(`CNC 1, ${span}. 1 row moves with it. Not saved.`);
     });
 
     await userEvent.keyboard('{ArrowDown}');
     await waitFor(() => {
-      expect(spoken()).toContain('CNC 2, Wed 4 Nov 06:00');
+      expect(spoken()).toContain(`CNC 2, ${span}`);
     });
 
     await userEvent.keyboard('{Enter}');
     await waitFor(() => {
-      expect(spoken()).toBe(
-        '1001.10 moved to CNC 2, Wed 4 Nov 06:00 to Wed 4 Nov 12:15. 1 row moves with it. Not saved.',
-      );
+      expect(spoken()).toBe(`1001.10 moved to CNC 2, ${span}. 1 row moves with it. Not saved.`);
     });
     expect(document.activeElement?.getAttribute('data-block')).toBe('jo-1001-10');
     expect(document.activeElement?.getAttribute('data-move-mode')).toBeNull();
@@ -109,7 +111,7 @@ describe('keyboard move mode on the order Gantt (plan 18, Tree grid semantics)',
       expect(preview()).toBe(String(Date.UTC(2026, 10, 4, 11, 45)));
     });
     await waitFor(() => {
-      expect(spoken()).toContain('Wed 4 Nov 12:45');
+      expect(spoken()).toContain('2026-11-04 12:45');
     });
     const region = document.getElementById('announcer-polite') as HTMLElement;
     const announced: string[] = [];
@@ -129,15 +131,16 @@ describe('keyboard move mode on the order Gantt (plan 18, Tree grid semantics)',
       expect(preview()).toBe(String(Date.UTC(2026, 10, 4, 12, 0)));
     });
     await waitFor(() => {
-      expect(spoken()).toContain('Wed 4 Nov 13:00');
+      expect(spoken()).toContain('2026-11-04 13:00');
     });
     observer.disconnect();
     expect(announced).toHaveLength(1);
-    expect(announced[0]).toContain('Wed 4 Nov 13:00');
+    expect(announced[0]).toContain('2026-11-04 13:00');
     await userEvent.keyboard('{Escape}');
   });
 
   it('Move in Details starts a move without dragging: Later, Next machine and Apply write the draft and focus the block', async () => {
+    using _browser = vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Europe/Stockholm');
     renderGanttRoute({ zoom: 'week', from: '2026-11-02' });
     const gantt = await findGantt();
     await userEvent.dblClick(gantt.querySelector('[data-block="jo-1001-10"]') as HTMLElement);
@@ -149,12 +152,12 @@ describe('keyboard move mode on the order Gantt (plan 18, Tree grid semantics)',
     await userEvent.click(within(controls).getByRole('button', { name: 'Later' }));
     await waitFor(() => {
       expect(controls.textContent).toContain(
-        'CNC 1, Wed 4 Nov 06:00 to Wed 4 Nov 12:15. 1 row moves with it.',
+        'CNC 1, 2026-11-04 06:00 to 2026-11-04 12:15. 1 row moves with it.',
       );
     });
     await userEvent.click(within(controls).getByRole('button', { name: 'Next machine' }));
     await waitFor(() => {
-      expect(controls.textContent).toContain('CNC 2, Wed 4 Nov 06:00');
+      expect(controls.textContent).toContain('CNC 2, 2026-11-04 06:00');
     });
 
     await userEvent.click(within(controls).getByRole('button', { name: 'Apply' }));

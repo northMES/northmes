@@ -111,12 +111,13 @@ export interface BoardGridProps {
 function MoveOutline({
   preview,
   scale,
-  timeZone,
+  snapshot,
 }: {
   readonly preview: MovePreview;
   readonly scale: TimeScale;
-  readonly timeZone: string;
+  readonly snapshot: GanttSnapshot;
 }) {
+  const formats = usePresentation();
   const left = scale.x(preview.span.setupStartMs);
   return (
     <>
@@ -142,7 +143,7 @@ function MoveOutline({
         className="pointer-events-none absolute bottom-0 z-[4] rounded-sm bg-popover px-1.5 py-0.5 font-mono text-tick whitespace-nowrap text-popover-foreground shadow-sm"
         style={{ left: `${left}px` }}
       >
-        {tooltipText(preview, timeZone)}
+        {tooltipText(preview, snapshot, formats)}
       </span>
     </>
   );
@@ -426,7 +427,7 @@ export function BoardGrid({
               />
             )}
             {preview !== undefined && preview.equipment === code && (
-              <MoveOutline preview={preview} scale={scale} timeZone={snapshot.plant.timeZone} />
+              <MoveOutline preview={preview} scale={scale} snapshot={snapshot} />
             )}
             {ghosts
               .filter((ghost) => ghost.equipment === code)
