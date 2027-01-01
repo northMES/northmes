@@ -52,6 +52,29 @@ function list(name: string, variables = {}, more = false) {
   };
 }
 
+it.each([
+  coreLinks.customers({ plant }).href,
+  coreLinks.customers.customer({ plant, customerId: buyer.id }).href,
+])('#69 CU1 requires an explicit switch to live customers at %s', async (href) => {
+  renderCoreAt(
+    `${href}?preview=empty`,
+    [
+      viewerQuery(rights, rights),
+      list('Valve works'),
+      {
+        request: { query: CoreCustomer, variables: { id: buyer.id } },
+        result: { data: { coreCustomer: buyer } },
+      },
+    ],
+    { examples: false, customersSource: null },
+  );
+  const open = await screen.findByRole('link', { name: 'Open live data' });
+  expect(open.getAttribute('href')).toBe(href);
+  await userEvent.click(open);
+  if (href === coreLinks.customers({ plant }).href) await screen.findByText('Valve works');
+  else await screen.findByRole('button', { name: 'Archive' });
+});
+
 it('#69 returning to cached customer pages reads company changes to both list and detail', async () => {
   const index = coreLinks.customers({ plant }).href;
   const detail = coreLinks.customers.customer({ plant, customerId: buyer.id }).href;

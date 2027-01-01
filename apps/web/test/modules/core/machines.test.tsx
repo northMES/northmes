@@ -123,7 +123,7 @@ const editOf = (id: string) =>
 const newMachine = coreLinks.settings.machines.new({ plant }).href;
 
 describe('the machines list in plant settings (design #688, MA1 to MA9)', () => {
-  it('lists saved machines without matching example calendars and operations by code', async () => {
+  it('E06-S05 MA1 lists saved machines without matching example calendars and operations by code', async () => {
     renderCoreAt(machines, [machinesQuery(), companiesQuery(), admin(true)], { examples: false });
     await screen.findByRole('link', { name: 'CNC1' });
     expect(screen.queryByRole('columnheader', { name: 'Allowed in' })).toBeNull();
@@ -360,7 +360,7 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
 });
 
 describe("a machine's page (design #688, MA3)", () => {
-  it('shows saved machine details without example shifts or jobs', async () => {
+  it('E06-S05 MA3 shows saved machine details without example shifts or jobs', async () => {
     renderCoreAt(pageOf(cnc1.id), [machineQuery(cnc1), companiesQuery(), admin()], {
       examples: false,
     });

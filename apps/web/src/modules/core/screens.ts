@@ -3,6 +3,7 @@
 
 // The core module's screens. The routes import this file lazily, so the build puts the screens in
 // one chunk of their own, which the browser loads when it first opens a core route.
+export { PreviewGuard } from './components/preview-guard/index.ts';
 export { AddRoleScreen } from './screens/add-role/index.ts';
 export { ArticleScreen } from './screens/article/index.ts';
 export { ArticleGroupScreen } from './screens/article-group/index.ts';

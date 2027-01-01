@@ -16,14 +16,31 @@ const request = { query: WorkingHours };
 
 it.each([
   coreLinks.settings.calendars({ plant }).href,
-  coreLinks.settings.calendars.calendar({ plant, calendarId: 'Days' }, { preview: 'empty' }).href,
-])('opens saved hours with a link to exceptions at %s', async (href) => {
+  coreLinks.settings.calendars.calendar({ plant, calendarId: 'Days' }).href,
+])('E06-S09 CA1 opens saved hours with a link to exceptions at %s', async (href) => {
   renderCoreAt(href, [hours()], { examples: false });
   expect(await screen.findByText('Days (plant default)')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Plant exceptions' }).getAttribute('href')).toBe(
     coreLinks.settings.calendars({ plant }, { source: 'plant' }).href,
   );
   expect(screen.queryByRole('button', { name: 'Edit version' })).toBeNull();
+});
+
+it.each([
+  coreLinks.settings.calendars({ plant }).href,
+  coreLinks.settings.calendars.calendar({ plant, calendarId: 'Days' }).href,
+  url,
+])('E06-S09 CA1 requires a manager to leave preview before editing %s', async (href) => {
+  renderCoreAt(
+    `${href}${href.includes('?') ? '&' : '?'}preview=empty`,
+    [hours('core.calendar:manage')],
+    { examples: false },
+  );
+  const open = await screen.findByRole('link', { name: 'Open live data' });
+  expect(open.getAttribute('href')).toBe(href);
+  expect(screen.queryByRole('button', { name: 'Edit version' })).toBeNull();
+  await userEvent.click(open);
+  await screen.findByRole('button', { name: 'Edit version' });
 });
 
 it('CA1 refuses direct calendar access without calendar read permission', async () => {

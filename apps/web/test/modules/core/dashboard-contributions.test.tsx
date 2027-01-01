@@ -93,7 +93,7 @@ function openWith(
 }
 
 describe('widgets that plugins contribute to the dashboard (ADR 0068, M-32)', () => {
-  it('keeps contributed widgets available without displaying or offering demo data at a real plant', async () => {
+  it('M-32 A2 keeps contributed widgets available without displaying or offering demo data at a real plant', async () => {
     renderCoreAt(coreLinks.dashboard({ plant }).href, [tabsQuery(myShift([late]))], {
       examples: false,
       contributions: [count],

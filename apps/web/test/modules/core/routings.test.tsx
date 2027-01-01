@@ -412,13 +412,35 @@ describe('#68 persisted plant routings', () => {
     if (granted) await screen.findByRole('button', action);
     else expect(screen.queryByRole('button', action)).toBeNull();
   });
-  it('ignores a G1 routing link outside the example plant', async () => {
+  it('E06-S06 RO1 requires an explicit switch from a preview to the live routing register', async () => {
     renderCoreAt(
       withSearch(routings, { preview: 'g1' }),
       [{ request: { query: CoreRoutings }, result: register.result }],
       { examples: false, routingsSource: null },
     );
-    await screen.findByRole('link', { name: 'BOARD' });
+    const open = await screen.findByRole('link', { name: 'Open live data' });
+    expect(open.getAttribute('href')).toBe(routings);
+    await userEvent.click(open);
+    expect((await screen.findByRole('link', { name: 'BOARD' })).getAttribute('href')).toBe(board);
+  });
+  it('E06-S06 RO1 prevents assignments through a preview URL even when the article exists', async () => {
+    renderCoreAt(
+      withSearch(board, { preview: 'g1' }),
+      [
+        register,
+        operations,
+        noMachines,
+        tools,
+        viewerQuery(['core.routing:read', 'core.equipment:read', 'core.routing:assignEquipment']),
+      ],
+      { examples: false, routingsSource: null },
+    );
+    const open = await screen.findByRole('link', { name: 'Open live data' });
+    const action = { name: 'Assign machine to operation 10' };
+    expect(screen.queryByRole('button', action)).toBeNull();
+    expect(open.getAttribute('href')).toBe(board);
+    await userEvent.click(open);
+    await screen.findByRole('button', action);
   });
   it('#68 keeps the G1 register and its routing links in explicit preview mode', async () => {
     renderCoreAt(withSearch(routings, { preview: 'g1' }), [], { routingsSource: null });

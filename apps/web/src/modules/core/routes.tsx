@@ -102,6 +102,7 @@ export function coreRoutes(plantRoute: PlantRoute) {
   const customersRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.customers).path,
+    component: lazyScreen('PreviewGuard'),
   });
   const customerListRoute = createRoute({
     getParentRoute: () => customersRoute,
@@ -134,6 +135,7 @@ export function coreRoutes(plantRoute: PlantRoute) {
   const routingsRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.routings).path,
+    component: lazyScreen('PreviewGuard'),
   });
   const routingListRoute = createRoute({
     getParentRoute: () => routingsRoute,
@@ -304,6 +306,7 @@ export function coreSettingsRoutes(settingsRoute: SettingsRoute) {
   const calendarsRoute = createRoute({
     getParentRoute: () => coreRoute,
     path: linkEntry(coreLinks.settings.calendars).path,
+    component: lazyScreen('PreviewGuard'),
   });
   const calendarListRoute = createRoute({
     getParentRoute: () => calendarsRoute,
