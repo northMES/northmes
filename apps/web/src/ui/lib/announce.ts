@@ -93,8 +93,8 @@ export function announce(message: string, priority: Priority = 'polite'): void {
 }
 
 /** Withdraw this notice on dismissal, whether it is still queued or already in the live region. */
-export function announceWhileVisible(message: string): () => void {
-  return channels.polite.send(message);
+export function announceWhileVisible(message: string, priority: Priority = 'polite'): () => void {
+  return channels[priority].send(message);
 }
 
 function clearAlerts(): string[] {

@@ -7,7 +7,7 @@ import { requireArticleAssigned } from './article.service.ts';
 /** Lock only visible, assigned articles. Recheck after any competing writer commits. */
 export async function lockArticleForPlanning<DB>(
   transaction: Transaction<DB>,
-  plantId: string,
+  plantId: string | undefined,
   articleId: string,
 ) {
   const tx = transaction as unknown as Transaction<CoreDatabase>;
@@ -16,6 +16,12 @@ export async function lockArticleForPlanning<DB>(
     tx,
   );
   await requireArticleAssigned(tx, articleId, plantId);
+  const article = await tx
+    .selectFrom('core.article')
+    .select('stock_unit')
+    .where('id', '=', articleId)
+    .executeTakeFirstOrThrow();
+  return article.stock_unit;
 }
 
 /** Existing references keep their codes after archive. A remapped warehouse stays hidden. */

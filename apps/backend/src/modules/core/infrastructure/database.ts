@@ -116,6 +116,7 @@ export interface CompanyTable {
 
 /** core.plant: a plant at a plant node, with the slug that names it in URLs (ADR 0007). */
 export interface PlantTable {
+  version: Generated<number>;
   time_zone: string | null;
   production_day_start: string | null;
   calendar_revision: Generated<number>;

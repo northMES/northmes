@@ -34,6 +34,18 @@ function api(plantPermissions: readonly string[], companyPermissions: readonly s
 }
 
 describe('plant settings', () => {
+  it('E05-S15 a user who can only rename the plant finds Plant through Settings', async () => {
+    const { fetch } = api(['core.plant:update']);
+    renderShellAt('/plant-a/articles', shellModules, { fetch });
+    const button = await within(await screen.findByRole('banner')).findByRole('link', {
+      name: 'Settings',
+    });
+    expect(button.getAttribute('href')).toBe('/plant-a/settings/plant');
+    await userEvent.click(button);
+    const settings = await screen.findByRole('navigation', { name: 'Plant A settings' });
+    await waitFor(() => expect(linksIn(settings)).toEqual([['Plant', '/plant-a/settings/plant']]));
+  });
+
   it('E04-S02 a plant route whose nav entry is in the settings area renders the plant settings navigation in main and leaves the entry out of the main sidebar', async () => {
     const { fetch } = api(['equipment.calendar:read']);
     renderShellAt('/plant-a/settings/equipment/machines', [equipment], { fetch });

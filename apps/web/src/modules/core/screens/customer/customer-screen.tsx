@@ -3,6 +3,7 @@
 import type { ApolloCache } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { coreLinks } from '@northmes/core-contracts';
+import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useParams } from '@tanstack/react-router';
 import { z } from 'zod';
@@ -18,6 +19,7 @@ import { readForbiddenState } from '../../no-access.tsx';
 import { useViewer } from '../../use-viewer.ts';
 import { CoreArchiveCustomer } from './archive-customer.graphql.ts';
 import { CoreCustomerByCode } from './customer-by-code.graphql.ts';
+import { CustomerOrders } from './customer-orders.tsx';
 import { CustomerPreview } from './customer-preview.tsx';
 import { CoreRestoreCustomer } from './restore-customer.graphql.ts';
 
@@ -94,6 +96,15 @@ function CustomerDetail() {
       actions={
         row ? (
           <>
+            {viewer.can('planning.customerOrder:read') && (
+              <Link
+                className={buttonVariants({ variant: 'outline' })}
+                to={planningLinks.customerOrders({ plant }).href}
+                search={{ source: 'plant', customer: row.id }}
+              >
+                View customer orders
+              </Link>
+            )}
             {row.archivedAt === null && viewer.canAtCompany('core.customer:update') && (
               <Link
                 className={buttonVariants({ variant: 'outline' })}
@@ -121,6 +132,9 @@ function CustomerDetail() {
             </div>
           </dl>
         </PageSection>
+      )}
+      {row && viewer.can('planning.customerOrder:read') && (
+        <CustomerOrders key={`${plant}:${row.id}`} customerId={row.id} />
       )}
     </PageFrame>
   );
