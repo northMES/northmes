@@ -21,6 +21,9 @@ if (false) {
       $orderBy: [ArticleOrderBy!]
       $search: String
       $includeArchived: Boolean
+      $articleGroupIds: [ID]
+      $stockUnits: [StockUnit!]
+      $sources: [String]
     ) {
       coreArticles(
         first: $first
@@ -30,6 +33,9 @@ if (false) {
         orderBy: $orderBy
         search: $search
         includeArchived: $includeArchived
+        articleGroupIds: $articleGroupIds
+        stockUnits: $stockUnits
+        sources: $sources
       ) {
         totalCount
         pageInfo {

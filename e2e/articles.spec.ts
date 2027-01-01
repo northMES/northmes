@@ -113,6 +113,45 @@ test.describe('articles', () => {
     await expect(page.getByRole('row', { name: /Wall bracket.*BR-140/ })).toBeVisible();
   });
 
+  test('E06-S06 the stock unit filter keeps only matching bracket rows', async ({
+    page,
+    signIn,
+    checkA11y,
+  }) => {
+    const code = uniqueCode('ST');
+    await signIn(coreLinks.articles.new({ plant }).href);
+    await page.getByLabel('Article number').fill(code);
+    await page.getByLabel('Name', { exact: true }).fill('Wall bracket strip');
+    await page.getByLabel('Stock unit').selectOption({ label: unitOf('METRE').label });
+    await page.getByRole('button', { name: 'Save article' }).click();
+    await expect(
+      page.getByRole('heading', { name: `Wall bracket strip Article ${code}` }),
+    ).toBeVisible();
+
+    const list = `${coreLinks.articles({ plant }).href}?q=Wall%20bracket`;
+    await page.goto(list);
+    const rows = page.getByRole('table', { name: 'Articles' }).getByRole('link');
+    await expect(rows).toHaveText([code, 'BR-140']);
+    await page.goto(`${list}&stockUnit=METRE`);
+    await expect(page.getByRole('link', { name: code })).toBeVisible();
+    expect(await rows.allTextContents()).toEqual([code]);
+    await checkA11y('Articles filtered by stock unit');
+  });
+
+  test('E06-S06 filtering by another source excludes a saved NorthMES article', async ({
+    page,
+    newArticle,
+    checkA11y,
+  }) => {
+    const { code } = await newArticle();
+    const list = `${coreLinks.articles({ plant }).href}?q=${code}`;
+    await page.goto(`${list}&source=NorthMES`);
+    await expect(page.getByRole('link', { name: code })).toBeVisible();
+    await page.goto(`${list}&source=ERP`);
+    await expect(page.getByText('No articles match these filters')).toBeVisible();
+    await checkA11y('Articles with no match for the source');
+  });
+
   test('E06-S06 a new article opens on its page and shows in the list', async ({
     page,
     signIn,
@@ -233,7 +272,7 @@ test.describe('articles', () => {
     await checkA11y('the articles list of a plant without articles');
   });
 
-  test("E06-S06 an article group picked on the form names the article's group", async ({
+  test('E06-S06 the saved article group identifies the article and opens only its own rows', async ({
     page,
     signIn,
     checkA11y,
@@ -265,6 +304,14 @@ test.describe('articles', () => {
     await expect(page.getByRole('region', { name: 'Classification' })).toContainText(
       `Brackets ${groupCode}`,
     );
+
+    await page.goto(`${coreLinks.articles({ plant }).href}?q=bracket&group=articleGroup`);
+    await expect(page.getByRole('button', { name: /No article group/ })).toBeVisible();
+    await page.getByRole('button', { name: `Brackets ${groupCode}` }).click();
+    await expect(page.getByRole('link', { name: code })).toBeVisible();
+    const rows = page.getByRole('table', { name: 'Articles' }).getByRole('link');
+    expect(await rows.allTextContents()).toEqual([code]);
+    await checkA11y('Expanded article group with a search');
   });
 
   test('ADR0077 each state that checkA11y checks also takes an Argos screenshot', async ({
