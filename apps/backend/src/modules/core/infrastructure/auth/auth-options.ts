@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { apiKey } from '@better-auth/api-key';
+import { HttpStatus } from '@nestjs/common';
 import type { BetterAuthOptions, BetterAuthPlugin } from 'better-auth';
 import { admin, bearer, jwt, organization, username } from 'better-auth/plugins';
 import { createAccessControl } from 'better-auth/plugins/access';
@@ -184,7 +186,7 @@ function onlyOpenPaths(): BetterAuthPlugin {
     onRequest: async (request) => {
       const { pathname } = new URL(request.url);
       if (openPaths.some((path) => pathname === `${AUTH_BASE_PATH}${path}`)) return;
-      return { response: new Response('Not Found', { status: 404 }) };
+      return { response: new Response('Not Found', { status: HttpStatus.NOT_FOUND }) };
     },
   };
 }

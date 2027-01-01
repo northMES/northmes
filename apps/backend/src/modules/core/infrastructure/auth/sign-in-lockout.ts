@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { HttpStatus } from '@nestjs/common';
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api';
 
@@ -88,7 +89,7 @@ export function signInLockout() {
               await adapter.deleteMany({ model, where });
               return;
             }
-            if (returned.statusCode !== 401) return;
+            if (returned.statusCode !== HttpStatus.UNAUTHORIZED) return;
             const now = Date.now();
             // Rows past the window lock nothing, so they go, this email's own too, which starts its
             // count again.

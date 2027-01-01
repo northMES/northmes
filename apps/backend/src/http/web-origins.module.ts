@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   type DynamicModule,
   Global,
+  HttpStatus,
   Inject,
   Logger,
   type MiddlewareConsumer,
@@ -66,9 +67,11 @@ function refuse(
   logger.warn(
     `Refused ${request.method} ${path} with ${errorCode}, correlation id ${correlationId}`,
   );
-  response.statusCode = 403;
+  response.statusCode = HttpStatus.FORBIDDEN;
   response.setHeader('content-type', 'application/json');
-  response.end(JSON.stringify({ statusCode: 403, errorCode, message, correlationId }));
+  response.end(
+    JSON.stringify({ statusCode: response.statusCode, errorCode, message, correlationId }),
+  );
 }
 
 /**
@@ -93,7 +96,7 @@ function originRule(publicOrigin: string, webOrigins: readonly string[]) {
     response.setHeader('vary', 'Origin');
     response.setHeader('access-control-expose-headers', exposedHeaders);
     if (request.method === 'OPTIONS') {
-      response.statusCode = 204;
+      response.statusCode = HttpStatus.NO_CONTENT;
       response.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
       response.setHeader('access-control-allow-headers', allowedHeaders);
       response.setHeader('access-control-max-age', preflightMaxAge);
@@ -147,7 +150,7 @@ export class WebOriginsModule implements NestModule {
     @Inject(ORIGIN_RULE) private readonly checkOrigin: NodeMiddleware,
     @Inject(HttpAdapterHost) host: HttpAdapterHost,
   ) {
-    host.httpAdapter?.getInstance<Express>().use(apiPath(), correlateRequest);
+    host.httpAdapter?.getInstance<Express>().use([apiPath(), '/api/account'], correlateRequest);
   }
 
   static forRoot(webOrigins: readonly string[]): DynamicModule {

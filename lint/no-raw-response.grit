@@ -1,0 +1,16 @@
+language js
+
+or {
+  `res.json($body)`,
+  `response.json($body)`,
+  `res.send($body)`,
+  `response.send($body)`,
+  `$res.status($status).send($body)`,
+  `$res.status($status).json($body)`,
+  `errors: [{ message: $message, $... }]`,
+  `stack: $error.stack`,
+  `stackTrace: $error.stack`,
+  `originalError: $cause`
+} as $response where {
+  register_diagnostic(span=$response, message="Return the operation result and let the shared handler serialize failures. Keep stack traces and original exceptions on the server (ADR 0012).")
+}

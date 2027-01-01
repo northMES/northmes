@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Controller, Get, Inject, NotFoundException, Req, Res } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Inject, NotFoundException, Req, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ServerEnv } from '@northmes/sdk/config';
 import type { Request, Response } from 'express';
@@ -68,13 +68,13 @@ export class ShellController {
     const elsewhere = this.webOriginElsewhere(request);
     if (elsewhere !== undefined) {
       // Joined as text: a path such as //example.com/x would leave the origin through new URL.
-      response.redirect(302, `${elsewhere}${request.originalUrl}`);
+      response.redirect(HttpStatus.FOUND, `${elsewhere}${request.originalUrl}`);
       return;
     }
     const index = join(this.web.shellDir, 'index.html');
     if (!existsSync(index)) {
       response.setHeader('Content-Security-Policy', cspOf());
-      response.status(404).type('text').send('The shell is not built');
+      response.status(HttpStatus.NOT_FOUND).type('text').send('The shell is not built');
       return;
     }
     const html = readFileSync(index, 'utf8');

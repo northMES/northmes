@@ -156,6 +156,8 @@ describe('customers', () => {
       const bad = await client.send(query, { id, companyId: place.company, [field]: 'invalid' });
       expect(bad.errors?.[0]?.extensions).toMatchObject({
         code: 'BAD_USER_INPUT',
+        errorCode: 'core.invalid_input',
+        correlationId: expect.any(String),
         fieldErrors: [{ path: [field] }],
       });
     }

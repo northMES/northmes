@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { existsSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { HttpStatus } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ModuleManifest } from '@northmes/sdk';
 import type { NextFunction, Request, Response } from 'express';
@@ -84,7 +86,7 @@ function originRule(publicOrigin: string, webOrigins: readonly string[]) {
       return;
     }
     if (!allowed.has(origin)) {
-      response.status(403).end();
+      response.status(HttpStatus.FORBIDDEN).end();
       return;
     }
     response.setHeader('Access-Control-Allow-Origin', origin);
@@ -108,7 +110,7 @@ export function mountPluginWeb(
     const prefix = filesPath(manifest);
     app.use(prefix, originRule(publicOrigin, webOrigins));
     app.use(prefix, (request: Request, response: Response, next: NextFunction) => {
-      if (escapesThroughSymlink(dir, request.path)) response.status(404).end();
+      if (escapesThroughSymlink(dir, request.path)) response.status(HttpStatus.NOT_FOUND).end();
       else next();
     });
     app.useStaticAssets(dir, {
@@ -127,6 +129,6 @@ export function mountPluginWeb(
   // prefix itself is the plugin list's route.
   app.use(PLUGIN_WEB_PATH, (request: Request, response: Response, next: NextFunction) => {
     if (request.path === '/') next();
-    else response.status(404).end();
+    else response.status(HttpStatus.NOT_FOUND).end();
   });
 }

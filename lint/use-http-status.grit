@@ -1,0 +1,21 @@
+language js
+
+or {
+  `$res.status($value ?? $n)`,
+  `$res.status($n)`,
+  `$res.statusCode = $n`,
+  `$res.redirect($n, $url)`,
+  `$res.writeHead($n, $...)`,
+  `HttpCode($n)`,
+  `new HttpException($message, $n, $...)`,
+  `status: $n`,
+  `statusCode: $n`,
+  `$obj.statusCode !== $n`,
+  `$obj.statusCode === $n`,
+  `$obj.status === $n`,
+  `$obj.status !== $n`,
+  `status === $n`
+} where {
+  $n <: r"^[1-5][0-9]{2}$",
+  register_diagnostic(span=$n, message="Use HttpStatus from @nestjs/common, for example HttpStatus.OK (ADR 0070).")
+}

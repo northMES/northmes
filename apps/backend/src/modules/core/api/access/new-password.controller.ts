@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Body, Controller, Headers, HttpCode, HttpStatus, Inject, Post, Res } from '@nestjs/common';
-import type { Response } from 'express';
+import { Body, Controller, Headers, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
 import { z } from 'zod';
+import { firstPartyError } from '../../../../http/first-party-error.ts';
 import { Public } from '../../../../principal.ts';
 import { AuthService, type NewPasswordRefusal } from '../../core/access/auth.service.ts';
 
@@ -19,7 +19,7 @@ const newPasswordBody = z.object({
 });
 
 /** The status and message of each refusal, which the web words by its code. */
-const refusals: Readonly<Record<NewPasswordRefusal, { status: number; message: string }>> = {
+const refusals: Readonly<Record<NewPasswordRefusal, { status: HttpStatus; message: string }>> = {
   'core.current_password_wrong': {
     status: HttpStatus.BAD_REQUEST,
     message: 'The temporary password is wrong. Sign in again.',
@@ -47,8 +47,8 @@ const refusals: Readonly<Record<NewPasswordRefusal, { status: number; message: s
  * a temporary password sets their own here, with the temporary one as currentPassword, and every
  * other request is refused with core.password_change_required until they have. The principal
  * refuses such a user, so the route is Public and checks the JWT itself: without a valid one it
- * answers 401. A refusal answers its status with { errorCode, message }; a saved password answers
- * 200 with { ok: true }.
+ * answers 401. A refusal includes its code, message, correlation id and any field errors.
+ * A saved password answers 200 with { ok: true }.
  */
 @Public()
 @Controller()
@@ -60,23 +60,41 @@ export class NewPasswordController {
   async setNewPassword(
     @Headers('authorization') authorization: string | undefined,
     @Body() body: unknown,
-    @Res({ passthrough: true }) response: Response,
-  ): Promise<{ ok: true } | { errorCode: string; message: string }> {
+  ): Promise<{ ok: true }> {
     const token = bearer.exec(authorization ?? '')?.[1];
     const caller = token ? await this.auth.sessionOfToken(token) : null;
     if (!caller) {
-      response.status(HttpStatus.UNAUTHORIZED);
-      return { errorCode: 'core.unauthenticated', message: 'Sign in to use the API' };
+      throw firstPartyError(
+        HttpStatus.UNAUTHORIZED,
+        'core.unauthenticated',
+        'Sign in to use the API',
+      );
     }
     const parsed = newPasswordBody.safeParse(body);
     if (!parsed.success) {
-      response.status(HttpStatus.BAD_REQUEST);
-      return { errorCode: 'core.invalid_input', message: 'Send currentPassword and newPassword.' };
+      throw firstPartyError(
+        HttpStatus.BAD_REQUEST,
+        'core.invalid_input',
+        'Send currentPassword and newPassword.',
+        parsed.error.issues.map(({ path, code }) => ({
+          path: path.map(String),
+          code,
+          message: 'Enter a password.',
+        })),
+      );
     }
     const { currentPassword, newPassword } = parsed.data;
     const refusal = await this.auth.setNewPassword(caller, currentPassword, newPassword);
     if (refusal === undefined) return { ok: true };
-    response.status(refusals[refusal].status);
-    return { errorCode: refusal, message: refusals[refusal].message };
+    const { status, message } = refusals[refusal];
+    const field = refusal === 'core.current_password_wrong' ? 'currentPassword' : 'newPassword';
+    throw firstPartyError(
+      status,
+      refusal,
+      message,
+      refusal === 'core.password_change_not_required'
+        ? undefined
+        : [{ path: [field], code: refusal, message }],
+    );
   }
 }

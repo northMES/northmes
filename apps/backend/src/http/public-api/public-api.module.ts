@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { type DynamicModule, Inject, Injectable, Logger, Module, type Type } from '@nestjs/common';
+import {
+  type DynamicModule,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  Module,
+  type Type,
+} from '@nestjs/common';
 import {
   type OperationResult,
   type OperationsDeclaration,
@@ -57,7 +65,7 @@ export class PublicApiRunner extends PublicOperationRunner {
       return {
         ok: false,
         error: {
-          status: 401,
+          status: HttpStatus.UNAUTHORIZED,
           code: 'core.unauthenticated',
           message: 'Send a credential of the public API in the Authorization header',
           correlationId,

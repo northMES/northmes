@@ -101,7 +101,18 @@ describe('the request limits on the HTTP server (B4)', () => {
       expect(response.headers.get('x-northmes-correlation-id')).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
       );
-      expect(await response.json()).toEqual({ errors: [{ message }] });
+      expect(await response.json()).toEqual({
+        errors: [
+          {
+            message,
+            extensions: {
+              code: 'BAD_USER_INPUT',
+              errorCode: status === 411 ? 'core.length_required' : 'core.payload_too_large',
+              correlationId: response.headers.get('x-northmes-correlation-id'),
+            },
+          },
+        ],
+      });
     });
 
     it(`B4 refuses an unlisted origin before returning ${status}`, async () => {

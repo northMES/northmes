@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { createHash } from 'node:crypto';
-import type { Type } from '@nestjs/common';
+import { HttpStatus, type Type } from '@nestjs/common';
 import { problem } from '@northmes/contracts';
 import {
   API_CONTROLLER_METADATA,
@@ -48,13 +48,16 @@ const SHARED = '@northmes/contracts';
 
 /** The name and description of each problem response, by status. */
 const problemResponses: Readonly<Record<ProblemStatus, { name: string; description: string }>> = {
-  400: { name: 'InvalidInput', description: 'Invalid input' },
-  401: { name: 'NotSignedIn', description: 'Not signed in' },
-  403: { name: 'NotPermitted', description: 'Not permitted' },
-  404: { name: 'NotFound', description: 'Not found' },
-  409: { name: 'Conflict', description: 'Conflict' },
-  412: { name: 'PreconditionFailed', description: 'Precondition failed' },
-  429: { name: 'TooManyRequests', description: 'Too many requests' },
+  [HttpStatus.BAD_REQUEST]: { name: 'InvalidInput', description: 'Invalid input' },
+  [HttpStatus.UNAUTHORIZED]: { name: 'NotSignedIn', description: 'Not signed in' },
+  [HttpStatus.FORBIDDEN]: { name: 'NotPermitted', description: 'Not permitted' },
+  [HttpStatus.NOT_FOUND]: { name: 'NotFound', description: 'Not found' },
+  [HttpStatus.CONFLICT]: { name: 'Conflict', description: 'Conflict' },
+  [HttpStatus.PRECONDITION_FAILED]: {
+    name: 'PreconditionFailed',
+    description: 'Precondition failed',
+  },
+  [HttpStatus.TOO_MANY_REQUESTS]: { name: 'TooManyRequests', description: 'Too many requests' },
 };
 
 const PLANT_PARAMETER: oas32.ParameterObject = {
@@ -167,8 +170,10 @@ function operationObject(
   const { operationId, tag, description, method, status, permission, problems } = operation;
   const output = content(components.convert(operation.output, tag));
   const responses: oas32.ResponsesObject = {
-    ...(status === 201 ? { '201': { description: 'Created', content: output } } : {}),
-    '200': { description: 'OK', content: output },
+    ...(status === HttpStatus.CREATED
+      ? { [HttpStatus.CREATED]: { description: 'Created', content: output } }
+      : {}),
+    [HttpStatus.OK]: { description: 'OK', content: output },
   };
   for (const problemStatus of problems) {
     responses[String(problemStatus)] = {
@@ -204,7 +209,7 @@ function problemResponseComponents(): Record<string, oas32.ResponseObject> {
         content: {
           'application/problem+json': { schema: { $ref: '#/components/schemas/Problem' } },
         },
-        ...(status === '429'
+        ...(status === String(HttpStatus.TOO_MANY_REQUESTS)
           ? {
               headers: {
                 'Retry-After': {

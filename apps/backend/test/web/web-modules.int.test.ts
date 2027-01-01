@@ -43,7 +43,13 @@ describe('E06-S13 GET /api/v1/web/modules', () => {
       { scopeId: company, permissions: ['core.article:read'] },
     ]);
     expect((await boot(b, both.authorization, a)).status).toBe(403);
-    expect((await boot('', authorization)).status).toBe(400);
+    const invalid = await boot('', authorization);
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({
+      statusCode: 400,
+      errorCode: 'core.invalid_plant_slug',
+      fieldErrors: [{ path: ['plant'], code: 'core.invalid_plant_slug' }],
+    });
   });
 
   it('resolves the company and plant together before loading display settings', async () => {

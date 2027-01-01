@@ -675,6 +675,13 @@ describe('sign-in with Better Auth', () => {
     const answer = await gqlClient(url, { headers: { authorization } }).send(companiesQuery);
 
     expect([same.status, short.status, wrong.status]).toEqual([400, 400, 400]);
+    const correlationId = short.headers.get('x-northmes-correlation-id');
+    expect(correlationId).toBeTruthy();
+    expect(await short.clone().json()).toMatchObject({
+      statusCode: 400,
+      correlationId,
+      fieldErrors: [{ path: ['newPassword'], code: 'core.password_too_short' }],
+    });
     expect([
       ((await same.json()) as { errorCode: string }).errorCode,
       ((await short.json()) as { errorCode: string }).errorCode,

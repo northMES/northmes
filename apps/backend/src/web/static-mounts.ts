@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+
 import { realpathSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HttpStatus } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import type { WebFiles } from './served-web.ts';
@@ -36,7 +38,7 @@ function mountFolder(
   headers: Readonly<Record<string, string>>,
 ): void {
   app.use(prefix, (request: Request, response: Response, next: NextFunction) => {
-    if (escapesThroughSymlink(dir, request.path)) response.status(404).end();
+    if (escapesThroughSymlink(dir, request.path)) response.status(HttpStatus.NOT_FOUND).end();
     else next();
   });
   app.useStaticAssets(dir, {
@@ -78,5 +80,5 @@ export function answerWithStatus(
   response: Response,
   _next: NextFunction,
 ): void {
-  response.status(error.status ?? 404).end();
+  response.status(error.status ?? HttpStatus.NOT_FOUND).end();
 }

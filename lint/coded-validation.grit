@@ -1,0 +1,10 @@
+language js
+
+or {
+  `new HttpException($...)`,
+  `new BadRequestException($...)`,
+  `new ConflictException($...)`,
+  `new UnprocessableEntityException($...)`
+} as $error where {
+  register_diagnostic(span=$error, message="Use DomainError for domain failures or firstPartyError for web-only HTTP routes. Supply a stable code, HttpStatus and fieldErrors for invalid fields (ADR 0012).")
+}

@@ -1,0 +1,21 @@
+language js
+
+or {
+  `$error?.message === $text`,
+  `$error?.message !== $text`,
+  `$error?.detail === $text`,
+  `$error?.detail !== $text`,
+  `$error.message === $text`,
+  `$error.message !== $text`,
+  `$error.detail === $text`,
+  `$error.detail !== $text`,
+  `$error.message.includes($text)`,
+  `$error.message.startsWith($text)`,
+  `$error.message.endsWith($text)`,
+  `$error.detail.includes($text)`,
+  `$error.detail.startsWith($text)`,
+  `$error.detail.endsWith($text)`
+} where {
+  $text <: r"^['\x22].+['\x22]$",
+  register_diagnostic(span=$text, message="Branch on the GraphQL errorCode or REST problem code. The message and detail can change with the language.")
+}
