@@ -306,6 +306,31 @@ describe('E07-S02 customer orders', () => {
       data: { planningCustomerOrderLine: { version: 4 } },
     });
   });
+  it('E07-S02 reports order and line conflicts without blaming a specific field', async () => {
+    const { client, seed, orderId, customerId, articleId } = await setup();
+    await seed();
+    const order = await client.send(createOrder, {
+      input: { id: orderId, number: 'CO2', customerId },
+    });
+    const line = await client.send(createLine, {
+      input: {
+        id: randomUUID(),
+        customerOrderId: orderId,
+        articleId,
+        lineNumber: 1,
+        quantity: '1',
+        expectedDeliveryDate: '2028-04-04',
+      },
+    });
+    for (const [result, errorCode] of [
+      [order, 'planning.customer_order_conflict'],
+      [line, 'planning.customer_order_line_conflict'],
+    ] as const) {
+      const extensions = result.errors?.[0]?.extensions;
+      expect(extensions).toMatchObject({ code: 'CONFLICT', errorCode });
+      expect(extensions).not.toHaveProperty('fieldErrors');
+    }
+  });
   it('E07-S02 rejects foreign buyers, headers, articles and destination plants', async () => {
     const { client, companyClient, company, seed, orderId, lineId, articleId } = await setup();
     const foreign = await setup();
@@ -333,7 +358,19 @@ describe('E07-S02 customer orders', () => {
       await companyClient.send(assign, {
         input: { id: lineId, companyId: company, expectedVersion: 1, deliveringPlantId: foreign.a },
       }),
-    ).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] });
+    ).toMatchObject({
+      errors: [
+        {
+          extensions: {
+            code: 'BAD_USER_INPUT',
+            errorCode: 'planning.invalid_delivering_plant',
+            fieldErrors: [
+              { path: ['deliveringPlantId'], code: 'planning.invalid_delivering_plant' },
+            ],
+          },
+        },
+      ],
+    });
     expect(
       await client.send(`query($id:ID!){planningCustomerOrder(id:$id){id}}`, {
         id: foreign.orderId,
@@ -352,7 +389,17 @@ describe('E07-S02 customer orders', () => {
       });
     expect(
       await client.send(createOrder, { input: { ...input, id: randomUUID(), number: 'c-201' } }),
-    ).toMatchObject({ errors: [{ extensions: { code: 'CONFLICT' } }] });
+    ).toMatchObject({
+      errors: [
+        {
+          extensions: {
+            code: 'CONFLICT',
+            errorCode: 'planning.customer_order_number_taken',
+            fieldErrors: [{ path: ['number'], code: 'planning.customer_order_number_taken' }],
+          },
+        },
+      ],
+    });
     const change = { input: { ...input, expectedVersion: 1, customerOwnNumber: 'Buyer 2' } };
     expect(await client.send(updateOrder, change)).toMatchObject({
       data: { planningUpdateCustomerOrder: { version: 2 } },
