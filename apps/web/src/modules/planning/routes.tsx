@@ -2,12 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { linkEntry } from '@northmes/contracts';
 import { planningLinks } from '@northmes/planning-contracts';
-import type { PlantRoute, SettingsRoute } from '@northmes/web-sdk';
+import { type PlantRoute, type SettingsRoute, useShell } from '@northmes/web-sdk';
 import {
   createRoute,
   lazyRouteComponent,
+  Link,
   Outlet,
   type RouteComponent,
+  useLocation,
 } from '@tanstack/react-router';
 import { useContext } from 'react';
 import { ExamplePlant } from '../../example-plant.ts';
@@ -204,6 +206,26 @@ export function planningRoutes(plantRoute: PlantRoute) {
   ]);
 }
 
+// Inspect the original URL before a validator can drop an unsupported preview value.
+function PlanningSettings() {
+  const { plant } = useShell();
+  const { search, pathname } = useLocation();
+  const examples = useContext(ExamplePlant);
+  const board = planningLinks.settings.boardFields({ plant }).href;
+  const fields = pathname.replace(/\/$/, '') === board;
+  const { preview } = fields ? boardFieldsSearch(search) : planningRulesSearch(search);
+  if (!Object.hasOwn(search, 'preview') || (examples && preview)) return <Outlet />;
+  const href = fields ? board : planningLinks.settings.rules({ plant }).href;
+  return (
+    <PageFrame title="Preview unavailable">
+      <p>This link cannot show example settings at this plant. Changes on the live page affect the plant.</p>
+      <Link to={href} search={{}} className="text-link underline">
+        Open live {fields ? 'Board fields' : 'Planning rules'}
+      </Link>
+    </PageFrame>
+  );
+}
+
 /**
  * The planning module's settings routes under the shell's /$plant/settings route (ADR 0066, #876):
  * the planning rules at /plant-a/settings/planning (plan 06; #766) and the board fields (#762), on
@@ -213,6 +235,7 @@ export function planningSettingsRoutes(settingsRoute: SettingsRoute) {
   const planningRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: linkEntry(planningLinks.settings).path,
+    component: PlanningSettings,
   });
   const planningRulesRoute = createRoute({
     getParentRoute: () => planningRoute,
