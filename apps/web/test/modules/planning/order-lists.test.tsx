@@ -44,6 +44,26 @@ function rowOf(attribute: 'data-order' | 'data-line', value: string): HTMLElemen
 }
 
 describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => {
+  it('PL1 pairs operation placement with its cycle only after release', async () => {
+    const snapshot = g1Snapshot();
+    const productionOrders = snapshot.productionOrders.map((order) =>
+      order.number === '1001' ? { ...order, status: 'released' as const } : order,
+    );
+    renderGanttRoute({}, sourceOf({ ...snapshot, productionOrders }), 'orders');
+    const planned = await screen.findByRole('region', { name: /Gear blank/ });
+    expect(planned.textContent).toContain('MILL1');
+    expect(planned.textContent).not.toContain('Cycle at release');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview order 1001' }));
+    const released = screen.getByRole('region', { name: /Bracket L/ });
+    const operations = within(released).getAllByRole('listitem');
+    expect(operations[0]?.textContent).toMatch(
+      /Turn.*1001\.10.*Placement.*CNC1.*Cycle at release.*30 s/,
+    );
+    expect(operations[1]?.textContent).toMatch(
+      /Mill.*1001\.20.*Placement.*CNC2.*Cycle at release.*60 s/,
+    );
+  });
+
   it('PL1 shows stock numbers and units and omits totals across different or unknown units', async () => {
     const snapshot = g1Snapshot();
     const productionOrders = snapshot.productionOrders.map((order) => ({
@@ -113,6 +133,15 @@ describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => 
     expect(rowOf('data-order', '1001').textContent).toContain('Current');
     await userEvent.click(screen.getByRole('button', { name: 'Back to list' }));
     expect(document.activeElement).toBe(preview);
+    expect(screen.getByRole('button', { name: 'Show details' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    await userEvent.click(preview);
+    await userEvent.keyboard('{Escape}');
+    expect(document.activeElement).toBe(preview);
+    expect(screen.getByRole('button', { name: 'Show details' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
     expect(router.state.location.pathname).toBe('/plant-a/planning/orders');
   });
 

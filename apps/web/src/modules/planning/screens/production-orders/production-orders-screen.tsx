@@ -145,6 +145,9 @@ function OrderPreview({
   return (
     <section
       aria-labelledby="preview-article"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') back();
+      }}
       className="@container rounded-xl border border-border border-t-4 border-t-link bg-card text-sm text-card-foreground shadow-sm wrap-anywhere tabular-nums"
     >
       <div className="grid items-center gap-4 p-5 @3xl:grid-cols-3 @3xl:gap-6 @3xl:p-6">
@@ -181,16 +184,40 @@ function OrderPreview({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-7 gap-y-2 rounded-b-xl bg-muted/60 px-5 py-3 @3xl:px-6">
-        <span>
-          <span className="me-2 text-muted-foreground">Operations</span>
-          {order.operations.map((op) => (
-            <span key={op.id} className="me-3 inline-block max-w-full">
-              <strong className="font-semibold">{op.name}</strong>{' '}
-              <code className="text-data text-muted-foreground">{op.displayNumber}</code>
-            </span>
-          ))}
-          {!order.operations.length && 'None'}
-        </span>
+        {order.operations.length > 0 && (
+          <ul aria-label="Operations" className="grid gap-1">
+            {order.operations.map((op) => {
+              const jobs = order.jobOrders.filter((job) => job.operationId === op.id);
+              return (
+                <li key={op.id} className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                  <span>
+                    <strong className="font-semibold">{op.name}</strong>{' '}
+                    <code className="text-data text-muted-foreground">{op.displayNumber}</code>
+                  </span>
+                  {jobs.map((job) => (
+                    <span key={job.id}>
+                      <span className="text-muted-foreground">Placement </span>
+                      {jobs.length > 1 && <code>{job.displayNumber} </code>}
+                      {job.placement || job.awaitingPlacement ? (
+                        (job.equipment ?? 'Unknown')
+                      ) : order.status === 'released' ? (
+                        <StatusBadge tone="warning">Not placed</StatusBadge>
+                      ) : (
+                        'Not placed'
+                      )}
+                    </span>
+                  ))}
+                  {order.status === 'released' && (
+                    <span>
+                      <span className="text-muted-foreground">Cycle at release </span>
+                      {formatNumber(op.rates.cycleSeconds, view.formats)} s
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
         <span>
           <span className="me-2 text-muted-foreground">Planned end</span>
           <strong className="font-semibold">
@@ -456,14 +483,15 @@ export function ProductionOrdersScreen() {
     };
   }, [snapshot, plant, presentation]);
   const [selected, setSelected] = useState<string>();
-  const [expanded, setExpanded] = useState(true);
+  const [details, setDetails] = useState<'hidden' | 'open' | 'temporary'>('open');
+  const expanded = details !== 'hidden';
   const visibleRows =
     groups?.flatMap((group) => (collapsed.has(group.id) ? [] : group.rows)) ?? rows;
   const current = visibleRows.find((row) => row.id === selected) ?? visibleRows[0];
   const preview = (id: string) => {
     flushSync(() => {
       setSelected(id);
-      setExpanded(true);
+      setDetails(expanded ? 'open' : 'temporary');
     });
     document.getElementById('preview-article')?.focus();
   };
@@ -556,7 +584,7 @@ export function ProductionOrdersScreen() {
             <Button
               variant="outline"
               aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
+              onClick={() => setDetails(expanded ? 'hidden' : 'open')}
             >
               <PanelTop aria-hidden />
               {expanded ? 'Hide details' : 'Show details'}
@@ -582,7 +610,11 @@ export function ProductionOrdersScreen() {
             <OrderPreview
               row={current}
               view={cellView}
-              back={() => document.getElementById('current-order-preview')?.focus()}
+              back={() => {
+                const trigger = document.getElementById('current-order-preview');
+                if (details === 'temporary') flushSync(() => setDetails('hidden'));
+                trigger?.focus();
+              }}
             />
           )}
           <OrderListToolbar
