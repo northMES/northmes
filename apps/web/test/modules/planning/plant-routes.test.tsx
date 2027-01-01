@@ -6,8 +6,10 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
 import {
+  type Answers,
   companies,
   fakeApi,
+  Refusal,
   renderShellAt,
   seedCompanies,
   viewer,
@@ -119,8 +121,6 @@ it.each([
   planningLinks.customerOrders({ plant }).href,
   planningLinks.customerOrders.new({ plant }).href,
   planningLinks.customerOrders.customerOrder({ plant, customerOrderId: '40211' }).href,
-  planningLinks.stock({ plant }).href,
-  planningLinks.stock.article({ plant, articleId: 'example' }).href,
   planningLinks.orders.new({ plant }).href,
   planningLinks.orders.order.edit({ plant, orderId }).href,
 ])('E07-S08 keeps example records and forms out of %s', async (href) => {
@@ -129,4 +129,245 @@ it.each([
   expect(screen.queryByRole('link', { name: 'Stock' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Customer orders' })).toBeNull();
   expect(screen.getByRole('link', { name: 'Production orders' })).toBeTruthy();
+});
+
+const stock = planningLinks.stock({ plant }).href;
+const stockReads = ['planning.stock:read', 'core.article:read', 'core.warehouse:read'];
+function openStock(href: string, permissions = stockReads, answers: Answers = {}) {
+  const access = () => viewer(permissions, []);
+  const { fetch, seen } = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: access,
+    StockAccess: access,
+    StockWarehouses: () => ({
+      coreWarehouses: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } },
+    }),
+    ...answers,
+  });
+  renderShellAt(href, shellModules, { fetch, companyScoped: true });
+  return seen;
+}
+
+const warehouseId = '019a0000-0000-7000-8000-000000000003';
+const detail = `${planningLinks.stock.article({ plant, articleId: orderId }).href}?warehouseId=${warehouseId}`;
+const warehouse = { id: warehouseId, code: 'A', name: 'Stores', archivedAt: null };
+const pageInfo = { hasNextPage: false, hasPreviousPage: false, startCursor: null, endCursor: null };
+const item = {
+  articleId: orderId,
+  warehouseId,
+  articleName: 'Axle',
+  articleCode: 'A-1',
+  quantity: null,
+  stockUnit: 'PIECE',
+  countedAt: null,
+  version: 0,
+};
+const stockData = {
+  StockWarehouses: () => ({
+    coreWarehouses: { edges: [{ node: warehouse }], pageInfo },
+    coreWarehouse: warehouse,
+  }),
+  PlanningManualStockItem: () => ({ planningManualStockItem: item }),
+  PlanningStockCountHistory: () => ({
+    planningStockCountHistory: { edges: [], totalCount: 0, pageInfo },
+  }),
+};
+it('E06-S07 restores the article search and page from detail and resets paging on warehouse change', async () => {
+  const second = '019a0000-0000-7000-8000-000000000004';
+  const stores = { ...warehouse, id: second, code: 'B', name: 'Assembly' };
+  const seen = openStock(`${stock}?q=ax`, stockReads, {
+    ...stockData,
+    StockWarehouses: ({ id }) => ({
+      coreWarehouses: { edges: [{ node: warehouse }, { node: stores }], pageInfo },
+      coreWarehouse: id === second ? stores : warehouse,
+    }),
+    PlanningManualStock: ({ after, warehouseId }) => ({
+      planningManualStock: {
+        totalCount: 2,
+        edges: [
+          { node: after ? item : { ...item, articleCode: warehouseId === second ? 'B-1' : 'A-0' } },
+        ],
+        pageInfo: {
+          ...pageInfo,
+          hasNextPage: !after,
+          endCursor: 'next',
+          hasPreviousPage: !!after,
+          startCursor: 'previous',
+        },
+      },
+    }),
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Next articles' }));
+  await userEvent.click(await screen.findByRole('link', { name: /A-1/ }));
+  await userEvent.click(await screen.findByRole('link', { name: 'Back to Stock' }));
+  await screen.findByText('A-1');
+  const last = () =>
+    seen.filter((r) => r.operationName === 'PlanningManualStock').at(-1)?.variables;
+  expect(last()).toMatchObject({ warehouseId, search: 'ax', after: 'next' });
+  await userEvent.selectOptions(screen.getByLabelText('Warehouse'), second);
+  await screen.findByText('B-1');
+  expect(last()).toMatchObject({ warehouseId: second, after: null, before: null });
+});
+it('E06-S07 keeps a stock reader out of counts and order data on direct links', async () => {
+  const seen = openStock(detail, stockReads, stockData);
+  await screen.findByText('No counts yet');
+  expect(screen.queryByRole('button', { name: 'Record count' })).toBeNull();
+  expect(seen.map((r) => r.operationName)).not.toContain('PlanningStockRequirements');
+});
+it('E06-S07 separates requirements with unknown units and unconfirmed times from counted stock', async () => {
+  const line = {
+    orderId,
+    orderNumber: 'PO-123',
+    operationNumber: 'PO-123.10',
+    quantity: '1234.000001',
+    stockUnit: null,
+    requiredAt: null,
+  };
+  openStock(detail, [...stockReads, 'planning.productionOrder:read'], {
+    ...stockData,
+    PlanningStockRequirements: () => ({
+      planningStockRequirements: {
+        pageInfo,
+        totalCount: 2,
+        edges: [
+          { node: { ...line, id: 'a' } },
+          {
+            node: {
+              ...line,
+              id: 'b',
+              quantity: '0.000001',
+              stockUnit: 'METRE',
+              requiredAt: '2027-01-03T11:00:00Z',
+            },
+          },
+        ],
+      },
+    }),
+  });
+  await screen.findByText('1 234,000001 (unit unknown)');
+  expect(screen.getByText('0,000001 m (different unit)')).toBeTruthy();
+  expect(screen.getByText('Time unconfirmed')).toBeTruthy();
+  expect(screen.getByText('Unknown')).toBeTruthy();
+  expect(screen.getAllByRole('link', { name: 'PO-123' })[0]?.getAttribute('href')).toBe(
+    `${planningLinks.orders.order({ plant, orderId }).href}?source=plant`,
+  );
+});
+it('E06-S07 never substitutes the first warehouse for an unavailable direct link', async () => {
+  const seen = openStock(detail, [...stockReads, 'planning.stock:count'], {
+    ...stockData,
+    StockWarehouses: () => ({
+      coreWarehouses: { edges: [{ node: { ...warehouse, id: orderId } }], pageInfo },
+      coreWarehouse: null,
+    }),
+  });
+  await screen.findByRole('heading', { name: 'Warehouse unavailable' });
+  expect(seen.map((r) => r.operationName)).not.toContain('PlanningManualStockItem');
+  expect(screen.queryByRole('button', { name: 'Record count' })).toBeNull();
+});
+it('E06-S07 checks the exact submitted quantity and reloads a conflict without replaying it', async () => {
+  let changed = false;
+  const seen = openStock(detail, [...stockReads, 'planning.stock:count'], {
+    ...stockData,
+    PlanningManualStockItem: () => ({
+      planningManualStockItem: changed
+        ? { ...item, version: 1, quantity: '0.000000', countedAt: '2027-01-01T12:00:00Z' }
+        : item,
+    }),
+    PlanningRecordStockCount: () => {
+      changed = true;
+      return new Refusal({
+        message: 'Conflict',
+        extensions: { errorCode: 'core.version_conflict', code: 'CONFLICT' },
+      });
+    },
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Record count' }));
+  await userEvent.type(screen.getByLabelText('Quantity'), '999999999999,999999');
+  await userEvent.type(screen.getByLabelText('Reason'), 'Audit');
+  await userEvent.click(screen.getByRole('button', { name: 'Save count' }));
+  await screen.findByText(/The count or unit changed/);
+  await userEvent.click(await screen.findByRole('button', { name: 'Reload stock' }));
+  await screen.findByText('0 pcs');
+  expect(
+    seen.filter((r) => r.operationName === 'PlanningRecordStockCount').map((r) => r.variables),
+  ).toEqual([
+    {
+      input: {
+        warehouseId,
+        articleId: orderId,
+        quantity: '999999999999.999999',
+        stockUnit: 'PIECE',
+        expectedVersion: 0,
+        reason: 'Audit',
+      },
+    },
+  ]);
+});
+
+it('E06-S07 keeps the opening decimal separator when a reconnect changes the plant format', async () => {
+  const access = () => viewer([...stockReads, 'planning.stock:count'], []);
+  const { fetch, seen } = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: access,
+    StockAccess: access,
+    ...stockData,
+    PlanningManualStockItem: () => ({
+      planningManualStockItem: {
+        ...item,
+        version: 1,
+        quantity: '1234.500000',
+        countedAt: '2027-01-03T11:00:00Z',
+      },
+    }),
+    PlanningRecordStockCount: () =>
+      new Refusal({ message: 'Conflict', extensions: { errorCode: 'core.version_conflict' } }),
+  });
+  let changed = false;
+  renderShellAt(detail, shellModules, {
+    companyScoped: true,
+    fetch: async (url, init) => {
+      const response = await fetch(url, init);
+      if (!changed || !String(url).includes('/web/modules?')) return response;
+      const data = await response.json();
+      data.plant.presentation.numberFormat = 'commaPoint';
+      return Response.json(data);
+    },
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Record count' }));
+  await user.type(screen.getByLabelText('Quantity'), '1,234');
+  changed = true;
+  window.dispatchEvent(new Event('online'));
+  await screen.findByText('1,234.5 pcs');
+  await user.type(screen.getByLabelText('Reason'), 'Audit');
+  await user.click(screen.getByRole('button', { name: 'Save count' }));
+  await screen.findByText(/The count or unit changed/);
+  expect(
+    seen.find((r) => r.operationName === 'PlanningRecordStockCount')?.variables.input,
+  ).toMatchObject({ quantity: '1.234', expectedVersion: 1 });
+});
+
+it.each(stockReads)(
+  'E06-S07 gates navigation and direct stock reads without %s',
+  async (missing) => {
+    const seen = openStock(
+      stock,
+      stockReads.filter((p) => p !== missing),
+    );
+    await screen.findByRole('heading', { name: 'No access to Stock' });
+    expect(screen.queryByRole('link', { name: 'Stock' })).toBeNull();
+    expect(seen.map((r) => r.operationName)).not.toContain('StockWarehouses');
+  },
+);
+
+it.each([
+  `${stock}?preview=g1`,
+  `${planningLinks.stock.article({ plant, articleId: orderId }).href}?preview=bad&source=plant`,
+])('E06-S07 requires a choice to leave a preview at %s', async (href) => {
+  const seen = openStock(href);
+  const live = await screen.findByRole('link', { name: 'Open live Stock' });
+  expect(seen.map((r) => r.operationName)).not.toContain('StockWarehouses');
+  await userEvent.click(live);
+  await screen.findByRole('heading', { name: 'No warehouses at this plant' });
+  expect(screen.getByRole('link', { name: 'Stock' })).toBeTruthy();
 });

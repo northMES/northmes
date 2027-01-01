@@ -777,7 +777,7 @@ describe("an article's routing (design #729, RO1 to RO8)", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Show stock' }).getAttribute('href')).toBe(
-      planningLinks.stock.article({ plant, articleId: '20-1001' }).href,
+      `${planningLinks.stock.article({ plant, articleId: '20-1001' }).href}?preview=g1`,
     );
     const operations = screen.getByRole('table', {
       name: 'Operations of Bracket L in routing sequence',

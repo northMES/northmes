@@ -89,7 +89,7 @@ describe('the material warning on the order Gantt (plan 07, Material warnings; d
       within(material)
         .getByRole('link', { name: 'Show stock of Round bar 36 C45' })
         .getAttribute('href'),
-    ).toBe(planningLinks.stock.article({ plant, articleId: '30-2011' }).href);
+    ).toBe(`${planningLinks.stock.article({ plant, articleId: '30-2011' }).href}?preview=g1`);
   });
 
   it('#729 MW3 shows no Material section on a job order whose material holds', async () => {

@@ -376,7 +376,7 @@ export function StockArticleScreen() {
     snapshot !== undefined && article !== undefined && known
       ? stockRowOf(snapshot, article)
       : undefined;
-  const stockHref = planningLinks.stock({ plant }).href;
+  const stockHref = `${planningLinks.stock({ plant }).href}?preview=g1`;
 
   let state: PageState = { status: 'ready' };
   if (snapshot === undefined && error instanceof InventoryForbidden) {
@@ -406,6 +406,7 @@ export function StockArticleScreen() {
   return (
     <PageFrame
       title={row?.article.name ?? 'Stock of an article'}
+      actions={<span className="text-sm">Demo preview · Read only</span>}
       crumbs={[{ label: 'Stock', href: stockHref }]}
       state={state}
       meta={

@@ -80,6 +80,21 @@ test('edit and retire an operation material on the live order', async ({
   await form.getByRole('button', { name: 'Save material' }).click();
   await expect(list).toContainText('2,000001 total from MAT-A');
   await expect(operation(1010)).toBeFocused();
+  const orderUrl = page.url();
+  await page.goto(planningLinks.stock({ plant }).href);
+  await page.getByLabel('Warehouse', { exact: true }).selectOption({ label: 'MAT-A, Materials' });
+  await page.getByRole('searchbox', { name: 'Search articles' }).fill('PN-305');
+  await page.getByRole('link', { name: /PN-305/ }).click();
+  const requirements = page.getByRole('table', { name: 'Material requirements' });
+  await expect(requirements.getByRole('row', { name: /MAT-42\.1010/ })).toContainText('2,000001');
+  await expect(requirements).toContainText('Time unconfirmed');
+  await checkA11y('Unplaced operation stock requirement');
+  while (page.url() !== orderUrl) {
+    const current = page.url();
+    await page.goBack();
+    await expect(page).not.toHaveURL(current);
+  }
+  await expect(operation(1010)).toBeVisible();
   const lines = await routeOperation(page, 'OrderMaterialLines', 'planningOrderMaterialLines');
   // Simulate an oversized preview. Read the actual saved line through the paged query.
   let overflow = true;

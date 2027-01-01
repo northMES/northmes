@@ -483,6 +483,7 @@ function MaterialSection({
       </p>
       <Link
         to={planningLinks.stock.article({ plant, articleId: material.number }).href}
+        search={{ preview: 'g1' }}
         className={cn(
           buttonVariants({ variant: 'outline' }),
           'h-7.5 justify-self-start px-2.5 text-[0.8125rem]',

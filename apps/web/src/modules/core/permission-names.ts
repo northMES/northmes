@@ -65,6 +65,8 @@ const lines: Readonly<Record<string, string>> = {
   'planning.jobOrder:breakLock': "Break another planner's lock",
   'planning.autoplan:run': 'Run autoplan',
   'planning.settings:manage': 'Change planning settings',
+  'planning.stock:read': 'Read manual stock counts',
+  'planning.stock:count': 'Record manual stock counts',
 };
 
 /** camelCase as lower-case words: productionOrder is "production order". */

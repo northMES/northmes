@@ -123,6 +123,7 @@ function columnsOf(snapshot: InventorySnapshot, plant: string): DataTableColumn<
         <span className="flex flex-col">
           <Link
             to={planningLinks.stock.article({ plant, articleId: row.article.number }).href}
+            search={{ preview: 'g1' }}
             className={`font-mono ${link}`}
           >
             {row.article.number}
@@ -234,6 +235,7 @@ function ShortNote({ snapshot }: { readonly snapshot: InventorySnapshot }) {
             }, ${whenText(shortage.movement.atMs, shortage.movement.dateOnly, timeZone)}. `}
             <Link
               to={planningLinks.stock.article({ plant, articleId: shortage.material.number }).href}
+              search={{ preview: 'g1' }}
               className={link}
             >
               Show the stock of {shortage.material.name}
@@ -253,6 +255,7 @@ function StockCard({ row, plant, snapshot }: CellProps) {
       <span className="flex items-center gap-2">
         <Link
           to={planningLinks.stock.article({ plant, articleId: row.article.number }).href}
+          search={{ preview: 'g1' }}
           className={`font-mono font-medium ${link}`}
         >
           {row.article.number}
@@ -307,7 +310,7 @@ export function StockScreen() {
   const view = stockSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const show = (next: StockSearch) =>
-    navigate({ to: '.', search: urlSearchOf(next), replace: true });
+    navigate({ to: '.', search: { preview: 'g1', ...urlSearchOf(next) }, replace: true });
   const { snapshot, error, retry } = useInventory(view.preview);
   const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
   const belowId = `${searchFieldId}-below`;
@@ -442,6 +445,7 @@ export function StockScreen() {
   return (
     <PageFrame
       title="Stock"
+      actions={<span className="text-sm">Demo preview · Read only</span>}
       meta={
         snapshot === undefined ? undefined : (
           <span className="text-sm text-muted-foreground">

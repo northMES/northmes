@@ -58,6 +58,7 @@ export function usePlantSwitchTarget(): (plant: string) => PlantSwitchTarget | u
       delete targetSearch.page;
       delete targetSearch.after;
       delete targetSearch.before;
+      delete targetSearch.warehouseId;
     }
     return {
       to: match.fullPath,

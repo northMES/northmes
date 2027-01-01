@@ -12,6 +12,7 @@ export { NewCustomerOrderScreen } from './screens/new-customer-order/index.ts';
 export { NewOrderScreen } from './screens/new-order/index.ts';
 export { OrderScreen } from './screens/order/index.ts';
 export { PlanningRulesScreen } from './screens/planning-rules/index.ts';
+export { PlantStockScreen } from './screens/plant-stock/index.ts';
 export {
   BoardRouteScreen as BoardScreen,
   GanttRouteScreen as GanttScreen,
