@@ -39,7 +39,7 @@ export const createPlantHandler = {
     );
     const first = await tx
       .selectFrom('core.plant')
-      .select(['id', 'slug', 'name', 'time_zone', 'production_day_start'])
+      .select(['id', 'slug', 'name', 'version', 'time_zone', 'production_day_start'])
       .where('id', '=', id)
       .where('company_id', '=', companyId)
       .executeTakeFirst();
@@ -52,7 +52,7 @@ export const createPlantHandler = {
       ) {
         throw plantIdConflict();
       }
-      return { id, name, slug };
+      return { id, name, slug, version: first.version };
     }
     await validateClock(tx, timeZone, productionDayStart);
     const created = await tx
@@ -96,6 +96,6 @@ export const createPlantHandler = {
     await sql`insert into core.onboarding (scope_id,kind,started_by) values (${id},'plant',${principal.userId})`.execute(
       tx,
     );
-    return { id, name, slug };
+    return { id, name, slug, version: 1 };
   },
 };

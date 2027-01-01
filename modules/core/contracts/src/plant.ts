@@ -39,6 +39,16 @@ export const plantSlug = z
     error: (issue) => `${String(issue.input)} is reserved for the web's own pages.`,
   });
 
+const plantName = z.string().trim().min(1, 'Enter a plant name.').max(80).describe('Plant name.');
+
+export const renamePlant = defineCommandContract({
+  name: 'core.renamePlant',
+  description: 'Rename the selected plant. Needs core.plant:update at that plant.',
+  target: 'existing',
+  permission: 'core.plant:update',
+  fields: z.object({ name: plantName }),
+});
+
 export const createPlant = defineCommandContract({
   name: 'core.createPlant',
   description: 'Create a plant without a plant header. Needs core.plant:create at the company.',
@@ -46,7 +56,7 @@ export const createPlant = defineCommandContract({
   permission: 'core.plant:create',
   fields: z.object({
     companyId: z.uuid().describe('Company that owns the new plant.'),
-    name: z.string().trim().min(1).max(80).describe('Plant name.'),
+    name: plantName,
     slug: plantSlug.describe('Plant URL segment, unique within the company.'),
     timeZone: z.string().min(1).max(100).describe('IANA zone from corePlantTimeZones.'),
     productionDayStart: z

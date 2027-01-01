@@ -19,6 +19,12 @@ The line above the widgets repeats who sees the open tab. The open tab is part o
 
 The arrow keys move between the tabs, and Enter or Space opens the one in focus.
 
+## Create your first personal tab
+
+At a regular plant, select **Create personal tab**. NorthMES opens **My dashboard**, an empty tab that only you can see. Select **Edit layout**, add the widgets you need and select **Done**. Reloading the page opens the same tab with your saved layout.
+
+You can create your tab even if you cannot edit shared tabs. It follows you across the company's plants. Each widget reads the current plant's data with your permissions there. Once you have a personal tab at the company, the create button disappears.
+
 ## Change a tab
 
 You may change your own tabs, and the company's and the plant's shared tabs when you hold `core.dashboardTab:manage`. **Edit layout** shows on a tab you may change.
@@ -45,14 +51,16 @@ Select the **Add widget** tile, which sits at the first free place on the grid. 
 
 ![The widget catalog with the core widgets List, Table, Value and Chart](/images/use/widget-catalog.png)
 
-Core offers four widget types. In release 0.1.0 they show demo data and carry a **Demo** badge:
+The catalog offers the widgets you can read at the current plant. When you open a shared tab, each widget checks your own access. Changing the title leaves the data source unchanged.
 
 | Widget | Shows | Sizes |
 |---|---|---|
-| List | Rows from one data source, with a status on each row | Medium, Large, Tall |
-| Table | Columns from one data source | Large, Tall, Wide |
-| Value | One number | Small |
-| Chart | Bars over time | Medium, Large, Wide |
+| Production orders (list) | Up to ten order numbers and their release status | Medium, Large, Tall |
+| Machines (table) | Up to ten active machines and whether planners can schedule jobs on them | Large, Tall, Wide |
+| Active articles (value) | Count of unarchived articles assigned to this plant or to all plants | Small |
+| Machine planning (chart) | Counts of all active machines by planning setting | Medium, Large, Wide |
+
+Reload the dashboard to refresh the figures. At an example plant, the **Demo** badge marks widgets with fictional data. A plant widget on a shared or personal tab still reads the current plant's records there. If a tab brings an example widget to a regular plant, it has no data source there. Remove it and add a widget from the plant catalog.
 
 After core's widgets, the catalog lists the widgets that installed modules and plugins add, each group under its module's name. Those widgets show their own data.
 
@@ -84,8 +92,7 @@ With the keyboard, focus the move handle and press Enter or Space to pick the wi
 
 Where the dashboard is narrower, it shows 6 columns and widgets move only through **Widget actions**. Below 600 pixels the widgets form a single list in reading order.
 
-## Limits in release 0.1.0
+## Dashboard limits
 
-- The web app cannot create, rename or delete a tab. A plant without tabs shows **No dashboard tabs yet**.
-- Core's widgets show demo data, not your plant's figures. Only widgets that modules and plugins add show real data.
+- You can create your first personal tab only. You cannot rename or delete tabs or create shared tabs. Before the first tab exists, **No dashboard tabs yet** appears above a read-only overview of the plant data you can see.
 - A tab holds at most 40 widgets.

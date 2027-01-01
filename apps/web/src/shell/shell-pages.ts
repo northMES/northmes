@@ -57,8 +57,13 @@ export function currentOf(
 
 /** Whether an entry shows to a user with these permissions: one without a permission always does. */
 export function shownTo(permissions: ReadonlySet<string> | undefined) {
-  return ({ permission }: Pick<MenuLink | SettingsLink, 'permission'>) =>
-    permission === undefined || (permissions?.has(permission) ?? false);
+  return ({ permission }: Pick<MenuLink | SettingsLink, 'permission'>) => {
+    if (permission === undefined) return true;
+    if (!permissions) return false;
+    return typeof permission === 'string'
+      ? permissions.has(permission)
+      : permission.some((key) => permissions.has(key));
+  };
 }
 
 /** Whether an item of a module's links is a nested group of entries. */

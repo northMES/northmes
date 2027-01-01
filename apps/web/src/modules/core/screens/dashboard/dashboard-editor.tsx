@@ -26,6 +26,7 @@ import {
   layoutInput,
   positionText,
 } from './dashboard-edit-layout.ts';
+import { plantWidgetPrefix } from './dashboard-sources.ts';
 import type { DashboardTab } from './dashboard-tabs.graphql.ts';
 import { DashboardWidgetSettings } from './dashboard-widget-settings.tsx';
 import { CoreSaveDashboardTab } from './save-dashboard-tab.graphql.ts';
@@ -91,12 +92,12 @@ export function DashboardEditor({ tab, onClose, onDirtyChange, onReload }: Dashb
     bar.current?.focus();
   }, []);
 
-  const add = ({ type, contribution, title }: CatalogChoice) => {
+  const add = ({ type, contribution, title, plantData }: CatalogChoice) => {
     const size = dashboardSizesOf[type][0];
     const upper = size.toUpperCase() as EditedWidget['size'];
     const place = catalogAt ?? firstFreePlace(widgets, upper);
     const widget: EditedWidget = {
-      id: uuidv7(),
+      id: plantData ? `${plantWidgetPrefix}${uuidv7()}` : uuidv7(),
       type: type.toUpperCase() as EditedWidget['type'],
       ...(contribution === undefined ? {} : { contribution }),
       size: upper,

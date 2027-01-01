@@ -14,7 +14,7 @@ export const corePermissions = {
   'core.equipment': ['read', 'create', 'update', 'archive'],
   'core.equipmentGroup': ['read', 'create', 'update', 'archive'],
   'core.integration': ['manage'],
-  'core.plant': ['create'],
+  'core.plant': ['create', 'update'],
   'core.role': ['read', 'manage'],
   'core.roleAssignment': ['manage'],
   'core.routing': ['read', 'manage', 'assignEquipment'],
