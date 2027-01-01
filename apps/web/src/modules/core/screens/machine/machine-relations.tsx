@@ -6,8 +6,9 @@ import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
+import { announce } from '../../../../ui/lib/announce.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   Table,
@@ -57,9 +58,20 @@ function usePage(equipmentId: string, noun: string) {
   };
 }
 
+function useReadFeedback(noun: string, loading: boolean, failed: boolean) {
+  const pending = `Loading ${noun}…`;
+  const message = failed ? `Could not load ${noun}.` : loading ? pending : undefined;
+  const previous = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (message && message !== previous.current) announce(message);
+    previous.current = message;
+  }, [message]);
+  return pending;
+}
+
 function ReadFailure({ retry }: { retry: () => Promise<unknown> }) {
   return (
-    <p role="alert">
+    <p>
       Could not load this section.{' '}
       <Button variant="outline" onClick={() => void retry().catch(() => undefined)}>
         Try again
@@ -76,13 +88,14 @@ export function MachineOperationsSection({ machine }: { machine: Machine }) {
     fetchPolicy: 'no-cache',
   });
   const page = data?.coreMachineOperations;
+  const pending = useReadFeedback('operations', loading || !page, !!error);
   const label = `Routing operations that may run on ${machine.name}`;
   return (
     <PageSection title="Allowed in">
       {error ? (
         <ReadFailure retry={() => refetch()} />
       ) : loading || !page ? (
-        <p role="status">Loading operations…</p>
+        <p>{pending}</p>
       ) : !page.edges.length ? (
         <p>
           {variables.after ? 'No more operations.' : 'No routing operation names this machine.'}
@@ -144,6 +157,7 @@ export function MachineJobsSection({
     fetchPolicy: 'no-cache',
   });
   const page = data?.planningJobOrders;
+  const pending = useReadFeedback('jobs', loading || !page, !!error);
   const rows = page?.edges.flatMap(({ node }) =>
     node.setupStartAt && node.endAt ? [{ ...node, start: node.setupStartAt, end: node.endAt }] : [],
   );
@@ -164,7 +178,7 @@ export function MachineJobsSection({
       {error ? (
         <ReadFailure retry={() => refetch()} />
       ) : loading || !page ? (
-        <p role="status">Loading jobs…</p>
+        <p>{pending}</p>
       ) : !rows?.length ? (
         <p>
           {variables.after || page.pageInfo.hasNextPage
