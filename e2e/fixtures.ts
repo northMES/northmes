@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unitOf } from '@northmes/contracts';
 import { coreLinks } from '@northmes/core-contracts';
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 import pg from 'pg';
 import { main as buildPlugin } from '../scripts/plugin-build.mjs';
 import { readSecret } from '../scripts/stack/config.mjs';
@@ -28,6 +28,14 @@ export const plantB = `${seedCompany.slug}/${seedPlants[1]?.slug}`;
 
 /** How many times this worker's signIn has signed in. */
 let signIns = 0;
+
+/** Give each test client its own sign-in rate limit (#476), including first admins. */
+export async function freshSignInClient(page: Page) {
+  signIns += 1;
+  await page.setExtraHTTPHeaders({
+    'x-forwarded-for': `10.0.${(signIns >> 8) & 255}.${signIns & 255}`,
+  });
+}
 
 /** How many codes each running test has taken so far. */
 const codesTaken = new WeakMap<object, number>();
@@ -51,11 +59,12 @@ export function uniqueCode(prefix: string): string {
 interface Stack {
   readonly origin: string;
   readonly firstCalendarPublished: () => Promise<boolean>;
-  readonly firstAdmin?: { email: string; companyId: string; temporaryPassword: string };
+  readonly createFirstAdmin?: (prefix: string) => ReturnType<typeof firstCompanyAdmin>;
 }
 
-function firstCompanyAdmin(env: NodeJS.ProcessEnv) {
-  const email = 'first.admin@example.test';
+function firstCompanyAdmin(env: NodeJS.ProcessEnv, prefix: string) {
+  const username = `${prefix.toLowerCase()}.admin`;
+  const email = `${username}@example.test`;
   const run = spawnSync(
     process.execPath,
     [
@@ -63,9 +72,9 @@ function firstCompanyAdmin(env: NodeJS.ProcessEnv) {
       'company',
       'create',
       '--name',
-      'First Works',
+      `${prefix} Works`,
       '--admin-username',
-      'first.admin',
+      username,
       '--admin-email',
       email,
       '--reason',
@@ -243,7 +252,9 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
         await listening(server);
         await use({
           origin,
-          ...(firstPlant && { firstAdmin: firstCompanyAdmin(workerEnv) }),
+          ...(firstPlant && {
+            createFirstAdmin: (prefix: string) => firstCompanyAdmin(workerEnv, prefix),
+          }),
           // Only the worker clone exposes which event advanced the board cursor.
           // A full refresh can also come from creating or releasing an order.
           firstCalendarPublished: async () =>
@@ -278,12 +289,7 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
   },
   signIn: async ({ page }, use) => {
     await use(async (href, as = devAdmin) => {
-      // Each sign-in comes from a client address of its own, so the server's throttle of 3
-      // sign-ins in 10 seconds per client does not refuse a fast run of specs (#476).
-      signIns += 1;
-      await page.setExtraHTTPHeaders({
-        'x-forwarded-for': `10.0.${(signIns >> 8) & 255}.${signIns & 255}`,
-      });
+      await freshSignInClient(page);
       await page.goto(href);
       await page.getByLabel('Email').fill(as.email);
       await page.getByLabel('Password', { exact: true }).fill(as.password);

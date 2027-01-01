@@ -4,6 +4,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import type { BrowserContext, Page } from '@playwright/test';
 import { devUsers } from '../../scripts/stack/seed.mjs';
 import { expect, plant } from '../fixtures.ts';
+import { fillFirstCalendar } from './calendar-frame.ts';
 import { addPressOperation, assignPress, createPressOrder } from './plant-order.ts';
 
 export async function prepareBoard(page: Page, code: string, orders: string[], machineCount = 1) {
@@ -22,7 +23,7 @@ export async function prepareBoard(page: Page, code: string, orders: string[], m
   const calendar = page.getByRole('heading', { name: 'Confirm plant working hours' });
   await expect(calendar.or(page.getByRole('grid', { name: /board/ }))).toBeVisible();
   if (await calendar.isVisible()) {
-    await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+    await fillFirstCalendar(page);
     await page.getByRole('button', { name: 'Save plant calendar' }).press('Enter');
   }
   return { href, from };

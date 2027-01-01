@@ -12,6 +12,7 @@ if (false) {
     query TimelineFrame {
       planningBoardChanges { cursor }
       coreViewer { plantPermissions }
+      corePlantClock { timeZone productionDayStart }
       coreCalendarDeviations(first:25) { kind startsLocal endsLocal reason equipmentIds }
       coreCalendars {
         id name isDefault timeZone productionDayStart revision

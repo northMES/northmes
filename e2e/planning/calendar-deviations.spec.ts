@@ -6,6 +6,7 @@ import { devUsers } from '../../scripts/stack/seed.mjs';
 import { checkA11y as checkObserver } from '../a11y.ts';
 import { newGroup, newMachine, routeOperation } from '../equipment.ts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+import { fillFirstCalendar } from './calendar-frame.ts';
 
 // A separate worker starts with no plant calendar, independent of the other planning specs.
 test.use({ plugins: [], actionTimeout: 10000 });
@@ -18,7 +19,7 @@ test('#72 keep machine overtime separate from a plant holiday and correct a shar
   checkA11y,
 }, testInfo) => {
   await signIn(planningLinks.board({ plant }, { source: 'plant' }).href);
-  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await fillFirstCalendar(page);
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeHidden();
   const group = uniqueCode('GROUP');

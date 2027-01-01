@@ -3,6 +3,7 @@
 import { planningLinks } from '@northmes/planning-contracts';
 import { newGroup, newMachine } from '../equipment.ts';
 import { expect, plant, test, uniqueCode } from '../fixtures.ts';
+import { fillFirstCalendar } from './calendar-frame.ts';
 
 test.use({ plugins: [], actionTimeout: 10000 });
 
@@ -26,7 +27,7 @@ test('GT5 read plant workload independently of the filtered job list', async ({
   await expect(page.getByText('No plant calendar')).toBeVisible();
   await checkA11y('Workload before calendar setup');
   await page.goto(planningLinks.board({ plant }, { source: 'plant' }).href);
-  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await fillFirstCalendar(page);
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeHidden();
   await page.goto(jobs);

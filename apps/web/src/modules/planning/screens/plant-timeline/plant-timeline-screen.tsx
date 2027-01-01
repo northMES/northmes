@@ -17,14 +17,20 @@ import { ganttSearch } from '../../gantt-search.ts';
 import { GanttSourceProvider } from '../../gantt-source-context.ts';
 import { PlantDraft } from '../../plant-draft.tsx';
 import { plantTimeline } from '../../plant-timeline.ts';
-import { TimelineFrame } from '../../timeline-frame.graphql.ts';
+import { TimelineFrame, type TimelineFrameQuery } from '../../timeline-frame.graphql.ts';
 import { TimelinePlacements } from '../../timeline-placements.graphql.ts';
 import { BoardChangeProvider, readChanges } from '../../use-board-refresh.ts';
 import { BoardScreen } from '../board/index.ts';
 import { GanttScreen } from '../gantt/index.ts';
 import { JobOrdersScreen } from '../job-orders/index.ts';
 
-function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }) {
+function ConfirmCalendar({
+  clock,
+  reload,
+}: {
+  readonly clock: TimelineFrameQuery['corePlantClock'];
+  readonly reload: () => Promise<unknown>;
+}) {
   const [id] = useState(() => crypto.randomUUID());
   const [save, { loading, error }] = useMutation(FirstCalendar);
   const [message, setMessage] = useState('');
@@ -32,13 +38,11 @@ function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }
   useEffect(() => {
     if (validation) announce(validation);
   }, [validation]);
-  const today = Temporal.Now.plainDateISO();
+  const today = clock && Temporal.Now.plainDateISO(clock.timeZone);
   async function submit(form: FormData) {
     const start = String(form.get('start'));
     const end = String(form.get('end'));
     const effectiveFrom = String(form.get('effectiveFrom'));
-    const timeZone = String(form.get('timeZone')).trim();
-    const productionDayStart = String(form.get('productionDayStart'));
     const weekdays = form.getAll('weekday').map(Number);
     if (!weekdays.length || start === end) {
       setMessage('Choose working days and different start and end times.');
@@ -50,8 +54,10 @@ function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }
         variables: {
           input: {
             id,
-            timeZone,
-            productionDayStart,
+            ...(!clock && {
+              timeZone: String(form.get('timeZone')).trim(),
+              productionDayStart: String(form.get('productionDayStart')).trim(),
+            }),
             effectiveFrom,
             weeksJson: JSON.stringify([
               weekdays.map((isoWeekday) => ({ isoWeekday, start, end, breaks: [] })),
@@ -75,24 +81,34 @@ function ConfirmCalendar({ reload }: { readonly reload: () => Promise<unknown> }
       >
         <p>
           Check the proposed shift before saving. Machines use this calendar unless they have their
-          own. The plant time zone and production day start become fixed when you save.
+          own.
         </p>
-        <TextField
-          name="timeZone"
-          label="Time zone"
-          defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}
-          required
-        />
-        <TextField
-          name="productionDayStart"
-          label="Production day start"
-          defaultValue="06:00"
-          required
-        />
+        {clock ? (
+          <p>
+            The production day starts at {clock.productionDayStart} in {clock.timeZone}.
+          </p>
+        ) : (
+          <>
+            <p>The plant time zone and production day start become fixed when you save.</p>
+            <TextField
+              name="timeZone"
+              label="Time zone"
+              hint="Use an IANA name, such as Europe/Stockholm."
+              required
+            />
+            <TextField
+              name="productionDayStart"
+              label="Production day start"
+              hint="Use local time (HH:mm)."
+              required
+            />
+          </>
+        )}
         <TextField
           name="effectiveFrom"
           label="First Monday"
-          defaultValue={today.subtract({ days: today.dayOfWeek - 1 }).toString()}
+          hint="Use YYYY-MM-DD."
+          defaultValue={today ? today.subtract({ days: today.dayOfWeek - 1 }).toString() : ''}
           required
         />
         <fieldset>
@@ -217,7 +233,7 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
     );
   if (!data.coreCalendars.length) {
     return data.coreViewer.plantPermissions.includes('core.calendar:manage') ? (
-      <ConfirmCalendar reload={reload} />
+      <ConfirmCalendar clock={data.corePlantClock} reload={reload} />
     ) : (
       <PageFrame title="Plant calendar required">
         <p>Ask a plant administrator to confirm the plant time zone and working hours.</p>

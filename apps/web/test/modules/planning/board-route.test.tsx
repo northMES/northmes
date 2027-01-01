@@ -11,6 +11,55 @@ import { findDetails, planningHref, plant, renderPlanningAt } from './gantt-fixt
 afterEach(cleanup);
 
 describe('planning web module', () => {
+  function firstCalendar(clock: { timeZone: string; productionDayStart: string } | null) {
+    const permissions = [
+      'planning.productionOrder:read',
+      'core.calendar:read',
+      'core.calendar:manage',
+      'core.equipment:read',
+    ];
+    const { fetch, seen } = fakeApi({
+      CoreCompanies: companies,
+      CoreViewer: () => viewer(permissions, []),
+      TimelineFrame: () => ({
+        ...viewer(permissions, []),
+        planningBoardChanges: { cursor: 'frame' },
+        corePlantClock: clock,
+        coreCalendars: [],
+        coreCalendarDeviations: [],
+        planningTimelineSettings: { boardBlockFields: [], boardHoverFields: [] },
+      }),
+    });
+    renderShellAt(planningHref('board', { source: 'plant' }), shellModules, { fetch });
+    return seen;
+  }
+
+  it('E05-S15 the board leaves the clock and first Monday blank for a plant without a clock', async () => {
+    firstCalendar(null);
+    await screen.findByRole('button', { name: 'Save plant calendar' });
+    for (const name of ['Time zone', 'Production day start', 'First Monday']) {
+      const field = screen.getByLabelText<HTMLInputElement>(name);
+      expect(field.required).toBe(true);
+      expect(field.value).toBe('');
+    }
+  });
+
+  it('E05-S15 the board omits the saved clock from the first calendar command', async () => {
+    const user = userEvent.setup();
+    const seen = firstCalendar({ timeZone: 'Europe/Stockholm', productionDayStart: '05:30' });
+    await screen.findByText(/production day starts at 05:30 in Europe\/Stockholm/);
+    expect(screen.queryByLabelText('Time zone')).toBeNull();
+    expect(screen.queryByLabelText('Production day start')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save plant calendar' }));
+    const input = await waitFor(() => {
+      const command = seen.find(({ operationName }) => operationName === 'FirstCalendar');
+      expect(command).toBeDefined();
+      return command?.variables.input;
+    });
+    expect(input).not.toHaveProperty('timeZone');
+    expect(input).not.toHaveProperty('productionDayStart');
+  });
+
   function plantBoard(
     move?: string,
     {
@@ -34,6 +83,7 @@ describe('planning web module', () => {
       TimelineFrame: () => ({
         ...viewer(permissions, []),
         planningBoardChanges: { cursor: 'frame' },
+        corePlantClock: { timeZone: 'UTC', productionDayStart: '06:00' },
         coreCalendarDeviations: [],
         coreCalendars: [
           {

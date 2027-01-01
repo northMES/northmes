@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test } from '../fixtures.ts';
+import { fillFirstCalendar } from './calendar-frame.ts';
 
 // Keep this test's first calendar separate from the other plant setup scenarios.
 test.use({ plugins: [] });
@@ -33,7 +34,7 @@ test('DR7 link a plant order, follow the saved link in both directions and unlin
   await page.goto(planningLinks.gantt({ plant }, { source: 'plant' }).href);
   await expect(page.getByRole('heading', { name: 'Confirm plant working hours' })).toBeVisible();
   await checkA11y('Calendar before linked orders');
-  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await fillFirstCalendar(page);
   await page.getByRole('button', { name: 'Save plant calendar' }).click();
   const gantt = page.getByRole('treegrid');
   const reference = gantt.getByRole('button', { name: 'Go to order DEV-1004' });

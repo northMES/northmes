@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { expect, plant, test } from '../fixtures.ts';
+import { fillFirstCalendar } from './calendar-frame.ts';
 
 test.use({ volumeOrders: 'quiet-week' });
 
@@ -13,7 +14,7 @@ test('#1116 navigate a quiet week by keyboard and filter to one of 1,250 orders 
   await signIn(
     planningLinks.board({ plant }, { source: 'plant', zoom: 'week', from: '2030-01-07' }).href,
   );
-  await page.getByLabel('Time zone', { exact: true }).fill('Europe/Stockholm');
+  await fillFirstCalendar(page);
   await page.getByRole('button', { name: 'Save plant calendar' }).press('Enter');
   const board = page.getByRole('grid', { name: /board/ });
   const placed = board.getByRole('gridcell', { name: /HERE\.10/ });
