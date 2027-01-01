@@ -140,6 +140,7 @@ describe('ADR0084 agent sessions run in the Claude Code sandbox', () => {
       '/scripts/repo/check-ruleset.test.ts',
       '/turbo.json',
       '/biome.json',
+      '/lint/',
       '/playwright.config.ts',
       '/vitest.config.ts',
       '/tsconfig.base.json',
