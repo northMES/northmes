@@ -3,7 +3,15 @@
 import { linkEntry } from '@northmes/contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import type { PlantRoute, SettingsRoute } from '@northmes/web-sdk';
-import { createRoute, lazyRouteComponent, Outlet } from '@tanstack/react-router';
+import {
+  createRoute,
+  lazyRouteComponent,
+  Outlet,
+  type RouteComponent,
+} from '@tanstack/react-router';
+import { useContext } from 'react';
+import { ExamplePlant } from '../../example-plant.ts';
+import { PageFrame } from '../../ui/components/page-frame/index.ts';
 import { boardFieldsSearch } from './board-fields-search.ts';
 import { customerOrderPageSearch } from './customer-order-page-search.ts';
 import { boardSearch, ganttSearch } from './gantt-search.ts';
@@ -18,6 +26,31 @@ import {
   stockSearch,
   urlSearchOf as urlSearchOfStock,
 } from './stock-search.ts';
+
+function exampleScreen(Screen: RouteComponent) {
+  function ExampleOnly() {
+    return useContext(ExamplePlant) ? (
+      <Screen />
+    ) : (
+      <PageFrame title="Page unavailable">
+        <p>This page is available only in the demo plants.</p>
+      </PageFrame>
+    );
+  }
+  ExampleOnly.preload = Screen.preload;
+  return ExampleOnly;
+}
+
+// The release list reads the plant's production orders. Keep both URLs working until
+// the richer list can read them too.
+const ProductionOrders = lazyRouteComponent(() => import('./screens.ts'), 'ProductionOrdersScreen');
+const ReleaseOrders = lazyRouteComponent(() => import('./screens.ts'), 'ReleaseOrdersScreen');
+Orders.preload = async () => {
+  await Promise.all([ProductionOrders.preload?.(), ReleaseOrders.preload?.()]);
+};
+function Orders() {
+  return useContext(ExamplePlant) ? <ProductionOrders /> : <ReleaseOrders />;
+}
 
 /**
  * The planning module's routes under the shell's $plant route. Each route takes its path from its
@@ -48,14 +81,12 @@ export function planningRoutes(plantRoute: PlantRoute) {
       raw.view === 'table' ? { ...tableSearch(raw), view: 'table' } : boardSearch(raw),
     component: lazyRouteComponent(() => import('./screens.ts'), 'BoardScreen'),
   });
-  // The walking-skeleton list with Release, on a route of its own until the board's backend
-  // stories wire the board (Krister, 2026-10-21).
   const releaseRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.release).path,
     staticData: { plantScopedPaging: true },
     validateSearch: linkEntry(planningLinks.release).search,
-    component: lazyRouteComponent(() => import('./screens.ts'), 'ReleaseOrdersScreen'),
+    component: ReleaseOrders,
   });
   const ganttRoute = createRoute({
     getParentRoute: () => planningRoute,
@@ -81,14 +112,19 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const orderListRoute = createRoute({
     getParentRoute: () => ordersRoute,
     path: '/',
-    validateSearch: (raw: Record<string, unknown>) => urlSearchOf(orderListSearch(raw)),
-    component: lazyRouteComponent(() => import('./screens.ts'), 'ProductionOrdersScreen'),
+    staticData: { plantScopedPaging: true },
+    validateSearch: (raw: Record<string, unknown>) => ({
+      ...urlSearchOf(orderListSearch(raw)),
+      ...linkEntry(planningLinks.release).search(raw),
+    }),
+    component: Orders,
   });
   // The customer orders: the list of their lines and each customer order's page (design #728),
   // with its open tab and its Supply from an order step in the URL.
   const customerOrdersRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.customerOrders).path,
+    component: exampleScreen(Outlet),
   });
   const customerOrderListRoute = createRoute({
     getParentRoute: () => customerOrdersRoute,
@@ -108,7 +144,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
     getParentRoute: () => ordersRoute,
     path: linkEntry(planningLinks.orders.new).path,
     validateSearch: newOrderSearch,
-    component: lazyRouteComponent(() => import('./screens.ts'), 'NewOrderScreen'),
+    component: exampleScreen(lazyRouteComponent(() => import('./screens.ts'), 'NewOrderScreen')),
   });
   const newCustomerOrderRoute = createRoute({
     getParentRoute: () => customerOrdersRoute,
@@ -129,12 +165,13 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const editOrderRoute = createRoute({
     getParentRoute: () => orderRoute,
     path: linkEntry(planningLinks.orders.order.edit).path,
-    component: lazyRouteComponent(() => import('./screens.ts'), 'EditOrderScreen'),
+    component: exampleScreen(lazyRouteComponent(() => import('./screens.ts'), 'EditOrderScreen')),
   });
   // The stock of the plant and of one article (design #729), read-only, on the fixture G1.
   const stockRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.stock).path,
+    component: exampleScreen(Outlet),
   });
   const stockListRoute = createRoute({
     getParentRoute: () => stockRoute,
@@ -170,8 +207,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
 /**
  * The planning module's settings routes under the shell's /$plant/settings route (ADR 0066, #876):
  * the planning rules at /plant-a/settings/planning (plan 06; #766) and the board fields (#762), on
- * the fixture G1 and the in-memory stores until planning settings have their API. Each page takes
- * the state the URL previews. The top route's path is the settings section's own, the module id.
+ * the plant settings API. Only the demo plants can preview fixture states through the URL.
  */
 export function planningSettingsRoutes(settingsRoute: SettingsRoute) {
   const planningRoute = createRoute({

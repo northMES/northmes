@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
 import { cleanup, screen, waitFor } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
@@ -13,13 +14,39 @@ const plant = 'acme/plant-a';
 const orderId = '019a0000-0000-7000-8000-000000000002';
 
 function open(href: string) {
+  const access = viewer(['planning.productionOrder:read', 'planning.settings:manage'], []);
+  const empty = {
+    totalCount: 0,
+    edges: [],
+    pageInfo: { hasPreviousPage: false, hasNextPage: false },
+  };
   const { fetch, seen } = fakeApi({
     CoreCompanies: companies,
-    CoreViewer: () => viewer(['planning.productionOrder:read', 'planning.settings:manage'], []),
+    CoreViewer: () => access,
+    PlantJobAccess: () => ({ ...access, planningBoardChanges: { cursor: 'start' } }),
+    PlantJobPage: () => ({
+      machineCounts: [],
+      articleCounts: [],
+      statusCounts: [],
+      planningJobOrders: empty,
+    }),
+    PlanningBoard: () => ({
+      ...access,
+      planningDeadlineRule: { value: 'startOfDay', source: 'default' },
+      planningProductionOrderList: empty,
+    }),
   });
   renderShellAt(href, shellModules, { fetch, companyScoped: true });
   return seen;
 }
+
+it('keeps empty lists empty when navigating from jobs to production orders', async () => {
+  open(planningLinks.jobOrders({ plant }).href);
+  await screen.findByRole('heading', { name: 'No open job orders' });
+  await userEvent.click(screen.getByRole('link', { name: 'Production orders' }));
+  await screen.findByRole('heading', { name: 'No production orders yet' });
+  expect(screen.queryByRole('table')).toBeNull();
+});
 
 it.each([
   [planningLinks.board({ plant }).href, 'TimelineFrame'],
@@ -32,7 +59,9 @@ it.each([
   [`${planningLinks.settings.boardFields({ plant }).href}?preview=g1`, 'PlanningSettings'],
 ])('reads the current plant when opening %s', async (href, operationName) => {
   const seen = open(href);
-  await waitFor(() => expect(seen).toContainEqual(expect.objectContaining({ operationName, plant })));
+  await waitFor(() =>
+    expect(seen).toContainEqual(expect.objectContaining({ operationName, plant })),
+  );
 });
 
 it.each([

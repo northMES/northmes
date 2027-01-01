@@ -5,7 +5,7 @@ import { formatNumber, formatQuantity, type Presentation } from '@northmes/contr
 import { planningLinks } from '@northmes/planning-contracts';
 import { usePresentation } from '@northmes/ui';
 import { usePlantTime, useShell } from '@northmes/web-sdk';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
@@ -16,6 +16,7 @@ import { OrderArticle } from '../../components/order-article/index.ts';
 import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { OrderLinks } from './order-links.tsx';
 import { OrderMaterialList } from './order-material-list.tsx';
 import { PlantOrderDetails, type PlantOrderDetailsQuery } from './plant-order.graphql.ts';
@@ -67,7 +68,7 @@ export function PlantOrder({ id }: { readonly id: string }) {
   const { plant } = useShell();
   const formats = usePresentation();
   const time = usePlantTime();
-  const { page = 1, after, before, ...orderSearch } = orderPageSearch(useSearch({ strict: false }));
+  const { page = 1, after, before, ...orderSearch } = orderPageSearch(usePlanningSearch());
   const navigate = useNavigate();
   const {
     data: current,

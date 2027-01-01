@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
-import { useSearch } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Temporal } from 'temporal-polyfill';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
@@ -20,6 +19,7 @@ import { plantTimeline } from '../../plant-timeline.ts';
 import { TimelineFrame } from '../../timeline-frame.graphql.ts';
 import { TimelinePlacements } from '../../timeline-placements.graphql.ts';
 import { BoardChangeProvider, readChanges } from '../../use-board-refresh.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { BoardScreen } from '../board/index.ts';
 import { GanttScreen } from '../gantt/index.ts';
 import { JobOrdersScreen } from '../job-orders/index.ts';
@@ -245,12 +245,12 @@ function PlantTimeline({ children }: { readonly children: ReactNode }) {
 
 export function PlantTimelineScreen({ children }: { readonly children: ReactNode }) {
   const { plant } = useShell();
-  const { source } = ganttSearch(useSearch({ strict: false }));
+  const { source } = ganttSearch(usePlanningSearch());
   return source === 'plant' ? <PlantTimeline key={plant}>{children}</PlantTimeline> : children;
 }
 
 export function BoardRouteScreen() {
-  const search = useSearch({ strict: false });
+  const search = usePlanningSearch();
   if (search.view === 'table') return <JobOrdersScreen />;
   return (
     <PlantTimelineScreen>

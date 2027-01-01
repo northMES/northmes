@@ -11,7 +11,7 @@ import {
 import { planningLinks } from '@northmes/planning-contracts';
 import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
-import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChoiceMenu } from '../../../../ui/components/choice-menu/index.ts';
@@ -36,6 +36,7 @@ import { machinesAt } from '../../plant-timeline.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
 import { plantDateOf } from '../../timeline/time-scale.ts';
 import { useBoardRefresh } from '../../use-board-refresh.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { SavedLateFacts } from './job-orders-late-facts.tsx';
 import { jobOrderCountText } from './job-orders-rows.ts';
 import { PlantJobAccess } from './plant-job-access.graphql.ts';
@@ -185,7 +186,7 @@ function jobLocation(view: ReturnType<typeof plantJobsSearch>, table: boolean) {
 }
 
 function useJobSearch() {
-  const query = useSearch({ strict: false });
+  const query = usePlanningSearch();
   const hash = useRouterState({ select: (state) => state.location.hash });
   const search = useMemo(() => {
     if (!hash.startsWith(filterPrefix) || query.equipment != null || query.article != null)

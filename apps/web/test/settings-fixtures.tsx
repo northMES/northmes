@@ -40,7 +40,7 @@ export function modulesFor(plant: { id: string; slug: string } | undefined) {
  * A fetch that answers each operation that `answers` names with its data, and leaves every other
  * operation open, so a screen stays in its loading state. It records what it saw.
  */
-export function fakeApi(answers: Answers) {
+export function fakeApi(answers: Answers, directory = companies) {
   const seen: SeenRequest[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
     if (String(_url).includes('/web/modules?')) {
@@ -49,7 +49,7 @@ export function fakeApi(answers: Answers) {
         ?.split('/')
         .at(-1);
       return modulesFor(
-        companies()
+        directory()
           .coreCompanies.flatMap((c) => c.plants)
           .find((p) => p.slug === slug),
       );
@@ -124,6 +124,13 @@ export function companies() {
       },
     ],
   } satisfies directory.CoreCompaniesQuery;
+}
+
+export function demoCompanies() {
+  const directory = companies();
+  directory.coreCompanies[0].plants[0].id = '019a0000-0000-7000-8000-00000000a001';
+  directory.coreCompanies[0].plants[1].id = '019a0000-0000-7000-8000-00000000a002';
+  return directory;
 }
 
 /**

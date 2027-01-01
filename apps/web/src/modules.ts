@@ -9,6 +9,7 @@ import type { NavIconName } from './ui/lib/nav-icon-names.ts';
 
 /** One entry of a module's sidebar group, or of the plant settings navigation. */
 export interface MenuLink {
+  readonly exampleOnly?: boolean;
   readonly label: string;
   /** The entry's icon in the sidebar and the rail, by its lucide name (ADR 0067). */
   readonly icon: NavIconName;
@@ -210,9 +211,14 @@ export const shellModules: readonly ShellModule[] = [
       { label: 'Job orders', icon: 'Table', link: planningLinks.jobOrders },
       // The order lists follow the timeline pages (design #687, F0 assumption 1).
       { label: 'Production orders', icon: 'ClipboardList', link: planningLinks.orders },
-      { label: 'Customer orders', icon: 'Handshake', link: planningLinks.customerOrders },
+      {
+        label: 'Customer orders',
+        icon: 'Handshake',
+        link: planningLinks.customerOrders,
+        exampleOnly: true,
+      },
       // Stock follows the order lists: planning owns the stock snapshot (design #729, assumption 1).
-      { label: 'Stock', icon: 'Warehouse', link: planningLinks.stock },
+      { label: 'Stock', icon: 'Warehouse', link: planningLinks.stock, exampleOnly: true },
       // The walking-skeleton list with Release until the board's backend stories wire the board.
       { label: 'Release orders', icon: 'ListChecks', link: planningLinks.release },
       // Planning rules use the same plant permission as the settings command.

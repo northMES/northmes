@@ -3,7 +3,7 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { classifyError, useShell } from '@northmes/web-sdk';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Drill, Pencil, ShieldOff } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -74,6 +74,7 @@ import { useTimelineZoom } from '../../timeline/use-timeline-zoom.ts';
 import { useGanttRows } from '../../use-gantt-rows.ts';
 import { useMeasuredWidth, useViewportFill } from '../../use-grid-size.ts';
 import { useMoveActions } from '../../use-move-actions.ts';
+import { usePlanningSearch } from '../../use-planning-search.ts';
 import { type GanttViewContext, GanttViewProvider } from '../gantt/gantt-context.ts';
 import { GanttDetailDrawer } from '../gantt/gantt-detail-panel.tsx';
 import { changesText, GanttDraftDrawer } from '../gantt/gantt-draft-drawer.tsx';
@@ -171,7 +172,7 @@ function linesOf(
 export function BoardScreen() {
   const source = useGanttSource();
   const { plant } = useShell();
-  const rawSearch = useSearch({ strict: false });
+  const rawSearch = usePlanningSearch();
   const search = useMemo(() => boardSearch(rawSearch), [rawSearch]);
   const navigate = useNavigate();
   // The range replaces the history entry; a change of the selected order pushes one, so Back
