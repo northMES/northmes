@@ -89,10 +89,10 @@ function columns(
           type="button"
           ref={activeId === order.id ? activeButton : undefined}
           aria-pressed={activeId === order.id}
-          aria-label={`Inspect order ${order.number}: ${order.article ? `${order.article.name} ${order.article.code}` : 'Article not available to you'}`}
           onClick={() => inspect(order.id)}
           className="flex min-h-8 min-w-36 items-center gap-2 text-left hover:underline focus-visible:outline-2 focus-visible:outline-link"
         >
+          <span className="sr-only">Inspect order {order.number}: </span>
           <OrderArticle article={order.article} />
           <PanelTop aria-hidden className="size-4 shrink-0 text-link" />
         </button>

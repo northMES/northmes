@@ -1295,7 +1295,11 @@ describe('ReleaseOrdersScreen', () => {
         .map((cell) => cell.textContent),
     ).toEqual(['Order', 'Article', 'Quantity', 'Deadline', 'Status', 'Actions']);
     const planned = await rowOf('7101');
-    expect(cellOf(planned, 'Article').textContent).toBe('Bracket 40 mm BR-40');
+    const inspect = within(cellOf(planned, 'Article')).getByRole('button', {
+      name: 'Inspect order 7101: Bracket 40 mm BR-40',
+    });
+    expect(inspect.hasAttribute('aria-label')).toBe(false);
+    expect(inspect.textContent).toBe('Inspect order 7101: Bracket 40 mm BR-40');
     const region = screen.getByRole('region', { name: 'Production orders, scrolls sideways' });
     expect(region.tabIndex).toBe(0);
     expect(region.contains(planned)).toBe(true);
@@ -1319,7 +1323,7 @@ describe('ReleaseOrdersScreen', () => {
 
     const row = await rowOf('7103');
     const article = cellOf(row, 'Article');
-    expect(article.textContent).toBe('Article not available to you');
+    expect(article.textContent).toBe('Inspect order 7103: Article not available to you');
     expect(article.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(cellOf(row, 'Status').textContent).toBe('on_hold');
   });
