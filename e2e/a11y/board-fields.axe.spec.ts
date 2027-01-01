@@ -30,7 +30,9 @@ test.describe('the board fields page', () => {
     const hover = page.getByRole('region', { name: 'Hover fields' });
     await hover.getByText('Set for Plant A').click();
     await hover.getByRole('button', { name: 'Move Article down' }).click();
-    await expect(hover.getByRole('status')).toHaveText('Article moved to position 3 of 9.');
+    const feedback = 'Article moved to position 3 of 9.';
+    await expect(hover.getByText(feedback)).toBeVisible();
+    await expect(page.getByRole('status')).toHaveText(feedback);
     await checkA11y('the hover fields set for the plant, one field moved');
 
     await hover.getByRole('button', { name: 'Add hover fields' }).click();
