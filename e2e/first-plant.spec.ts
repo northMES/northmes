@@ -279,9 +279,11 @@ test('E06-S07 first admin sets up Stock, counts zero and reloads a recount', asy
   await dialog.getByLabel('Plant', { exact: true }).selectOption({ label: 'West Works' });
   await dialog.getByRole('button', { name: 'Save warehouse' }).click();
   await expect(page.getByRole('row', { name: /Stores/ })).toBeVisible();
+  await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '0');
   await checkPage('warehouse ready');
   await page.goBack();
   await expect(main.getByText('No articles at this plant')).toBeVisible();
+  await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '1');
   await checkPage('empty Stock');
   await main.getByRole('link', { name: 'New article' }).click();
   await page.getByLabel('Article number').fill('A-100');
