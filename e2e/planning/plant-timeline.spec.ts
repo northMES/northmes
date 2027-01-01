@@ -152,7 +152,7 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
     .click();
   await page.keyboard.press('Escape');
   expect((await (await filtered).json()).data.planningJobOrders.totalCount).toBe(1);
-  await expect(page.getByText(/1 matching jobs/)).toBeVisible();
+  await expect(page.getByText('1 matching job', { exact: true })).toBeVisible();
   await expect(listedJob).toContainText('My draft');
   await checkA11y('Private move under its proposed machine filter');
   await page.goto(planningLinks.board({ plant }).href);

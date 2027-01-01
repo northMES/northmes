@@ -181,16 +181,19 @@ test('#1112 retry access by keyboard and hear the filtered count', async ({
   await checkA11y('Job list access request failed');
   await page.getByRole('button', { name: 'Try again' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Job orders', exact: true })).toBeFocused();
-  await page.getByRole('searchbox', { name: 'Search job orders' }).fill('VOL-1000');
-  await expect(page.locator('#announcer-polite')).toContainText('4 matching jobs');
+  const search = page.getByRole('searchbox', { name: 'Search job orders' });
+  const spoken = page.locator('#announcer-polite');
+  await search.fill('VOL-1000');
+  await expect(spoken).toContainText('4 matching jobs');
   await checkA11y('Filtered job orders after access retry');
+  await search.clear();
+  await expect(spoken).toHaveText('5 000 matching jobs. Page 1.');
   let offline = true;
   await page.route('**/graphql', async (route) => {
     if (offline && route.request().postDataJSON().operationName === 'PlanningBoardChanges')
       return route.abort();
     return route.fallback();
   });
-  const spoken = page.locator('#announcer-polite');
   await expect(spoken).toContainText('Live updates paused');
   await checkA11y('Job orders while live updates are paused');
   offline = false;
@@ -422,7 +425,7 @@ test('loads 1,250 saved orders and 5,000 unplaced jobs without exhausting the re
   await page.getByRole('link', { name: 'Plant job orders' }).click();
   const table = page.getByRole('table', { name: 'Job orders' });
   const links = table.getByRole('link');
-  await expect(page.getByText(/5000 matching jobs/)).toBeVisible();
+  await expect(page.getByText('5 000 matching jobs', { exact: true })).toBeVisible();
   const machineFilter = page
     .getByRole('button', { name: 'Machine', exact: true })
     .and(page.locator('[aria-haspopup]'));
