@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
+import { planningLinks } from '@northmes/planning-contracts';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { CoreCustomer } from '../../../src/modules/core/customer.graphql.ts';
 import { CoreCustomerByCode } from '../../../src/modules/core/screens/customer/customer-by-code.graphql.ts';
+import {
+  CustomerOrderHistory,
+  type CustomerOrderHistoryQuery,
+} from '../../../src/modules/core/screens/customer/customer-order-history.graphql.ts';
 import { CoreCustomers } from '../../../src/modules/core/screens/customers/customers.graphql.ts';
 import { CoreUpdateCustomer } from '../../../src/modules/core/screens/edit-customer/update-customer.graphql.ts';
 import { CoreCreateCustomer } from '../../../src/modules/core/screens/new-customer/create-customer.graphql.ts';
@@ -23,6 +28,168 @@ const buyer = {
   archivedAt: null,
 };
 const rights = ['core.customer:read', 'core.customer:update', 'core.customer:archive'];
+
+const detailHref = coreLinks.customers.customer({ plant, customerId: buyer.id }).href;
+const customerRead = {
+  request: { query: CoreCustomer, variables: { id: buyer.id } },
+  result: { data: { coreCustomer: buyer } },
+};
+const withOrders = [...rights, 'planning.customerOrder:read'];
+const order: HistoryOrder = {
+  __typename: 'CustomerOrder',
+  id: 'order-1',
+  customerId: buyer.id,
+  number: 'CO-51',
+  customerOwnNumber: 'PO-32',
+};
+const historyRequest = { query: CustomerOrderHistory, variables: { customerId: buyer.id } };
+
+type HistoryOrder = CustomerOrderHistoryQuery['planningCustomerOrders']['edges'][number]['node'];
+function history(nodes: HistoryOrder[], after?: string, more = false, customerId = buyer.id) {
+  return {
+    request: {
+      query: CustomerOrderHistory,
+      variables: { customerId, ...(after && { after }) },
+    },
+    result: {
+      data: {
+        planningCustomerOrders: {
+          edges: nodes.map((node) => ({ node })),
+          pageInfo: { hasNextPage: more, endCursor: more ? 'next' : null },
+        },
+      },
+    },
+  };
+}
+
+it('#69 skips the order read without planning access', async () => {
+  const reads: string[] = [];
+  const monitor = holdRequests((op) => {
+    reads.push(op.operationName ?? '');
+    return false;
+  });
+  renderCoreAt(detailHref, [viewerQuery(rights, rights), customerRead], {
+    customersSource: null,
+    hold: monitor.link,
+  });
+  await screen.findByRole('button', { name: 'Archive' });
+  expect(reads).not.toContain('CustomerOrderHistory');
+  expect(screen.queryByRole('heading', { name: 'Customer orders' })).toBeNull();
+});
+
+it('#69 rejects a page containing another customer’s order and retries without losing the customer', async () => {
+  renderCoreAt(
+    detailHref,
+    [
+      viewerQuery(withOrders),
+      customerRead,
+      history([{ ...order, customerId: 'other' }]),
+      history([order]),
+    ],
+    { customersSource: null },
+  );
+  await screen.findByText('Could not load customer orders.');
+  expect(screen.queryByText('PO-32')).toBeNull();
+  screen.getByRole('heading', { name: buyer.name });
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  const link = await screen.findByRole('link', { name: 'CO-51' });
+  expect(link.getAttribute('href')).toBe(
+    planningLinks.customerOrders.customerOrder(
+      { plant, customerOrderId: order.id },
+      { source: 'plant' },
+    ).href,
+  );
+  screen.getByText('PO-32');
+});
+
+it('#69 pages archived customer orders by resolved ID and recovers when the next page disappears', async () => {
+  const archived = { ...buyer, archivedAt: '2026-01-01T00:00:00Z' };
+  renderCoreAt(
+    coreLinks.customers.customer({ plant, customerId: buyer.code }).href,
+    [
+      viewerQuery(withOrders),
+      {
+        request: { query: CoreCustomerByCode, variables: { code: buyer.code } },
+        result: { data: { coreCustomerByCode: archived } },
+      },
+      history([order], undefined, true),
+      {
+        request: { ...historyRequest, variables: { customerId: buyer.id, after: 'next' } },
+        error: new Error('offline'),
+      },
+      history([], 'next'),
+      history([{ ...order, customerOwnNumber: null }], undefined, true),
+    ],
+    { customersSource: null },
+  );
+  await screen.findByText('PO-32');
+  screen.getByText('Archived');
+  await userEvent.click(screen.getByRole('button', { name: 'Next orders' }));
+  await screen.findByText('Could not load customer orders.');
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('No more customer orders.');
+  expect(screen.queryByText('PO-32')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Previous orders' }));
+  await screen.findByRole('link', { name: 'CO-51' });
+  expect(screen.queryByText(/Customer reference/)).toBeNull();
+});
+
+it('#69 switching customers clears the previous orders and cursor even when the new history is empty', async () => {
+  const other = {
+    ...buyer,
+    id: '01999999-9999-7999-8999-999999999998',
+    name: 'Zinc works',
+    code: 'P-2',
+  };
+  const router = renderCoreAt(
+    detailHref,
+    [
+      viewerQuery(withOrders),
+      customerRead,
+      history([order], undefined, true),
+      history([{ ...order, id: 'order-2', number: 'CO-52' }], 'next'),
+      {
+        request: { query: CoreCustomer, variables: { id: other.id } },
+        result: { data: { coreCustomer: other } },
+      },
+      history([], undefined, false, other.id),
+    ],
+    {
+      customersSource: null,
+    },
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Next orders' }));
+  await screen.findByRole('link', { name: 'CO-52' });
+  expect(screen.queryByText('CO-51')).toBeNull();
+  await act(() =>
+    router.navigate({ to: coreLinks.customers.customer({ plant, customerId: other.id }).href }),
+  );
+  await screen.findByText('No customer orders for this customer.');
+  expect(screen.queryByText('CO-52')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Previous orders' })).toBeNull();
+});
+
+it('#69 keeps customer identity when the API refuses order access', async () => {
+  renderCoreAt(
+    detailHref,
+    [
+      viewerQuery(withOrders),
+      customerRead,
+      {
+        request: historyRequest,
+        result: {
+          errors: [
+            { message: 'Denied', extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } },
+          ],
+        },
+      },
+    ],
+    { customersSource: null },
+  );
+  await screen.findByText('You cannot see customer orders');
+  screen.getByRole('heading', { name: buyer.name });
+  expect(screen.queryByText('No customer orders for this customer.')).toBeNull();
+});
 
 function list(name: string, variables = {}, more = false) {
   return {

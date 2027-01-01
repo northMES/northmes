@@ -19,6 +19,7 @@ import { readForbiddenState } from '../../no-access.tsx';
 import { useViewer } from '../../use-viewer.ts';
 import { CoreArchiveCustomer } from './archive-customer.graphql.ts';
 import { CoreCustomerByCode } from './customer-by-code.graphql.ts';
+import { CustomerOrders } from './customer-orders.tsx';
 import { CustomerPreview } from './customer-preview.tsx';
 import { CoreRestoreCustomer } from './restore-customer.graphql.ts';
 
@@ -131,6 +132,9 @@ function CustomerDetail() {
             </div>
           </dl>
         </PageSection>
+      )}
+      {row && viewer.can('planning.customerOrder:read') && (
+        <CustomerOrders key={`${plant}:${row.id}`} customerId={row.id} />
       )}
     </PageFrame>
   );
