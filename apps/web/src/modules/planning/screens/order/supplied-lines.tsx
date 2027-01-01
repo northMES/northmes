@@ -5,6 +5,7 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { useShell } from '@northmes/web-sdk';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { SuppliedLines } from './supplied-lines.graphql.ts';
 
@@ -25,22 +26,30 @@ export function SuppliedCustomerLines({
   });
   const page = data?.planningProductionOrderDemands;
   const next = page?.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  const status = error
+    ? 'Could not load supplied lines.'
+    : loading || !page
+      ? 'Loading supplied lines…'
+      : !page.edges.length
+        ? cursors.length
+          ? 'No more supplied lines.'
+          : 'This order supplies no customer lines.'
+        : cursors.length || next
+          ? `Supplied lines, page ${cursors.length + 1}`
+          : undefined;
+  useVisibleAnnouncement(status, error ? 'assertive' : 'polite');
   return (
     <section className="grid gap-3">
       <h2 className="text-base font-semibold">Supplied customer lines</h2>
       {error ? (
-        <div role="alert">
-          Could not load supplied lines.{' '}
-          <Button variant="outline" onClick={() => void refetch()}>
+        <div>
+          {status}{' '}
+          <Button variant="outline" onClick={() => void refetch().catch(() => undefined)}>
             Retry supplied lines
           </Button>
         </div>
-      ) : loading || !page ? (
-        <p role="status">Loading supplied lines…</p>
-      ) : !page.edges.length ? (
-        <p>
-          {cursors.length ? 'No more supplied lines.' : 'This order supplies no customer lines.'}
-        </p>
+      ) : loading || !page?.edges.length ? (
+        <p>{status}</p>
       ) : (
         <ul className="divide-y rounded-lg border bg-card text-sm">
           {page.edges.map(({ node }) => (
@@ -75,7 +84,7 @@ export function SuppliedCustomerLines({
           >
             Previous supplied lines
           </Button>
-          <span role="status">Page {cursors.length + 1}</span>
+          <span>Page {cursors.length + 1}</span>
           <Button
             variant="outline"
             disabled={loading || !next}

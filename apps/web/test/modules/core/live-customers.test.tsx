@@ -125,12 +125,14 @@ it('#69 pages archived customer orders by resolved ID and recovers when the next
   await screen.findByText('PO-32');
   screen.getByText('Archived');
   await userEvent.click(screen.getByRole('button', { name: 'Next orders' }));
-  await screen.findByText('Could not load customer orders.');
+  await screen.findByText('Could not load customer orders.', { selector: '#announcer-assertive' });
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  await screen.findByText('No more customer orders.');
+  await screen.findByText('No more customer orders.', { selector: '#announcer-polite' });
+  expect(document.getElementById('announcer-assertive')?.textContent).toBe('');
   expect(screen.queryByText('PO-32')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Previous orders' }));
   await screen.findByRole('link', { name: 'CO-51' });
+  await screen.findByText('Customer orders, page 1', { selector: '#announcer-polite' });
   expect(screen.queryByText(/Customer reference/)).toBeNull();
 });
 

@@ -325,6 +325,7 @@ it('#78 follows a supplied customer line from the production order and pages exa
   expect(screen.queryByText(/Valve works/)).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Next supplied lines' }));
   await screen.findByRole('link', { name: 'CO-702, line 20' });
+  await screen.findByText('Supplied lines, page 2', { selector: '#announcer-polite' });
   expect(screen.queryByText('CO-702, line 10')).toBeNull();
 });
 it('E02-S05 order details read the article name and full variant code in release list order', async () => {

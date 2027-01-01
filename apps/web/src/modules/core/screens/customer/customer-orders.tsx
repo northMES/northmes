@@ -7,6 +7,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
 import { isForbidden } from '../../../../ui/lib/graphql-errors.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { ForbiddenRegion } from '../../no-access.tsx';
 import { CustomerOrderHistory } from './customer-order-history.graphql.ts';
@@ -25,25 +26,39 @@ export function CustomerOrders({ customerId }: { customerId: string }) {
       ? result
       : undefined;
   const next = page?.pageInfo.hasNextPage && page.pageInfo.endCursor;
+  const forbidden = isForbidden(error);
+  const status = loading
+    ? 'Loading customer orders…'
+    : !page
+      ? 'Could not load customer orders.'
+      : !page.edges.length
+        ? after
+          ? 'No more customer orders.'
+          : 'No customer orders for this customer.'
+        : after || next
+          ? `Customer orders, page ${cursors.length + 1}`
+          : undefined;
+  useVisibleAnnouncement(
+    forbidden ? undefined : status,
+    !loading && !page ? 'assertive' : 'polite',
+  );
   return (
     <PageSection title="Customer orders">
-      {isForbidden(error) ? (
+      {forbidden ? (
         <ForbiddenRegion
           title="You cannot see customer orders"
           permission="planning.customerOrder:read"
           plant={plant}
         />
-      ) : loading ? (
-        <p role="status">Loading customer orders…</p>
-      ) : !page ? (
-        <div role="alert">
-          <p>Could not load customer orders.</p>
+      ) : !loading && !page ? (
+        <div>
+          <p>{status}</p>
           <Button variant="outline" onClick={() => void refetch().catch(() => undefined)}>
             Try again
           </Button>
         </div>
-      ) : page.edges.length === 0 ? (
-        <p>{after ? 'No more customer orders.' : 'No customer orders for this customer.'}</p>
+      ) : !page?.edges.length ? (
+        <p>{status}</p>
       ) : (
         <ul className="divide-y">
           {page.edges.map(({ node }) => (
@@ -68,7 +83,7 @@ export function CustomerOrders({ customerId }: { customerId: string }) {
           ))}
         </ul>
       )}
-      {!isForbidden(error) && (after || next) && (
+      {!forbidden && (after || next) && (
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
@@ -77,7 +92,7 @@ export function CustomerOrders({ customerId }: { customerId: string }) {
           >
             Previous orders
           </Button>
-          <span role="status">Page {cursors.length + 1}</span>
+          <span>Page {cursors.length + 1}</span>
           <Button
             variant="outline"
             disabled={!next}
