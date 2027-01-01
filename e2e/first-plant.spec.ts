@@ -2,22 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
 import { coreLinks } from '@northmes/core-contracts';
+import type { Locator, Page } from '@playwright/test';
 import { landingPath } from '../apps/web/src/ui/lib/landing-link.ts';
-import { expect, plant, test, uniqueCode } from './fixtures.ts';
+import { test as base, expect, plant, uniqueCode } from './fixtures.ts';
 
-// Both passwords are single-run values. Keep them out of browser traces.
-test.use({ firstPlant: true, trace: 'off', actionTimeout: 10000, timezoneId: 'UTC' });
+type Check = (state: string) => Promise<void>;
 
-test('E05-S15 Company admin creates the first plant and opens master data, planning and settings without business records', async ({
-  page,
-  stack,
-  checkA11y,
-}) => {
-  test.slow();
-  const pageErrors: string[] = [];
-  page.on('pageerror', (error) =>
-    pageErrors.push(`${error.name} at ${new URL(page.url()).pathname}`),
-  );
+function plantPages(page: Page, checkA11y: Check) {
   const open = async (name: string) => {
     await page.getByRole('link', { name, exact: true }).click();
   };
@@ -29,29 +20,83 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
     await expect(main.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(main.getByText(/^Could not load|^Something went wrong/)).toHaveCount(0);
     await checkA11y(`First plant ${state}`);
-    expect(pageErrors, state).toEqual([]);
   };
   const empty = async (name: string, message: string) => {
-    await open(name);
-    await expect(main.getByText(message, { exact: true })).toBeVisible();
-    await checkPage(name);
+    await test.step(name, async () => {
+      await open(name);
+      await expect(main.getByText(message, { exact: true })).toBeVisible();
+      await checkPage(name);
+    });
   };
-  const admin = stack.firstAdmin;
-  if (!admin) throw new Error('Expected the new company admin');
-  await page.goto(landingPath);
-  await expect(page.getByLabel('Email')).toBeVisible();
-  await checkA11y('First admin sign in');
-  await page.getByLabel('Email').fill(admin.email);
-  await page.getByLabel('Password', { exact: true }).fill(admin.temporaryPassword);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeVisible();
-  await checkA11y('First admin password change');
-  await page.getByLabel('New password', { exact: true }).fill(randomUUID());
-  await page.getByRole('button', { name: 'Save and continue' }).click();
-  const first = page.getByRole('link', { name: 'Create first plant for First Works' });
-  await expect(first).toBeVisible();
-  await expect(first).toHaveAttribute('href', `/settings/${admin.companyId}/core/plants`);
-  await checkA11y('First plant link');
+  return { main, open, empty, checkPage, release };
+}
+
+async function createPlant(page: Page, name: string) {
+  await page.getByLabel('Plant name').fill(name);
+  await page.getByLabel('Slug', { exact: true }).fill('plant-a');
+  await page.getByLabel('Time zone', { exact: true }).selectOption('Europe/Stockholm');
+  await page.getByLabel('Production day start').fill('06:00');
+  await page.getByRole('button', { name: 'Create plant' }).click();
+}
+
+const test = base.extend<{
+  newCompany: (prefix: string, audit?: Check) => Promise<Locator>;
+  startPlant: (prefix: string) => Promise<ReturnType<typeof plantPages>>;
+}>({
+  page: async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) =>
+      errors.push(`${error.name} at ${new URL(page.url()).pathname}`),
+    );
+    await use(page);
+    expect(errors).toEqual([]);
+  },
+  newCompany: async ({ page, stack }, use) => {
+    await use(async (prefix, audit) => {
+      const admin = stack.createFirstAdmin?.(prefix);
+      if (!admin) throw new Error('Expected the new company admin');
+      await page.goto(landingPath);
+      await expect(page.getByLabel('Email')).toBeVisible();
+      await audit?.('First admin sign in');
+      await page.getByLabel('Email').fill(admin.email);
+      await page.getByLabel('Password', { exact: true }).fill(admin.temporaryPassword);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeVisible();
+      await audit?.('First admin password change');
+      await page.getByLabel('New password', { exact: true }).fill(randomUUID());
+      await page.getByRole('button', { name: 'Save and continue' }).click();
+      const first = page.getByRole('link', { name: `Create first plant for ${prefix} Works` });
+      await expect(first).toBeVisible();
+      await expect(first).toHaveAttribute('href', `/settings/${admin.companyId}/core/plants`);
+      await audit?.('First plant link');
+      return first;
+    });
+  },
+  startPlant: async ({ page, newCompany, checkA11y }, use) => {
+    await use(async (prefix) => {
+      await test.step(`Create the first plant for ${prefix} Works`, async () => {
+        const first = await newCompany(prefix);
+        await first.click();
+        await expect(page.getByText('No plants yet.')).toBeVisible();
+        await createPlant(page, 'West Works');
+        await page.getByRole('link', { name: 'West Works', exact: true }).click();
+        await expect(page.getByText('No dashboard tabs yet')).toBeVisible();
+      });
+      return plantPages(page, checkA11y);
+    });
+  },
+});
+
+// Each company gets a fresh admin. Neither password belongs in a browser trace.
+test.use({ firstPlant: true, trace: 'off', actionTimeout: 10000, timezoneId: 'UTC' });
+
+test('E05-S15 First admin creates a plant, rejects a duplicate slug and recovers the dashboard', async ({
+  page,
+  newCompany,
+  checkA11y,
+}) => {
+  const first = await newCompany('First', checkA11y);
+  const { main, checkPage } = plantPages(page, checkA11y);
   const gate = Promise.withResolvers<void>();
   let failDashboard = true;
   await page.route('**/graphql', async (route) => {
@@ -72,11 +117,7 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
   await page.reload();
   await expect(page.getByText('No plants yet.')).toBeVisible();
   await expect(page).toHaveTitle('Plants · First Works · NorthMES');
-  await page.getByLabel('Plant name').fill('West Works');
-  await page.getByLabel('Slug', { exact: true }).fill('plant-a');
-  await page.getByLabel('Time zone', { exact: true }).selectOption('Europe/Stockholm');
-  await page.getByLabel('Production day start').fill('06:00');
-  await page.getByRole('button', { name: 'Create plant' }).click();
+  await createPlant(page, 'West Works');
   // Demo Works already uses plant-a. First Works can use it independently.
   const link = page
     .getByRole('listitem')
@@ -84,11 +125,7 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
     .getByRole('link', { name: 'West Works', exact: true });
   await expect(link).toHaveAttribute('href', '/first-works/plant-a');
   await checkA11y('Created first plant');
-  await page.getByLabel('Plant name').fill('East Works');
-  await page.getByLabel('Slug', { exact: true }).fill('plant-a');
-  await page.getByLabel('Time zone', { exact: true }).selectOption('Europe/Stockholm');
-  await page.getByLabel('Production day start').fill('06:00');
-  await page.getByRole('button', { name: 'Create plant' }).click();
+  await createPlant(page, 'East Works');
   await expect(page.getByLabel('Slug', { exact: true })).toHaveAttribute('aria-invalid', 'true');
   await checkA11y('Duplicate slug within First Works');
   await page.reload();
@@ -101,6 +138,25 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
   await main.getByRole('button', { name: 'Try again' }).click();
   await expect(main.getByText('No dashboard tabs yet')).toBeVisible();
   await checkPage('dashboard');
+  await settings.click();
+  const plants = page.getByRole('link', { name: 'Plants', exact: true });
+  await expect(plants).toHaveAttribute(
+    'href',
+    coreLinks.settings.plants({ plant: 'first-works/plant-a' }).href,
+  );
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  await checkA11y('First plant settings');
+  await plants.click();
+  await expect(link).toBeVisible();
+  await page.reload();
+  await expect(link).toBeVisible();
+  await expect(page).toHaveTitle('Plants · West Works · NorthMES');
+  await expect(page.getByRole('navigation', { name: 'West Works settings' })).toBeVisible();
+  await checkA11y('Plants deep link');
+});
+
+test('E05-S15 Master data opens with all five registers empty', async ({ page, startPlant }) => {
+  const { checkPage, empty } = await startPlant('Master');
   await page.getByRole('button', { name: 'Master data' }).click();
   await checkPage('Master data expanded');
   await empty('Articles', 'No articles yet');
@@ -108,7 +164,14 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
   await empty('Routings', 'No routings yet');
   await empty('Tools', 'No tools yet');
   await empty('Customers', 'No customers yet');
+});
 
+test('E05-S15 Planning shows missing prerequisites before the first calendar', async ({
+  page,
+  startPlant,
+  checkA11y,
+}) => {
+  const { open, main, release, empty, checkPage } = await startPlant('Planning');
   // Release orders links to the plant's own jobs and timelines.
   await empty('Release orders', 'No production orders yet');
   await page.getByRole('button', { name: 'New stock order' }).click();
@@ -133,15 +196,11 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
     ).toBeVisible();
     await checkPage(`${timeline} before calendar setup`);
   }
-  await settings.click();
-  const plants = page.getByRole('link', { name: 'Plants', exact: true });
-  await expect(plants).toBeVisible();
-  await expect(plants).toHaveAttribute(
-    'href',
-    coreLinks.settings.plants({ plant: 'first-works/plant-a' }).href,
-  );
-  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
-  await checkA11y('First plant settings');
+});
+
+test('E05-S15 Plant settings open without machines or equipment groups', async ({ startPlant }) => {
+  const { open, main, empty, checkPage } = await startPlant('Equipment');
+  await open('Settings');
   await empty('Machines', 'No machines yet');
   await empty('Equipment groups', 'No equipment groups yet');
   await open('Plant formats');
@@ -153,24 +212,33 @@ test('E05-S15 Company admin creates the first plant and opens master data, plann
   await open('Board fields');
   await expect(main.getByRole('region', { name: 'Hover fields' })).toBeVisible();
   await checkPage('board fields');
+});
+
+test('E05-S15 Company settings show the first admin without custom roles or warehouses', async ({
+  startPlant,
+}) => {
+  const { open, main, empty, checkPage } = await startPlant('Company');
+  await open('Settings');
   await open('General');
   await expect(main.getByRole('combobox', { name: 'Data language' })).toBeVisible();
   await checkPage('general');
   await open('Users');
-  await expect(main.getByRole('row').filter({ hasText: 'first.admin' })).toBeVisible();
+  await expect(main.getByRole('row').filter({ hasText: 'company.admin' })).toBeVisible();
   await checkPage('users');
   await empty('Roles', 'No custom roles yet');
   await empty('Warehouses', 'No warehouses yet');
   await open('Company formats');
   await expect(main.getByRole('combobox', { name: 'Date format' })).toBeVisible();
   await checkPage('company formats');
-  await plants.click();
-  await expect(link).toBeVisible();
-  await page.reload();
-  await expect(link).toBeVisible();
-  await expect(page).toHaveTitle('Plants · West Works · NorthMES');
-  await expect(page.getByRole('navigation', { name: 'West Works settings' })).toBeVisible();
-  await checkA11y('Plants deep link');
+});
+
+test('E05-S15 The first calendar in Settings opens planning without machines or orders', async ({
+  page,
+  startPlant,
+  checkA11y,
+}) => {
+  const { open, main, release, empty, checkPage } = await startPlant('Calendar');
+  await open('Settings');
   await page.getByRole('link', { name: 'Calendars', exact: true }).click();
   const hours = page.getByRole('link', { name: 'Plant working hours' });
   await expect(hours).toBeVisible();

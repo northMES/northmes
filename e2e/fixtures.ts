@@ -51,11 +51,12 @@ export function uniqueCode(prefix: string): string {
 interface Stack {
   readonly origin: string;
   readonly firstCalendarPublished: () => Promise<boolean>;
-  readonly firstAdmin?: { email: string; companyId: string; temporaryPassword: string };
+  readonly createFirstAdmin?: (prefix: string) => ReturnType<typeof firstCompanyAdmin>;
 }
 
-function firstCompanyAdmin(env: NodeJS.ProcessEnv) {
-  const email = 'first.admin@example.test';
+function firstCompanyAdmin(env: NodeJS.ProcessEnv, prefix: string) {
+  const username = `${prefix.toLowerCase()}.admin`;
+  const email = `${username}@example.test`;
   const run = spawnSync(
     process.execPath,
     [
@@ -63,9 +64,9 @@ function firstCompanyAdmin(env: NodeJS.ProcessEnv) {
       'company',
       'create',
       '--name',
-      'First Works',
+      `${prefix} Works`,
       '--admin-username',
-      'first.admin',
+      username,
       '--admin-email',
       email,
       '--reason',
@@ -243,7 +244,9 @@ export const test = base.extend<Fixtures, { stack: Stack } & WorkerOptions>({
         await listening(server);
         await use({
           origin,
-          ...(firstPlant && { firstAdmin: firstCompanyAdmin(workerEnv) }),
+          ...(firstPlant && {
+            createFirstAdmin: (prefix: string) => firstCompanyAdmin(workerEnv, prefix),
+          }),
           // Only the worker clone exposes which event advanced the board cursor.
           // A full refresh can also come from creating or releasing an order.
           firstCalendarPublished: async () =>
