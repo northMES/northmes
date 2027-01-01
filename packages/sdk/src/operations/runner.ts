@@ -85,9 +85,16 @@ const codesByStatus: Readonly<Record<number, string>> = {
   [HttpStatus.NOT_FOUND]: 'core.not_found',
   [HttpStatus.CONFLICT]: 'core.conflict',
   [HttpStatus.PRECONDITION_FAILED]: 'core.precondition',
-  [HttpStatus.TOO_MANY_REQUESTS]: 'core.rate_limited',
+  [HttpStatus.TOO_MANY_REQUESTS]: 'core.request.rate_limited',
   [HttpStatus.SERVICE_UNAVAILABLE]: 'core.unavailable',
 };
+
+/** Keep only the public delay, whether Nest received it directly or in problem details. */
+const retryDetails = z.object({ retryAfterSeconds: z.int().nonnegative() });
+const retryResponse = z.union([
+  z.object({ details: retryDetails }).transform(({ details }) => details),
+  retryDetails,
+]);
 
 /** A refusal the runner raises itself. */
 function refusal(
@@ -121,8 +128,21 @@ export function operationError(
     };
   }
   if (error instanceof HttpException) {
-    const code = codesByStatus[error.getStatus()];
-    if (code) return { status: error.getStatus(), code, message: error.message, correlationId };
+    const status = error.getStatus();
+    const code = codesByStatus[status];
+    if (code) {
+      const retry =
+        status === HttpStatus.TOO_MANY_REQUESTS
+          ? retryResponse.safeParse(error.getResponse())
+          : undefined;
+      return {
+        status,
+        code,
+        message: error.message,
+        ...(retry?.success ? { details: retry.data } : {}),
+        correlationId,
+      };
+    }
   }
   report?.(error, correlationId);
   return {
