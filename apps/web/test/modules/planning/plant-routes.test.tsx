@@ -363,8 +363,14 @@ it('E06-S07 checks the exact submitted quantity and reloads a conflict without r
       'The count or unit changed.',
     ),
   );
-  await userEvent.click(await screen.findByRole('button', { name: 'Reload stock' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Record count' }));
+  await screen.findByRole('button', { name: 'Reload stock' });
+  expect(screen.queryByRole('button', { name: 'Save count' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Reload stock' }));
   await screen.findByText('0 pcs');
+  await userEvent.click(screen.getByRole('button', { name: 'Record count' }));
+  await screen.findByRole('button', { name: 'Save count' });
   expect(
     seen.filter((r) => r.operationName === 'PlanningRecordStockCount').map((r) => r.variables),
   ).toEqual([

@@ -47,8 +47,7 @@ export function CountDialog({
   }
   function change(open: boolean) {
     if (sending.current || (open && pending)) return;
-    setFailure('');
-    setReload(false);
+    if (!reload) setFailure('');
     setDraft(open ? { formats: presentation, item } : null);
   }
   async function submit(form: FormData) {
