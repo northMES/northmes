@@ -11,6 +11,9 @@ import { createTestApp, gqlClient, type TestApp, useTestDatabase } from '@northm
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const companiesQuery = '{ coreCompanies { id name plants { id slug name } } }';
+const rename = `mutation ($input: CoreRenamePlantInput!) {
+  coreRenamePlant(input: $input) { id name slug version }
+}`;
 
 const articleCodes = '{ coreArticles(orderBy: { field: CODE }) { edges { node { code } } } }';
 
@@ -52,6 +55,21 @@ describe('companies, plants and the request plant', () => {
     if (plant !== undefined) headers['x-northmes-plant'] = plant;
     return gqlClient(await app().getUrl(), { headers }).send<Data>(document, variables);
   }
+
+  it('E05-S15 refuses a rename without settings rights or outside the selected plant', async () => {
+    const { company, plants: [west = '', east = ''], slugs: [slug] } = await givenCompany(db.ownerUrl, {
+      plantNames: ['West', 'East'],
+    });
+    const reader = await signIn(app(), db.ownerUrl, [{ scopeId: west, permissions: ['core.calendar:read'] }]);
+    const admin = await signIn(app(), db.ownerUrl, [{ scopeId: company, permissions: ['core.settings:manage'] }]);
+    const input = { id: west, expectedVersion: 1, name: 'Changed' };
+    expect((await send(reader.authorization, slug, rename, { input })).errors?.[0]?.extensions?.errorCode).toBe('core.forbidden');
+    expect((await send(admin.authorization, slug, rename, { input: {...input, id: east} })).errors?.[0]?.extensions?.code).toBe('NOT_FOUND');
+    expect((await send(admin.authorization, undefined, rename, { input })).errors?.[0]?.extensions?.errorCode).toBe('core.plant_forbidden');
+    expect((await send(admin.authorization, slug, companiesQuery)).data).toMatchObject({
+      coreCompanies: [{ plants: [{id:east,name:'East'}, {id:west,name:'West'}] }],
+    });
+  });
 
   /** Writes one article assigned to the plant `plant` and returns its id. */
   function articleAt(plant: string, code: string): Promise<string> {
