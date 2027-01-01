@@ -19,6 +19,8 @@ const link = 'text-link underline underline-offset-2 hover:no-underline';
 function ArticleSetup() {
   const { plant } = useShell();
   const viewer = useViewer();
+  const articles = useRef<HTMLAnchorElement>(null);
+  const [retried, setRetried] = useState(false);
   const action = `inline-flex min-h-(--nm-target-min) items-center ${link}`;
   const status = viewer.loaded
     ? undefined
@@ -28,7 +30,7 @@ function ArticleSetup() {
   useEffect(() => {
     if (status) announce(status);
   }, [status]);
-  if (!viewer.loaded && !viewer.error) return <span>{status}</span>;
+  if (!viewer.loaded && !viewer.error && !retried) return <span>{status}</span>;
   return (
     <div className="flex flex-wrap justify-center gap-4">
       <p className="w-full">
@@ -38,11 +40,18 @@ function ArticleSetup() {
             : 'Ask a company routing manager to add the first operation to an active article assigned to this plant.')}
       </p>
       {viewer.error !== undefined && (
-        <Button variant="outline" onClick={() => void viewer.retry()}>
+        <Button
+          variant="outline"
+          onClick={() => {
+            setRetried(true);
+            articles.current?.focus();
+            void viewer.retry().catch(() => undefined);
+          }}
+        >
           Try again
         </Button>
       )}
-      <Link className={action} to={coreLinks.articles({ plant }).href}>
+      <Link ref={articles} className={action} to={coreLinks.articles({ plant }).href}>
         Open articles
       </Link>
       {viewer.can('core.article:create') && (

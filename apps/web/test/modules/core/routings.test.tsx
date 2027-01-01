@@ -866,6 +866,7 @@ describe('#68 persisted plant routings', () => {
     expect(screen.queryByText(/Ask a company routing manager/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('link', { name: 'New article' });
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open articles' }));
     screen.getByText(/choose Add operation/);
   });
   it('#68 lets the planner return when the remaining routings disappear between pages', async () => {
