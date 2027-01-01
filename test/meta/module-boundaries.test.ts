@@ -20,6 +20,31 @@ function describeFinding({
 }
 
 describe('module-boundaries', () => {
+  it('ADR 0070 resolves source paths after an interpolated module directory', () => {
+    const path = 'apps/backend/src/main.ts';
+    const text = [
+      'import(`${import.meta.dirname}/../../web/src/main.ts`);',
+      'import(`${import.meta.dirname}/web/local.ts`);',
+      'readFileSync(`${import.meta.dirname}/../../web/dist/index.html`);',
+    ].join('\n');
+    expect(scan([{ path, text }]).map(describeFinding)).toEqual([
+      `${path}:1 imports ../../web/src/main.ts`,
+    ]);
+  });
+
+  it('ADR 0070 rejects imports of joined web build paths while allowing static reads', () => {
+    const path = 'apps/backend/src/main.ts';
+    const text = [
+      "import(join(import.meta.dirname, '../../web/dist/app.js'));",
+      "require(path.resolve(import.meta.dirname, '..', '..', 'web', 'dist', 'app.js'));",
+      "readFileSync(join(import.meta.dirname, '../../web/dist/app.js'));",
+    ].join('\n');
+    expect(scan([{ path, text }]).map(describeFinding)).toEqual([
+      `${path}:1 imports ../../web/dist/app.js`,
+      `${path}:2 imports ../../web/dist/app.js`,
+    ]);
+  });
+
   it('ADR 0070 allows serving the web build but rejects importing it or reading web sources by path', () => {
     const path = 'apps/backend/src/web/static.ts';
     const text = [
