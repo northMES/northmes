@@ -3,8 +3,9 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { createReason } from '../../../src/modules/planning/mock-reasons.ts';
-import { renderGanttRoute } from './gantt-fixtures.tsx';
+import { renderGanttRoute, sourceOf } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -44,6 +45,56 @@ function rowOf(attribute: 'data-order' | 'data-line', value: string): HTMLElemen
 }
 
 describe('the production orders list (plan 07; design #687, PL1 to PL3)', () => {
+  it('PL3 returns to the same customer group when an order supplies two customers', async () => {
+    renderGanttRoute({ group: 'customer' }, undefined, 'orders');
+    const buttons = await screen.findAllByRole('button', { name: 'Preview order 1001' });
+    expect(buttons).toHaveLength(2);
+    const second = buttons[1];
+    if (!second) throw new Error('Missing second customer group');
+    await userEvent.click(second);
+    await userEvent.click(screen.getByRole('button', { name: 'Back to list' }));
+    expect(document.activeElement === second).toBe(true);
+  });
+
+  it('PL1 finds a translated article by name and shows its full code in both views', async () => {
+    const snapshot = g1Snapshot();
+    const source = sourceOf({
+      ...snapshot,
+      productionOrders: snapshot.productionOrders.map((order) =>
+        order.number === '1001'
+          ? {
+              ...order,
+              article: 'BR-140-SS-316L-R02',
+              articleName: { text: 'Fäste', locale: 'sv' },
+            }
+          : order,
+      ),
+    });
+    renderGanttRoute({ q: 'fäste' }, source, 'orders');
+    const heading = await screen.findByRole('heading', { name: 'Fäste BR-140-SS-316L-R02' });
+    const table = screen.getByRole('table', { name: 'Production orders' });
+    expect(orderRows()).toEqual(['1001']);
+    expect(within(table).getByRole('cell', { name: 'Fäste BR-140-SS-316L-R02' })).toBeTruthy();
+    expect(within(heading).getByText('Fäste').lang).toBe('sv');
+  });
+
+  it('PL1 previews the article and returns focus to the selected order without navigating', async () => {
+    const router = renderGanttRoute({}, undefined, 'orders');
+    const details = await screen.findByRole('region', { name: 'Gear blank 32' });
+    expect(details.textContent).toContain('600 pcs');
+    expect(details.textContent).toContain('Late 15 h 15 min');
+    await userEvent.click(screen.getByRole('button', { name: 'Hide details' }));
+    expect(screen.queryByRole('region', { name: 'Gear blank 32' })).toBeNull();
+    const preview = screen.getByRole('button', { name: 'Preview order 1001' });
+    await userEvent.click(preview);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Bracket L' }));
+    expect(preview.getAttribute('aria-current')).toBe('true');
+    expect(rowOf('data-order', '1001').textContent).toContain('Current');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to list' }));
+    expect(document.activeElement).toBe(preview);
+    expect(router.state.location.pathname).toBe('/plant-a/planning/orders');
+  });
+
   it('PL1 lists the orders by deadline, then priority, with their customers, status and the planning actions', async () => {
     renderGanttRoute({}, undefined, 'orders');
     const table = await screen.findByRole('table', { name: 'Production orders' });

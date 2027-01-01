@@ -107,7 +107,16 @@ export function orderRowMatches(
   except?: ListFilterKey,
 ): boolean {
   if (view.late === 1 && row.analysis?.late !== true) return false;
-  if (!matches(view.q, row.order.number, row.order.article, ...row.customers)) return false;
+  if (
+    !matches(
+      view.q,
+      row.order.number,
+      row.order.article,
+      row.order.articleName?.text ?? '',
+      ...row.customers,
+    )
+  )
+    return false;
   return filterKeys.every((key) => {
     const picked = key === except ? undefined : view[key];
     return picked === undefined || orderFieldValues(row, key).some((v) => picked.includes(v));

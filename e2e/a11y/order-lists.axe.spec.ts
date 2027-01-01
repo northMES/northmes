@@ -20,6 +20,15 @@ test.describe('the order lists', () => {
     await expect(page.getByText(/^Showing fixture G1\./)).toBeVisible();
     await expect(table.locator('[data-order="1001"]')).toHaveCount(1);
     await checkA11y('the production orders list');
+    await page.getByRole('button', { name: 'Hide details' }).click();
+    await expect(page.getByRole('button', { name: 'Show details' })).toBeVisible();
+    await checkA11y('production orders with details hidden');
+    const preview = table.getByRole('button', { name: 'Preview order 1001' });
+    await preview.click();
+    await expect(page.getByRole('heading', { name: 'Bracket L' })).toBeFocused();
+    await checkA11y('the selected production order');
+    await page.getByRole('button', { name: 'Back to list' }).click();
+    await expect(preview).toBeFocused();
 
     // The filter menu's button, apart from the Article sort header.
     await page.locator('button[aria-haspopup="menu"]', { hasText: /^Article$/ }).click();
