@@ -221,6 +221,25 @@ it('E07-S02 the production order link reads a saved order even at an example pla
   expect(screen.getByText('999 999 999 999,999999 pcs')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Edit|Add line|Change plant|Allocate/ })).toBeNull();
 });
+it.each([true, false])(
+  'E07-S02 keeps the recorded unit when returning to the original article (in results: %s)',
+  async (included) => {
+    const changed = { ...article, stockUnit: 'KILOGRAM' };
+    const other = { id: crypto.randomUUID(), code: 'P2', name: 'Cable', stockUnit: 'METRE' };
+    open(
+      { OrderArticles: () => ({ coreArticles: included ? page(changed, other) : page(other) }) },
+      write,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit line' }));
+    const select = await screen.findByLabelText('Article');
+    const selected = () => screen.getByRole('option', { selected: true }).textContent;
+    expect(selected()).toBe('Plate (P1), pcs');
+    await userEvent.selectOptions(select, other.id);
+    expect(selected()).toBe('Cable (P2), m');
+    await userEvent.selectOptions(select, article.id);
+    expect(selected()).toBe('Plate (P1), pcs');
+  },
+);
 it('E07-S02 retries missing choices and preserves the exact first line and saved header on retry', async () => {
   let ready = false;
   let saved = false;

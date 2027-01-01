@@ -84,15 +84,20 @@ export function CustomerEntry(props: Props) {
   const itemChoices =
     articlePage?.edges.map(({ node }) => ({
       value: node.id,
-      label: `${node.name} (${node.code}), ${unitOf(node.stockUnit).symbol}`,
+      label: `${node.name} (${node.code}), ${unitOf(line?.articleId === node.id ? line.stockUnit : node.stockUnit).symbol}`,
     })) ?? [];
   if (header && !buyerChoices.some((o) => o.value === header.customerId))
     buyerChoices.unshift({
       value: header.customerId,
       label: header.customer?.name ?? 'Current customer',
     });
-  if (line && !itemChoices.some((o) => o.value === line.articleId))
-    itemChoices.unshift({ value: line.articleId, label: line.article?.name ?? 'Current article' });
+  if (line && !itemChoices.some((o) => o.value === line.articleId)) {
+    const name = line.article ? `${line.article.name} (${line.article.code})` : 'Current article';
+    itemChoices.unshift({
+      value: line.articleId,
+      label: `${name}, ${unitOf(line.stockUnit).symbol}`,
+    });
+  }
   const blocked = !!(
     (needsBuyer && (customers.loading || customers.error || !buyerChoices.length)) ||
     (needsItem && (articles.loading || articles.error || !itemChoices.length))
