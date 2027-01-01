@@ -22,6 +22,7 @@ import { parseCommandInput } from '../commands/parse-input.ts';
 import { DATABASE, type ScopedDatabase } from '../data/database.ts';
 import { DomainError, type FieldError } from '../errors/domain-error.ts';
 import { invalidGraphQLInput } from '../errors/exception-filter.ts';
+import { fieldErrorsOf } from '../errors/field-errors.ts';
 import type { Connection, ListArgs, ListKit, ListPage } from '../lists/define-list.ts';
 import { noteCreated } from '../operations/outcome.ts';
 import type { MasterDataAccess, MasterDataRequestScope } from './access.ts';
@@ -256,14 +257,7 @@ export function masterDataService<
       if (values[field] == null) continue;
       const result = schemas[field]?.safeParse(values[field]);
       if (result?.success) parsed[field] = result.data;
-      else
-        fieldErrors.push(
-          ...(result?.error.issues ?? []).map(({ message, code }) => ({
-            path: [field],
-            message,
-            code,
-          })),
-        );
+      else if (result) fieldErrors.push(...fieldErrorsOf(result.error, values[field], field));
     }
     if (fieldErrors.length > 0) {
       throw invalidGraphQLInput(`Invalid filter for ${definition.find.name}`, fieldErrors);

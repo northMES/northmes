@@ -11,6 +11,7 @@ import {
 } from '@northmes/contracts';
 import { z } from 'zod';
 import { DomainError, type FieldError } from '../errors/domain-error.ts';
+import { fieldErrorsOf } from '../errors/field-errors.ts';
 import { withOutcome } from './outcome.ts';
 import { wrapOutsideText } from './tool-output.ts';
 
@@ -132,15 +133,6 @@ export function operationError(
   };
 }
 
-/** The field errors of a Zod failure, with paths relative to the input. */
-function fieldErrorsOf(error: z.ZodError): FieldError[] {
-  return error.issues.map(({ path, message, code }) => ({
-    path: path.map((segment) => (typeof segment === 'symbol' ? String(segment) : segment)),
-    message,
-    code,
-  }));
-}
-
 /** Throws unless the operation reaches `surface`. */
 function checkSurface(operation: Operation, surface: Surface): void {
   const { name } = operation.contract;
@@ -210,7 +202,7 @@ export async function runOperation(
         HttpStatus.BAD_REQUEST,
         'core.invalid_input',
         `Invalid input for ${contract.name}`,
-        fieldErrorsOf(parsed.error),
+        fieldErrorsOf(parsed.error, input),
       );
     }
     checkPageSize(operation, surface, parsed.data);
