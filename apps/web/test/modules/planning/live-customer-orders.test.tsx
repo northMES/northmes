@@ -299,6 +299,38 @@ it('E07-S02 Previous returns from an empty line page even without a start cursor
   await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
   await screen.findByText('Line 10');
 });
+it('E07-S02 creates the order with the chosen customer and article after unrelated searches', async () => {
+  const seen = open(
+    {
+      OrderBuyers: ({ search }) => ({ coreCustomers: search ? page() : page(buyer) }),
+      OrderArticles: ({ search }) =>
+        search
+          ? new Refusal({ message: 'Unavailable', extensions: { code: 'INTERNAL' } })
+          : { coreArticles: page(article) },
+      PlanningCreateCustomerOrder: () => ({ planningCreateCustomerOrder: header }),
+      PlanningCreateCustomerOrderLine: () => ({ planningCreateCustomerOrderLine: line }),
+    },
+    write,
+    planningLinks.customerOrders.new({ plant }).href,
+  );
+  await userEvent.selectOptions(await screen.findByLabelText('Customer'), buyer.id);
+  await userEvent.selectOptions(await screen.findByLabelText('Article'), article.id);
+  await userEvent.type(screen.getByLabelText('Find a customer'), 'x');
+  await screen.findByText('No matching customers.', { selector: 'p' });
+  screen.getByDisplayValue('Buyer (B1)');
+  await userEvent.type(screen.getByLabelText('Find an article'), 'x');
+  await screen.findByText('Could not load articles.', { selector: 'p' });
+  screen.getByDisplayValue('Plate (P1), pcs');
+  await userEvent.type(screen.getByLabelText('Order number'), 'Saved-701');
+  await userEvent.type(screen.getByLabelText('Quantity'), '2');
+  await userEvent.type(screen.getByLabelText('Wanted date'), '2028-04-04');
+  await userEvent.click(screen.getByRole('button', { name: 'Create customer order' }));
+  await screen.findByText('Customer order created.', { selector: '#announcer-polite' });
+  expect(seen.find((r) => r.operationName === 'PlanningCreateCustomerOrder')?.variables)
+    .toMatchObject({ input: { customerId: buyer.id } });
+  expect(seen.find((r) => r.operationName === 'PlanningCreateCustomerOrderLine')?.variables)
+    .toMatchObject({ input: { articleId: article.id } });
+});
 it('E07-S02 retries missing choices and preserves the exact first line and saved header on retry', async () => {
   let ready = false;
   let saved = false;
