@@ -5,7 +5,6 @@
 // utilization and the overload. The browser computes it over the loaded range, the draft included;
 // the server computes the plant-wide table with the same function.
 import { formatPlantTime } from '@northmes/contracts/format';
-import { Temporal } from 'temporal-polyfill';
 import {
   resolveLocalDateTime,
   resolveWallClock,

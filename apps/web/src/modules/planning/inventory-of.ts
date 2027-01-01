@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { materialTiming } from '@northmes/planning-domain';
-import { Temporal } from 'temporal-polyfill';
 import type { GanttSnapshot, GanttStock } from './gantt-data.ts';
 import type { InventorySnapshot, PlannedMovement } from './inventory-data.ts';
 import { roundQuantity } from './material-projection.ts';

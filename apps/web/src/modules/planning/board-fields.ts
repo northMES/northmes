@@ -14,7 +14,6 @@ import {
   type Presentation,
 } from '@northmes/contracts/format';
 import { maxBlockFields } from '@northmes/planning-contracts';
-import { Temporal } from 'temporal-polyfill';
 import type {
   GanttJobOrder,
   GanttOperation,

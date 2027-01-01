@@ -11,7 +11,6 @@ import {
   setupSeconds,
   shiftsOn,
 } from '@northmes/planning-domain';
-import { Temporal } from 'temporal-polyfill';
 import type { BoardRange } from './board-refresh.ts';
 import { analyzeGantt, placementWithSegments } from './gantt-analysis.ts';
 import {

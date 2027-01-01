@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration, formatPlantDay } from '@northmes/contracts/format';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Temporal } from 'temporal-polyfill';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
