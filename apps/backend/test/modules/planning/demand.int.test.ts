@@ -384,7 +384,8 @@ describe('E07-S02 customer orders', () => {
     expect(result.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.forbidden' });
   });
   it('E07-S02 creates company lines, assigns one to a plant and reads only visible lines after editing', async () => {
-    const { client, sibling, a, articleId, orderId, customerId, lineId, po } = await setup();
+    const { client, sibling, a, articleId, orderId, customerId, lineId, po, login, slugA } =
+      await setup();
     expect(
       await client.send(createOrder, { input: { id: orderId, customerId, number: 'C-501' } }),
     ).toMatchObject({ data: { planningCreateCustomerOrder: { version: 1 } } });
@@ -472,17 +473,27 @@ describe('E07-S02 customer orders', () => {
     expect(
       await client.send(updateLine, { input: { id: lineId, expectedVersion: 4, ...fields } }),
     ).toMatchObject({ errors: [{ extensions: { errorCode: 'planning.incompatible_demand' } }] });
-    expect(
-      await client.send(
-        `query($id:ID!){planningProductionOrderDemands(productionOrderId:$id){totalCount edges{node{lineNumber quantity}}}}`,
-        { id: po },
-      ),
-    ).toMatchObject({
+    const query = `query($id:ID!){planningProductionOrderDemands(productionOrderId:$id){totalCount edges{node{lineNumber quantity customer{code name}}}}}`;
+    const reader = await login(a, ['planning.productionOrder:read', 'planning.customerOrder:read']);
+    const restricted = await reader.at(slugA).send(query, { id: po });
+    expect(restricted.errors?.[0]?.extensions).toMatchObject({ errorCode: 'core.forbidden' });
+    expect(restricted.data).toMatchObject({
+      planningProductionOrderDemands: {
+        edges: [{ node: { customer: null } }, { node: { customer: null } }],
+      },
+    });
+    expect(await client.send(query, { id: po })).toMatchObject({
       data: {
         planningProductionOrderDemands: {
           totalCount: 2,
           edges: [
-            { node: { lineNumber: 10, quantity: '5.000000' } },
+            {
+              node: {
+                lineNumber: 10,
+                quantity: '5.000000',
+                customer: { code: 'C1', name: 'Works' },
+              },
+            },
             { node: { lineNumber: 20, quantity: '3.000000' } },
           ],
         },

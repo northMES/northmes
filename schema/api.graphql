@@ -4340,6 +4340,9 @@ type ProductionOrderDemand {
   """Article ID."""
   articleId: ID!
 
+  """The buyer waiting for this supply. Needs core.customer:read."""
+  customer: Customer
+
   """Customer ID."""
   customerId: ID!
 

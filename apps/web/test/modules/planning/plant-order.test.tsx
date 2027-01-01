@@ -60,6 +60,9 @@ function open(
                         id: lineId,
                         customerOrderId,
                         customerOrderNumber: 'CO-702',
+                        ...(variables.showCustomer && {
+                          customer: { id: 'buyer', code: 'V1', name: 'Valve works' },
+                        }),
                         lineNumber: later ? 20 : 10,
                         quantity: '123.000001',
                       },
@@ -291,6 +294,15 @@ function open(
     },
   });
 }
+it('#78 identifies the waiting customer when the planner can read customers', async () => {
+  open(href, undefined, null, [
+    'planning.productionOrder:read',
+    'planning.customerOrder:read',
+    'core.customer:read',
+  ]);
+  const link = await screen.findByRole('link', { name: 'CO-702, line 10' });
+  expect(link.closest('li')?.textContent).toContain('Valve works (V1)');
+});
 it('#78 follows a supplied customer line from the production order and pages exact quantities', async () => {
   open(
     href,
@@ -310,6 +322,7 @@ it('#78 follows a supplied customer line from the production order and pages exa
     ).href,
   );
   screen.getByText('123,000001 m');
+  expect(screen.queryByText(/Valve works/)).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Next supplied lines' }));
   await screen.findByRole('link', { name: 'CO-702, line 20' });
   expect(screen.queryByText('CO-702, line 10')).toBeNull();

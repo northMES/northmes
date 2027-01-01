@@ -9,16 +9,18 @@ import { Button } from '../../../../ui/primitives/button.tsx';
 import { SuppliedLines } from './supplied-lines.graphql.ts';
 
 export function SuppliedCustomerLines({
+  showCustomer,
   orderId,
   quantity,
 }: {
   readonly orderId: string;
+  readonly showCustomer: boolean;
   readonly quantity: (value: string) => string;
 }) {
   const { plant } = useShell();
   const [cursors, setCursors] = useState<string[]>([]);
   const { data, error, loading, refetch } = useQuery(SuppliedLines, {
-    variables: { productionOrderId: orderId, after: cursors.at(-1) ?? null },
+    variables: { productionOrderId: orderId, after: cursors.at(-1) ?? null, showCustomer },
     fetchPolicy: 'no-cache',
   });
   const page = data?.planningProductionOrderDemands;
@@ -43,6 +45,11 @@ export function SuppliedCustomerLines({
         <ul className="divide-y rounded-lg border bg-card text-sm">
           {page.edges.map(({ node }) => (
             <li key={node.id} className="flex flex-wrap justify-between gap-2 p-3">
+              {showCustomer && node.customer && (
+                <span className="wrap-anywhere font-semibold">
+                  {node.customer.name} ({node.customer.code})
+                </span>
+              )}
               <Link
                 className="wrap-anywhere text-link underline"
                 to={

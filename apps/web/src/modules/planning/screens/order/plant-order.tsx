@@ -197,7 +197,12 @@ export function PlantOrder({ id }: { readonly id: string }) {
             </dl>
           </div>
           {permissions.includes('planning.customerOrder:read') && (
-            <SuppliedCustomerLines key={`${id}:${order.version}`} orderId={id} quantity={quantity} />
+            <SuppliedCustomerLines
+              showCustomer={permissions.includes('core.customer:read')}
+              key={`${id}:${order.version}`}
+              orderId={id}
+              quantity={quantity}
+            />
           )}
           {data && (
             <OrderLinks

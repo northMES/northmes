@@ -6,9 +6,9 @@ export { SuppliedLinesDocument as SuppliedLines } from './supplied-lines.graphql
 
 if (false) {
   gql`
-    query SuppliedLines($productionOrderId: ID!, $after: String) {
+    query SuppliedLines($productionOrderId: ID!, $after: String, $showCustomer: Boolean!) {
       planningProductionOrderDemands(productionOrderId: $productionOrderId, first: 25, after: $after) {
-        edges { node { id customerOrderId customerOrderNumber lineNumber quantity } }
+        edges { node { id customerOrderId customerOrderNumber lineNumber quantity customer @include(if: $showCustomer) { id code name } } }
         pageInfo { endCursor hasNextPage }
       }
     }

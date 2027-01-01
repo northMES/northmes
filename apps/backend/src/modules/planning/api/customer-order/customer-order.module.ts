@@ -3,7 +3,10 @@
 import { Module } from '@nestjs/common';
 import { ArticleServiceModule, customerService } from '../../../core/public-api.ts';
 import { CustomerOrderService } from '../../core/customer-order.service.ts';
-import { CustomerOrderFieldResolver } from './fields/customer-order.field.resolver.ts';
+import {
+  CustomerOrderFieldResolver,
+  DemandCustomerFieldResolver,
+} from './fields/customer-order.field.resolver.ts';
 import { CustomerOrderLineFieldResolver } from './fields/customer-order-line.field.resolver.ts';
 import { CreateCustomerOrder } from './mutations/create-customer-order.mutation.ts';
 import { CreateCustomerOrderLine } from './mutations/create-customer-order-line.mutation.ts';
@@ -23,6 +26,7 @@ import { CustomerOrderQueryResolver } from './queries/customer-order.query.resol
     CreateCustomerOrder,
     UpdateCustomerOrder,
     CustomerOrderFieldResolver,
+    DemandCustomerFieldResolver,
     headerList.ConnectionResolver,
     SetDeliveringPlant,
     CustomerOrderService,
