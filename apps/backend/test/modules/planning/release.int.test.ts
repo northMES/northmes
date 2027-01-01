@@ -121,7 +121,7 @@ describe('planningReleaseProductionOrder', () => {
     },
   ]) {
     const mutation = `planning${action}`;
-    it(`DR7 ${mutation} requires order read access for both parent fields`, async () => {
+    it(`DR7 ${mutation} requires order read access before changing or returning the order`, async () => {
       if (!testApp) throw new Error('the test app did not start');
       const {
         plants: [plant = ''],
@@ -149,20 +149,19 @@ describe('planningReleaseProductionOrder', () => {
       expect(await change(planner, '1011')).toMatchObject({
         data: { [mutation]: { version: 3, parentOrderId, parentOrder: { id: parentOrderId } } },
       });
-      const denied = await change(writer, '1012');
-      expect(denied.data).toEqual({
-        [mutation]: { version: 3, parentOrderId: null, parentOrder: null },
+      expect.soft(await change(writer, '1012')).toMatchObject({
+        data: null,
+        errors: [
+          { path: [mutation], extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } },
+        ],
       });
-      expect(denied.errors).toEqual(
-        expect.arrayContaining(
-          ['parentOrderId', 'parentOrder'].map((field) =>
-            expect.objectContaining({
-              path: [mutation, field],
-              extensions: expect.objectContaining({ errorCode: 'core.forbidden' }),
-            }),
-          ),
+      const { rows } = await db.command(fixtureAt(plant), (tx) =>
+        tx.query(
+          `select status, version, deadline_date, (select revision from planning.plant_plan_state) as revision
+           from planning.production_order where number = '1012'`,
         ),
       );
+      expect(rows).toEqual([{ status: 'planned', version: 2, deadline_date: null, revision: '3' }]);
     });
   }
 

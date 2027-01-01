@@ -804,6 +804,47 @@ describe('planningProductionOrders', () => {
     });
   });
 
+  it('E07-S01 refuses deadline changes, no-ops and stale versions without order read at the plant', async () => {
+    if (!testApp) throw new Error('Missing host');
+    const {
+      plants: [plant, sibling],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl, { plants: 2 });
+    if (!plant || !sibling || !slug) throw new Error('Missing plants');
+    const id = await writeOrder(plant, '6311', await writeArticle(plant, 'SH-6311', 'Shelf'), '5');
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:update'] },
+      { scopeId: sibling, permissions: ['planning.productionOrder:read'] },
+    ]);
+    const client = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    const mutation = `mutation ($input:PlanningSetProductionOrderDeadlineInput!){
+      planningSetProductionOrderDeadline(input:$input){number version deadlineDate deadlineTime}
+    }`;
+    for (const input of [
+      { id, expectedVersion: 1, clear: true },
+      { id, expectedVersion: 2, deadlineDate: '2028-02-29' },
+      { id, expectedVersion: 1, deadlineDate: '2028-02-29' },
+    ]) {
+      expect.soft(await client.send(mutation, { input })).toMatchObject({
+        data: null,
+        errors: [{ extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
+      });
+    }
+    const { rows } = await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `select version, deadline_date, deadline_time,
+          (select revision from planning.plant_plan_state) as revision
+         from planning.production_order where id = $1`,
+        [id],
+      ),
+    );
+    expect(rows).toEqual([
+      { version: 1, deadline_date: null, deadline_time: null, revision: null },
+    ]);
+  });
+
   it('E07-S01 protects deadline edits and keeps a date-only promise distinct from midnight', async () => {
     if (!testApp) throw new Error('Missing host');
     const {

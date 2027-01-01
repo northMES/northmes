@@ -19,14 +19,12 @@ export const linkChildProductionOrderHandler = {
       tx,
       target,
       publish,
-      require,
-    }: Pick<HandlerContext, 'require' | 'publish'> & {
+    }: Pick<HandlerContext, 'publish'> & {
       tx: Transaction<PlanningDatabase>;
       target: Selectable<ProductionOrderTable>;
     },
   ) {
     const { scope_id: plant, id } = target;
-    require('planning.productionOrder:read', plant);
     const parent = input.parentOrderId?.toLowerCase() ?? null;
     if (parent === target.parent_order_id)
       return tx

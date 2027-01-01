@@ -47,6 +47,9 @@ export const releaseProductionOrderHandler = {
       { tx, plantId }: Pick<ReleaseContext, 'tx'> & { plantId: string | undefined },
     ) => {
       if (!plantId) return undefined;
+      // Release, deadline and link commands return the order. Check read access at the
+      // plant used below before the bus checks the version or builds a validator payload.
+      requestScope('planning.productionOrder:read');
       await lockPlan(tx, plantId);
       return tx
         .selectFrom('planning.production_order')
