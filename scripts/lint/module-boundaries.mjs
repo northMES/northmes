@@ -56,6 +56,24 @@ function appReferences({ path, text }) {
 
   /** @param {ts.Node} node */
   function visit(node) {
+    // Combine consecutive literal segments after a base such as import.meta.dirname.
+    if (
+      ts.isCallExpression(node) &&
+      /^(?:path\.)?(?:join|resolve)$/.test(node.expression.getText(source))
+    ) {
+      const parts = [];
+      for (const arg of node.arguments) {
+        if (ts.isStringLiteralLike(arg)) {
+          parts.push(arg.text);
+        } else {
+          if (parts.length) check(parts.join('/'), node.getStart(source), false);
+          parts.length = 0;
+          visit(arg);
+        }
+      }
+      if (parts.length) check(parts.join('/'), node.getStart(source), false);
+      return;
+    }
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) {
       const parent = node.parent;
       const call = ts.isTemplateExpression(parent) ? parent.parent : parent;
@@ -113,17 +131,13 @@ export function scan(files) {
     for (const { fileName, pos } of ts.preProcessFile(text, true, true).importedFiles) {
       if (!/^\.\.?(\/|$)/.test(fileName)) continue;
       const target = modulePath.exec(posix.join(posix.dirname(path), fileName));
-      // The app boundary already reports cross-app imports, including public APIs.
-      if (
-        target &&
-        appPath.test(path) &&
-        appPath.test(target[1]) &&
-        appPath.exec(path)?.[1] !== appPath.exec(target[1])?.[1]
-      )
-        continue;
       if (target === null || target[1] === own || isPublicApi(target[1], target[2] ?? '')) {
         continue;
       }
+      // The app boundary already reports cross-app imports, including public APIs.
+      const app = appPath.exec(path)?.[1];
+      const targetApp = appPath.exec(target[1])?.[1];
+      if (app && targetApp && app !== targetApp) continue;
       const line = ts.computeLineAndCharacterOfPosition(lineStarts, pos).line + 1;
       findings.push({ path, line, imported: fileName });
     }

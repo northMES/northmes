@@ -77,7 +77,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["@northmes/backend", "@northmes/backend/**", "**/backend/src/**"],
+                    "group": ["@northmes/backend", "@northmes/backend/**", "**/../backend/src/**"],
                     "message": "Web code cannot import the backend. Use the API or a shared package."
                   },
                   {
@@ -108,7 +108,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["@northmes/web", "@northmes/web/**", "**/web/src/**"],
+                    "group": ["@northmes/web", "@northmes/web/**", "**/../web/src/**"],
                     "message": "Backend code cannot import the web app. Use a shared package."
                   },
                   {
@@ -154,7 +154,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["@northmes/backend", "@northmes/backend/**", "**/backend/src/**"],
+                    "group": ["@northmes/backend", "@northmes/backend/**", "**/../backend/src/**"],
                     "message": "Web code cannot import the backend. Use the API or a shared package."
                   },
                   {
@@ -186,7 +186,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["@northmes/backend", "@northmes/backend/**", "**/backend/src/**"],
+                    "group": ["@northmes/backend", "@northmes/backend/**", "**/../backend/src/**"],
                     "message": "Web code cannot import the backend. Use the API or a shared package."
                   },
                   {
@@ -310,7 +310,7 @@
                 },
                 "patterns": [
                   {
-                    "group": ["@northmes/web", "@northmes/web/**", "**/web/src/**"],
+                    "group": ["@northmes/web", "@northmes/web/**", "**/../web/src/**"],
                     "message": "Backend code cannot import the web app. Use a shared package."
                   },
                   {
@@ -350,7 +350,7 @@
                 },
                 "patterns": [
                   {
-                    "group": ["@northmes/web", "@northmes/web/**", "**/web/src/**"],
+                    "group": ["@northmes/web", "@northmes/web/**", "**/../web/src/**"],
                     "message": "Backend code cannot import the web app. Use a shared package."
                   },
                   {
