@@ -191,6 +191,14 @@ test('ADR0078 saves a plant widget without assigning a source to inherited demo 
   await page.reload();
   await expect(orders).toContainText('No production orders yet.');
   await checkA11y('Saved plant widget');
+  const regularPlant = page.url();
+  await page.goto(coreLinks.dashboard({ plant }).href);
+  await expect(orders.getByText(/^Showing .* orders$/)).toBeVisible();
+  await expect(orders.getByText('Demo')).toHaveCount(0);
+  await expect(main.getByRole('region', { name: 'Late orders' }).getByText('Demo')).toBeVisible();
+  await checkA11y('A plant widget on the example plant shared tab');
+  await page.goto(regularPlant);
+  await expect(orders).toContainText('No production orders yet.');
   await page.getByRole('button', { name: 'Edit layout' }).click();
   await page.getByRole('button', { name: 'Widget actions, Production orders' }).click();
   await page.getByRole('menuitem', { name: 'Remove' }).click();
@@ -238,7 +246,18 @@ test('ADR0078 the dashboard counts a new plant article after reload', async ({
   await checkPage('editing a personal tab');
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('button', { name: 'Edit layout' })).toBeVisible();
-  await page.reload();
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/graphql', async (route) => {
+    if (route.request().postData()?.includes('DashboardArticles')) await gate.promise;
+    await route.continue();
+  });
+  try {
+    await page.reload();
+    await expect(articles.getByRole('status')).toHaveText('Loading widget…');
+    await checkA11y('Loading a saved plant widget', { busy: true });
+  } finally {
+    gate.resolve();
+  }
   await expect(page).toHaveURL(selected);
   await expect(mine).toBeVisible();
   await expect(articles.getByText('1')).toBeVisible();

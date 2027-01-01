@@ -118,7 +118,7 @@ export interface DashboardWidgetProps {
 }
 
 /**
- * One widget of a tab: a region named by its title. At example plants core's four types carry
+ * One widget of a tab: a region named by its title. At example plants only fictional widgets carry
  * a Demo badge for fictional data (design shell-454, question 15); a widget that a module or plugin
  * contributes shows its own content (ADR 0068). In the grid it fills its cell and
  * scrolls inside; in the one-column list its height grows with its content (WCAG 1.4.10). In edit
@@ -129,6 +129,7 @@ export function DashboardWidget({ widget, className, leading, trailing }: Dashbo
   const examples = useContext(ExamplePlant);
   const contributed = widget.type === 'CONTRIBUTION';
   const plantData = !contributed && widget.id.startsWith(plantWidgetPrefix);
+  const demo = examples && !contributed && !plantData;
   return (
     <section
       aria-labelledby={titleId}
@@ -142,7 +143,7 @@ export function DashboardWidget({ widget, className, leading, trailing }: Dashbo
         <h2 id={titleId} className="mr-auto self-center text-sm leading-snug font-semibold">
           {widget.title}
         </h2>
-        {examples && !contributed && (
+        {demo && (
           <Badge variant="outline" className="self-center">
             Demo
           </Badge>
@@ -161,7 +162,7 @@ export function DashboardWidget({ widget, className, leading, trailing }: Dashbo
           <ContributedWidget contribution={widget.contribution} title={widget.title} />
         ) : plantData ? (
           <DashboardPlantContent type={widget.type} title={widget.title} />
-        ) : examples ? (
+        ) : demo ? (
           <DemoContent widget={widget} type={widget.type} />
         ) : (
           <p>This example widget has no plant data source.</p>

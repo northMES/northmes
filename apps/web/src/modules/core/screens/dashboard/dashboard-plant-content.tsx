@@ -60,12 +60,12 @@ function Orders() {
 function Machines({ chart }: { chart: boolean }) {
   const { data, error, refetch } = useQuery(DashboardMachines, { fetchPolicy: 'network-only' });
   if (!data) return <Pending error={error} retry={refetch} />;
-  const { edges, totalCount } = data.coreEquipmentList;
+  const { machines, totalCount, plannableCount } = data.coreDashboardMachines;
   if (!totalCount) return <p>No active machines.</p>;
   if (chart) {
     const bars = [
-      { label: 'Plannable', count: data.plannable.totalCount },
-      { label: 'Not plannable', count: data.excluded.totalCount },
+      { label: 'Plannable', count: plannableCount },
+      { label: 'Not plannable', count: totalCount - plannableCount },
     ];
     return (
       <ul className="space-y-4">
@@ -86,7 +86,7 @@ function Machines({ chart }: { chart: boolean }) {
   return (
     <table className="w-full text-left wrap-anywhere">
       <caption className="text-left text-muted-foreground">
-        Showing {edges.length} of {totalCount} active machines
+        Showing {machines.length} of {totalCount} active machines
       </caption>
       <thead>
         <tr>
@@ -96,7 +96,7 @@ function Machines({ chart }: { chart: boolean }) {
         </tr>
       </thead>
       <tbody>
-        {edges.map(({ node }) => (
+        {machines.map((node) => (
           <tr key={node.id} className="border-t border-border">
             <td className="py-2 font-mono">{node.code}</td>
             <td>{node.name}</td>

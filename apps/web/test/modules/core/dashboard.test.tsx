@@ -76,6 +76,32 @@ function tabsQuery(...tabs: ReturnType<typeof tab>[]): MockLink.MockedResponse {
 const dashboard = coreLinks.dashboard({ plant });
 
 describe('the dashboard at the plant root (design shell-454, option A)', () => {
+  it('keeps a personal plant widget live when the tab follows its owner to an example plant', async () => {
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(
+          tab('Work', 'OWN', [
+            widget('plant-v1-parts', 'VALUE', 'SMALL', 0, 0, 'Parts'),
+            widget('legacy', 'VALUE', 'SMALL', 3, 0, 'Example count'),
+          ]),
+        ),
+        viewerQuery(['core.article:read']),
+        {
+          request: { query: DashboardArticles },
+          result: { data: { coreArticles: { totalCount: 83 } } },
+        },
+      ],
+      { examples: true },
+    );
+    await screen.findByText('83');
+    const live = within(screen.getByRole('region', { name: 'Parts' }));
+    expect(live.getByText('83')).toBeDefined();
+    expect(live.queryByText('Demo')).toBeNull();
+    expect(
+      within(screen.getByRole('region', { name: 'Example count' })).getByText('Demo'),
+    ).toBeDefined();
+  });
   it('lets a viewer retry creating their own tab alongside a read-only shared tab and selects it', async () => {
     const user = userEvent.setup();
     const router = renderCoreAt(
@@ -152,12 +178,11 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
           request: { query: DashboardMachines },
           result: {
             data: {
-              coreEquipmentList: {
+              coreDashboardMachines: {
                 totalCount: 42,
-                edges: [{ node: { id: 'm', code: 'M-75', name: 'Lathe', isPlannable: true } }],
+                plannableCount: 38,
+                machines: [{ id: 'm', code: 'M-75', name: 'Lathe', isPlannable: true }],
               },
-              plannable: { totalCount: 38 },
-              excluded: { totalCount: 4 },
             },
           },
         },

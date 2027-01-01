@@ -11,12 +11,11 @@ export {
 if (false) {
   gql`
     query DashboardMachines {
-      coreEquipmentList(first: 10) {
+      coreDashboardMachines {
         totalCount
-        edges { node { id code name isPlannable } }
+        plannableCount
+        machines { id code name isPlannable }
       }
-      plannable: coreEquipmentList(first: 1, isPlannable: true) { totalCount }
-      excluded: coreEquipmentList(first: 1, isPlannable: false) { totalCount }
     }
   `;
 }

@@ -9,6 +9,7 @@ import {
 } from '@northmes/core-contracts';
 import { COMMAND_BUS, type CommandBus, parseCommandInput } from '@northmes/sdk/commands';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
+import { sql } from 'kysely';
 import { currentPrincipal, type Principal } from '../../../principal.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { can } from './access/access.ts';
@@ -87,6 +88,37 @@ export class DashboardService {
     @Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>,
     @Inject(COMMAND_BUS) private readonly bus: CommandBus,
   ) {}
+
+  /** Count the whole register before LIMIT so the chart and rows share a statement snapshot. */
+  async machines() {
+    const { principal, plantId } = atPlant();
+    if (!can(principal, 'core.equipment:read', plantId)) {
+      throw forbidden('Reading dashboard machines requires core.equipment:read at this plant.');
+    }
+    const rows = await this.db.transaction((tx) =>
+      tx
+        .selectFrom('core.equipment')
+        .select([
+          'id',
+          'code',
+          'name',
+          'is_plannable as isPlannable',
+          sql<number>`(count(*) over ())::int`.as('totalCount'),
+          sql<number>`(count(*) filter (where is_plannable) over ())::int`.as('plannableCount'),
+        ])
+        .where('scope_id', '=', plantId)
+        .where('archived_at', 'is', null)
+        .orderBy('code_key')
+        .orderBy('id')
+        .limit(10)
+        .execute(),
+    );
+    return {
+      totalCount: rows[0]?.totalCount ?? 0,
+      plannableCount: rows[0]?.plannableCount ?? 0,
+      machines: rows.map(({ id, code, name, isPlannable }) => ({ id, code, name, isPlannable })),
+    };
+  }
 
   /** The tabs at the request's plant: the company's, then the plant's, then the user's own. */
   async tabs(): Promise<DashboardTabRecord[]> {

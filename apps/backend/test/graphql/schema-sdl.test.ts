@@ -79,6 +79,7 @@ describe('schemaSdl', () => {
       'coreCustomer',
       'coreCustomerByCode',
       'coreCustomers',
+      'coreDashboardMachines',
       'coreDashboardTabs',
       'coreDataLanguageSettings',
       'coreEquipment',
