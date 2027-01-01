@@ -244,6 +244,29 @@ import type { Client } from '@northmes/web-sdk/client';`;
 });
 
 describe('Quantity precision', () => {
+  it('rejects defaulted and asserted quantities, unary plus and integer parsing', () => {
+    const path = 'apps/web/src/modules/planning/orders.ts';
+    const source = [
+      "Number(order.quantity ?? '0');",
+      'Number(order.quantity!);',
+      'const amount = +order.quantity;',
+      'Number.parseInt(order.quantity, 10);',
+      'parseInt(order.quantity, 10);',
+      'parseInt(goodQuantity);',
+      'Number.parseInt(row.scrapQuantity);',
+      'Number(order.quantity !== undefined);',
+      "Number((order.quantity ?? '0') === '0');",
+      'const flag = +(order.quantity > 0);',
+      'const label = prefix + order.quantity;',
+      'Number.parseInt(pieces, 10);',
+      'parseInt(order.sequence, 10);',
+      "Number(order.priority ?? '0');",
+    ].join('\n');
+    expect(lintErrors({ [path]: source }, 'plugin')).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((line) => ({ path, line })),
+    );
+  });
+
   it('checks quantity fields on indexed rows without flagging boolean expressions', () => {
     const path = 'apps/web/src/modules/planning/rows.ts';
     const source = [
