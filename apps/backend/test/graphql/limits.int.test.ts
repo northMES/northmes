@@ -76,24 +76,51 @@ describe('the request limits on the HTTP server (B4)', () => {
       body: json,
     });
     expect(await response.json()).toEqual({ data: { alphaThing: { id: 't-1' } } });
-    expect(response.headers.get('access-control-allow-origin')).toBe(origin);
-    expect(response.headers.get('x-northmes-correlation-id')).toBeTruthy();
-    expect(response.headers.has('access-control-allow-credentials')).toBe(false);
-    expect(response.headers.get('access-control-expose-headers')?.split(/,\s*/)).toContain(
-      'x-northmes-correlation-id',
-    );
+    expectReadable(response, origin);
   });
 
   it('B4 refuses malformed JSON without Content-Length before parsing', async () => {
     expect((await malformed(withoutLength())).status).toBe(411);
   });
 
-  it('masks malformed JSON in GraphQL and REST using the same request code', async () => {
+  for (const [path, origin, errorCode] of [
+    ['/graphql', 'https://other.example.com', 'core.origin_forbidden'],
+    ['/api/v1/openapi.json', 'https://other.example.com', 'core.origin_forbidden'],
+    ['/api/account/password', 'https://other.example.com', 'core.origin_forbidden'],
+    ['/api/account/password', undefined, 'core.origin_required'],
+  ] as const) {
+    it(`E05-S05 refuses malformed JSON on ${path} with ${errorCode}`, async () => {
+      const response = await fetch(new URL(path, url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(origin && { origin }) },
+        body: '{"input":invalid-marker}',
+      });
+      expect(response.status).toBe(403);
+      expect(response.headers.has('access-control-allow-origin')).toBe(false);
+      const correlationId = response.headers.get('x-northmes-correlation-id');
+      expect(correlationId).toBeTruthy();
+      const refusal = await response.json();
+      expect(refusal).toMatchObject({ errorCode, correlationId });
+      expect(JSON.stringify(refusal)).not.toContain('invalid-marker');
+    });
+  }
+
+  function expectReadable(response: Response, origin: string) {
+    expect(response.headers.get('access-control-allow-origin')).toBe(origin);
+    expect(response.headers.has('access-control-allow-credentials')).toBe(false);
+    expect(response.headers.get('access-control-expose-headers')?.split(/,\s*/)).toContain(
+      'x-northmes-correlation-id',
+    );
+    expect(response.headers.get('x-northmes-correlation-id')).toBeTruthy();
+  }
+
+  it('B4 lets the web origin read the same masked JSON error code in GraphQL and REST', async () => {
+    const origin = 'https://web.example.com';
     const body = '{"input":invalid-marker}';
-    const graphql = await malformed(body);
+    const graphql = await malformed(body, origin);
     expect(graphql.status).toBe(400);
+    expectReadable(graphql, origin);
     const id = graphql.headers.get('x-northmes-correlation-id');
-    expect(id).toBeTruthy();
     expect(await graphql.json()).toEqual({
       errors: [
         {
@@ -108,10 +135,11 @@ describe('the request limits on the HTTP server (B4)', () => {
     });
     const rest = await fetch(new URL('/api/v1/openapi.json', url), {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', origin },
       body,
     });
     expect(rest.status).toBe(400);
+    expectReadable(rest, origin);
     expect(rest.headers.get('content-type')).toContain('application/problem+json');
     const problem = await rest.json();
     expect(problem).toMatchObject({
@@ -123,13 +151,15 @@ describe('the request limits on the HTTP server (B4)', () => {
     expect(JSON.stringify(problem)).not.toContain('invalid-marker');
   });
 
-  it('keeps the HTTP status when the body parser refuses a large account request', async () => {
+  it('B4 lets the web origin read the 413 for a large account request', async () => {
+    const origin = 'https://web.example.com';
     const response = await fetch(new URL('/api/account/password', url), {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', origin },
       body: 'x'.repeat(150_000),
     });
     expect(response.status).toBe(413);
+    expectReadable(response, origin);
     expect(await response.json()).toMatchObject({
       statusCode: 413,
       errorCode: 'core.request.too_large',
