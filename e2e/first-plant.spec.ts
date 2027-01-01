@@ -251,7 +251,9 @@ test('E06-S07 first admin sets up Stock, counts zero and reloads a recount', asy
     if (quantity === '0') {
       await dialog.getByLabel('Quantity', { exact: true }).fill('-1');
       await dialog.getByRole('button', { name: 'Save count' }).click();
-      await expect(dialog.getByRole('alert')).toContainText('Enter zero or a positive quantity.');
+      const refusal = 'Enter zero or a positive quantity.';
+      await expect(dialog.getByText(refusal)).toBeVisible();
+      await expect(page.locator('#announcer-assertive')).toHaveText(refusal);
       await checkA11y('Refused negative count');
       await dialog.getByLabel('Quantity', { exact: true }).fill(quantity);
     }
