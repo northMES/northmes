@@ -60,6 +60,18 @@ function open(href: string) {
   return seen;
 }
 
+it.each([
+  `${planningLinks.jobOrders({ plant }).href}?`,
+  `${planningLinks.board({ plant }).href}?view=table&`,
+])('E07-S08 keeps live statuses without an explicit source at %s', async (href) => {
+  const seen = open(`${href}status=planned,active`);
+  await waitFor(() =>
+    expect(
+      seen.find((request) => request.operationName === 'PlantJobPage')?.variables.statuses,
+    ).toEqual(['planned', 'active']),
+  );
+});
+
 it('E07-S08 keeps empty lists empty when navigating from jobs to production orders', async () => {
   open(planningLinks.jobOrders({ plant }).href);
   await screen.findByRole('heading', { name: 'No open job orders' });

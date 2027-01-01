@@ -96,6 +96,18 @@ const plantSortIds = [
   'lateBy',
 ] as const;
 export const plantJobStatuses = ['planned', 'active', 'paused', 'finished', 'cancelled'] as const;
+// Route validation runs before the shell identifies an example plant. Each screen
+// validates the shared URL again against the statuses and sorts its source supports.
+const sharedKeys = searchKeys.extend({
+  status: commaList(z.enum([...jobOrderStatusValues, ...plantJobStatuses])),
+  sort: sortKeys([...jobOrdersSortIds, ...plantSortIds] as const),
+});
+
+export function sharedJobsSearch(raw: Record<string, unknown>) {
+  const { source: _, ...live } = plantJobsSearch(raw);
+  return { ...live, ...defined(sharedKeys.parse(raw)) };
+}
+
 export const plantJobFilterLimit = 2000;
 const plantFilters = z.object({
   tab: z.literal('workload').optional().catch(undefined),

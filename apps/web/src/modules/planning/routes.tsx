@@ -17,7 +17,7 @@ import { PageFrame } from '../../ui/components/page-frame/index.ts';
 import { boardFieldsSearch } from './board-fields-search.ts';
 import { customerOrderPageSearch } from './customer-order-page-search.ts';
 import { boardSearch, ganttSearch } from './gantt-search.ts';
-import { jobOrdersSearch, plantJobsSearch } from './job-orders-search.ts';
+import { plantJobsSearch, sharedJobsSearch } from './job-orders-search.ts';
 import { newCustomerOrderSearch, newOrderSearch } from './new-order-search.ts';
 import { customerOrderListSearch, orderListSearch, urlSearchOf } from './order-list-search.ts';
 import { orderPageSearch } from './order-page-search.ts';
@@ -75,7 +75,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
     ),
   });
   const tableSearch = (raw: Record<string, unknown>) =>
-    urlSearchOf(raw.source === 'plant' ? plantJobsSearch(raw) : jobOrdersSearch(raw));
+    urlSearchOf(raw.source === 'plant' ? plantJobsSearch(raw) : sharedJobsSearch(raw));
   const boardRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.board).path,
