@@ -4,8 +4,8 @@ import { useApolloClient, useMutation } from '@apollo/client/react';
 import { formatNumber, type Presentation, parseDecimal } from '@northmes/contracts/format';
 import { updateRoutingOperation } from '@northmes/core-contracts';
 import { usePresentation } from '@northmes/ui';
-import { useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useRouter } from '@tanstack/react-router';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { ConflictSummary } from '../../../../ui/components/conflict-summary/index.ts';
 import { ErrorSummary } from '../../../../ui/components/error-summary/index.ts';
@@ -93,8 +93,10 @@ function operationForm(operation: MeasuredOperation, formats: Presentation) {
       })
       .transform(({ value, unit }) => (value === undefined ? undefined : { value, unit }));
   }
+  // The stored ratio can be more precise than the displayed percentage.
   const target = z.union([
-    z.literal('').transform(() => undefined),
+    z.literal(defaults.oeeTargetRatio).transform(() => ({})),
+    z.literal('').transform(() => ({ clearOeeTarget: true })),
     decimal.transform((value, ctx) => {
       if (!/^\d+(?:\.\d{1,7})?$/.test(value) || Number(value) <= 0 || Number(value) > 100) {
         ctx.addIssue({
@@ -103,7 +105,9 @@ function operationForm(operation: MeasuredOperation, formats: Presentation) {
         });
         return z.NEVER;
       }
-      return (Number(value) / 100).toFixed(9).replace(/0+$/, '').replace(/\.$/, '');
+      return {
+        oeeTargetRatio: (Number(value) / 100).toFixed(9).replace(/0+$/, '').replace(/\.$/, ''),
+      };
     }),
   ]);
   const schema = z
@@ -118,11 +122,10 @@ function operationForm(operation: MeasuredOperation, formats: Presentation) {
       sendAheadQuantity: decimal,
       oeeTargetRatio: target,
     })
-    .transform((values, ctx) => {
+    .transform(({ oeeTargetRatio, ...values }, ctx) => {
       const result = updateRoutingOperation.fields.safeParse({
         ...values,
-        ...(operation.oeeTargetRatio !== null &&
-          values.oeeTargetRatio === undefined && { clearOeeTarget: true }),
+        ...oeeTargetRatio,
       });
       if (result.success) return result.data;
       for (const issue of result.error.issues)
@@ -150,7 +153,14 @@ export function OperationEditor({
   const { isDirty, isSubmitting, submitCount, errors } = form.formState;
   const [conflict, setConflict] = useState(false);
   const [update] = useMutation(CoreUpdateRoutingOperation);
-  const navigate = useNavigate();
+  const router = useRouter();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [reloading, setReloading] = useState(false);
   async function reload() {
     if (isSubmitting || reloading) return;
@@ -172,14 +182,17 @@ export function OperationEditor({
     }
   }
   const submit = form.handleSubmit(async (values) => {
+    const origin = router.history.location.href;
     setConflict(false);
     try {
       const { data } = await update({
         variables: { input: { id: operation.id, expectedVersion: operation.version, ...values } },
       });
       if (!data) throw new Error('Missing saved operation');
+      // Only the editor that submitted may bypass its own unsaved changes guard.
+      if (!mounted.current || router.history.location.href !== origin) return;
       announce(`Operation ${operation.operationNumber} saved.`);
-      await navigate({ to: back, replace: true, ignoreBlocker: true });
+      await router.navigate({ to: back, replace: true, ignoreBlocker: true });
     } catch (error) {
       if (hasErrorCode(error, 'core.version_conflict')) {
         setConflict(true);

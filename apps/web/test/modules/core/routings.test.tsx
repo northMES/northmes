@@ -4,7 +4,7 @@ import { MockedProvider } from '@apollo/client/testing/react';
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { ShellProvider } from '@northmes/web-sdk';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CoreCreateRoutingOperation } from '../../../src/modules/core/components/article-routing/create-operation.graphql.ts';
@@ -21,7 +21,7 @@ import { PlantFormatsPending } from '../../../src/ui/lib/plant-formats-pending.t
 // Load the lazy module before the first assertion's timeout starts on a cold build.
 import '../../../src/modules/core/screens.ts';
 import { viewerQuery } from './access-fixtures.ts';
-import { article, articleQuery, plant, renderCoreAt, spoken } from './core-app.tsx';
+import { article, articleQuery, holdRequests, plant, renderCoreAt, spoken } from './core-app.tsx';
 
 afterEach(cleanup);
 
@@ -504,6 +504,111 @@ describe('#68 persisted plant routings', () => {
     );
     expect(screen.queryByRole('button', { name: 'Save operation' })).toBeNull();
   });
+  it('#68 omits the saved OEE target on a name edit even when the displayed percentage rounds it', async () => {
+    const node = operations.result.data.coreRoutingOperations.edges[0]?.node;
+    const sent: unknown[] = [];
+    renderCoreAt(
+      edit,
+      [
+        register,
+        manager,
+        {
+          request: operations.request,
+          result: {
+            data: {
+              coreRoutingOperations: {
+                edges: [{ node: { ...node, oeeTargetRatio: 0.8765432104 } }],
+                pageInfo,
+              },
+            },
+          },
+        },
+        {
+          request: {
+            query: CoreUpdateRoutingOperation,
+            variables: ({ input }: { input: unknown }) => {
+              sent.push(input);
+              return true;
+            },
+          },
+          result: { data: { coreUpdateRoutingOperation: { id: 'saw', version: 8 } } },
+        },
+        register,
+        operations,
+        noMachines,
+        tools,
+      ],
+      { examples: false, routingsSource: null },
+    );
+    await userEvent.type(await screen.findByLabelText('Operation name'), ' cut');
+    await userEvent.click(screen.getByRole('button', { name: 'Save operation' }));
+    await screen.findByRole('link', { name: 'Edit operation 10' });
+    expect(sent[0]).toMatchObject({ name: 'Saw cut', expectedVersion: 7 });
+    expect(sent[0]).not.toHaveProperty('oeeTargetRatio');
+    expect(sent[0]).not.toHaveProperty('clearOeeTarget');
+  });
+  it.each([false, true])(
+    '#68 a late save leaves the next operation draft open (return to original path: %s)',
+    async (returnToFirst) => {
+      const second = coreLinks.routings.routing.editOperation({
+        plant,
+        articleNumber: 'BOARD',
+        sequence: '20',
+      }).href;
+      const saw = operations.result.data.coreRoutingOperations.edges[0]?.node;
+      const both = {
+        request: operations.request,
+        result: {
+          data: {
+            coreRoutingOperations: {
+              edges: [
+                { node: saw },
+                { node: { ...saw, id: 'mill', name: 'Mill', operationNumber: 20 } },
+              ],
+              pageInfo,
+            },
+          },
+        },
+      };
+      const held = holdRequests((op) => op.operationName === 'CoreUpdateRoutingOperation');
+      const response = Promise.withResolvers<void>();
+      const router = renderCoreAt(
+        edit,
+        [
+          register,
+          both,
+          manager,
+          {
+            request: { query: CoreUpdateRoutingOperation, variables: () => true },
+            result: () => {
+              response.resolve();
+              return { data: { coreUpdateRoutingOperation: { id: 'saw', version: 8 } } };
+            },
+          },
+        ],
+        { examples: false, routingsSource: null, hold: held.link },
+      );
+      await userEvent.type(await screen.findByLabelText('Operation name'), ' cut');
+      await userEvent.click(screen.getByRole('button', { name: 'Save operation' }));
+      await screen.findByRole('button', { name: 'Save operation', busy: true });
+      await act(async () => {
+        router.history.push(second);
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Leave page' }));
+      await screen.findByDisplayValue('Mill');
+      if (returnToFirst) {
+        await act(() => router.navigate({ to: edit }));
+        await screen.findByDisplayValue('Saw');
+      }
+      await userEvent.type(screen.getByLabelText('Operation name'), ' draft');
+      await act(async () => {
+        held.release();
+        await response.promise;
+      });
+      expect(router.history.location.pathname).toBe(returnToFirst ? edit : second);
+      expect(screen.getByDisplayValue(returnToFirst ? 'Saw draft' : 'Mill draft')).toBeTruthy();
+    },
+  );
   it('#68 sends the entered rate and original version and keeps a conflicting draft until reload', async () => {
     const saved = operations.result.data.coreRoutingOperations.edges[0]?.node;
     renderCoreAt(
@@ -700,9 +805,13 @@ describe('#68 persisted plant routings', () => {
       cycleTime: { value: 1234.5, unit: 'PIECES_PER_HOUR' },
     });
   });
-  it.each([true, false])(
-    '#68 offers article setup instead of fixtures on an empty plant (create permission: %s)',
-    async (create) => {
+  it.each([
+    { create: true, manage: false },
+    { create: false, manage: false },
+    { create: false, manage: true },
+  ])(
+    '#68 offers article setup on an empty plant (create: $create, company manage: $manage)',
+    async ({ create, manage }) => {
       renderCoreAt(
         routings,
         [
@@ -710,11 +819,15 @@ describe('#68 persisted plant routings', () => {
             request: { query: CoreRoutings },
             result: { data: { coreRoutings: { edges: [], pageInfo } } },
           },
-          viewerQuery([
-            'core.article:read',
-            'core.routing:read',
-            ...(create ? ['core.article:create'] : []),
-          ]),
+          viewerQuery(
+            [
+              'core.article:read',
+              'core.routing:read',
+              ...(create ? ['core.routing:manage'] : []),
+              ...(create ? ['core.article:create'] : []),
+            ],
+            manage ? ['core.routing:manage'] : [],
+          ),
         ],
         { routingsSource: null },
       );
@@ -727,6 +840,11 @@ describe('#68 persisted plant routings', () => {
       if (create)
         expect(newArticle?.getAttribute('href')).toBe(coreLinks.articles.new({ plant }).href);
       else expect(newArticle).toBeNull();
+      if (manage) expect(screen.getByText(/choose Add operation/)).toBeTruthy();
+      else {
+        expect(screen.queryByText(/Add operation/)).toBeNull();
+        expect(screen.getByText(/Ask a company routing manager/)).toBeTruthy();
+      }
     },
   );
   it('#68 lets the planner return when the remaining routings disappear between pages', async () => {

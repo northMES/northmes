@@ -23,6 +23,11 @@ function ArticleSetup() {
   if (!viewer.loaded && !viewer.error) return <span role="status">Loading permissions…</span>;
   return (
     <div className="flex flex-wrap justify-center gap-4">
+      <p className="w-full">
+        {viewer.canAtCompany('core.routing:manage')
+          ? 'Open an active article assigned to this plant. In Routing, choose Add operation.'
+          : 'Ask a company routing manager to add the first operation to an active article assigned to this plant.'}
+      </p>
       <Link className={action} to={coreLinks.articles({ plant }).href}>
         Open articles
       </Link>
@@ -139,9 +144,7 @@ function Register({ plant, preview }: RoutingPageSearch & { plant: string }) {
       status: 'empty',
       icon: Route,
       title: 'No routings yet',
-      description: snapshot.persisted
-        ? 'Open or create an active article assigned to this plant. In Routing, choose Add operation.'
-        : 'No active article assigned to this plant has a routing.',
+      description: 'No active article assigned to this plant has a routing.',
       action: snapshot.persisted ? <ArticleSetup /> : undefined,
     };
   }
