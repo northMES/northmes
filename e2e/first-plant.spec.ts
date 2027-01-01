@@ -11,6 +11,9 @@ type Check = (state: string) => Promise<void>;
 function plantPages(page: Page, checkA11y: Check) {
   const open = async (name: string) => {
     await page.getByRole('link', { name, exact: true }).click();
+    if (name === 'Settings') {
+      await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '0');
+    }
   };
   const main = page.getByRole('main');
   const release = page
