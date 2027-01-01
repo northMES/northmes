@@ -2,15 +2,16 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { coreLinks } from '@northmes/core-contracts';
 import { useShell } from '@northmes/web-sdk';
-import { Link, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { cn } from 'cn';
 import { Lock } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { ReadOnlyField } from '../../../../ui/components/read-only-field/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
+import { PlantFormatsPending } from '../../../../ui/lib/plant-formats-pending.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { Checkbox } from '../../../../ui/primitives/checkbox.tsx';
 import { Field, FieldDescription, FieldLabel } from '../../../../ui/primitives/field.tsx';
@@ -23,12 +24,19 @@ import {
   TableHeader,
   TableRow,
 } from '../../../../ui/primitives/table.tsx';
+import { PreviewUnavailable } from '../../components/preview-guard/index.ts';
 import { ScrollTable } from '../../components/scroll-table/index.ts';
 import { SourceTag } from '../../components/source-tag/index.ts';
 import { routingActionReason, secondsText, timeOrNone, timeOrZero } from '../../routing-facts.ts';
 import { routingPageSearch } from '../../routing-search.ts';
-import { type RoutingOperation, RoutingsForbidden } from '../../routings-data.ts';
+import {
+  type MeasuredOperation,
+  type RoutingOperation,
+  RoutingsForbidden,
+} from '../../routings-data.ts';
 import { useRoutings } from '../../routings-source-context.ts';
+import { useViewer } from '../../use-viewer.ts';
+import { OperationEditor } from './operation-editor.tsx';
 
 const head = 'h-auto px-2 py-2 text-xs font-semibold text-muted-foreground';
 const cell = 'px-2 py-2 whitespace-normal';
@@ -38,24 +46,41 @@ function shown(value: number): string {
   return String(Math.round(value * 1000) / 1000);
 }
 
-/**
- * The edit form of a routing operation (plan 07, do_not_update; design #729, RO4): Keep NorthMES
- * values, which makes the import leave the operation unchanged and asks for a reason; the
- * operation number, always from the ERP; the name and every rate field; the allowed machines and
- * tools with their sources; the materials, which stay the ERP's; and the reason. Save waits for
- * the routing API: the form holds its values and writes nothing.
- */
 export function EditRoutingOperationScreen() {
+  const { search } = useLocation();
+  if (Object.hasOwn(search, 'preview') && !routingPageSearch(search).preview)
+    return <PreviewUnavailable />;
+  return <OperationPage />;
+}
+
+function OperationPage() {
   const { plant } = useShell();
   const { articleNumber = '', sequence = '' } = useParams({ strict: false });
   const search = routingPageSearch(useSearch({ strict: false }));
-  const { snapshot, error, retry } = useRoutings(search.preview, { articleNumber });
+  const { snapshot, error, retry } = useRoutings(search.preview, {
+    articleNumber,
+    detail: 'operations',
+  });
   const routing = snapshot?.persisted
     ? undefined
     : snapshot?.routings.find((each) => each.articleNumber === articleNumber);
   const operation = routing?.operations.find((each) => String(each.sequence) === sequence);
   const back = coreLinks.routings.routing({ plant, articleNumber }).href;
   const previewSearch = search.preview ? { preview: search.preview } : undefined;
+  if (snapshot?.persisted && !search.preview) {
+    const article = snapshot.routings.find((row) => row.articleNumber === articleNumber);
+    const saved = snapshot.operations?.find((row) => String(row.operationNumber) === sequence);
+    if (article && saved)
+      return (
+        <LiveOperation
+          key={`${plant}:${saved.id}:${saved.version}`}
+          back={back}
+          articleName={article.articleName}
+          operation={saved}
+          articleId={article.articleId}
+        />
+      );
+  }
 
   let state: PageState = { status: 'ready' };
   if (snapshot === undefined && error instanceof RoutingsForbidden) {
@@ -72,10 +97,7 @@ export function EditRoutingOperationScreen() {
   } else if (operation === undefined) {
     state = {
       status: 'empty',
-      title:
-        snapshot.persisted && snapshot.routings.length
-          ? 'Routing operations are read-only here'
-          : 'This operation does not exist or you cannot see it',
+      title: 'This operation does not exist or you cannot see it',
       description: 'Open the routing to see its current operations.',
       action: (
         <Link to={back} search={previewSearch} className={buttonVariants({ variant: 'outline' })}>
@@ -105,6 +127,62 @@ export function EditRoutingOperationScreen() {
           operation={operation}
           back={back}
           search={previewSearch}
+        />
+      )}
+    </PageFrame>
+  );
+}
+
+function LiveOperation({
+  back,
+  articleName,
+  operation: initial,
+  articleId,
+}: {
+  back: string;
+  articleName: string;
+  operation: MeasuredOperation;
+  articleId: string;
+}) {
+  const { plant } = useShell();
+  const [operation, setOperation] = useState(initial);
+  const pending = useContext(PlantFormatsPending);
+  const viewer = useViewer();
+  const state: PageState = viewer.error
+    ? {
+        status: 'error',
+        title: 'Could not load permissions',
+        error: viewer.error,
+        onRetry: viewer.retry,
+      }
+    : !viewer.loaded || pending
+      ? { status: 'loading' }
+      : !viewer.canAtCompany('core.routing:manage') ||
+          !viewer.can('core.routing:read') ||
+          !viewer.can('core.article:read')
+        ? {
+            status: 'empty',
+            title: 'Routing operations are read-only here',
+            description: 'Ask your company admin for permission to manage shared routings.',
+            action: <Link to={back}>Back to the routing</Link>,
+          }
+        : { status: 'ready' };
+  return (
+    <PageFrame
+      title={`Edit operation ${operation.operationNumber} ${operation.name}`}
+      crumbs={[
+        { label: 'Routings', href: coreLinks.routings({ plant }).href },
+        { label: articleName, href: back },
+      ]}
+      state={state}
+    >
+      {state.status === 'ready' && (
+        <OperationEditor
+          key={operation.version}
+          operation={operation}
+          back={back}
+          articleId={articleId}
+          onReload={setOperation}
         />
       )}
     </PageFrame>

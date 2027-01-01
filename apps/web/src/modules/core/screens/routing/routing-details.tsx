@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { formatNumber, type Presentation } from '@northmes/contracts/format';
+import { coreLinks } from '@northmes/core-contracts';
+import { usePresentation } from '@northmes/ui';
+import { useShell } from '@northmes/web-sdk';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useId, useRef } from 'react';
 import { PageSection } from '../../../../ui/components/page-section/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
-import { Button } from '../../../../ui/primitives/button.tsx';
+import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import {
   Table,
   TableBody,
@@ -28,38 +33,43 @@ const units = {
 };
 type Entry = MeasuredOperation['cycleTimeEntry'] | MeasuredOperation['retoolTimeEntry'];
 
-function measured(entry: Entry) {
-  return entry === null ? 'Not set' : `${entry.value} ${units[entry.unit]}`;
+function measured(entry: Entry, formats: Presentation) {
+  return entry === null
+    ? 'Not set'
+    : `${formatNumber(entry.value, formats, { decimals: 20 })} ${units[entry.unit]}`;
 }
 
-function cycle(entry: Entry, seconds: number) {
+function cycle(entry: Entry, seconds: number, formats: Presentation) {
   return entry?.unit === 'SECOND'
-    ? measured(entry)
-    : `${Number(seconds.toPrecision(8))} s (entered as ${measured(entry)})`;
+    ? measured(entry, formats)
+    : `${formatNumber(Number(seconds.toPrecision(8)), formats, { decimals: 20 })} s (entered as ${measured(entry, formats)})`;
 }
 
-function values(operation: MeasuredOperation) {
+function values(operation: MeasuredOperation, formats: Presentation) {
   return {
-    'Cycle time': cycle(operation.cycleTimeEntry, operation.cycleTime),
-    Retool: measured(operation.retoolTimeEntry),
-    'Fixed time': measured(operation.fixedTimeEntry),
-    'Lead time': measured(operation.leadTimeEntry),
+    'Cycle time': cycle(operation.cycleTimeEntry, operation.cycleTime, formats),
+    Retool: measured(operation.retoolTimeEntry, formats),
+    'Fixed time': measured(operation.fixedTimeEntry, formats),
+    'Lead time': measured(operation.leadTimeEntry, formats),
     'OEE target':
       operation.oeeTargetRatio === null
         ? 'Not set'
-        : `${Number((operation.oeeTargetRatio * 100).toPrecision(10))} %`,
-    'Pieces per cycle': operation.piecesPerCycle,
-    'Cycles per piece': operation.cyclesPerPiece,
-    'Send-ahead': operation.sendAheadQuantity,
+        : `${formatNumber(operation.oeeTargetRatio * 100, formats, { decimals: 7 })} %`,
+    'Pieces per cycle': formatNumber(operation.piecesPerCycle, formats),
+    'Cycles per piece': formatNumber(operation.cyclesPerPiece, formats),
+    'Send-ahead': formatNumber(operation.sendAheadQuantity, formats),
   };
 }
 
 export function RoutingDetails({
+  articleNumber,
   operations,
   machines,
   tools,
   refresh,
-}: NonNullable<PlantRoutings['detail']> & { refresh: () => Promise<void> }) {
+}: NonNullable<PlantRoutings['detail']> & { articleNumber: string; refresh: () => Promise<void> }) {
+  const { plant } = useShell();
+  const formats = usePresentation();
   const viewer = useViewer();
   const firstHeading = useId();
   function retryPermissions() {
@@ -115,13 +125,31 @@ export function RoutingDetails({
         </Button>
       )}
       {operations.map((operation, index) => {
-        const rates = values(operation);
+        const rates = values(operation, formats);
         const allowed = grouped?.get(operation.id);
         return (
           <PageSection
             key={operation.id}
             id={index === 0 ? firstHeading : ''}
             title={`Operation ${operation.operationNumber} ${operation.name}`}
+            actions={
+              viewer.canAtCompany('core.routing:manage') &&
+              viewer.can('core.article:read') &&
+              viewer.can('core.routing:read') && (
+                <Link
+                  className={buttonVariants({ variant: 'outline' })}
+                  to={
+                    coreLinks.routings.routing.editOperation({
+                      plant,
+                      articleNumber,
+                      sequence: String(operation.operationNumber),
+                    }).href
+                  }
+                >
+                  Edit operation {operation.operationNumber}
+                </Link>
+              )
+            }
           >
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {Object.entries(rates).map(([label, value]) => (
@@ -168,18 +196,22 @@ export function RoutingDetails({
                             <TableCell>
                               {machine.cycleTime === null
                                 ? `Inherited: ${rates['Cycle time']}`
-                                : cycle(machine.cycleTimeEntry, machine.cycleTime)}
+                                : cycle(machine.cycleTimeEntry, machine.cycleTime, formats)}
                             </TableCell>
                             <TableCell>
                               {machine.retoolTimeEntry === null
                                 ? `Inherited: ${rates.Retool}`
-                                : measured(machine.retoolTimeEntry)}
+                                : measured(machine.retoolTimeEntry, formats)}
                             </TableCell>
                             <TableCell>
-                              {machine.piecesPerCycle ?? `Inherited: ${operation.piecesPerCycle}`}
+                              {machine.piecesPerCycle === null
+                                ? `Inherited: ${rates['Pieces per cycle']}`
+                                : formatNumber(machine.piecesPerCycle, formats)}
                             </TableCell>
                             <TableCell>
-                              {machine.cyclesPerPiece ?? `Inherited: ${operation.cyclesPerPiece}`}
+                              {machine.cyclesPerPiece === null
+                                ? `Inherited: ${rates['Cycles per piece']}`
+                                : formatNumber(machine.cyclesPerPiece, formats)}
                             </TableCell>
                           </TableRow>
                         ))}

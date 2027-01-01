@@ -12,8 +12,28 @@ import { Button } from '../../../../ui/primitives/button.tsx';
 import { type RoutingPageSearch, routingPageSearch } from '../../routing-search.ts';
 import { type Routing, type RoutingRow, RoutingsForbidden } from '../../routings-data.ts';
 import { useRoutings } from '../../routings-source-context.ts';
+import { useViewer } from '../../use-viewer.ts';
 
 const link = 'text-link underline underline-offset-2 hover:no-underline';
+
+function ArticleSetup() {
+  const { plant } = useShell();
+  const viewer = useViewer();
+  const action = `inline-flex min-h-(--nm-target-min) items-center ${link}`;
+  if (!viewer.loaded && !viewer.error) return <span role="status">Loading permissions…</span>;
+  return (
+    <div className="flex flex-wrap justify-center gap-4">
+      <Link className={action} to={coreLinks.articles({ plant }).href}>
+        Open articles
+      </Link>
+      {viewer.can('core.article:create') && (
+        <Link className={action} to={coreLinks.articles.new({ plant }).href}>
+          New article
+        </Link>
+      )}
+    </div>
+  );
+}
 
 type Row = Routing | RoutingRow;
 function columnsOf(plant: string, preview: boolean, persisted: boolean): DataTableColumn<Row>[] {
@@ -119,7 +139,10 @@ function Register({ plant, preview }: RoutingPageSearch & { plant: string }) {
       status: 'empty',
       icon: Route,
       title: 'No routings yet',
-      description: 'No active article assigned to this plant has a routing.',
+      description: snapshot.persisted
+        ? 'Open or create an active article assigned to this plant. In Routing, choose Add operation.'
+        : 'No active article assigned to this plant has a routing.',
+      action: snapshot.persisted ? <ArticleSetup /> : undefined,
     };
   }
   return (

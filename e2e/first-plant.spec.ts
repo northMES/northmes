@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
+import { unitOf } from '@northmes/contracts';
 import { coreLinks } from '@northmes/core-contracts';
 import type { Locator, Page } from '@playwright/test';
 import { landingPath } from '../apps/web/src/ui/lib/landing-link.ts';
@@ -168,6 +169,57 @@ test('E05-S15 Master data opens with all five registers empty', async ({ page, s
   await empty('Routings', 'No routings yet');
   await empty('Tools', 'No tools yet');
   await empty('Customers', 'No customers yet');
+});
+
+test('E05-S15 A shared operation edit survives a reload at a new plant', async ({
+  page,
+  startPlant,
+  checkA11y,
+}) => {
+  const { empty, main, checkPage } = await startPlant('Routing');
+  await page.getByRole('button', { name: 'Master data' }).click();
+  await empty('Routings', 'No routings yet');
+  await main.getByRole('link', { name: 'Open articles' }).click();
+  await main.getByRole('link', { name: 'New article', exact: true }).click();
+  await page.getByLabel('Article number').fill('PANEL');
+  await page.getByLabel('Name', { exact: true }).fill('Panel');
+  await page.getByLabel('Stock unit').selectOption({ label: unitOf('PIECE').label });
+  await checkPage('New article for a routing');
+  await page.getByRole('button', { name: 'Save article' }).click();
+  await page.getByRole('button', { name: 'Add operation' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Operation name').fill('Cut');
+  await dialog.getByLabel('Cycle time or rate').fill('20');
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await checkA11y('New plant operation');
+  await dialog.getByRole('button', { name: 'Save operation' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(main.getByText('1 operation.')).toBeVisible();
+  await checkPage('Article with its first operation');
+  await main.getByRole('link', { name: /Open the routing/ }).click();
+  const edit = main.getByRole('link', { name: 'Edit operation 10' });
+  await expect(edit).toBeVisible();
+  await checkPage('Shared routing');
+  await edit.click();
+  await expect(page.getByLabel('Operation name')).toHaveValue('Cut');
+  await page.getByLabel('Operation name').fill('Laser cut');
+  await page.getByLabel('Cycle time or rate').fill('0');
+  await page.getByRole('button', { name: 'Save operation' }).click();
+  await expect(page.getByRole('group', { name: 'Operation not saved' })).toBeFocused();
+  await expect(page.getByLabel('Cycle time or rate')).toHaveAttribute('aria-invalid', 'true');
+  await checkPage('Invalid cycle time');
+  await page.getByLabel('Cycle time or rate').fill('2,5');
+  await page.getByLabel('Cycle unit').selectOption('MINUTE');
+  await page.getByLabel('Fixed time', { exact: true }).fill('0');
+  await checkPage('Edit shared operation');
+  await page.getByRole('button', { name: 'Save operation' }).click();
+  const heading = main.getByRole('heading', { name: 'Operation 10 Laser cut', exact: true });
+  await expect(heading).toBeVisible();
+  await page.reload();
+  await expect(heading).toBeVisible();
+  await expect(main.getByText('150 s (entered as 2,5 min)')).toBeVisible();
+  await expect(main.getByText('0 s', { exact: true })).toBeVisible();
+  await checkPage('Reloaded operation');
 });
 
 test('E05-S15 Planning sidebar opens only live views for a new plant', async ({

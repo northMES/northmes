@@ -31,6 +31,19 @@ async function all<T>(read: (after: string | undefined) => Promise<Page<T> | und
   return rows;
 }
 
+export function readOperations(client: ApolloClient, articleId: string) {
+  return all(
+    async (after) =>
+      (
+        await client.query({
+          query: CoreRoutingOperations,
+          variables: { articleId, after },
+          fetchPolicy: 'no-cache',
+        })
+      ).data?.coreRoutingOperations,
+  );
+}
+
 export function routingsApi(client: ApolloClient, slug: string): RoutingsSource {
   return {
     async load({ articleNumber, detail, after }) {
@@ -48,19 +61,12 @@ export function routingsApi(client: ApolloClient, slug: string): RoutingsSource 
           routings,
           next: next(data.coreRoutings),
         };
-        const articleId = routings[0]?.articleId;
+        const articleId = routings.find((row) => row.articleNumber === articleNumber)?.articleId;
         if (!detail || !articleId) return snapshot;
+        if (detail === 'operations')
+          return { ...snapshot, operations: await readOperations(client, articleId) };
         const [operations, machines, tools] = await Promise.all([
-          all(
-            async (cursor) =>
-              (
-                await client.query({
-                  query: CoreRoutingOperations,
-                  variables: { articleId, after: cursor },
-                  fetchPolicy: 'no-cache',
-                })
-              ).data?.coreRoutingOperations,
-          ),
+          readOperations(client, articleId),
           all(
             async (cursor) =>
               (

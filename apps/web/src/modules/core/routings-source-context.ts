@@ -40,7 +40,7 @@ export function useRoutings(
     articleNumber,
     detail,
     after,
-  }: { articleNumber?: string; detail?: boolean; after?: string } = {},
+  }: { articleNumber?: string; detail?: boolean | 'operations'; after?: string } = {},
 ): RoutingsState {
   const supplied = useContext(RoutingsSourceContext);
   const { plant } = useShell();
