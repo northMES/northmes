@@ -22,6 +22,7 @@ import {
 } from '../../../../ui/components/data-table/index.ts';
 import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
+import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
@@ -468,9 +469,13 @@ function JobList({
   const columns = useMemo(() => {
     const local = Intl.DateTimeFormat().resolvedOptions().timeZone === formats.timeZone;
     const at = (instant: string | null | undefined) =>
-      instant
-        ? formatPlantDateTime(instant, formats, { zoneName: local ? 'auto' : 'always' })
-        : '—';
+      instant ? (
+        <time dateTime={instant} className="block min-w-32 tabular-nums">
+          {formatPlantDateTime(instant, formats, { zoneName: local ? 'auto' : 'always' })}
+        </time>
+      ) : (
+        '—'
+      );
     const cols: DataTableColumn<Job>[] = [
       {
         id: 'job',
@@ -478,7 +483,7 @@ function JobList({
         sortable: true,
         cell: (job) => (
           <Link
-            className="underline"
+            className="inline-block min-h-(--nm-target-min) w-32 wrap-anywhere font-mono text-xs font-semibold leading-6 text-link underline underline-offset-2"
             to={
               planningLinks.orders.order(
                 { plant, orderId: job.productionOrderId },
@@ -490,42 +495,58 @@ function JobList({
           </Link>
         ),
       },
-      { id: 'name', header: 'Operation', sortable: true, cell: (job) => job.name },
-      { id: 'sequence', header: 'Sequence', sortable: true, cell: (job) => job.sequence },
       {
         id: 'article',
         header: 'Article',
         cell: (job) => {
           const article = job.productionOrder?.article;
           return article ? (
-            <>
+            <span className="flex w-56 flex-wrap items-baseline gap-x-2 wrap-anywhere">
+              <strong className="font-semibold">{article.name}</strong>
               <Button
                 variant="link"
+                className="h-auto min-h-(--nm-target-min) max-w-full rounded-sm px-0 text-start font-mono text-xs whitespace-normal text-link underline underline-offset-2"
                 aria-label={`Filter by article ${article.code}`}
                 onClick={() => show({ article: article.id })}
               >
                 {article.code}
               </Button>
-              <span>{article.name}</span>
-            </>
+            </span>
           ) : (
             'Unavailable'
           );
         },
       },
       {
+        id: 'name',
+        header: 'Operation',
+        sortable: true,
+        cell: (job) => <span className="block min-w-24 wrap-anywhere">{job.name}</span>,
+      },
+      {
+        id: 'sequence',
+        header: 'Sequence',
+        sortable: true,
+        numeric: true,
+        cell: (job) => job.sequence,
+      },
+      {
         id: 'quantity',
         header: 'Quantity',
         numeric: true,
-        cell: (job) => <JobQuantity job={job} />,
+        cell: (job) => (
+          <span className="font-semibold whitespace-nowrap">
+            <JobQuantity job={job} />
+          </span>
+        ),
       },
       {
         id: 'status',
         header: 'Status',
         cell: (job) => (
-          <>
-            {label(job.status)}
-            {job.operation?.isLocked && ', Hard lock'}
+          <span className="flex flex-wrap items-center gap-1">
+            <StatusBadge tone="neutral">{label(job.status)}</StatusBadge>
+            {job.operation?.isLocked && <StatusBadge tone="neutral">Hard lock</StatusBadge>}
             {job.draftStatus && (
               <strong className="block">
                 My draft
@@ -533,14 +554,21 @@ function JobList({
                 {job.draftStatus === 'OK' ? '' : ` (${job.draftStatus})`}
               </strong>
             )}
-          </>
+          </span>
         ),
       },
       {
         id: 'machine',
         header: 'Machine',
         sortable: equipment,
-        cell: (job) => machineName(machines, job.equipmentId),
+        cell: (job) =>
+          job.equipmentId ? (
+            <span className="block min-w-28 wrap-anywhere">
+              {machineName(machines, job.equipmentId)}
+            </span>
+          ) : (
+            <StatusBadge tone="warning">Not placed</StatusBadge>
+          ),
       },
       { id: 'start', header: 'Start', sortable: true, cell: (job) => at(job.setupStartAt) },
       { id: 'end', header: 'End', sortable: true, cell: (job) => at(job.endAt) },
@@ -575,7 +603,7 @@ function JobList({
               <Button
                 variant="ghost"
                 aria-label={`Late facts for ${job.displayNumber}`}
-                className="group/late"
+                className="group/late h-auto min-h-(--nm-target-min) gap-1 px-1 text-link"
                 aria-expanded={open}
                 aria-controls={open ? `late-${job.id}` : undefined}
                 onClick={() =>
@@ -590,7 +618,13 @@ function JobList({
                 <ChevronRight aria-hidden className="size-4 group-aria-expanded/late:rotate-90" />
                 Late facts
               </Button>
-              {text}
+              <span
+                className={
+                  delay != null && delay > 0 ? 'font-semibold text-destructive' : undefined
+                }
+              >
+                {text}
+              </span>
             </span>
           );
         },
@@ -620,7 +654,7 @@ function JobList({
           const start = job.setupStartAt;
           return (
             <Link
-              className="underline"
+              className="inline-block min-h-(--nm-target-min) text-link underline underline-offset-2"
               aria-label={`Move ${job.displayNumber}`}
               to={
                 planningLinks.board(
@@ -761,12 +795,19 @@ function JobList({
                 {unavailable} Narrow the search or another filter to compare at most 5,000 orders.
               </p>
             )}
-            <p className="text-xs text-muted-foreground">
-              {jobs ? `${jobs.totalCount} matching jobs. ` : ''}Times in {zone ?? 'UTC'}.
-              {draft &&
-                ' Machine, Start and End include your draft. Order end and lateness use the saved plan.'}
-              {!connected ? ' Live updates paused. Reconnecting…' : ''}
-            </p>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {jobs && (
+                <strong className="text-sm font-semibold text-foreground tabular-nums">
+                  {jobs.totalCount} matching jobs
+                </strong>
+              )}
+              <span>
+                Times in {zone ?? 'UTC'}.
+                {draft &&
+                  ' Machine, Start and End include your draft. Order end and lateness use the saved plan.'}
+              </span>
+              {!connected && <strong>Live updates paused. Reconnecting…</strong>}
+            </div>
             {machineError && (
               <Button variant="link" onClick={() => setReloadMachines((n) => n + 1)}>
                 Retry machine names
@@ -778,6 +819,7 @@ function JobList({
     >
       <DataTable
         label="Job orders"
+        scrollLabel="Job orders, scrolls sideways"
         groups={groups}
         headerMenu={
           equipment || calendar ? (

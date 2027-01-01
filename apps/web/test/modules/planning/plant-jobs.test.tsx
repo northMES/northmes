@@ -208,7 +208,7 @@ it('#1184 narrows an oversized shared Late only view by machine before any page 
   await screen.findByText(/Filter counts available again/, { selector: '#announcer-polite' });
 });
 
-it('ADR0091 shows the matching article name beside its number after a plant search', async () => {
+it('ADR0091 reads the job, article name and code before the operation after a plant search', async () => {
   const access = viewer(['planning.productionOrder:read', 'core.article:read'], []);
   const api = fakeApi({
     CoreCompanies: companies,
@@ -260,7 +260,8 @@ it('ADR0091 shows the matching article name beside its number after a plant sear
   const row = within(await screen.findByRole('row', { name: /LIVE\.1/ }));
   expect(router.state.location.search).toEqual({ source: 'plant', q: 'AcKe' });
   expect(row.getByRole('button', { name: 'Filter by article AX-78' })).toBeTruthy();
-  expect(row.getByText('Bracket')).toBeTruthy();
+  const table = within(screen.getByRole('region', { name: 'Job orders, scrolls sideways' }));
+  expect(table.getByRole('row', { name: /^LIVE\.1 Bracket AX-78 Saw 1 / })).toBeTruthy();
 });
 
 it('ADR0091 splits setup starts at Stockholm midnight before a default calendar exists', async () => {
