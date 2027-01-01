@@ -6,6 +6,7 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ChevronDown, Copy, Ellipsis, Pencil, Plus, SlidersHorizontal } from 'lucide-react';
 import { useId, useMemo } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import {
   DataTable,
   type DataTableColumn,
@@ -33,7 +34,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '../../../../ui/primitives/sheet.tsx';
-import { keepPlantSource } from '../../access-search.ts';
 import {
   CorePermissionCatalog,
   type CorePermissionCatalogQuery,

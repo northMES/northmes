@@ -61,12 +61,13 @@ function list(name = row.name, filters = {}, version = row.version) {
 }
 
 it('E06-S07 a company reader sees the filtered mapping without inventory or management actions', async () => {
-  renderCoreAt(
-    '/acme/plant-a/settings/warehouses?plant=plant-a&q=Rec',
+  const router = renderCoreAt(
+    '/acme/plant-a/settings/warehouses?plant=plant-a&q=Rec&source=plant',
     [
       companiesQuery(),
       settingsViewerQuery(['core.warehouse:read']),
       list(row.name, { plantId: plantA.id, search: 'Rec' }),
+      list(row.name, { plantId: plantA.id, search: 'Rec', includeArchived: true }),
     ],
     { companyScoped: true },
   );
@@ -76,6 +77,15 @@ it('E06-S07 a company reader sees the filtered mapping without inventory or mana
   expect(within(record).queryByRole('button')).toBeNull();
   expect(screen.queryByRole('button', { name: 'New warehouse' })).toBeNull();
   expect(screen.queryByText('Stock rows')).toBeNull();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      plant: 'plant-a',
+      q: 'Rec',
+      source: 'plant',
+      archived: 1,
+    }),
+  );
 });
 
 it('E06-S07 moving a warehouse out of the filtered plant returns focus to the heading', async () => {

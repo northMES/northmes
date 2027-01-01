@@ -13,10 +13,7 @@ export const mainId = 'main';
 /** The id of the sidebar, which the sidebar trigger controls. */
 export const sidebarId = 'shell-sidebar';
 
-/** Shell links keep the explicit data source, leaving filters and selections on their page. */
-export function shellSearch(search: Record<string, unknown>): Record<string, string> {
-  return search.source === 'plant' ? { source: 'plant' } : {};
-}
+export { plantSource as shellSearch } from '../plant-source.ts';
 
 /**
  * Moves focus to the page's h1 after each path change, one frame after the new route rendered, and

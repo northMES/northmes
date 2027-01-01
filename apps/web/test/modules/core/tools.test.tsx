@@ -385,25 +385,31 @@ describe('Tools', () => {
   });
 
   it('#729 TO1 filters by Scope through its menu and from the URL, with a chip and Clear filters that gives focus back to Search', async () => {
-    const router = renderCoreAt(tools, [toolsQuery([asm, heat, mach]), companiesQuery(), admin()]);
+    const router = renderCoreAt(`${tools}?source=plant`, [
+      toolsQuery([asm, heat, mach]),
+      companiesQuery(),
+      admin(),
+    ]);
     const table = await screen.findByRole('table', { name: 'Tools of Plant A' });
     await waitFor(() => expect(bodyRows(table)).toHaveLength(3));
 
     await userEvent.click(screen.getByRole('button', { name: 'Scope' }));
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Acme AB/ }));
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'company' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ source: 'plant', scope: 'company' }),
+    );
     expect(bodyRows(table).map((row) => row[0])).toEqual(['HEAT']);
     expect(statusLine()).toMatch(/^1 tool\./);
     await userEvent.click(screen.getByRole('button', { name: 'Remove the scope filter' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Scope' }));
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Plant A/ }));
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(bodyRows(table).map((row) => row[0])).toEqual(['ASM', 'MACH']));
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
     expect(document.activeElement).toBe(screen.getByRole('searchbox'));
   });
 

@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@apollo/client/react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Plus, Warehouse as WarehouseIcon } from 'lucide-react';
 import { useState } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
@@ -49,7 +50,8 @@ function CompanyWarehouses({ companyId }: { companyId: string }) {
     page = 1,
   } = warehouseListSearch(useSearch({ strict: false }));
   const filters = { q, plant, archived };
-  const show = (search: Record<string, unknown>) => navigate({ to: '.', search, replace: true });
+  const show = (search: Record<string, unknown>) =>
+    navigate({ to: '.', search: keepPlantSource(search), replace: true });
   const [hidden, setHidden] = useState<readonly string[]>([]);
   // Keep the row as opened, including its version, until the editor closes.
   const [editing, edit] = useState<Warehouse | null>();

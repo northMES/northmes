@@ -16,6 +16,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
@@ -32,7 +33,6 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '../../../../ui/primitives/dropdown-menu.tsx';
-import { keepPlantSource } from '../../access-search.ts';
 import { noAccessState } from '../../no-access.tsx';
 import { CoreRoles } from '../../roles.graphql.ts';
 import { placeName, useCompanyId, useCompanyVariables, usePlaces } from '../../use-places.ts';
