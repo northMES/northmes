@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { Inject } from '@nestjs/common';
-import { Context, ID, Info, Parent, ResolveField, Resolver } from '@nestjs/graphql';
+import { Context, ID, Info, Int, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { loaderFor, type RequestContext } from '@northmes/sdk/graphql';
 import type { GraphQLResolveInfo } from 'graphql';
 import {
@@ -24,6 +24,26 @@ export class ProductionOrderFieldResolver {
     @Inject(ArticleService) private readonly articles: ArticleService,
     @Inject(ProductionOrderService) private readonly orders: ProductionOrderService,
   ) {}
+
+  @ResolveField(() => Int, {
+    nullable: true,
+    description:
+      'For equal deadlines, lower numbers come first and null comes last. Needs planning.productionOrder:read.',
+  })
+  priority(@Parent() order: ProductionOrderRecord) {
+    requestScope('planning.productionOrder:read');
+    return order.priority;
+  }
+
+  @ResolveField(() => Boolean, {
+    nullable: true,
+    description:
+      'Whether NorthMES recorded manual stock order creation. Needs planning.productionOrder:read.',
+  })
+  manualStockOrder(@Parent() order: ProductionOrderRecord) {
+    requestScope('planning.productionOrder:read');
+    return order.manualStockOrder;
+  }
 
   @ResolveField(() => ID, {
     nullable: true,

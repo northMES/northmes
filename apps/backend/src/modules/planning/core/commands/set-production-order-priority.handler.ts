@@ -4,9 +4,9 @@ import { HttpStatus } from '@nestjs/common';
 import type { setProductionOrderPriority } from '@northmes/planning-contracts';
 import type { HandlerContext } from '@northmes/sdk/commands';
 import { DomainError } from '@northmes/sdk/errors';
-import { sql, type Transaction } from 'kysely';
+import { type Selectable, sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
-import type { PlanningDatabase } from '../../infrastructure/database.ts';
+import type { PlanningDatabase, ProductionOrderTable } from '../../infrastructure/database.ts';
 import { advancePlanRevision } from '../plan-revision.ts';
 import { recordColumns } from '../production-order.service.ts';
 import { releaseProductionOrderHandler } from './release-production-order.handler.ts';
@@ -15,12 +15,21 @@ export const setProductionOrderPriorityHandler = {
   target: releaseProductionOrderHandler.target,
   async handle(
     { id, priority: requested }: z.output<typeof setProductionOrderPriority.input>,
-    { tx, publish }: { tx: Transaction<PlanningDatabase>; publish: HandlerContext['publish'] },
+    {
+      tx,
+      publish,
+      require,
+      target,
+    }: Pick<HandlerContext, 'require' | 'publish'> & {
+      tx: Transaction<PlanningDatabase>;
+      target: Selectable<ProductionOrderTable>;
+    },
   ) {
+    const plant = target.scope_id;
+    require('planning.productionOrder:read', plant);
     const priority = requested ?? null;
-    const { scope_id: plant, ...current } = await tx
+    const current = await tx
       .selectFrom('planning.production_order')
-      .select('scope_id')
       .select(recordColumns)
       .where('id', '=', id)
       .executeTakeFirstOrThrow();

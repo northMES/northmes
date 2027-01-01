@@ -863,6 +863,52 @@ describe('planningProductionOrders', () => {
     ]);
   });
 
+  it('PO4 refuses priority edits and no-ops without read access and preserves the order and plan', async () => {
+    if (!testApp) throw new Error('Missing host');
+    const {
+      plants: [plant],
+      slugs: [slug],
+    } = await givenCompany(db.ownerUrl);
+    if (!plant || !slug) throw new Error('Missing plant');
+    const article = await writeArticle(plant, 'P4', 'Plate');
+    const id = randomUUID();
+    await db.command(fixtureAt(plant), async (tx) => {
+      await tx.query(
+        `insert into planning.production_order (scope_id, number, article_id, quantity, id, creation_deadline_date, priority)
+         values ($1, 'manual', $2, 1, $3, '2028-02-29', 5)`,
+        [plant, article, id],
+      );
+      await tx.query('insert into planning.plant_plan_state (scope_id, revision) values ($1, 7)', [
+        plant,
+      ]);
+    });
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      { scopeId: plant, permissions: ['planning.productionOrder:update'] },
+    ]);
+    const updater = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    const mutation = `mutation ($input:PlanningSetProductionOrderPriorityInput!){
+      planningSetProductionOrderPriority(input:$input){number quantity priority version}
+    }`;
+    for (const priority of [5, 6, null]) {
+      expect(
+        await updater.send(mutation, { input: { id, expectedVersion: 1, priority } }),
+      ).toMatchObject({
+        data: null,
+        errors: [{ extensions: { code: 'FORBIDDEN', errorCode: 'core.forbidden' } }],
+      });
+    }
+    const client = await clientAt(plant);
+    expect(await client.send('{planningProductionOrders{priority version}}')).toMatchObject({
+      data: { planningProductionOrders: [{ priority: 5, version: 1 }] },
+    });
+    const plan = await db.command(fixtureAt(plant), (tx) =>
+      tx.query('select revision from planning.plant_plan_state'),
+    );
+    expect(plan.rows).toEqual([{ revision: '7' }]);
+  });
+
   it('PO4 protects priority edits and revises the plan once per actual change', async () => {
     if (!testApp) throw new Error('Missing host');
     const {
