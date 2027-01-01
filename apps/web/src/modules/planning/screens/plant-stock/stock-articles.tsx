@@ -39,9 +39,17 @@ export function StockArticles({
   const formats = usePresentation();
   const time = usePlantTime();
   const navigate = useNavigate();
-  const { q, after, before } = view.parse(useLocation().search);
+  const { search: locationSearch } = useLocation();
+  const { q, after, before } = view.parse(locationSearch);
   const show = (next: Cursor, search = q) =>
-    void navigate({ to: '.', search: { warehouseId, q: search || undefined, ...next } });
+    void navigate({
+      to: '.',
+      search: {
+        warehouseId: next.after || next.before ? warehouseId : locationSearch.warehouseId,
+        q: search || undefined,
+        ...next,
+      },
+    });
   const { data, error, refetch } = useQuery(PlanningManualStock, {
     variables: { warehouseId, search: q, after: after ?? null, before: before ?? null },
     fetchPolicy: 'no-cache',

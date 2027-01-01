@@ -172,6 +172,25 @@ const stockData = {
     planningStockCountHistory: { edges: [], totalCount: 0, pageInfo },
   }),
 };
+it('E06-S07 continues typing after the first debounced Stock search', async () => {
+  openStock(stock, stockReads, {
+    ...stockData,
+    PlanningManualStock: ({ search }) => ({
+      planningManualStock: {
+        edges: [{ node: { ...item, articleName: `Result for ${search || 'all'}` } }],
+        totalCount: 1,
+        pageInfo,
+      },
+    }),
+  });
+  const user = userEvent.setup();
+  await screen.findByText('Result for all');
+  await user.type(screen.getByRole('searchbox', { name: 'Search articles' }), 'ax');
+  await screen.findByText('Result for ax');
+  await user.keyboard('le');
+  await screen.findByText('Result for axle');
+  expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search articles' }));
+});
 it('E06-S07 restores the article search and page from detail and resets paging on warehouse change', async () => {
   const second = '019a0000-0000-7000-8000-000000000004';
   const stores = { ...warehouse, id: second, code: 'B', name: 'Assembly' };
