@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { unitOf } from '@northmes/contracts';
 import { coreLinks } from '@northmes/core-contracts';
-import { usePlantTime, useShell } from '@northmes/web-sdk';
+import { useShell } from '@northmes/web-sdk';
 import { Archive } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
@@ -14,6 +14,7 @@ import type { Article } from '../../article.graphql.ts';
 import { plantsLabel } from '../../article-plants.ts';
 import { ArticleRouting } from '../../components/article-routing/index.ts';
 import { useArticle } from '../../use-article.tsx';
+import { useArticleDateTime } from '../../use-article-date-time.ts';
 import { useViewer } from '../../use-viewer.ts';
 import { ArticleActions } from './article-actions.tsx';
 
@@ -90,7 +91,7 @@ function Definitions({
  * come with the audit trail (#443).
  */
 function ArticleSections({ article }: { readonly article: Article | undefined }) {
-  const time = usePlantTime();
+  const formatDateTime = useArticleDateTime();
   const loaded = <T,>(read: (loaded: Article) => T) =>
     article === undefined ? undefined : read(article);
   return (
@@ -163,7 +164,7 @@ function ArticleSections({ article }: { readonly article: Article | undefined })
               'Created',
               <Value
                 key="created"
-                text={loaded(({ createdAt }) => time.formatDateTime(createdAt))}
+                text={loaded(({ createdAt }) => formatDateTime(createdAt))}
                 className="tabular-nums"
               />,
             ],
@@ -171,7 +172,7 @@ function ArticleSections({ article }: { readonly article: Article | undefined })
               'Last changed',
               <Value
                 key="changed"
-                text={loaded(({ updatedAt }) => time.formatDateTime(updatedAt))}
+                text={loaded(({ updatedAt }) => formatDateTime(updatedAt))}
                 className="tabular-nums"
               />,
             ],

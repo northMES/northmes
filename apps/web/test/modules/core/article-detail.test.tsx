@@ -3,7 +3,7 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CoreArticle } from '../../../src/modules/core/article.graphql.ts';
 import { companiesQuery, forbiddenError, viewerQuery } from './access-fixtures.ts';
 import {
@@ -16,7 +16,10 @@ import {
   renderCoreAt,
 } from './core-app.tsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const axle = article('AX-500', 'Axle 20 mm');
 
@@ -52,13 +55,27 @@ describe('article page', () => {
     );
   });
 
-  it('E06-S06 the summary leads with name and stock unit, and Origin uses the plant date and clock', async () => {
+  it('ADR0024 Origin distinguishes the two local occurrences of the repeated hour', async () => {
+    vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Europe/Stockholm');
+    const changed = {
+      ...axle,
+      createdAt: '2026-10-25T00:30:00Z',
+      updatedAt: '2026-10-25T01:30:00Z',
+    };
+    renderCoreAt(articleHref(axle.id), [articleQuery(changed)], { timeZone: 'Europe/Stockholm' });
+    await screen.findByText('2026-10-25 02:30 CEST');
+    expect(screen.getByText('2026-10-25 02:30 CET')).toBeDefined();
+  });
+
+  it('E06-S06 the summary leads with name and stock unit, and Origin labels remote plant time', async () => {
+    vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('UTC');
     const flange = {
       ...article('AX-20410', 'Fläns DN50 rostfri'),
       stockUnit: 'METRE',
       note: 'Ritning rev C gäller från vecka 2026-W41.',
     } as const;
     renderCoreAt(articleHref(flange.id), [articleQuery(flange)], {
+      timeZone: 'Europe/Stockholm',
       presentation: { dateFormat: 'dmyDot', hourCycle: 'h12', numberFormat: 'pointComma' },
     });
 
@@ -79,8 +96,8 @@ describe('article page', () => {
     expect(definitions(screen.getByRole('region', { name: 'Origin' }))).toEqual([
       ['Plants', 'Plant A'],
       ['Source', 'NorthMES'],
-      ['Created', '12.09.2026 7:15 am'],
-      ['Last changed', '05.10.2026 2:07 pm'],
+      ['Created', '12.09.2026 9:15 am CEST'],
+      ['Last changed', '05.10.2026 4:07 pm CEST'],
     ]);
   });
 

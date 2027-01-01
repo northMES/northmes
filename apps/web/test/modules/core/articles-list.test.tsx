@@ -3,7 +3,7 @@
 import { coreLinks } from '@northmes/core-contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CoreArticles } from '../../../src/modules/core/screens/articles/articles.graphql.ts';
 import { companiesQuery, forbiddenError } from './access-fixtures.ts';
 import {
@@ -13,15 +13,18 @@ import {
   articlesQuery,
   bodyRows,
   firstPage,
-  lastChangedText,
   plant,
   renderCoreAt,
 } from './core-app.tsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('articles list', () => {
   it('E06-S06 the articles list shows the first 25 articles, newest change first, with the row range, each number a link to its article', async () => {
+    vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('UTC');
     const articles = articleRange(25);
     renderCoreAt(coreLinks.articles({ plant }).href, [
       articlesQuery(firstPage, articlesPage(articles, { totalCount: 60, hasNextPage: true })),
@@ -36,7 +39,7 @@ describe('articles list', () => {
       'Plant A',
       '',
       'NorthMES',
-      lastChangedText,
+      '2026-10-05 14:07',
     ]);
     expect(bodyRows(table)[24]).toEqual([
       'Axle 524 mm',
@@ -45,7 +48,7 @@ describe('articles list', () => {
       'Plant A',
       '',
       'NorthMES',
-      lastChangedText,
+      '2026-10-05 14:07',
     ]);
     expect(within(table).getByRole('link', { name: 'AX-500' }).getAttribute('href')).toBe(
       coreLinks.articles.article({ plant, articleId: articles[0]?.id ?? '' }).href,
@@ -66,6 +69,7 @@ describe('articles list', () => {
   });
 
   it('E06-S06 the list shows the full code, stock unit, source and plant-formatted change time', async () => {
+    vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('Europe/Stockholm');
     const hose = {
       ...article('AX-31007-SS-316L-R02', 'Hydraulslang 12 mm'),
       stockUnit: 'METRE',
@@ -92,7 +96,7 @@ describe('articles list', () => {
       'Plant A',
       '',
       'Pyramid',
-      '05.10.2026 2:07 pm',
+      '05.10.2026 2:07 pm UTC',
     ]);
   });
 

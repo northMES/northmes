@@ -6,7 +6,7 @@ import { useQuery } from '@apollo/client/react';
 import { unitOf } from '@northmes/contracts';
 import { coreLinks } from '@northmes/core-contracts';
 import { usePresentation } from '@northmes/ui';
-import { usePlantTime, useShell } from '@northmes/web-sdk';
+import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Archive, Plus } from 'lucide-react';
 import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
@@ -39,6 +39,7 @@ import {
 } from '../../article-list-search.ts';
 import { plantsLabel } from '../../article-plants.ts';
 import { readForbiddenState } from '../../no-access.tsx';
+import { useArticleDateTime } from '../../use-article-date-time.ts';
 import { usePlaces } from '../../use-places.ts';
 import { CoreArticleFacets } from './article-facets.graphql.ts';
 import { CoreArticles, type CoreArticlesQuery } from './articles.graphql.ts';
@@ -97,10 +98,10 @@ function ArticleName({ article }: { article: ArticleRow }) {
 }
 
 function LastChanged({ value }: { readonly value: string }) {
-  const time = usePlantTime();
+  const formatDateTime = useArticleDateTime();
   return (
     <time dateTime={value} className="text-muted-foreground tabular-nums">
-      {time.formatDateTime(value)}
+      {formatDateTime(value)}
     </time>
   );
 }

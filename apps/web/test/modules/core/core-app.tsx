@@ -50,9 +50,11 @@ export const plant = 'plant-a';
 function PlantStub({
   readsAtPlant,
   presentation,
+  timeZone,
 }: {
   readonly readsAtPlant: boolean;
   readonly presentation: Presentation | undefined;
+  readonly timeZone: string;
 }) {
   const { plant } = useParams({ strict: false });
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -62,6 +64,7 @@ function PlantStub({
     <ShellProvider
       value={{
         plant,
+        timeZone,
         ...(presentation && { presentation }),
         home: { label: 'Articles', href: coreLinks.articles({ plant }).href },
         ...company,
@@ -91,6 +94,7 @@ export function renderCoreAt(
     contributions = [],
     dataLanguage,
     presentation,
+    timeZone = 'UTC',
     hold,
     plantSettingsSource = g1PlantSettingsSource,
     customersSource = g1CustomersSource,
@@ -101,6 +105,7 @@ export function renderCoreAt(
     readonly contributions?: readonly SlotContribution[];
     readonly dataLanguage?: string;
     readonly presentation?: Presentation;
+    readonly timeZone?: string;
     readonly hold?: ApolloLink;
     readonly plantSettingsSource?: PlantSettingsSource;
     readonly customersSource?: CustomersSource | null;
@@ -113,7 +118,9 @@ export function renderCoreAt(
     routeTree: createShellRoutes({
       modules: [coreModule],
       companyScoped,
-      plantComponent: () => <PlantStub readsAtPlant={readsAtPlant} presentation={presentation} />,
+      plantComponent: () => (
+        <PlantStub readsAtPlant={readsAtPlant} presentation={presentation} timeZone={timeZone} />
+      ),
     }),
     history: createMemoryHistory({ initialEntries: [href] }),
   });
@@ -231,8 +238,9 @@ export const plants = {
 /** When the fixtures' articles last changed: 2026-10-05 14:07 in the browser's time zone. */
 export const lastChanged = new Date(2026, 9, 5, 14, 7).toISOString();
 
-/** lastChanged as the Last changed column shows it. */
-export const lastChangedText = '2026-10-05 14:07';
+/** Article fixtures use a UTC plant. Article groups still show the browser's clock. */
+export const lastChangedText =
+  Temporal.Now.timeZoneId() === 'UTC' ? '2026-10-05 14:07' : '2026-10-05 14:07 UTC';
 
 /**
  * A fictional article with an id made from its code, active unless archivedAt says otherwise,

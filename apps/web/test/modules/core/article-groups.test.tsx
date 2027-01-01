@@ -18,7 +18,6 @@ import {
   articleQuery,
   bodyRows,
   lastChanged,
-  lastChangedText,
   plant,
   renderCoreAt,
   spoken,
@@ -90,8 +89,8 @@ describe('article groups', () => {
     const table = await screen.findByRole('table', { name: 'Article groups' });
     await waitFor(() => expect(bodyRows(table)).toHaveLength(2));
     expect(bodyRows(table)).toEqual([
-      ['CO', 'Consumables', lastChangedText],
-      ['FL', 'Flanges', lastChangedText],
+      ['CO', 'Consumables', '2026-10-05 14:07'],
+      ['FL', 'Flanges', '2026-10-05 14:07'],
     ]);
     expect(within(table).getByRole('link', { name: 'FL' }).getAttribute('href')).toBe(
       coreLinks.articleGroups.articleGroup({ plant, articleGroupId: flanges.id }).href,
