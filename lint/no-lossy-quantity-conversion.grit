@@ -1,7 +1,14 @@
 language js
 
 or {
+  `Number($value ?? $fallback)`,
+  `Number($value!)`,
   `Number($value)`,
+  `+$value`,
+  `parseInt($value, $radix)`,
+  `Number.parseInt($value, $radix)`,
+  `parseInt($value)`,
+  `Number.parseInt($value)`,
   `parseFloat($value)`,
   `Number.parseFloat($value)`
 } where {
