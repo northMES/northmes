@@ -4,6 +4,11 @@ import { planningLinks } from '@northmes/planning-contracts';
 import { cleanup, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
+import {
+  boardSearch,
+  ganttSearch,
+  startOfFrom,
+} from '../../../src/modules/planning/gantt-search.ts';
 import { shellModules } from '../../../src/modules.ts';
 import { resetAnnouncements } from '../../../src/ui/lib/announce.ts';
 import { companies, fakeApi, renderShellAt, viewer } from '../../settings-fixtures.tsx';
@@ -27,6 +32,13 @@ function open(
   paged = false,
   saveMaterial?: () => Promise<Response>,
   numberFormat?: () => string,
+  {
+    timeZone,
+    firstSetupStartAt = '2027-01-03T23:30:00Z',
+  }: {
+    timeZone?: string;
+    firstSetupStartAt?: string;
+  } = {},
 ) {
   const api = fakeApi({
     CoreCompanies: () => ({
@@ -39,9 +51,10 @@ function open(
   });
   return renderShellAt(path, shellModules, {
     fetch: async (url, init) => {
-      if (numberFormat && String(url).includes('/web/modules?')) {
+      if ((numberFormat || timeZone) && String(url).includes('/web/modules?')) {
         const data = await (await api.fetch(url, init)).json();
-        data.plant.presentation.numberFormat = numberFormat();
+        if (timeZone) data.plant.timeZone = timeZone;
+        if (numberFormat) data.plant.presentation.numberFormat = numberFormat();
         data.plant.presentation.dateFormat = 'dmyDot';
         data.plant.presentation.hourCycle = 'h12';
         return Response.json(data);
@@ -236,6 +249,9 @@ function open(
       const second = variables.after === 'cursor-one';
       const data = {
         coreViewer: { plantPermissions: permissions },
+        planningGanttRows: {
+          edges: [{ node: { id: variables.id, firstSetupStartAt } }],
+        },
         planningProductionOrder: {
           version: 3,
           parentOrder: { id: 'parent', number: 'ROOT' },
@@ -294,6 +310,62 @@ function open(
     },
   });
 }
+it('PO1 hides live timelines from an order reader without calendar access', async () => {
+  open(href, undefined, null, [
+    'planning.productionOrder:read',
+    'core.equipment:read',
+    'core.equipmentGroup:read',
+  ]);
+  await screen.findByRole('heading', { name: 'Order LIVE' });
+  expect(screen.queryByRole('link', { name: 'Show on board' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Open on Gantt' })).toBeNull();
+});
+it.each([
+  ['2027-01-03T23:30:00Z', '2027-01-04T00:30', '2027-01-03T23:30:00Z'],
+  ['2026-10-25T00:30:00Z', '2026-10-25T02:30', '2026-10-25T00:30:00Z'],
+  ['2026-10-25T01:30:00Z', '2026-10-25T02:30', '2026-10-25T00:30:00Z'],
+] as const)(
+  'PO1 opens both live timelines for setup %s',
+  async (firstSetupStartAt, from, start) => {
+    const timeZone = 'Europe/Stockholm';
+    open(
+      href,
+      undefined,
+      null,
+      [
+        'planning.productionOrder:read',
+        'core.calendar:read',
+        'core.equipment:read',
+        'core.equipmentGroup:read',
+      ],
+      undefined,
+      false,
+      undefined,
+      undefined,
+      {
+        timeZone,
+        firstSetupStartAt,
+      },
+    );
+    const order = href.split('?')[0]?.split('/').at(-1);
+    for (const [name, path, parse] of [
+      ['Show on board', 'board', boardSearch],
+      ['Open on Gantt', 'order-gantt', ganttSearch],
+    ] as const) {
+      const link = await screen.findByRole('link', { name });
+      const url = new URL(link.getAttribute('href') ?? '', 'https://example.test');
+      expect(url.pathname).toBe(`/plant-a/planning/${path}`);
+      const search = parse(Object.fromEntries(url.searchParams));
+      expect(search).toEqual({
+        source: 'plant',
+        order,
+        from,
+        ...(path === 'order-gantt' && { q: 'LIVE' }),
+      });
+      expect(startOfFrom(search.from ?? '', 'week', timeZone, '06:00')).toBe(Date.parse(start));
+    }
+  },
+);
 it('#78 identifies the waiting customer when the planner can read customers', async () => {
   open(href, undefined, null, [
     'planning.productionOrder:read',

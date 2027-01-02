@@ -118,6 +118,13 @@ describe('ganttSearch (plan 18, URL state)', () => {
     expect(fromAt(Date.parse('2026-11-03T12:20:40Z'), zone)).toBe('2026-11-03T13:20');
   });
 
+  it('ADR0024 clamps a missing spring minute to the transition for links and production days', () => {
+    const zone = 'Europe/Stockholm';
+    const transition = Date.parse('2026-03-29T01:00:00Z');
+    expect(startOfFrom('2026-03-29T02:30', 'week', zone, '06:00')).toBe(transition);
+    expect(startOfFrom('2026-03-29', 'day', zone, '02:30')).toBe(transition);
+  });
+
   it('ends the chain with the order and keeps it only with one', () => {
     const gantt = ganttSearch({ zoom: 'week', from: '2026-11-02', order: 'po-1003', chain: 1 });
 

@@ -354,6 +354,34 @@ test('DR1 place a released stock order, restore the plant draft and focus the co
   await expect(savedJob.getByRole('cell', { name: 'Placed', exact: true })).toBeVisible();
   await expect(savedJob.getByRole('cell', { name: 'planned', exact: true })).toHaveCount(2);
   await checkA11y('Saved placement opened from the board');
+  const savedOrderUrl = page.url();
+  await page.getByRole('link', { name: 'Open on Gantt' }).click();
+  await expect(page.getByRole('button', { name: 'Actions for order LIVE-42' })).toBeVisible();
+  await expect(filter).toHaveValue('LIVE-42');
+  await checkA11y('Saved order opened on its Gantt row');
+  await page.goto(savedOrderUrl);
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 480, height: 800 });
+  const navigation = page.getByRole('button', { name: 'Open navigation' });
+  await expect(navigation).toBeInViewport({ ratio: 1 });
+  for (const name of ['Open on Gantt', 'Show on board', 'Settings', 'Back to Release orders']) {
+    await expect(page.getByRole('link', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await checkA11y('Saved order with timeline links at 480 px');
+  await navigation.click();
+  const sheet = page.getByRole('dialog', { name: 'Navigation' });
+  await expect(sheet).toHaveCSS('opacity', '1');
+  await expect(sheet.getByRole('button', { name: 'Help' })).toBeInViewport({ ratio: 1 });
+  await checkA11y('Navigation from the saved order at 480 px');
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Show on board' }).click();
+  await expect(scheduled).toBeInViewport();
+  await expect(page).toHaveURL(/source=plant/);
+  const savedDetails = page.getByRole('dialog').filter({ hasText: 'LIVE-42' });
+  await expect(savedDetails).toHaveCSS('opacity', '1');
+  await checkA11y('Saved order opened on the planning board');
+  if (originalViewport) await page.setViewportSize(originalViewport);
+  await page.goto(savedOrderUrl);
   await page.getByRole('link', { name: 'Back to Release orders' }).click();
   const editDeadline = row.getByRole('button', { name: 'Edit deadline for order LIVE-42' });
   await editDeadline.click();
