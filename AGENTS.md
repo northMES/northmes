@@ -7,6 +7,7 @@ The plan lives in `docs/plan/`, the architecture decisions in `docs/adr/` (index
 ## Working rules
 
 - Test-driven, one behaviour at a time: write its failing test, make it pass, then refactor.
+- For every new or revised engineering decision, check whether Biome can reliably detect violations. If it can, add or extend a rule with the implementation. Prefer a built-in rule, then a scoped GritQL plugin. Test an allowed example and a violation, scan the affected code and report the findings and fixes in the pull request. Use tests for behaviour that depends on runtime values.
 - For every bug or security fix, [assess backports](docs/adr/0098-backport-fixes-to-supported-release-lines.md#assess-backports). Record which supported release lines need the fix and why, even when none do. Keep undisclosed vulnerabilities in the private [security report](SECURITY.md#reporting-a-vulnerability).
 - Read `docs/agents/testing.md` when writing or reviewing tests. For a test audit, a failure check or a proposed removal, follow `.claude/skills/test-quality/SKILL.md`.
 - Each integration and end-to-end test run starts its own Postgres with `@testcontainers/postgresql`.
