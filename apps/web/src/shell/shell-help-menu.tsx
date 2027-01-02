@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/primitives/dropdown-menu.tsx';
+import { shellSearch } from './shell-pages.ts';
 
 export interface ShellHelpMenuProps {
   /** The modules in their sidebar order, whose help entries the menu lists. */
@@ -77,7 +78,7 @@ export function ShellHelpMenu({ modules, allPagesHref, side = 'bottom' }: ShellH
             {groups.length > 0 && <DropdownMenuSeparator />}
             <DropdownMenuItem
               ref={allPagesHref === firstHref ? first : undefined}
-              render={linkFor(allPagesHref)}
+              render={<Link to={allPagesHref} search={shellSearch} />}
             >
               All pages
             </DropdownMenuItem>

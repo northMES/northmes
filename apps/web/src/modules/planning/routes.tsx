@@ -171,9 +171,12 @@ export function planningRoutes(plantRoute: PlantRoute) {
   });
   const tableSearch = (raw: Record<string, unknown>) =>
     urlSearchOf(raw.source === 'plant' ? plantJobsSearch(raw) : sharedJobsSearch(raw));
+  const jobKeys = ['equipment', 'article'];
+  const timelineKeys = ['order', 'chain'];
   const boardRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.board).path,
+    staticData: { plantScopedPaging: true, plantSelection: [...timelineKeys, 'move', ...jobKeys] },
     validateSearch: (raw: Record<string, unknown>) =>
       raw.view === 'table' ? { ...tableSearch(raw), view: 'table' } : boardSearch(raw),
     component: lazyRouteComponent(() => import('./screens.ts'), 'BoardScreen'),
@@ -188,6 +191,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const ganttRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.gantt).path,
+    staticData: { plantSelection: timelineKeys },
     validateSearch: ganttSearch,
     component: lazyRouteComponent(() => import('./screens.ts'), 'GanttScreen'),
   });
@@ -196,6 +200,7 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const jobOrdersRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.jobOrders).path,
+    staticData: { plantScopedPaging: true, plantSelection: jobKeys },
     validateSearch: tableSearch,
     component: lazyRouteComponent(() => import('./screens.ts'), 'JobOrdersScreen'),
   });
@@ -209,7 +214,10 @@ export function planningRoutes(plantRoute: PlantRoute) {
   const orderListRoute = createRoute({
     getParentRoute: () => ordersRoute,
     path: '/',
-    staticData: { plantScopedPaging: true },
+    staticData: {
+      plantScopedPaging: true,
+      plantSelection: ['order', 'occurrence', 'details', 'article', 'customer'],
+    },
     validateSearch: (raw: Record<string, unknown>) => urlSearchOf(orderListSearch(raw)),
     component: Orders,
   });

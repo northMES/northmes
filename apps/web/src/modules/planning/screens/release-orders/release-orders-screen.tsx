@@ -9,6 +9,7 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { PanelTop } from 'lucide-react';
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
@@ -19,6 +20,7 @@ import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { Label } from '../../../../ui/primitives/label.tsx';
 import { OrderArticle } from '../../components/order-article/index.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
+import { canReadTimeline } from '../../timeline-access.ts';
 import { type BoardOrder, PlanningBoard, type PlanningBoardQuery } from './board.graphql.ts';
 import { OrderDeadline } from './order-deadline.tsx';
 import { ReleaseOrderButton } from './release-order-button.tsx';
@@ -159,7 +161,7 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
     before,
   } = linkEntry(planningLinks.release).search(useSearch({ strict: false }));
   const show = (search: Record<string, unknown>) =>
-    navigate({ to: '.', search, replace: true, resetScroll: false });
+    navigate({ to: '.', search: keepPlantSource(search), replace: true, resetScroll: false });
   const firstPage = (value?: string) => show(value ? { q: value } : {});
   const {
     data: current,
@@ -302,9 +304,7 @@ function PlantReleaseOrders({ plant }: { readonly plant: string }) {
                 Plant job orders
               </a>
             )}
-            {['core.calendar:read', 'core.equipment:read', 'core.equipmentGroup:read'].every(
-              (key) => data?.coreViewer.plantPermissions.includes(key),
-            ) && <TimelineLinks />}
+            {canReadTimeline(data?.coreViewer.plantPermissions) && <TimelineLinks />}
           </div>
         </div>
       }

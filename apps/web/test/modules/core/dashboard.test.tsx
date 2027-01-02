@@ -160,7 +160,7 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
   it('lets a viewer retry creating their own tab alongside a read-only shared tab and selects it', async () => {
     const user = userEvent.setup();
     const router = renderCoreAt(
-      dashboard.href,
+      coreLinks.dashboard({ plant }, { source: 'plant' }).href,
       [
         tabsQuery(tab('Team', 'PLANT')),
         viewerQuery(['core.article:read']),
@@ -180,7 +180,9 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
     await announced(failure);
     expect(screen.queryByText(/private details/)).toBeNull();
     await user.click(create);
-    await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'tab-my-dashboard' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ source: 'plant', tab: 'tab-my-dashboard' }),
+    );
     expect((await screen.findByRole('tab', { selected: true })).textContent).toBe('My dashboard');
     expect(screen.getByRole('tab', { name: 'Team' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Create personal tab' })).toBeNull();
@@ -210,6 +212,32 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
     await user.click(retry);
     expect(await screen.findByText('18')).toBeDefined();
   });
+  it('opens a saved order without requesting article data for an order-only reader', async () => {
+    renderCoreAt(
+      dashboard.href,
+      [
+        tabsQuery(
+          tab('Work', 'OWN', [widget('plant-v1-orders', 'LIST', 'MEDIUM', 0, 0, 'Orders')]),
+        ),
+        viewerQuery(['planning.productionOrder:read']),
+        {
+          request: { query: DashboardOrders, variables: { showArticle: false } },
+          result: {
+            data: {
+              planningProductionOrderList: {
+                totalCount: 1,
+                edges: [{ node: { id: 'order-41', number: 'PO-41', status: 'planned' } }],
+              },
+            },
+          },
+        },
+      ],
+      { examples: false },
+    );
+    const link = await screen.findByRole('link', { name: 'PO-41' });
+    expect(link.getAttribute('href')).toBe('/plant-a/planning/orders/order-41?source=plant');
+    expect(link.closest('li')?.textContent).toContain('Planned');
+  });
   it('shows plant records and full counts even before a tab exists', async () => {
     renderCoreAt(
       dashboard.href,
@@ -221,12 +249,21 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
           result: { data: { coreArticles: { totalCount: 97 } } },
         },
         {
-          request: { query: DashboardOrders },
+          request: { query: DashboardOrders, variables: { showArticle: true } },
           result: {
             data: {
               planningProductionOrderList: {
                 totalCount: 14,
-                edges: [{ node: { id: 'o', number: 'PO-238', status: 'released' } }],
+                edges: [
+                  {
+                    node: {
+                      id: 'o',
+                      number: 'PO-238',
+                      status: 'released',
+                      article: { id: 'a', name: 'Monteringsplatta', code: 'BR-100' },
+                    },
+                  },
+                ],
               },
             },
           },
@@ -244,10 +281,13 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
           },
         },
       ],
-      { examples: false },
+      { examples: false, dataLanguage: 'sv' },
     );
     expect(await screen.findByText('97')).toBeDefined();
-    expect((await screen.findByText('PO-238')).closest('li')?.textContent).toContain('released');
+    const link = await screen.findByRole('link', { name: 'PO-238' });
+    expect(link.getAttribute('href')).toBe('/plant-a/planning/orders/o?source=plant');
+    expect(link.closest('li')?.textContent).toMatch(/Monteringsplatta.*BR-100.*PO-238.*Released/);
+    expect(screen.getByText('Monteringsplatta').getAttribute('lang')).toBe('sv');
     expect(await screen.findByRole('row', { name: 'M-75 Lathe Yes' })).toBeDefined();
     expect(await screen.findByText('Plannable: 38')).toBeDefined();
     expect(screen.getByText('Not plannable: 4')).toBeDefined();
@@ -277,16 +317,19 @@ describe('the dashboard at the plant root (design shell-454, option A)', () => {
 
   it('opens the tab the URL names, and a tab the user picks goes into the URL', async () => {
     const user = userEvent.setup();
-    const router = renderCoreAt(coreLinks.dashboard({ plant }, { tab: shiftOverview.id }).href, [
-      tabsQuery(companyOverview, shiftOverview, myShift),
-    ]);
+    const router = renderCoreAt(
+      coreLinks.dashboard({ plant }, { tab: shiftOverview.id, source: 'plant' }).href,
+      [tabsQuery(companyOverview, shiftOverview, myShift)],
+    );
 
     expect((await screen.findByRole('tab', { selected: true })).textContent).toBe('Shift overview');
     expect(await screen.findByText('Everyone at this plant sees this tab.')).toBeDefined();
 
     await user.click(screen.getByRole('tab', { name: 'My shift' }));
 
-    await waitFor(() => expect(router.state.location.search).toEqual({ tab: myShift.id }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ source: 'plant', tab: myShift.id }),
+    );
     expect((await screen.findByRole('tab', { selected: true })).textContent).toBe('My shift');
     expect(
       await screen.findByText('Only you see this tab, at every plant of the company.'),

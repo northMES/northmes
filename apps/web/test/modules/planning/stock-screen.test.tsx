@@ -108,11 +108,13 @@ describe('the Stock page of a plant (design #729, ST1 to ST7)', () => {
   });
 
   it('#729 ST1 keeps the articles below zero, then one kind, then sums one warehouse, in the URL', async () => {
-    const router = renderPlanningAt(stock);
+    const router = renderPlanningAt(withSearch(stock, { source: 'plant' }));
     const table = await screen.findByRole('table', { name: 'Stock of Plant A by article' });
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Below zero only' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({ preview: 'g1', below: 1 }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ source: 'plant', preview: 'g1', below: 1 }),
+    );
     expect(bodyRows(table).map((row) => row[0])).toEqual([
       '30-2011Round bar 36 C45',
       '20-1003Gear blank 32',

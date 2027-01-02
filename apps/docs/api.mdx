@@ -157,9 +157,13 @@ Use the number and date examples in the form. The form keeps those formats if th
 
 For a stock order, send `planningCreateProductionOrder` a client-generated `id`, an `articleId`, a positive `quantity` as decimal text and a `deadlineDate`. The article must have a routing at the plant. Omit `number` for a number based on the ID. Reuse the same ID and values on retry. The quantity can have up to six decimal places.
 
-**Priority** is optional. Enter a whole number from 1 to 9999 or send it as `priority` when you create the order. The Gantt shows orders with the same deadline in ascending priority order, with blank priorities last. Priority does not schedule jobs. You cannot edit it after creation.
+**Priority** is optional. Enter a whole number from 1 to 9999 or send it as `priority` when you create the order. The Gantt shows orders with the same deadline in ascending priority order, with blank priorities last. Priority does not schedule jobs.
 
-An identical retry returns the current order, including any later deadline edits. It does not reset the deadline or advance the plan revision. A different deadline or priority with the same creation ID conflicts.
+For a planned or released manual stock order, choose **Edit order**, then **Edit** beside **Priority**. Enter a new value and choose **Save priority**, or choose **Clear priority**. Orders without a manual stock order creation record show the priority as read-only.
+
+Use `planningSetProductionOrderPriority` with `id`, `expectedVersion` and `priority` when `manualStockOrder` is true. Reading `priority` or `manualStockOrder` requires `planning.productionOrder:read` at the plant. Setting or clearing priority requires both `planning.productionOrder:read` and `planning.productionOrder:update`, even if the value stays the same. Sending null or omitting `priority` clears it. A change advances the plan revision. If another edit changed the order version, reload before trying again.
+
+An identical creation retry returns the current order, including any later deadline or priority edits. It does not reset either field or advance the plan revision. A different deadline or priority with the same creation ID conflicts.
 
 `ProductionOrder.stockUnit` records the article unit at creation. Release refuses a different unit with `planning.production_order.stock_unit_changed`. The order stays planned and no jobs are created.
 

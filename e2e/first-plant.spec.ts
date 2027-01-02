@@ -137,29 +137,43 @@ test('E05-S15 the first stock order appears in Production orders and Release ord
     .selectOption({ label: 'BR-100, Mounting plate' });
   await page.getByLabel('Quantity', { exact: true }).fill('120');
   await page.getByLabel('Deadline date', { exact: true }).fill('2030-01-02');
-  await page.getByLabel(/^Order number/).fill('FIRST-120');
+  // A short identifier still needs a 24 px wide target on the dashboard.
+  await page.getByLabel(/^Order number/).fill('A1');
   await checkPage('first valid stock order');
   await page.getByRole('button', { name: 'Create order' }).click();
-  await main.getByRole('link', { name: 'Open order FIRST-120' }).click();
-  await expect(main.getByRole('heading', { name: 'Order FIRST-120' })).toBeVisible();
+  await main.getByRole('link', { name: 'Open order A1' }).click();
+  await expect(main.getByRole('heading', { name: 'Order A1' })).toBeVisible();
   await checkPage('first saved order');
   await page.reload();
   await expect(main.getByText('Mounting plate', { exact: true })).toBeVisible();
   await open('Production orders');
-  await expect(main.getByRole('link', { name: 'FIRST-120' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'A1' })).toBeVisible();
   await checkPage('first production order in list');
   await release.click();
-  await expect(main.getByRole('button', { name: 'Release order FIRST-120' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Release order A1' })).toBeVisible();
   await checkPage('first production order ready for release');
-  await main.getByRole('button', { name: 'Release order FIRST-120' }).click();
-  await expect(main.getByRole('row').filter({ hasText: 'FIRST-120' })).toContainText('Released');
+  await main.getByRole('button', { name: 'Release order A1' }).click();
+  await expect(main.getByRole('row').filter({ hasText: 'A1' })).toContainText('Released');
   await checkPage('first released production order');
   await open('Job orders');
-  const job = main.getByRole('row').filter({ hasText: 'FIRST-120.10' });
+  const job = main.getByRole('row').filter({ hasText: 'A1.10' });
   await expect(job).toContainText('Not placed');
   await signInAgain();
   await expect(job).toContainText('Mounting plate');
   await checkPage('first saved job before machine setup');
+  await open('Dashboard');
+  const saved = main.getByRole('link', { name: 'A1', exact: true });
+  await expect(saved).toBeVisible();
+  const target = await saved.boundingBox();
+  expect(target?.height).toBeGreaterThanOrEqual(24);
+  expect(target?.width).toBeGreaterThanOrEqual(24);
+  await expect(main.getByRole('listitem').filter({ hasText: 'A1' })).toContainText(
+    'Mounting plate',
+  );
+  await checkPage('first released order on the dashboard');
+  await saved.click();
+  await expect(main.getByRole('heading', { name: 'Order A1' })).toBeVisible();
+  await checkPage('saved order opened from the dashboard');
 });
 
 test('E07-S02 first admin creates customer demand and recovers saved supply after signing out', async ({
@@ -675,7 +689,10 @@ test('E05-S15 The first calendar in Settings opens planning without machines or 
   await checkA11y('First plant calendars');
   await empty('Plant exceptions', 'No plant calendar yet');
   await hours.click();
+  await expect(main.getByRole('heading', { name: 'Plant working hours' })).toBeVisible();
   await open('Calendars');
+  await expect(main.getByRole('heading', { name: 'No plant calendar yet' })).toBeVisible();
+  await hours.click();
   await expect(page.getByText(/production day starts at 06:00 in Europe\/Stockholm/)).toBeVisible();
   await checkA11y('First plant clock before shifts');
   await page.getByRole('button', { name: 'New calendar' }).click();
@@ -756,6 +773,9 @@ test('E05-S15 Planning saves Monday in Stockholm while the UTC browser is still 
   // Settings collapses the main sidebar. Check contrast after its labels finish fading.
   await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '0');
   await page.getByRole('link', { name: 'Calendars', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Saved exceptions' })).toBeVisible();
+  await checkA11y('Plant exceptions after saving the first planning calendar');
+  await page.getByRole('link', { name: 'Plant working hours' }).click();
   await expect(page.getByRole('heading', { name: 'Plant working hours' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'From 2027-01-04' })).toBeVisible();
   await expect(

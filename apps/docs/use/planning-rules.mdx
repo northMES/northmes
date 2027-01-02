@@ -49,6 +49,12 @@ In **Production orders**, open the order number and choose **Edit order**, then 
 
 Leave the time blank to follow the displayed deadline rule. Enter `00:00` to keep midnight even if the rule changes. Choose **Save deadline** to apply the change or **Clear deadline** to remove the date and time.
 
+## Change a stock order's priority
+
+Open the order in **Production orders** and choose **Edit order**. Beside **Priority**, choose **Edit**. Enter a whole number from 1 to 9999 and choose **Save priority**, or choose **Clear priority**. For orders with the same deadline, the Gantt lists lower numbers first and orders without a priority last. Changing priority leaves scheduled jobs in place.
+
+You need read and update access to production orders at the plant. You can change priority before or after release when NorthMES has a record that someone created the stock order manually.
+
 ## Link a child order
 
 Open **Release orders** and choose the number of the order that supplies another order. Under **Order links**, select the **Parent order** and choose **Link parent**. You need permission to read and update production orders at the plant.
@@ -99,6 +105,8 @@ You can edit or retire a line before work starts. Retirement removes the line fr
 Searching the article or warehouse list keeps your selection until you choose a replacement. Notes can span several lines. If the screen confirms the save but cannot refresh, choose **Retry** to reload the list. You do not need to submit the change again.
 
 ## Schedule a released order
+
+On the production order, choose **Open on Gantt** to filter by order number or **Show on board** to find its jobs. Both links require read access to calendars, machines and equipment groups. When work has a saved placement, the links open at the first setup in plant time.
 
 On the order Gantt, press **M** on a focused block to move it. If the hover card is open, press **Escape** once to close the card and again to cancel the move.
 
@@ -221,9 +229,11 @@ If you open a link without permission to read its machines or articles, the tabl
 
 Shared board links with `view=table` open **Job orders**. Keep `source=plant` in the link for saved jobs. The link keeps the search, filters, sort and grouping. Groups open expanded for the recipient, who sees their own draft. Timeline dates and zoom levels do not limit the list.
 
+At a demo plant, links with `source=plant` show saved data. The sidebar, **All pages** and **Settings** keep that choice. Switching plants keeps the choice too, but clears the selected order. Opening a demo page directly without `source=plant` can show examples.
+
 ## Maintain working hours
 
-Open **Settings** and choose **Calendars**. On **Plant working hours**, choose **New calendar**. The calendar uses the time zone and production day start saved when the plant was created. For an older plant without a clock, enter both values before saving the first calendar. Check them carefully because you cannot change them later.
+Open **Settings** and choose **Calendars**. If **Plant exceptions** opens, follow **Plant working hours**. On **Plant working hours**, choose **New calendar**. The calendar uses the time zone and production day start saved when the plant was created. For an older plant without a clock, enter both values before saving the first calendar. Check them carefully because you cannot change them later.
 
 Enter the date the pattern starts. Add a shift for each working day, with breaks inside the shift. A shift from 22:00 to 06:00 ends the next day. For rotating shifts, add weeks in sequence. The first week starts on the Monday containing the effective date. If you choose **Odd and even ISO weeks**, enter the odd week first. Confirm a start on any day other than Monday.
 

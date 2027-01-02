@@ -311,9 +311,10 @@ describe('equipment', () => {
 
     const answer = await place.plantAdminA.send(listMachines, { groupId: 'abc' });
 
+    expect(answer.errors?.[0]?.extensions?.correlationId).toEqual(expect.any(String));
     expect(refusal(answer)).toEqual({
       code: 'BAD_USER_INPUT',
-      errorCode: undefined,
+      errorCode: 'core.invalid_input',
       paths: [['groupId']],
     });
   });

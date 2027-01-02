@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import 'reflect-metadata';
-import { HttpStatus, NotFoundException } from '@nestjs/common';
+import { HttpException, HttpStatus, NotFoundException } from '@nestjs/common';
 import {
   defineCommandContract,
   defineListDeclaration,
@@ -18,6 +18,7 @@ import {
   runOperation,
   type Surface,
 } from '@northmes/sdk/operations';
+import { problemOf } from '@northmes/sdk/rest';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -39,7 +40,7 @@ const gauge = z.object({
 
 const getGauge = defineQueryContract({
   name: 'tools.getGauge',
-  input: z.object({ id: z.uuid() }),
+  input: z.strictObject({ id: z.uuid() }),
   output: gauge,
   permission: 'tools.gauge:read',
 });
@@ -297,6 +298,53 @@ describe('runOperation', () => {
     });
   });
 
+  it('ADR0073-W3 a Nest rate limit keeps its status and correlation id', async () => {
+    const result = await run(
+      'get',
+      async () => {
+        throw new HttpException('Try again later.', HttpStatus.TOO_MANY_REQUESTS);
+      },
+      { input: { id: GAUGE_ID } },
+    );
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        status: 429,
+        code: 'core.request.rate_limited',
+        message: 'Try again later.',
+        correlationId: 'corr-1',
+      },
+    });
+  });
+
+  it.each([0, 27, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, '42'])(
+    'ADR0073-W3 WebMCP keeps only safe retry seconds from a Nest 429 (%s)',
+    async (retryAfterSeconds) => {
+      const result = await run(
+        'get',
+        async () => {
+          throw new HttpException(
+            { message: 'Try again later.', details: { retryAfterSeconds, internal: true } },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        },
+        { surface: 'webmcp', input: { id: GAUGE_ID } },
+      );
+      expect(result).toEqual({
+        ok: false,
+        error: {
+          status: 429,
+          code: 'core.request.rate_limited',
+          message: 'Try again later.',
+          correlationId: 'corr-1',
+          ...(retryAfterSeconds === 0 || retryAfterSeconds === 27
+            ? { details: { retryAfterSeconds } }
+            : {}),
+        },
+      });
+    },
+  );
+
   it('ADR0073-W3 an input that fails the contract is 400 core.invalid_input with field errors, and the handler does not run', async () => {
     const handle = vi.fn(async () => storedGauge());
 
@@ -314,6 +362,20 @@ describe('runOperation', () => {
         ],
       },
     });
+  });
+
+  it('ADR0073-W3 an unknown key stays out of the REST problem', async () => {
+    const result = await run('get', async () => storedGauge(), {
+      input: { id: GAUGE_ID, 'private-marker': true },
+    });
+    if (result.ok) throw new Error('Expected a rejected query');
+    const problem = problemOf(result.error, '/api/v1/tools/gauges');
+    expect(problem).toMatchObject({
+      code: 'core.invalid_input',
+      correlationId: 'corr-1',
+      errors: [{ path: [], code: 'unrecognized_keys' }],
+    });
+    expect(JSON.stringify(problem)).not.toContain('private-marker');
   });
 
   it('ADR0073-W3 the permission gate runs before the handler and its refusal is the answer', async () => {

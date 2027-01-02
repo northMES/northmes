@@ -9,6 +9,7 @@ import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Archive, Plus } from 'lucide-react';
+import { plantSource } from '../../../../plant-source.ts';
 import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
@@ -70,6 +71,7 @@ function ArticleLink({ article }: { readonly article: ArticleRow }) {
   return (
     <Link
       to={coreLinks.articles.article({ plant, articleId: article.id }).href}
+      search={plantSource}
       className="inline-flex min-h-(--nm-target-min) min-w-(--nm-target-min) max-w-56 items-center rounded-sm font-mono text-sm font-medium wrap-anywhere text-link underline underline-offset-2 hover:no-underline"
     >
       {article.code}

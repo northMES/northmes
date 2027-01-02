@@ -35,6 +35,7 @@ export { recordStockCount } from './record-stock-count.ts';
 export { releaseProductionOrder } from './release-production-order.ts';
 export { jobLockChanged, setOperationLocked } from './set-operation-locked.ts';
 export { setProductionOrderDeadline } from './set-production-order-deadline.ts';
+export { setProductionOrderPriority } from './set-production-order-priority.ts';
 export {
   maxBlockFields,
   planningDefaults,

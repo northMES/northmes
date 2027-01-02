@@ -212,6 +212,7 @@ describe('schemaSdl', () => {
       'planningSetOperationLocked',
       'planningSetProductionOrderDeadline',
       'planningSetProductionOrderDemand',
+      'planningSetProductionOrderPriority',
       'planningUpdateCustomerOrder',
       'planningUpdateCustomerOrderLine',
     ]);

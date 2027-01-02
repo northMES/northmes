@@ -4,7 +4,7 @@ import { type ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/co
 import { BaseExceptionFilter } from '@nestjs/core';
 import type { GqlContextType } from '@nestjs/graphql';
 import { GraphQLError } from 'graphql';
-import { DomainError, type DomainErrorStatus } from './domain-error.ts';
+import { DomainError, type DomainErrorStatus, type FieldError } from './domain-error.ts';
 
 /** The GraphQL extensions.code of each HTTP status an error may carry (ADR 0012). */
 const graphqlCodes: Readonly<Record<DomainErrorStatus, string>> = {
@@ -47,6 +47,22 @@ export function toGraphQLError(exception: unknown): GraphQLError | undefined {
       fieldErrors: exception.fieldErrors,
     },
   });
+}
+
+/** Parsers also run without Nest's filter, so return the same GraphQL error to direct callers. */
+export function invalidGraphQLInput(label: string, fieldErrors: FieldError[]): GraphQLError {
+  const problems = fieldErrors.map(
+    ({ path, message }) => `${path.join('.') || 'input'}: ${message}`,
+  );
+  const error = new DomainError({
+    status: HttpStatus.BAD_REQUEST,
+    code: 'core.invalid_input',
+    message: `${label}: ${problems.join('; ')}`,
+    fieldErrors,
+  });
+  const mapped = toGraphQLError(error);
+  if (!mapped) throw error;
+  return mapped;
 }
 
 /**

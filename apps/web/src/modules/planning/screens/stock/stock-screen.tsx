@@ -6,6 +6,7 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Clock, Lock, PackageOpen, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { FilterChip } from '../../../../ui/components/filter-chip/index.ts';
@@ -310,7 +311,11 @@ export function StockScreen() {
   const view = stockSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const show = (next: StockSearch) =>
-    navigate({ to: '.', search: { preview: 'g1', ...urlSearchOf(next) }, replace: true });
+    navigate({
+      to: '.',
+      search: keepPlantSource({ preview: 'g1', ...urlSearchOf(next) }),
+      replace: true,
+    });
   const { snapshot, error, retry } = useInventory(view.preview);
   const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
   const belowId = `${searchFieldId}-below`;

@@ -13,6 +13,8 @@ export const mainId = 'main';
 /** The id of the sidebar, which the sidebar trigger controls. */
 export const sidebarId = 'shell-sidebar';
 
+export { plantSource as shellSearch } from '../plant-source.ts';
+
 /**
  * Moves focus to the page's h1 after each path change, one frame after the new route rendered, and
  * to main when the page has no h1 that takes focus (ADR 0021). The first load moves no focus, so

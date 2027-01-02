@@ -5,6 +5,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 import { ExamplePlant } from '../../../../example-plant.ts';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announceWhileVisible } from '../../../../ui/lib/announce.ts';
@@ -131,7 +132,7 @@ export function DashboardScreen() {
   const created = creation.data?.coreCreatePersonalDashboardTab.id;
   useEffect(() => {
     if (!created) return;
-    void navigate({ to: '.', search: { tab: created } });
+    void navigate({ to: '.', search: keepPlantSource({ tab: created }) });
     setFocusEditLayout(true);
     creation.reset();
   }, [created, navigate, creation.reset]);
@@ -143,7 +144,7 @@ export function DashboardScreen() {
   const openTab = (tab: string) => {
     setEditing(undefined);
     setDirty(false);
-    void navigate({ to: '.', search: { tab } });
+    void navigate({ to: '.', search: keepPlantSource({ tab }) });
   };
   const stopEditing = () => {
     setEditing(undefined);

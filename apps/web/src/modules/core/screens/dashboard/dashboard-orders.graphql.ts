@@ -10,10 +10,10 @@ export {
 
 if (false) {
   gql`
-    query DashboardOrders {
+    query DashboardOrders($showArticle: Boolean!) {
       planningProductionOrderList(first: 10) {
         totalCount
-        edges { node { id number status } }
+        edges { node { id number status article @include(if: $showArticle) { id code name } } }
       }
     }
   `;

@@ -7,6 +7,7 @@ import { usePresentation } from '@northmes/ui';
 import { usePlantTime } from '@northmes/web-sdk';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { DataTable } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { SearchField } from '../../../../ui/components/search-field/index.ts';
@@ -53,7 +54,7 @@ export function PlantCustomerOrders() {
     void navigate({
       to: '.',
       replace: true,
-      search: { ...source, view, q: search || undefined, customer, ...cursor },
+      search: keepPlantSource({ ...source, view, q: search || undefined, customer, ...cursor }),
     });
   const link = (id: string, label: string) => (
     <Link
@@ -111,7 +112,10 @@ export function PlantCustomerOrders() {
             </Button>
           ))}
           {customerId && (
-            <Button variant="outline" onClick={() => void navigate({ to: '.', search: source })}>
+            <Button
+              variant="outline"
+              onClick={() => void navigate({ to: '.', search: keepPlantSource(source) })}
+            >
               Clear customer filter
             </Button>
           )}

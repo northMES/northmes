@@ -13,9 +13,11 @@ import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import { OrderArticle } from '../../components/order-article/index.ts';
+import { fromAt } from '../../gantt-search.ts';
 import { orderPageSearch } from '../../order-page-search.ts';
 import { onlyArticleDenied } from '../../order-read-error.ts';
 import { savedPlanLabel } from '../../saved-plan-label.ts';
+import { canReadTimeline } from '../../timeline-access.ts';
 import { usePlanningSearch } from '../../use-planning-search.ts';
 import { OrderLinks } from './order-links.tsx';
 import { OrderMaterialList } from './order-material-list.tsx';
@@ -99,6 +101,13 @@ export function PlantOrder({ id }: { readonly id: string }) {
   const jobs = data?.planningJobOrders;
   const permissions = data?.coreViewer?.plantPermissions ?? [];
   const rule = data?.planningDeadlineRule;
+  const timeline = data?.planningGanttRows?.edges[0]?.node;
+  const setup = timeline?.firstSetupStartAt;
+  const timelineSearch = {
+    source: 'plant',
+    order: id,
+    ...(setup && formats.timeZone && { from: fromAt(Date.parse(setup), formats.timeZone) }),
+  } as const;
   const inherited = rule
     ? `${rule.value === 'startOfDay' ? `Start of day, ${time.formatTime('00:00')}` : 'End of shift'} (${rule.source})`
     : 'Deadline rule unavailable';
@@ -148,6 +157,22 @@ export function PlantOrder({ id }: { readonly id: string }) {
     >
       {state.status === 'ready' && order && jobs && (
         <div className="grid gap-6">
+          {timeline?.id === id && canReadTimeline(permissions) && (
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <Link
+                className={buttonVariants({ variant: 'outline' })}
+                to={planningLinks.gantt({ plant }, { ...timelineSearch, q: order.number }).href}
+              >
+                Open on Gantt
+              </Link>
+              <Link
+                className={buttonVariants({ variant: 'outline' })}
+                to={planningLinks.board({ plant }, timelineSearch).href}
+              >
+                Show on board
+              </Link>
+            </div>
+          )}
           <div className="@container min-w-0 overflow-hidden rounded-xl border border-t-4 border-t-link bg-card text-sm">
             <dl className="grid gap-5 p-5 @lg:grid-cols-2 @3xl:grid-cols-3">
               <div className="min-w-0 @lg:col-span-2 @3xl:col-span-1">

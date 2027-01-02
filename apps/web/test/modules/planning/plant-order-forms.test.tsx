@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { planningLinks } from '@northmes/planning-contracts';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, assert, expect, it } from 'vitest';
 import { shellModules } from '../../../src/modules.ts';
@@ -22,7 +22,7 @@ const permissions = [
 ];
 const access = () => viewer(permissions, [], { [plantId]: permissions });
 
-it('PO4 saves the displayed version and clears the deadline with the returned version', async () => {
+it('PO4 edits the deadline and priority with each returned version and rejects invalid priorities', async () => {
   const editor = () =>
     viewer(['planning.productionOrder:read', 'planning.productionOrder:update'], []);
   const order = {
@@ -30,6 +30,7 @@ it('PO4 saves the displayed version and clears the deadline with the returned ve
     id: orderId,
     number: 'PO-123',
     version: 7,
+    manualStockOrder: true,
     priority: 9,
     deadlineDate: '2027-12-01',
     deadlineTime: null,
@@ -51,6 +52,15 @@ it('PO4 saves the displayed version and clears the deadline with the returned ve
         ? { ...order, version: 9, deadlineDate: null }
         : { ...order, version: 8, deadlineTime: '13:00' },
     }),
+    PlanningSetProductionOrderPriority: ({ input }) => ({
+      planningSetProductionOrderPriority: {
+        __typename: 'ProductionOrder',
+        id: orderId,
+        ...((input as { priority: number | null }).priority === null
+          ? { version: 11, priority: null }
+          : { version: 10, priority: 1 }),
+      },
+    }),
   });
   renderShellAt(planningLinks.orders.order.edit({ plant, orderId }).href, shellModules, {
     fetch,
@@ -58,7 +68,7 @@ it('PO4 saves the displayed version and clears the deadline with the returned ve
   });
   const user = userEvent.setup();
   const edit = await screen.findByRole('button', { name: 'Edit deadline for order PO-123' });
-  expect(screen.getByText('Priority: 9 (read-only)')).toBeTruthy();
+  expect(screen.getByText('Priority: 9')).toBeTruthy();
   await user.click(edit);
   await user.type(screen.getByLabelText(/Deadline time/), '13:00');
   await user.click(screen.getByRole('button', { name: 'Save deadline' }));
@@ -66,6 +76,36 @@ it('PO4 saves the displayed version and clears the deadline with the returned ve
   await user.click(edit);
   await user.click(screen.getByRole('button', { name: 'Clear deadline' }));
   await screen.findByText('No deadline');
+  await user.click(screen.getByRole('button', { name: 'Edit priority for order PO-123' }));
+  const priority = screen.getByRole('textbox', { name: /^Priority/ });
+  const save = screen.getByRole('button', { name: 'Save priority' });
+  for (const value of ['1e2', '1.5', '10000', '0']) {
+    await user.clear(priority);
+    await user.type(priority, value);
+    await user.click(save);
+    await within(screen.getByRole('dialog')).findByText(
+      'Enter a whole number from 1 to 9999 or leave priority blank.',
+    );
+  }
+  await user.clear(priority);
+  await user.type(priority, '2');
+  await user.click(save);
+  await screen.findByText('Priority: 1');
+  await waitFor(() =>
+    expect(document.getElementById(politeRegionId)?.textContent).toBe('Priority set to 1.'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Edit priority for order PO-123' }));
+  await user.click(screen.getByRole('button', { name: 'Clear priority' }));
+  await screen.findByText('Priority: Unassigned');
+  await waitFor(() =>
+    expect(document.getElementById(politeRegionId)?.textContent).toBe('Priority cleared.'),
+  );
+  expect(
+    seen.filter((r) => r.operationName === 'PlanningSetProductionOrderPriority'),
+  ).toMatchObject([
+    { plant, variables: { input: { id: orderId, expectedVersion: 9, priority: 2 } } },
+    { plant, variables: { input: { id: orderId, expectedVersion: 10, priority: null } } },
+  ]);
   expect(
     seen.filter((r) => r.operationName === 'PlanningSetProductionOrderDeadline'),
   ).toMatchObject([
@@ -82,6 +122,39 @@ it('PO4 saves the displayed version and clears the deadline with the returned ve
     },
     { plant, variables: { input: { id: orderId, expectedVersion: 8, clear: true } } },
   ]);
+});
+
+it('PO5 leaves priority read-only without a manual stock order record', async () => {
+  const editor = () =>
+    viewer(['planning.productionOrder:read', 'planning.productionOrder:update'], []);
+  const { fetch } = fakeApi({
+    CoreCompanies: companies,
+    CoreViewer: editor,
+    EditableProductionOrder: () => ({
+      ...editor(),
+      planningProductionOrder: {
+        __typename: 'ProductionOrder',
+        id: orderId,
+        number: 'PO-123',
+        version: 1,
+        manualStockOrder: false,
+        priority: 8,
+        deadlineDate: null,
+        deadlineTime: null,
+      },
+      planningDeadlineRule: {
+        __typename: 'PlanningDeadlineRule',
+        value: 'startOfDay',
+        source: 'default',
+      },
+    }),
+  });
+  renderShellAt(planningLinks.orders.order.edit({ plant, orderId }).href, shellModules, {
+    fetch,
+    companyScoped: true,
+  });
+  await screen.findByText('Priority: 8');
+  expect(screen.queryByRole('button', { name: /Edit priority/ })).toBeNull();
 });
 
 it.each(['preview=loading', 'line=40211-2'])(

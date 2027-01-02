@@ -10,7 +10,7 @@ if (false) {
       coreViewer { userId plantPermissions companyPermissions plants { plantId permissions } }
       planningDeadlineRule { value source }
       planningProductionOrder(id: $id) {
-        id number version priority deadlineDate deadlineTime
+        id number version manualStockOrder priority deadlineDate deadlineTime
       }
     }
   `;

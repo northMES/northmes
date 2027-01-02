@@ -23,6 +23,15 @@ afterEach(() => {
 });
 
 describe('articles list', () => {
+  it('keeps saved plant data but drops the list search when opening an article', async () => {
+    const axle = article('AX-500', 'Axle');
+    renderCoreAt(`${coreLinks.articles({ plant }).href}?source=plant&q=Axle`, [
+      articlesQuery({ ...firstPage, search: 'Axle' }, articlesPage([axle], { totalCount: 1 })),
+    ]);
+    const link = await screen.findByRole('link', { name: axle.code });
+    expect(link.getAttribute('href')).toBe(`/plant-a/articles/${axle.id}?source=plant`);
+  });
+
   it('E06-S06 the articles list shows the first 25 articles, newest change first, with the row range, each number a link to its article', async () => {
     vi.spyOn(Temporal.Now, 'timeZoneId').mockReturnValue('UTC');
     const articles = articleRange(25);

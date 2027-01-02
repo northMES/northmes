@@ -11,6 +11,7 @@ import {
 } from '@northmes/contracts';
 import { z } from 'zod';
 import { DomainError, type FieldError } from '../errors/domain-error.ts';
+import { fieldErrorsOf } from '../errors/field-errors.ts';
 import { withOutcome } from './outcome.ts';
 import { wrapOutsideText } from './tool-output.ts';
 
@@ -84,11 +85,24 @@ const codesByStatus: Readonly<Record<number, string>> = {
   [HttpStatus.NOT_FOUND]: 'core.not_found',
   [HttpStatus.CONFLICT]: 'core.conflict',
   [HttpStatus.PRECONDITION_FAILED]: 'core.precondition',
+  [HttpStatus.TOO_MANY_REQUESTS]: 'core.request.rate_limited',
   [HttpStatus.SERVICE_UNAVAILABLE]: 'core.unavailable',
 };
 
+/** Keep only the public delay, whether Nest received it directly or in problem details. */
+const retryDetails = z.object({ retryAfterSeconds: z.int().nonnegative() });
+const retryResponse = z.union([
+  z.object({ details: retryDetails }).transform(({ details }) => details),
+  retryDetails,
+]);
+
 /** A refusal the runner raises itself. */
-function refusal(status: 400 | 404, code: string, message: string, fieldErrors?: FieldError[]) {
+function refusal(
+  status: HttpStatus.BAD_REQUEST | HttpStatus.NOT_FOUND,
+  code: string,
+  message: string,
+  fieldErrors?: FieldError[],
+) {
   return new DomainError({ status, code, message, ...(fieldErrors ? { fieldErrors } : {}) });
 }
 
@@ -114,33 +128,42 @@ export function operationError(
     };
   }
   if (error instanceof HttpException) {
-    const code = codesByStatus[error.getStatus()];
-    if (code) return { status: error.getStatus(), code, message: error.message, correlationId };
+    const status = error.getStatus();
+    const code = codesByStatus[status];
+    if (code) {
+      const retry =
+        status === HttpStatus.TOO_MANY_REQUESTS
+          ? retryResponse.safeParse(error.getResponse())
+          : undefined;
+      return {
+        status,
+        code,
+        message: error.message,
+        ...(retry?.success ? { details: retry.data } : {}),
+        correlationId,
+      };
+    }
   }
   report?.(error, correlationId);
-  return { status: 500, code: 'core.internal', message: 'Unexpected error.', correlationId };
-}
-
-/** The field errors of a Zod failure, with paths relative to the input. */
-function fieldErrorsOf(error: z.ZodError): FieldError[] {
-  return error.issues.map(({ path, message, code }) => ({
-    path: path.map((segment) => (typeof segment === 'symbol' ? String(segment) : segment)),
-    message,
-    code,
-  }));
+  return {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    code: 'core.internal',
+    message: 'Unexpected error.',
+    correlationId,
+  };
 }
 
 /** Throws unless the operation reaches `surface`. */
 function checkSurface(operation: Operation, surface: Surface): void {
   const { name } = operation.contract;
   if (surface === 'api' && !operation.rest) {
-    throw refusal(404, 'core.not_found', `${name} has no REST route`);
+    throw refusal(HttpStatus.NOT_FOUND, 'core.not_found', `${name} has no REST route`);
   }
   if (surface === 'webmcp' && !operation.webmcp) {
-    throw refusal(404, 'core.not_found', `${name} has no webmcp tool`);
+    throw refusal(HttpStatus.NOT_FOUND, 'core.not_found', `${name} has no webmcp tool`);
   }
   if ((surface === 'mcp' || surface === 'assistant') && !operation.tool) {
-    throw refusal(404, 'core.not_found', `${name} has no ${surface} tool`);
+    throw refusal(HttpStatus.NOT_FOUND, 'core.not_found', `${name} has no ${surface} tool`);
   }
 }
 
@@ -152,13 +175,19 @@ function checkPageSize(operation: Operation, surface: Surface, input: unknown): 
   const max = (binding ? binding.maxPageSize : undefined) ?? fallback;
   const first = (input as { first?: number }).first ?? LIST_DEFAULT_PAGE_SIZE;
   if (first > max) {
-    throw refusal(400, 'core.list.bad_argument', `first must be between 1 and ${max}`);
+    throw refusal(
+      HttpStatus.BAD_REQUEST,
+      'core.list.bad_argument',
+      `first must be between 1 and ${max}`,
+    );
   }
 }
 
 /** The answer of a successful call, with the status of its REST binding. */
 function statusOf(operation: Operation, created: boolean): 200 | 201 {
-  return operation.rest && operation.rest.status === 201 && created ? 201 : 200;
+  return operation.rest && operation.rest.status === HttpStatus.CREATED && created
+    ? HttpStatus.CREATED
+    : HttpStatus.OK;
 }
 
 /**
@@ -180,7 +209,7 @@ export async function runOperation(
   try {
     if (!operation) {
       throw refusal(
-        404,
+        HttpStatus.NOT_FOUND,
         'core.not_found',
         `${declaration.module}.${declaration.resource} has no operation ${key}`,
       );
@@ -190,7 +219,7 @@ export async function runOperation(
     const parsed = contract.input.safeParse(input);
     if (!parsed.success) {
       throw refusal(
-        400,
+        HttpStatus.BAD_REQUEST,
         'core.invalid_input',
         `Invalid input for ${contract.name}`,
         fieldErrorsOf(parsed.error),
