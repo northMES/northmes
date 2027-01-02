@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Inject } from '@nestjs/common';
+import { HttpStatus, Inject } from '@nestjs/common';
 import { Args, ID, Query, Resolver } from '@nestjs/graphql';
 import { customerRegister } from '@northmes/core-contracts';
+import { DomainError } from '@northmes/sdk/errors';
 import { PlantFree } from '@northmes/sdk/graphql';
 import type { Connection } from '@northmes/sdk/lists';
 import type { MasterDataService } from '@northmes/sdk/master-data';
-import { GraphQLError } from 'graphql';
 import {
   CustomerLookup,
   type CustomerRecord,
@@ -42,15 +42,15 @@ export class CustomerQueryResolver {
   ) {
     const parsed = lookupInput.safeParse({ id, companyId: companyId ?? undefined });
     if (!parsed.success) {
-      throw new GraphQLError('Invalid customer lookup.', {
-        extensions: {
-          code: 'BAD_USER_INPUT',
-          fieldErrors: parsed.error.issues.map(({ path, code, message }) => ({
-            path,
-            code,
-            message,
-          })),
-        },
+      throw new DomainError({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'core.invalid_input',
+        message: 'Invalid customer lookup.',
+        fieldErrors: parsed.error.issues.map(({ path, code, message }) => ({
+          path: path.map(String),
+          code,
+          message,
+        })),
       });
     }
     return this.customers.byId(parsed.data.id, parsed.data.companyId);

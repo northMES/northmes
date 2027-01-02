@@ -968,30 +968,118 @@ describe('ReleaseOrdersScreen', () => {
     await waitFor(() => expect(spoken()).toBe('Loading articles…'));
   });
 
-  it('keeps the stock order page draft and its date format while reconnecting', async () => {
+  function stockArticles(articleId: string) {
+    return {
+      request: { query: StockArticles, variables: { search: '' } },
+      result: {
+        data: {
+          coreRoutings: {
+            edges: [
+              { node: { id: articleId, articleId, articleNumber: 'A1', articleName: 'Gear' } },
+            ],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+    };
+  }
+
+  it('announces a duplicate stock order number and clears its field error on edit', async () => {
     const user = userEvent.setup();
     const articleId = crypto.randomUUID();
-    const { refresh } = renderWithFormats(
+    renderWithFormats(
       [
+        stockArticles(articleId),
         {
-          request: { query: StockArticles, variables: { search: '' } },
+          request: { query: PlanningCreateProductionOrder, variables: () => true },
           result: {
-            data: {
-              coreRoutings: {
-                edges: [
-                  { node: { id: articleId, articleId, articleNumber: 'A1', articleName: 'Gear' } },
-                ],
-                pageInfo: { hasNextPage: false },
+            errors: [
+              {
+                message: 'Ordernumret används redan.',
+                extensions: {
+                  code: 'CONFLICT',
+                  errorCode: 'planning.production_order.number_taken',
+                },
               },
-            },
+            ],
           },
         },
       ],
-      undefined,
-      true,
+      formats,
+      false,
       '',
       () => <StockOrderEntry recoveryKey="draft" close={() => {}} created={() => {}} />,
     );
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Article' }), articleId);
+    await user.type(screen.getByLabelText('Quantity'), '3');
+    await user.type(screen.getByLabelText('Deadline date'), '25.10.2026');
+    const number = screen.getByLabelText(/^Order number/);
+    await user.type(number, 'PO-42');
+    await user.click(screen.getByRole('button', { name: 'Create order' }));
+    const message = 'This order number is already in use at this plant. Enter a different number.';
+    const inline = await screen.findByText(message, { selector: 'form *' });
+    expect(number.getAttribute('aria-invalid')).toBe('true');
+    expect(number.getAttribute('aria-describedby')).toBe(inline.id);
+    expect(inline.closest('[role="alert"], [aria-live]')).toBeNull();
+    await waitFor(() => expect(spoken()).toBe(message));
+    expect(sessionStorage.getItem('draft')).toBeNull();
+    await user.type(number, '1');
+    expect(number.hasAttribute('aria-invalid')).toBe(false);
+    expect(inline.isConnected).toBe(false);
+  });
+
+  it('keeps the unconfirmed stock order ID and announces how to check a conflicting retry', async () => {
+    const user = userEvent.setup();
+    const articleId = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    const input = { id, articleId, quantity: '3', deadlineDate: '2026-10-25' };
+    sessionStorage.setItem('draft', id);
+    try {
+      renderWithFormats(
+        [
+          {
+            request: { query: PendingStockOrder, variables: { id } },
+            result: { data: { planningProductionOrder: null } },
+          },
+          stockArticles(articleId),
+          {
+            request: { query: PlanningCreateProductionOrder, variables: { input } },
+            result: {
+              errors: [
+                {
+                  message: 'Order-ID används redan.',
+                  extensions: { code: 'CONFLICT', errorCode: 'planning.production_order.id_taken' },
+                },
+              ],
+            },
+          },
+        ],
+        formats,
+        false,
+        '',
+        () => <StockOrderEntry recoveryKey="draft" close={() => {}} created={() => {}} />,
+      );
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'Article' }), articleId);
+      await user.type(screen.getByLabelText('Quantity'), '3');
+      await user.type(screen.getByLabelText('Deadline date'), '25.10.2026');
+      await user.click(screen.getByRole('button', { name: 'Create order' }));
+      const message =
+        'This order ID is already in use. Check Production orders before trying again.';
+      await screen.findByText(message, { selector: 'form *' });
+      await waitFor(() => expect(spoken()).toBe(message));
+      expect(screen.getByLabelText(/^Order number/).hasAttribute('aria-invalid')).toBe(false);
+      expect(sessionStorage.getItem('draft')).toBe(id);
+    } finally {
+      sessionStorage.removeItem('draft');
+    }
+  });
+
+  it('keeps the stock order page draft and its date format while reconnecting', async () => {
+    const user = userEvent.setup();
+    const articleId = crypto.randomUUID();
+    const { refresh } = renderWithFormats([stockArticles(articleId)], undefined, true, '', () => (
+      <StockOrderEntry recoveryKey="draft" close={() => {}} created={() => {}} />
+    ));
     await screen.findByText('Loading plant formats…');
     expect(screen.queryByLabelText(/^Deadline date/)).toBeNull();
     refresh(formats);

@@ -194,13 +194,15 @@ describe('E07-S08 planning settings', () => {
     } = await givenCompany(db.ownerUrl, { plants: 1 });
     if (!plant || !slug) throw new Error('Missing plant');
     const manager = await at(plant, slug);
-    for (const patch of [
-      { unknown: null },
-      { frozenHours: -2 },
-      { planningFactorSource: 'factor' },
-    ]) {
+    for (const [patch, errorCode] of [
+      [{ unknown: null }, 'planning.settings.invalid_changes'],
+      [{ frozenHours: -2 }, 'planning.settings.invalid_value'],
+      [{ planningFactorSource: 'factor' }, 'planning.settings.factor_required'],
+    ] as const) {
       expect((await manager.save(patch)).errors?.[0]?.extensions).toMatchObject({
         code: 'BAD_USER_INPUT',
+        errorCode,
+        fieldErrors: [{ path: ['changes'], code: errorCode }],
       });
     }
     const results = await Promise.all([

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, ConflictException, HttpStatus } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import type { createProductionOrder } from '@northmes/planning-contracts';
 import type { HandlerContext } from '@northmes/sdk/commands';
 import { DomainError } from '@northmes/sdk/errors';
@@ -8,6 +8,7 @@ import { sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import { routingForRelease } from '../../../core/public-api.ts';
 import type { PlanningDatabase } from '../../infrastructure/database.ts';
+import { plantRequired } from '../input-error.ts';
 import { advancePlanRevision, lockPlan } from '../plan-revision.ts';
 import { recordColumns } from '../production-order.service.ts';
 
@@ -18,12 +19,23 @@ interface CreateContext {
   require(permission: string, scopeId: string): void;
 }
 
+function idTaken() {
+  const code = 'planning.production_order.id_taken';
+  const message = 'This order ID is in use.';
+  return new DomainError({
+    code,
+    status: HttpStatus.CONFLICT,
+    message,
+    fieldErrors: [{ path: ['id'], code, message }],
+  });
+}
+
 export const createProductionOrderHandler = {
   async handle(
     input: z.output<typeof createProductionOrder.input>,
     { tx, plantId, require, publish }: CreateContext,
   ) {
-    if (!plantId) throw new BadRequestException('Choose a plant.');
+    if (!plantId) throw plantRequired();
     require('planning.productionOrder:read', plantId);
     require('core.article:read', plantId);
     const number = input.number ?? `PO-${input.id.slice(-12).toUpperCase()}`;
@@ -43,8 +55,17 @@ export const createProductionOrderHandler = {
       .where('creation_deadline_time', input.deadlineTime ? '=' : 'is', input.deadlineTime ?? null)
       .executeTakeFirst();
     if (existing) return existing;
-    if (await orders.select('id').where('number', '=', number).executeTakeFirst())
-      throw new ConflictException('This order number is in use at the plant.');
+    if (await orders.select('id').where('id', '=', input.id).executeTakeFirst()) throw idTaken();
+    if (await orders.select('id').where('number', '=', number).executeTakeFirst()) {
+      const code = 'planning.production_order.number_taken';
+      const message = 'This order number is in use at the plant.';
+      throw new DomainError({
+        code,
+        status: HttpStatus.CONFLICT,
+        message,
+        fieldErrors: [{ path: ['number'], code, message }],
+      });
+    }
     const [operation] = await routingForRelease(tx, plantId, input.articleId);
     if (!operation?.stockUnit)
       throw new DomainError({
@@ -70,7 +91,7 @@ export const createProductionOrderHandler = {
       .onConflict((c) => c.column('id').doNothing())
       .returning(recordColumns)
       .executeTakeFirst();
-    if (!order) throw new ConflictException('This order ID is in use.');
+    if (!order) throw idTaken();
     await advancePlanRevision(tx, plantId, publish);
     return order;
   },

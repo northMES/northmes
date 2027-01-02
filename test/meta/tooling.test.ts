@@ -127,6 +127,10 @@ function lintErrors(sources: Record<string, string>, rule: string): LintError[] 
   const dir = mkdtempSync(join(tmpdir(), 'northmes-biome-'));
   try {
     writeFileSync(join(dir, 'biome.json'), readText('biome.json'));
+    mkdirSync(join(dir, 'lint'));
+    for (const plugin of globSync('lint/*.grit', { cwd: root })) {
+      writeFileSync(join(dir, plugin), readText(plugin));
+    }
     for (const [path, source] of Object.entries(sources)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), source);
@@ -148,6 +152,71 @@ function lintErrors(sources: Record<string, string>, rule: string): LintError[] 
 }
 
 describe('tooling', () => {
+  it('keeps module responses in the shared handlers and stack traces out of error payloads', () => {
+    const path = 'apps/backend/src/modules/example/api/order.ts';
+    const source = `response.json(error);
+res.status(HttpStatus.CONFLICT).send(error);
+function expose() { return { stack: cause.stack }; }
+function envelope() { return { errors: [{ message: cause.message }] }; }
+logger.error('Request failed', cause.stack);
+function result() { return { number: order.number }; }`;
+    expect(lintErrors({ [path]: source }, 'plugin')).toEqual(
+      [1, 2, 3, 4].map((line) => ({ path, line })),
+    );
+  });
+
+  it('requires stable codes for module input and conflict errors', () => {
+    const path = 'apps/backend/src/modules/example/core/order.ts';
+    const source = `throw new BadRequestException('Bad input');
+throw new ConflictException('Duplicate');
+throw new DomainError({ code: 'example.duplicate', status: HttpStatus.CONFLICT, message });
+throw new NotFoundException();
+throw new HttpException('Bad input', HttpStatus.BAD_REQUEST);`;
+    expect(lintErrors({ [path]: source }, 'plugin')).toEqual([
+      { path, line: 1 },
+      { path, line: 2 },
+      { path, line: 5 },
+    ]);
+  });
+
+  it('rejects branching on error wording and allows displaying a fallback', () => {
+    const path = 'apps/web/src/example.ts';
+    const source = `if (error.message === 'Duplicate') retry();
+if (cause.message.includes("Duplicate")) retry();
+if (problem.detail.startsWith('Bad input')) retry();
+if (error.extensions?.errorCode === 'example.duplicate') retry();
+if (error.message !== '') display(error.message);
+if (error?.message === 'Duplicate') retry();
+if (error.message === "Duplicate") retry();`;
+    expect(lintErrors({ [path]: source }, 'plugin')).toEqual(
+      [1, 2, 3, 6, 7].map((line) => ({ path, line })),
+    );
+  });
+
+  it('rejects custom GraphQL errors in modules and allows the server formatter', () => {
+    const path = 'apps/backend/src/modules/example/api/example.resolver.ts';
+    const source = 'throw new GraphQLError("custom", { extensions: { code: "X" } });';
+    expect(
+      lintErrors({ [path]: source, 'apps/backend/src/graphql/server.ts': source }, 'plugin'),
+    ).toEqual([{ path, line: 1 }]);
+  });
+
+  it('requires Nest HttpStatus at backend response sites without flagging quantities or tests', () => {
+    const path = 'apps/backend/src/http/example.ts';
+    const source = `response.status(200);
+response.statusCode = 403;
+const problem = { status: 413 };
+response.status(HttpStatus.OK);
+const quantity = 200;
+response.status(error.status ?? 404);
+response.redirect(302, url);
+response.writeHead(204);
+throw new HttpException('Conflict', 409);`;
+    expect(
+      lintErrors({ [path]: source, 'apps/backend/test/http.test.ts': source }, 'plugin'),
+    ).toEqual([1, 2, 3, 6, 7, 8, 9].map((line) => ({ path, line })));
+  });
+
   it('turbo.json caches build, typecheck and lint and defines no test task', () => {
     const tasks = readJson<TurboConfig>('turbo.json').tasks ?? {};
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { timestamp } from '@northmes/contracts';
 import type { CalendarShift } from '@northmes/core-contracts';
 import { expandCalendar } from '@northmes/planning-domain';
@@ -11,6 +11,7 @@ import type { SnapshotDatabase } from '../../../db/scoped-database.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
 import { forbidden, readIn, requestScope } from './access/request-scope.ts';
 import { deviationLimit, deviationsAt, machineDeviations } from './calendar-deviations.ts';
+import { invalidInput } from './invalid-input.ts';
 
 type Week = CalendarShift[];
 export type CalendarVersionRecord = {
@@ -112,7 +113,10 @@ export async function readCalendars(
         .orderBy('b.position')
   ).execute();
   if (board && rows.length > maxBoardPatternRows)
-    throw new BadRequestException('Too many shifts and breaks. Zoom in or choose fewer machines.');
+    throw invalidInput(
+      'core.calendar_pattern_limit',
+      'Too many shifts and breaks. Zoom in or choose fewer machines.',
+    );
   if (workload && rows.length > 10000) workload.onLimit();
   const calendars = new Map<string, CalendarRecord>();
   const versions = new Map<string, CalendarVersionRecord>();
@@ -266,7 +270,8 @@ export async function workloadCalendars<DB>(
   if (rows.length > 500) onLimit();
   if (!rows.length) return { machines: [], calendars: [], clock: null };
   const clock = await workloadClock(tx, plantId);
-  if (!clock) throw new BadRequestException('Confirm plant working hours.');
+  if (!clock)
+    throw invalidInput('core.plant_working_hours_required', 'Confirm plant working hours.');
   const machines = rows.map((row) => ({
     ...row,
     calendarId: row.calendarId ?? clock.defaultCalendarId,
@@ -347,15 +352,18 @@ async function boardAvailability(
 ) {
   const ids = equipmentIds.map((id) => id.toLowerCase());
   const duration = to.getTime() - from.getTime();
+  const distinct = new Set(ids).size === ids.length;
   if (
-    new Set(ids).size !== ids.length ||
+    !distinct ||
     duration <= 0 ||
     duration > 93 * 86_400_000 ||
     from.getUTCFullYear() < 2 ||
     to.getUTCFullYear() > 9998
   )
-    throw new BadRequestException(
+    throw invalidInput(
+      'core.invalid_availability_range',
       'Choose distinct machines and a positive range of at most 93 days.',
+      ...(distinct ? ['from', 'to'] : ['equipmentIds']),
     );
 
   const machines = await tx
@@ -417,7 +425,8 @@ async function boardAvailability(
     machines: ids.map((equipmentId) => {
       const windows = windowsFor(equipmentId);
       count += windows.length;
-      if (count > 50_000) throw new BadRequestException('Zoom in or choose fewer machines.');
+      if (count > 50_000)
+        throw invalidInput('core.availability_window_limit', 'Zoom in or choose fewer machines.');
       return {
         equipmentId,
         windows: windows.map(({ fromMs, toMs }) => ({
@@ -439,7 +448,13 @@ export class CalendarService {
     requestScope('core.equipment:read');
     const parsed = visibleRange.safeParse(input);
     if (!parsed.success)
-      throw new BadRequestException('Choose 1 to 100 machines and instants with offsets.');
+      throw invalidInput(
+        'core.invalid_availability_input',
+        'Choose 1 to 100 machines and instants with offsets.',
+        ...new Set(
+          parsed.error.issues.flatMap(({ path }) => (typeof path[0] === 'string' ? [path[0]] : [])),
+        ),
+      );
     return this.db.transaction(
       (tx) => boardAvailability(tx, plantId, parsed.data),
       'repeatable read',
@@ -521,7 +536,8 @@ export class CalendarService {
       .min(1)
       .max(deviationLimit)
       .safeParse(first ?? deviationLimit);
-    if (!size.success) throw new BadRequestException('Invalid deviation count.');
+    if (!size.success)
+      throw invalidInput('core.invalid_deviation_count', 'Invalid deviation count.', 'first');
     return this.db.transaction(async (tx) => {
       const rows = await deviationsAt(tx, plantId)
         // A hidden machine link must not make a full page look like the end of the list.

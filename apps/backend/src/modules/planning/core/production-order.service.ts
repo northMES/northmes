@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { StockUnitCode } from '@northmes/contracts';
 import { DATABASE } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
@@ -24,6 +24,7 @@ import {
 } from '../api/production-order/queries/production-order.list.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import type { DraftTx } from './draft.service.ts';
+import { invalidInput, plantRequired } from './input-error.ts';
 import { lateFactsForOrders } from './late-facts.ts';
 import { operationWaits } from './operation-waits.ts';
 
@@ -100,11 +101,14 @@ export class ProductionOrderService {
   links(orderId: string, parents: boolean, args: OrderLinkArgs) {
     const scope = requestScope('planning.productionOrder:read');
     const plant = scope.plantId;
-    if (
-      !plant ||
-      !z.object({ orderId: z.uuid(), parents: z.boolean() }).safeParse({ orderId, parents }).success
-    )
-      throw new BadRequestException('Choose a plant and a valid production order.');
+    const validOrder = z.uuid().safeParse(orderId).success;
+    const validDirection = z.boolean().safeParse(parents).success;
+    if (!plant || !validOrder || !validDirection)
+      throw invalidInput(
+        'planning.production_order.invalid_links_query',
+        'Choose a plant and a valid production order.',
+        plant ? (validOrder ? 'parents' : 'orderId') : undefined,
+      );
     return readIn(scope, () =>
       orderLinkList.page(
         this.db,
@@ -141,7 +145,11 @@ export class ProductionOrderService {
     const scope = materialScope();
     const { plantId } = scope;
     if (!plantId || !z.uuid().safeParse(orderId).success)
-      throw new BadRequestException('Choose a plant and a valid order.');
+      throw invalidInput(
+        'planning.material.invalid_order',
+        'Choose a plant and a valid order.',
+        plantId ? 'orderId' : undefined,
+      );
     return readIn(scope, () =>
       operationMaterialsList.page(
         this.db,
@@ -186,7 +194,11 @@ export class ProductionOrderService {
     const scope = materialScope();
     const { plantId } = scope;
     if (!plantId || !z.uuid().safeParse(operationId).success)
-      throw new BadRequestException('Choose a plant and a valid operation.');
+      throw invalidInput(
+        'planning.material.invalid_operation',
+        'Choose a plant and a valid operation.',
+        plantId ? 'operationId' : undefined,
+      );
     return readIn(scope, async () => {
       const page = await orderMaterialList.page(
         this.db,
@@ -306,7 +318,11 @@ export class ProductionOrderService {
     const scope = requestScope('planning.productionOrder:read');
     const { plantId, companyId } = scope;
     if (!plantId || !z.uuid().safeParse(id).success)
-      throw new BadRequestException('Choose a plant and a valid production order.');
+      throw invalidInput(
+        'planning.production_order.invalid_id',
+        'Choose a plant and a valid production order.',
+        plantId ? 'id' : undefined,
+      );
     return readIn(scope, () =>
       this.db.transaction(async (tx) => {
         const place = { plantId, companyId };
@@ -391,7 +407,7 @@ export class ProductionOrderService {
   page(args: ProductionOrderArgs) {
     const scope = requestScope('planning.productionOrder:read');
     const plant = scope.plantId;
-    if (!plant) throw new BadRequestException('Choose a plant.');
+    if (!plant) throw plantRequired();
     return readIn(scope, () =>
       productionOrderList.page(
         this.db,
@@ -409,7 +425,11 @@ export class ProductionOrderService {
     const scope = requestScope('planning.productionOrder:read');
     const plant = scope.plantId;
     if (!plant || !z.uuid().safeParse(id).success)
-      throw new BadRequestException('Choose a plant and a valid production order.');
+      throw invalidInput(
+        'planning.production_order.invalid_id',
+        'Choose a plant and a valid production order.',
+        plant ? 'id' : undefined,
+      );
     const order = await readIn(scope, () =>
       this.db.transaction((tx) =>
         tx

@@ -194,6 +194,8 @@ docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./northmes-ro
 
 The server returns a new UUIDv7 in `x-northmes-correlation-id` for each public REST request, including requests to `/api/v1/openapi.json`. It ignores any ID sent by the caller. If a request fails, include this ID when asking for support. The `correlationId` in the problem response matches the header.
 
+The password change and web module settings routes also return a request ID. For an unexpected failure, use that ID to find the matching server log entry. Never send the password or request body to support.
+
 ## API rate limits
 
 The REST API under `/api/v1` can limit how many requests each integration token sends per minute. The limits are off by default. Set them in `.env`, then run `docker compose up -d`:

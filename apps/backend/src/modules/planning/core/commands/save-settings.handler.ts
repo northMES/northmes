@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException } from '@nestjs/common';
+
 import { planningSettings, type saveSettings } from '@northmes/planning-contracts';
 import type { Transaction } from 'kysely';
 import { z } from 'zod';
 import { appendSettings, type SettingsDatabase, staleSettings } from '../../../core/public-api.ts';
+import { invalidInput } from '../input-error.ts';
 import {
   loadSettings,
   settingsRecord,
@@ -23,18 +24,31 @@ function applyChanges(current: z.output<typeof planningSettings>, changes: strin
   try {
     decoded = JSON.parse(changes);
   } catch {
-    throw new BadRequestException('Expected a JSON object of planning rules.');
+    throw invalidInput(
+      'planning.settings.invalid_json',
+      'Expected a JSON object of planning rules.',
+      'changes',
+    );
   }
   const parsed = patch.safeParse(decoded);
   if (!parsed.success || Object.keys(parsed.data).length === 0)
-    throw new BadRequestException('Choose planning rules to change.');
+    throw invalidInput(
+      'planning.settings.invalid_changes',
+      'Choose planning rules to change.',
+      'changes',
+    );
   const merged: Record<string, unknown> = { ...current };
   for (const [key, value] of Object.entries(parsed.data)) {
     if (value === null) delete merged[key];
     else merged[key] = value;
   }
   const result = storedSettings.safeParse(merged);
-  if (!result.success) throw new BadRequestException('Invalid planning rule value.');
+  if (!result.success)
+    throw invalidInput(
+      'planning.settings.invalid_value',
+      'Invalid planning rule value.',
+      'changes',
+    );
   return result.data;
 }
 
@@ -52,7 +66,11 @@ export const saveSettingsHandler = {
     const inheritsFactor =
       overrides.planningFactorSource === 'factor' && overrides.planningFactor === undefined;
     if (inheritsFactor && (input.company || current.company.overrides.planningFactor === undefined))
-      throw new BadRequestException('Set a planning factor at the plant or its company.');
+      throw invalidInput(
+        'planning.settings.factor_required',
+        'Set a planning factor at the plant or its company.',
+        'changes',
+      );
     if (JSON.stringify(overrides) === JSON.stringify(target.overrides))
       return settingsRecord(current);
     await appendSettings(tx, {

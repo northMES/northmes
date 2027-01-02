@@ -175,7 +175,11 @@ describe('E07-S09 board changes', () => {
           `{planningBoardChanges(from:"${from}",to:"2030-03-05T00:00:00Z"){cursor}}`,
         ),
         from,
-      ).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] });
+      ).toMatchObject({
+        errors: [
+          { extensions: { code: 'BAD_USER_INPUT', errorCode: 'planning.board.invalid_range' } },
+        ],
+      });
     }
   });
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { HttpStatus, NotFoundException } from '@nestjs/common';
 import { setDeliveringPlant } from '@northmes/planning-contracts';
+import { DomainError } from '@northmes/sdk/errors';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import { lockArticleForPlanning, requestScope } from '../../../core/public-api.ts';
@@ -39,10 +40,17 @@ export const setDeliveringPlantHandler = {
     require('planning.customerOrder:read', plantId ?? companyId);
     const next = input.deliveringPlantId?.toLowerCase();
     if (next) {
-      if ((plantId && plantId !== next) || principal.scopes.get(next)?.parentId !== companyId)
-        throw new BadRequestException(
-          'Choose a plant in this company. To move between plants use the company request.',
-        );
+      if ((plantId && plantId !== next) || principal.scopes.get(next)?.parentId !== companyId) {
+        const code = 'planning.invalid_delivering_plant';
+        const message =
+          'Choose a plant in this company. To move between plants use the company request.';
+        throw new DomainError({
+          code,
+          message,
+          status: HttpStatus.BAD_REQUEST,
+          fieldErrors: [{ path: ['deliveringPlantId'], code, message }],
+        });
+      }
       require('core.article:read', next);
       // Only links at the destination can remain. A plant request sees its own
       // links and compares against the company-wide total, even under RLS.

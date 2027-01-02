@@ -1,0 +1,8 @@
+language js
+
+or {
+  `new GraphQLError($...)`,
+  `new $graphql.GraphQLError($...)`
+} as $error where {
+  register_diagnostic(span=$error, message="Use a DomainError or Nest exception. The shared filter formats GraphQL errors (ADR 0012).")
+}

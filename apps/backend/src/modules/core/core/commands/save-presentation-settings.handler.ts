@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException } from '@nestjs/common';
+
 import { presentationSettings, type savePresentationSettings } from '@northmes/core-contracts';
 import type { Transaction } from 'kysely';
 import { z } from 'zod';
 import { forbidden } from '../access/request-scope.ts';
+import { invalidInput } from '../invalid-input.ts';
 import {
   loadPresentation,
   presentationKey,
@@ -22,18 +23,31 @@ function applyChanges(current: z.output<typeof presentationSettings>, changes: s
   try {
     decoded = JSON.parse(changes);
   } catch {
-    throw new BadRequestException('Expected a JSON object of presentation settings.');
+    throw invalidInput(
+      'core.invalid_presentation_json',
+      'Expected a JSON object of presentation settings.',
+      'changes',
+    );
   }
   const parsed = patch.safeParse(decoded);
   if (!parsed.success || Object.keys(parsed.data).length === 0)
-    throw new BadRequestException('Only dateFormat, hourCycle and numberFormat can change.');
+    throw invalidInput(
+      'core.invalid_presentation_changes',
+      'Only dateFormat, hourCycle and numberFormat can change.',
+      'changes',
+    );
   const merged: Record<string, unknown> = { ...current };
   for (const [key, value] of Object.entries(parsed.data)) {
     if (value === null) delete merged[key];
     else merged[key] = value;
   }
   const result = storedPresentation.safeParse(merged);
-  if (!result.success) throw new BadRequestException('Invalid presentation format.');
+  if (!result.success)
+    throw invalidInput(
+      'core.invalid_presentation_format',
+      'Invalid presentation format.',
+      'changes',
+    );
   return result.data;
 }
 

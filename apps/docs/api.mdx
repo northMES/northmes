@@ -583,7 +583,7 @@ A refused argument fails with `BAD_USER_INPUT` and `core.list.bad_argument`.
 
 ## Errors
 
-Errors follow the GraphQL format: the answer has an `errors` list, and each error has a `message`, a `path` and `extensions`.
+GraphQL returns an `errors` list. Each error has a `message`. An error on a result field has a `path`. A request rejected before execution can have no `path` or `data`. Check `errors` even on HTTP 200: other fields can still return data.
 
 ```json
 {
@@ -610,6 +610,28 @@ For subscriptions over server-sent events (SSE), a refusal or masked failure dur
 - `extensions.details` holds values that a code documents, such as `retryAfterSeconds` for `core.rate_limited`.
 - An input that its command refuses fails with `BAD_USER_INPUT` and `extensions.fieldErrors`: one entry per problem, each with the `path` of the input field, a `message` and a `code`.
 - Any other failure reaches the client masked, as the message `Unexpected error.` with its `path` and no details.
+
+### Choosing a message by code
+
+Use the stable NorthMES code to choose a translation or recovery action. A user can correct a duplicate order number, while a conflicting order ID calls for checking whether the order already exists. Both are conflicts.
+
+| Meaning | GraphQL error | Public REST problem | First-party form refusal |
+| --- | --- | --- | --- |
+| Category | `extensions.code` | HTTP status and `status` | HTTP status |
+| NorthMES code | `extensions.errorCode` | `code` | `errorCode` |
+| Invalid fields | `extensions.fieldErrors` | `errors` | `fieldErrors` |
+| Explanation | `message` | `detail` | `message` |
+| Support reference | `extensions.correlationId` | `correlationId` | `correlationId` |
+
+For example, `planning.production_order.number_taken` identifies a duplicate number at the plant. Highlight the `number` field and ask for another number. For `planning.production_order.id_taken`, ask the user to check Production orders before retrying. Keep the error code unchanged when translating the message.
+
+Field errors carry a `path`, a `code` and a `message`. Use the field path relative to the submitted input and the field code for the translation. A field path can include a list index. The GraphQL error's own `path` points to the result field instead. For unknown or missing codes, show a safe fallback and the support reference when available. Never infer the cause by matching text.
+
+Malformed JSON returns HTTP 400 and `core.request.malformed`. GraphQL requests without a required content length return HTTP 411 and `core.length_required`. Requests over the body limit return HTTP 413 and `core.request.too_large`. These responses carry the request ID.
+
+A command validator can reject a command with `core.command_rejected`. `details.rejectedBy` identifies the module. The caller's transport determines how the error is presented.
+
+See the [GraphQL error format](https://spec.graphql.org/September2025/#sec-Errors) and [RFC 9457 problem details](https://www.rfc-editor.org/rfc/rfc9457.html#section-3).
 
 ### Request IDs for public REST routes
 

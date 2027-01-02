@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, HttpStatus } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import { DomainError } from '@northmes/sdk/errors';
 import type { Transaction } from 'kysely';
+import { invalidInput } from './invalid-input.ts';
 
 interface Change {
   module_id: string;
@@ -55,7 +56,8 @@ export async function appendSettings(tx: Transaction<SettingsDatabase>, change: 
         'constraint' in error &&
         error.constraint === 'settings_required_company_value'
       )
-        throw new BadRequestException(
+        throw invalidInput(
+          'core.company_setting_required',
           'A plant needs a company value. Set it at the company or change the plant override first.',
         );
       throw error;

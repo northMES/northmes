@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { ConflictException, HttpStatus, NotFoundException } from '@nestjs/common';
+import { HttpStatus, NotFoundException } from '@nestjs/common';
 import { type addOperationTool, operationToolChanged } from '@northmes/core-contracts';
 import { DomainError } from '@northmes/sdk/errors';
 import type { z } from 'zod';
@@ -78,7 +78,12 @@ export const addOperationToolHandler = {
       .where('tool_id', '=', tool.id)
       .where('pieces_per_cycle', input.piecesPerCycle ? '=' : 'is', input.piecesPerCycle ?? null)
       .executeTakeFirst();
-    if (!link) throw new ConflictException('This assignment or id already exists.');
+    if (!link)
+      throw new DomainError({
+        code: 'core.operation_tool_conflict',
+        status: HttpStatus.CONFLICT,
+        message: 'This assignment or id already exists.',
+      });
     return link;
   },
 };

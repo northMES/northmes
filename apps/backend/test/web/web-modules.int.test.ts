@@ -36,14 +36,28 @@ describe('E06-S13 GET /api/v1/web/modules', () => {
     const { authorization } = await signIn(host.app, db.ownerUrl, [
       { scopeId: plant, permissions: ['core.article:read'] },
     ]);
-    expect((await boot(a)).status).toBe(401);
+    const anonymous = await boot(a);
+    expect(anonymous.status).toBe(401);
+    const correlationId = anonymous.headers.get('x-northmes-correlation-id');
+    expect(correlationId).toBeTruthy();
+    expect(await anonymous.json()).toMatchObject({
+      statusCode: 401,
+      errorCode: 'core.unauthenticated',
+      correlationId,
+    });
     expect((await boot(b, authorization)).status).toBe(403);
     expect((await boot('unknown', authorization)).status).toBe(403);
     const both = await signIn(host.app, db.ownerUrl, [
       { scopeId: company, permissions: ['core.article:read'] },
     ]);
     expect((await boot(b, both.authorization, a)).status).toBe(403);
-    expect((await boot('', authorization)).status).toBe(400);
+    const invalid = await boot('', authorization);
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({
+      statusCode: 400,
+      errorCode: 'core.invalid_plant_slug',
+      fieldErrors: [{ path: ['plant'], code: 'core.invalid_plant_slug' }],
+    });
   });
 
   it('resolves the company and plant together before loading display settings', async () => {

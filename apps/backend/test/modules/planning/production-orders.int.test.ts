@@ -334,17 +334,47 @@ describe('planningProductionOrders', () => {
       },
     };
     for (const answer of await Promise.all([send(), send()])) expect(answer).toMatchObject(result);
-    for (const priority of [null, 1]) {
-      expect(await send({ priority })).toMatchObject({
-        errors: [{ extensions: { code: 'CONFLICT' } }],
+    expect(await send({ id: randomUUID(), number })).toMatchObject({
+      errors: [
+        {
+          extensions: {
+            code: 'CONFLICT',
+            errorCode: 'planning.production_order.number_taken',
+            fieldErrors: [
+              {
+                path: ['number'],
+                code: 'planning.production_order.number_taken',
+                message: 'This order number is in use at the plant.',
+              },
+            ],
+          },
+        },
+      ],
+    });
+    for (const change of [
+      { quantity: '7' },
+      { number: 'PO-OTHER' },
+      { priority: null },
+      { priority: 1 },
+    ]) {
+      expect(await send(change)).toMatchObject({
+        errors: [
+          {
+            extensions: {
+              code: 'CONFLICT',
+              errorCode: 'planning.production_order.id_taken',
+              fieldErrors: [
+                {
+                  path: ['id'],
+                  code: 'planning.production_order.id_taken',
+                  message: 'This order ID is in use.',
+                },
+              ],
+            },
+          },
+        ],
       });
     }
-    expect(await send({ id: randomUUID(), number })).toMatchObject({
-      errors: [{ extensions: { code: 'CONFLICT' } }],
-    });
-    expect(await send({ quantity: '7' })).toMatchObject({
-      errors: [{ extensions: { code: 'CONFLICT' } }],
-    });
     expect(
       await client.send(
         `mutation ($input:PlanningReleaseProductionOrderInput!){

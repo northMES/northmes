@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { HttpStatus, NotFoundException } from '@nestjs/common';
 import type {
   createCustomerOrderLine,
   updateCustomerOrderLine,
 } from '@northmes/planning-contracts';
+import { DomainError } from '@northmes/sdk/errors';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import { lockArticleForPlanning, requestScope } from '../../../core/public-api.ts';
@@ -67,7 +68,11 @@ export const createCustomerOrderLineHandler = {
         .where('expected_delivery_date', '=', values(input).expected_delivery_date)
         .executeTakeFirst();
       if (current) return current;
-      throw new ConflictException('Customer order line ID or number already in use.');
+      throw new DomainError({
+        code: 'planning.customer_order_line_conflict',
+        status: HttpStatus.CONFLICT,
+        message: 'Customer order line ID or number already in use.',
+      });
     }
     await publishLine(publish, company, created);
     return created;

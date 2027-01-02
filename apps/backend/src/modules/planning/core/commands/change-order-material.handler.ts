@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, HttpStatus, NotFoundException } from '@nestjs/common';
+import { HttpStatus, NotFoundException } from '@nestjs/common';
 import type { changeOrderMaterial } from '@northmes/planning-contracts';
 import { DomainError } from '@northmes/sdk/errors';
 import { type Selectable, sql, type Transaction } from 'kysely';
@@ -11,6 +11,7 @@ import {
   requestScope,
 } from '../../../core/public-api.ts';
 import type { PlanningDatabase } from '../../infrastructure/database.ts';
+import { invalidInput } from '../input-error.ts';
 import { materialScope } from '../production-order.service.ts';
 
 type Tx = Transaction<PlanningDatabase>;
@@ -110,10 +111,14 @@ export const changeOrderMaterialHandler = {
     }
     if (!retire) {
       if (!articleId || !sourceWarehouseId || !quantity)
-        throw new BadRequestException('Complete the material fields.');
+        throw invalidInput('planning.material.incomplete', 'Complete the material fields.');
       await lockArticleForPlanning(tx, plantId, articleId);
       if (!(await lockWarehouseForPlanning(tx, plantId, sourceWarehouseId)))
-        throw new BadRequestException('Choose an active warehouse at this plant.');
+        throw invalidInput(
+          'planning.material.invalid_warehouse',
+          'Choose an active warehouse at this plant.',
+          'sourceWarehouseId',
+        );
       const fields = {
         article_id: articleId,
         source_warehouse_id: sourceWarehouseId,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { randomUUIDv7 } from 'node:crypto';
 import { maxAliasesPlugin } from '@escape.tech/graphql-armor-max-aliases';
 import { maxDepthPlugin } from '@escape.tech/graphql-armor-max-depth';
 import { maxTokensPlugin } from '@escape.tech/graphql-armor-max-tokens';
@@ -7,6 +8,7 @@ import { HttpStatus } from '@nestjs/common';
 import { DomainError, toGraphQLError } from '@northmes/sdk/errors';
 import { type ExecutionArgs, GraphQLError } from 'graphql';
 import type { Plugin } from 'graphql-yoga';
+import { currentCorrelationId } from '../correlation.ts';
 import { operationCost } from './cost.ts';
 import type { ServerContext } from './principal.ts';
 
@@ -61,16 +63,30 @@ export function tooCostly(cost: number, maxCost: number): DomainError {
   });
 }
 
+function bodyError(status: HttpStatus, errorCode: string, message: string) {
+  const correlationId = currentCorrelationId() ?? randomUUIDv7();
+  return {
+    status,
+    errors: [{ message, extensions: { code: 'BAD_USER_INPUT', errorCode, correlationId } }],
+    correlationId,
+  };
+}
+
 /** Both the HTTP server and standalone Yoga check the length before reading a POST body. */
 export function bodyRefusal(length: string | null | undefined, maxBytes: number) {
   if (length === null || length === undefined) {
-    return { status: 411, errors: [{ message: 'The request body needs a Content-Length.' }] };
+    return bodyError(
+      HttpStatus.LENGTH_REQUIRED,
+      'core.length_required',
+      'The request body needs a Content-Length.',
+    );
   }
   if (!/^\d+$/.test(length) || Number(length) > maxBytes) {
-    return {
-      status: 413,
-      errors: [{ message: `The request body is over the limit of ${maxBytes} bytes.` }],
-    };
+    return bodyError(
+      HttpStatus.PAYLOAD_TOO_LARGE,
+      'core.request.too_large',
+      `The request body is over the limit of ${maxBytes} bytes.`,
+    );
   }
   return undefined;
 }
@@ -84,7 +100,10 @@ export function bodyLimitPlugin(maxBytes: number): Plugin {
         endResponse(
           new fetchAPI.Response(JSON.stringify({ errors: refusal.errors }), {
             status: refusal.status,
-            headers: { 'content-type': 'application/json' },
+            headers: {
+              'content-type': 'application/json',
+              'x-northmes-correlation-id': refusal.correlationId,
+            },
           }),
         );
       }
@@ -126,7 +145,10 @@ function rateLimited(retryAfterSeconds: number): GraphQLError {
       code: 'RATE_LIMITED',
       errorCode: 'core.rate_limited',
       details: { retryAfterSeconds },
-      http: { status: 429, headers: { 'Retry-After': String(retryAfterSeconds) } },
+      http: {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        headers: { 'Retry-After': String(retryAfterSeconds) },
+      },
     },
   });
 }

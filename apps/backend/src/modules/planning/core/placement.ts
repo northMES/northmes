@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, HttpStatus, NotFoundException } from '@nestjs/common';
+import { HttpStatus, NotFoundException } from '@nestjs/common';
 import { resolvePlanningSettings } from '@northmes/planning-contracts';
 import { addWork, runSecondsFor, type WorkingCalendar } from '@northmes/planning-domain';
 import { DomainError, type DomainErrorStatus } from '@northmes/sdk/errors';
@@ -15,6 +15,7 @@ import {
   toolsForPlanning,
 } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { invalidInput } from './input-error.ts';
 import { loadSettings } from './settings.service.ts';
 
 interface DraftPlacement {
@@ -103,7 +104,12 @@ export async function preparePlacement(
 ) {
   const { jobOrderId, equipmentId, baseVersion } = move;
   const start = Date.parse(move.setupStartAt);
-  if (!Number.isFinite(start)) throw new BadRequestException('Choose a valid setup start.');
+  if (!Number.isFinite(start))
+    throw invalidInput(
+      'planning.placement.invalid_setup_start',
+      'Choose a valid setup start.',
+      action === 'review' ? undefined : 'moves',
+    );
   const job = await tx
     .selectFrom('planning.job_order as j')
     .innerJoin(

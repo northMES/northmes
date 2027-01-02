@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, Inject } from '@nestjs/common';
+import { Inject } from '@nestjs/common';
 import { Args, Context, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { dataLanguage, resolveLocalizedValue } from '@northmes/contracts';
 import { loaderFor, type RequestContext, Translation } from '@northmes/sdk/graphql';
@@ -10,6 +10,7 @@ import {
   type ArticleGroupRecord,
   ArticleGroupService,
 } from '../../../core/article-group.service.ts';
+import { invalidInput } from '../../../core/invalid-input.ts';
 import { ArticleGroup } from '../../article-group/types/article-group.type.ts';
 import { Article } from '../types/article.type.ts';
 
@@ -27,7 +28,8 @@ function languageFor(context: RequestContext, locale: string) {
   if (cached !== undefined) return cached;
   const tag = requestedLanguage.safeParse(locale);
   tags.set(locale, tag.success ? tag.data : null);
-  if (!tag.success) throw new BadRequestException('Choose a language.');
+  if (!tag.success)
+    throw invalidInput('core.invalid_article_locale', 'Choose a language.', 'locale');
   return tag.data;
 }
 

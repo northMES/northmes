@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
 import { DomainError } from '@northmes/sdk/errors';
 import { sql, type Transaction } from 'kysely';
 import { requestScope, reservationHolderName } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { plantRequired } from './input-error.ts';
 
 export type DraftTx = Transaction<PlanningDatabase>;
 export function draftScope() {
   const { companyId, plantId, principal } = requestScope('planning.jobOrder:lock');
   requestScope('planning.productionOrder:read');
-  if (!plantId) throw new BadRequestException('Choose a plant.');
+  if (!plantId) throw plantRequired();
   return { companyId, plantId, owner: principal.userId };
 }
 export type DraftScope = ReturnType<typeof draftScope>;

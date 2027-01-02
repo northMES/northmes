@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { ConflictException } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import {
   type createCustomerOrder,
   customerOrderChanged,
   type updateCustomerOrder,
 } from '@northmes/planning-contracts';
+import { DomainError } from '@northmes/sdk/errors';
 import { type Selectable, sql } from 'kysely';
 import type { z } from 'zod';
 import { lockCustomerForOrder, requestScope } from '../../../core/public-api.ts';
@@ -40,7 +41,16 @@ async function reserveNumber(tx: OrderContext['tx'], company: string, input: Cre
     .where(sql<boolean>`lower(number)=lower(${input.number})`)
     .where('id', '!=', input.id)
     .executeTakeFirst();
-  if (clash) throw new ConflictException('Customer order number already in use.');
+  if (clash) {
+    const code = 'planning.customer_order_number_taken';
+    const message = 'Customer order number already in use.';
+    throw new DomainError({
+      code,
+      message,
+      status: HttpStatus.CONFLICT,
+      fieldErrors: [{ path: ['number'], code, message }],
+    });
+  }
 }
 
 export const createCustomerOrderHandler = {
@@ -71,7 +81,11 @@ export const createCustomerOrderHandler = {
         current.customerOwnNumber === values.customer_own_number
       )
         return current;
-      throw new ConflictException('Customer order ID or number already in use.');
+      throw new DomainError({
+        code: 'planning.customer_order_conflict',
+        status: HttpStatus.CONFLICT,
+        message: 'Customer order ID or number already in use.',
+      });
     }
     await publish(
       customerOrderChanged,

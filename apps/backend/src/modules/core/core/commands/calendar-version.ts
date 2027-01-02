@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, HttpStatus } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import {
   calendarChanged,
   calendarWeeks,
@@ -11,6 +11,7 @@ import { DomainError } from '@northmes/sdk/errors';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import { readCalendars } from '../calendar.service.ts';
+import { invalidInput } from '../invalid-input.ts';
 import type { CoreContext } from './context.ts';
 
 export type VersionInput = z.output<typeof createCalendarVersion.input>;
@@ -35,7 +36,7 @@ export async function validateClock(tx: Write['tx'], timeZone: string, productio
   const result = await sql<{ now: string }>`select core.clock_now()::text as now
     from pg_timezone_names where name = ${timeZone}`.execute(tx);
   const now = result.rows[0]?.now;
-  if (!now) throw new BadRequestException('Choose an IANA time zone.');
+  if (!now) throw invalidInput('core.invalid_time_zone', 'Choose an IANA time zone.', 'timeZone');
   try {
     const start = Temporal.Instant.from(now).toZonedDateTimeISO(timeZone);
     const until = start.add({ years: 10 });
@@ -51,8 +52,11 @@ export async function validateClock(tx: Write['tx'], timeZone: string, productio
       change = change.getTimeZoneTransition('next');
     }
   } catch {
-    throw new BadRequestException(
+    throw invalidInput(
+      'core.invalid_production_day_start',
       'Choose a valid zone and a day start that occurs once on each date.',
+      'timeZone',
+      'productionDayStart',
     );
   }
 }
@@ -60,7 +64,12 @@ export async function validateClock(tx: Write['tx'], timeZone: string, productio
 export async function setClock(tx: Write['tx'], plantId: string, input: VersionInput) {
   const { timeZone, productionDayStart } = input;
   if (!timeZone || !productionDayStart)
-    throw new BadRequestException('Enter the plant time zone and production day start.');
+    throw invalidInput(
+      'core.plant_clock_required',
+      'Enter the plant time zone and production day start.',
+      !timeZone && 'timeZone',
+      !productionDayStart && 'productionDayStart',
+    );
   await validateClock(tx, timeZone, productionDayStart);
   await tx
     .updateTable('core.plant')
@@ -74,12 +83,14 @@ function parseWeeks(text: string) {
   try {
     value = JSON.parse(text);
   } catch {
-    throw new BadRequestException('Enter a JSON array of weeks.');
+    throw invalidInput('core.invalid_weeks_json', 'Enter a JSON array of weeks.', 'weeksJson');
   }
   const parsed = calendarWeeks.safeParse(value);
   if (!parsed.success)
-    throw new BadRequestException(
+    throw invalidInput(
+      'core.invalid_shift_pattern',
       'Enter at least one shift, with valid clock times and breaks inside the shift.',
+      'weeksJson',
     );
   return parsed.data;
 }
@@ -95,7 +106,11 @@ export async function writeVersion(
   const weeks = parseWeeks(input.weeksJson);
   const rule = input.weekRule === 'isoParity' ? 'isoParity' : 'anchored';
   if (rule === 'isoParity' && weeks.length !== 2)
-    throw new BadRequestException('Enter odd and even weeks.');
+    throw invalidInput(
+      'core.calendar_parity_weeks_required',
+      'Enter odd and even weeks.',
+      'weeksJson',
+    );
   if (
     previous !== effectiveFrom &&
     !input.confirmed &&

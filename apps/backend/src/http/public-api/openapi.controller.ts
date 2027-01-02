@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { randomUUIDv7 } from 'node:crypto';
-import { Controller, Get, Inject, Logger, Req, Res, type Type } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Inject, Logger, Req, Res, type Type } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { apiPath } from '@northmes/contracts';
 import { type OperationError, operationError } from '@northmes/sdk/operations';
@@ -76,7 +76,7 @@ export class OpenApiController {
     }
     if (!principal) {
       sendProblem(response, {
-        status: 401,
+        status: HttpStatus.UNAUTHORIZED,
         code: 'core.unauthenticated',
         message: 'Send the web session or a credential of the public API to read the document',
         correlationId,
@@ -84,7 +84,7 @@ export class OpenApiController {
       return;
     }
     this.#json ??= documentJson(openApiDocument(this.controllers, { version: imageVersion() }));
-    response.status(200).type('application/json; charset=utf-8').end(this.#json);
+    response.status(HttpStatus.OK).type('application/json; charset=utf-8').end(this.#json);
   }
 
   /**

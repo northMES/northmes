@@ -126,6 +126,11 @@ describe('E06-S13 presentation settings', () => {
     ]) {
       expect((await admin.save(changes)).errors?.[0]?.extensions).toMatchObject({
         code: 'BAD_USER_INPUT',
+        errorCode:
+          'timeZone' in changes || 'locale' in changes
+            ? 'core.invalid_presentation_changes'
+            : 'core.invalid_presentation_format',
+        fieldErrors: [{ path: ['changes'] }],
       });
     }
     expect((await admin.read()).data).toMatchObject({

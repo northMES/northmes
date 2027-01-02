@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { BadRequestException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { timestamp } from '@northmes/contracts';
 import { calendarChanged, operationToolChanged, toolChanged } from '@northmes/core-contracts';
 import { lockChanged, lockRenewed, planRevised } from '@northmes/planning-contracts';
@@ -10,6 +10,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { can, requestScope } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
+import { invalidInput } from './input-error.ts';
 
 interface EventLog extends PlanningDatabase {
   'core.event': {
@@ -43,9 +44,14 @@ export class BoardChangesService {
   read(after?: string | null, from?: string | null, to?: string | null) {
     const { plantId, companyId, principal } = requestScope('planning.productionOrder:read');
     if (!plantId || !cursor.safeParse(after).success)
-      throw new BadRequestException('Choose a plant and a valid board cursor.');
+      throw invalidInput(
+        'planning.board.invalid_cursor',
+        'Choose a plant and a valid board cursor.',
+        plantId ? 'after' : undefined,
+      );
     const bounds = from == null && to == null ? undefined : range.safeParse({ from, to });
-    if (bounds && !bounds.success) throw new BadRequestException('Choose a valid board range.');
+    if (bounds && !bounds.success)
+      throw invalidInput('planning.board.invalid_range', 'Choose a valid board range.');
     const contracts = [
       planRevised,
       lockChanged,

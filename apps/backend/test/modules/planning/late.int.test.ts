@@ -168,7 +168,10 @@ describe('E07-S09 committed order facts', () => {
     const facet = await client.send(
       `{planningJobOrderFacets(field:"article",articlePacked:"${packed([article])}",articleIds:["${article}"]){count}}`,
     );
-    expect(facet.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    expect(facet.errors?.[0]?.extensions).toMatchObject({
+      code: 'BAD_USER_INPUT',
+      errorCode: 'planning.job_order.invalid_packed_filter',
+    });
   });
 
   it('keeps authorized status counts when sibling facets are forbidden or invalid', async () => {
@@ -199,7 +202,10 @@ describe('E07-S09 committed order facts', () => {
     expect(result.errors).toContainEqual(
       expect.objectContaining({
         path: ['invalid'],
-        extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }),
+        extensions: expect.objectContaining({
+          code: 'BAD_USER_INPUT',
+          errorCode: 'planning.job_order.invalid_filters',
+        }),
       }),
     );
   });
