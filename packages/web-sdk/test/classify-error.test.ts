@@ -35,7 +35,38 @@ describe('classifyError', () => {
     expect(classifyError(httpError(418))).toEqual({ page: 'server' });
   });
 
-  it('E04-S07 an HTTP answer carries its code and correlation id in its problem body', () => {
+  it('E04-S07 HTTP 429 and GraphQL RATE_LIMITED keep the same support details on the server page', () => {
+    const body = JSON.stringify({
+      type: 'https://docs.northmes.dev/errors/core.request.rate_limited',
+      title: 'Too many requests',
+      status: 429,
+      detail: 'Too many requests. Try again in 30 seconds.',
+      instance: '/api/v1/core/articles',
+      code: 'core.request.rate_limited',
+      errors: [],
+      details: { retryAfterSeconds: 30 },
+      correlationId: '0199c4e2-7b1d',
+    });
+    const expected = {
+      page: 'server',
+      code: 'core.request.rate_limited',
+      correlationId: '0199c4e2-7b1d',
+    };
+    expect(classifyError(httpError(429, body))).toEqual(expected);
+    expect(
+      classifyError(graphqlError('RATE_LIMITED', 'core.request.rate_limited', '0199c4e2-7b1d')),
+    ).toEqual(expected);
+  });
+
+  it('E04-S07 an unknown problem code takes precedence over errorCode while HTTP status selects the page', () => {
+    const body = JSON.stringify({ code: 'example.unknown', errorCode: 'core.internal' });
+    expect(classifyError(httpError(404, body))).toEqual({
+      page: 'not-found',
+      code: 'example.unknown',
+    });
+  });
+
+  it('E04-S07 a legacy HTTP answer carries its code in errorCode', () => {
     const body = JSON.stringify({ errorCode: 'core.internal', correlationId: '0199c4e2-7b1d' });
     expect(classifyError(httpError(500, body))).toEqual({
       page: 'server',
